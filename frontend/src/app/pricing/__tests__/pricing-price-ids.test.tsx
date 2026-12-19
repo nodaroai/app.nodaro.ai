@@ -158,6 +158,18 @@ describe("the figures the page shows", () => {
     expect(screen.getByText("1 MONTH FREE")).toBeTruthy()
   })
 
+  it("a plan sold billed monthly only says so under the yearly switch, and can be bought", () => {
+    const [first, ...rest] = PRICING_PAGE.plans
+    pricingState.value = { ...ANSWERED, data: { ...PRICING_PAGE, plans: [{ ...first!, yearly: null }, ...rest] } }
+    session.user = { id: "u1" }
+    pricingPage()
+    const basic = card("Basic")
+    expect(within(basic).getByText("$12")).toBeTruthy()
+    expect(within(basic).getByText("BILLED MONTHLY")).toBeTruthy()
+    fireEvent.click(within(basic).getByRole("button", { name: "Subscribe" }))
+    expect(mockStartCheckout).toHaveBeenCalledWith({ priceId: first!.monthly!.priceId, mode: "subscription" })
+  })
+
   it("follow the billing switch: monthly prices, billed monthly", () => {
     pricingPage()
     fireEvent.click(screen.getByRole("button", { name: "Monthly" }))
@@ -304,6 +316,14 @@ describe("the ?plan= checkout after sign-in", () => {
     plansState.value = plansAnswer(LISTED)
     pricingPage("/pricing?plan=basic")
     expect(mockStartCheckout).toHaveBeenCalledWith({ priceId: "price_TestBasicY", mode: "subscription" })
+  })
+
+  it("opens the period the plan was picked in: a monthly price never becomes a yearly checkout", () => {
+    pricingState.value = CANNOT_READ
+    plansState.value = plansAnswer(LISTED)
+    pricingPage("/pricing?plan=basic&cycle=monthly")
+    expect(mockStartCheckout).toHaveBeenCalledTimes(1)
+    expect(mockStartCheckout).toHaveBeenCalledWith({ priceId: "price_TestBasicM", mode: "subscription" })
   })
 
   it("a ?plan= that is no paid plan on sale opens nothing and says nothing", () => {

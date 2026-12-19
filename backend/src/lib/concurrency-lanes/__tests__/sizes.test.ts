@@ -75,8 +75,8 @@ describe("defaultLaneSizesForTier", () => {
 
 describe("TIER_PARALLELISM", () => {
   it("TIER_PARALLELISM is unchanged and has no enterprise key", () => {
-    expect(TIER_PARALLELISM).toEqual({ free: 2, payg: 4, basic: 4, standard: 6, pro: 10, business: 12 })
-    expect(Object.keys(TIER_PARALLELISM)).toEqual(["free", "payg", "basic", "standard", "pro", "business"])
+    expect(TIER_PARALLELISM).toEqual({ free: 2, payg: 4, basic: 4, starter: 6, standard: 6, pro: 10, business: 12 })
+    expect(Object.keys(TIER_PARALLELISM)).toEqual(["free", "payg", "basic", "starter", "standard", "pro", "business"])
     expect("enterprise" in TIER_PARALLELISM).toBe(false)
   })
 

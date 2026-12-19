@@ -18,38 +18,33 @@ import {
 
 describe("stripe-config", () => {
   describe("STRIPE_PRODUCTS", () => {
-    it("has 4 tiers: basic, standard, pro, business", () => {
+    it("has the plans on sale, and Basic and Standard for those renewing on them", () => {
       const tiers = Object.keys(STRIPE_PRODUCTS)
-      expect(tiers).toEqual(["basic", "standard", "pro", "business"])
+      expect(tiers).toEqual(["starter", "basic", "standard", "pro", "business"])
     })
 
-    it("each product has productId, monthly, yearly as non-empty strings", () => {
-      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS)) {
+    it("each product has productId, monthly, yearly as non-empty strings; Starter is monthly only", () => {
+      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string | null }]>) {
         expect(product.productId, `${tier}.productId`).toEqual(expect.any(String))
         expect(product.productId.length, `${tier}.productId length`).toBeGreaterThan(0)
         expect(product.monthly, `${tier}.monthly`).toEqual(expect.any(String))
         expect(product.monthly.length, `${tier}.monthly length`).toBeGreaterThan(0)
-        expect(product.yearly, `${tier}.yearly`).toEqual(expect.any(String))
-        expect(product.yearly.length, `${tier}.yearly length`).toBeGreaterThan(0)
+        if (tier === "starter") expect(product.yearly).toBeNull()
+        else expect(product.yearly, `${tier}.yearly`).toMatch(/^price_/)
       }
     })
   })
 
   describe("ON_SALE_PRICE_TO_PLAN", () => {
-    it("has 8 entries (4 tiers x 2 intervals)", () => {
-      expect(Object.keys(ON_SALE_PRICE_TO_PLAN)).toHaveLength(8)
+    it("has 5 entries: Starter monthly, Pro and Business in both intervals", () => {
+      expect(Object.keys(ON_SALE_PRICE_TO_PLAN)).toHaveLength(5)
     })
 
-    it("every STRIPE_PRODUCTS price ID exists in ON_SALE_PRICE_TO_PLAN", () => {
-      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS)) {
-        expect(ON_SALE_PRICE_TO_PLAN[product.monthly], `${tier} monthly`).toEqual({
-          plan: tier,
-          interval: "monthly",
-        })
-        expect(ON_SALE_PRICE_TO_PLAN[product.yearly], `${tier} yearly`).toEqual({
-          plan: tier,
-          interval: "yearly",
-        })
+    it("every STRIPE_PRODUCTS price ID maps to its plan, and is on sale only for a plan on sale", () => {
+      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string | null }]>) {
+        expect(PRICE_TO_PLAN[product.monthly], `${tier} monthly`).toEqual({ plan: tier, interval: "monthly" })
+        if (product.yearly) expect(PRICE_TO_PLAN[product.yearly], `${tier} yearly`).toEqual({ plan: tier, interval: "yearly" })
+        expect(product.monthly in ON_SALE_PRICE_TO_PLAN, tier).toBe(["starter", "pro", "business"].includes(tier))
       }
     })
   })
@@ -78,8 +73,8 @@ describe("stripe-config", () => {
   })
 
   describe("TOP_UPS", () => {
-    it("has 4 entries", () => {
-      expect(Object.keys(TOP_UPS)).toHaveLength(4)
+    it("has the 3 packs on sale and the 4 former ones", () => {
+      expect(Object.keys(TOP_UPS)).toHaveLength(7)
     })
 
     it("all credit values are positive", () => {
@@ -200,12 +195,12 @@ describe("stripe-config", () => {
   })
 
   describe("getTopupCredits", () => {
-    it("returns 150 for the first topup price", () => {
+    it("returns the first pack's credits", () => {
       const firstPriceId = Object.keys(TOP_UPS)[0]
-      expect(getTopupCredits(firstPriceId)).toBe(3300)
+      expect(getTopupCredits(firstPriceId)).toBe(8000)
     })
 
-    it("returns 2200 for the last topup price", () => {
+    it("returns a former pack's credits", () => {
       const keys = Object.keys(TOP_UPS)
       const lastPriceId = keys[keys.length - 1]
       expect(getTopupCredits(lastPriceId)).toBe(36000)

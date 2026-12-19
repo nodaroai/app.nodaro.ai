@@ -2,13 +2,14 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useT } from "@/lib/i18n"
-import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
+import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
+import { loadTermsOf } from "@/ee/lib/load-terms"
 import {
   useDeploymentBalance,
   usePayerAutoRecharge,
   useSetPayerAutoRechargeMutation,
 } from "@/ee/hooks/queries/use-deployment-billing"
-import { dateOrDash, dollarsInputError, parseWhole } from "./units"
+import { dateOrDash, parseWhole } from "./units"
 
 /** The stock route's bounds on the threshold (RAW credits). */
 const MIN_THRESHOLD = 100
@@ -55,8 +56,14 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
   }, [config.data, seeded])
 
   const status = balance.data?.autoRecharge ?? null
-  const parsedAmount = dollarsInputError(amount, MIN_LOAD_USD, MAX_LOAD_USD) === null ? parseWhole(amount) : null
-  const quote = parsedAmount === null ? null : creditsForLoadUsd(parsedAmount)
+  // The range and the rate this deployment sells at. A recharge that is on keeps an amount saved under an earlier minimum.
+  const { data: plans } = useBillingPlans({ when: true })
+  const terms = loadTermsOf(plans)
+  const typedAmount = /^\d+$/.test(amount.trim()) ? parseWhole(amount) : null
+  const savedAmount = config.data?.enabled ? config.data.amountUsd : null
+  // While the list is not here the server holds the range.
+  const parsedAmount = typedAmount !== null && (terms ? terms.accepts(typedAmount, savedAmount) : typedAmount > 0) ? typedAmount : null
+  const quote = parsedAmount === null ? null : (terms?.creditsFor(parsedAmount) ?? null)
 
   function submit() {
     const th = threshold.trim()
@@ -69,8 +76,8 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
         t("billingAdmin.autoRechargeErrInvalid", {
           minT: MIN_THRESHOLD.toLocaleString(),
           maxT: MAX_THRESHOLD.toLocaleString(),
-          min: MIN_LOAD_USD,
-          max: MAX_LOAD_USD,
+          min: terms?.min ?? 1,
+          max: terms?.max ?? "∞",
         }),
       )
       return

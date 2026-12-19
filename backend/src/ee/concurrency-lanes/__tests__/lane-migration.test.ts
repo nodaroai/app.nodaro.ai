@@ -1,4 +1,4 @@
-// @test-watches supabase/migrations/*_concurrency_lanes.sql supabase/migrations/*_jobs_lane_queued_index.sql supabase/migrations/*_run_lane_queued_indexes.sql supabase/tests/concurrency-lanes.behavior.sql
+// @test-watches supabase/migrations/*_concurrency_lanes.sql supabase/migrations/*_starter_tier.sql supabase/migrations/*_jobs_lane_queued_index.sql supabase/migrations/*_run_lane_queued_indexes.sql supabase/tests/concurrency-lanes.behavior.sql
 /**
  * The concurrency-lanes migration: the per-plan size table, per-user
  * overrides, platform provider ceilings, the requeue side table, the three
@@ -102,12 +102,19 @@ describe("concurrency-lanes migration", () => {
       tier: m[1]!,
       sizes: { provider: Number(m[2]), llm: Number(m[3]), local: Number(m[4]), run: Number(m[5]) },
     }))
-    expect(rows.map((r) => r.tier).sort()).toEqual([...LANE_PLAN_TIERS].sort())
+    // Starter came later, in a migration of its own (the next test).
+    expect(rows.map((r) => r.tier).sort()).toEqual(LANE_PLAN_TIERS.filter((tier) => tier !== "starter").sort())
     for (const { tier, sizes } of rows) expect(sizes, tier).toEqual(defaultLaneSizesForTier(tier))
     // The spec's worked value: a free plan runs 4 LLM calls at once.
     expect(rows.find((r) => r.tier === "free")!.sizes.llm).toBe(4)
     // Enterprise defaults to Business's sizes.
     expect(rows.find((r) => r.tier === "enterprise")!.sizes).toEqual(rows.find((r) => r.tier === "business")!.sizes)
+  })
+
+  it("Starter's row is added later, with Standard's sizes, as the code default has it", () => {
+    const { code } = indexMigration("starter_tier")
+    expect(code).toMatch(/INSERT INTO public\.lane_plan_sizes \(tier, provider, llm, local, run\)\s+SELECT 'starter', provider, llm, local, run FROM public\.lane_plan_sizes WHERE tier = 'standard'\s+ON CONFLICT \(tier\) DO NOTHING;/)
+    expect(defaultLaneSizesForTier("starter")).toEqual(defaultLaneSizesForTier("standard"))
   })
 
   it("adds the three settings without overwriting an edited value", () => {

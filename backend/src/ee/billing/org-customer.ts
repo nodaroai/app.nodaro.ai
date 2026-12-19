@@ -17,7 +17,7 @@
 import { supabase } from "../../lib/supabase.js"
 import { appBaseUrl, flowBaseUrl } from "../../lib/deployment-urls.js"
 import { createStripeCustomer, createCheckoutSession, createPortalSession } from "./stripe-english.js"
-import { getOrgPack } from "./stripe-config.js"
+import { getOrgPack, orgPacksForPayment } from "./stripe-config.js"
 import { captureReceiptUrl, handleTopupClawback, type TopupClawbackData } from "./provision-credits.js"
 import { purchaseLockOf } from "./payment-guard/linked-lock.js"
 import { PURCHASE_LOCKED_BODY } from "./payment-guard/rules.js"
@@ -120,8 +120,8 @@ export async function handleOrgPackCompleted(data: {
   /** The session's real line items — the pack's priceId must be among them. */
   lineItems: Array<{ priceId: string }>
 }): Promise<boolean> {
-  const pack = getOrgPack(data.packId)
-  if (!pack) {
+  const packs = orgPacksForPayment(data.packId)
+  if (packs.length === 0) {
     console.error(`[org-billing] checkout completed for unknown packId "${data.packId}" (org ${data.orgId}) — NOT granted`)
     return false
   }
@@ -129,7 +129,8 @@ export async function handleOrgPackCompleted(data: {
     console.error(`[org-billing] checkout completed with a non-uuid orgId "${data.orgId}" — NOT granted`)
     return false
   }
-  if (!data.lineItems.some((li) => li.priceId === pack.priceId)) {
+  const pack = packs.find((each) => data.lineItems.some((li) => li.priceId === each.priceId))
+  if (!pack) {
     console.error(
       `[org-billing] session line items ${JSON.stringify(data.lineItems)} do not carry pack "${data.packId}"'s price — NOT granted`,
     )

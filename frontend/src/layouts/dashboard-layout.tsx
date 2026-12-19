@@ -18,6 +18,7 @@ import { useSurfaceAvailabilityLoader } from "@/hooks/use-surface-availability-l
 import { loadScene3DProAvailability } from "@/lib/scene3d-pro-availability"
 import { watchEditPlanModes } from "@/lib/edit-plan-modes"
 import { getAuthHeaders } from "@/lib/api"
+import { PENDING_PLAN_KEY, takePendingPlanPath } from "@/lib/plan-link"
 import { whenActivated } from "@/lib/prerender"
 import { isEditorPath, loginPathFor } from "./dashboard-paths"
 
@@ -95,13 +96,12 @@ export default function DashboardLayout() {
     // Nothing to buy without billing — a leftover key would navigate to a
     // page this edition doesn't serve.
     if (!hasCredits()) {
-      localStorage.removeItem("nodaro_pending_plan")
+      localStorage.removeItem(PENDING_PLAN_KEY)
       return
     }
-    const pendingPlan = localStorage.getItem("nodaro_pending_plan")
+    const pendingPlan = takePendingPlanPath()
     if (pendingPlan) {
-      localStorage.removeItem("nodaro_pending_plan")
-      navigate(`/pricing?plan=${encodeURIComponent(pendingPlan)}`, { replace: true })
+      navigate(pendingPlan, { replace: true })
     }
   }), [])
 

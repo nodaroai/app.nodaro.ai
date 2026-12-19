@@ -1026,7 +1026,7 @@ describe("POST /v1/deployment-billing/checkout", () => {
       method: "POST",
       url: "/v1/deployment-billing/checkout",
       headers: { ...AS_PAYER, origin: "https://acme.example" },
-      payload: { amountUsd: 10 },
+      payload: { amountUsd: 25 },
     })
 
     expect(res.statusCode).toBe(200)
@@ -1035,7 +1035,7 @@ describe("POST /v1/deployment-billing/checkout", () => {
     expect(arg.cancel_url).toBe("https://acme.example/billing-admin")
   })
 
-  it("keeps the load webhook's metadata shape byte-for-byte — no webhook change (D14)", async () => {
+  it("sends the load webhook the metadata shape of the stock load (D14)", async () => {
     await app.inject({
       method: "POST",
       url: "/v1/deployment-billing/checkout",
@@ -1044,7 +1044,7 @@ describe("POST /v1/deployment-billing/checkout", () => {
     })
 
     const arg = sessionsCreate.mock.calls[0][0]
-    expect(arg.metadata).toEqual({ userId: PAYER, kind: "load", loadUsd: "25" })
+    expect(arg.metadata).toEqual({ userId: PAYER, kind: "load", loadUsd: "25", loadRate: "starter" })
     expect(arg.mode).toBe("payment")
     expect(arg.line_items[0].price_data.unit_amount).toBe(2500)
   })
@@ -1054,12 +1054,15 @@ describe("POST /v1/deployment-billing/checkout", () => {
       method: "POST",
       url: "/v1/deployment-billing/checkout",
       headers: { ...AS_PAYER, origin: "https://acme.example" },
-      payload: { amountUsd: 10 },
+      payload: { amountUsd: 50 },
     })
-    expect(res.json().data.credits).toBe(3300)
+    expect(res.json().data.credits).toBe(16500)
   })
 
-  it("400s an out-of-range amount and names the cap, so the payer learns it from the product", async () => {
+  it("400s an out-of-range amount and names the range, so the payer learns it from the product", async () => {
+    const small = await app.inject({ method: "POST", url: "/v1/deployment-billing/checkout", headers: AS_PAYER, payload: { amountUsd: 10 } })
+    expect(small.statusCode).toBe(400)
+    expect(small.json().error.message).toContain("between 25 and 1000")
     const res = await app.inject({
       method: "POST",
       url: "/v1/deployment-billing/checkout",

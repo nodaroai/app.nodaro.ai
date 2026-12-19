@@ -37,7 +37,7 @@ export { israelParts, startOfIsraelDayUtc }
  */
 
 const INTERNAL_EMAIL_LIKE = "%@nodaro.ai"
-const PAID_TIERS = ["basic", "standard", "pro", "business", "enterprise"]
+const PAID_TIERS = ["basic", "starter", "standard", "pro", "business", "enterprise"]
 
 // ---------------------------------------------------------------------------
 // Single-sender guard. Staging and production run the SAME image against the

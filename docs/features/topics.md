@@ -20,7 +20,7 @@ Press **Add a topic** and choose:
 - **Schedule:** weekly (the default), daily, or no schedule (scan only when
   you press **Scan now**).
 
-Following a topic is free. Standard plans can follow 10 topics, Pro 30 and
+Following a topic is free. Starter and Standard plans can follow 10 topics, Pro 30 and
 Business 50; Free and Basic plans see the page locked.
 
 ## What a scan costs

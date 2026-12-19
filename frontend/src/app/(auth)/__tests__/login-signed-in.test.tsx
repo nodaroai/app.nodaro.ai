@@ -117,6 +117,11 @@ describe("login page — a visitor who is already signed in", () => {
     await waitFor(() => expect(nav).toHaveBeenCalledWith("/pricing?plan=pro", { replace: true }))
   })
 
+  it("keeps the billing period the plan was picked in", async () => {
+    await open("/login?plan=pro&cycle=monthly")
+    await waitFor(() => expect(nav).toHaveBeenCalledWith("/pricing?plan=pro&cycle=monthly", { replace: true }))
+  })
+
   it("ignores a plan where nothing is sold", async () => {
     edition.credits = false
     await open("/login?plan=pro")

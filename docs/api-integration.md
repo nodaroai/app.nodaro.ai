@@ -2601,7 +2601,7 @@ skipped when no slot is free, as it is when the account is out of credits.
 ## 8b. Pay-as-you-go accounts
 
 You do not need a subscription to use the API. Buying any credit pack —
-or loading an arbitrary whole-dollar amount ($5–$1,000) from the Billing
+or loading an arbitrary whole-dollar amount ($25–$1,000) from the Billing
 page; larger loads earn a better per-credit rate — activates the
 pay-as-you-go tier: balance responses report
 `effectiveTier: "payg"`, all models are unlocked, outputs are not
@@ -2622,7 +2622,7 @@ availability may lag this document.
 Two behaviors to know:
 
 - **Outputs are public by default.** Private mode is a subscription
-  feature (Standard plan and above) — pay-as-you-go outputs appear in
+  feature (Starter plan and above) — pay-as-you-go outputs appear in
   the public gallery like free-tier outputs do. (Jobs created through
   the MCP server are always private, regardless of tier.) Turning
   private mode on also takes everything you already made out of the
@@ -5708,7 +5708,7 @@ without `tier`) and answers them as saved. On a deployment-payer instance
 `textTemplates` replace the stored value whole; `mcpPreferences` merges one
 axis at a time (`image`, `video`, `audio`, `flows`): a field left out keeps its
 stored value, and a field sent as `null` is cleared, so the MCP tools fall
-back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs the Standard plan or above on
+back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs the Starter plan or above on
 Nodaro Cloud (`403`); an invalid value is `400 validation_error`, a patch with
 nothing to change `400`, a missing profile `404`. SDK:
 `client.userSettings.get()` / `update(patch)`.
@@ -5730,7 +5730,7 @@ finishes the job. `publicOutputs: true` republishes nothing: every item the
 switch hid stays private, including one under a moderation hold that is
 lifted later.
 
-When the person's plan drops from one with private mode (Standard, Pro,
+When the person's plan drops from one with private mode (Starter, Standard, Pro,
 Business) to one without (Free, Basic) on Nodaro Cloud — a plan change down, a
 cancelled or expired subscription, an admin moving the account —
 `publicOutputs` returns to `true` in the same write as the plan, with the same
@@ -6187,7 +6187,9 @@ account's runs. The shape, with placeholders for the figures:
 
 | Field | Meaning |
 |---|---|
-| `data` | The plans: the free plan first, then the paid plans from the smallest. `id` is stable (`free`, `basic`, `standard`, `pro`, `business`). |
+| `data` | The plans: the free plan first, then the paid plans from the smallest. `id` is stable (`free`, `basic`, `starter`, `standard`, `pro`, `business`); only plans on sale are listed. |
+| `offSale` | Plans no longer sold that subscriptions still renew on, in the same shape: to show a subscriber their own plan, never to offer. Absent while there are none. |
+| `prices.monthly.firstMonth` | `{ amount, couponId }`: what an account that never paid for a plan pays for the first month, with the month's full credits; the next month is `amount`. Checkout applies it by itself, and only for such an account. Absent on a plan without one. |
 | `prices` | `null` for the free plan. Otherwise `monthly` and `yearly`: `amount` in the currency's major unit, `currency` an ISO-4217 code, and `yearly.perMonth` the yearly amount spread over its months. A price Stripe cannot sell right now (it could not be read, or it is archived) is `null` — show it as unavailable, never as free. |
 | `prices.*.credits` | What the price grants: `{ amount, per }`, `per` being `"month"` or `"year"`. A yearly price grants the plan's credits every month, as a monthly price does; unused subscription credits expire at each monthly reset, and top-up credits are untouched. `null` when the price does not state it. |
 | `signupCredits` | The free plan's one-time grant at sign-up; `null` on a paid plan, whose credits come with each price. |
@@ -6278,6 +6280,8 @@ values. The shape, with placeholders:
 | Field | Meaning |
 |---|---|
 | `plans` | The paid plans on sale, smallest first. `monthly` or `yearly` is `null` while that price cannot be sold: show it as unavailable, never as free. `yearly.savesPerYear` is twelve monthly payments less the yearly price (`null` when yearly billing saves nothing). |
+| `monthly.firstMonth` | `{ price, offerId }`: a new customer's first month on that plan, then `monthly.price`. Absent or `null` on a plan without one. |
+| `comparison` | Other makers' plans beside the plans here, as an administrator wrote them: `ours` (the name this platform's rows carry), `priceId` (what the rows count, one of `cardModels`), `planId` (the plan compared), `checkedAt` (the day the other prices were read), `rivals` (`{ maker, plan, price, results, band, logoUrl? }`, regular monthly prices; `band` marks those shown beside the cards; `logoUrl` is the https address of the maker's mark, absent where there is none), `lacking` (`{ planId, maker, plan }`: plans of theirs without that model) and `methodUrl` (`null` where there is none). Absent when there is none. |
 | `<text>` | A wording: `default` for every page language (`en`, `de`, `es`, `he`, `ja`, `ko`, `pt-BR`), and `byLocale` only for a language worded otherwise (a translation is sent only where it differs). A language's wording is `byLocale[locale] ?? default`; `pricingPageTextIn(text, locale)` (`@nodaro/shared/pricing-page`) reads it. `""` is nothing to show; a model's `name` is never empty (its own name where nobody wrote another). |
 | `struck` | A price to show struck through beside the actual one, only ever higher than it. `source: "admin"` is the price an administrator set, with its `label` (`""` where none); on yearly billing with none set, the plan's monthly price shows struck (`source: "monthly-price"`, no label). |
 | `features` | What the plan includes, each read from the rule that applies it: results carry a `watermark` (free plan only), creations can be kept private (`privateCreations`), no active model is held back from the plan (`allModels`), the longest video it allows (`videoSecondsLimit`, `null` for no limit), generations running at once (`parallelRuns`) and storage (`storageBytes`). `freePlan` carries the same, to compare with. |
@@ -6300,7 +6304,10 @@ values. The shape, with placeholders:
 **The signed-in account's plan.** `GET /v1/billing/subscription` (Cloud only)
 answers a signed-in session, a personal API token without a workflow limit, or
 an app's OAuth token; a workflow-limited key gets `403 forbidden` and a billing
-integration key `403 billing_key_scope`. It answers `{ data, effectiveTier }`.
+integration key `403 billing_key_scope`. It answers `{ data, effectiveTier }`,
+and `firstMonthEligible`: whether the account may take a plan's first-month
+price (it never paid for a plan; a credit pack does not count). It is left out
+when that could not be read, and where the deployment pays.
 `data` is the account's live subscription (one whose `status` is `active`, `trialing`, `past_due` or `unpaid`), or its latest one when none is live — `tier`, `status` (`active`,
 `trialing`, `past_due`, `unpaid` (payment retries ended without payment), `paused`, `canceled`, `incomplete`, `incomplete_expired` or `expired`),
 `current_period_start`, `current_period_end`, `cancel_at_period_end`,
@@ -9782,7 +9789,7 @@ per-page price is not set yet, a scan of up to 12 searches is charged at
 terms instead of the name, and a post counts as about the brand only when
 it names one of them (or one of the brand's handles) as a whole word,
 phrase, hashtag or mention; without terms the name is used the same way.
-Plans allow Standard 3, Pro 5 and Business 10 terms; Free, Pay as you go and
+Plans allow Starter and Standard 3, Pro 5 and Business 10 terms; Free, Pay as you go and
 Basic search the name only. After a downgrade the stored terms stay and a
 scan uses the first ones the plan allows. When your plan cannot be read just
 then, a write with search terms and a scan of a brand with terms answer
@@ -9807,7 +9814,7 @@ platform.
 
 **Who is where.** `brands` (on `/cards`, keyed by brand id: `{ scanId, at, platforms }`) and `platforms` (on `/:id`) list, per platform the latest scan searched or found posts on: `own` (the brand's own posts it kept there) and `about` (posts about the brand), `searched` (which of its searches ran there: `own` for the account, `about` for the name) and `failed` (which of those failed; `null` for a scan stored before failed searches were recorded by name that had failures, so it cannot say which), plus what works there: `usual` (the brand's typical reach there, in `unit`: `views`, `likes` or `points`), and `top` (its strongest lesson there, shaped as in `/lessons`). `usual`, `unit` and `top` are worked out when a brand is scanned, from the same scans `/lessons` reads, so they match `/lessons` until the next scan, and are `null` until a brand's first scan after they were added. Every tally also carries `followers` (the account's followers at that scan; `null` on YouTube and Reddit, which give none, or when no post of its own was read). `brands`, `platforms`, `searchPlan` and `followers` are absent from a server older than them.
 
-**Over time.** Scans are kept for a window that follows your plan (`historyMonths` on the list: Free, Pay as you go and Basic a month; Standard 3; Pro 6; Business 12); older scans are deleted when the brand is next scanned. `/history` is the series. `/compare` reads the stored scans for one period (`from`–`to`) or two (`vsFrom`–`vsTo` as well): a post belongs to a period by the day it was published (a scan reads a month back, so one post shows up in several scans and is counted once, with its newest numbers; a post the platform gave no date for counts on the day the first scan saw it). Per platform: `own` and `about` (posts in the period), `usual` (the median reach of its own posts, `null` below three), `followers` (`{ value, at }` from the newest scan inside the period, `null` when none read them) and `change` (against the newest scan before the period, `null` when either side is unknown), `lessons` (what worked there, shaped as in `/lessons`; they need eight posts) and `best` (up to four post ids, best first). `posts` holds every post named.
+**Over time.** Scans are kept for a window that follows your plan (`historyMonths` on the list: Free, Pay as you go and Basic a month; Starter and Standard 3; Pro 6; Business 12); older scans are deleted when the brand is next scanned. `/history` is the series. `/compare` reads the stored scans for one period (`from`–`to`) or two (`vsFrom`–`vsTo` as well): a post belongs to a period by the day it was published (a scan reads a month back, so one post shows up in several scans and is counted once, with its newest numbers; a post the platform gave no date for counts on the day the first scan saw it). Per platform: `own` and `about` (posts in the period), `usual` (the median reach of its own posts, `null` below three), `followers` (`{ value, at }` from the newest scan inside the period, `null` when none read them) and `change` (against the newest scan before the period, `null` when either side is unknown), `lessons` (what worked there, shaped as in `/lessons`; they need eight posts) and `best` (up to four post ids, best first). `posts` holds every post named.
 
 **Did it work?** A mark keeps what the card said (`card`: its words,
 `params`, `priority`, brand, platform, evidence) and its `outcome`, judged
@@ -9887,7 +9894,7 @@ a page, summed: four platforms at 60 posts, where YouTube reads one page,
 is 3 + 3 + 3 + 1 = 10 pages, 220 credits<!-- credits: topic-scan:per-page@10 -->.
 Searches that fail are not charged.
 
-**Plans.** Standard follows up to 10 topics, Pro 30 and Business 50; Free,
+**Plans.** Starter and Standard follow up to 10 topics, Pro 30 and Business 50; Free,
 Pay as you go and Basic none. OAuth app tokens need `assets:read` for the
 reads and `assets:write` for the writes; a scan spends credits, so it also
 needs a `:write` or `:execute` scope. On a server whose database does not

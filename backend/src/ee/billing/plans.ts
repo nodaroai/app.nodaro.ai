@@ -43,8 +43,10 @@
 import type Stripe from "stripe"
 import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
-import { STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "./stripe-config.js"
-import { LOAD_CURRENCY, LOAD_RATE_ANCHORS, MAX_LOAD_USD, MIN_LOAD_USD, type LoadRateAnchor } from "./load-rate.js"
+import { FIRST_MONTH_COUPONS, PLANS_ON_SALE, STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "./stripe-config.js"
+import { PLAN_KEYS, pricesOfPlan, type PlanKey, type StripeProduct } from "./stripe-catalog.js"
+import { LOAD_CURRENCY, MAX_LOAD_USD, type LoadRateAnchor } from "./load-rate.js"
+import { MIN_PURCHASE_USD, PACKS_ON_SALE } from "./packs-on-sale.js"
 import { lastMirroredEnforced } from "../../lib/concurrency-lanes/sizes.js"
 import { cloudPlanSizes } from "../concurrency-lanes/plan-sizes.js"
 import { freePlanVideoLimits } from "../lib/free-plan-video-limits.js"
@@ -67,6 +69,18 @@ export interface PlanMonthlyPrice extends PlanMoney {
   priceId: string
   /** null when Stripe does not bill this price monthly (a misconfiguration, warned). */
   credits: PriceCredits | null
+  /**
+   * The first month's price for an account that never paid for a plan: this
+   * price less its Stripe coupon, once, with the month's full credits. Left out
+   * where the plan has no coupon, or one that cannot be used (`firstMonthOf`).
+   */
+  firstMonth?: FirstMonthPrice
+}
+
+export interface FirstMonthPrice {
+  amount: number
+  /** The Stripe coupon the checkout puts on the monthly price. */
+  couponId: string
 }
 
 export interface PlanYearlyPrice extends PlanMoney {
@@ -119,6 +133,12 @@ export interface TopUpPack {
 
 export interface BillingPlans {
   data: BillingPlan[]
+  /**
+   * Plans no longer sold that subscriptions still renew on, so a screen can
+   * show a subscriber their own plan. Never offered: no checkout or plan change
+   * takes their prices. Left out while every plan is on sale.
+   */
+  offSale?: BillingPlan[]
   topUps: TopUpPack[]
   /** Any whole amount in this range can be loaded as credits, at the same rate as the packs. */
   topUpRange: { min: number; max: number; currency: string }
@@ -161,6 +181,8 @@ interface PriceFacts {
 type PriceTable = ReadonlyMap<string, PriceFacts | null>
 
 interface Snapshot {
+  /** First-month coupons Stripe did not answer for in this read. */
+  readonly unreadCoupons: ReadonlySet<string>
   readonly plans: BillingPlans
   readonly readAt: number
   /** Some price failed to read (not archived — failed): read again sooner. */
@@ -229,12 +251,14 @@ async function withLiveParallelism(plans: BillingPlans): Promise<BillingPlans> {
     )
     return plans
   }
+  const sized = (plan: BillingPlan): BillingPlan => {
+    const live = Object.hasOwn(sizes, plan.id) ? sizes[plan.id]?.provider : undefined
+    return typeof live === "number" ? { ...plan, parallelism: live } : plan
+  }
   return {
     ...plans,
-    data: plans.data.map((plan) => {
-      const live = Object.hasOwn(sizes, plan.id) ? sizes[plan.id]?.provider : undefined
-      return typeof live === "number" ? { ...plan, parallelism: live } : plan
-    }),
+    data: plans.data.map(sized),
+    ...(plans.offSale ? { offSale: plans.offSale.map(sized) } : {}),
   }
 }
 
@@ -284,10 +308,56 @@ function refresh(): Promise<Snapshot> {
 }
 
 async function readSnapshot(): Promise<Snapshot> {
-  const planIds = Object.values(STRIPE_PRODUCTS).flatMap((p) => [p.monthly, p.yearly])
-  const { prices, incomplete } = await readStripePrices([...planIds, ...Object.keys(TOP_UPS)])
+  const planIds = PLAN_KEYS.flatMap((plan) => pricesOfPlan(STRIPE_PRODUCTS, plan).map(([id]) => id))
+  const [{ prices, incomplete }, coupons] = await Promise.all([readStripePrices([...planIds, ...Object.keys(TOP_UPS)]), readFirstMonthCoupons()])
   warnOnMisbilledIntervals(prices)
-  return { plans: assemble(prices), readAt: Date.now(), incomplete }
+  return { plans: assemble(prices, coupons.read), readAt: Date.now(), incomplete: incomplete || coupons.incomplete, unreadCoupons: coupons.unread }
+}
+
+type CouponTable = ReadonlyMap<string, Stripe.Coupon>
+
+/** The first month's coupons. One that cannot be read is left out: that plan then offers no first month, at checkout too. */
+async function readFirstMonthCoupons(): Promise<{ readonly read: CouponTable; readonly unread: ReadonlySet<string>; readonly incomplete: boolean }> {
+  const ids = [...new Set(Object.values(FIRST_MONTH_COUPONS))]
+  if (ids.length === 0) return { read: new Map(), unread: new Set(), incomplete: false }
+  const stripe = getStripe()
+  const settled = await Promise.allSettled(ids.map((id) => stripe.coupons.retrieve(id, {}, STRIPE_REQUEST)))
+  const read = new Map<string, Stripe.Coupon>()
+  const unread = new Set<string>()
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "fulfilled") read.set(ids[i]!, outcome.value)
+    else {
+      // A coupon Stripe does not have is no offer; any other failure is one that may pass.
+      if ((outcome.reason as { code?: unknown } | null)?.code !== "resource_missing") unread.add(ids[i]!)
+      console.warn(`[billing] first month: Stripe coupon ${ids[i]} could not be read; its plan offers none`)
+    }
+  })
+  return { read, unread, incomplete: read.size < ids.length }
+}
+
+/** Whether a plan's first-month coupon is named but could not be read just now: its offer is unknown, not absent. */
+export function firstMonthUnread(planId: string): boolean {
+  const id = FIRST_MONTH_COUPONS[planId as PlanKey]
+  return id !== undefined && (snapshot === null || snapshot.unreadCoupons.has(id))
+}
+
+/**
+ * The first month's price: the monthly price less the coupon, read from the
+ * coupon itself so what a page shows is what Stripe charges. Only a coupon that
+ * takes an amount off once, in the price's currency, and leaves something to
+ * pay (credits follow a paid invoice); any other offers nothing, with a warning.
+ */
+function firstMonthOf(planId: string, facts: PriceFacts, coupons: CouponTable): FirstMonthPrice | null {
+  const id = FIRST_MONTH_COUPONS[planId as PlanKey]
+  const coupon = id ? coupons.get(id) : undefined
+  if (!id || !coupon || facts.unitAmount === null || facts.months !== 1) return null
+  const off = coupon.amount_off ?? 0
+  const usable = coupon.valid && coupon.duration === "once" && off > 0 && off < facts.unitAmount && coupon.currency?.toUpperCase() === facts.currency
+  if (!usable) {
+    console.warn(`[billing] first month: Stripe coupon ${id} (${planId}) does not take an amount off one month of its price; none offered`)
+    return null
+  }
+  return { amount: toMajor(facts.unitAmount - off, facts.currency), couponId: id }
 }
 
 /** Each price on its own: one that cannot be read or sold is null, and the read still stands. */
@@ -328,40 +398,42 @@ function factsOf(price: Stripe.Price): PriceFacts {
 
 /** A price stripe-config files under one interval that Stripe bills under another is a mistake someone must see. */
 function warnOnMisbilledIntervals(prices: PriceTable): void {
-  for (const [plan, product] of Object.entries(STRIPE_PRODUCTS)) {
-    for (const [slot, id, expected] of [
-      ["monthly", product.monthly, 1],
-      ["yearly", product.yearly, 12],
-    ] as const) {
+  for (const plan of PLAN_KEYS) {
+    for (const [id, { interval }] of pricesOfPlan(STRIPE_PRODUCTS, plan)) {
       const facts = prices.get(id)
-      if (facts && facts.months !== expected) {
-        console.warn(`[billing] plan price ${id} (${plan} ${slot}) bills every ${facts.months ?? "?"} month(s) in Stripe`)
+      if (facts && facts.months !== (interval === "monthly" ? 1 : 12)) {
+        console.warn(`[billing] plan price ${id} (${plan} ${interval}) bills every ${facts.months ?? "?"} month(s) in Stripe`)
       }
     }
   }
 }
 
-function assemble(prices: PriceTable): BillingPlans {
-  const paid = Object.entries(STRIPE_PRODUCTS).map(
-    ([id, product]): BillingPlan => ({
+function assemble(prices: PriceTable, coupons: CouponTable): BillingPlans {
+  const paidPlan = (id: PlanKey, onSale: boolean): BillingPlan[] => {
+    const product: StripeProduct | undefined = STRIPE_PRODUCTS[id]
+    if (!product) return []
+    return [{
       ...tierFacts(id),
       prices: {
-        monthly: monthlyOf(id, product.monthly, prices.get(product.monthly)),
-        yearly: yearlyOf(id, product.yearly, prices.get(product.yearly)),
+        monthly: monthlyOf(id, product.monthly, prices.get(product.monthly), onSale ? coupons : new Map()),
+        yearly: product.yearly ? yearlyOf(id, product.yearly, prices.get(product.yearly)) : null,
       },
       signupCredits: null,
       freeVideoLimits: null,
-    }),
-  )
+    }]
+  }
+  const paid = PLANS_ON_SALE.flatMap((id) => paidPlan(id, true))
+  const offSale = PLAN_KEYS.filter((id) => !PLANS_ON_SALE.includes(id)).flatMap((id) => paidPlan(id, false))
   const currency = LOAD_CURRENCY.toUpperCase()
   return {
     // The free plan's video limits are laid over per answer (withFreeVideoLimits).
     data: [{ ...tierFacts(FREE_PLAN), prices: null, signupCredits: TIER_CREDITS[FREE_PLAN]!, freeVideoLimits: null }, ...paid],
-    topUps: LOAD_RATE_ANCHORS.map((anchor) => {
+    ...(offSale.length > 0 ? { offSale } : {}),
+    topUps: PACKS_ON_SALE.map((anchor) => {
       const pack = packPrice(anchor, prices)
       return { id: `topup-${anchor.usd}`, credits: anchor.credits, price: pack.price, priceId: pack.priceId }
     }),
-    topUpRange: { min: MIN_LOAD_USD, max: MAX_LOAD_USD, currency },
+    topUpRange: { min: MIN_PURCHASE_USD, max: MAX_LOAD_USD, currency },
   }
 }
 
@@ -374,11 +446,12 @@ function tierFacts(id: string): Pick<BillingPlan, "id" | "name" | "parallelism" 
   }
 }
 
-function monthlyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined): PlanMonthlyPrice | null {
+function monthlyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined, coupons: CouponTable): PlanMonthlyPrice | null {
   const money = moneyOf(facts)
   if (!money || !facts) return null
   // Credits renew with each Stripe billing period: per month only when Stripe bills monthly.
-  return { ...money, priceId, credits: priceCredits(planId, facts.months === 1 ? "month" : null) }
+  const firstMonth = firstMonthOf(planId, facts, coupons)
+  return { ...money, priceId, credits: priceCredits(planId, facts.months === 1 ? "month" : null), ...(firstMonth ? { firstMonth } : {}) }
 }
 
 function yearlyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined): PlanYearlyPrice | null {

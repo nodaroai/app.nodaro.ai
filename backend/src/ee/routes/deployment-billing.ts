@@ -48,14 +48,14 @@ import { priceIdNamesLane, priceIdShown } from "../billing/model-pricing-served.
 import { discoveryText } from "../../lib/discovery-text.js"
 import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { usageAmount } from "../../lib/usage-amount.js"
-import { LOAD_RATE_ANCHORS } from "../billing/load-rate.js"
+import { MIN_PURCHASE_USD, PACKS_ON_SALE } from "../billing/packs-on-sale.js"
 import { supabase } from "../../lib/supabase.js"
 import { config } from "../../lib/config.js"
 import { CreditsService, PriceNotConfiguredError } from "../billing/credits.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession } from "../billing/stripe-english.js"
 import { ensureUserStripeCustomer } from "../billing/stripe-customer.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import {
   countLiveBillingKeys,
@@ -1237,14 +1237,14 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
         )
     }
 
-    const parsed = z.object({ amountUsd: z.number().int().min(MIN_LOAD_USD).max(MAX_LOAD_USD) }).safeParse(req.body)
+    const parsed = z.object({ amountUsd: z.number().int().min(MIN_PURCHASE_USD).max(MAX_LOAD_USD) }).safeParse(req.body)
     if (!parsed.success) {
       // The cap is surfaced so the payer learns it from the product rather than
       // from a support ticket (T4).
       return reply
         .status(400)
         .send(
-          err("invalid_amount", `amountUsd must be a whole dollar amount between ${MIN_LOAD_USD} and ${MAX_LOAD_USD}.`),
+          err("invalid_amount", `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}.`),
         )
     }
     const { amountUsd } = parsed.data
@@ -1280,7 +1280,7 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
         // `kind: "load"`, and credits `userId` — which here is the payer, the
         // account that holds the pool. A different shape here would take the
         // money and grant nothing.
-        metadata: { userId: payerId, kind: "load", loadUsd: String(amountUsd) },
+        metadata: { userId: payerId, kind: "load", loadUsd: String(amountUsd), ...LOAD_RATE_METADATA },
         payment_intent_data: {
           setup_future_usage: "off_session",
           ...(payerEmail ? { receipt_email: payerEmail } : {}),
@@ -1757,7 +1757,7 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
 
     const body = { data, missing, errors, updatedAt,
       denomination: { credit: "nodaro_credit", displayUnit: u?.label ?? null, displayUnitsPerCredit: u?.rate ?? null },
-      purchaseOptions: LOAD_RATE_ANCHORS.map(pack => ({ credits: pack.credits, amount: pack.usd, currency: "USD", usdPerCredit: pack.usd / pack.credits })),
+      purchaseOptions: PACKS_ON_SALE.map(pack => ({ credits: pack.credits, amount: pack.usd, currency: "USD", usdPerCredit: pack.usd / pack.credits })),
       pricingNote: "Base tariffs, not per-job quotes. Operation, settings, quantity and actual usage can change the final charge. Purchase options are standard top-ups; separate commercial terms may apply.",
     }
     // The tag is over the body WITHOUT itself — a hash cannot cover the field

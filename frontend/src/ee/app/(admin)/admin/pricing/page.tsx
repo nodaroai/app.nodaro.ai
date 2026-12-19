@@ -3,8 +3,6 @@ import { Link } from "react-router-dom"
 import {
   DollarSign,
   Wrench,
-  CreditCard,
-  ShoppingCart,
   Zap,
   ChevronDown,
   ChevronRight,
@@ -27,14 +25,13 @@ import {
   type PriceRefusal,
 } from "../models/charged-cells"
 import {
-  SUBSCRIPTION_TIERS,
-  TOPUP_PACKAGES,
   FFMPEG_NODES,
   detectCategory,
   CATEGORY_LABELS,
   CATEGORY_COLORS,
   type DBCategory,
 } from "./pricing-data"
+import { SoldSections } from "./sold-sections"
 
 // ── DB model type (same shape as /admin/models) ─────────────────────
 
@@ -128,83 +125,6 @@ function QuickStatsCard({ models }: { readonly models: ReadonlyArray<DBModelPric
             <p className="text-sm font-medium mt-0.5">{stat.value}</p>
           </div>
         ))}
-      </div>
-    </div>
-  )
-}
-
-// ── Subscription Tiers (static) ─────────────────────────────────────
-
-function SubscriptionTiersSection() {
-  return (
-    <div className="border rounded-lg bg-card overflow-hidden">
-      <div className="flex items-center gap-2 px-5 py-4 border-b">
-        <CreditCard className="h-4 w-4 text-primary-ink" />
-        <h2 className="text-sm font-semibold uppercase tracking-wider">Subscription Tiers</h2>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50">
-            <tr>
-              <th className="text-left px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Tier</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Monthly</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Annual</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Credits</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">$/Credit</th>
-              <th className="text-left px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">LLM Requests</th>
-              <th className="text-left px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SUBSCRIPTION_TIERS.map((tier) => (
-              <tr key={tier.name} className="border-t hover:bg-muted/30 transition-colors">
-                <td className="px-4 py-2.5 font-medium">{tier.name}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">{tier.priceMonthly === 0 ? "$0" : `$${tier.priceMonthly}`}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">{tier.priceAnnual === 0 ? "$0" : `$${tier.priceAnnual}`}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">{tier.credits.toLocaleString()}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">{tier.perCredit !== null ? `$${tier.perCredit.toFixed(3)}` : "--"}</td>
-                <td className="px-4 py-2.5 text-xs">{tier.llmRequests}</td>
-                <td className="px-4 py-2.5 text-xs text-muted-foreground">{tier.notes ?? ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
-// ── Top-Up Credits (static) ─────────────────────────────────────────
-
-function TopUpSection() {
-  return (
-    <div className="border rounded-lg bg-card overflow-hidden">
-      <div className="flex items-center gap-2 px-5 py-4 border-b">
-        <ShoppingCart className="h-4 w-4 text-primary-ink" />
-        <h2 className="text-sm font-semibold uppercase tracking-wider">Top-Up Credits</h2>
-        <span className="text-xs text-muted-foreground ml-2">Non-expiring (unlike subscription credits)</span>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50">
-            <tr>
-              <th className="text-left px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Package</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Price</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">Credits</th>
-              <th className="text-right px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground">$/Credit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {TOPUP_PACKAGES.map((pkg) => (
-              <tr key={pkg.name} className="border-t hover:bg-muted/30 transition-colors">
-                <td className="px-4 py-2.5 font-medium">{pkg.name}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">${pkg.price}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">{pkg.credits}</td>
-                <td className="px-4 py-2.5 text-right font-mono text-xs">${pkg.perCredit.toFixed(2)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </div>
   )
@@ -622,13 +542,10 @@ export default function AdminPricingPage() {
       {/* 1. Quick Stats (dynamic from DB) */}
       <QuickStatsCard models={models} />
 
-      {/* 2. Subscription Tiers (static) */}
-      <SubscriptionTiersSection />
+      {/* 2. The plans and packs on sale (the platform's own answer) */}
+      <SoldSections />
 
-      {/* 3. Top-Up Credits (static) */}
-      <TopUpSection />
-
-      {/* 4. AI Model Pricing (from DB) */}
+      {/* 3. AI Model Pricing (from DB) */}
       <AIModelsSection models={models} loading={loading} />
 
       {/* 5. FFmpeg Post-Processing (static) */}

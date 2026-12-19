@@ -13,6 +13,7 @@ import { TOPUP_SECTION_ID } from "./topup-anchor"
 import { useT } from "@/lib/i18n"
 import { tierDisplayName } from "@/lib/tier-display-name"
 import { formatNumber } from "@/lib/i18n/format"
+import { planPeriodOf } from "@/lib/plan-link"
 import { whenActivated } from "@/lib/prerender"
 import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
 import { useSharedHeaderMode } from "@/lib/shared-header"
@@ -166,8 +167,9 @@ function PricingPlans({
   const t = useT()
   const navigate = useNavigate()
   const [loadingTier, setLoadingTier] = useState<string | null>(null)
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual")
   const [searchParams] = useSearchParams()
+  // The period the plan was picked in, where the link names one.
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(() => (planPeriodOf(searchParams.get("cycle")) === "monthly" ? "monthly" : "annual"))
   const autoCheckoutTriggered = useRef(false)
   const autoCheckoutUnavailableShown = useRef(false)
   // The hosted header's pricing block takes the page's plans and top-ups only where that header is on the page.
@@ -250,7 +252,7 @@ function PricingPlans({
     }
 
     if (!user) {
-      navigate(`/login?plan=${tierId}`)
+      navigate(`/login?plan=${tierId}&cycle=${billingCycle === "monthly" ? "monthly" : "yearly"}`)
       return
     }
 

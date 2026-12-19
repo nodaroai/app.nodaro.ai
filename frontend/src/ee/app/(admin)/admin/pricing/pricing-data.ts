@@ -1,49 +1,8 @@
 // Static pricing configuration for admin overview
-// Subscription tiers, top-ups, and FFmpeg are hardcoded (don't change per-model).
+// The FFmpeg nodes are listed here; the plans and packs are the platform's own answer (sold-sections.tsx).
 // AI model pricing (image, video, audio) comes from the model_pricing DB table.
 // Internal cost/margin figures were intentionally removed ahead of open-sourcing
 // and are maintained in internal planning docs only — do not re-add them here.
-
-export interface SubscriptionTier {
-  readonly name: string
-  readonly priceMonthly: number
-  readonly priceAnnual: number
-  readonly credits: number
-  readonly perCredit: number | null
-  readonly llmRequests: string
-  readonly notes?: string
-}
-
-// Grants and the top-up ladder below are the POST-re-denomination values, taken
-// from `TIER_CREDITS` / `TOP_UPS` in `ee/billing/stripe-config.ts` — the numbers
-// Stripe actually provisions. This table is display-only (the admin pricing
-// reference), which is exactly why it went stale through the 2026-07-30 ×10
-// without anything failing: nothing reads it, so nothing broke — it just told
-// admins the wrong prices.
-//
-// Note the top-ups are NOT the old ladder ×10. They were re-rated onto the
-// flattened curve (design §4.3), so copy them, never scale them.
-export const SUBSCRIPTION_TIERS: readonly SubscriptionTier[] = [
-  { name: "Free", priceMonthly: 0, priceAnnual: 0, credits: 300, perCredit: null, llmRequests: "20/mo", notes: "One-time credits, 500 cr/day, VEO 3.1 blocked, watermark" },
-  { name: "Basic", priceMonthly: 12, priceAnnual: 10, credits: 4500, perCredit: 0.0027, llmRequests: "100/mo" },
-  { name: "Standard", priceMonthly: 29, priceAnnual: 24, credits: 11000, perCredit: 0.0026, llmRequests: "300/mo" },
-  { name: "Pro", priceMonthly: 59, priceAnnual: 49, credits: 23000, perCredit: 0.0026, llmRequests: "1,000/mo" },
-  { name: "Business", priceMonthly: 129, priceAnnual: 109, credits: 52000, perCredit: 0.0025, llmRequests: "Unlimited" },
-] as const
-
-export interface TopUpPackage {
-  readonly name: string
-  readonly price: number
-  readonly credits: number
-  readonly perCredit: number
-}
-
-export const TOPUP_PACKAGES: readonly TopUpPackage[] = [
-  { name: "Small", price: 10, credits: 3300, perCredit: 0.0030 },
-  { name: "Medium", price: 25, credits: 8500, perCredit: 0.0029 },
-  { name: "Large", price: 50, credits: 17500, perCredit: 0.0029 },
-  { name: "XL", price: 100, credits: 36000, perCredit: 0.0028 },
-] as const
 
 export interface FFmpegNode {
   readonly name: string

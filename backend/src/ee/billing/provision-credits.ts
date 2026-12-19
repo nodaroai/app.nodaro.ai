@@ -23,7 +23,7 @@ import { getStripe } from "./stripe-client.js"
 import { endPaidPlan, raiseStorageFloorOnActivation, readLiveOrClaimedSubscriptions, readStoredTier, reapplyStorageFloorAfterClawback } from "./downgrade-floor.js"
 import { outputsColumnsForPlanChange, planAllowsPrivateOutputs } from "../../lib/private-outputs-plan.js"
 import { StripeEventRetryError } from "./stripe-event-retry.js"
-import { creditsForLoadUsd } from "./load-rate.js"
+import { creditsForLoadSession, creditsForLoadUsd } from "./load-rate.js"
 import { CreditsService } from "./credits.js"
 import { invalidateBalanceCache } from "./balance-cache.js"
 import { activateSignupGrantOnPurchase } from "./signup-grant.js"
@@ -898,7 +898,7 @@ export async function handleTransactionCompleted(
   if (totalCredits === 0 && data.metadata?.kind === "load") {
     if (data.totalAmount > 0 && data.totalAmount % 100 === 0) {
       try {
-        totalCredits = creditsForLoadUsd(data.totalAmount / 100)
+        totalCredits = creditsForLoadSession(data.totalAmount / 100, data.metadata)
       } catch (err) {
         console.error(
           "[stripe] transaction.completed: load amount rejected by rate function:",

@@ -5,7 +5,6 @@ import { describe, it, expect } from "vitest"
 import {
   PRICING_TIERS,
   TIER_STORAGE_BYTES,
-  TOPUP_PACKAGES,
   FREE_TIER_CREDITS,
   CHARACTER_LORA_TRAINING_CREDITS,
   getTierPrice,
@@ -277,49 +276,5 @@ describe("getTierIdFromPriceId", () => {
   it("returns null for no price or an unknown one", () => {
     expect(getTierIdFromPriceId(null)).toBeNull()
     expect(getTierIdFromPriceId("pri_unknown_id")).toBeNull()
-  })
-})
-
-describe("TOPUP_PACKAGES", () => {
-  it("has exactly 4 packages", () => {
-    expect(TOPUP_PACKAGES).toHaveLength(4)
-  })
-
-  it("packages have required fields", () => {
-    for (const pkg of TOPUP_PACKAGES) {
-      expect(pkg.id).toBeTruthy()
-      expect(pkg.priceId).toBeTruthy()
-      expect(pkg.credits).toBeGreaterThan(0)
-      expect(pkg.price).toBeGreaterThan(0)
-      // 2-4 decimals: at the current credit base a top-up rate needs 4 to be
-      // meaningful ($0.0030), where the previous base only needed 3.
-      expect(pkg.perCredit).toMatch(/^\$\d+\.\d{2,4}$/)
-    }
-  })
-
-  it("package IDs are topup_10, topup_25, topup_50, topup_100", () => {
-    expect(TOPUP_PACKAGES.map((p) => p.id)).toEqual([
-      "topup_10",
-      "topup_25",
-      "topup_50",
-      "topup_100",
-    ])
-  })
-
-  it("only topup_25 is popular", () => {
-    for (const pkg of TOPUP_PACKAGES) {
-      if (pkg.id === "topup_25") {
-        expect(pkg.popular).toBe(true)
-      } else {
-        expect(pkg.popular).toBeFalsy()
-      }
-    }
-  })
-
-  it("credits increase with price", () => {
-    for (let i = 1; i < TOPUP_PACKAGES.length; i++) {
-      expect(TOPUP_PACKAGES[i].credits).toBeGreaterThan(TOPUP_PACKAGES[i - 1].credits)
-      expect(TOPUP_PACKAGES[i].price).toBeGreaterThan(TOPUP_PACKAGES[i - 1].price)
-    }
   })
 })

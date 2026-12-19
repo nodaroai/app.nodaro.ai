@@ -33,7 +33,7 @@ export const DEFAULT_SIGN_IN_PATH = "/projects"
  * (`__tests__/sign-in-page-params.test.ts`): no link in the app carries a name
  * outside it, and the page reads every name on it.
  */
-export const SIGN_IN_PAGE_PARAMS = ["redirect", "return_to", "plan", "blocked", "failed", "billing"] as const
+export const SIGN_IN_PAGE_PARAMS = ["redirect", "return_to", "plan", "cycle", "blocked", "failed", "billing"] as const
 
 /**
  * The sign-in page after a sign-in that did not complete: it says so

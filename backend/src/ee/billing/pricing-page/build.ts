@@ -19,6 +19,7 @@ import { makerLogoUrls } from "../../../lib/maker-logos.js"
 import { chargedCredits, getChargedPriceTable, type ChargedPriceTable } from "../credits.js"
 import { readBillingPlans, type BillingPlans } from "../plans.js"
 import { readPricingPageContent, type PricingPageContent, type StoredPricingPageContent } from "./content.js"
+import { comparisonOf } from "./comparison.js"
 import { defaultCardRows } from "./default-rows.js"
 import { cardModels, listedCatalog, tableModels, type ModelsContext, type PriceRowFacts } from "./models.js"
 import { pricingPageFacts } from "./facts.js"
@@ -135,6 +136,8 @@ export function effectiveContent(stored: StoredPricingPageContent, inputs: Prici
 export function assemblePricingPage(inputs: PricingPageInputs, content: PricingPageContent, now: number = Date.now()): { readonly page: PricingPage; readonly ctx: ModelsContext } {
   const part = plansPart(inputs.plans, content, inputs.priceRows)
   const ctx = contextOf(inputs, part)
+  const cards = cardModels(content.rows, ctx)
+  const comparison = comparisonOf(content, part.plans, new Set(cards.map((card) => card.priceId)))
   const page: PricingPage = {
     contract: PRICING_PAGE_CONTRACT,
     currency: part.currency,
@@ -143,10 +146,11 @@ export function assemblePricingPage(inputs: PricingPageInputs, content: PricingP
     freePlan: part.freePlan,
     packs: part.packs,
     customAmount: part.customAmount,
-    cardModels: cardModels(content.rows, ctx),
+    cardModels: cards,
     tableModels: tableModels(new Set(content.tableHidden), ctx),
     startingValues: startingValuesFrom(inputs.usage, content.start),
     facts: pricingPageFacts(),
+    ...(comparison ? { comparison } : {}),
     generatedAt: new Date(now).toISOString(),
   }
   return { page, ctx }

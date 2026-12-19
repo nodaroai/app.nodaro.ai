@@ -1,7 +1,4 @@
-// @test-watches frontend/src/lib/pricing-data.ts
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "fs"
-import path from "path"
 import {
   creditsForLoadUsd,
   MIN_LOAD_USD,
@@ -11,18 +8,14 @@ import {
 import { TOP_UPS } from "../stripe-config.js"
 
 // The pay-as-you-go load rate: one function prices every "load $Y" purchase.
-// Derived from the live pack ladder — the four packs ARE the anchors, so the
+// Derived from the packs on sale — they ARE the anchors, so the
 // two purchase paths can never disagree on price.
 
 describe("load rate anchors", () => {
   it("match the live pack grants exactly", () => {
     const anchorCredits = LOAD_RATE_ANCHORS.map((a) => a.credits)
-    const packGrants = Object.values(TOP_UPS).sort((a, b) => a - b)
-    expect(anchorCredits).toEqual(packGrants)
-    expect(creditsForLoadUsd(10)).toBe(3300)
-    expect(creditsForLoadUsd(25)).toBe(8500)
-    expect(creditsForLoadUsd(50)).toBe(17500)
-    expect(creditsForLoadUsd(100)).toBe(36000)
+    expect(Object.values(TOP_UPS)).toEqual(expect.arrayContaining(anchorCredits))
+    expect([10, 25, 50, 75, 100, 150].map(creditsForLoadUsd)).toEqual([3200, 8000, 16500, 25000, 34000, 52000])
   })
 })
 
@@ -50,45 +43,31 @@ describe("shape invariants", () => {
     let prevRate = 0
     for (let usd = MIN_LOAD_USD; usd <= MAX_LOAD_USD; usd++) {
       const rate = creditsForLoadUsd(usd) / usd
-      expect(rate).toBeGreaterThanOrEqual(prevRate - 1e-9)
+      expect(rate).toBeGreaterThanOrEqual(prevRate - 0.05) // whole credits: rounding only
       prevRate = rate
     }
   })
 
-  it("the rate ceiling is pinned at 360 credits per dollar", () => {
-    // Pinned ceiling above the $100 anchor — rationale documented internally.
+  it("the rate ceiling is pinned at the largest pack's, under 347 credits per dollar", () => {
+    // Pinned ceiling above the $150 anchor — rationale documented internally.
     for (const usd of [100, 250, 500, 1000]) {
-      expect(creditsForLoadUsd(usd) / usd).toBeLessThanOrEqual(360 + 1e-9)
+      expect(creditsForLoadUsd(usd) / usd).toBeLessThan(347)
     }
-    expect(creditsForLoadUsd(1000)).toBe(360000)
+    expect(creditsForLoadUsd(1000)).toBe(346667)
   })
 
   it("every subscription tier stays cheaper per credit than the best load rate", () => {
     // Public plan prices (pricing-data.ts) vs monthly grants (TIER_CREDITS).
     // Subscribing must always beat loading on unit price — the ladder is the
     // acquisition funnel, not the volume discount.
-    const bestLoadUsdPerCredit = 1 / 360
+    const bestLoadUsdPerCredit = 150 / 52000
     const plans: Array<[number, number]> = [
-      [12, 4500], // basic
-      [29, 11000], // standard
+      [19, 7000], // starter
       [59, 23000], // pro
       [129, 52000], // business
     ]
     for (const [price, credits] of plans) {
       expect(price / credits).toBeLessThan(bestLoadUsdPerCredit)
     }
-  })
-})
-
-describe("frontend mirror stays in sync", () => {
-  it("pricing-data.ts carries the same anchors and ceiling", () => {
-    const fe = readFileSync(
-      path.resolve(__dirname, "../../../../../frontend/src/lib/pricing-data.ts"),
-      "utf8"
-    )
-    for (const a of LOAD_RATE_ANCHORS) {
-      expect(fe).toContain(`{ usd: ${a.usd}, credits: ${a.credits} }`)
-    }
-    expect(fe).toContain("MAX_LOAD_RATE_PER_USD = 360")
   })
 })

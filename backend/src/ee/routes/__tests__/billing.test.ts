@@ -55,6 +55,8 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
 }))
 
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  FIRST_MONTH_COUPONS: {},
+  STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: {
     "pri_basic": { plan: "basic", interval: "monthly" },
     "pri_standard": { plan: "standard", interval: "monthly" },
@@ -657,6 +659,25 @@ describe("POST /v1/billing/change-plan", () => {
     expect(profileWrites.some((p) => "storage_limit_bytes" in p)).toBe(false)
     // Basic has no private outputs: the setting returns to public in the tier's own write.
     expect(profileWrites).toContainEqual(expect.objectContaining({ tier: "basic", subscription_tier: "basic", public_outputs: true }))
+  })
+
+  it.each([
+    ["a discounted first month", { billing_reason: "subscription_create", total_discount_amounts: [{ amount: 1200 }] }, "none"],
+    ["a first month at the full price", { billing_reason: "subscription_create", total_discount_amounts: [] }, "create_prorations"],
+    ["a later month", { billing_reason: "subscription_cycle", total_discount_amounts: [{ amount: 1200 }] }, "create_prorations"],
+  ])("a downgrade in %s", async (_when, invoice, proration) => {
+    mockTables({
+      subscriptions: { single: { ...activeBasic, stripe_price_id: "pri_pro" } },
+      profiles: { single: { tier: "pro", subscription_tier: "pro", public_outputs: false } },
+    })
+    vi.mocked(stripe.subscriptions.retrieve).mockResolvedValue({ ...liveSub(), latest_invoice: "in_first" } as never)
+    vi.mocked(stripe.subscriptions.update).mockResolvedValue({ id: "sub_existing", pending_update: null, latest_invoice: "in_first" } as never)
+    vi.mocked(stripe.invoices.retrieve).mockResolvedValue(invoice as never)
+
+    const res = await app.inject({ method: "POST", url: "/v1/billing/change-plan", payload: { userId: "user-123", newPriceId: "pri_basic" } })
+
+    expect(res.statusCode).toBe(200)
+    expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_existing", expect.objectContaining({ proration_behavior: proration }))
   })
 
   it("a downgrade decides the private-outputs reset from the PROFILE's plan, not the subscription's price", async () => {

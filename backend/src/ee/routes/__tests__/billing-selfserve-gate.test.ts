@@ -47,6 +47,7 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
 }))
 
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: { pri_pro: { plan: "pro", interval: "monthly" } } as Record<string, unknown>,
   TOP_UPS: { pri_topup: 3300 } as Record<string, number>,
   getTierFromPriceId: () => "pro",

@@ -7,7 +7,7 @@ The `frontend/src/ee/` directory holds enterprise-tier UI: admin pages, billing 
 **Folder layout under `ee/`:**
 - `ee/app/(admin)/admin/<page>/page.tsx` — 17 admin pages (dashboard, users, jobs, usage, models, settings, etc.)
 - `ee/app/(dashboard)/billing/page.tsx` — billing/subscription page
-- `ee/components/credits/` — `CreditBalance`, `GenerateButton`, `CreditTopup`, `GetCreditsModal`, `InsufficientCreditsModal`, `StorageExceededModal`
+- `ee/components/credits/` — `CreditBalance`, `GenerateButton`, `GetCreditsModal`, `InsufficientCreditsModal`, `StorageExceededModal`
 - `ee/hooks/queries/` — `use-admin-queries`, `use-billing-queries`, `use-credits-queries`
 - `ee/hooks/` — `use-model-credits`, `use-providers-credits-sum`
 - `ee/layouts/admin-layout.tsx`

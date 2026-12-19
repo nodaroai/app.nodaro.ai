@@ -342,6 +342,7 @@
         "backend/src/ee/billing/model-pricing-write.ts",
         "backend/src/ee/billing/org-customer.ts",
         "backend/src/ee/billing/org-entitlements.ts",
+        "backend/src/ee/billing/packs-on-sale.ts",
         "backend/src/ee/billing/payment-guard/linked-lock.ts",
         "backend/src/ee/billing/payment-guard/policy.ts",
         "backend/src/ee/billing/payment-guard/rules.ts",
