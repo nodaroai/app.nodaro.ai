@@ -125,7 +125,8 @@ describe("assembly of complete recorded beats", () => {
     const word = beatWriter(plan, [{ ...scenes[0]!, audio }, scenes[1]], slots)!
     expect(word.schema.parse(one({ direction: "Golden light." })).clips[0]!.prompt).toContain("“Go”")
   })
-  it.each(["The rider lip-syncs", "A background vocalist sings"])("keeps %s attached to a single lyric", cue => {
+  it.each(["The rider lip-syncs", "A background vocalist sings", "A vocalist sings passionately",
+    "A vocalist sings a soaring line,", "A vocalist sings an emotional phrase,"])("keeps %s attached to a single lyric", cue => {
     const writer = beatWriter(plan, scenes, slots)!
     const text = writer.schema.parse(one({ direction: cue + " “l'été est là”." })).clips[0]!.prompt
     expect(text).toContain(cue + " “l'été est là”")

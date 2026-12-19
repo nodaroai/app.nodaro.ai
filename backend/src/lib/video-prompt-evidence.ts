@@ -276,7 +276,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
   return {
-    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection : ""),
-    ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief)) : writer?.schema,
+    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : ""),
+    ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief), approaches) : writer?.schema,
   }
 }
