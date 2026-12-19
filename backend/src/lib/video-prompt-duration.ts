@@ -70,13 +70,22 @@ export function fitsTimeline(value: unknown, target: { endMs: number; maxSeconds
 export function editDirection(target: ReturnType<typeof targetTimeline>, shotCount = 0) {
   if (!target) return ""
   const seconds = Math.min(target.endMs / 1000, target.maxSeconds)
+  const single = target.endMs <= target.maxSeconds * 1000
+  const hold = Math.min(5, seconds / 5)
+  const landing = single
+    ? `Make it fully readable by ${Number((seconds - hold).toFixed(1))}s and keep it clear for at least ${hold}s through the end.`
+    : "Use the final clip’s local clock. Reserve its last fifth, up to 5s, for a fully readable view."
+  const approach = target.expanding && single
+    ? " For simple opening travel, stay within the original running time of the approach. Spend the extra time on later actions and the ending."
+    : ""
   const words = Math.min(900, 240 + Math.round(seconds * 20))
-  const perBeat = shotCount > 0 && shotCount <= (words - 60) / 20 && target.endMs <= target.maxSeconds * 1000
+  const perBeat = shotCount > 0 && shotCount <= (words - 60) / 20 && single
     ? ` With all beats retained that is about ${Math.floor((words - 60) / shotCount)} words per beat on average. Reallocate by complexity when necessary.` : ""
   return `
 Final editing pass within this response. Keep all required fields. Limit English direction to ${words} words per clip, excluding verbatim speech and lyrics. Write a one-line story and shared look, sound and camera rules in 60 words combined. Divide the remaining ${words - 60} words among the retained beats.${perBeat} Count inserted actions too. Treat evidence as a checklist. Before returning, silently shorten any overlong draft by removing repeated language, never truncating a beat, reference or spoken line.
 Write compact production notes, not narrative paragraphs. For each beat use two or three short sentences: subject and action, camera path and reveal, synchronized cue if any. Include essential timed checkpoints inline. State continuous camera movement, light, grade, mood and score once globally unless they actually change. Never repeat an inserted action. Use direction for its timing or distinct follow-through.
 Name each subject and its defining details once per clip. Then state only changes. Combine the movement, its physical contact and the camera destination in a few precise clauses. Describe a continuous transition once across the join. Drop repeated framing labels, generic adjectives, inventories of what leaves frame and closing summaries. Preserve the actual path, material, ownership, reveal order, reference tokens, speaker, exact retained words and sync. Keep deliberate stillness.
 ${target.expanding ? `Plan the extra seconds before writing. Keep speech and song at performance speed and each phrase once. Give extra time to existing approach, contact, follow-through, reaction and settling, using the source movement and direction. Let instrumental backing or room tone continue where present. Avoid uniformly slowing all motion, looping gestures, new actions and invented dialogue. Time at least one meaningful intermediate state where the movement develops. Never replay a completed action at the next boundary.` : "When time is tight, use one precise motion and landing per brief beat. Allow a vocal phrase to span visual beats at natural tempo. Never squeeze an entire line into a short reveal."}
-If the ending reveals a title, mark or finished product, say when it becomes fully readable and how long it stays clear through the end. Where the action permits, reserve the last ${Math.min(2, Math.round(seconds * 1.5) / 10)}s for that view. Do not add a title or freeze a moving ending. Check all action times against the final local windows. Never print these instructions or word counts.`
+For linked reveals, start moving immediately where possible. Give early arrival deadlines in the action itself: the next subject is already visible by the join. Use the next beat for what it does. Shorten empty travel before compressing later actions.${approach}
+If the ending reveals a title, mark or finished product, plan backwards from its clear view where the action permits. ${landing} Time each prerequisite earlier, in source order. If lettering is revealed on an opening eye, show the eye fully open before the lettering appears. Never add an eye, text or a freeze. Preserve deliberate overlaps and explicit timing. Check all action times against the final local windows. Never print these instructions or word counts.`
 }
