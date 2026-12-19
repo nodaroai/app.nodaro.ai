@@ -1,7 +1,7 @@
 import { beatDirection, beatWriter, sungWords } from "./video-prompt-beats.js"
 import { shortEditDirection, shortEditSchema } from "./video-prompt-short-edit.js"
 import { referenceDirection } from "./video-prompt-references.js"
-import { targetTimeline } from "./video-prompt-duration.js"
+import { editDirection, targetTimeline } from "./video-prompt-duration.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
 import { TRASHED_JOB_COLUMN } from "./public-job-data.js"
 import { getStyleTerm } from "@nodaro/prompts/pickers"
@@ -199,8 +199,8 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   if (selection.technique !== false) {
     const content = withLook(edit([]))
     return target?.shorten
-      ? { system: system + shortEditDirection, ratio, target, content, beatSchema: shortEditSchema(JSON.parse(content)) }
-      : { system, ratio, target, content }
+      ? { system: system + shortEditDirection + editDirection(target, selection.shots?.length), ratio, target, content, beatSchema: shortEditSchema(JSON.parse(content)) }
+      : { system: system + editDirection(target, selection.shots?.length), ratio, target, content }
   }
   const { data, error } = await supabase.from("jobs").select("input_data,output_data")
     .eq("id", id).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null).eq("status", "completed")
@@ -276,7 +276,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
   return {
-    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : ""),
+    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : "") + editDirection(target, selection.shots?.length),
     ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief), approaches) : writer?.schema,
   }
 }

@@ -2626,7 +2626,7 @@ export const VIDEO_ANALYSIS_LEGACY_MODELS: Record<string, VideoAnalysisModelTier
  * NOT published here (Apache irrevocability; only the wire vocabulary below is
  * contract — the engine lives in the private analysis plugin).
  */
-export const VIDEO_ANALYSIS_MIXED_TIERS = ["mixed", "mixed-fast", "smart"] as const
+export const VIDEO_ANALYSIS_MIXED_TIERS = ["mixed", "mixed-fast", "smart", "lite"] as const
 export type VideoAnalysisMixedTier = (typeof VIDEO_ANALYSIS_MIXED_TIERS)[number]
 /**
  * `smart` is an ENGINE-PLAN sentinel like the mixed tiers — it names a plan, not a
@@ -2646,13 +2646,14 @@ export type VideoAnalysisMixedTier = (typeof VIDEO_ANALYSIS_MIXED_TIERS)[number]
  * published here; only the wire vocabulary is contract.
  */
 /** UI/listing order — recommended (smart) first, then `ultra`, the other high-accuracy tier. */
-export const VIDEO_ANALYSIS_TIER_ORDER = ["smart", "ultra", "pro", "fast", "mixed", "mixed-fast"] as const
+export const VIDEO_ANALYSIS_TIER_ORDER = ["smart", "lite", "ultra", "pro", "fast", "mixed", "mixed-fast"] as const
 export type VideoAnalysisTier = (typeof VIDEO_ANALYSIS_TIER_ORDER)[number]
 export const DEFAULT_VIDEO_ANALYSIS_TIER: VideoAnalysisTier = "pro"
 export const DEFAULT_VIDEO_ANALYSIS_MODEL: string = VIDEO_ANALYSIS_TIERS[DEFAULT_VIDEO_ANALYSIS_TIER]
 /** Neutral, vendor-free display labels for the UI. */
 export const VIDEO_ANALYSIS_TIER_LABELS: Record<VideoAnalysisTier, string> = {
   smart: "Smart",
+  lite: "Lite",
   ultra: "Ultra",
   fast: "Fast",
   pro: "Pro",

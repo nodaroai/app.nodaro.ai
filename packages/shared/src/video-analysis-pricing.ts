@@ -124,8 +124,8 @@ export function pickVideoAnalysisBucket(durationSec: number): number {
 }
 
 export function buildVideoAnalysisCreditId(model: string, durationSec?: number): string {
-  if (model === "smart" && durationSec !== undefined && durationSec > 0) {
-    return `video-analysis:smart:${Math.min(VIDEO_ANALYSIS_MAX_DURATION_SEC, Math.ceil(durationSec))}s`
+  if ((model === "smart" || model === "lite") && durationSec !== undefined && durationSec > 0) {
+    return `video-analysis:${model}:${Math.min(VIDEO_ANALYSIS_MAX_DURATION_SEC, Math.ceil(durationSec))}s`
   }
   const bucket = durationSec !== undefined && durationSec > 0
     ? pickVideoAnalysisBucket(Math.min(durationSec, VIDEO_ANALYSIS_MAX_DURATION_SEC))
@@ -146,7 +146,20 @@ export const SMART_SHORT_PRICES: Record<string, number> = {
   "video-analysis:smart:30s": 453,
 }
 
-export function smartAnalysisSpan(id: string) {
+export function smartAnalysisSpan(id: string): { rows: string[]; gateRow: string; base(rowOf: (key: string) => number | undefined): number | undefined } | undefined {
+  // Lite follows the same live anchors, including locks and charged rounding.
+  const lite = /^video-analysis:lite:([1-9]\d{0,2})s$/.exec(id)
+  if (lite && Number(lite[1]) <= VIDEO_ANALYSIS_MAX_DURATION_SEC) {
+    const key = buildVideoAnalysisCreditId("smart", Number(lite[1]))
+    const span = smartAnalysisSpan(key)
+    return {
+      rows: span?.rows ?? [key], gateRow: span?.gateRow ?? key,
+      base(rowOf: (key: string) => number | undefined): number | undefined {
+        const smart = span ? span.base(rowOf) : rowOf(key)
+        return smart === undefined ? undefined : Math.ceil(smart * 3 / 5)
+      },
+    }
+  }
   const match = /^video-analysis:smart:([1-9]\d{0,2})s$/.exec(id)
   if (!match) return
   const sec = Number(match[1])

@@ -94,3 +94,32 @@ describe("thinkingLevel on the direct Google lane", () => {
     expect(JSON.stringify(sent.config.responseJsonSchema)).toContain('"enum":["happy","sad"]')
   })
 })
+
+it("preserves native analysis settings without enabling a public direct Neon lane", async () => {
+  const { resolveModel, deriveParams } = await import("../../llm/params.js")
+  const modelId = "gemini-4-neon"
+  expect(resolveModel({ ...REQ, modelId }).directGeminiModel).toBeUndefined()
+  for (const analysisOutput of ["json", "schema"] as const) {
+    const lite = analysisOutput === "json"
+    const req = {
+      ...REQ, modelId, analysisOutput, requireLane: "direct" as const,
+      jsonSchema: { name: "result", schema: { type: "object", properties: { name: { type: "string" } } } },
+      ...(lite ? { maxTokens: 30000 } : { temperature: 0.5, topP: 1, reasoningEffort: "high" as const, maxTokens: 65536 }),
+    }
+    const model = resolveModel(req)
+    generateContent.mockResolvedValue(ok())
+    await callGeminiDirect(model, req, deriveParams(model, req))
+    const sent = generateContent.mock.calls.at(-1)![0]
+    expect(sent.model).toBe(modelId)
+    expect(sent.config.responseMimeType).toBe("application/json")
+    expect(sent.config.maxOutputTokens).toBe(req.maxTokens)
+    if (lite) {
+      expect(sent.config.responseJsonSchema).toBeUndefined()
+      expect(sent.config.temperature).toBeUndefined()
+      expect(sent.config.thinkingConfig).toBeUndefined()
+    } else {
+      expect(sent.config.responseJsonSchema).toBeDefined()
+      expect(sent.config).toMatchObject({ temperature: 0.5, topP: 1, thinkingConfig: { thinkingLevel: "HIGH" } })
+    }
+  }
+})

@@ -5131,8 +5131,12 @@ The writer favors keeping the transitions that connect a continuous camera move.
 It can shorten the travel between reveals or omit whole vocal phrases to fit.
 A smaller reduction keeps all scenes and tightens pauses. Within a single clip,
 the writer can give a complex action more time by shortening its setup.
-Expansion gives actions
-more time, developing movement and camera paths above 150% without adding scenes.
+Expansion gives existing actions and reactions more time. Above 150%, the
+writer develops intermediate movement and camera paths without adding scenes.
+When an expansion fits a single clip, the writer uses the selected footage’s
+original timing to plan the new scene lengths. Extra time can go to a
+particular gesture or reveal while speech keeps its cadence. Retimed prompts aim to describe shared details once
+and leave a final title or product in view long enough to read.
 **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.
 The selected footage and the price basis stay the same.

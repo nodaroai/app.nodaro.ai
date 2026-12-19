@@ -123,6 +123,17 @@ describe("toolkit.llm forwards every tuning field", () => {
   // rides through for free — this test is what fails if a per-block mapping
   // layer is ever introduced and forgets it, which would silently return every
   // analysis at Gemini's 1 fps default.
+  it.each(["lite", "planned"])("pins native Neon analysis for %s", async reason => {
+    await buildToolkit().llm.completeStructuredMultimodal({
+      model: "gemini-4-neon", requireLane: "direct",
+      analysisRoute: { window: 0, roll: 0, reason, waitMs: 0 },
+      messages: [{ role: "user", content: [{ type: "video", url: "https://x/y.mp4" }] }],
+    }, {})
+    expect(mockStructured.mock.calls[0]![0]).toMatchObject({
+      requireLane: "direct", analysisOutput: reason === "lite" ? "json" : "schema",
+    })
+  })
+
   it("forwards a video block's fps sampling rate untouched", async () => {
     const tk = buildToolkit()
     await tk.llm.completeStructuredMultimodal(

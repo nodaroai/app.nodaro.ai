@@ -29,9 +29,12 @@ function vocalQuotes(content: string, written = false) {
   // Only broaden matching for generated prose compared with known lyrics.
   // Leave extraction from source music descriptions strict.
   const intro = written
-    ? /\b(?:(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b(?:\s+[\p{L}-]+ly)?|(?:vocalist|singer|choir|voice)\b(?=\s+(?:builds|carries|delivers|reaches|sustains|holds|returns|swells|rises)\b))(?:(?:\s+[\p{L}-]+){0,7}\s+(?:words|line|phrase|lyrics?))?\s*[:,-]?\s*(["“'‘«])/giu
+    ? /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping|(?:vocalist|singer|choir|voice)\s+(?:builds|carries|delivers|reaches|sustains|holds|returns|swells|rises))\b(?:\s+[\p{L}-]+){0,8}\s*[:,-]?\s*(["“'‘«])/giu
     : /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b\s*(?:the (?:words|line|lyrics?)\s*)?[:,-]?\s*(["“'‘«])/giu
   for (let m = intro.exec(content); m; m = intro.exec(content)) {
+    // Delivery and language can precede a known lyric. Do not cross
+    // into a different attribution, title or printed text in that clause.
+    if (written && /\b(?:says?|speaks?|whispers?|shouts?|asks?|replies|talks?|reads?|writes?|called|titled|named|title|sign|caption|text|logo|dialogue)\b/i.test(m[0])) continue
     const open = m[1]!
     const close = open === "“" ? "”" : open === "‘" ? "’" : open === "«" ? "»" : open
     const start = intro.lastIndex
@@ -143,7 +146,11 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
       spoken: scene?.audio?.some(a => a.mode === "speech"),
       continuous: shot.exit?.edit === "continue same take without a cut" }
   })
-  if (!facts.some(f => f.action || f.lyrics.length) ||
+  // Only an intact single clip can move boundaries without changing
+  // which actions or vocal phrases belong to a split shot.
+  const flexible = typeof plan.sourceTotalMs === "number" && plan.sourceTotalMs !== plan.totalMs &&
+    plan.totalMs <= plan.maxSeconds * 1000 && facts.length > 1
+  if ((!flexible && !facts.some(f => f.action || f.lyrics.length)) ||
     facts.some((f, i) => !(f.end > f.start) || f.start !== (facts[i - 1]?.end ?? 0)) ||
     facts.at(-1)?.end !== plan.totalMs) return
   const recordedBeats = facts.map(({ shot, action, lyrics, ids }) => ({
@@ -151,11 +158,8 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
   }))
   const instructions = typeof plan.instructions === "string" ? plan.instructions : ""
   const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
-  // Only an intact single clip can move boundaries without changing
-  // which actions or vocal phrases belong to a split shot.
-  const flexible = (plan.sourceTotalMs ?? 0) > plan.totalMs && plan.totalMs <= plan.maxSeconds * 1000 && facts.length > 1
   const pacing = flexible ? `
-For this shortened single clip set an absolute endMs for every beat, strictly increasing to the exact target. The supplied scaled times are a starting layout. Redistribute time among these same beats for contact, natural speech and a readable ending. Map each frame and action proportionally WITHIN its revised beat. Do not scale the clip again.` : ""
+For this single retimed clip set an absolute endMs for every beat, strictly increasing to the exact target. Keep every shot. Redistribute time among these same beats for contact, natural speech and a readable ending. Map observed frames and actions into their revised beat, keeping their order. Use only the new times in prose. Do not scale the clip again.` : ""
   const schema = draft(flexible).transform(({ clips }, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message })
