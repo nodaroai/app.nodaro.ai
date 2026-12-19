@@ -37,6 +37,9 @@ export const PRICING_PAGE_CONTENT_LIMITS = {
   note: 500,
   label: 200,
   typedPrice: 40,
+  rivals: 60,
+  rivalText: 120,
+  url: 500,
 } as const
 
 const L = PRICING_PAGE_CONTENT_LIMITS
@@ -63,6 +66,32 @@ export const pricingPageRowSchema = z.object({
 const planStruckSchema = z.object({ monthly: z.string().max(L.typedPrice), yearly: z.string().max(L.typedPrice), label: localized(L.label) })
 const packStruckSchema = z.object({ price: z.string().max(L.typedPrice), label: localized(L.label) })
 
+/**
+ * The comparison with other makers' plans. Their names and prices are content
+ * an admin writes and checks, never code. Figures are kept as typed; what does
+ * not read is not shown (comparison.ts).
+ */
+export const pricingPageComparisonSchema = z.object({
+  ours: z.string().max(L.rivalText),
+  priceId: z.string().max(200),
+  planId: z.string().max(40),
+  checkedAt: z.string().max(L.typedPrice),
+  methodUrl: z.string().max(L.url),
+  rivals: z
+    .array(
+      z.object({
+        key: z.string().min(1).max(64),
+        maker: z.string().max(L.rivalText),
+        plan: z.string().max(L.rivalText),
+        price: z.string().max(L.typedPrice),
+        results: z.string().max(L.typedPrice),
+        band: z.boolean(),
+      }),
+    )
+    .max(L.rivals),
+  lacking: z.array(z.object({ key: z.string().min(1).max(64), planId: z.string().max(40), maker: z.string().max(L.rivalText), plan: z.string().max(L.rivalText) })).max(L.rivals),
+})
+
 export const pricingPageContentSchema = z.object({
   rows: z.array(pricingPageRowSchema).max(L.rows),
   /** Catalog model ids left out of the full table. */
@@ -78,9 +107,12 @@ export const pricingPageContentSchema = z.object({
     images: z.number().int().min(0).max(100_000),
     videos: z.number().int().min(0).max(100_000),
   }),
+  /** Absent in content saved before it existed, and while there is none. */
+  comparison: pricingPageComparisonSchema.optional(),
 })
 
 export type PricingPageContent = z.infer<typeof pricingPageContentSchema>
+export type PricingPageComparisonContent = z.infer<typeof pricingPageComparisonSchema>
 export type PricingPageRow = z.infer<typeof pricingPageRowSchema>
 export type PricingPageLocalized = Partial<Record<PricingPageLocale, string>>
 

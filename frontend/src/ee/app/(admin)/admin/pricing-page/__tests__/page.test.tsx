@@ -411,3 +411,27 @@ describe("the screen", () => {
     expect(await axeViolations(container)).toEqual([])
   })
 })
+
+describe("the comparison with other makers", () => {
+  it("is typed row by row, says it is not shown until it reads whole, and is saved as typed", async () => {
+    const user = userEvent.setup()
+    const { container } = renderPage()
+    const section = (await screen.findByRole("heading", { name: "Comparison with other makers" })).closest("section") as HTMLElement
+    expect(within(section).queryByRole("status")).toBeNull()
+    await user.type(within(section).getByRole("textbox", { name: "Our name" }), "Us")
+    expect(within(section).getByRole("status")).toHaveTextContent("Not shown: something is missing")
+    await user.selectOptions(within(section).getByRole("combobox", { name: "Our plan" }), "pro")
+    await user.selectOptions(within(section).getByRole("combobox", { name: "Counted in (a model on the cards)" }), "seedance-2:8s:720p")
+    await user.click(within(section).getAllByRole("button", { name: "Add a row" })[0]!)
+    const table = within(section).getByRole("table", { name: "Other makers’ plans" })
+    await user.type(within(table).getByRole("textbox", { name: "Maker" }), "Maker A")
+    await user.type(within(table).getByRole("textbox", { name: "Price a month" }), "soon")
+    await user.click(within(table).getByRole("checkbox", { name: "In the strip" }))
+    expect(await axeViolations(container)).toEqual([])
+    await user.click(screen.getAllByRole("button", { name: "Save" })[0]!)
+    await waitFor(() => expect(sentTo("PUT", "/v1/admin/pricing-page")).toHaveLength(1))
+    expect(sentTo("PUT", "/v1/admin/pricing-page")[0]!.content.comparison).toMatchObject({
+      ours: "Us", planId: "pro", priceId: "seedance-2:8s:720p", rivals: [{ maker: "Maker A", price: "soon", band: true }], lacking: [],
+    })
+  })
+})

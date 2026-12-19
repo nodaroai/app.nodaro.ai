@@ -214,3 +214,29 @@ export const packCredits = (n: string): Words => ({ en: `${n} credits`, he: `${n
 export const struckMonthlyAria = (plan: string): Words => ({ en: `Struck price, monthly billing, ${plan}`, he: `מחיר מחוק בתשלום חודשי, ${plan}` })
 export const struckYearlyAria = (plan: string): Words => ({ en: `Struck price, yearly billing, ${plan}`, he: `מחיר מחוק בתשלום שנתי, ${plan}` })
 export const struckPackAria = (pack: string): Words => ({ en: `Struck price, pack ${pack}`, he: `מחיר מחוק, חבילת ${pack}` })
+
+export const CMP = {
+  heading: { en: "Comparison with other makers", he: "השוואה ליצרנים אחרים" },
+  sub: {
+    en: "Regular monthly prices only, never a sale. Shown once every field here is filled, the date is a day, and at least one row is marked for the strip.",
+    he: "רק מחירים חודשיים רגילים, אף פעם לא מבצע. ההשוואה מוצגת כשכל השדות כאן מלאים, התאריך הוא יום אמיתי, ולפחות שורה אחת מסומנת לרצועה.",
+  },
+  on: { en: "Shown on the page now", he: "מוצגת בדף עכשיו" },
+  off: { en: "Not shown: something is missing", he: "לא מוצגת: משהו חסר" },
+  ours: { en: "Our name", he: "השם שלנו" },
+  unit: { en: "Counted in (a model on the cards)", he: "נספר לפי (מודל מהכרטיסים)" },
+  plan: { en: "Our plan", he: "התוכנית שלנו" },
+  checkedAt: { en: "Prices checked on", he: "המחירים נבדקו ב-" },
+  method: { en: "How we compared (https link)", he: "איך השווינו (קישור https)" },
+  choose: { en: "Choose", he: "בחירה" },
+  rivals: { en: "Other makers’ plans", he: "התוכניות של האחרים" },
+  maker: { en: "Maker", he: "יצרן" },
+  theirPlan: { en: "Plan", he: "תוכנית" },
+  price: { en: "Price a month", he: "מחיר לחודש" },
+  results: { en: "Results a month", he: "תוצאות בחודש" },
+  band: { en: "In the strip", he: "ברצועה" },
+  lacking: { en: "Plans of theirs without this model", he: "תוכניות שלהם בלי המודל הזה" },
+  lackingSub: { en: "Written on our card: included here, not in theirs.", he: "נכתב בכרטיס שלנו: כלול אצלנו, ולא אצלם." },
+  add: { en: "Add a row", he: "הוספת שורה" },
+  remove: { en: "Remove", he: "הסרה" },
+} as const satisfies Readonly<Record<string, Words>>

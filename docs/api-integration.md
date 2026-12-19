@@ -6179,7 +6179,9 @@ account's runs. The shape, with placeholders for the figures:
 
 | Field | Meaning |
 |---|---|
-| `data` | The plans: the free plan first, then the paid plans from the smallest. `id` is stable (`free`, `basic`, `standard`, `pro`, `business`). |
+| `data` | The plans: the free plan first, then the paid plans from the smallest. `id` is stable (`free`, `basic`, `starter`, `standard`, `pro`, `business`); only plans on sale are listed. |
+| `offSale` | Plans no longer sold that subscriptions still renew on, in the same shape: to show a subscriber their own plan, never to offer. Absent while there are none. |
+| `prices.monthly.firstMonth` | `{ amount, couponId }`: what an account that never paid for a plan pays for the first month, with the month's full credits; the next month is `amount`. Checkout applies it by itself, and only for such an account. Absent on a plan without one. |
 | `prices` | `null` for the free plan. Otherwise `monthly` and `yearly`: `amount` in the currency's major unit, `currency` an ISO-4217 code, and `yearly.perMonth` the yearly amount spread over its months. A price Stripe cannot sell right now (it could not be read, or it is archived) is `null` — show it as unavailable, never as free. |
 | `prices.*.credits` | What the price grants: `{ amount, per }`, `per` being `"month"` or `"year"`. A yearly price grants the plan's credits every month, as a monthly price does; unused subscription credits expire at each monthly reset, and top-up credits are untouched. `null` when the price does not state it. |
 | `signupCredits` | The free plan's one-time grant at sign-up; `null` on a paid plan, whose credits come with each price. |
@@ -6270,6 +6272,8 @@ values. The shape, with placeholders:
 | Field | Meaning |
 |---|---|
 | `plans` | The paid plans on sale, smallest first. `monthly` or `yearly` is `null` while that price cannot be sold: show it as unavailable, never as free. `yearly.savesPerYear` is twelve monthly payments less the yearly price (`null` when yearly billing saves nothing). |
+| `monthly.firstMonth` | `{ price, offerId }`: a new customer's first month on that plan, then `monthly.price`. Absent or `null` on a plan without one. |
+| `comparison` | Other makers' plans beside the plans here, as an administrator wrote them: `ours` (the name this platform's rows carry), `priceId` (what the rows count, one of `cardModels`), `planId` (the plan compared), `checkedAt` (the day the other prices were read), `rivals` (`{ maker, plan, price, results, band }`, regular monthly prices; `band` marks those shown beside the cards), `lacking` (`{ planId, maker, plan }`: plans of theirs without that model) and `methodUrl` (`null` where there is none). Absent when there is none. |
 | `<text>` | A wording: `default` for every page language (`en`, `de`, `es`, `he`, `ja`, `ko`, `pt-BR`), and `byLocale` only for a language worded otherwise (a translation is sent only where it differs). A language's wording is `byLocale[locale] ?? default`; `pricingPageTextIn(text, locale)` (`@nodaro/shared/pricing-page`) reads it. `""` is nothing to show; a model's `name` is never empty (its own name where nobody wrote another). |
 | `struck` | A price to show struck through beside the actual one, only ever higher than it. `source: "admin"` is the price an administrator set, with its `label` (`""` where none); on yearly billing with none set, the plan's monthly price shows struck (`source: "monthly-price"`, no label). |
 | `features` | What the plan includes, each read from the rule that applies it: results carry a `watermark` (free plan only), creations can be kept private (`privateCreations`), no active model is held back from the plan (`allModels`), the longest video it allows (`videoSecondsLimit`, `null` for no limit), generations running at once (`parallelRuns`) and storage (`storageBytes`). `freePlan` carries the same, to compare with. |
@@ -6292,7 +6296,10 @@ values. The shape, with placeholders:
 **The signed-in account's plan.** `GET /v1/billing/subscription` (Cloud only)
 answers a signed-in session, a personal API token without a workflow limit, or
 an app's OAuth token; a workflow-limited key gets `403 forbidden` and a billing
-integration key `403 billing_key_scope`. It answers `{ data, effectiveTier }`.
+integration key `403 billing_key_scope`. It answers `{ data, effectiveTier }`,
+and `firstMonthEligible`: whether the account may take a plan's first-month
+price (it never paid for a plan; a credit pack does not count). It is left out
+when that could not be read, and where the deployment pays.
 `data` is the account's live subscription (one whose `status` is `active`, `trialing`, `past_due` or `unpaid`), or its latest one when none is live — `tier`, `status` (`active`,
 `trialing`, `past_due`, `unpaid` (payment retries ended without payment), `paused`, `canceled`, `incomplete`, `incomplete_expired` or `expired`),
 `current_period_start`, `current_period_end`, `cancel_at_period_end`,

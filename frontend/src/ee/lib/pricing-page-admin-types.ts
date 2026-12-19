@@ -43,6 +43,33 @@ export interface PackStruck {
   readonly label: Localized
 }
 
+/** Another maker's plan, as typed: the page leaves out a row that does not read. */
+export interface RivalRow {
+  readonly key: string
+  readonly maker: string
+  readonly plan: string
+  readonly price: string
+  readonly results: string
+  readonly band: boolean
+}
+
+export interface LackingRow {
+  readonly key: string
+  readonly planId: string
+  readonly maker: string
+  readonly plan: string
+}
+
+export interface ComparisonContent {
+  readonly ours: string
+  readonly priceId: string
+  readonly planId: string
+  readonly checkedAt: string
+  readonly methodUrl: string
+  readonly rivals: readonly RivalRow[]
+  readonly lacking: readonly LackingRow[]
+}
+
 export interface PricingPageContent {
   readonly rows: readonly ContentRow[]
   readonly tableHidden: readonly string[]
@@ -52,6 +79,7 @@ export interface PricingPageContent {
     readonly packs: Readonly<Record<string, PackStruck>>
   }
   readonly start: { readonly makes: PricingPageMakes; readonly images: number; readonly videos: number }
+  readonly comparison?: ComparisonContent
 }
 
 export interface PricingPageSaved {
@@ -94,6 +122,9 @@ export const PRICING_PAGE_CONTENT_LIMITS = {
   note: 500,
   label: 200,
   typedPrice: 40,
+  rivals: 60,
+  rivalText: 120,
+  url: 500,
 } as const
 
 export interface RowReport {
