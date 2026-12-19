@@ -73,10 +73,10 @@ export function ComparisonSection({ value = EMPTY_COMPARISON, plans, units, show
 
       <h3 className="text-base font-medium">{say(CMP.rivals)}</h3>
       <div className="overflow-x-auto rounded-lg border">
-        <table aria-label={say(CMP.rivals)} className="w-full min-w-[720px] border-collapse text-sm">
+        <table aria-label={say(CMP.rivals)} className="w-full min-w-[900px] border-collapse text-sm">
           <thead>
             <tr className="bg-muted/50 text-xs text-muted-foreground">
-              {[CMP.maker, CMP.theirPlan, CMP.price, CMP.results, CMP.band].map((words) => (
+              {[CMP.maker, CMP.theirPlan, CMP.price, CMP.results, CMP.logo, CMP.band].map((words) => (
                 <th key={words.en} scope="col" className="p-2.5 text-start font-medium">{say(words)}</th>
               ))}
               <th scope="col" className="p-2.5"><span className="sr-only">{say(CMP.remove)}</span></th>
@@ -89,6 +89,9 @@ export function ComparisonSection({ value = EMPTY_COMPARISON, plans, units, show
                 <td className="p-2">{text(row.plan, say(CMP.theirPlan), LIMITS.rivalText, (plan) => rival(row.key, { plan }))}</td>
                 <td className="p-2">{text(row.price, say(CMP.price), LIMITS.typedPrice, (price) => rival(row.key, { price }), true)}</td>
                 <td className="p-2">{text(row.results, say(CMP.results), LIMITS.typedPrice, (results) => rival(row.key, { results }), true)}</td>
+                <td className="p-2">
+                  <input type="url" dir="ltr" className={INPUT} aria-label={say(CMP.logo)} maxLength={LIMITS.url} value={row.logoUrl ?? ""} onChange={(e) => rival(row.key, { logoUrl: e.target.value })} />
+                </td>
                 <td className="p-2"><input type="checkbox" className="h-5 w-5" aria-label={say(CMP.band)} checked={row.band} onChange={(e) => rival(row.key, { band: e.target.checked })} /></td>
                 <td className="p-2"><button type="button" className={BUTTON} onClick={() => set({ rivals: without(value.rivals, row.key) })}>{say(CMP.remove)}</button></td>
               </tr>
@@ -96,7 +99,7 @@ export function ComparisonSection({ value = EMPTY_COMPARISON, plans, units, show
           </tbody>
         </table>
       </div>
-      <button type="button" className={BUTTON} disabled={value.rivals.length >= LIMITS.rivals} onClick={() => set({ rivals: [...value.rivals, { key: crypto.randomUUID(), maker: "", plan: "", price: "", results: "", band: false }] })}>
+      <button type="button" className={BUTTON} disabled={value.rivals.length >= LIMITS.rivals} onClick={() => set({ rivals: [...value.rivals, { key: crypto.randomUUID(), maker: "", plan: "", price: "", results: "", band: false, logoUrl: "" }] })}>
         {say(CMP.add)}
       </button>
 

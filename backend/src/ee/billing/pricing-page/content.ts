@@ -86,6 +86,8 @@ export const pricingPageComparisonSchema = z.object({
         price: z.string().max(L.typedPrice),
         results: z.string().max(L.typedPrice),
         band: z.boolean(),
+        /** The address of the maker's mark. Optional: content saved before it was a field has none. */
+        logoUrl: z.string().max(L.url).optional(),
       }),
     )
     .max(L.rivals),

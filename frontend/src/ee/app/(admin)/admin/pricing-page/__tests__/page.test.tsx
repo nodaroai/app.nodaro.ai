@@ -426,12 +426,13 @@ describe("the comparison with other makers", () => {
     const table = within(section).getByRole("table", { name: "Other makers’ plans" })
     await user.type(within(table).getByRole("textbox", { name: "Maker" }), "Maker A")
     await user.type(within(table).getByRole("textbox", { name: "Price a month" }), "soon")
+    await user.type(within(table).getByRole("textbox", { name: "Logo address (https)" }), "https://cdn.example.com/a.svg")
     await user.click(within(table).getByRole("checkbox", { name: "In the strip" }))
     expect(await axeViolations(container)).toEqual([])
     await user.click(screen.getAllByRole("button", { name: "Save" })[0]!)
     await waitFor(() => expect(sentTo("PUT", "/v1/admin/pricing-page")).toHaveLength(1))
     expect(sentTo("PUT", "/v1/admin/pricing-page")[0]!.content.comparison).toMatchObject({
-      ours: "Us", planId: "pro", priceId: "seedance-2:8s:720p", rivals: [{ maker: "Maker A", price: "soon", band: true }], lacking: [],
+      ours: "Us", planId: "pro", priceId: "seedance-2:8s:720p", rivals: [{ maker: "Maker A", price: "soon", band: true, logoUrl: "https://cdn.example.com/a.svg" }], lacking: [],
     })
   })
 })

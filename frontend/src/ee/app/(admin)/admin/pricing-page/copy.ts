@@ -233,6 +233,7 @@ export const CMP = {
   maker: { en: "Maker", he: "יצרן" },
   theirPlan: { en: "Plan", he: "תוכנית" },
   price: { en: "Price a month", he: "מחיר לחודש" },
+  logo: { en: "Logo address (https)", he: "כתובת הלוגו (https)" },
   results: { en: "Results a month", he: "תוצאות בחודש" },
   band: { en: "In the strip", he: "ברצועה" },
   lacking: { en: "Plans of theirs without this model", he: "תוכניות שלהם בלי המודל הזה" },

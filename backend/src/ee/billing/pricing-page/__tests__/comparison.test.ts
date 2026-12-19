@@ -25,6 +25,14 @@ describe("comparisonOf", () => {
   it("leaves out a row that does not read, and a plan here that is not on sale", () => {
     expect(of({ rivals: [...TYPED.rivals, { key: "d", maker: "Maker C", plan: "X", price: "soon", results: "5", band: true }], lacking: [{ ...TYPED.lacking[0]!, planId: "gone" }] })).toMatchObject({ rivals: [{ plan: "Mid" }, { plan: "Big" }], lacking: [] })
   })
+  it("carries a maker's mark only from an https address, and keeps the row without it", () => {
+    const [first, second] = TYPED.rivals
+    const rivals = [{ ...first!, logoUrl: " https://cdn.example.com/a.svg " }, { ...second!, logoUrl: "http://cdn.example.com/b.svg" }]
+    const shown = of({ rivals })!.rivals
+    expect(shown.map((row) => row.logoUrl)).toEqual(["https://cdn.example.com/a.svg", undefined])
+    for (const logoUrl of ["", "a.svg", "javascript:alert(1)"]) expect(of({ rivals: [{ ...first!, logoUrl }] })!.rivals[0]).not.toHaveProperty("logoUrl")
+  })
+
   it.each([
     ["no name of ours", { ours: " " }], ["a unit no card shows", { priceId: "other" }], ["a plan not on sale", { planId: "gone" }],
     ["a day that does not exist", { checkedAt: "2026-02-31" }], ["no row in the band", { rivals: [TYPED.rivals[1]!] }],

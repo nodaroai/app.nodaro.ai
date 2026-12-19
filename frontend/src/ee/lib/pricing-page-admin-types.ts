@@ -51,6 +51,8 @@ export interface RivalRow {
   readonly price: string
   readonly results: string
   readonly band: boolean
+  /** The address (https) of the maker's mark; absent in content saved before it was a field. */
+  readonly logoUrl?: string
 }
 
 export interface LackingRow {

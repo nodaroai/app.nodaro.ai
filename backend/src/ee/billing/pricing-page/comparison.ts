@@ -47,7 +47,9 @@ export function comparisonOf(
     const name = row.plan.trim()
     const price = typedPrice(row.price)
     const results = typedCount(row.results)
-    return maker && name && price !== null && results !== null ? [{ maker, plan: name, price, results, band: row.band }] : []
+    if (!maker || !name || price === null || results === null) return []
+    const logoUrl = typedHttps(row.logoUrl ?? "")
+    return [{ maker, plan: name, price, results, band: row.band, ...(logoUrl ? { logoUrl } : {}) }]
   })
   if (!rivals.some((row) => row.band)) return null
   const lacking = typed.lacking.flatMap((row) => {

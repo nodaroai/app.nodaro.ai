@@ -350,6 +350,8 @@ export interface PricingPageRivalPlan {
   readonly results: number
   /** Shown beside the cards; else only in the full table. */
   readonly band: boolean
+  /** The address (https) of the maker's own mark; absent or `null`: its name alone. */
+  readonly logoUrl?: string | null
 }
 
 /** The plans here beside other makers', in one unit, as an admin wrote it. */
