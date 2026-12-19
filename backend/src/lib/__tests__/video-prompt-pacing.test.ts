@@ -78,6 +78,8 @@ it.each([18, 30, 38, 45])("assembles an intact %is edit and preserves the source
     beats[2]!.endMs = 5000
     expect(writer.schema.safeParse(draft).success).toBe(false)
   } else {
+    expect(edit.shots).toEqual(shots)
+    expect(target.time(4.5)).toBe(4.5)
     expect(prompt).toContain("0s–5s")
     expect(target.direction).toContain(targetSeconds > 37 ? "intermediate movement" : "Extend existing movement")
     expect(writer.pacing).toContain("endMs")
@@ -107,4 +109,14 @@ it("allows retiming a silent landscape without adding source actions or song cue
   expect(writer.pacing).toContain("endMs")
   expect(writer.recordedBeats.every(b => !b.action && !b.lyrics.length)).toBe(true)
   expect(beatWriter({ ...edit, maxSeconds: 15 }, scenes, [])!.pacing).toBe("")
+})
+
+it("pre-scales only when an expansion must span multiple clips", () => {
+  const config = { ...plan, maxSeconds: 15, targetSeconds: 38 }
+  const target = targetTimeline(config)!
+  const edit = JSON.parse(target.edit(JSON.stringify(config)))
+  expect(target.time(4.5)).toBe(6.844)
+  expect(edit.shots.at(-1).endSec).toBe(38)
+  expect(target.direction).toContain("ALREADY use the new edit clock")
+  expect(beatWriter(edit, scenes, [])!.pacing).toBe("")
 })
