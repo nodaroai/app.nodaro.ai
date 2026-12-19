@@ -1,5 +1,6 @@
 import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import { z } from "zod"
+import { withoutWindow } from "./video-prompt-short-edit.js"
 import { fitsTimeline } from "./video-prompt-duration.js"
 
 type Scene = VideoAnalysisResult["scenes"][number]
@@ -11,6 +12,7 @@ type Shot = {
 }
 type Plan = {
   shots: Shot[]
+  sourceTotalMs?: number
   totalMs: number
   maxSeconds: number
   instructions?: string
@@ -22,9 +24,13 @@ const slot = /\{slot:([a-z0-9-]+)\}/g
 
 // Only a vocal cue immediately introducing quoted words qualifies. A title,
 // a description of an instrumental or a speech layer is not a sung line.
-function vocalQuotes(content: string) {
+function vocalQuotes(content: string, written = false) {
   const out: { words: string; start: number; end: number }[] = []
-  const intro = /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b\s*(?:the (?:words|line|lyrics?)\s*)?[:,-]?\s*(["“'‘«])/giu
+  // Only broaden matching for generated prose compared with known lyrics.
+  // Leave extraction from source music descriptions strict.
+  const intro = written
+    ? /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b(?:\s+[\p{L}-]+ly)?(?:\s+(?:(?:the|an?)\s+)?(?:[\p{L}-]+\s+){0,3}(?:words|line|phrase|lyrics?))?\s*[:,-]?\s*(["“'‘«])/giu
+    : /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b\s*(?:the (?:words|line|lyrics?)\s*)?[:,-]?\s*(["“'‘«])/giu
   for (let m = intro.exec(content); m; m = intro.exec(content)) {
     const open = m[1]!
     const close = open === "“" ? "”" : open === "‘" ? "’" : open === "«" ? "»" : open
@@ -54,7 +60,7 @@ function withLyrics(prose: string, lines: string[]) {
   const remaining = [...lines]
   let offset = 0
   let text = ""
-  for (const quote of vocalQuotes(prose)) {
+  for (const quote of vocalQuotes(prose, true)) {
     const index = remaining.findIndex(line => key(line) === key(quote.words))
     if (index < 0) continue
     text += prose.slice(offset, quote.start) + remaining[index]
@@ -87,12 +93,13 @@ function actionClause(scene: Scene, categories: Map<string, Category>) {
   return { action, ids }
 }
 
-const draft = z.object({
+const draft = (flexible: boolean) => z.object({
   clips: z.array(z.object({
     endMs: z.number().int(),
     intro: z.string().trim().min(1),
     beats: z.array(z.object({
       shot: z.number().int(),
+      ...(flexible ? { endMs: z.number().int().positive() } : {}),
       opening: z.string().trim(),
       names: z.array(z.string().trim().min(1)),
       direction: z.string().trim().min(1),
@@ -144,7 +151,12 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
   }))
   const instructions = typeof plan.instructions === "string" ? plan.instructions : ""
   const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
-  const schema = draft.transform(({ clips }, ctx) => {
+  // Only an intact single clip can move boundaries without changing
+  // which actions or vocal phrases belong to a split shot.
+  const flexible = (plan.sourceTotalMs ?? 0) > plan.totalMs && plan.totalMs <= plan.maxSeconds * 1000 && facts.length > 1
+  const pacing = flexible ? `
+For this shortened single clip set an absolute endMs for every beat, strictly increasing to the exact target. The supplied scaled times are a starting layout. Redistribute time among these same beats for contact, natural speech and a readable ending. Map each frame and action proportionally WITHIN its revised beat. Do not scale the clip again.` : ""
+  const schema = draft(flexible).transform(({ clips }, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message })
       return z.NEVER
@@ -160,6 +172,7 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
         return fail(`For the clip ending at ${endMs}ms return beats for these shot numbers in order: ${retained.map(f => f.shot).join(", ")}.`)
       }
       let prompt = intro
+      let cursor = start
       for (const [i, b] of beats.entries()) {
         const f = retained[i]!
         const whole = f.start >= start && f.end <= endMs
@@ -176,8 +189,13 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
           let j = 0
           action = f.action.replace(slot, () => b.names[j++]!) + "."
         }
-        const from = Math.round((Math.max(f.start, start) - start) / 100) / 10
-        const to = Math.round((Math.min(f.end, endMs) - start) / 100) / 10
+        const end = flexible ? b.endMs! : Math.min(f.end, endMs)
+        if (end <= cursor || end > endMs || (i === beats.length - 1 && end !== endMs)) {
+          return fail("Use increasing beat endMs inside the clip, ending exactly at the clip endMs.")
+        }
+        const from = Math.round((cursor - start) / 100) / 10
+        const to = Math.round((end - start) / 100) / 10
+        cursor = end
         const window = beats.length > 1 && to > from ? `${from}s–${to}s` : ""
         const alreadyWritten = action && (b.opening.includes(action) || b.direction.includes(action))
         // A summary can include a reaction that follows the dialogue. Keep
@@ -188,12 +206,12 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
           : [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
         const text = whole && f.lyrics.length && !b.lyricChange ? withLyrics(prose, f.lyrics) : prose
         const sameTake = i > 0 && retained[i - 1]!.continuous
-        prompt += (sameTake ? " " : "\n\n") + [window, text].filter(Boolean).join(" ")
+        prompt += (sameTake ? " " : "\n\n") + [window, window ? withoutWindow(text, from, to) : text].filter(Boolean).join(" ")
       }
       output.push({ endMs, prompt })
       start = endMs
     }
     return { clips: output }
   })
-  return { schema, recordedBeats }
+  return { schema, recordedBeats, pacing }
 }

@@ -5127,7 +5127,11 @@ In **Recreate a section**, the target starts at the exact selected duration.
 Choose whole seconds from 10% of the selection rounded up (at least 2 seconds)
 through twice the selection rounded down. A 60-second selection offers 6–120 seconds.
 Below two thirds, Smart shorten can omit shots and dialogue to keep key moments.
-A smaller reduction keeps all scenes and tightens pauses. Expansion gives actions
+The writer favors keeping the transitions that connect a continuous camera move.
+It can shorten the travel between reveals or omit whole vocal phrases to fit.
+A smaller reduction keeps all scenes and tightens pauses. Within a single clip,
+the writer can give a complex action more time by shortening its setup.
+Expansion gives actions
 more time, developing movement and camera paths above 150% without adding scenes.
 **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.

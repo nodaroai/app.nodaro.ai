@@ -20,6 +20,10 @@ export function targetTimeline(plan: { totalMs: number; targetSeconds?: number; 
   if (targetSeconds === undefined || targetSeconds * 1000 === totalMs) return
   const endMs = targetSeconds * 1000
   const shorten = endMs * 3 < totalMs * 2
+  const pacing = endMs < totalMs ? `
+Before drafting, identify what makes this edit work. Preserve its defining camera technique and dependencies. In a montage drop redundant coverage first when omissions are allowed. In a continuous journey accelerate travel between reveals rather than cutting across the surfaces that connect them. For a transformation keep the starting state, change and result. For action protect cause, contact, release and consequence. In a product shot preserve operation and a readable final result. Allow a stable viewing interval AFTER the last reveal, never first reveal it on the final frame.
+Budget the available time by difficulty: borrow from setup and empty travel for manipulation, speech and reactions. Describe only as much movement as fits. One clear step can replace a walk cycle. Keep the story to one short sentence, shared style and music once per clip, each beat focused on the changing subject, motion, transition and sound. Omit repeated inventories and end-state recaps. Check all inline times against the final windows.
+Keep performance at a natural cadence. Let background music flow across shot boundaries. Never invent humming, lyrics or on-screen performance. When omissions are allowed, remove whole vocal phrases or complete dialogue exchanges that cannot fit before speeding up delivery. Keep synchronized effects with their actions.` : ""
   const time = (seconds: number) => shorten ? seconds : Math.round(seconds * 1000 * endMs / totalMs) / 1000
   return {
     endMs, maxSeconds, time, shorten,
@@ -39,6 +43,7 @@ The selected source is ${totalMs} ms. Write a new edit lasting exactly ${endMs} 
 ${shorten ? "Use the source clock only for evidence. Choose a shorter edit." : `The supplied shot, exit and frame times ALREADY use the new edit clock. Do not scale them again. The selection and each source object remain in original footage seconds and only determine which material to include. Keep all retained beats in order. Adjust pacing within the edit to preserve physical actions, contact, camera paths, reveals and the ending.
 ${endMs < totalMs ? "Keep all scenes. Shorten pauses, holds and setup first. Tighten movement only where it remains readable." : endMs * 2 > totalMs * 3 ? "Develop intermediate movement and existing camera journeys, extending key poses and reactions. No new scenes, events, dialogue or blanket slow motion." : "Extend existing movement, anticipation, follow-through, reactions and natural holds. Do not invent new events or apply blanket slow motion."}
 Keep speech intelligible, with the original words and speaker. Preserve sung phrasing, musical cadence and synchronized effects. Borrow time from surrounding silent action as needed. Never turn background vocals into on-screen singing.`}
+${pacing}
 Honor explicit creative instructions within the timing constraints.`,
   }
 }
