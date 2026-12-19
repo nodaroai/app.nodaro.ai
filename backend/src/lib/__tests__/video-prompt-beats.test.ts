@@ -126,6 +126,7 @@ describe("assembly of complete recorded beats", () => {
     expect(word.schema.parse(one({ direction: "Golden light." })).clips[0]!.prompt).toContain("“Go”")
   })
   it.each(["The rider lip-syncs", "A background vocalist sings", "A vocalist sings passionately",
+    "The lead sings in Italian", "The chorus sings softly in French over strings",
     "A vocalist builds to the emotional phrase", "The singer carries the next line",
     "A vocalist sings a soaring line,", "A vocalist sings an emotional phrase,"])("keeps %s attached to a single lyric", cue => {
     const writer = beatWriter(plan, scenes, slots)!
@@ -135,7 +136,8 @@ describe("assembly of complete recorded beats", () => {
   })
   it("keeps spoken and printed words distinct from a matching lyric", () => {
     const writer = beatWriter(plan, scenes, slots)!
-    for (const cue of ["The vocalist says", "A singer reads the sign", "The track is titled"]) {
+    for (const cue of ["The vocalist says", "A singer reads the sign", "The track is titled",
+      "She sings a song called", "He sings while she says", "She sings. A sign reads"]) {
       const text = writer.schema.parse(one({ direction: cue + " “l'été est là”." })).clips[0]!.prompt
       expect(text).toContain("Sung words “l'été est là”")
     }
