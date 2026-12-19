@@ -19,34 +19,40 @@ vi.mock("../../../lib/supabase.js", async () => {
 })
 vi.mock("../plans.js", () => ({ readBillingPlans: async () => state.plans }))
 
-import { firstMonthCouponFor } from "../first-month.js"
+import { firstMonthFor, firstMonthTerms } from "../first-month.js"
 
 const payment = (over: Record<string, unknown> = {}) => ({ id: "t", user_id: "u", type: "subscription", amount_usd: 47, ...over })
 
 beforeEach(() => {
   state.fail = false
   state.db = { tables: { transactions: [] } }
-  state.plans = { ok: true, plans: { data: [{ id: "starter", prices: { monthly: {} } }, { id: "pro", prices: { monthly: { firstMonth: { amount: 47, couponId: "first_pro" } } } }] } }
+  state.plans = { ok: true, plans: { data: [{ id: "starter", prices: { monthly: {} } }, { id: "pro", prices: { monthly: { amount: 59, currency: "USD", firstMonth: { amount: 47, couponId: "first_pro" } } } }] } }
 })
 
-describe("firstMonthCouponFor", () => {
+describe("firstMonthFor", () => {
   it("is the plan's coupon for an account that never paid for a plan, billed monthly", async () => {
-    expect(await firstMonthCouponFor("u", "pro", "monthly")).toBe("first_pro")
+    expect(await firstMonthFor("u", "pro", "monthly")).toMatchObject({ couponId: "first_pro" })
     state.db.tables.transactions = [payment({ type: "topup" }), payment({ user_id: "other" })]
-    expect(await firstMonthCouponFor("u", "pro", "monthly")).toBe("first_pro")
+    expect(await firstMonthFor("u", "pro", "monthly")).toMatchObject({ couponId: "first_pro" })
+  })
+  it("says both prices beside the pay button: today's, and the one the plan renews at", async () => {
+    const terms = (await firstMonthFor("u", "pro", "monthly"))?.terms
+    expect(terms).toContain("You pay $47 today for your first month")
+    expect(terms).toContain("renews automatically at $59 per month")
+    expect(firstMonthTerms({ amount: 47.5, couponId: "c" }, { amount: 129, currency: "USD" })).toContain("$47.50 today")
   })
   it("is none on yearly billing, on a plan without one, and while the plans cannot be read", async () => {
-    expect(await firstMonthCouponFor("u", "pro", "yearly")).toBeNull()
-    expect(await firstMonthCouponFor("u", "starter", "monthly")).toBeNull()
+    expect(await firstMonthFor("u", "pro", "yearly")).toBeNull()
+    expect(await firstMonthFor("u", "starter", "monthly")).toBeNull()
     state.plans = { ok: false, code: "plan_prices_unavailable" }
-    expect(await firstMonthCouponFor("u", "pro", "monthly")).toBeNull()
+    expect(await firstMonthFor("u", "pro", "monthly")).toBeNull()
   })
   it("never comes back: the first month itself, then cancelled, is a paid plan", async () => {
     state.db.tables.transactions = [payment()]
-    expect(await firstMonthCouponFor("u", "pro", "monthly")).toBeNull()
+    expect(await firstMonthFor("u", "pro", "monthly")).toBeNull()
   })
   it("guesses nothing when the payments cannot be read", async () => {
     state.fail = true
-    await expect(firstMonthCouponFor("u", "pro", "monthly")).rejects.toThrow(/could not be read/)
+    await expect(firstMonthFor("u", "pro", "monthly")).rejects.toThrow(/could not be read/)
   })
 })

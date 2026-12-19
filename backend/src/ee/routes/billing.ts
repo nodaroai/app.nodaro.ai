@@ -27,7 +27,7 @@ import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_L
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { readBillingPlans } from "../billing/plans.js"
-import { firstMonthCouponFor, paidForPlanBefore } from "../billing/first-month.js"
+import { firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
 import { BILLING_UI_MODES, embeddedSessionAnswer, embeddedSessionParams, stripePublishableKey } from "../billing/embedded-checkout.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
@@ -444,7 +444,7 @@ export async function billingRoutes(app: FastifyInstance) {
       // this one replaces is expired: a failed read leaves that one usable.
       // Stripe takes a coupon or a promotion code on one session, never both.
       const plan = checkoutMode === "subscription" ? ON_SALE_PRICE_TO_PLAN[priceId] : undefined
-      const firstMonthCoupon = plan ? await firstMonthCouponFor(userId, plan.plan, plan.interval) : null
+      const firstMonth = plan ? await firstMonthFor(userId, plan.plan, plan.interval) : null
 
       const notReplaced = expireFirst === null ? null : await finishReplacement(userId, expireFirst)
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
@@ -463,7 +463,7 @@ export async function billingRoutes(app: FastifyInstance) {
         // Promotion codes apply to plans only. A credit pack is sold at its
         // price: its credits are fixed by the price, so a discount would buy
         // the same credits for less (and a 100%-off one for nothing).
-        ...(checkoutMode === "subscription" ? (firstMonthCoupon ? { discounts: [{ coupon: firstMonthCoupon }] } : { allow_promotion_codes: true }) : {}),
+        ...(checkoutMode === "subscription" ? (firstMonth ? { discounts: [{ coupon: firstMonth.couponId }], custom_text: { submit: { message: firstMonth.terms } } } : { allow_promotion_codes: true }) : {}),
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 

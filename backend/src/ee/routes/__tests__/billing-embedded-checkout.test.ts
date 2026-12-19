@@ -37,7 +37,7 @@ vi.mock("@/ee/billing/stripe-config.js", () => ({
 }))
 
 const firstMonth = vi.hoisted(() => ({ couponFor: vi.fn() }))
-vi.mock("@/ee/billing/first-month.js", () => ({ firstMonthCouponFor: firstMonth.couponFor, paidForPlanBefore: vi.fn() }))
+vi.mock("@/ee/billing/first-month.js", () => ({ firstMonthFor: firstMonth.couponFor, paidForPlanBefore: vi.fn() }))
 
 vi.mock("@/ee/billing/provision-credits.js", () => ({ ensureStripeCustomer: vi.fn() }))
 
@@ -175,18 +175,19 @@ const HOSTED_LOAD_KEYS = ["customer", "mode", "line_items", "metadata", "payment
 
 describe("a new customer's first month", () => {
   it.each(["hosted", "embedded"])("%s: the checkout applies the coupon by itself, in place of promotion codes", async (uiMode) => {
-    firstMonth.couponFor.mockResolvedValue("first_basic")
+    firstMonth.couponFor.mockResolvedValue({ couponId: "first_basic", terms: "Both prices." })
     const res = await checkout({ priceId: "pri_basic", uiMode })
     expect(res.statusCode).toBe(200)
     expect(firstMonth.couponFor).toHaveBeenCalledWith("user-1", "basic", "monthly")
     const params = createParams()
     expect(params.discounts).toEqual([{ coupon: "first_basic" }])
+    expect(params.custom_text).toEqual({ submit: { message: "Both prices." } })
     expect(params).not.toHaveProperty("allow_promotion_codes")
     expect(params.line_items).toEqual([{ price: "pri_basic", quantity: 1 }])
   })
 
   it("is never asked for a credit pack", async () => {
-    firstMonth.couponFor.mockResolvedValue("first_basic")
+    firstMonth.couponFor.mockResolvedValue({ couponId: "first_basic", terms: "Both prices." })
     expect((await checkout({ priceId: "pri_pack" })).statusCode).toBe(200)
     expect(firstMonth.couponFor).not.toHaveBeenCalled()
     expect(createParams()).not.toHaveProperty("discounts")

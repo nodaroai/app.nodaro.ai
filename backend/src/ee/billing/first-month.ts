@@ -8,7 +8,7 @@
  * checkout charges what the page said, or neither offers anything.
  */
 import { supabase } from "../../lib/supabase.js"
-import { readBillingPlans, type FirstMonthPrice } from "./plans.js"
+import { readBillingPlans, type FirstMonthPrice, type PlanMoney } from "./plans.js"
 
 /**
  * Whether the account ever paid for a plan: any paid plan invoice in the
@@ -28,17 +28,34 @@ export async function paidForPlanBefore(userId: string): Promise<boolean> {
   return (data ?? []).length > 0
 }
 
-/** The first month `plan` offers now, to whoever may take it; null when it offers none. */
-export async function firstMonthOffer(plan: string): Promise<FirstMonthPrice | null> {
-  const read = await readBillingPlans()
-  if (!read.ok) return null
-  return read.plans.data.find((each) => each.id === plan)?.prices?.monthly?.firstMonth ?? null
+/** What a checkout with the first month's price takes: its coupon, and the sentence beside the pay button. */
+export interface FirstMonthCheckout {
+  couponId: string
+  /** In English, as every Stripe page is (stripe-english.ts). */
+  terms: string
 }
 
-/** The coupon this account's checkout of `plan` takes, or null. Monthly billing only. */
-export async function firstMonthCouponFor(userId: string, plan: string, interval: "monthly" | "yearly"): Promise<string | null> {
+const moneyOf = (amount: number, currency: string): string =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount)
+
+/**
+ * Both prices in one plain sentence, beside the button that pays: what is charged
+ * today, and what the plan renews at. Nobody should meet the full price first on
+ * their card's statement.
+ */
+export function firstMonthTerms(first: FirstMonthPrice, monthly: PlanMoney): string {
+  const today = moneyOf(first.amount, monthly.currency)
+  const then = moneyOf(monthly.amount, monthly.currency)
+  return `**You pay ${today} today for your first month. After that, your plan renews automatically at ${then} per month** until you cancel. Cancel before the renewal and you won't be charged ${then}.`
+}
+
+/** The first month this account's checkout of `plan` takes, or null. Monthly billing only. */
+export async function firstMonthFor(userId: string, plan: string, interval: "monthly" | "yearly"): Promise<FirstMonthCheckout | null> {
   if (interval !== "monthly") return null
-  const offer = await firstMonthOffer(plan)
-  if (!offer) return null
-  return (await paidForPlanBefore(userId)) ? null : offer.couponId
+  const read = await readBillingPlans()
+  if (!read.ok) return null
+  const monthly = read.plans.data.find((each) => each.id === plan)?.prices?.monthly
+  if (!monthly?.firstMonth) return null
+  if (await paidForPlanBefore(userId)) return null
+  return { couponId: monthly.firstMonth.couponId, terms: firstMonthTerms(monthly.firstMonth, monthly) }
 }
