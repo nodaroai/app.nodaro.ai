@@ -7,7 +7,7 @@
 
 import { VIDEO_DURATION_TIERS } from "@nodaro/shared/models"
 import { defaultLaneSizesForTier, PARALLELISM_TIERS } from "../../lib/concurrency-lanes/defaults.js"
-import { packsWith, PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
+import { PACKS_BEFORE_STARTER, packsWith, PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PackOnSale, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
 
 /**
  * Every Vidu Q4 4K composite the credit identifier can emit
@@ -70,8 +70,14 @@ export interface OrgPack {
   usd: number
 }
 
-/** The org ladder: the personal ladder's packs, by the credits each grants. */
-const ORG_PACK_LADDER: ReadonlyArray<{ id: string; credits: number; usd: number }> = packsWith(CATALOG.products).map((pack) => ({ id: `org-${pack.usd}`, ...pack }))
+/** The org packs of a ladder: the personal packs, by the credits each grants. */
+const orgPacksOf = (ladder: readonly PackOnSale[]): Record<string, OrgPack> =>
+  Object.fromEntries(
+    ladder.flatMap(({ credits, usd }): Array<[string, OrgPack]> => {
+      const priceId = Object.keys(TOP_UPS).find((price) => TOP_UPS[price] === credits)
+      return priceId ? [[`org-${usd}`, { priceId, credits, usd }]] : []
+    }),
+  )
 
 /**
  * Prepaid packs an ORGANIZATION can buy (E2/P13). Identical to the personal
@@ -82,15 +88,20 @@ const ORG_PACK_LADDER: ReadonlyArray<{ id: string; credits: number; usd: number 
  * the same credits, and a guard test pins each pack's (priceId, credits) to
  * that row, so a personal re-rate cannot silently drift the two ladders apart.
  */
-export const ORG_TOP_UPS: Record<string, OrgPack> = Object.fromEntries(
-  ORG_PACK_LADDER.flatMap(({ id, credits, usd }): Array<[string, OrgPack]> => {
-    const priceId = Object.keys(TOP_UPS).find((price) => TOP_UPS[price] === credits)
-    return priceId ? [[id, { priceId, credits, usd }]] : []
-  }),
-)
+export const ORG_TOP_UPS: Record<string, OrgPack> = orgPacksOf(packsWith(CATALOG.products))
+const FORMER_ORG_TOP_UPS: Record<string, OrgPack> = orgPacksOf(PACKS_BEFORE_STARTER)
 
 export function getOrgPack(packId: string): OrgPack | null {
   return ORG_TOP_UPS[packId] ?? null
+}
+
+/**
+ * The packs a settled checkout's `packId` can mean, the one on sale first: a
+ * checkout opened before the packs changed is paid at the former pack's price,
+ * which says which of the two was bought.
+ */
+export function orgPacksForPayment(packId: string): OrgPack[] {
+  return [ORG_TOP_UPS[packId], FORMER_ORG_TOP_UPS[packId]].filter((pack): pack is OrgPack => pack !== undefined)
 }
 
 export const TIER_CREDITS: Record<string, number> = {

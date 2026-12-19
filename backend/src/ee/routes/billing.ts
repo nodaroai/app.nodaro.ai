@@ -24,7 +24,7 @@ import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
 import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { readBillingPlans } from "../billing/plans.js"
 import { firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
@@ -210,6 +210,16 @@ const SELF_SERVE_DISABLED = {
       "This deployment does not sell credits to its users. Credits are purchased by the deployment's billing account.",
   },
 } as const
+
+/** Whether the account's auto-recharge is already on with exactly this amount; null when that could not be read. */
+async function keepsSavedRecharge(userId: string, amountUsd: number): Promise<boolean | null> {
+  const { data, error } = await supabase.from("profiles").select("auto_recharge_enabled, auto_recharge_amount_usd").eq("id", userId).single()
+  if (error || !data) {
+    console.error("[billing] auto-recharge config read failed:", error?.message ?? "no profile")
+    return null
+  }
+  return data.auto_recharge_enabled === true && data.auto_recharge_amount_usd === amountUsd
+}
 
 export async function billingRoutes(app: FastifyInstance) {
   // The plans and credit packs on sale, with what each costs. Public pricing
@@ -566,7 +576,7 @@ export async function billingRoutes(app: FastifyInstance) {
             quantity: 1,
           },
         ],
-        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
+        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...LOAD_RATE_METADATA, ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
         // Save the card for off-session auto-recharge (design §5.1), and
         // have Stripe email the charge receipt (Billing-UX, 2026-08-12);
         // grant sizing never reads PI metadata from here.
@@ -653,8 +663,13 @@ export async function billingRoutes(app: FastifyInstance) {
     if (enabled && (!thresholdCredits || !amountUsd)) {
       return reply.status(400).send({ error: "Enabling requires thresholdCredits and amountUsd" })
     }
-    // Only a recharge being turned on: one saved with a smaller amount can always be turned off.
-    if (enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD) {
+    // An amount under today's minimum is kept only by a recharge that is already
+    // on with it (saved before the minimum rose): its threshold can change and it
+    // can always be turned off, but no new one is taken.
+    const smallAmount = enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD
+    const kept = smallAmount ? await keepsSavedRecharge(userId, amountUsd) : true
+    if (kept === null) return reply.status(500).send({ error: "Failed to update auto-recharge settings" })
+    if (!kept) {
       return reply.status(400).send({ error: `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}` })
     }
 

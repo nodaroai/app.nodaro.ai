@@ -106,7 +106,8 @@ const PACKS_WITH_STARTER: readonly PackOnSale[] = [
   { usd: 150, credits: 52000 },
 ]
 
-const PACKS_BEFORE_STARTER: readonly PackOnSale[] = [
+/** The packs sold until Starter: what a payment begun before the switch was quoted on. */
+export const PACKS_BEFORE_STARTER: readonly PackOnSale[] = [
   { usd: 10, credits: 3300 },
   { usd: 25, credits: 8500 },
   { usd: 50, credits: 17500 },
