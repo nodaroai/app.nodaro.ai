@@ -9,11 +9,9 @@ describe("the terms of a credit load", () => {
     expect([25, 50, 75, 150, 300].map((usd) => terms.creditsFor(usd))).toEqual([8000, 16500, 25000, 52000, 104000])
   })
 
-  it("take a new amount only inside the range, and the saved amount of a recharge that is on as it is", () => {
+  it("take a new amount only inside the range", () => {
     const terms = loadTermsOf(PLANS_ON_SALE)!
     expect([24, 25, 1000, 1001, 25.5, Number.NaN].map((usd) => terms.accepts(usd))).toEqual([false, true, true, false, false, false])
-    expect(terms.accepts(10, 10)).toBe(true)
-    expect(terms.accepts(15, 10)).toBe(false)
     expect(terms.creditsFor(10)).toBe(3200)
   })
 

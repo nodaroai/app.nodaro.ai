@@ -14,13 +14,11 @@ export interface LoadTerms {
   readonly max: number
   /**
    * The credits a whole amount buys; `null` where it cannot be quoted (the list
-   * names a pack without a price). An auto-recharge saved under an earlier
-   * minimum is still charged, at the smallest pack's rate, so an amount below
-   * `min` is quoted too: whether it may be bought is `accepts`' to say.
+   * names a pack without a price). Whether it may be bought is `accepts`' to say.
    */
   creditsFor(usd: number): number | null
-  /** Whether `usd` can be loaded now; `saved` is the amount of an auto-recharge that is on, which stays as it is. */
-  accepts(usd: number, saved?: number | null): boolean
+  /** Whether `usd` can be loaded now, by hand or by an auto-recharge. */
+  accepts(usd: number): boolean
 }
 
 /** `null` while the list is not here. */
@@ -32,6 +30,6 @@ export function loadTermsOf(plans: BillingPlansResult | undefined): LoadTerms | 
     min,
     max,
     creditsFor: (usd) => (custom && usd > 0 ? pricingPageCustomCredits({ ...custom, min: Math.min(min, usd) }, usd) : null),
-    accepts: (usd, saved = null) => Number.isInteger(usd) && (usd === saved || (usd >= min && usd <= max)),
+    accepts: (usd) => Number.isInteger(usd) && usd >= min && usd <= max,
   }
 }

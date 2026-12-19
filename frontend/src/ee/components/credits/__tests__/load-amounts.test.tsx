@@ -59,23 +59,23 @@ describe("AutoRechargeCard with a saved amount under today's minimum", () => {
   }
   const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(1000)))
 
-  it("reads as active, with the credits it really buys, and writes nothing by itself", async () => {
+  it("is not active: it asks for an amount in today's range, and writes nothing by itself", async () => {
     await card()
     await settle()
-    expect(screen.getByText(/3,200/)).toBeTruthy()
-    expect(screen.getByText(/Active/)).toBeTruthy()
+    expect(screen.queryByText(/Active/)).toBeNull()
+    expect(screen.getByText(/\$25–\$1000/)).toBeTruthy()
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it("keeps the amount when its threshold changes, and takes no other amount under the minimum", async () => {
-    const { threshold, amount } = await card()
-    fireEvent.change(threshold, { target: { value: "2000" } })
-    await settle()
-    expect(mockUpdate).toHaveBeenLastCalledWith({ enabled: true, thresholdCredits: 2000, amountUsd: 10 })
+  it("is saved once the amount is one sold today, with the credits it buys", async () => {
+    const { amount } = await card()
     fireEvent.change(amount, { target: { value: "20" } })
     await settle()
-    expect(mockUpdate).toHaveBeenCalledTimes(1)
-    expect(screen.getByText(/\$25–\$1000/)).toBeTruthy()
+    expect(mockUpdate).not.toHaveBeenCalled()
+    fireEvent.change(amount, { target: { value: "25" } })
+    await settle()
+    expect(screen.getByText(/8,000/)).toBeTruthy()
+    expect(mockUpdate).toHaveBeenLastCalledWith({ enabled: true, thresholdCredits: 1000, amountUsd: 25 })
   })
 
   it("can always be turned off", async () => {

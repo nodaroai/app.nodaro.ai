@@ -56,13 +56,12 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
   }, [config.data, seeded])
 
   const status = balance.data?.autoRecharge ?? null
-  // The range and the rate this deployment sells at. A recharge that is on keeps an amount saved under an earlier minimum.
+  // The range and the rate this deployment sells at.
   const { data: plans } = useBillingPlans({ when: true })
   const terms = loadTermsOf(plans)
   const typedAmount = /^\d+$/.test(amount.trim()) ? parseWhole(amount) : null
-  const savedAmount = config.data?.enabled ? config.data.amountUsd : null
   // While the list is not here the server holds the range.
-  const parsedAmount = typedAmount !== null && (terms ? terms.accepts(typedAmount, savedAmount) : typedAmount > 0) ? typedAmount : null
+  const parsedAmount = typedAmount !== null && (terms ? terms.accepts(typedAmount) : typedAmount > 0) ? typedAmount : null
   const quote = parsedAmount === null ? null : (terms?.creditsFor(parsedAmount) ?? null)
 
   function submit() {

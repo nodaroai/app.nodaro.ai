@@ -33,7 +33,8 @@ import { supabase } from "../../lib/supabase.js"
 import type { BillingContext } from "../../lib/billing-context.js"
 import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "./load-rate.js"
+import { creditsForLoadUsd, LOAD_CURRENCY, MAX_LOAD_USD } from "./load-rate.js"
+import { MIN_PURCHASE_USD } from "./packs-on-sale.js"
 import { purchaseLockOf } from "./payment-guard/linked-lock.js"
 
 /**
@@ -62,7 +63,7 @@ export interface AutoRechargeStatus {
   /** The account's own switch. */
   enabled: boolean
   /** Whether a charge can actually fire now: the account's switch, the
-   *  instance kill switch, a complete config and fewer than 3 failures. */
+   *  instance kill switch, a complete config, an amount sold today and fewer than 3 failures. */
   active: boolean
   thresholdCredits: number | null
   amountUsd: number | null
@@ -98,6 +99,7 @@ export async function readAutoRechargeStatus(userId: string): Promise<AutoRechar
       config.AUTO_RECHARGE_ENABLED === true &&
       thresholdCredits !== null &&
       amountUsd !== null &&
+      amountUsd >= MIN_PURCHASE_USD &&
       failureCount < 3,
     thresholdCredits,
     amountUsd,
@@ -126,7 +128,8 @@ export async function attemptAutoRecharge(userId: string): Promise<void> {
     if (!threshold || !amountUsd) return
     const balance = (p.subscription_credits ?? 0) + (p.topup_credits ?? 0)
     if (balance >= threshold) return
-    if (amountUsd < MIN_LOAD_USD || amountUsd > MAX_LOAD_USD) return
+    // An amount saved under an earlier, smaller minimum is not charged: it waits for its owner to choose one sold today.
+    if (amountUsd < MIN_PURCHASE_USD || amountUsd > MAX_LOAD_USD) return
     // An account locked for buying charges nothing on its own either (payment-guard).
     if (await purchaseLockOf(userId)) return
 

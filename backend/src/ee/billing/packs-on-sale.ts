@@ -6,8 +6,9 @@
  * four packs and the $5 minimum stay as they are.
  *
  * The packs are the anchors of the load rate, which switches with them. The rate
- * itself keeps its own $5 floor: a smaller payment already on its way, or an
- * auto-recharge saved before the switch, is still charged and still granted.
+ * itself keeps its own $5 floor: a smaller payment already on its way is still
+ * granted. An auto-recharge saved under the minimum is not charged until its
+ * owner chooses an amount sold today.
  */
 
 import { LOAD_RATE_ANCHORS, MIN_LOAD_USD, type LoadRateAnchor } from "./load-rate.js"

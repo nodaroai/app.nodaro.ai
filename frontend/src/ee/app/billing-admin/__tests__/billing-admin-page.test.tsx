@@ -940,16 +940,15 @@ describe("auto top-up — the billing account's card refill", () => {
     expect(autoRechargeMutate).not.toHaveBeenCalled()
   })
 
-  it("one that is on keeps an amount saved under today's minimum; no other amount under it is taken", () => {
+  it("one saved under today's minimum is saved again only with an amount sold today", () => {
     state.autoRecharge = { ...state.autoRecharge, enabled: true, thresholdCredits: 1000, amountUsd: 10 }
     renderPage()
     fireEvent.change(screen.getByTestId("auto-recharge-threshold"), { target: { value: "2000" } })
     fireEvent.click(screen.getByTestId("auto-recharge-save"))
-    expect(autoRechargeMutate).toHaveBeenCalledWith({ enabled: true, thresholdCredits: 2000, amountUsd: 10 })
-    autoRechargeMutate.mockClear()
-    fireEvent.change(screen.getByTestId("auto-recharge-amount"), { target: { value: "20" } })
-    fireEvent.click(screen.getByTestId("auto-recharge-save"))
     expect(autoRechargeMutate).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByTestId("auto-recharge-amount"), { target: { value: "25" } })
+    fireEvent.click(screen.getByTestId("auto-recharge-save"))
+    expect(autoRechargeMutate).toHaveBeenCalledWith({ enabled: true, thresholdCredits: 2000, amountUsd: 25 })
   })
 
   it("turning it off needs no values", () => {
