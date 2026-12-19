@@ -42,12 +42,18 @@ describe("handleAutoRechargeSucceeded", () => {
     await handleAutoRechargeSucceeded({ piId: "pi_1", userId: "u1", amountReceivedCents: 5000 })
     expect(mockRpc).toHaveBeenCalledWith("grant_topup_credits_idempotent", {
       p_user_id: "u1",
-      p_credits: 17500, // $50 anchor
+      p_credits: 16500, // $50, between the $25 and $75 packs
       p_stripe_transaction_id: "pi_1",
       p_amount_usd: 50,
     })
     // success clears the failure streak
     expect(updates.find((u) => u.table === "profiles")?.payload.auto_recharge_failure_count).toBe(0)
+  })
+
+  it("grants a recharge saved at $10, under today's minimum, at the smallest pack's rate", async () => {
+    rpcResponses.set("grant_topup_credits_idempotent", { data: true, error: null })
+    await handleAutoRechargeSucceeded({ piId: "pi_10", userId: "u1", amountReceivedCents: 1000 })
+    expect(mockRpc).toHaveBeenCalledWith("grant_topup_credits_idempotent", expect.objectContaining({ p_credits: 3200, p_amount_usd: 10 }))
   })
 
   it("duplicate delivery is a no-op after the claim", async () => {

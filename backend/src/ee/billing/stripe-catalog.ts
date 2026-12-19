@@ -63,6 +63,11 @@ const LIVE_RETIRED: Readonly<Record<string, PlanPrice>> = Object.freeze({
 
 export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
   products: Object.freeze({
+    starter: {
+      productId: "prod_Vq7d9PPsk0sASq",
+      monthly: "price_1UoROU6EOX16l3P8JZVf2Y8h",
+      yearly: null,
+    },
     basic: {
       productId: "prod_U6gPUNpvVGjE2f",
       monthly: "price_1T8T2r6EOX16l3P8KLqPT0Gp",
@@ -84,8 +89,14 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
       yearly: "price_1T8T0s6EOX16l3P8VRjmbJhr",
     },
   }),
+  // The first month of a new customer: $47 for Pro ($12 off once) and for Business ($82 off once).
+  firstMonth: Object.freeze({ pro: "9Y2ajGIY", business: "abj62WYq" }),
   retired: LIVE_RETIRED,
   topUps: Object.freeze({
+    price_1UoTFu6EOX16l3P8n7kRjVWT: 8000, // $25
+    price_1UoTGN6EOX16l3P8thewqGg6: 25000, // $75
+    price_1UoTGr6EOX16l3P83crNKxco: 52000, // $150
+    // No longer sold (packs-on-sale.ts): mapped for the payments already under way.
     // Re-rated onto the flattened curve (design §4.3, signed off 2026-07-30).
     // Dollar amounts and Stripe price IDs are unchanged — only the grants move.
     price_1T8T5M6EOX16l3P85i5sCtUs: 3300, // $10

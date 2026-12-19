@@ -18,6 +18,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 
 const h = vi.hoisted(() => ({
   retrieve: vi.fn(),
+  coupon: vi.fn(),
   lanesEnforced: vi.fn(),
   lastMirroredEnforced: vi.fn(),
   cloudPlanSizes: vi.fn(),
@@ -26,7 +27,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/ee/billing/stripe-client.js", () => ({
-  getStripe: () => ({ prices: { retrieve: h.retrieve } }),
+  getStripe: () => ({ prices: { retrieve: h.retrieve }, coupons: { retrieve: h.coupon } }),
 }))
 vi.mock("@/ee/billing/provision-credits.js", () => ({ ensureStripeCustomer: vi.fn() }))
 // The two lane seams a plan's parallelism reads while lanes are enforced: the
@@ -57,13 +58,20 @@ import {
   priceCredits,
   YEARLY_PRICE_CREDITS_PER,
 } from "../../billing/plans.js"
-import { STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "../../billing/stripe-config.js"
-import { LOAD_CURRENCY, LOAD_RATE_ANCHORS, MAX_LOAD_USD, MIN_LOAD_USD } from "../../billing/load-rate.js"
+import { FIRST_MONTH_COUPONS, PLANS_ON_SALE, STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "../../billing/stripe-config.js"
+import { LOAD_CURRENCY, LOAD_RATE_ANCHORS, MAX_LOAD_USD } from "../../billing/load-rate.js"
+import { MIN_PURCHASE_USD } from "../../billing/packs-on-sale.js"
 import { FREE_VIDEO_LIMITS_DEFAULTS } from "../../billing/free-video-limits.js"
 
-// The live catalogue: every plan in both intervals (Starter, monthly only, is in stripe-catalog.test.ts).
-const PLANS = Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string }]>
-const PLAN_PRICE_IDS = PLANS.flatMap(([, p]) => [p.monthly, p.yearly])
+const EVERY_PLAN = Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string | null }]>
+/** The plans on sale in both intervals (Starter, monthly only, and the plans off sale have a test of their own). */
+const PLANS = PLANS_ON_SALE.flatMap((id): Array<[string, { productId: string; monthly: string; yearly: string }]> => {
+  const product = STRIPE_PRODUCTS[id]
+  return product?.yearly ? [[id, { ...product, yearly: product.yearly }]] : []
+})
+const PLAN_PRICE_IDS = EVERY_PLAN.flatMap(([, p]) => (p.yearly ? [p.monthly, p.yearly] : [p.monthly]))
+/** What each first-month coupon takes off, in cents. */
+const COUPON_OFF = 500
 const PACK_PRICE_IDS = Object.keys(TOP_UPS)
 const ALL_PRICE_IDS = [...PLAN_PRICE_IDS, ...PACK_PRICE_IDS]
 const CURRENCY = LOAD_CURRENCY.toUpperCase()
@@ -79,9 +87,9 @@ function packPriceId(credits: number): string {
  * per-month figure is exact. A pack's Stripe price agrees with its anchor.
  */
 const UNIT_AMOUNT = new Map<string, number>([
-  ...PLANS.flatMap(([, p], i): Array<[string, number]> => [
+  ...EVERY_PLAN.flatMap(([, p], i): Array<[string, number]> => [
     [p.monthly, (i + 1) * 1000 + 99],
-    [p.yearly, (i + 1) * 12 * 900],
+    ...(p.yearly ? [[p.yearly, (i + 1) * 12 * 900] as [string, number]] : []),
   ]),
   ...LOAD_RATE_ANCHORS.map((a): [string, number] => [packPriceId(a.credits), a.usd * 100]),
 ])
@@ -119,6 +127,7 @@ beforeEach(async () => {
   __resetSurfaceProfileCacheForTests()
   config.STRIPE_SECRET_KEY = "sk_test_plans"
   h.retrieve.mockImplementation(async (id: string) => stripePrice(id))
+  h.coupon.mockImplementation(async (id: string) => ({ id, valid: true, duration: "once", amount_off: COUPON_OFF, currency: "usd" }))
   h.lanesEnforced.mockRejectedValue(new Error("the plans route must not read the switch from Redis"))
   h.lastMirroredEnforced.mockReturnValue(false)
   h.cloudPlanSizes.mockRejectedValue(new Error("cloudPlanSizes is not read in this test"))
@@ -167,9 +176,11 @@ describe("GET /v1/billing/plans — public", () => {
     expect(res.statusCode).toBe(200)
   })
 
-  it("lists the free plan first, then every plan Stripe sells, in stripe-config order", async () => {
+  it("lists the free plan first, then every plan on sale, and the plans that only renew apart", async () => {
     const body = (await getPlans()).json()
-    expect(body.data.map((p: { id: string }) => p.id)).toEqual(["free", ...Object.keys(STRIPE_PRODUCTS)])
+    expect(body.data.map((p: { id: string }) => p.id)).toEqual(["free", ...PLANS_ON_SALE])
+    expect(body.offSale.map((p: { id: string }) => p.id)).toEqual(["basic", "standard"])
+    expect(planOf(body, "starter").prices).toEqual({ monthly: expect.objectContaining({ priceId: STRIPE_PRODUCTS.starter!.monthly, credits: { amount: 7000, per: "month" } }), yearly: null })
   })
 
   it("orders the paid plans and the packs from the smallest, as the docs promise", async () => {
@@ -229,6 +240,7 @@ describe("every figure comes from what charges or grants it", () => {
         amount: UNIT_AMOUNT.get(product.monthly)! / 100,
         currency: "USD",
         credits: { amount: TIER_CREDITS[id], per: "month" },
+        firstMonth: { amount: (UNIT_AMOUNT.get(product.monthly)! - COUPON_OFF) / 100, couponId: FIRST_MONTH_COUPONS[id as keyof typeof FIRST_MONTH_COUPONS] },
       })
     }
   })
@@ -264,7 +276,7 @@ describe("every figure comes from what charges or grants it", () => {
     for (const t of body.topUps) expect(t.price.currency).toBe(CURRENCY)
     // Each priced pack names the Stripe price its fixed-pack checkout takes, and that price grants the pack.
     for (const t of body.topUps as Array<{ credits: number; priceId: string | null }>) expect(t.priceId && TOP_UPS[t.priceId], String(t.credits)).toBe(t.credits)
-    expect(body.topUpRange).toEqual({ min: MIN_LOAD_USD, max: MAX_LOAD_USD, currency: CURRENCY })
+    expect(body.topUpRange).toEqual({ min: MIN_PURCHASE_USD, max: MAX_LOAD_USD, currency: CURRENCY })
     expect(new Set(body.topUps.map((t: { id: string }) => t.id)).size).toBe(LOAD_RATE_ANCHORS.length)
   })
 })
@@ -612,7 +624,7 @@ describe("the publishable key for the in-page payment form", () => {
 
   it("leaves every other field of the answer as it was", async () => {
     const { stripePublishableKey: _k, ...rest } = (await getPlans()).json()
-    expect(Object.keys(rest).sort()).toEqual(["data", "topUpRange", "topUps"])
+    expect(Object.keys(rest).sort()).toEqual(["data", "offSale", "topUpRange", "topUps"])
   })
 })
 

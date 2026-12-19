@@ -2601,7 +2601,7 @@ skipped when no slot is free, as it is when the account is out of credits.
 ## 8b. Pay-as-you-go accounts
 
 You do not need a subscription to use the API. Buying any credit pack —
-or loading an arbitrary whole-dollar amount ($5–$1,000) from the Billing
+or loading an arbitrary whole-dollar amount ($25–$1,000) from the Billing
 page; larger loads earn a better per-credit rate — activates the
 pay-as-you-go tier: balance responses report
 `effectiveTier: "payg"`, all models are unlocked, outputs are not

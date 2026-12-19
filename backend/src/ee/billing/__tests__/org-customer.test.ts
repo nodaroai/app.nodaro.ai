@@ -55,7 +55,7 @@ beforeEach(() => {
 
 describe("ladder parity — org packs ARE the personal ladder (decision 2026-08-26)", () => {
   it("every org pack mirrors a TOP_UPS row exactly", () => {
-    expect(Object.keys(ORG_TOP_UPS)).toHaveLength(4)
+    expect(Object.keys(ORG_TOP_UPS)).toHaveLength(3)
     for (const [packId, pack] of Object.entries(ORG_TOP_UPS)) {
       expect(TOP_UPS[pack.priceId], `${packId} priceId must exist in TOP_UPS`).toBeDefined()
       expect(pack.credits, `${packId} credits must equal the personal grant for the same price`).toBe(
@@ -99,7 +99,7 @@ describe("handleOrgPackCompleted — metadata never stands alone", () => {
     expect(granted).toBe(true)
     expect(h.rpc).toHaveBeenCalledWith("grant_org_credits_idempotent", {
       p_org_id: ORG_UUID,
-      p_credits: 8500,
+      p_credits: 8000,
       p_external_id: "pi_1",
       p_source: "org_purchase",
       // The DISCOUNTED price — clawback divides by this, so recording the
@@ -205,14 +205,14 @@ describe("createOrgPackCheckout", () => {
   it("sells the FIXED personal price with org metadata — the metadata is what makes it an org purchase", async () => {
     // Existing org customer row.
     h.from.mockReturnValueOnce(chain({ data: { stripe_customer_id: "cus_org_1" } }))
-    const res = await createOrgPackCheckout("org-1", "u-1", "org-50")
+    const res = await createOrgPackCheckout("org-1", "u-1", "org-75")
     expect(res?.url).toBe("https://stripe.test/cs_1")
     expect(h.checkoutCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         customer: "cus_org_1",
         mode: "payment",
-        line_items: [{ price: ORG_TOP_UPS["org-50"].priceId, quantity: 1 }],
-        metadata: { payerKind: "org", orgId: "org-1", packId: "org-50", actorUserId: "u-1" },
+        line_items: [{ price: ORG_TOP_UPS["org-75"].priceId, quantity: 1 }],
+        metadata: { payerKind: "org", orgId: "org-1", packId: "org-75", actorUserId: "u-1" },
       }),
     )
     expect(h.purchaseLockOf).toHaveBeenCalledWith("u-1")
@@ -221,7 +221,7 @@ describe("createOrgPackCheckout", () => {
   it("refuses a member whose purchases are paused, before any Stripe call", async () => {
     h.purchaseLockOf.mockResolvedValueOnce({ via: "own", lock: { id: "lock-1" } })
     // The refusal a plugin route's error answer sends as it is: the same 403 body every purchase route answers.
-    await expect(createOrgPackCheckout("org-1", "u-1", "org-50")).rejects.toMatchObject({
+    await expect(createOrgPackCheckout("org-1", "u-1", "org-75")).rejects.toMatchObject({
       name: "PluginHttpError",
       statusCode: 403,
       body: { error: { code: "purchase_locked", message: expect.stringContaining("Purchases are paused") } },
@@ -254,7 +254,7 @@ describe("org customer portal", () => {
 
   it("a pack checkout still returns to the kept host's /checkout-complete", async () => {
     h.from.mockImplementation(() => chain({ data: { stripe_customer_id: "cus_org_1" } }))
-    await createOrgPackCheckout("org-1", "actor-1", "org-10")
+    await createOrgPackCheckout("org-1", "actor-1", "org-25")
     expect(h.checkoutCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         success_url: "https://app.test/checkout-complete?status=success",

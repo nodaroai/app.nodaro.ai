@@ -35,6 +35,7 @@ describe("resolveStripeCatalog", () => {
     }
     expect(LIVE_STRIPE_CATALOG.products.basic.monthly).toBe(LIVE_BASIC_MONTHLY)
     expect(LIVE_STRIPE_CATALOG.topUps[LIVE_PACK_10]).toBe(3300)
+    expect(LIVE_STRIPE_CATALOG.firstMonth).toEqual({ pro: "9Y2ajGIY", business: "abj62WYq" })
   })
 
   it("a test-mode key sells the test catalogue it is given", async () => {
@@ -84,20 +85,36 @@ describe("stripe-config under a test-mode deployment", () => {
     expect(cfg.getOrgPack("org-10")).toEqual({ priceId: "price_TestPack10", credits: 3300, usd: 10 })
   })
 
-  it("a live deployment's tables are byte for byte today's", async () => {
+  it("a live deployment sells Starter, Pro and Business and the three packs; the former plans and packs stay mapped", async () => {
     vi.resetModules()
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_x")
     vi.stubEnv("STRIPE_TEST_CATALOG", JSON.stringify(TEST_CATALOG))
     const cfg = await import("../stripe-config.js")
     expect(cfg.STRIPE_PRODUCTS.basic).toEqual({ productId: "prod_U6gPUNpvVGjE2f", monthly: LIVE_BASIC_MONTHLY, yearly: "price_1UW3116EOX16l3P8cfayw1lX" })
-    expect(cfg.getOrgPack("org-10")).toEqual({ priceId: LIVE_PACK_10, credits: 3300, usd: 10 })
-    expect(cfg.ORG_TOP_UPS).toEqual({
-      "org-10": { priceId: LIVE_PACK_10, credits: 3300, usd: 10 },
-      "org-25": { priceId: "price_1T8T5k6EOX16l3P8a1goDXGm", credits: 8500, usd: 25 },
-      "org-50": { priceId: "price_1T8T5w6EOX16l3P8mNU7sLkU", credits: 17500, usd: 50 },
-      "org-100": { priceId: "price_1T8T6B6EOX16l3P8CmcSaJyR", credits: 36000, usd: 100 },
+    expect(cfg.STRIPE_PRODUCTS.starter).toEqual({ productId: "prod_Vq7d9PPsk0sASq", monthly: "price_1UoROU6EOX16l3P8JZVf2Y8h", yearly: null })
+    expect(cfg.ON_SALE_PRICE_TO_PLAN).toEqual({
+      price_1UoROU6EOX16l3P8JZVf2Y8h: { plan: "starter", interval: "monthly" },
+      price_1T8Swg6EOX16l3P8NNctdzT3: { plan: "pro", interval: "monthly" },
+      price_1T8Syr6EOX16l3P8z92jaRh6: { plan: "pro", interval: "yearly" },
+      price_1T92U26EOX16l3P8fDbjHHi7: { plan: "business", interval: "monthly" },
+      price_1T8T0s6EOX16l3P8VRjmbJhr: { plan: "business", interval: "yearly" },
     })
-    expect(cfg.RETIRED_PRICE_TO_PLAN).toEqual({ price_1T92PK6EOX16l3P8f7VcNi21: { plan: "basic", interval: "yearly" } })
+    expect(cfg.ORG_TOP_UPS).toEqual({
+      "org-25": { priceId: "price_1UoTFu6EOX16l3P8n7kRjVWT", credits: 8000, usd: 25 },
+      "org-75": { priceId: "price_1UoTGN6EOX16l3P8thewqGg6", credits: 25000, usd: 75 },
+      "org-150": { priceId: "price_1UoTGr6EOX16l3P83crNKxco", credits: 52000, usd: 150 },
+    })
+    expect(cfg.RETIRED_PRICE_TO_PLAN).toEqual({
+      price_1T92PK6EOX16l3P8f7VcNi21: { plan: "basic", interval: "yearly" },
+      [LIVE_BASIC_MONTHLY]: { plan: "basic", interval: "monthly" },
+      price_1UW3116EOX16l3P8cfayw1lX: { plan: "basic", interval: "yearly" },
+      price_1T8T1m6EOX16l3P8TuFGxcZr: { plan: "standard", interval: "monthly" },
+      price_1T8T266EOX16l3P8g39cb6jm: { plan: "standard", interval: "yearly" },
+    })
+    // A renewal of a former plan still grants its credits, and a former pack being paid still grants its own.
+    expect(cfg.TIER_CREDITS[cfg.getTierFromPriceId(LIVE_BASIC_MONTHLY)]).toBe(4500)
+    expect(cfg.TIER_CREDITS[cfg.getTierFromPriceId("price_1T8T266EOX16l3P8g39cb6jm")]).toBe(11000)
+    expect([LIVE_PACK_10, "price_1T8T5k6EOX16l3P8a1goDXGm", "price_1T8T5w6EOX16l3P8mNU7sLkU", "price_1T8T6B6EOX16l3P8CmcSaJyR"].map(cfg.getTopupCredits)).toEqual([3300, 8500, 17500, 36000])
   })
 })
 

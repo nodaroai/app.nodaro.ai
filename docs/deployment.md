@@ -1908,7 +1908,7 @@ optional; each array empty = "keep the default"):
     stripe_not_configured`); Nodaro then tops the payer up by hand.
     The same page configures **auto top-up**: when the pool drops below a
     threshold (raw credits), the card saved by the payer's last card purchase
-    is charged automatically — the stock auto-recharge limits apply ($5–$1,000
+    is charged automatically — the stock auto-recharge limits apply ($25–$1,000
     per charge, at most 3 a day, 10 minutes apart, stopped after 3 failed
     charges) and it needs `AUTO_RECHARGE_ENABLED` on the server as well as the
     `payment_intent.succeeded` / `payment_intent.payment_failed` events on the
