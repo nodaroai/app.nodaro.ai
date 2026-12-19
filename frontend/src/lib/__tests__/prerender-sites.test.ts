@@ -18,7 +18,7 @@ const USES_IT = /import \{ whenActivated \} from "@\/lib\/prerender"/
 
 /** The audited one-shot actions on load, each with why it must wait. */
 const AUDITED: ReadonlyArray<readonly [file: string, why: string, call: RegExp]> = [
-  ["src/layouts/dashboard-layout.tsx", "the pending-plan redirect moves the visitor", /whenActivated\(\(\) => \{[\s\S]{0,400}nodaro_pending_plan/],
+  ["src/layouts/dashboard-layout.tsx", "the pending-plan redirect moves the visitor", /whenActivated\(\(\) => \{[\s\S]{0,500}takePendingPlanPath\(\)[\s\S]{0,80}navigate\(/],
   ["src/layouts/dashboard-layout.tsx", "the signed-out redirect moves the visitor", /whenActivated\(\(\) =>\s*navigate\(loginPathFor\(/],
   ["src/hooks/use-auth.ts", "the signup-grant claim records the account's grant", /function maybeClaimSignupGrant\(userId: string\): void \{\s*if \(!hasCredits\(\)\) return\s*(?:\/\/[^\n]*\n\s*)*whenActivated\(/],
   ["src/app/pricing/page.tsx", "?plan= opens Stripe checkout by itself", /whenActivated\(\(\) => \{[\s\S]{0,200}handleSubscribe\(/],

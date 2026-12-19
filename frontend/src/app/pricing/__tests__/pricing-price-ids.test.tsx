@@ -318,6 +318,14 @@ describe("the ?plan= checkout after sign-in", () => {
     expect(mockStartCheckout).toHaveBeenCalledWith({ priceId: "price_TestBasicY", mode: "subscription" })
   })
 
+  it("opens the period the plan was picked in: a monthly price never becomes a yearly checkout", () => {
+    pricingState.value = CANNOT_READ
+    plansState.value = plansAnswer(LISTED)
+    pricingPage("/pricing?plan=basic&cycle=monthly")
+    expect(mockStartCheckout).toHaveBeenCalledTimes(1)
+    expect(mockStartCheckout).toHaveBeenCalledWith({ priceId: "price_TestBasicM", mode: "subscription" })
+  })
+
   it("a ?plan= that is no paid plan on sale opens nothing and says nothing", () => {
     plansState.value = plansAnswer(LISTED)
     pricingPage("/pricing?plan=free")
