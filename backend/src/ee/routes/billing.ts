@@ -23,8 +23,9 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
-import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS, TOP_UPS } from "../billing/stripe-config.js"
+import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { readBillingPlans } from "../billing/plans.js"
 import { firstMonthCouponFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
@@ -368,7 +369,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (checkoutMode === "subscription" && !ON_SALE_PRICE_TO_PLAN[priceId]) {
       return reply.status(400).send({ error: "Invalid subscription price ID" })
     }
-    if (checkoutMode === "payment" && !TOP_UPS[priceId]) {
+    if (checkoutMode === "payment" && !packOnSale(priceId)) {
       return reply.status(400).send({ error: "Invalid top-up price ID" })
     }
     // The embedded form needs the publishable key the app mounts it with.
@@ -491,7 +492,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
     const parsed = z
       .object({
-        amountUsd: z.number().int().min(MIN_LOAD_USD).max(MAX_LOAD_USD),
+        amountUsd: z.number().int().min(MIN_PURCHASE_USD).max(MAX_LOAD_USD),
         embedded: z.boolean().optional(),
         returnPath: returnPathSchema,
         uiMode: uiModeSchema,
@@ -502,7 +503,7 @@ export async function billingRoutes(app: FastifyInstance) {
       .safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({
-        error: bodyProblem(parsed.error.issues, `amountUsd must be a whole dollar amount between ${MIN_LOAD_USD} and ${MAX_LOAD_USD}`),
+        error: bodyProblem(parsed.error.issues, `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}`),
       })
     }
     const { amountUsd, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
@@ -651,6 +652,10 @@ export async function billingRoutes(app: FastifyInstance) {
     const { enabled, thresholdCredits, amountUsd } = parsed.data
     if (enabled && (!thresholdCredits || !amountUsd)) {
       return reply.status(400).send({ error: "Enabling requires thresholdCredits and amountUsd" })
+    }
+    // Only a recharge being turned on: one saved with a smaller amount can always be turned off.
+    if (enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD) {
+      return reply.status(400).send({ error: `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}` })
     }
 
     const { error } = await supabase

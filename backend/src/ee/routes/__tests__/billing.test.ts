@@ -55,6 +55,7 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
 }))
 
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: {
     "pri_basic": { plan: "basic", interval: "monthly" },
     "pri_standard": { plan: "standard", interval: "monthly" },

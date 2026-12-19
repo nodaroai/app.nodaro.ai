@@ -45,7 +45,8 @@ import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
 import { FIRST_MONTH_COUPONS, PLANS_ON_SALE, STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "./stripe-config.js"
 import { PLAN_KEYS, pricesOfPlan, type PlanKey, type StripeProduct } from "./stripe-catalog.js"
-import { LOAD_CURRENCY, LOAD_RATE_ANCHORS, MAX_LOAD_USD, MIN_LOAD_USD, type LoadRateAnchor } from "./load-rate.js"
+import { LOAD_CURRENCY, MAX_LOAD_USD, type LoadRateAnchor } from "./load-rate.js"
+import { MIN_PURCHASE_USD, PACKS_ON_SALE } from "./packs-on-sale.js"
 import { lastMirroredEnforced } from "../../lib/concurrency-lanes/sizes.js"
 import { cloudPlanSizes } from "../concurrency-lanes/plan-sizes.js"
 import { freePlanVideoLimits } from "../lib/free-plan-video-limits.js"
@@ -415,11 +416,11 @@ function assemble(prices: PriceTable, coupons: CouponTable): BillingPlans {
     // The free plan's video limits are laid over per answer (withFreeVideoLimits).
     data: [{ ...tierFacts(FREE_PLAN), prices: null, signupCredits: TIER_CREDITS[FREE_PLAN]!, freeVideoLimits: null }, ...paid],
     ...(offSale.length > 0 ? { offSale } : {}),
-    topUps: LOAD_RATE_ANCHORS.map((anchor) => {
+    topUps: PACKS_ON_SALE.map((anchor) => {
       const pack = packPrice(anchor, prices)
       return { id: `topup-${anchor.usd}`, credits: anchor.credits, price: pack.price, priceId: pack.priceId }
     }),
-    topUpRange: { min: MIN_LOAD_USD, max: MAX_LOAD_USD, currency },
+    topUpRange: { min: MIN_PURCHASE_USD, max: MAX_LOAD_USD, currency },
   }
 }
 

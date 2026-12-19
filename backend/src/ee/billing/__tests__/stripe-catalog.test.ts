@@ -130,7 +130,7 @@ describe("a catalogue that sells Starter", () => {
         coupons: { retrieve: async (id: string) => coupons[id] ?? Promise.reject(new Error("No such coupon")) },
       }),
     }))
-    return { cfg: await import("../stripe-config.js"), plans: await import("../plans.js") }
+    return { cfg: await import("../stripe-config.js"), plans: await import("../plans.js"), packs: await import("../packs-on-sale.js"), rate: await import("../load-rate.js") }
   }
   const coupon = (off: number, over: Record<string, unknown> = {}) => ({ valid: true, duration: "once", amount_off: off * 100, currency: "usd", ...over })
 
@@ -144,6 +144,19 @@ describe("a catalogue that sells Starter", () => {
     }
     expect(cfg.TIER_CREDITS[cfg.getTierFromPriceId("price_TestBasicM")]).toBe(4500)
     expect(cfg.TIER_CREDITS.starter).toBe(7000)
+  })
+
+  it("sells packs of 25, 75 and 150 and nothing under 25, at the rate of before", async () => {
+    const { plans, packs, rate } = await load({})
+    expect(packs.PACKS_ON_SALE).toEqual([{ usd: 25, credits: 8500 }, { usd: 75, credits: 26750 }, { usd: 150, credits: 54000 }])
+    const read = await plans.readBillingPlans()
+    if (!read.ok) throw new Error(read.code)
+    expect(read.plans.topUps.map((pack) => pack.id)).toEqual(["topup-25", "topup-75", "topup-150"])
+    expect(read.plans.topUpRange).toEqual({ min: 25, max: 1000, currency: "USD" })
+    expect(packs.packOnSale("price_TestPack25")).toBe(true)
+    for (const id of ["price_TestPack10", "price_TestPack50", "price_TestPack100", "price_unknown"]) expect(packs.packOnSale(id), id).toBe(false)
+    // A smaller recharge saved before is still charged and granted.
+    expect(rate.creditsForLoadUsd(10)).toBe(3300)
   })
 
   it("answers the first month as the price less its coupon, on the two plans alone, and the plans off sale apart", async () => {
