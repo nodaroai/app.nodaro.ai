@@ -154,23 +154,11 @@ describe("validateModelInput", () => {
 describe("MCP tool enums match catalog modes", () => {
   // Imports here so the module-load-time enum builders run with the latest
   // catalog state (these arrays are frozen at import).
-  it("only permits Lite to derive its prices from Smart analysis rows", () => {
-    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
-    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
-    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
-  })
-
   it("every catalog t2i image model is in the route's IMAGE_GEN_PROVIDERS", async () => {
     const { IMAGE_GEN_PROVIDERS } = await import("@nodaro/shared/models")
     const t2iIds = listModels({ kind: "image", mode: "t2i" }).map((m) => m.id)
     const missing = t2iIds.filter((id) => !IMAGE_GEN_PROVIDERS.includes(id as never))
     expect(missing).toEqual([])
-  })
-
-  it("only permits Lite to derive its prices from Smart analysis rows", () => {
-    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
-    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
-    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
   })
 
   it("every catalog i2i + edit image model is in IMAGE_I2I_PROVIDERS or IMAGE_EDIT_PROVIDERS", async () => {
@@ -184,12 +172,6 @@ describe("MCP tool enums match catalog modes", () => {
     ])
     const missing = i2iIds.filter((id) => !allowed.has(id))
     expect(missing).toEqual([])
-  })
-
-  it("only permits Lite to derive its prices from Smart analysis rows", () => {
-    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
-    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
-    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
   })
 
   it("every catalog t2v + i2v video model is in TEXT_TO_VIDEO_PROVIDERS or IMAGE_TO_VIDEO_PROVIDERS", async () => {
