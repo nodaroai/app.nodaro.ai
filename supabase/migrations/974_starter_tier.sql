@@ -1,4 +1,4 @@
--- 971: the Starter plan's tier.
+-- 974: the Starter plan's tier.
 --
 -- A tier of its own, between Basic and Standard by its credits (7,000 a month),
 -- with Standard's entitlements. Basic is not renamed: its subscribers keep their
