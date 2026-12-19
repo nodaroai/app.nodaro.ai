@@ -185,9 +185,12 @@ export function chooseFigures(fromPage: PricingFigures | null, fromList: Pricing
   return answers.find((figures) => figures.plans.length > 0) ?? answers[0] ?? null
 }
 
-/** The price id a plan's button buys in a billing period: from the same answer as the price it shows. */
+/** The billing period a plan's card shows: a plan with no yearly price shows its monthly one, named as billed monthly. */
+export const cycleOf = (plan: PlanFigures, cycle: BillingCycle): BillingCycle => (cycle === "annual" && !plan.yearly && plan.monthly ? "monthly" : cycle)
+
+/** The price id a plan's button buys in a billing period: the one of the price its card shows, from the same answer. */
 export function checkoutPriceIdOf(plan: PlanFigures, cycle: BillingCycle): string | null {
-  return (cycle === "monthly" ? plan.monthly?.priceId : plan.yearly?.priceId) ?? null
+  return (cycleOf(plan, cycle) === "monthly" ? plan.monthly?.priceId : plan.yearly?.priceId) ?? null
 }
 
 /**

@@ -38,7 +38,7 @@ Then choose:
   as a whole word, phrase, hashtag or mention, never as part of another word
   or handle. A short or common name finds strangers' posts that use the same
   word; give a fuller term to keep them out. Each term is searched on each
-  platform you picked, so it adds a search per platform. Standard plans can
+  platform you picked, so it adds a search per platform. Starter and Standard plans can
   set 3 terms, Pro 5 and Business 10; Free and Basic search the name only.
   One scan runs at most 100 searches (one per account, plus one per
   platform for each term), so a brand that would need more cannot be saved

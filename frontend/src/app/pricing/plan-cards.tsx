@@ -3,11 +3,12 @@ import { useT, type MessageKey } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 import { creditUnits } from "@/lib/credit-units"
 import { MONO, PINK } from "./pricing-parts"
-import { checkoutPriceIdOf, everyPlanRunsEveryModel, planFeatureLines, priceText, type PlanFigures } from "./pricing-figures"
+import { checkoutPriceIdOf, cycleOf, everyPlanRunsEveryModel, planFeatureLines, priceText, type PlanFigures } from "./pricing-figures"
 
 /** Audience lines from the mock's plan data, keyed by plan id (a plan with none shows none). */
 const TIER_AUDIENCE_KEY: Readonly<Record<string, MessageKey>> = {
   basic: "pricing.audience.basic",
+  starter: "pricing.audience.standard",
   standard: "pricing.audience.standard",
   pro: "pricing.audience.pro",
   business: "pricing.audience.business",
@@ -54,7 +55,7 @@ interface PlanCardProps extends PlanCardsProps {
 
 function PlanCard({ plan, everyModel, recommendedPlanId, cycle, signedIn, currentTierId, loadingTier, subLoading, plansLoading, unpricedNote, buttonLabel, onChoose, featureText }: PlanCardProps) {
   const t = useT()
-  const annual = cycle === "annual"
+  const annual = cycleOf(plan, cycle) === "annual"
   // The plan the platform marks as recommended (decided on 6 December 2026: said as "Recommended", which is what the answer states).
   const isRecommended = plan.id === recommendedPlanId
   const shown = annual ? (plan.yearly ? { price: plan.yearly.perMonth, struck: plan.yearly.struck } : null) : plan.monthly

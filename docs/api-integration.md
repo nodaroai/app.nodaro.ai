@@ -2622,7 +2622,7 @@ availability may lag this document.
 Two behaviors to know:
 
 - **Outputs are public by default.** Private mode is a subscription
-  feature (Standard plan and above) — pay-as-you-go outputs appear in
+  feature (Starter plan and above) — pay-as-you-go outputs appear in
   the public gallery like free-tier outputs do. (Jobs created through
   the MCP server are always private, regardless of tier.) Turning
   private mode on also takes everything you already made out of the
@@ -5704,7 +5704,7 @@ without `tier`) and answers them as saved. On a deployment-payer instance
 `textTemplates` replace the stored value whole; `mcpPreferences` merges one
 axis at a time (`image`, `video`, `audio`, `flows`): a field left out keeps its
 stored value, and a field sent as `null` is cleared, so the MCP tools fall
-back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs the Standard plan or above on
+back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs the Starter plan or above on
 Nodaro Cloud (`403`); an invalid value is `400 validation_error`, a patch with
 nothing to change `400`, a missing profile `404`. SDK:
 `client.userSettings.get()` / `update(patch)`.
@@ -5726,7 +5726,7 @@ finishes the job. `publicOutputs: true` republishes nothing: every item the
 switch hid stays private, including one under a moderation hold that is
 lifted later.
 
-When the person's plan drops from one with private mode (Standard, Pro,
+When the person's plan drops from one with private mode (Starter, Standard, Pro,
 Business) to one without (Free, Basic) on Nodaro Cloud — a plan change down, a
 cancelled or expired subscription, an admin moving the account —
 `publicOutputs` returns to `true` in the same write as the plan, with the same
@@ -9785,7 +9785,7 @@ per-page price is not set yet, a scan of up to 12 searches is charged at
 terms instead of the name, and a post counts as about the brand only when
 it names one of them (or one of the brand's handles) as a whole word,
 phrase, hashtag or mention; without terms the name is used the same way.
-Plans allow Standard 3, Pro 5 and Business 10 terms; Free, Pay as you go and
+Plans allow Starter and Standard 3, Pro 5 and Business 10 terms; Free, Pay as you go and
 Basic search the name only. After a downgrade the stored terms stay and a
 scan uses the first ones the plan allows. When your plan cannot be read just
 then, a write with search terms and a scan of a brand with terms answer
@@ -9810,7 +9810,7 @@ platform.
 
 **Who is where.** `brands` (on `/cards`, keyed by brand id: `{ scanId, at, platforms }`) and `platforms` (on `/:id`) list, per platform the latest scan searched or found posts on: `own` (the brand's own posts it kept there) and `about` (posts about the brand), `searched` (which of its searches ran there: `own` for the account, `about` for the name) and `failed` (which of those failed; `null` for a scan stored before failed searches were recorded by name that had failures, so it cannot say which), plus what works there: `usual` (the brand's typical reach there, in `unit`: `views`, `likes` or `points`), and `top` (its strongest lesson there, shaped as in `/lessons`). `usual`, `unit` and `top` are worked out when a brand is scanned, from the same scans `/lessons` reads, so they match `/lessons` until the next scan, and are `null` until a brand's first scan after they were added. Every tally also carries `followers` (the account's followers at that scan; `null` on YouTube and Reddit, which give none, or when no post of its own was read). `brands`, `platforms`, `searchPlan` and `followers` are absent from a server older than them.
 
-**Over time.** Scans are kept for a window that follows your plan (`historyMonths` on the list: Free, Pay as you go and Basic a month; Standard 3; Pro 6; Business 12); older scans are deleted when the brand is next scanned. `/history` is the series. `/compare` reads the stored scans for one period (`from`–`to`) or two (`vsFrom`–`vsTo` as well): a post belongs to a period by the day it was published (a scan reads a month back, so one post shows up in several scans and is counted once, with its newest numbers; a post the platform gave no date for counts on the day the first scan saw it). Per platform: `own` and `about` (posts in the period), `usual` (the median reach of its own posts, `null` below three), `followers` (`{ value, at }` from the newest scan inside the period, `null` when none read them) and `change` (against the newest scan before the period, `null` when either side is unknown), `lessons` (what worked there, shaped as in `/lessons`; they need eight posts) and `best` (up to four post ids, best first). `posts` holds every post named.
+**Over time.** Scans are kept for a window that follows your plan (`historyMonths` on the list: Free, Pay as you go and Basic a month; Starter and Standard 3; Pro 6; Business 12); older scans are deleted when the brand is next scanned. `/history` is the series. `/compare` reads the stored scans for one period (`from`–`to`) or two (`vsFrom`–`vsTo` as well): a post belongs to a period by the day it was published (a scan reads a month back, so one post shows up in several scans and is counted once, with its newest numbers; a post the platform gave no date for counts on the day the first scan saw it). Per platform: `own` and `about` (posts in the period), `usual` (the median reach of its own posts, `null` below three), `followers` (`{ value, at }` from the newest scan inside the period, `null` when none read them) and `change` (against the newest scan before the period, `null` when either side is unknown), `lessons` (what worked there, shaped as in `/lessons`; they need eight posts) and `best` (up to four post ids, best first). `posts` holds every post named.
 
 **Did it work?** A mark keeps what the card said (`card`: its words,
 `params`, `priority`, brand, platform, evidence) and its `outcome`, judged
@@ -9890,7 +9890,7 @@ a page, summed: four platforms at 60 posts, where YouTube reads one page,
 is 3 + 3 + 3 + 1 = 10 pages, 220 credits<!-- credits: topic-scan:per-page@10 -->.
 Searches that fail are not charged.
 
-**Plans.** Standard follows up to 10 topics, Pro 30 and Business 50; Free,
+**Plans.** Starter and Standard follow up to 10 topics, Pro 30 and Business 50; Free,
 Pay as you go and Basic none. OAuth app tokens need `assets:read` for the
 reads and `assets:write` for the writes; a scan spends credits, so it also
 needs a `:write` or `:execute` scope. On a server whose database does not
