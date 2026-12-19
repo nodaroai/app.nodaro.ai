@@ -106,7 +106,7 @@ describe("getChargedPriceTable", () => {
     expect((await getModelCreditCostFromDB(model_identifier)).creditCost).toBe(expected)
   })
 
-  it("quotes and reserves Smart at every started second including fractional trims", async () => {
+  it("quotes and reserves Smart and Lite at every started second including fractional trims", async () => {
     settings.value.cost_markup_percent = 10
     const table = await getChargedPriceTable()
     for (let s = 1; s <= 600; s++) {
@@ -118,6 +118,10 @@ describe("getChargedPriceTable", () => {
         : 799 + Math.ceil((s - 180) * 1700 / 420)
       expect(chargedCredits(table, id), id).toBe(price)
       expect((await getModelCreditCostFromDB(id)).creditCost, id).toBe(price)
+      const lite = buildVideoAnalysisCreditId("lite", s - 0.01)
+      const discounted = Math.ceil(price * 3 / 5)
+      expect(chargedCredits(table, lite), lite).toBe(discounted)
+      expect((await getModelCreditCostFromDB(lite)).creditCost, lite).toBe(discounted)
     }
     expect(chargedCredits(table, buildVideoAnalysisCreditId("smart"))).toBe(2499)
     expect(buildVideoAnalysisCreditId("mixed", 61)).toBe("video-analysis:mixed:60s")

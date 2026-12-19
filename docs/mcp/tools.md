@@ -2068,7 +2068,7 @@ ignored. The other tiers (`ultra`, `pro`, `fast`, `mixed`, `mixed-fast`) and the
 `choose` / `combine` strategy stay available outside this tool: on the
 [Video Analysis node](../nodes/processing-video/video-analysis.md) — in the
 editor and in workflows, including workflows run over MCP — and on
-`POST /v1/video-analysis`, which takes `llmModel` / `selectionMode`.
+`POST /v1/video-analysis`, which takes `llmModel` / `selectionMode`. Set `llmModel` to `lite` for a single pass per segment with timing correction. Lite ignores result selection and cast variations and costs 60% of the regular Smart quote, rounded up.
 
 **Pricing** — Smart charges per started second. The examples below are for those exact durations.
 

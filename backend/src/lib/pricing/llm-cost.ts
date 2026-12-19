@@ -231,6 +231,7 @@ const LLM_DIRECT_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   // ($0.75/$3.75), standard $1.50/$7.50 from 2027-01-01 — bump this row then
   // (Google launch pricing, verified 2026-09-06).
   "gemini-3.8-flash": { inputPricePerM: 0.75, outputPricePerM: 3.75 },
+  "gemini-4-neon": { inputPricePerM: 3, outputPricePerM: 15 },
   "gemini-3.1-pro": {
     inputPricePerM: 2.00,
     outputPricePerM: 12.00,
