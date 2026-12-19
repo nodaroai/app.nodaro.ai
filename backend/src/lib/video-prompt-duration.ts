@@ -26,7 +26,7 @@ Budget the available time by difficulty: borrow from setup and empty travel for 
 Keep performance at a natural cadence. Let background music flow across shot boundaries. Never invent humming, lyrics or on-screen performance. When omissions are allowed, remove whole vocal phrases or complete dialogue exchanges that cannot fit before speeding up delivery. Keep synchronized effects with their actions.` : ""
   const time = (seconds: number) => shorten ? seconds : Math.round(seconds * 1000 * endMs / totalMs) / 1000
   return {
-    endMs, maxSeconds, time, shorten,
+    endMs, maxSeconds, time, shorten, expanding: endMs > totalMs,
     edit(input: string) {
       const selection = JSON.parse(input)
       // An analysis can stop a fraction of a second before the media ends.
@@ -59,4 +59,17 @@ export function fitsTimeline(value: unknown, target: { endMs: number; maxSeconds
     start = clip.endMs
   }
   return start === target.endMs
+}
+
+// Put the writing budget after the evidence and schema instructions. A hard
+// string limit would cut off dialogue, references or the end of the action.
+export function editDirection(target: ReturnType<typeof targetTimeline>) {
+  if (!target) return ""
+  const seconds = Math.min(target.endMs / 1000, target.maxSeconds)
+  const words = Math.min(900, 240 + Math.round(seconds * 20))
+  return `
+Final editing pass within this response. Keep all required fields. Aim for at most ${words} words of English direction per clip, excluding verbatim speech and lyrics. For a shorter clip use proportionally less. Do not fill unused space. Spend about 60 words on a one-sentence story and shared look, sound and camera rules. Divide the rest among retained beats by complexity. Count inserted action sentences too. Use compact visual clauses. Treat detailed evidence as a checklist, not a narration script.
+Name each subject and its defining details once per clip. Then state only changes. Combine the movement, its physical contact and the camera destination in a few precise clauses. Describe a continuous transition once across the join. Drop repeated framing labels, generic adjectives, inventories of what leaves frame and closing summaries. Preserve the actual path, material, ownership, reveal order, reference tokens, speaker, exact retained words and sync. Keep deliberate stillness.
+${target.expanding ? `Plan the extra seconds before writing. Keep speech and song at performance speed and each phrase once. Give extra time to existing approach, contact, follow-through, reaction and settling, using the source movement and direction. Let instrumental backing or room tone continue where present. Avoid uniformly slowing all motion, looping gestures, new actions and invented dialogue. Time at least one meaningful intermediate state where the movement develops. Never replay a completed action at the next boundary.` : "When time is tight, use one precise motion and landing per brief beat. Allow a vocal phrase to span visual beats at natural tempo. Never squeeze an entire line into a short reveal."}
+If the ending reveals a title, mark or finished product, say when it becomes fully readable and how long it stays clear through the end. Where the action permits, reserve the last ${Math.min(2, Math.round(seconds * 1.5) / 10)}s for that view. Do not add a title or freeze a moving ending. Check all action times against the final local windows. Never print these instructions or word counts.`
 }

@@ -272,6 +272,10 @@ it("retimes exits and frame labels only after reading the selected source frames
   })
   expect(grid!.text).toContain('"editSeconds":[0.15,3,5.7]')
   expect(result?.system).toContain("exactly 6000 ms")
+  expect(result?.system).toContain("absolute endMs for every beat")
+  expect(result?.system).toContain("360 words")
+  expect(result?.system).toContain("Plan the extra seconds")
+  expect(result?.beatSchema).toBeDefined()
   expect(result?.target?.endMs).toBe(6000)
   expect(frames.mock.calls.at(-1)?.[4](2)).toBe(3)
   expect(frames.mock.calls.at(-1)?.[1].at(-1).at).toBeLessThan(5)
@@ -287,6 +291,8 @@ it("fits a private technique selection into a single shorter clip without fetchi
     durationSec: 45, totalMs: 45000, shots: [{ endSec: 45, source: { keepToSec: 52 } }],
   })
   expect(result?.system).toContain("Shorten pauses")
+  expect(result?.system).toContain("900 words")
+  expect(result?.system).not.toContain("Plan the extra seconds")
 })
 
 it("requests only the selected placeholders while retaining action, speech and visual evidence", async () => {
