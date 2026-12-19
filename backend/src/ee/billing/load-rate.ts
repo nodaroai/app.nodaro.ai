@@ -7,12 +7,18 @@
  * never trusted for sizing), and the frontend mirrors it for the live
  * preview (sync-pinned by load-rate.test.ts).
  *
- * Shape: the four live credit packs ARE the anchors — piecewise-linear
- * interpolation between them, the $10 rate extended down to the $5
- * minimum, and the $100 rate (360 credits/$) extended flat up to the
+ * Shape: the credit packs on sale ARE the anchors — piecewise-linear
+ * interpolation between them, the smallest pack's rate extended down to
+ * the $5 minimum, and the largest pack's rate extended flat up to the
  * $1,000 maximum. The ceiling is deliberate and pinned by tests; raising
  * it is a pricing decision, not a refactor.
+ *
+ * Two curves, switched with the plans: the new one (packs of $25, $75 and
+ * $150) applies once the Stripe catalogue names the Starter plan.
  */
+
+import { packsWith } from "./stripe-catalog.js"
+import { STRIPE_PRODUCTS } from "./stripe-config.js"
 
 export interface LoadRateAnchor {
   readonly usd: number
@@ -20,12 +26,7 @@ export interface LoadRateAnchor {
 }
 
 /** Ascending anchors — must equal the live TOP_UPS grants (test-pinned). */
-export const LOAD_RATE_ANCHORS: readonly LoadRateAnchor[] = [
-  { usd: 10, credits: 3300 },
-  { usd: 25, credits: 8500 },
-  { usd: 50, credits: 17500 },
-  { usd: 100, credits: 36000 },
-]
+export const LOAD_RATE_ANCHORS: readonly LoadRateAnchor[] = packsWith(STRIPE_PRODUCTS)
 
 export const MIN_LOAD_USD = 5
 export const MAX_LOAD_USD = 1000
@@ -33,12 +34,12 @@ export const MAX_LOAD_USD = 1000
 /** The Stripe currency a load is charged in — the checkout's `price_data.currency`. */
 export const LOAD_CURRENCY = "usd"
 
-/** Rate applied beyond the top anchor (= the $100 anchor's rate). */
+/** Rate applied beyond the top anchor (= that anchor's rate). */
 const CEILING_RATE_PER_USD =
   LOAD_RATE_ANCHORS[LOAD_RATE_ANCHORS.length - 1].credits /
   LOAD_RATE_ANCHORS[LOAD_RATE_ANCHORS.length - 1].usd
 
-/** Rate applied below the bottom anchor (= the $10 anchor's rate). */
+/** Rate applied below the bottom anchor (= that anchor's rate). */
 const FLOOR_RATE_PER_USD = LOAD_RATE_ANCHORS[0].credits / LOAD_RATE_ANCHORS[0].usd
 
 /**

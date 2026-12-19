@@ -106,6 +106,7 @@ describe("a catalogue that sells Starter", () => {
     ...TEST_CATALOG,
     products: { ...TEST_CATALOG.products, starter: { productId: "prod_TestStarter", monthly: "price_TestStarterM" } },
     firstMonth: { pro: "first_pro", business: "first_business" },
+    topUps: { ...TEST_CATALOG.topUps, price_TestPack25: 8000, price_TestPack75: 25000, price_TestPack150: 52000 },
   }
   afterEach(() => {
     vi.doUnmock("../../../lib/config.js")
@@ -123,7 +124,7 @@ describe("a catalogue that sells Starter", () => {
     vi.doMock("../../../lib/config.js", () => ({ ...real, config: { ...real.config, STRIPE_SECRET_KEY: "sk_test_x" } }))
     vi.doMock("../../../lib/concurrency-lanes/sizes.js", () => ({ lastMirroredEnforced: () => false }))
     vi.doMock("../../lib/free-plan-video-limits.js", () => ({ freePlanVideoLimits: async () => ({ enabled: true, maxSeconds: 4 }) }))
-    const usd: Record<string, number> = { StarterM: 19, BasicM: 12, BasicY: 120, StandardM: 29, StandardY: 288, ProM: 59, ProY: 588, BusinessM: 129, BusinessY: 1308, Pack10: 10, Pack25: 25, Pack50: 50, Pack100: 100 }
+    const usd: Record<string, number> = { StarterM: 19, BasicM: 12, BasicY: 120, StandardM: 29, StandardY: 288, ProM: 59, ProY: 588, BusinessM: 129, BusinessY: 1308, Pack10: 10, Pack25: 25, Pack50: 50, Pack75: 75, Pack100: 100, Pack150: 150 }
     vi.doMock("../stripe-client.js", () => ({
       getStripe: () => ({
         prices: { retrieve: async (id: string) => ({ id, active: true, currency: "usd", unit_amount: usd[id.replace("price_Test", "")]! * 100, recurring: id.includes("Pack") ? null : { interval: id.endsWith("Y") ? "year" : "month", interval_count: 1 } }) },
@@ -146,17 +147,34 @@ describe("a catalogue that sells Starter", () => {
     expect(cfg.TIER_CREDITS.starter).toBe(7000)
   })
 
-  it("sells packs of 25, 75 and 150 and nothing under 25, at the rate of before", async () => {
-    const { plans, packs, rate } = await load({})
-    expect(packs.PACKS_ON_SALE).toEqual([{ usd: 25, credits: 8500 }, { usd: 75, credits: 26750 }, { usd: 150, credits: 54000 }])
+  it("sells packs of 25, 75 and 150 and nothing under 25, at their own rate", async () => {
+    const { cfg, plans, packs, rate } = await load({})
+    expect(packs.PACKS_ON_SALE).toEqual([{ usd: 25, credits: 8000 }, { usd: 75, credits: 25000 }, { usd: 150, credits: 52000 }])
     const read = await plans.readBillingPlans()
     if (!read.ok) throw new Error(read.code)
     expect(read.plans.topUps.map((pack) => pack.id)).toEqual(["topup-25", "topup-75", "topup-150"])
     expect(read.plans.topUpRange).toEqual({ min: 25, max: 1000, currency: "USD" })
-    expect(packs.packOnSale("price_TestPack25")).toBe(true)
+    for (const id of ["price_TestPack25", "price_TestPack75", "price_TestPack150"]) expect(packs.packOnSale(id), id).toBe(true)
+    expect(Object.keys(cfg.ORG_TOP_UPS)).toEqual(["org-25", "org-75", "org-150"])
     for (const id of ["price_TestPack10", "price_TestPack50", "price_TestPack100", "price_unknown"]) expect(packs.packOnSale(id), id).toBe(false)
     // A smaller recharge saved before is still charged and granted.
-    expect(rate.creditsForLoadUsd(10)).toBe(3300)
+    expect(rate.creditsForLoadUsd(10)).toBe(3200)
+    // More money never buys a worse rate, and no amount is a better rate than a monthly plan.
+    let before = 0
+    for (let usd = rate.MIN_LOAD_USD; usd <= rate.MAX_LOAD_USD; usd++) {
+      const each = rate.creditsForLoadUsd(usd) / usd
+      expect(each, String(usd)).toBeGreaterThanOrEqual(before - 0.05)
+      expect(each, String(usd)).toBeLessThan(7000 / 19)
+      before = each
+    }
+  })
+
+  it("a catalogue with Starter needs a price for each new pack", async () => {
+    const { resolveStripeCatalog, LIVE_STRIPE_CATALOG } = await catalogModule()
+    const warn = vi.fn()
+    const testCatalog = JSON.stringify({ ...WITH_STARTER, topUps: TEST_CATALOG.topUps })
+    expect(resolveStripeCatalog({ secretKey: "sk_test_x", testCatalog }, warn)).toBe(LIVE_STRIPE_CATALOG)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("8000 credits, 25000 credits, 52000 credits"))
   })
 
   it("answers the first month as the price less its coupon, on the two plans alone, and the plans off sale apart", async () => {

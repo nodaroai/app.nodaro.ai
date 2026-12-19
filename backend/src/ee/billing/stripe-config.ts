@@ -7,7 +7,7 @@
 
 import { VIDEO_DURATION_TIERS } from "@nodaro/shared/models"
 import { defaultLaneSizesForTier, PARALLELISM_TIERS } from "../../lib/concurrency-lanes/defaults.js"
-import { PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
+import { packsWith, PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
 
 /**
  * Every Vidu Q4 4K composite the credit identifier can emit
@@ -71,12 +71,7 @@ export interface OrgPack {
 }
 
 /** The org ladder: the personal ladder's packs, by the credits each grants. */
-const ORG_PACK_LADDER: ReadonlyArray<{ id: string; credits: number; usd: number }> = [
-  { id: "org-10", credits: 3300, usd: 10 },
-  { id: "org-25", credits: 8500, usd: 25 },
-  { id: "org-50", credits: 17500, usd: 50 },
-  { id: "org-100", credits: 36000, usd: 100 },
-]
+const ORG_PACK_LADDER: ReadonlyArray<{ id: string; credits: number; usd: number }> = packsWith(CATALOG.products).map((pack) => ({ id: `org-${pack.usd}`, ...pack }))
 
 /**
  * Prepaid packs an ORGANIZATION can buy (E2/P13). Identical to the personal

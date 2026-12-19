@@ -95,6 +95,33 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
   }),
 })
 
+export interface PackOnSale {
+  readonly usd: number
+  readonly credits: number
+}
+
+const PACKS_WITH_STARTER: readonly PackOnSale[] = [
+  { usd: 25, credits: 8000 },
+  { usd: 75, credits: 25000 },
+  { usd: 150, credits: 52000 },
+]
+
+const PACKS_BEFORE_STARTER: readonly PackOnSale[] = [
+  { usd: 10, credits: 3300 },
+  { usd: 25, credits: 8500 },
+  { usd: 50, credits: 17500 },
+  { usd: 100, credits: 36000 },
+]
+
+/**
+ * The credit packs sold with these plans, from the smallest: they switch with
+ * the plans, once the catalogue names Starter. Each needs a price of its own in
+ * `topUps` that grants exactly its credits.
+ */
+export function packsWith(products: StripeProducts): readonly PackOnSale[] {
+  return products.starter ? PACKS_WITH_STARTER : PACKS_BEFORE_STARTER
+}
+
 /** The plans a new checkout or a plan change can pick, from the smallest. */
 export function plansOnSale(products: StripeProducts): readonly PlanKey[] {
   return products.starter ? ["starter", "pro", "business"] : ["basic", "standard", "pro", "business"]
@@ -131,8 +158,9 @@ function catalogProblem(catalog: StripeCatalog): string | null {
     ...Object.keys(catalog.topUps),
   ]
   if (new Set(ids).size !== ids.length) return "a price id is used twice"
-  const ladder = (c: StripeCatalog) => Object.values(c.topUps).sort((a, b) => a - b).join(",")
-  if (ladder(catalog) !== ladder(LIVE_STRIPE_CATALOG)) return `its packs grant ${ladder(catalog)}, not the live ladder ${ladder(LIVE_STRIPE_CATALOG)}`
+  const grants = new Set(Object.values(catalog.topUps))
+  const missing = packsWith(catalog.products).filter((pack) => !grants.has(pack.credits))
+  if (missing.length > 0) return `no price grants the packs of ${missing.map((pack) => `${pack.credits} credits`).join(", ")}`
   return null
 }
 
