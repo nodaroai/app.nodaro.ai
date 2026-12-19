@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import { beatWriter } from "../video-prompt-beats.js"
-import { targetTimeline } from "../video-prompt-duration.js"
+import { targetTimeline, editDirection } from "../video-prompt-duration.js"
 import { shortEditSchema, withoutWindow } from "../video-prompt-short-edit.js"
 import { structuredJsonSchema } from "../llm/structured.js"
 import { formatPrompts } from "../video-prompt-format.js"
@@ -59,12 +59,13 @@ it.each([18, 30, 38, 45])("assembles an intact %is edit and preserves the source
   const edit = JSON.parse(target.edit(JSON.stringify(config)))
   expect(edit.shots.map((s: typeof shots[number]) => s.source)).toEqual(shots.map(s => s.source))
   const writer = beatWriter(edit, scenes, [])!
-  const flexible = targetSeconds === 18
+  const shorter = targetSeconds === 18
   expect(JSON.stringify(structuredJsonSchema(writer.schema))).toContain('"beats"')
-  const ends = flexible ? [2800, 5500, 8200, 11000, 15000, 18000] : []
+  const ends = shorter ? [2800, 5500, 8200, 11000, 15000, 18000]
+    : [5000, 11000, 15000, 20000, target.endMs - 4600, target.endMs]
   const beats = shots.map((_, i) => ({
     shot: i + 1, opening: "", names: [], actionChange: "", lyricChange: "",
-    direction: 'A voice sings passionately “Wait for me”.', ...(flexible && { endMs: ends[i] }),
+    direction: 'A voice sings passionately “Wait for me”.', endMs: ends[i],
   }))
   const draft = { clips: [{ endMs: target.endMs, intro: "At dusk.", beats }] }
   const result = writer.schema.parse(draft)
@@ -72,13 +73,38 @@ it.each([18, 30, 38, 45])("assembles an intact %is edit and preserves the source
   expect(prompt.match(/Wait for me/g)).toHaveLength(6)
   expect(prompt).toContain("–" + targetSeconds + "s")
   expect(JSON.stringify(formatPrompts(result, "21:9"))).toContain("21:9 · " + targetSeconds + "s")
-  if (flexible) {
+  if (shorter) {
     expect(prompt).toContain("11s–15s")
     beats[2]!.endMs = 5000
     expect(writer.schema.safeParse(draft).success).toBe(false)
   } else {
-    expect(prompt).toContain("0s–" + Math.round(target.time(4.5) * 10) / 10 + "s")
+    expect(prompt).toContain("0s–5s")
     expect(target.direction).toContain(targetSeconds > 37 ? "intermediate movement" : "Extend existing movement")
-    expect(writer.pacing).toBe("")
+    expect(writer.pacing).toContain("endMs")
+    beats[5]!.endMs = target.endMs - 1
+    expect(writer.schema.safeParse(draft).success).toBe(false)
   }
+})
+
+it("budgets prose by the output clock, keeps quoted words outside it and caps long clips", () => {
+  const guide = (seconds: number, maxSeconds = seconds) => editDirection(
+    targetTimeline({ ...plan, targetSeconds: seconds, maxSeconds })!)
+  expect(guide(8)).toContain("400 words")
+  expect(guide(15)).toContain("540 words")
+  expect(guide(45)).toContain("900 words")
+  expect(guide(45, 15)).toContain("540 words")
+  expect(guide(8)).toContain("verbatim")
+  expect(guide(38)).toContain("readable")
+  expect(editDirection(undefined)).toBe("")
+})
+
+it("allows retiming a silent landscape without adding source actions or song cues", () => {
+  const cfg = { ...plan, targetSeconds: 38, maxSeconds: 38 }
+  const edit = JSON.parse(targetTimeline(cfg)!.edit(JSON.stringify(cfg)))
+  const silent = scenes.map(s => ({ ...s, audio: [] }))
+  expect(beatWriter({ ...plan, maxSeconds: 38 }, silent, [])).toBeUndefined()
+  const writer = beatWriter(edit, silent, [])!
+  expect(writer.pacing).toContain("endMs")
+  expect(writer.recordedBeats.every(b => !b.action && !b.lyrics.length)).toBe(true)
+  expect(beatWriter({ ...edit, maxSeconds: 15 }, scenes, [])!.pacing).toBe("")
 })
