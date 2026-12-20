@@ -36,7 +36,7 @@ assert<Equal<ReturnType<NodaroClient["withWorkspace"]>, NodaroClient>>()
  * and withWorkspace. A member added or removed fails here.
  */
 type PublicMembers =
-  | "baseUrl" | "auth" | "timeoutMs" | "clientLabel" | "fetch" | "workspaceId"
+  | "baseUrl" | "auth" | "timeoutMs" | "uploadStallTimeoutMs" | "uploadAnswerTimeoutMs" | "clientLabel" | "fetch" | "workspaceId"
   | "requestBytes" | "request" | "requestText" | "me" | "connectedApps" | "revokeConnectedApp"
   | "withWorkspace"
   | "workflows" | "projects" | "sessions" | "trash" | "jobs" | "videoPro" | "executions" | "nodes" | "scene3d"

@@ -1,8 +1,8 @@
 /**
  * A `fetch`-shaped transport over `XMLHttpRequest`, for the one thing `fetch`
  * cannot do: report a request body's progress while it goes up. The SDK uses
- * it only for a request that asks for upload progress, and only where
- * `XMLHttpRequest` exists (a browser); everything else stays on `fetch`.
+ * it for a request that carries a file (see `upload-transport.ts`), and only
+ * where `XMLHttpRequest` exists (a browser); everything else stays on `fetch`.
  *
  * It answers like `fetch` so the code around it does not change: it resolves
  * with a `Response` for any HTTP status, rejects with a `TypeError` when the
@@ -29,7 +29,16 @@ export function canReportUploadProgress(): boolean {
 /** Statuses whose `Response` cannot carry a body (the constructor throws on one with a body). */
 const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304])
 
-export function xhrFetch(url: string, init: XhrRequestInit, onUploadProgress: UploadProgressListener): Promise<Response> {
+/**
+ * `onBodySent` is called once the whole body has been sent (the upload's
+ * `load` event), before the server's answer arrives.
+ */
+export function xhrFetch(
+  url: string,
+  init: XhrRequestInit,
+  onUploadProgress: UploadProgressListener,
+  onBodySent?: () => void,
+): Promise<Response> {
   const { signal } = init
   // Like fetch: an already-aborted signal rejects before anything is sent.
   if (signal?.aborted) return Promise.reject(signal.reason)
@@ -52,6 +61,11 @@ export function xhrFetch(url: string, init: XhrRequestInit, onUploadProgress: Up
     for (const [name, value] of Object.entries(init.headers ?? {})) xhr.setRequestHeader(name, value)
     xhr.upload.onprogress = (event: ProgressEvent) => {
       if (!settled) onUploadProgress(event.loaded, event.lengthComputable ? event.total : 0)
+    }
+    if (onBodySent) {
+      xhr.upload.onload = () => {
+        if (!settled) onBodySent()
+      }
     }
     xhr.onload = () => {
       settle(() => {

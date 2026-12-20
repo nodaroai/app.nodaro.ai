@@ -87,50 +87,47 @@ function client(fetch: ReturnType<typeof vi.fn>, extra: { timeoutMs?: number; wo
   return createClient({ baseUrl: "https://api.example.com", auth: new StaticTokenAuth("t"), fetch: fetch as unknown as typeof globalThis.fetch, ...extra })
 }
 
-describe("uploads.upload without progress — the request it has always sent", () => {
+describe("uploads.upload without progress, in a browser", () => {
   beforeEach(() => {
     FakeXhr.instances = []
-    // Present on purpose: without onProgress the SDK must not use it.
     vi.stubGlobal("XMLHttpRequest", FakeXhr)
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it("no options, empty options, and a signal alone all send POST /v1/upload through fetch, unchanged", async () => {
+  it("no options, empty options, and a signal alone all send the same POST /v1/upload with XMLHttpRequest, never the client's fetch", async () => {
     for (const call of [
       (c: ReturnType<typeof client>, f: File) => c.uploads.upload(f),
       (c: ReturnType<typeof client>, f: File) => c.uploads.upload(f, {}),
       (c: ReturnType<typeof client>, f: File) => c.uploads.upload(f, { signal: new AbortController().signal }),
     ]) {
+      FakeXhr.instances = []
       const fetch = vi.fn(async () => json(200, { data: RESULT }))
-      const file = clip()
-      await expect(call(client(fetch), file)).resolves.toEqual(RESULT)
-
-      expect(FakeXhr.instances).toEqual([])
-      expect(fetch).toHaveBeenCalledOnce()
-      const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit & { headers: Record<string, string>; body: FormData }]
-      expect(url).toBe("https://api.example.com/v1/upload")
-      expect(Object.keys(init).sort()).toEqual(["body", "headers", "method", "signal"])
-      expect(init.method).toBe("POST")
+      const pending = call(client(fetch), clip())
+      const xhr = await opened(1)
+      expect(xhr.method).toBe("POST")
+      expect(xhr.url).toBe("https://api.example.com/v1/upload")
       // The runtime sets the multipart Content-Type; the SDK sets none.
-      expect(init.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), Authorization: "Bearer t" })
-      expect(init.body).toBeInstanceOf(FormData)
-      expect([...init.body.keys()]).toEqual(["file"])
-      const sent = init.body.get("file") as File
+      expect(xhr.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), Authorization: "Bearer t" })
+      expect(xhr.body).toBeInstanceOf(FormData)
+      expect([...(xhr.body as FormData).keys()]).toEqual(["file"])
+      const sent = (xhr.body as FormData).get("file") as File
       expect(sent.name).toBe("clip.mp4")
       expect(sent.size).toBe(1000)
-      expect(init.signal).toBeInstanceOf(AbortSignal)
+      xhr.respond(200, { data: RESULT })
+      await expect(pending).resolves.toEqual(RESULT)
+      expect(fetch).not.toHaveBeenCalled()
     }
   })
 
-  it("a signal alone cancels through fetch, rejecting with the signal's reason", async () => {
+  it("a signal alone cancels it, rejecting with the signal's reason", async () => {
     const controller = new AbortController()
-    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
-      init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true })
-    }))
+    const fetch = vi.fn()
     const pending = client(fetch).uploads.upload(clip(), { signal: controller.signal })
+    const xhr = await opened(1)
     controller.abort(new Error("stopped"))
     await expect(pending).rejects.toThrow("stopped")
-    expect(FakeXhr.instances).toEqual([])
+    expect(xhr.aborted).toBe(true)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 
@@ -311,11 +308,14 @@ describe("uploads.uploadLarge with onProgress, in a browser (XMLHttpRequest)", (
     expect(progress).toEqual([[500, 1000], [1000, 1000]])
   })
 
-  it("without onProgress it keeps its fetch request", async () => {
+  it("without onProgress it goes out with XMLHttpRequest too, never the client's fetch", async () => {
     const fetch = vi.fn(async () => json(200, { data: RESULT }))
-    await expect(client(fetch).uploads.uploadLarge(clip(), { signal: new AbortController().signal })).resolves.toEqual(RESULT)
-    expect(FakeXhr.instances).toEqual([])
-    expect(fetch).toHaveBeenCalledOnce()
+    const pending = client(fetch).uploads.uploadLarge(clip(), { signal: new AbortController().signal })
+    const xhr = await opened(1)
+    expect(xhr.url).toBe("https://api.example.com/v1/upload")
+    xhr.respond(200, { data: RESULT })
+    await expect(pending).resolves.toEqual(RESULT)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   describe("a file over 500 MB: its parts go up with XMLHttpRequest", () => {

@@ -145,7 +145,9 @@ const client = createClient({
 | `baseUrl` | `string` | yes | Backend URL like `"https://nodaro.example.com"`. Use `""` for same-origin in browser apps. Trailing slash is stripped. |
 | `auth` | `Auth` | yes | Auth provider — `StaticTokenAuth`, `supabaseAuth(...)`, or `CallbackAuth`. |
 | `fetch` | `typeof fetch` | no | Custom fetch implementation. Default: `globalThis.fetch`. |
-| `timeoutMs` | `number` | no | Per-request timeout. Default: `60_000`. |
+| `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
+| `uploadStallTimeoutMs` | `number` | no | An upload is cut when none of its bytes have been sent for this long. Default: `60_000`. See [Upload timing](#upload-timing). |
+| `uploadAnswerTimeoutMs` | `number` | no | How long the server has to answer once an upload's last byte is sent. Default: `300_000` (5 minutes; a large video may be remuxed, converted and thumbnailed first). Also the wait for `uploadLarge`'s final step. See [Upload timing](#upload-timing). |
 | `workspaceId` | `string` | no | The workspace every request acts in, sent as `X-Nodaro-Workspace`. See [`client.withWorkspace`](#clientwithworkspaceworkspaceid). Omit for the caller's personal space. |
 | `clientLabel` | `string` | no | Value sent as the `X-Nodaro-Client` header. Default `sdk/<version>`. The backend records it as the job's origin, so an operator can tell SDK traffic from CLI traffic from browser sessions. `@nodaro/cli` overrides it with `cli/<version>`; set it yourself only if you are building another wrapper. The DEFAULT label is not sent from a browser (the `Origin` header already identifies the app, and Nodaro prefers it) — an explicit `clientLabel` is always sent. |
 
@@ -170,7 +172,7 @@ import { NodaroClient } from "@nodaro/sdk"
 ### `client.withWorkspace(workspaceId)`
 
 Returns a **new** client that acts in `workspaceId`, sharing this one's auth,
-base URL, timeout and fetch. Pass `null` for the personal space.
+base URL, timeouts and fetch. Pass `null` for the personal space.
 
 ```ts
 const classroom = client.withWorkspace(workspaceId)
@@ -9834,25 +9836,71 @@ metadata. Throws `StorageExceededError` (413) over the storage cap.
 Where the progress comes from depends on the runtime:
 
 - **In a browser** (wherever `XMLHttpRequest` exists), `onProgress` follows
-  the bytes as they are sent. `fetch` cannot report upload progress, so a call
-  with `onProgress` is sent with `XMLHttpRequest`: the same URL, method,
-  headers, authorization and abort, and the same typed errors. The client's
-  `timeoutMs` counts from the last bytes sent instead of from the start, so a
-  long upload is cut only when no bytes have moved for that long (and the
-  server has that long to answer once the last byte is sent). A
-  custom `fetch` given to `createClient` is **not** called for that request,
-  so anything your `fetch` does around a request (reading the account's credits
+  the bytes as they are sent. `fetch` cannot report upload progress, so the
+  upload is sent with `XMLHttpRequest`: the same URL, method, headers,
+  authorization and abort, and the same typed errors. A custom `fetch` given
+  to `createClient` is **not** called for an upload, with or without
+  `onProgress`, so
+  anything your `fetch` does around a request (reading the account's credits
   or storage again after a write, for example) has to be done after `upload`
   resolves. A cross-origin `XMLHttpRequest` that reports upload progress always
   sends a CORS preflight first; the platform answers it.
-- **Elsewhere** (Node), the request goes through `fetch` as always, with
-  `timeoutMs` counted from the start, and `onProgress` is called once, after
-  the upload succeeded.
+- **Elsewhere** (Node), `onProgress` is called once, after the upload
+  succeeded.
 
-A call with no options, or with `signal` alone, sends exactly the request
-`upload(file)` has always sent, through `fetch`, and `timeoutMs` (60 s unless
-the client sets another) bounds the whole upload from its start: raise it on
-the client for a large file on a slow connection.
+How long the upload may take is the same with or without `onProgress`: see
+[Upload timing](#upload-timing).
+
+<a id="upload-timing"></a>
+**Upload timing.** A request that carries a file (`upload`, `uploadLarge`,
+`uploadJson`, any multipart call) is cut only when its bytes stop moving for
+the client's `uploadStallTimeoutMs` (60 s by default), never by how long it
+has taken, so a large file on a slow connection finishes. Once the last byte
+is sent, the server has `uploadAnswerTimeoutMs` (5 minutes by default) to
+answer. How the bytes are counted depends on what the runtime can do:
+
+- **Where `XMLHttpRequest` exists** (a browser, a web worker, React Native),
+  the upload goes out with it, with or without `onProgress`, and its upload
+  progress events are the count. Once they report every byte of a known size
+  the answer allowance runs, even where the upload's own `load` event never
+  fires. A runtime that reports no progress at all for a body is not cut at the
+  stall limit; it is held to the total limit below instead. A custom `fetch`
+  given to the client is not called for a file there. `uploadJson` stays on
+  such a `fetch` (a wrapper may rewrite the JSON it sends), under the total
+  limit below.
+- **Otherwise, where `fetch` takes a stream as a request body** (Node 18 and
+  later; the SDK checks what the runtime does, it never goes by its name), the
+  body is sent as a stream the SDK counts as the runtime reads it, with its
+  `Content-Length` still set. Deno and Bun fail that check today, so they take
+  the path below. A runtime that reads the body ahead of the network reports
+  the last byte early; the answer allowance then covers the rest. A runtime
+  whose `Request` refuses a stream body gets the body whole, as below; a
+  network failure is never sent a second time. Redirects are followed as
+  `fetch` follows them for a body it holds whole: a `307` or `308` sends the
+  same body again to the new address (counted afresh), a `303`, or a `301` or
+  `302` to a `POST`, goes on as a `GET` without the body, at most 20 hops, and
+  `Authorization` is dropped when the new address is on another origin.
+- **Neither, or (outside a browser) a `fetch` given to the client:** the body
+  goes as it is, and the SDK cannot count its bytes. It is held to one total
+  limit, derived from the answer allowance: `uploadAnswerTimeoutMs` plus the
+  body's size at 16 KB/s (a 100 MB file: about 1 h 50 min; 30 minutes for the
+  body when its size cannot be told). Your `signal` still cancels it.
+
+A client created with an explicit `timeoutMs` keeps it for uploads as before:
+a limit from the start (restarted by each progress event for a call with
+`onProgress` in a browser). That holds even when the value you set equals the
+old default: `timeoutMs: 60_000` still means a limit from the start. Only the
+default changed. A hosting proxy in front of the API may still close an
+upload that takes very long; the [large lane](#uploadlargefile-options) sends
+a big file to storage in parts instead.
+
+**If your client has a custom `fetch`.** In a browser a file upload no longer
+goes through it, with or without `onProgress`. Move what that `fetch` did for
+an upload to after `upload()` (or `uploadLarge()`) resolves: reading the
+account's storage or credits again after the write, refreshing a cache of the
+library, and logging or tracing the request. Tests under jsdom or happy-dom
+(which have `XMLHttpRequest`) that stub `fetch` for an upload must stub
+`XMLHttpRequest` instead.
 
 **`UploadResult`:**
 
@@ -9935,6 +9983,18 @@ is exported from `@nodaro/sdk` (and `@nodaro/sdk/uploads`).
 | `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, the server's copy of the parts is aborted. |
 | `concurrency` | `3` | Parts sent at once on the large lane. A part that fails is tried twice more. |
 
+Timing on the large lane follows one rule for every request that carries the
+file's bytes: each part's `PUT` is cut only when its bytes stop moving for
+`uploadStallTimeoutMs` (and is then tried again, like any failed part), and
+storage has `uploadAnswerTimeoutMs` to answer once its last byte is sent. In a
+browser a part goes out with `XMLHttpRequest`. Elsewhere a part goes whole,
+because its address has its exact length signed in, so it is held to the
+total limit of a body the SDK cannot count (the answer allowance plus the
+part's size at 16 KB/s). The first call (`start`) is an ordinary request under
+`timeoutMs`; the last (`complete`), which reads the stored file and makes its
+poster, waits `uploadAnswerTimeoutMs`. A file of 500 MB or less is timed as
+`upload`.
+
 On the large lane, any failure or a cancel aborts the upload on the server
 (best-effort). A file over 500 MB on a deployment without the lane throws
 `LargeUploadUnavailableError` (`code` `large_upload_unavailable`). That
@@ -9963,7 +10023,8 @@ uploadJson(json: Record<string, unknown> | readonly unknown[]): Promise<UploadJs
 `{ url }`, its public URL — for example an image editor's design state, passed
 to `client.jobs.fromUpload` as `editStateUrl` so the edit can be reopened. The
 URL is unguessable but public, so never store a secret in it. It creates no
-library item.
+library item. Being up to 25 MB, it is timed as an upload (see
+[Upload timing](#upload-timing)).
 
 #### `importUrl(url, options?)`
 

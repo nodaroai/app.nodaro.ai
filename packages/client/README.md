@@ -212,14 +212,18 @@ const { url } = await client.uploads.upload(file, {
 In a browser, `onProgress` follows the bytes as they are sent: the request
 goes out with `XMLHttpRequest` (fetch cannot report upload progress), with the
 same headers, authorization and errors, so a custom `fetch` given to
-`createClient` is not called for it; its timeout counts from the last bytes
-sent, so a long upload is cut only when it stalls. In Node it stays on `fetch` and
-`onProgress` is called once, at the end. Reaching `total` means every byte was
-sent, not that the file was accepted: the upload is done when the promise
-resolves. Without options, `upload(file)` sends
-exactly the request it always has. `uploadLarge(file, { onProgress, signal })`
-takes a file of any size, its `onProgress(sentBytes, totalBytes)` counted
-across every part.
+`createClient` is not called for it. In Node `onProgress` is called once, at
+the end. Reaching `total` means every byte was sent, not that the file was
+accepted: the upload is done when the promise resolves.
+`uploadLarge(file, { onProgress, signal })` takes a file of any size, its
+`onProgress(sentBytes, totalBytes)` counted across every part.
+
+An upload is cut only when its bytes stop moving for `uploadStallTimeoutMs`
+(default 60 s), never by how long it takes, and the server then has
+`uploadAnswerTimeoutMs` (default 5 minutes) to answer. In a browser every
+upload goes out with `XMLHttpRequest` to count its bytes, with or without
+`onProgress`. A client created with an explicit `timeoutMs` keeps it for
+uploads as a limit from the start, as before.
 
 ## Quick start (browser, Supabase JWT — self-hosted / first-party)
 

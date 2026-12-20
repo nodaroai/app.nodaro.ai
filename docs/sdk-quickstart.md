@@ -724,7 +724,9 @@ In a browser the progress follows the bytes as they are sent; in Node,
 means every byte was sent, not that the file was accepted: the upload is done
 when the promise resolves. A file of any size
 goes through `client.uploads.uploadLarge(file, { onProgress, signal })`, whose
-`onProgress(sentBytes, totalBytes)` counts every part. See
+`onProgress(sentBytes, totalBytes)` counts every part. An upload is cut only
+when its bytes stop moving for a minute, never by how long it takes, so a big
+file on a slow connection finishes. See
 [SDK Reference → client.uploads](./sdk-reference.md#clientuploads).
 
 ### Share a result by link
@@ -863,13 +865,18 @@ const client = createClient({
 
 `timeoutMs` aborts the request via `AbortController` after the given milliseconds.
 
-One request does not go through your `fetch`: in a browser, an upload that
-reports its progress (`uploads.upload` or `uploads.uploadLarge` with
-`onProgress`) is sent with `XMLHttpRequest`, because `fetch` cannot report
-upload progress. It keeps the same URL, headers, authorization and errors;
-do whatever your `fetch` would have done around it after the upload resolves.
-Its `timeoutMs` counts from the last bytes sent, so a long upload is cut only
-when it stalls.
+Uploads are timed differently by default: a request that carries a file is
+cut only when its bytes stop moving for `uploadStallTimeoutMs` (default
+`60_000`), and the server then has `uploadAnswerTimeoutMs` (default `300_000`)
+to answer. Setting `timeoutMs` yourself holds uploads to it from the start, as
+before. See [Upload timing](./sdk-reference.md#upload-timing).
+
+Uploads do not go through your `fetch` in a browser: every request that
+carries a file (`uploads.upload`, `uploads.uploadLarge`) is sent with
+`XMLHttpRequest`, with or without `onProgress`, because `fetch`
+cannot report how many bytes have gone up. It keeps the same URL, headers,
+authorization and errors; do whatever your `fetch` would have done around it
+after the upload resolves.
 Long-running operations like video generation should use `workflows.run()` plus
 polling rather than waiting for a single HTTP response — most generation
 workflows take longer than any reasonable HTTP timeout.

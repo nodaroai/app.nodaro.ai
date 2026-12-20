@@ -229,7 +229,10 @@ export class NodaroClient extends NodaroClientCore {
     return new NodaroClient({
       baseUrl: this.baseUrl,
       auth: this.auth,
-      timeoutMs: this.timeoutMs,
+      // Only when it was given: a `timeoutMs` set explicitly also holds uploads to it.
+      ...(this["timeoutMsExplicit"] ? { timeoutMs: this.timeoutMs } : {}),
+      uploadStallTimeoutMs: this.uploadStallTimeoutMs,
+      uploadAnswerTimeoutMs: this.uploadAnswerTimeoutMs,
       ...(fetchOverride ? { fetch: fetchOverride } : {}),
       ...(this["sendClientHeader"] ? { clientLabel: this.clientLabel } : {}),
       ...(workspaceId ? { workspaceId } : {}),
