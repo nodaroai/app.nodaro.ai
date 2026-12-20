@@ -2019,6 +2019,20 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "magi-2:19s:1080p": 760, "magi-2:20s:1080p": 800, "magi-2:21s:1080p": 840, "magi-2:22s:1080p": 880, "magi-2:23s:1080p": 920,
   "magi-2:24s:1080p": 960, "magi-2:25s:1080p": 1000, "magi-2:26s:1080p": 1040, "magi-2:27s:1080p": 1080, "magi-2:28s:1080p": 1120,
   "magi-2:29s:1080p": 1160, "magi-2:30s:1080p": 1200,
+  // ── Muse Video 2.0 (KIE muse/video-2-0, decided 2026-12-19) ──
+  //    ONE per-second ladder at 720p (its only size): credits = 15 × seconds of
+  //    output video, 4-30s, whatever references a run carries (they are not
+  //    billed) and sound always on. The bare id is the DEFAULT render (10s @
+  //    720p). An automatic length (-1) is held at 30s and settled on the
+  //    delivered whole seconds. Change these only with their model_pricing
+  //    migration.
+  "muse-video-2": 150,            // (10s 720p default render)
+  "muse-video-2:4s:720p": 60, "muse-video-2:5s:720p": 75, "muse-video-2:6s:720p": 90, "muse-video-2:7s:720p": 105, "muse-video-2:8s:720p": 120,
+  "muse-video-2:9s:720p": 135, "muse-video-2:10s:720p": 150, "muse-video-2:11s:720p": 165, "muse-video-2:12s:720p": 180, "muse-video-2:13s:720p": 195,
+  "muse-video-2:14s:720p": 210, "muse-video-2:15s:720p": 225, "muse-video-2:16s:720p": 240, "muse-video-2:17s:720p": 255, "muse-video-2:18s:720p": 270,
+  "muse-video-2:19s:720p": 285, "muse-video-2:20s:720p": 300, "muse-video-2:21s:720p": 315, "muse-video-2:22s:720p": 330, "muse-video-2:23s:720p": 345,
+  "muse-video-2:24s:720p": 360, "muse-video-2:25s:720p": 375, "muse-video-2:26s:720p": 390, "muse-video-2:27s:720p": 405, "muse-video-2:28s:720p": 420,
+  "muse-video-2:29s:720p": 435, "muse-video-2:30s:720p": 450,
   // ── Kling 4.0 (KIE kling-4.0/reference-to-video + kling-4.0/keyframe-to-video) ──
   //    Two ids, one per endpoint, ONE ROW PER SECOND across 3-30s at 720p /
   //    1080p (4K below): credits = KIE cr/s × seconds × 2.5, rounded UP to the next 10

@@ -35,14 +35,37 @@ export async function measureSeedance2RefVideoBaseCredits(args: Seedance2SettleA
 /**
  * Whether a run of `provider` with an automatic length and no reference clip
  * is held at the model's longest clip and settled to the length it delivered
- * ({@link measureSeedance2Settle}): a model that takes an automatic length
- * (`supportsAutoVideoDuration`, the catalog's `autoDuration`) and settles on
+ * ({@link measureSeedance2Settle}): every model that takes an automatic length
+ * (`supportsAutoVideoDuration`, the catalog's `autoDuration`) — an Auto run is
+ * held at the longest clip (`pricedOutputDurationSec`), so each one settles on
  * its delivered seconds. The ONE test the settlement and the quotes'
  * `settles_to_actual` note read, so a quote warns exactly where the charge
- * settles (decided 2026-12-10).
+ * settles (decided 2026-12-10; widened 2026-12-19 to a model whose reference
+ * clips are free, Muse Video 2.0, which settles the same way with clips too).
  */
 export function autoDurationRunSettles(provider: string | undefined): boolean {
-  return provider !== undefined && billsReferenceVideoSeconds(provider) && supportsAutoVideoDuration(provider)
+  return provider !== undefined && supportsAutoVideoDuration(provider)
+}
+
+/**
+ * An Auto run settled on its delivered whole seconds alone (no reference
+ * seconds): Seedance and HappyWan with nothing wired, and a model whose clips
+ * are not billed (Muse Video 2.0) with or without them.
+ */
+async function settleAutoDuration(args: Seedance2SettleArgs, provider: string): Promise<Seedance2Settle> {
+  try {
+    const { seedance2AutoDurationMeasure, seedance2AutoDurationActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
+    const { outputSec, measuredSec } = await seedance2AutoDurationMeasure({ outputUrl: args.outputUrl })
+    return await priceMeasured(
+      { outputSec, inputSec: 0 },
+      () => seedance2AutoDurationActualBaseCredits({ provider, resolution: args.resolution, outputUrl: args.outputUrl }, outputSec),
+      "auto-duration run",
+      measuredSec,
+    )
+  } catch (err) {
+    console.warn(`[billing] could not measure the delivered auto-duration run; committing the reservation:`, err)
+    return NOT_MEASURED
+  }
 }
 
 /** What a lane completing a Seedance run hands the settlement (see {@link measureSeedance2RefVideoBaseCredits}). */
@@ -148,10 +171,14 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   })
   const referenceVideoUrls = priced.referenceVideoUrls
   const refVideoDurationsSec = priced.referenceVideoUrls === args.referenceVideoUrls ? args.refVideoDurationsSec : priced.durationsSec
+  // A model whose clips are not billed (Muse Video 2.0) settles only an Auto
+  // run, on its delivered seconds, whatever is wired.
+  if (!billsReferenceVideoSeconds(provider)) {
+    return autoDurationRunSettles(provider) && isAutoVideoDuration(args.duration) ? settleAutoDuration(args, provider as string) : NOT_MEASURED
+  }
   // Every model whose reference-video runs bill the clips' seconds (Seedance 2,
   // Kling 4.0, HappyWan) settles here; only Seedance and HappyWan have the
   // Auto-duration case below.
-  if (!billsReferenceVideoSeconds(provider)) return NOT_MEASURED
   // A per-second Gemini Omni edit is billed for its source clip, and the hold is
   // already that clip's price. Only a clip the hold could not read settles on
   // the clip delivered.
@@ -162,19 +189,7 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
     // settle to the tier of the length the model actually chose (Seedance 2,
     // HappyWan).
     if (!autoDurationRunSettles(provider) || !isAutoVideoDuration(args.duration)) return NOT_MEASURED
-    try {
-      const { seedance2AutoDurationMeasure, seedance2AutoDurationActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
-      const { outputSec, measuredSec } = await seedance2AutoDurationMeasure({ outputUrl: args.outputUrl })
-      return await priceMeasured(
-        { outputSec, inputSec: 0 },
-        () => seedance2AutoDurationActualBaseCredits({ provider: provider as string, resolution: args.resolution, outputUrl: args.outputUrl }, outputSec),
-        "auto-duration run",
-        measuredSec,
-      )
-    } catch (err) {
-      console.warn(`[billing] could not measure the delivered Seedance auto-duration run; committing the reservation:`, err)
-      return NOT_MEASURED
-    }
+    return settleAutoDuration(args, provider as string)
   }
   try {
     const { seedance2RefVideoActualSeconds, seedance2RefVideoActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")

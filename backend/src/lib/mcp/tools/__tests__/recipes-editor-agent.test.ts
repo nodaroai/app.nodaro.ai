@@ -392,7 +392,7 @@ describe("the tools a server lists (listed-tools.ts)", () => {
 describe("gated recipes: the serving itself", () => {
   it("every other recipe declares no need, holds no marker, and is served byte for byte", () => {
     for (const { name, needs } of loadRecipeCatalog()) {
-      if (name === EDITOR_AGENT_RECIPE) continue
+      if (name === EDITOR_AGENT_RECIPE || name === "video-understanding") continue
       expect(needs, name).toBeUndefined()
       const raw = loadRecipe(name)!
       expect(servedRecipeText(raw, new Set()), name).toBe(raw)

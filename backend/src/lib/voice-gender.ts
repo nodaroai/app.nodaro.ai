@@ -13,7 +13,10 @@
  *      is known;
  *   4. the premade catalog as the provider lists it today
  *      (`lib/premade-voice-catalog.ts`), for a premade voice the static
- *      catalog does not carry.
+ *      catalog does not carry;
+ *   5. where the deployment lists them (a self-hosted install), the voices of
+ *      the ElevenLabs account its key belongs to, by the gender their labels
+ *      state (`lib/account-voice-catalog.ts`) — the list the picker showed.
  * None of them: unknown, which the lock refuses (`judgeVoiceGender`).
  *
  * With no lock (`voice.allowedGenders` empty, the default) nothing here reads
@@ -23,6 +26,7 @@
  */
 import { supabase } from "./supabase.js"
 import { getPremadeVoices } from "./premade-voice-catalog.js"
+import { accountVoicesEnabled, getAccountVoices } from "./account-voice-catalog.js"
 import { recordedLibraryVoiceGender } from "./library-voice-genders.js"
 import {
   judgeVoiceGender,
@@ -65,7 +69,10 @@ export async function resolveVoiceGender(voice: string, lookup: VoiceLookup): Pr
   const clone = lookup.userId ? await ownCloneGender(voice, lookup.userId) : undefined
   if (clone !== undefined) return clone
   const live = (await getPremadeVoices()).find((v) => v.voice_id === voice || v.name === voice)
-  return live ? knownVoiceGender(live.gender) : undefined
+  if (live) return knownVoiceGender(live.gender)
+  if (!accountVoicesEnabled()) return undefined
+  const own = (await getAccountVoices()).find((v) => v.voice_id === voice)
+  return own ? knownVoiceGender(own.gender) : undefined
 }
 
 /**

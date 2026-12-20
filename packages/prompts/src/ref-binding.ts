@@ -50,7 +50,7 @@ export const REF_BINDING = {
 
 /** How a video provider addresses its images in the prompt, by array order
  *  (`VideoReferenceSyntax` in @nodaro/shared). */
-export type ImageReferenceSyntax = "@image_N" | "@image(n)" | "[Image N]" | "image N"
+export type ImageReferenceSyntax = "@image_N" | "@image(n)" | "[Image N]" | "image N" | "@ImageN"
 
 /** The binding sentences — frames and identity references — in one provider syntax. */
 export interface ImageBinding {
@@ -97,13 +97,38 @@ export function imageBindingFor(syntax: ImageReferenceSyntax): ImageBinding {
   }
   const ordinal = syntax === "@image_N"
     ? REF_BINDING.ordinal
-    : syntax === "@image(n)" ? (n: number) => `@image(${n})` : (n: number) => `[Image ${n}]`
+    : syntax === "@image(n)" ? (n: number) => `@image(${n})`
+    : syntax === "@ImageN" ? (n: number) => `@Image${n}`
+    : (n: number) => `[Image ${n}]`
   return {
     ordinal,
     frame: syntax === "@image_N" ? REF_BINDING.frame : (n, role) => `Use ${ordinal(n)} as the ${roleWords(role)} frame of the video.`,
     frames: (first, last) => `Use ${ordinal(first)} as the ${roleWords("opening")} frame and ${ordinal(last)} as the ${roleWords("closing")} frame of the video.`,
     identities: (first, last) => identityRefsSentence(first, last, ordinal),
   }
+}
+
+/** How a provider names its reference images, videos and audio clips in the prompt, by array order. */
+export interface MediaOrdinals {
+  readonly image: (n: number) => string
+  /** Absent: the syntax names no video (the provider takes none, or documents no form). */
+  readonly video?: (n: number) => string
+  readonly audio?: (n: number) => string
+}
+
+/**
+ * The reference names in a provider's OWN syntax, for every kind it documents:
+ * the platform's `@image_N` / `@video_N` / `@audio_N` ({@link REF_BINDING}),
+ * Muse Video 2.0's `@Image1` / `@Video1` / `@Audio1` (`@ImageN`, numbered in
+ * array order and case-sensitive). The other syntaxes document images only.
+ * What a request builder respells the platform's mentions into, so a model
+ * reads every mention in the form it documents.
+ */
+export function mediaOrdinalsFor(syntax: ImageReferenceSyntax): MediaOrdinals {
+  const image = imageBindingFor(syntax).ordinal
+  if (syntax === "@image_N") return { image, video: (n) => `@video_${n}`, audio: (n) => `@audio_${n}` }
+  if (syntax === "@ImageN") return { image, video: (n) => `@Video${n}`, audio: (n) => `@Audio${n}` }
+  return { image }
 }
 
 /**

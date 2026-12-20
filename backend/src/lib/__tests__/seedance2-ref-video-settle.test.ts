@@ -174,6 +174,23 @@ describe("measureSeedance2RefVideoBaseCredits", () => {
       }
     })
 
+    it("Muse Video 2.0's Auto settles on the delivered seconds alone, clips wired or not (its clips are not billed, decided 2026-12-19)", async () => {
+      const muse = { ...auto, provider: "muse-video-2", resolution: "720p" }
+      await expect(measureSeedance2RefVideoBaseCredits(muse)).resolves.toBe(311)
+      expect(settle.auto).toHaveBeenCalledWith({ provider: "muse-video-2", resolution: "720p", outputUrl: args.outputUrl }, 9)
+      settle.auto.mockClear()
+      await expect(measureSeedance2RefVideoBaseCredits({ ...muse, referenceVideoUrls: args.referenceVideoUrls })).resolves.toBe(311)
+      expect(settle.auto).toHaveBeenCalledWith({ provider: "muse-video-2", resolution: "720p", outputUrl: args.outputUrl }, 9)
+      expect(settle.refSeconds).not.toHaveBeenCalled()
+      expect(settle.actual).not.toHaveBeenCalled()
+      // A fixed length, clips or not, commits its row.
+      settle.auto.mockClear()
+      await expect(measureSeedance2RefVideoBaseCredits({ ...muse, duration: 12 })).resolves.toBeUndefined()
+      await expect(measureSeedance2RefVideoBaseCredits({ ...muse, duration: 12, referenceVideoUrls: args.referenceVideoUrls })).resolves.toBeUndefined()
+      expect(settle.auto).not.toHaveBeenCalled()
+      expect(settle.refSeconds).not.toHaveBeenCalled()
+    })
+
     it("a fixed duration with nothing wired still commits its reservation", async () => {
       await expect(measureSeedance2RefVideoBaseCredits({ ...auto, duration: 8 })).resolves.toBeUndefined()
       await expect(measureSeedance2RefVideoBaseCredits({ ...auto, duration: undefined })).resolves.toBeUndefined()
@@ -264,6 +281,12 @@ describe("measureSeedance2Settle", () => {
     await expect(measureSeedance2Settle(auto)).resolves.toEqual({ baseCredits: 311, seconds: { outputSec: 9, inputSec: 0 } })
     expect(settle.autoSeconds).toHaveBeenCalledTimes(1)
     expect(settle.auto).toHaveBeenCalledWith({ provider: "seedance-2-5", resolution: "480p", outputUrl: args.outputUrl }, 9)
+  })
+
+  it("Muse Video 2.0 on Auto with a reference clip: the delivered seconds are the output, the clip is not input", async () => {
+    const muse = { ...args, provider: "muse-video-2", resolution: "720p", duration: -1 }
+    await expect(measureSeedance2Settle(muse)).resolves.toEqual({ baseCredits: 311, seconds: { outputSec: 9, inputSec: 0 } })
+    expect(settle.refSeconds).not.toHaveBeenCalled()
   })
 
   it("nothing to measure: neither credits nor seconds", async () => {

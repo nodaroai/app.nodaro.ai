@@ -61,6 +61,7 @@ const RECORDED_COST_SITES: Readonly<Record<string, Readonly<Record<string, numbe
     runPixverseV7: 1,
     runLtx25: 1,
     runMagi2: 1,
+    runMuseVideo2: 1,
     videoToVideo: 4,
     motionTransfer: 3,
     lipSync: 2,

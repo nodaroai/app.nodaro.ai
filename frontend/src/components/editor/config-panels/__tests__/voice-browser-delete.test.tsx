@@ -34,6 +34,7 @@ vi.mock("@/lib/api", () => ({
   getVoices: vi.fn(async () => ({ voices: [] })),
   searchVoiceLibrary: vi.fn(async () => ({ voices: [], hasMore: false })),
   getVoiceCloneList: vi.fn(),
+  getAccountVoices: vi.fn(async () => ({ enabled: false, voices: [] })),
   deleteVoiceClone: vi.fn(),
 }))
 

@@ -192,6 +192,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `happywan-prime` | `happywan/video-prime` (`runWan3`) | [happywan prime](https://docs.kie.ai/market/happywan/video-prime) |
 | `vidu-q4` | `vidu-q4/image-to-video` (bespoke `runViduQ4`; swaps to `vidu-q4/reference-to-video` — `VIDU_Q4_REFERENCE_MODEL` — when a reference image or audio is wired). No t2v entry: KIE has no Q4 text-to-video. | [vidu q4 i2v](https://docs.kie.ai/market/vidu-q4/image-to-video.md) / [r2v](https://docs.kie.ai/market/vidu-q4/reference-to-video.md) |
 | `magi-2` | `magi-2/image-to-video` (bespoke `runMagi2`, body from `magi-2.ts`; a run with no frame takes the t2v config's `magi-2/text-to-video`, and any reference swaps to `magi-2/reference-to-video` — `MAGI_2_REFERENCE_TO_VIDEO_MODEL`) | MAGI-2 image-to-video / reference-to-video (docs.kie.ai, read 2026-11-26) |
+| `muse-video-2` | `muse/video-2-0` (bespoke `runMuseVideo2`, body from `muse-video-2.ts`; ONE KIE id for every run — a start frame rides as a reference image) | [muse video 2.0](https://docs.kie.ai/market/muse/video-2-0) |
 | `kling-4` | `kling-4.0/reference-to-video` (bespoke `runKling4`, body from `kling4.ts`) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (bespoke `runKling4`) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
 | `kling-4-5-preview` | `kling-4.5-preview/image-to-video` (bespoke `runKling45`) |
@@ -232,6 +233,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `happywan` | `happywan/video` (ONE KIE id serves every mode) | [happywan](https://docs.kie.ai/market/happywan/video) |
 | `happywan-prime` | `happywan/video-prime` (ONE KIE id serves every mode) | [happywan prime](https://docs.kie.ai/market/happywan/video-prime) |
 | `magi-2` | `magi-2/text-to-video` (bespoke `runMagi2`; references swap to `magi-2/reference-to-video`, the i2v config carries the frame task model) | MAGI-2 text-to-video (docs.kie.ai, read 2026-11-26) |
+| `muse-video-2` | `muse/video-2-0` (ONE KIE id serves every mode; the i2v config is the same task model) | [muse video 2.0](https://docs.kie.ai/market/muse/video-2-0) |
 | `kling-4` | `kling-4.0/reference-to-video` (ONE KIE id serves both modes) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (ONE KIE id serves both modes) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
 | `kling-4-5-preview` | `kling-4.5-preview/text-to-video` (bespoke `runKling45`) |
@@ -821,6 +823,56 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   time at 30 s, whether a reference video's own sound is used, the real size
   at 21:9 and 3:4, and whether the model follows `@image_N` or plain-word
   reference names better.
+
+### Muse Video 2.0 wire notes (`muse-video-2`, bespoke `runMuseVideo2`)
+
+ONE Nodaro id over ONE KIE task model, `muse/video-2-0` (decided 2026-12-19),
+registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
+(`muse-video-2.ts`) builds an allow-listed body (`MUSE_VIDEO_2_FIELDS`):
+
+- **No frame field.** KIE's four usages are decided by the inputs: text alone,
+  reference images ("use @Image1 as the first frame"), any mix of references,
+  or `previous_video` (continue a shot — Extend Video's, not sent by a
+  generation). A start frame is offered as a GUIDE: it joins
+  `reference_images` after the caller's own (`placeFramesAfterReferences`) and
+  the prompt names it as the opening frame; at the 20-image cap the frame is
+  kept and trailing caller images dropped. No end frame (the catalog declares
+  no `end-frame`; one a request carries is reported as `endFrameDropped` and
+  not sent). Not offered in Generate Video Pro (catalog `gvpExcluded`).
+- **Mentions:** KIE names references `@Image1` / `@Video1` / `@Audio1` in
+  array order, case-sensitive (catalog `referenceSyntax: "@ImageN"`). The
+  platform's `@image_N` / `@video_N` / `@audio_N` are respelled
+  (`respellMediaMentions`, `image-mentions.ts`); a mention of a reference the
+  body does not send loses its `@`.
+- **Body:** `prompt` (KIE takes 1-32,000, the routes stop at 30,000; an empty one is sent as the platform's default
+  motion text, the frame line fitted inside the cap), `reference_images` (≤ 20)
+  / `reference_videos` (≤ 5, MP4 / MOV, ≤ 30 s together) / `reference_audios`
+  (≤ 5; WAV / MP3 / OGG / FLAC / M4A, sent as they are) only when non-empty,
+  `ratio` (16:9 default / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 / `auto`; off-list
+  snapped; a request naming none follows its start frame's measured shape,
+  `muse-video-2-frame-aspect.ts`, else 16:9), `resolution` always `720p`, and
+  an INTEGER `duration` 4-30 (default 10) or `-1` (the model picks the length).
+  Never `seed` (catalog `noSeed`, both configs `omitSeed`; a seed is ignored,
+  never refused), `negative_prompt` (`noNegativePrompt`) or a sound lever (its
+  clips always carry sound). `nsfw_checker` is declared as a safety lever and
+  never sent. KIE's doc: `images`, `aspect_ratio` and `watermark` return 422.
+- **Counts** over 20 / 5 / 5 are refused on the API and MCP before the hold
+  (`requestRefusesOverLimit`); the editor's Run and a workflow run trim.
+  Reference-video containers and the 30 s total are refused before the hold
+  (`VIDEO_REF_VIDEO_FORMATS`, `VIDEO_REF_VIDEO_DURATION_LIMITS`).
+- **Billing:** KIE 6 cr/s at 720p, references free (`museVideo2CostUsd`). One
+  `muse-video-2:<N>s:720p` ladder (4-30), the bare id = 10 s. An Auto run is
+  held at 30 s and settled on the delivered whole seconds
+  (`lib/seedance2-ref-video-settle.ts`, `supportsAutoVideoDuration`); the
+  worker's provider cost reads the delivered seconds too
+  (`withMeasuredRenderCost`).
+- **Alternate route:** routable (`video-routes.ts`); `museVideo2RoutedBody`
+  (`routed-bodies.ts`) is built by admission from the same builder, the frame
+  seated as a reference image the same way on both routes.
+- **Not measured yet** (staging): the output's codec and frame rate, render
+  time at 30 s, the delivered length of an Auto run, whether a reference
+  video's own sound is used, and how closely a clip follows a start frame sent
+  as `@Image1`.
 
 ### Kling 4.0 wire notes (`kling-4` / `kling-4-keyframes`, bespoke `runKling4`)
 

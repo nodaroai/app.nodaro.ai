@@ -39,6 +39,8 @@ export const CANONICAL_DEFAULT_SENDS: readonly CanonicalSend[] = Object.freeze([
   ...range(3, 45).flatMap((duration) => ["480p", "1080p"].map((resolution) => ({ provider: "kling-4-5-preview", body: { prompt: "p", duration, resolution } }))),
   // MiniMax H3: 4-15 s at 2K and 768P (the sizes its adapter sends); it takes no Auto length.
   ...range(4, 15).flatMap((duration) => ["2K", "768P"].map((resolution) => ({ provider: "minimax-h3", body: { prompt: "p", duration, resolution } }))),
+  // Muse Video 2.0: 4-30 s at 720p (its only size), and an Auto length (priced at 30 s).
+  ...[...range(4, 30), -1].map((duration) => ({ provider: "muse-video-2", body: { prompt: "p", duration, resolution: "720p" } })),
 ])
 
 let byPriceId: ReadonlyMap<string, CanonicalSend> | null = null

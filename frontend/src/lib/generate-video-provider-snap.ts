@@ -24,6 +24,7 @@ import {
   isPixverseV6MaxProvider,
   isLtx25Provider,
   isMagi2Provider,
+  isMuseVideo2Provider,
   videoDurationCappedAt,
   supportsAutoVideoDuration,
   videoSourceTrimMaxSec,
@@ -151,8 +152,8 @@ export function generateVideoProviderSnap(
     // path fills for an untouched node.
     if (data.aspectRatio == null) updates.aspectRatio = hiddenHere("aspectRatio", "adaptive") ? offeredRatios[0] : "adaptive"
   }
-  if (provider === "kling-4-5-preview" || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider)) {
-    // Same rule as Wan 3.0 (Vidu Q4, Kling 4.0 and its Flash tier, Omni Flash 1.2, PixVerse V6 Max): the bare credit identifier is a declared
+  if (provider === "kling-4-5-preview" || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider) || isMuseVideo2Provider(provider)) {
+    // Same rule as Wan 3.0 (Vidu Q4, Kling 4.0 and its Flash tier, Omni Flash 1.2, PixVerse V6 Max, MAGI-2, Muse Video 2.0): the bare credit identifier is a declared
     // duration @ 720p tier while the catalog ladders start lower (1s / 3s / 360p, 540p), so persist the declared
     // defaults rather than `opts[0]`. No aspect fill — a frame run takes the
     // frame's shape and a reference run defaults to 16:9.

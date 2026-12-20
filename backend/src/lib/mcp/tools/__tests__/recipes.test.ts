@@ -308,3 +308,43 @@ describe("plugin recipe seam", () => {
     warnSpy.mockRestore()
   })
 })
+
+describe("video understanding and recreation", () => {
+  const recipe = "video-understanding"
+  const required = ["video_analysis", "get_job", "list_models"]
+  const all = new Set([...required, "video_analysis_prompts"])
+  const read = (listed: Set<string>) => loadAnyRecipe(recipe, undefined, { listed })
+
+  it.each(required)("omits the recipe from discovery and direct reads without %s", missing => {
+    const listed = new Set(all)
+    listed.delete(missing)
+    expect(listRecipes(session(), listed).map(r => r.name)).not.toContain(recipe)
+    expect(read(listed)).toBeNull()
+  })
+
+  it("keeps questions and original writing available without the recreation tool", () => {
+    const text = read(new Set(required))
+    expect(text).toContain("Answer directly from existing evidence")
+    expect(text).toContain("write the answer yourself")
+    expect(text).toContain("Never invoke the dedicated writer")
+    expect(text).toContain("Never rerun analysis just to write another prompt")
+    expect(text).not.toMatch(/video_analysis_prompts|prompt_quote_credits|target_seconds|video-prompt:/)
+  })
+
+  it("teaches the decision, grouped questions, approval and delivery in order", () => {
+    expect(listRecipes(session(), all).find(r => r.name === recipe)?.triggers)
+      .toEqual(expect.arrayContaining(["turn this video into a prompt", "write a new prompt in the same style"]))
+    const text = read(all)!
+    const steps = ["Unclear intent", "Ask all unanswered", "Recreation choices", "Confirm costs", "call `video_analysis`", "Call `video_analysis_prompts`", "outputData.output.clips"]
+    let offset = -1
+    for (const step of steps) {
+      const next = text.indexOf(step, offset + 1)
+      expect(next, step).toBeGreaterThan(offset)
+      offset = next
+    }
+    for (const choice of ["Smart", "Lite", "ranges", "target_seconds", "references", "max_seconds", "instructions",
+      "analysis_job_id", "prompt_quote_credits", "full source duration", "combined selected source seconds", "free-only", "@character_1"]) {
+      expect(text).toContain(choice)
+    }
+  })
+})

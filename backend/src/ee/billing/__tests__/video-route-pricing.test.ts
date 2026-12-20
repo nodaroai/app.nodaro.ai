@@ -158,7 +158,7 @@ describe("routed price ids", () => {
 
   it("every Seedance 2.x model, MAGI-2, Wan 3.0 and Prime, HappyWan and Prime, Kling 4.0 and Flash, Gemini Omni Flash 1.2 and Grok Imagine Video 1.5 may be routed (the one shared list)", () => {
     for (const m of SEEDANCE_2_PROVIDERS) expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
-    for (const m of ["magi-2", "wan-3", "wan-3-prime", "happywan", "happywan-prime", "kling-4", "kling-4-5-preview", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5"]) {
+    for (const m of ["magi-2", "wan-3", "wan-3-prime", "happywan", "happywan-prime", "kling-4", "kling-4-5-preview", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5", "muse-video-2"]) {
       expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
       expect(isRoutableVideoModel(m), m).toBe(true)
     }
@@ -169,7 +169,7 @@ describe("routed price ids", () => {
 
   it("a route ignores a seed only for a model offered without one (its default route drops it too)", () => {
     const ignoring = ROUTABLE_VIDEO_MODELS.filter((m) => routeIgnoresSeed(m))
-    expect(ignoring).toEqual(["magi-2", "kling-4", "kling-4-5-preview", "kling-4-flash", "grok-imagine-video-1.5"])
+    expect(ignoring).toEqual(["magi-2", "kling-4", "kling-4-5-preview", "kling-4-flash", "grok-imagine-video-1.5", "muse-video-2"])
     for (const m of ignoring) expect(MODEL_CATALOG[m]?.noSeed, m).toBe(true)
     expect(routeIgnoresSeed("seedance-2-5")).toBe(false)
     expect(routeIgnoresSeed("wan-3")).toBe(false)

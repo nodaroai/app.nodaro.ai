@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-12-17T15:22:50.377Z
-generated_from: efaa10fb15
+generated_at: 2026-12-19T21:04:49.084Z
+generated_from: eb4d0f7193
 ---
 
 # Text to Video
@@ -609,6 +609,29 @@ Prompt structure (KIE contract guidance): describe the subjects, the action, the
 
 Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video,
 magi-2/reference-to-video on docs.kie.ai). Captured 2026-11-26.
+
+### Muse Video 2.0 (muse-video-2)
+
+Prompt structure (KIE contract guidance): describe the scene, who is in it, the action, the camera and the sound, and — with references — which reference is used for what ("The person from @Image1 walks with the camera movement of @Video1, speaking with the voice from @Audio1."). Prompts take 1-30,000 characters.
+
+**Modes (picked by what is wired)**
+- Nothing wired → text-to-video, at the chosen aspect ratio (16:9 by default; also 21:9, 4:3, 1:1, 3:4, 9:16, or auto).
+- A start frame → it joins the reference images (after the caller's own, ordinals unchanged) and the prompt names it as the opening frame. It guides the clip; it is not guaranteed to be the exact first frame. There is no end frame.
+- Any reference image, video or audio → a multimodal reference run.
+
+**References**
+- Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
+- Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
+
+**Sound**
+- Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.
+
+**Length and constraints**
+- Whole seconds from 4 to 30 (default 10), or Auto: the model picks the length and the run is charged for the seconds delivered. Always 720p.
+- Priced per second of output video: reference images, videos and audio do not change the price.
+- There is no negative prompt: state anything to avoid in the prompt itself. There is no seed either: each run is a new take.
+
+Source: KIE Muse Video 2.0 market contract (muse/video-2-0 on docs.kie.ai). Captured 2026-12-19.
 
 _Generated from `PROVIDER_PROMPT_DOCTRINES` in `@nodaro/prompts` — edit there, then `npm run gen:skills`._
 <!-- AUTO-GEN:END provider-prompting -->

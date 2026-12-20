@@ -2187,6 +2187,19 @@ describe("video_analysis verb", () => {
     })
   })
 
+  it("directs both tools to the recipe and reserves the writer for recreation", async () => {
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify: Fastify() })
+    const tools = await listTools(server)
+    const analysis = tools.find(t => t.name === "video_analysis")?.description
+    const writer = tools.find(t => t.name === "video_analysis_prompts")?.description
+    for (const description of [analysis, writer]) expect(description).toContain("video-understanding")
+    expect(analysis).toContain("Reuse a matching analysis")
+    expect(analysis).toContain("For recreation use video_analysis_prompts")
+    expect(writer).toContain("Skip this tool for questions")
+    expect(writer).toContain("requests to write it yourself")
+  })
+
   it("offers Smart and Lite through quality while keeping legacy keys retired", async () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify: Fastify() })

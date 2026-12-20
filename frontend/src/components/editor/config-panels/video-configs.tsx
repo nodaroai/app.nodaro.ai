@@ -62,7 +62,7 @@ import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
+import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isMuseVideo2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
 import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -135,6 +135,7 @@ import { LockableSelectItem } from "./lockable-select-item"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
 import { Ltx25Fields, ltx25LengthSnap, ltx25OfferedDurations, type Ltx25FieldData } from "./ltx-2-5-fields"
 import { Magi2Fields, type Magi2FieldData } from "./magi-2-fields"
+import { MuseVideo2Fields, type MuseVideo2FieldData } from "./muse-video-2-fields"
 import { useSnippetPool } from "@/hooks/queries/use-prompt-snippets-queries"
 import { NsfwFilterCheckbox } from "./nsfw-filter-checkbox"
 import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
@@ -1468,6 +1469,22 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           />
         )
       })()}
+
+      {/* Muse Video 2.0 — the aspect ratio on every run (the start frame rides
+          as a reference image, so with no ratio chosen the clip follows the
+          frame's shape). Sound is always on: no switch. */}
+      {isMuseVideo2Provider(currentI2VProvider) && (
+        <MuseVideo2Fields
+          provider={currentI2VProvider}
+          data={data as unknown as MuseVideo2FieldData}
+          onUpdate={(u) => onUpdate(u as Partial<ImageToVideoData>)}
+          frameWired={connectedImages.length > 0}
+          showReferenceLimits={sources.some((s) => MAGI_2_I2V_REFERENCE_HANDLES.has(s.targetHandle ?? ""))}
+          sources={sources}
+          fieldMappings={fieldMappings}
+          onMapField={onMapField}
+        />
+      )}
 
       {(data.provider === "wan-i2v" || data.provider === "wan-turbo") && (
         <div>
@@ -3129,6 +3146,22 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
         />
       )}
 
+      {/* Muse Video 2.0 — the note; its aspect ratios render in the panel's
+          own selector below. Sound is always on, so there is no switch. */}
+      {isMuseVideo2Provider(currentProvider) && (
+        <MuseVideo2Fields
+          provider={currentProvider}
+          data={data as unknown as MuseVideo2FieldData}
+          onUpdate={(u) => onUpdate(u as Partial<TextToVideoData>)}
+          showAspectRatio={false}
+          frameWired={false}
+          showReferenceLimits={false}
+          sources={sources}
+          fieldMappings={fieldMappings}
+          onMapField={onMapField}
+        />
+      )}
+
       {isMinimaxH3 && (
         <>
           {/* Two-rate resolution lever (2K default / 768P cheaper) — catalog-
@@ -3214,8 +3247,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <AspectRatioSelector
           routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
-          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
-          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? defaultVideoAspectRatio(currentProvider) : undefined)}
+          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
+          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? defaultVideoAspectRatio(currentProvider) : undefined)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
         />
       </MappableField>
@@ -4538,6 +4571,22 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           />
         )
       })()}
+
+      {/* Muse Video 2.0 — the aspect ratio on every run (a wired start frame
+          rides as a reference image, so with no ratio chosen the clip follows
+          the frame's shape). 720p only and sound always on: no other lever. */}
+      {isMuseVideo2Provider(currentProvider) && (
+        <MuseVideo2Fields
+          provider={currentProvider}
+          data={data as unknown as MuseVideo2FieldData}
+          onUpdate={(u) => onUpdate(u as Partial<GenerateVideoNodeData>)}
+          frameWired={connectedImages.length > 0}
+          showReferenceLimits={connectedRefImages.length > 0 || connectedRefVideos.length > 0 || connectedRefAudio.length > 0}
+          sources={sources}
+          fieldMappings={fieldMappings}
+          onMapField={onMapField}
+        />
+      )}
 
       {(currentProvider === "wan-i2v" || currentProvider === "wan-turbo") && (
         <div>

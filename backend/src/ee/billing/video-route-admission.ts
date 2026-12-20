@@ -21,10 +21,11 @@ import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { probeMagi2FrameAspect } from "../../providers/kie/magi-2-frame-aspect.js"
+import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-frame-aspect.js"
 import { admissionRouteRequest, isRoutableExtendProvider, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { editSourceVideoSecFor, isMagi2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, isMagi2Provider, isMuseVideo2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
@@ -174,9 +175,11 @@ export async function measuredRouteRequest(args: {
 }): Promise<{ request: PluginAlternateRouteRequest; referenceUnreadable: boolean }> {
   const { parsed } = args
   const asked = admissionRouteRequest({ jobId: args.jobId, jobType: args.jobType, model: parsed.model, parent: args.parent, service: args.service, input: args.input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) })
-  // MAGI-2 naming no shape follows its frame's (a frame or one delivered as a reference):
-  // measured with the send's own call, so the aspect ratio asked is the one sent.
-  const frameAspectRatio = isMagi2Provider(parsed.model) ? await probeMagi2FrameAspect(asked.firstFrameUrl ?? asked.lastFrameUrl, asked.aspectRatio) : undefined
+  // MAGI-2 or Muse Video 2.0 naming no shape follows its frame's (a frame or one delivered as a
+  // reference): measured with the send's own call, so the aspect ratio asked is the one sent.
+  const frameAspectRatio = isMagi2Provider(parsed.model) ? await probeMagi2FrameAspect(asked.firstFrameUrl ?? asked.lastFrameUrl, asked.aspectRatio)
+    : isMuseVideo2Provider(parsed.model) ? await probeMuseVideo2FrameAspect(asked.firstFrameUrl, asked.aspectRatio)
+    : undefined
   let request = seatedLikeTheProvider(asked, { frameAspectRatio })
   // A request with reference clips is asked with the clips' lengths: probed here
   // when the route did not keep its own probe on the job (an unreadable clip

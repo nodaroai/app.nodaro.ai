@@ -153,6 +153,15 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
+  // Muse Video 2.0 (decided 2026-12-19): generation runs only (its Extend Video
+  // head joins when that lane is built). Billed on its output seconds alone on
+  // both routes until staging measures otherwise; offered without a seed
+  // (catalog `noSeed`), so a seed a request carries is ignored, as on MAGI-2.
+  // Its request: 720p (the only size), 10 s, sound always on. Its shape is
+  // not named: with none asked the clip follows its start frame's measured
+  // shape, else 16:9 (the builder's own rule, as MAGI-2's and MiniMax H3's), so
+  // naming 16:9 here would ask the route a shape the send does not carry.
+  "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
 }
 
 /** What a request of `model` asks when it leaves a setting unset; nothing (no sound) for a model no route may take. */
@@ -160,7 +169,7 @@ export function routeRequestDefaultsOf(model: unknown): RouteRequestDefaults {
   return (typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.requestDefaults) || NOTHING_ASKED
 }
 
-/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), HappyWan (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
+/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), HappyWan (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2, Grok Imagine Video 1.5 and Muse Video 2.0. */
 export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze(Object.keys(ROUTABLE_VIDEO_MODEL_TABLE))
 
 const ROUTABLE: ReadonlySet<string> = new Set(ROUTABLE_VIDEO_MODELS)

@@ -4204,6 +4204,17 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > no seed (one sent is ignored), sound on unless `sound: false` (the same
 > price), no negative prompt. Priced per second of output video: references do
 > not change the price. See [MAGI-2](nodes/ai-video/generate-video.md#magi-2).
+> **Muse Video 2.0** (`muse-video-2`) runs `run("text-to-video")` prompt-only at
+> `aspectRatio` `16:9` (default) / `21:9` / `4:3` / `1:1` / `3:4` / `9:16`, and
+> `run("generate-video")` with an `imageUrl` that guides the clip (sent as a
+> reference image named as the opening frame, not guaranteed to be the exact
+> first frame; there is no end frame). `referenceImageUrls` (≤ 20),
+> `referenceVideoUrls` (≤ 5, MP4 / MOV, 30 s together) and `referenceAudioUrls`
+> (≤ 5) ride either call, named `@Image1`, `@Video1`, `@Audio1` in the prompt.
+> `duration` 4–30 (default 10) or `-1` (Auto, charged for the seconds
+> delivered), always 720p, sound always on, no seed (one sent is ignored), no
+> negative prompt. Priced per second of output video: references do not change
+> the price. See [Muse Video 2.0](nodes/ai-video/generate-video.md#muse-video-20).
 > **Grok Imagine 1.5** (`grok-imagine-video-1.5`) needs `imageUrl` (the exact
 > first frame); `endFrameUrl` is the exact last frame, the same URL as both
 > makes a seamless loop, and up to 4 in-between frames go in

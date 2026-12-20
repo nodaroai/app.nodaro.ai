@@ -1216,7 +1216,7 @@ Three video-specific rules:
 
 A few models **ignore** an unsupported resolution and render a fixed default
 instead of the nearest band — `minimax-h3` renders 2K for anything that is not
-`768P`, the `wan-3` and `happywan` families, `vidu-q4`, `kling-4` / `kling-4-keyframes` / `kling-4-flash` and `pixverse-v6-max` render 720p, `ltx-2.5-fast` / `ltx-2.5-pro` and `magi-2` render 1080p, and `grok-imagine-video-1.5` renders 480p (all described under
+`768P`, the `wan-3` and `happywan` families, `vidu-q4`, `kling-4` / `kling-4-keyframes` / `kling-4-flash` and `pixverse-v6-max` render 720p, `muse-video-2` renders 720p, `ltx-2.5-fast` / `ltx-2.5-pro` and `magi-2` render 1080p, and `grok-imagine-video-1.5` renders 480p (all described under
 [Seedance 2 video capabilities](#seedance-2-video-capabilities)).
 For those the correction targets the band the provider will actually produce, so
 the price still matches the render. Each such model declares this in the catalog
@@ -3868,6 +3868,33 @@ so a value the model doesn't support is ignored, never a 400:
   (`magi-2:<N>s:1080p`) on either route: reference images, videos and audio
   do not change the price (`POST /v1/quote` returns the run's own figure).
   Runs on free credits as a 4 s clip. Not offered by Generate Video Pro.
+- **`muse-video-2`** (Muse Video 2.0, by Meta) runs every request on one
+  provider model: `POST /v1/text-to-video` with nothing else runs
+  text-to-video at `aspectRatio` `16:9` (default), `21:9`, `4:3`, `1:1`,
+  `3:4` or `9:16` (another ratio is moved to the nearest of them; `auto`
+  lets the model pick from the prompt); `POST /v1/generate-video` with an
+  `imageUrl` guides the clip with the image — the model has no start-frame
+  field, so the image is sent as a reference image after yours and named in
+  the prompt as the opening frame, and it is not guaranteed to be the clip's
+  exact first frame (with no `aspectRatio`, the clip takes the supported
+  ratio nearest the image's shape). There is no end frame: an `endFrameUrl`
+  is not sent. `referenceImageUrls` (≤ 20), `referenceVideoUrls` (≤ 5, MP4
+  or MOV, 30 s together) and `referenceAudioUrls` (≤ 5; WAV, MP3, OGG, FLAC
+  or M4A, sent as they are) ride either route, named in the prompt
+  `@Image1`, `@Video1`, `@Audio1` (a typed `@image_N`, `@video_N` or
+  `@audio_N` is sent in that spelling). A request over the counts or the
+  video limits is a 400 before anything is held (`too_many_references`,
+  `video_format_unsupported`, `video_too_long`). `duration` 4–30, any whole
+  second (default 10), or `-1` (Auto: the model picks the length; the run is
+  held at 30 s and charged for the seconds it delivers); `resolution` is
+  always `720p` (anything else renders and bills 720p); no seed (a `seed`
+  sent is ignored, never refused); `prompt` up to 30,000 characters, quoted
+  text spoken as dialogue. Sound is always made with the picture. A
+  `negativePrompt` is dropped. Priced per second of output video
+  (`muse-video-2:<N>s:720p`) on either route: reference images, videos and
+  audio do not change the price (`POST /v1/quote` returns the run's own
+  figure). Runs on free credits as a 4 s clip. Not offered by Generate
+  Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the
   **same URL as both** makes a seamless loop. Up to **4** in-between frames go
@@ -6642,7 +6669,7 @@ Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, retu
 
 | Field | Type | Meaning |
 |---|---|---|
-| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-flash-1-2` or `magi-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
+| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-flash-1-2`, `magi-2` or `muse-video-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
 | `resolution` | string? | As the run sends it; omitted = the model's default. |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |
@@ -11996,6 +12023,7 @@ until `status` is `completed`, read the result from `output_data`.
 | `GET` | `/v1/voices` | Premade voice catalog (name, `voice_id`, gender/accent/age metadata). `?model=<speech model>`: a model that speaks only its own named voices (the `gemini-*-tts` models) lists those instead — `voice_id` and `name` are the voice's name, `use_case` what it is meant for (3.8; empty on 3.1 / 2.5); any other model, or none, lists the premade catalog. |
 | `GET` | `/v1/voices/library` | Search the shared Voice Library (`?search=`, `?gender=`, `?age=`, `?accent=`, `?language=`, `?category=`, `?use_cases=` — one of `advertisement`, `characters_animation`, `conversational`, `entertainment_tv`, `informative_educational`, `narrative_story`, `social_media`; `?descriptives=` — one tone word, e.g. `calm`, `deep`, `cute`; `?featured=`, `?sort=`, `?page=`, `?page_size=`). Each voice carries its `descriptive` (the library's one-word tone, `""` when none), `language` + `locale` (primary, `""` when unstated) and `verifiedLanguages` (every language code it is verified for, primary first — the set `?language=` matches against). |
 | `GET` | `/v1/voices/library/facets` | How many library voices each category, tone, language, gender, age, accent and category has, for the listing's filters (`?search=`, `?gender=`, `?age=`, `?accent=`, `?language=`, `?category=`, `?use_cases=`, `?descriptives=`, `?featured=`; no paging): `{ total, use_cases, languages, descriptives, genders, ages, accents, categories, approximate, updatedAt }`, each facet `[{ value, count }]` sorted by count, zero counts left out, each facet ignoring its own filter. Public, no credits, cacheable for five minutes. Counted over the platform's copy of the library (`updatedAt` = when it was read; `languages` counts a voice under every language it is verified for). With `?search=` the counts are a lower estimate (`approximate: true`). `503 voice_library_warming` (with `Retry-After`) for the few minutes after a deployment first reads the library; zero counts with `keyMissing: true` on a deployment without a speech key. |
+| `GET` | `/v1/voices/account` | The voices of the ElevenLabs account the deployment's speech key belongs to: its cloned, generated and professional voices, never its premade ones. Answers `{ enabled, voices }`, each voice in the premade list's shape (`category` is `cloned`, `generated`, `professional`, ...). Pass a voice's `voice_id` to `POST /v1/text-to-speech` as `voice` with `voiceType: "custom"`. Listed only where the key is the operator's own (`ELEVENLABS_ACCOUNT_VOICES`: on by default for a self-hosted install, off on Nodaro Cloud); elsewhere `{ enabled: false, voices: [] }`. Signed in; narrowed by the deployment's voice lock like the other lists. |
 | `GET` | `/v1/voices/:voiceId/preview` | A voice's preview, served from the deployment's own host — only on a deployment that sets `VOICE_PREVIEW_PROXY=true` (otherwise `404`). There, both lists above give each `preview_url` as this route's signed address (`?src=…&sig=…`) instead of the speech provider's storage address; play it as given. No bearer (an `<audio src>` sends none): the signature is the credential. Answers the audio (`206` for a byte `Range`), `404` for an address the lists did not give, `400 voice_not_available` for a voice the deployment's voice lock refuses, `502 preview_unavailable` when the provider's file cannot be served. |
 | `GET` | `/v1/voices/favorites` | Your favorite voices, newest first: `{ favorites: [{ voiceId, voiceType, name, previewUrl, createdAt }] }`. `voiceId` + `voiceType` are what `POST /v1/text-to-speech` takes as `voice` + `voiceType`; `name` / `previewUrl` are the snapshot you starred the voice with. OAuth apps need `assets:read`. |
 | `PUT` | `/v1/voices/favorites/:voiceId` | Star a voice — body `{ voiceType: "premade" \| "library" \| "custom", name, previewUrl? }` → `{ favorite }`. Idempotent (starring again refreshes the snapshot); `409 limit_reached` past 500 favorites. OAuth apps need `assets:write`. |

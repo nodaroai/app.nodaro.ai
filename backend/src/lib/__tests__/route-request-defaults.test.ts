@@ -14,6 +14,8 @@ import {
 } from "@nodaro/render-rules"
 import { kling45Request } from "../../providers/kie/kling45.js"
 import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
+import { buildMuseVideo2Request, museVideo2DurationSec } from "../../providers/kie/muse-video-2.js"
+import { museVideo2RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS, RESOLUTION_CONSUMING_PARAM_ADAPTERS } from "../../providers/kie/models.js"
 
@@ -33,6 +35,9 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
  */
 const pixverse = buildPixverseV7Request("p", undefined, undefined, undefined).input
 const kling = kling45Request({ prompt: "p" }).routed
+const muse = museVideo2RoutedBody(buildMuseVideo2Request({
+  prompt: "p", durationSec: museVideo2DurationSec(undefined, KIE_VIDEO_MODELS["muse-video-2"]?.allowedDurations ?? []),
+}).input)
 const ADAPTER_SENDS: Readonly<Record<string, RouteRequestDefaults>> = {
   "pixverse-v7": {
     resolution: String(pixverse.quality), durationSec: num(pixverse.duration),
@@ -43,6 +48,11 @@ const ADAPTER_SENDS: Readonly<Record<string, RouteRequestDefaults>> = {
     aspectRatio: kling.aspect_ratio, sound: kling.generate_audio,
   },
   "minimax-h3": { resolution: MODEL_CATALOG["minimax-h3"]!.unlistedResolutionRendersAs, sound: true },
+  // Muse Video 2.0's builder sends a size and a length on every run, and its clips always carry
+  // sound. Its shape follows the start frame when none is asked, so none is named (as MiniMax H3's).
+  "muse-video-2": {
+    resolution: String(muse.resolution), durationSec: num(muse.duration), sound: muse.generate_audio === true,
+  },
 }
 
 describe("what a routable model's request asks when a setting is unset", () => {

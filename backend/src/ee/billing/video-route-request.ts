@@ -1,18 +1,19 @@
 import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
 import { pixverseV7RoutedBody } from "../../providers/kie/routed-bodies.js"
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, isMuseVideo2Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
+import { buildMuseVideo2Request, museVideo2DurationSec } from "../../providers/kie/muse-video-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
 import { kling45Request } from "../../providers/kie/kling45.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
 import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
 import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
 import { buildMinimaxH3Body, MINIMAX_H3_DEFAULT_DURATION_SEC } from "../../providers/kie/minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RequestRoutedBody } from "../../providers/kie/routed-bodies.js"
+import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, museVideo2RoutedBody, wan3RequestRoutedBody } from "../../providers/kie/routed-bodies.js"
 import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
@@ -167,11 +168,12 @@ export function admissionRouteRequest(args: {
  *
  * MAGI-2 is asked as its ROUTED send is built ({@link seatedLikeMagi2Route}),
  * at the shape its frame was measured at when the caller measured it
- * (`frameAspectRatio`, `probeMagi2FrameAspect`).
+ * (`frameAspectRatio`, `probeMagi2FrameAspect`); so is Muse Video 2.0, through
+ * its bespoke body (`probeMuseVideo2FrameAspect`).
  */
 export function seatedLikeTheProvider(req: PluginAlternateRouteRequest, opts: { readonly frameAspectRatio?: string } = {}): PluginAlternateRouteRequest {
   if (isMagi2Provider(req.model)) return seatedLikeMagi2Route(req, opts.frameAspectRatio)
-  if (hasBespokeRoutedBody(req.model)) return seatedLikeBespokeRoute(req)
+  if (hasBespokeRoutedBody(req.model)) return seatedLikeBespokeRoute(req, opts.frameAspectRatio)
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[req.model] ?? {}) }
   const r = resolveSeedance2Inputs({
     prompt: req.prompt,
@@ -260,7 +262,7 @@ function seatedLikeMagi2Route(req: PluginAlternateRouteRequest, frameAspectRatio
  */
 export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
 
-// ── Bespoke runners: Wan 3.0 and HappyWan, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5; MiniMax H3's own body ──
+// ── Bespoke runners: Wan 3.0 and HappyWan, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5, Muse Video 2.0; MiniMax H3's own body ──
 
 /**
  * Whether `model`'s routed send is built from its own default body: a bespoke
@@ -269,13 +271,15 @@ export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
  * already in the route request's words.
  */
 export function hasBespokeRoutedBody(model: string): boolean {
-  return model === "kling-4-5-preview" || model === "pixverse-v7" || speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
+  return model === "kling-4-5-preview" || model === "pixverse-v7" || speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model) || isMuseVideo2Provider(model)
 }
 
 /** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
 interface BespokeExtras {
   readonly keepOriginalSound?: boolean
   readonly dynamicRange?: string
+  /** Muse Video 2.0: the declared ratio nearest its start frame, measured by admission (`probeMuseVideo2FrameAspect`). */
+  readonly frameAspectRatio?: string
 }
 
 /** The model's lengths on the lane the run takes (the runner snaps to the same list). */
@@ -381,6 +385,19 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
       })
       return grokVideo15RoutedBody(input)
     }
+    if (isMuseVideo2Provider(req.model)) {
+      // A start frame rides as a reference image named in the prompt; an end frame is not sent (`runMuseVideo2`).
+      const { input } = buildMuseVideo2Request({
+        prompt: req.prompt,
+        durationSec: museVideo2DurationSec(req.durationSec, laneDurations(req)),
+        aspectRatio: req.aspectRatio,
+        frameAspectRatio: extras.frameAspectRatio,
+        startFrameUrl: req.firstFrameUrl,
+        endFrameUrl: req.lastFrameUrl,
+        ...refs,
+      })
+      return museVideo2RoutedBody(input)
+    }
     if (isMinimaxH3Provider(req.model)) {
       // Its three shapes (text, first and last frame, references) come from the one builder the runner uses.
       return buildMinimaxH3Body({
@@ -407,8 +424,8 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
  * A request the table cannot carry is returned as it came: admission refuses
  * it as a setting the route cannot take (`routedRunCannotCarry`).
  */
-function seatedLikeBespokeRoute(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
-  const body = bespokeRoutedBody(req)
+function seatedLikeBespokeRoute(req: PluginAlternateRouteRequest, frameAspectRatio?: string): PluginAlternateRouteRequest {
+  const body = bespokeRoutedBody(req, frameAspectRatio ? { frameAspectRatio } : {})
   const sent = body ? alternateRouteRequestOf(body, { jobId: req.jobId, jobType: req.jobType, model: req.model, parent: req.parent }) : null
   if (!sent) return req
   const {

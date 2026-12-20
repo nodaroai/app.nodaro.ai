@@ -343,7 +343,8 @@ export const textToVideoPricing: RoutePricing = {
         normResolution,
         hasVideoRef,
       )
-      if (autoDurationRunSettles(bSel.provider) && !hasVideoRef && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
+      // A model whose clips are not billed (Muse Video 2.0) settles an Auto run with clips wired too.
+      if (autoDurationRunSettles(bSel.provider) && (!hasVideoRef || !billsReferenceVideoSeconds(bSel.provider)) && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
         noteAutoDurationSettles(req)
       }
       const { getModelCreditBaseCost } = await import("../ee/billing/credits.js")

@@ -195,6 +195,7 @@ const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's se
   "pixverse-v7": "routed only by the admin's setting",
   "gemini-omni-flash-1-2": "routed only by the admin's setting",
   "grok-imagine-video-1.5": "routed only by the admin's setting",
+  "muse-video-2": "routed only by the admin's setting",
 }
 
 const OWN_PROMPT = "a storm rolls over the bay"

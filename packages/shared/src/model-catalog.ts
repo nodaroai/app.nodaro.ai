@@ -469,9 +469,11 @@ export interface ModelCatalogEntryFields {
    * HappyHorse's `[Image N]` (docs.kie.ai/market/happyhorse-1-1/reference-to-video).
    * Gemini Omni Flash 1.2 documents none and is written plain `image N`, the
    * form of KIE's own example; beside references its frames only guide the
-   * clip, in either wording.
+   * clip, in either wording. Muse Video 2.0 documents `@Image1` / `@Video1` /
+   * `@Audio1` (docs.kie.ai/market/muse/video-2-0), case-sensitive: `@ImageN`,
+   * whose video and audio mentions are respelled the same way.
    */
-  referenceSyntax?: "@image(n)" | "[Image N]" | "image N"
+  referenceSyntax?: "@image(n)" | "[Image N]" | "image N" | "@ImageN"
   aspectRatios?: readonly string[]
   /**
    * The model lists "auto", but its own auto does not keep the photo's shape
@@ -1076,6 +1078,8 @@ const VIDEO_RATIOS_LTX_2_5 = ["16:9", "9:16", "1:1", "3:2", "2:3"] as const
 // image-to-video endpoint takes NO aspect ratio: the output follows the first
 // frame.
 const VIDEO_RATIOS_MAGI_2 = ["16:9", "21:9", "4:3", "1:1", "3:4", "9:16"] as const
+/** Muse Video 2.0 — its six fixed shapes, then `auto` (the model picks one from the prompt). */
+const VIDEO_RATIOS_MUSE_VIDEO_2 = ["16:9", "21:9", "4:3", "1:1", "3:4", "9:16", "auto"] as const
 
 // =============================================================================
 // IMAGE MODELS
@@ -4011,6 +4015,45 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "magi-2:10s:1080p", credits: 400, note: "10s 1080p" },
       { identifier: "magi-2:15s:1080p", credits: 600, note: "15s 1080p" },
       { identifier: "magi-2:30s:1080p", credits: 1200, note: "30s 1080p (max)" },
+    ],
+  },
+  // ── Muse (Meta) ──
+  // Muse Video 2.0 — ONE KIE task model (`muse/video-2-0`, decided 2026-12-19):
+  // text alone, or up to 20 image / 5 video (30 s together) / 5 audio
+  // references, bound in the prompt as @Image1 / @Video1 / @Audio1. No frame
+  // field: a start frame rides as a reference image after the caller's own,
+  // named in the prompt as the opening frame, so it guides the clip and is not
+  // guaranteed to be its exact first frame. No end frame. 720p only, whole
+  // seconds 4-30 or a length the model picks (`autoDuration`: KIE `-1`), its
+  // sound in the same pass with no lever, no seed, no negative prompt.
+  "muse-video-2": {
+    id: "muse-video-2",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Meta",
+    maker: "meta",
+    label: "Muse Video 2.0",
+    series: "Muse",
+    description: "Meta Muse Video 2.0 — 720p video with its sound in one pass, 4–30s or a length the model picks, from text or up to 20 image / 5 video / 5 audio references (mention them as @Image1, @Video1, @Audio1). A start frame guides the clip as a reference image; it is not guaranteed to be its exact first frame. No end frame, no seed. Priced per second of output video: reference images, videos and audio do not change the price.",
+    useCases: ["narrative", "dialogue", "reference", "long-form"],
+    features: ["audio", "reference-image", "reference-to-video"],
+    referenceSyntax: "@ImageN",
+    aspectRatios: VIDEO_RATIOS_MUSE_VIDEO_2,
+    resolutions: ["720p"] as const,
+    defaultResolution: "720p",
+    unlistedResolutionRendersAs: "720p",
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 10,
+    autoDuration: true,
+    noNegativePrompt: true,
+    noSeed: true,
+    gvpExcluded: "Its runs take no exact start frame (a wired frame guides the clip as a reference image), and Generate Video Pro chains its segments on exact frames.",
+    pricing: [
+      { identifier: "muse-video-2", credits: 150, note: "default 10s 720p — see :Ns:720p variants for exact" },
+      { identifier: "muse-video-2:10s:720p", credits: 150, note: "10s 720p (the default length)" },
+      { identifier: "muse-video-2:4s:720p", credits: 60, note: "4s 720p (min)" },
+      { identifier: "muse-video-2:15s:720p", credits: 225, note: "15s 720p" },
+      { identifier: "muse-video-2:30s:720p", credits: 450, note: "30s 720p (max, and an automatic length's hold)" },
     ],
   },
   // ── PixVerse ──

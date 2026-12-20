@@ -735,6 +735,7 @@ const MODEL_DESCRIPTIONS_PT_BR: Record<string, string> = {
   "ShengShu Vidu Q4, 3\u201316s, 540p\u20134K, native audio, start frame or 15 image + 3 MP3 audio refs": "ShengShu Vidu Q4, 3–16 s, 540p–4K, áudio nativo, quadro inicial ou 15 refs. de imagem + 3 refs. de áudio MP3",
   "ShengShu Vidu Q4, 3\u201316s, 540p\u20134K, native audio (image required)": "ShengShu Vidu Q4, 3–16 s, 540p–4K, áudio nativo (imagem obrigatória)",
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 s, 1080p, som na mesma passada, quadro inicial/final ou refs. de imagem/vídeo/áudio",
+  "Meta Muse Video 2.0, 4–30s or Auto, 720p, sound in one pass, a guiding start frame or image/video/audio refs": "Meta Muse Video 2.0, 4–30 s ou Automático, 720p, som na mesma passada, um quadro inicial que orienta ou refs. de imagem/vídeo/áudio",
   "Kuaishou Kling 4.0, 3\u201330s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30 s, 720p/1080p, áudio nativo, referências de imagem/vídeo/personagem/voz",
   "Kuaishou Kling 4.0, 3\u201330s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 s, quadro inicial + até 8 quadros intermediários + quadro final, áudio nativo",
   "3–60s, 480p–2K, text, first frame or Fusion image, video and audio references": "3–60 s, 480p–2K, texto, quadro inicial ou referências de imagem, vídeo e áudio para o Fusion",

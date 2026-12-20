@@ -376,7 +376,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Images (URLs or Nodaro asset IDs), model " +
-            "limit (happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "limit (happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, muse-video-2 20/5/5, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). " +
             "Dropped if unsupported. grok switches to grok-i2v (7). Array, single URL or JSON array string.",
           ),
@@ -385,7 +385,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Style/motion videos by model " +
-            "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, pixverse-v7 / wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
+            "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, pixverse-v7 / wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 / muse-video-2 5, " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and " +
             "≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. " +
             "Dropped if unsupported. Clips influence lighting, framing and camera motion. Explain each in reference_video_captions.",
@@ -402,7 +402,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Audio (pixverse-v7 5 with image/video, seedance-2-5 10; seedance-2 family, minimax-h3 3; " +
-            "wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped.",
+            "wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; muse-video-2 5; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped.",
           ),
         character_references: z
           .array(z.object({
@@ -724,7 +724,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Images (URLs or Nodaro asset IDs), model " +
-            "limit: happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "limit: happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, muse-video-2 20, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, " +
             "happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; " +
             "silently dropped on models with no reference path. " +
@@ -735,7 +735,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Motion/style videos (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 / muse-video-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
             "up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; " +
             "dropped on models without video-reference support. Ignored in 'frames' mode. " +
@@ -747,7 +747,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Audio (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 / muse-video-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
             "up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models " +
             "without audio-reference support. Ignored in 'frames' mode. " +
             "Array, single URL or JSON array string.",
@@ -3290,17 +3290,17 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Video Analysis",
       description:
-        "Analyze a video into a scene-by-scene breakdown built for AI re-creation. " +
+        "Analyze video for questions, original work or recreation. Load the video-understanding recipe via get_recipe when available. Reuse a matching analysis. Ask Smart or Lite and confirm cost before a new run. Answer questions and write original same-style prompts yourself. For recreation use video_analysis_prompts when listed. " +
         `Scenes are cut at natural boundaries, each at most ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s ` +
         "(one image/video generation per scene). Per scene: `visualResolved` — a " +
-        "self-contained, prompt-ready visual description and THE field downstream " +
+        "self-contained visual description and the field downstream " +
         "consumers read — plus shot type, camera movement, a mode-tagged audio " +
         "track (speech quoted verbatim in the language actually spoken unless " +
         "`translate_speech_to_english` is set, music/sfx as generation-ready " +
         "descriptions, or silence), and recurring people/objects/places extracted " +
         "as castable entity slots so they can be re-cast with your own " +
         "characters. Returns a job_id — poll `get_job`; the full analysis JSON " +
-        "(`meta` + `slots` + `scenes[]`) is in the job's `output_data`.\n\n" +
+        "(`meta` + `slots` + `scenes[]`) is in `structuredContent.outputData.json`.\n\n" +
         "**Source** — pass EXACTLY ONE of `video_asset_id`, `video_url`, or " +
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
@@ -3425,7 +3425,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     "video_analysis_prompts",
     {
       title: "Write video prompts",
-      description: "Write prompts from your completed Smart or Lite job. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for output_data.output.clips.",
+      description: "Turn a video into timed prompts for faithful recreation from a completed Smart or Lite job. Skip this tool for questions, new work in the same style or requests to write it yourself. Follow the video-understanding recipe via get_recipe when available. Ask only missing choices together (full video or ranges, keep or change duration, descriptive text or reference categories, automatic or limited clip length, instructions). Confirm costs first. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for structuredContent.outputData.output.clips.",
       inputSchema: {
         analysis_job_id: z.string().uuid(),
         prompt_quote_credits: z.number().int().nonnegative().describe("Confirmed prompt price, or 0 for an eligible free prompt."),

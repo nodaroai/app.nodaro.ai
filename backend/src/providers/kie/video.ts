@@ -28,7 +28,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapa
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
+import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
 import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
@@ -51,6 +51,8 @@ import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
 import { probeMagi2FrameAspect } from "./magi-2-frame-aspect.js"
+import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec } from "./muse-video-2.js"
+import { probeMuseVideo2FrameAspect } from "./muse-video-2-frame-aspect.js"
 import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
@@ -89,7 +91,7 @@ import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
 import { kling45Request } from "./kling45.js"
-import { kling45CostUsd, happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
+import { defaultSendCostUsd, kling45CostUsd, happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
@@ -2693,6 +2695,101 @@ async function runMagi2(
   return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
+/**
+ * Muse Video 2.0 (`muse-video-2`) on both lanes — ONE KIE task model. The body
+ * comes from the pure `buildMuseVideo2Request` (muse-video-2.ts): the start
+ * frame (already normalized by imageToVideo) rides as a reference image after
+ * the caller's own and is named as the opening frame; the mentions are
+ * respelled to `@Image1` / `@Video1` / `@Audio1`. Reference images go through
+ * the shared size normalization first; reference videos and audio go as they
+ * came (KIE takes MP4 / MOV, and WAV / MP3 / OGG / FLAC / M4A). A run that
+ * names no shape follows its frame's measured shape, as MAGI-2's does.
+ *
+ * The alternate route may run the prepared request instead (the send site:
+ * `takeRoute`), in the route request's words (`museVideo2RoutedBody`, through
+ * `defaultSendGateBody`); admission builds the same body with the same calls
+ * (ee/billing/video-route-request.ts).
+ */
+async function runMuseVideo2(
+  modelConfig: KieModelConfig,
+  /** OUR Nodaro key (NOT modelConfig.model, the KIE id) for the egress seam. */
+  modelKey: string,
+  prompt: string | undefined,
+  duration: number | undefined,
+  aspectRatioValue: string | undefined,
+  startFrameUrl: string | undefined,
+  endFrameUrl: string | undefined,
+  options: ProviderOptions | undefined,
+  reconcileOpts: ReconcileOpts | undefined,
+  logLabel: string,
+): Promise<ProviderResult> {
+  const sent = museVideo2DurationSec(duration, modelConfig.allowedDurations ?? [])
+  if (duration !== undefined && duration > 0 && sent !== duration) {
+    console.log(`[KIE.ai] ${logLabel}: duration ${duration}s not allowed, snapped to ${sent}s`)
+  }
+  const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
+  // A frame the dispatch step already moved into the references (a "reference"
+  // delivery) is measured too: the clip follows the frame either way.
+  const frameAspectRatio = await probeMuseVideo2FrameAspect(startFrameUrl ?? options?.deliveredFrameUrls?.start, aspectRatioValue)
+  const { model, input, droppedRefImages, endFrameDropped } = buildMuseVideo2Request({
+    prompt: prompt ?? "",
+    durationSec: sent,
+    aspectRatio: aspectRatioValue,
+    frameAspectRatio,
+    startFrameUrl,
+    endFrameUrl,
+    referenceImageUrls: normalizedOptions?.referenceImageUrls,
+    referenceVideoUrls: normalizedOptions?.referenceVideoUrls,
+    referenceAudioUrls: normalizedOptions?.referenceAudioUrls,
+  })
+  if (droppedRefImages > 0) {
+    console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the 20-image cap`)
+  }
+  if (endFrameDropped) console.log(`[KIE.ai] ${logLabel}: the end frame is not sent — this model takes none`)
+  if ((options?.characterReferences?.length ?? 0) > 0) {
+    console.log(`[KIE.ai] ${logLabel}: ignored character references — this model takes none`)
+  }
+  // The send's cost by the rule the default send's cost check reads too
+  // (default-send-cost.ts): an automatic length at the longest clip, as it is
+  // held. The task's own bill, when its record states one, replaces it below.
+  const tierCostUsd = defaultSendCostUsd(modelKey, input) ?? modelConfig.cost
+  console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
+  // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
+  // in the route request's words; else the default request goes out as `route.body`.
+  warnIfRouteContextMissing(modelKey, reconcileOpts)
+  const route = await takeRoute({
+    provider: modelKey,
+    taskModel: model,
+    body: input,
+    reconcileOpts,
+    routedBody: async () => defaultSendGateBody(modelKey, model, input),
+  })
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody))
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
+    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
+  )
+  const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
+  if (!videoUrl) {
+    throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
+  }
+  // What KIE should bill beside what it reports, so a staging run measures the rate.
+  logCreditAudit({
+    modelKey,
+    expectedKieCredits: Math.round((tierCostUsd / KIE_CREDIT_USD) * 10) / 10,
+    modelConfig: { duration: sendBody.duration, resolution: sendBody.resolution, provider: modelKey },
+    rawResponseSample: rawRecordInfo,
+    actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
+    notes: `${model} ${modelKey} ${String(sendBody.resolution)} ${Array.isArray(sendBody.reference_images) ? "refs" : "text"}`,
+  })
+  const recorded = kieRecordedCost(rawRecordInfo, tierCostUsd, "formula")
+  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${recorded.cost.toFixed(4)}${recorded.costBasis === "provider_bill" ? ", from the task's record" : ""})`)
+  return { url: videoUrl, ...recorded, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+}
+
 export class KieVideoProvider
   implements
     ImageToVideoProvider,
@@ -3203,6 +3300,24 @@ export class KieVideoProvider
       )
     }
 
+    // Muse Video 2.0 — bespoke builder (muse-video-2.ts): one task model, the
+    // start frame a reference image named as the opening frame. MUST stay above
+    // the generic createTask path. A run with no frame takes the text-to-video config.
+    if (isMuseVideo2Provider(provider)) {
+      return runMuseVideo2(
+        effectiveImageUrl ? modelConfig : (KIE_TEXT_TO_VIDEO_MODELS[provider] ?? modelConfig),
+        provider,
+        effectivePrompt,
+        duration,
+        options?.aspectRatio,
+        effectiveImageUrl,
+        effectiveEndFrameUrl,
+        options,
+        reconcileOpts,
+        `Muse Video 2.0 (${provider})`,
+      )
+    }
+
     // Standard createTask endpoint for other providers
     const input: Record<string, unknown> = {
       ...(modelConfig.extraParams ?? {}),
@@ -3687,6 +3802,22 @@ export class KieVideoProvider
 
     if (provider === "pixverse-v7") {
       return runPixverseV7(effectivePrompt, duration, aspectRatio ?? options?.aspectRatio, undefined, options, reconcileOpts)
+    }
+
+    // Muse Video 2.0 — the same bespoke builder as its image lane, with no frame.
+    if (isMuseVideo2Provider(provider)) {
+      return runMuseVideo2(
+        modelConfig,
+        provider,
+        effectivePrompt,
+        duration,
+        aspectRatio ?? options?.aspectRatio,
+        undefined,
+        undefined,
+        options,
+        reconcileOpts,
+        `Muse Video 2.0 t2v (${provider})`,
+      )
     }
 
     // PixVerse V6 Max — the same bespoke builder as its image lane, on the

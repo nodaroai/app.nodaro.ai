@@ -379,6 +379,16 @@ export const envSchema = z.object({
    */
   ELEVENLABS_BASE_URL: baseUrl("https://api.elevenlabs.io"),
   /**
+   * Whether the speech voice picker lists the voices of the ElevenLabs account
+   * that `ELEVENLABS_API_KEY` belongs to (its cloned, generated and
+   * professional voices), as "My ElevenLabs voices" (`GET /v1/voices/account`,
+   * lib/account-voice-catalog.ts). `auto` (default): on wherever the key is
+   * the operator's own (community, business), off on the cloud, where the key
+   * is the platform's and its voices are no user's. `on` / `off` force it.
+   * Never on without a key.
+   */
+  ELEVENLABS_ACCOUNT_VOICES: z.enum(["auto", "on", "off"]).default("auto"),
+  /**
    * `true` = the voice lists (`GET /v1/voices`, `/v1/voices/library`) give each
    * preview as a same-site address (`/v1/voices/:id/preview`, a signed proxy of
    * the provider's file) instead of the provider's own storage address — for a

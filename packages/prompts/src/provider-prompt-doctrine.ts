@@ -720,6 +720,42 @@ Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video
 magi-2/reference-to-video on docs.kie.ai). Captured 2026-11-26.`,
 }
 
+// Muse Video 2.0 (decided 2026-12-19): one KIE task model for text, references
+// and (as a guide) a start frame. Mentions are KIE's own `@Image1` / `@Video1` /
+// `@Audio1`; the editor's `@image_N` / `@video_N` / `@audio_N` tokens are
+// respelled to them on the wire, so either form reaches the model the same way.
+const MUSE_VIDEO_2_DOCTRINE: ProviderPromptDoctrine = {
+  providers: ["muse-video-2"],
+  heading: "Muse Video 2.0 (muse-video-2)",
+  tips: [
+    "Picture and sound come in one pass: write the dialogue (in quotes, with who says it), the effects and the ambience into the prompt.",
+    "Name references by number in the order they are wired — @Image1, @Video1, @Audio1 (the editor's @image_1 / @video_1 / @audio_1 tokens are sent the same way) — and say what each is for: a face, a camera move, a voice.",
+    "Up to 20 reference images, 5 reference videos (30 seconds in all) and 5 audio clips; reference media do not change the price.",
+    "A wired start frame GUIDES the clip as a reference image; it is not guaranteed to be the exact first frame. There is no end frame. Describe the motion, not the still.",
+    "4-30s (default 10) or Auto (the model picks), always 720p; 16:9 / 21:9 / 4:3 / 1:1 / 3:4 / 9:16 or auto. No negative prompt and no seed: state exclusions in the prompt. Prompt cap 30,000 chars.",
+  ],
+  doctrine: `Prompt structure (KIE contract guidance): describe the scene, who is in it, the action, the camera and the sound, and — with references — which reference is used for what ("The person from @Image1 walks with the camera movement of @Video1, speaking with the voice from @Audio1."). Prompts take 1-30,000 characters.
+
+**Modes (picked by what is wired)**
+- Nothing wired → text-to-video, at the chosen aspect ratio (16:9 by default; also 21:9, 4:3, 1:1, 3:4, 9:16, or auto).
+- A start frame → it joins the reference images (after the caller's own, ordinals unchanged) and the prompt names it as the opening frame. It guides the clip; it is not guaranteed to be the exact first frame. There is no end frame.
+- Any reference image, video or audio → a multimodal reference run.
+
+**References**
+- Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
+- Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
+
+**Sound**
+- Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.
+
+**Length and constraints**
+- Whole seconds from 4 to 30 (default 10), or Auto: the model picks the length and the run is charged for the seconds delivered. Always 720p.
+- Priced per second of output video: reference images, videos and audio do not change the price.
+- There is no negative prompt: state anything to avoid in the prompt itself. There is no seed either: each run is a new take.
+
+Source: KIE Muse Video 2.0 market contract (muse/video-2-0 on docs.kie.ai). Captured 2026-12-19.`,
+}
+
 export const PROVIDER_PROMPT_DOCTRINES: readonly ProviderPromptDoctrine[] = [
   SEEDANCE_2_DOCTRINE,
   KLING_AUDIO_DOCTRINE,
@@ -738,6 +774,7 @@ export const PROVIDER_PROMPT_DOCTRINES: readonly ProviderPromptDoctrine[] = [
   RUNWAY_KIE_DOCTRINE,
   LTX_2_5_DOCTRINE,
   MAGI_2_DOCTRINE,
+  MUSE_VIDEO_2_DOCTRINE,
 ]
 
 const DOCTRINE_BY_PROVIDER: ReadonlyMap<string, ProviderPromptDoctrine> = new Map(
