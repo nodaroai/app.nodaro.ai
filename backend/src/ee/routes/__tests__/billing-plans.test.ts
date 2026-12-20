@@ -64,7 +64,7 @@ import { MIN_PURCHASE_USD } from "../../billing/packs-on-sale.js"
 import { FREE_VIDEO_LIMITS_DEFAULTS } from "../../billing/free-video-limits.js"
 
 const EVERY_PLAN = Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string | null }]>
-/** The plans on sale in both intervals (Starter, monthly only, and the plans off sale have a test of their own). */
+/** The plans on sale in both intervals (the plans off sale have a test of their own). */
 const PLANS = PLANS_ON_SALE.flatMap((id): Array<[string, { productId: string; monthly: string; yearly: string }]> => {
   const product = STRIPE_PRODUCTS[id]
   return product?.yearly ? [[id, { ...product, yearly: product.yearly }]] : []
@@ -180,7 +180,7 @@ describe("GET /v1/billing/plans — public", () => {
     const body = (await getPlans()).json()
     expect(body.data.map((p: { id: string }) => p.id)).toEqual(["free", ...PLANS_ON_SALE])
     expect(body.offSale.map((p: { id: string }) => p.id)).toEqual(["basic", "standard"])
-    expect(planOf(body, "starter").prices).toEqual({ monthly: expect.objectContaining({ priceId: STRIPE_PRODUCTS.starter!.monthly, credits: { amount: 7000, per: "month" } }), yearly: null })
+    expect(planOf(body, "starter").prices).toEqual({ monthly: expect.objectContaining({ priceId: STRIPE_PRODUCTS.starter!.monthly, credits: { amount: 7000, per: "month" } }), yearly: expect.objectContaining({ priceId: STRIPE_PRODUCTS.starter!.yearly }) })
   })
 
   it("orders the paid plans and the packs from the smallest, as the docs promise", async () => {
@@ -235,12 +235,13 @@ describe("every figure comes from what charges or grants it", () => {
   it("a monthly price is the Stripe Price its checkout charges, and grants the tier's credits each month", async () => {
     const body = (await getPlans()).json()
     for (const [id, product] of PLANS) {
+      const couponId = FIRST_MONTH_COUPONS[id as keyof typeof FIRST_MONTH_COUPONS]
       expect(planOf(body, id).prices!.monthly, id).toEqual({
         priceId: product.monthly,
         amount: UNIT_AMOUNT.get(product.monthly)! / 100,
         currency: "USD",
         credits: { amount: TIER_CREDITS[id], per: "month" },
-        firstMonth: { amount: (UNIT_AMOUNT.get(product.monthly)! - COUPON_OFF) / 100, couponId: FIRST_MONTH_COUPONS[id as keyof typeof FIRST_MONTH_COUPONS] },
+        ...(couponId ? { firstMonth: { amount: (UNIT_AMOUNT.get(product.monthly)! - COUPON_OFF) / 100, couponId } } : {}),
       })
     }
   })

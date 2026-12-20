@@ -91,9 +91,10 @@ describe("stripe-config under a test-mode deployment", () => {
     vi.stubEnv("STRIPE_TEST_CATALOG", JSON.stringify(TEST_CATALOG))
     const cfg = await import("../stripe-config.js")
     expect(cfg.STRIPE_PRODUCTS.basic).toEqual({ productId: "prod_U6gPUNpvVGjE2f", monthly: LIVE_BASIC_MONTHLY, yearly: "price_1UW3116EOX16l3P8cfayw1lX" })
-    expect(cfg.STRIPE_PRODUCTS.starter).toEqual({ productId: "prod_Vq7d9PPsk0sASq", monthly: "price_1UoROU6EOX16l3P8JZVf2Y8h", yearly: null })
+    expect(cfg.STRIPE_PRODUCTS.starter).toEqual({ productId: "prod_Vq7d9PPsk0sASq", monthly: "price_1UoROU6EOX16l3P8JZVf2Y8h", yearly: "price_1UoXtE6EOX16l3P8dAEC4eQG" })
     expect(cfg.ON_SALE_PRICE_TO_PLAN).toEqual({
       price_1UoROU6EOX16l3P8JZVf2Y8h: { plan: "starter", interval: "monthly" },
+      price_1UoXtE6EOX16l3P8dAEC4eQG: { plan: "starter", interval: "yearly" },
       price_1T8Swg6EOX16l3P8NNctdzT3: { plan: "pro", interval: "monthly" },
       price_1T8Syr6EOX16l3P8z92jaRh6: { plan: "pro", interval: "yearly" },
       price_1T92U26EOX16l3P8fDbjHHi7: { plan: "business", interval: "monthly" },
