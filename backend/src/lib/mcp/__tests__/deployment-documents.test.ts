@@ -30,9 +30,9 @@ vi.mock("../../config.js", async (importOriginal) => {
 })
 
 const { buildMcpServer } = await import("../server.js")
-const { callTool } = await import("../tools/__tests__/_helpers.js")
+const { callTool, listTools } = await import("../tools/__tests__/_helpers.js")
 const { WORKFLOW_EDITOR_CONTENT, listAvailableNodeTypes, loadNodeSkillContent } = await import("../tools/skill-loaders.js")
-const { loadRecipeCatalog, loadRecipe, loadRecipeFile } = await import("../tools/recipes.js")
+const { loadRecipeCatalog, loadAnyRecipe, recipeServedTo } = await import("../tools/recipes.js")
 const { loadVideoDirectorSkill } = await import("../tools/video-director.js")
 const { FILM_DIRECTOR_SKILL_PATH } = await import("../tools/film-director.js")
 const { __resetSurfaceProfileCacheForTests } = await import("../../surface-profile.js")
@@ -107,14 +107,18 @@ describe("nothing configured: every document is served exactly as its source", (
 
   it("get_recipe serves the listing, each recipe's body and each of its files", async () => {
     const s = await documentServer()
-    const catalog = loadRecipeCatalog()
+    // A recipe that teaches tools only some sessions list is served as this session lists them (recipes.ts,
+    // GATED RECIPES; held per session in recipes-editor-agent.test.ts): every other recipe is its source.
+    const listed = new Set((await listTools(s)).map((t) => t.name))
+    const catalog = loadRecipeCatalog().filter((r) => recipeServedTo(r, listed))
     expect(catalog.length).toBeGreaterThan(5)
     const list = catalog.map((r) => `- **${r.name}** — ${r.description}\n  triggers: ${r.triggers.join(", ")}`).join("\n")
     expect(textOf(await callTool(s, "get_recipe", {}))).toBe(`Available recipes:\n${list}`)
     for (const { name } of catalog) {
-      expect(textOf(await callTool(s, "get_recipe", { recipe: name })), name).toBe(loadRecipe(name))
+      expect(textOf(await callTool(s, "get_recipe", { recipe: name })), name).toBe(loadAnyRecipe(name, undefined, { listed }))
       for (const file of recipeFiles(name)) {
-        expect(textOf(await callTool(s, "get_recipe", { recipe: name, file })), `${name}/${file}`).toBe(loadRecipeFile(name, file))
+        const served = loadAnyRecipe(name, file, { listed })
+        expect(textOf(await callTool(s, "get_recipe", { recipe: name, file })), `${name}/${file}`).toBe(served ?? `No file '${file}' in recipe '${name}'.`)
       }
     }
   })

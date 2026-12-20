@@ -292,8 +292,19 @@ describe("plugin recipe seam", () => {
       expect((await get({ recipe: "cloud-lib" })).content[0].text).toBe("LIB")
     })
   })
-  it("with no plugins the listing equals the local catalog", () => {
+  it("with no plugins the listing equals the local catalog, a recipe that needs tools only where they are listed", () => {
     mockRecipes = {}
-    expect(listRecipes(session()).map((r) => r.name)).toEqual(loadRecipeCatalog().map((r) => r.name))
+    const catalog = loadRecipeCatalog()
+    expect(listRecipes(session()).map((r) => r.name)).toEqual(catalog.filter((r) => !r.needs).map((r) => r.name))
+    const every = new Set(catalog.flatMap((r) => r.needs ?? []))
+    expect(listRecipes(session(), every).map((r) => r.name)).toEqual(catalog.map((r) => r.name))
+  })
+  it("a plugin recipe never takes the name of a local recipe this session is not served", () => {
+    const gated = loadRecipeCatalog().find((r) => r.needs)!
+    mockRecipes = { [gated.name]: { description: "shadow", triggers: ["x"], body: "SHADOW", files: {} } }
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    expect(listRecipes(session()).map((r) => r.name)).not.toContain(gated.name)
+    expect(loadAnyRecipe(gated.name)).toBeNull()
+    warnSpy.mockRestore()
   })
 })

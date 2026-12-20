@@ -311,7 +311,9 @@ present only where it has turned project reads on (`EDITOR_AGENT_FEATURES`
 lists `projects`); elsewhere they are not listed, `open_editor_session` takes
 no `version`, and `get_editor_session` names no version.
 
-How a session goes:
+How a session goes (the recipe `video-editor-agent`, from
+[`get_recipe`](recipes.md), teaches an agent this whole path, from getting the files in to
+the report, and only with the tools its connection lists):
 
 0. Where the deployment offers project reads, find the project first:
    `list_editor_projects` lists the person's projects, and
@@ -396,8 +398,9 @@ server wrote it (the codes are listed in
   `get_editor_session`. Send it again only when it is not there.
 - `409 too_late` means the editor could not start an edit or an undo in time
   (the person was in the middle of a change, or the tab was busy): nothing
-  changed, so send the same call again, an edit with `expect_revision` from a
-  fresh `editor_get_timeline`.
+  changed. Read the timeline again: if its revision is still the one the
+  batch was built on, send the batch again; otherwise rebuild it on what is
+  there now. An undo is sent again as it was.
 - `409 tab_was_busy` (the tab was still busy with earlier commands) and
   `409 project_not_open` (another project, or a saved version, is on screen in
   the tab) mean the tab did not start the call: send it again. If
@@ -682,8 +685,10 @@ twice. When one
 operation fails, nothing is applied (`422 op_failed`, with
 `details.failedIndex`). When the editor could not start the batch in time (the
 person was in the middle of a change, such as a drag, or the tab was busy),
-nothing is applied (`409 too_late`): unlike an unclear outcome, send the same
-batch again, with `expect_revision` from a fresh `editor_get_timeline`. Files
+nothing is applied (`409 too_late`): unlike an unclear outcome, nothing needs
+looking for. Read the timeline again: if its revision is still the one the
+batch was built on, send the batch again; otherwise rebuild it on what is there
+now. Files
 come in only through `editor_add_media`.
 
 Operations name media only by their ids in the editor's media: add a file
@@ -4250,7 +4255,10 @@ footage; for kinetic-typography/motion-graphics explainers use
 `start_video_director` instead. When the user hasn't specified a style, the
 recipe itself asks (see [Content Recipes](./recipes.md)). On Nodaro Cloud the
 listing also includes a UGC website video: a creator talking to camera about a
-site, with its screenshots as cards.
+site, with its screenshots as cards. A recipe that teaches tools only some
+connections list (the editor session tools, for one) is listed and loaded only
+where those tools are listed, and each of its parts only where the tools it
+teaches are: elsewhere it is as unknown as a name no recipe has.
 
 **Input:**
 

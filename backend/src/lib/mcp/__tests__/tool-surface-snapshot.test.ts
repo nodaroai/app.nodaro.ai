@@ -2550,12 +2550,16 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 // - Every state grew by 100 B more the same day: editor_get_timeline (1_291 B)
 //   says text holding an address reads null, counted in removed_addresses, and
 //   that ids and numbers are kept (11_955, 19_757, 18_516, 26_318, 16_097, 30_460 B).
-const EDITOR_SESSION_TOOLS_BYTES = 11_955 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_757 + 85
-const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_516 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_318 + 85
-const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 16_097 + 85
-const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_460 + 85
+// - Every state grew by 84 B on 2026-12-15: open_editor_session's description
+//   names the recipe that teaches the whole path (get_recipe), listed wherever
+//   the tool is (12_039, 19_841, 18_600, 26_402, 16_181, 30_544 B).
+const EDITOR_RECIPE_POINTER_BYTES = 84
+const EDITOR_SESSION_TOOLS_BYTES = 11_955 + EDITOR_RECIPE_POINTER_BYTES + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_757 + EDITOR_RECIPE_POINTER_BYTES + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_516 + EDITOR_RECIPE_POINTER_BYTES + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_318 + EDITOR_RECIPE_POINTER_BYTES + 85
+const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 16_097 + EDITOR_RECIPE_POINTER_BYTES + 85
+const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_460 + EDITOR_RECIPE_POINTER_BYTES + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([

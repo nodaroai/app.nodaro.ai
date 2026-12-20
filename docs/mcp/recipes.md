@@ -25,8 +25,10 @@ called them directly.
 
 Three call shapes:
 
-1. **No argument** — lists the catalog: every recipe's `name`, `description`, and trigger
-   phrases. Use this to discover what's available.
+1. **No argument** — lists the catalog: the `name`, `description`, and trigger phrases of
+   every recipe served to this session (a recipe that teaches tools the session does not
+   list is left out; see [Authoring](#authoring-a-new-recipe)). Use this to discover what's
+   available.
 2. **`recipe` only** — loads that recipe's full body (the complete instruction set the LLM
    should follow).
 3. **`recipe` + `file`** — loads a bundled reference file inside that recipe's folder (for
@@ -52,6 +54,7 @@ a generic 404.
 | `scene-chain-reel` | A full cinematic vertical reel from N scenes — stills first with a scene-to-scene reference chain for continuity, one shared motion prompt animating every frame, staged combine, one music bed, trim and format | "cinematic reel", "instagram reel", "multi-scene video", "short cinematic film", and similar |
 | `song-from-reference` | A song similar to an existing one, forked by OWNERSHIP: someone else's track is analyzed (`video-analysis` hears the source), DISTILLED by an `llm-chat` into a name-scrubbed Suno prompt (bundled system prompt), and composed as an original song; a Suno cover is built only from audio the user owns | "similar song", "cover this song", "make a song from this link", and similar |
 | `suno-music-basics` | Songs and instrumentals styled by picker-node stacks (genre, mood, instrumentation, voice) on `suno-generate`'s audio-style input — a short prompt only as a nudge | "make a song", "generate music", "instrumental track", "music for my video", and similar |
+| `video-editor-agent` | **Nodaro Cloud only, for a connection granted the [editor scopes](./tools.md#editor-session-tools).** Editing a video together with a person in their own editor tab: get the files in (by their Media id), open a session they connect to, declare a crew, read and show before editing, edit in small batches by id, look first after an unclear outcome, run the editor's Edit with AI only with the person's own allowance, carry on from a project or one of its versions, check, then report. It states no prices: the person sees a run's total in its quote and allows it in the editor. It is listed only where `open_editor_session`, `get_editor_session` and `editor_get_timeline` are, and each part (crew, runs, projects, uploads, edits) only where its tools are: it follows the deployment's editor switches and the connection's scopes | "edit my video in the editor", "edit these files into a video", "cut my footage", "work in my video editor", and similar |
 | `video-explainer` | A narrated, non-photoreal animated explainer video: one style-locked visual key, N narration blocks each rendered as a silent clip, one consistent voice, finished via `assemble_narrated_video` | "explainer video", "animated explainer", "narrated explainer", "how-it-works video", "concept video", and similar |
 
 **`video-explainer`'s first question is method, not settings.** Before asking about
@@ -121,6 +124,7 @@ path-traversal attempts before any disk read.
 | `description` | Yes | One line, shown in the no-argument catalog listing. |
 | `triggers` | Yes | A `["...", "..."]` array of phrases a user might say that should surface this recipe. Shown in the catalog listing so an LLM can match user intent to a recipe before calling `get_recipe(recipe: ...)`. |
 | `version` | No | Integer. Bump when you materially change the instructions, so an LLM following a stale cached copy of the body can self-check via a version reference inside the recipe text. |
+| `needs` | No | Tool names, separated by spaces: the recipe is served only to a session that lists every one of them (see below). |
 
 A recipe missing any of `name` / `description` / `triggers`, or missing the frontmatter
 fence entirely, fails to parse and is **skipped from the catalog** (it does not crash the
@@ -143,6 +147,26 @@ Load them explicitly with `file`, e.g.
 relative to the recipe's own folder and validated to never escape it (no `../` traversal
 outside the recipe directory) — a recipe can only serve files bundled inside its own
 folder.
+
+**A recipe that teaches tools only some sessions list.** A connection lists only the tools
+its edition, its scopes, the deployment's switches and the deployment's offer give it. A
+recipe that teaches such tools names them, and is then served by what the session lists —
+never by a second list of scopes or switches:
+
+- `needs: tool_a tool_b` in the frontmatter (tool names, separated by spaces): the recipe is
+  listed, and loadable by name (its body and every file), only for a session that lists
+  every one of them. For any other session it is exactly as unknown as a name no recipe
+  has.
+- In the body or a reference file, a block between a line `<!-- needs: tool_a tool_b -->`
+  and a line `<!-- end needs -->` is served only where every tool it names is listed.
+  Blocks nest, and the two marker lines are never served. Put each marker on a line of its
+  own: a marker anywhere else, or one left open, makes the text unservable, and the recipe
+  tests fail it.
+- A reference file wrapped whole in a block is not there at all for a session that lacks its
+  tools (`get_recipe` answers "No file").
+- Every tool a block's text names must be one of the tools it (or a block around it, or the
+  recipe's `needs`) names, so no session is taught a tool it cannot call. A recipe with no
+  marker is served byte for byte as it is written.
 
 **Testing a new recipe:** call `get_recipe()` with no argument and confirm your entry
 appears in the catalog listing; then `get_recipe(recipe: "<name>")` and confirm the body
