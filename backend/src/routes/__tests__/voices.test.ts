@@ -22,7 +22,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 // config module), reached now that /v1/voices filters by allowedGenders.
 // Default false → the surface profile is the stock default (unrestricted), so
 // every pre-existing test is byte-identical; a filter test flips it to true.
-const cfgState = { key: "test-eleven-key" as string, business: false }
+const cfgState = { key: "test-eleven-key" as string, business: false, cloud: false, accountVoices: "auto" as string }
 
 vi.mock("@/lib/config.js", () => ({
   config: {
@@ -32,9 +32,12 @@ vi.mock("@/lib/config.js", () => ({
     // The route builds its URLs from ELEVENLABS_BASE_URL; without it the
     // fetches under test are issued against "undefined/v2/voices".
     ELEVENLABS_BASE_URL: "https://api.elevenlabs.io",
+    get ELEVENLABS_ACCOUNT_VOICES() {
+      return cfgState.accountVoices
+    },
   },
   isBusiness: () => cfgState.business,
-  isCloud: () => false,
+  isCloud: () => cfgState.cloud,
 }))
 
 // The premade path registers a voice-id→name lookup as a side effect; stub it.
@@ -90,6 +93,8 @@ beforeEach(async () => {
   vi.clearAllMocks()
   vi.resetModules()
   cfgState.key = "test-eleven-key"
+  cfgState.cloud = false
+  cfgState.accountVoices = "auto"
   redisStore.map.clear()
   redisStore.failNext = false
   fetchMock = vi.fn()
@@ -408,6 +413,67 @@ describe("GET /v1/voices/library", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // GET /v1/voices/library — the recommendation never names a denied model
 // ═══════════════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /v1/voices/account — the voices of the key's own ElevenLabs account
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("GET /v1/voices/account", () => {
+  const ACCOUNT = {
+    voices: [
+      { voice_id: "MyClone0000000000001", name: "My clone", preview_url: "https://storage.example/c.mp3", category: "cloned", labels: { gender: "male" } },
+      { voice_id: "MyDesign000000000001", name: "My design", preview_url: "", category: "generated", labels: { gender: "female" } },
+      { voice_id: "MyUnlabelled00000001", name: "Unlabelled", preview_url: "", category: "professional" },
+      { voice_id: "Premade0000000000001", name: "Rachel", preview_url: "", category: "premade", labels: { gender: "female" } },
+    ],
+    has_more: false,
+  }
+
+  afterEach(() => {
+    delete process.env.NODARO_SURFACE_PROFILE
+    cfgState.business = false
+  })
+
+  it("lists the account's own voices (never its premade ones) on a self-hosted install with a key", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(ACCOUNT))
+    const res = await app.inject({ method: "GET", url: "/v1/voices/account" })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers["cache-control"]).toMatch(/^private/)
+    const body = res.json() as { enabled: boolean; voices: Array<{ voice_id: string }> }
+    expect(body.enabled).toBe(true)
+    expect(body.voices.map((v) => v.voice_id)).toEqual(["MyClone0000000000001", "MyDesign000000000001", "MyUnlabelled00000001"])
+    expect(fetchUrl()).toContain("/v2/voices?")
+  })
+
+  it("on the cloud lists nothing and asks ElevenLabs nothing: the key is the platform's", async () => {
+    cfgState.cloud = true
+    const res = await app.inject({ method: "GET", url: "/v1/voices/account" })
+    expect(res.json()).toEqual({ enabled: false, voices: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("without a key lists nothing and asks nothing", async () => {
+    cfgState.key = ""
+    const res = await app.inject({ method: "GET", url: "/v1/voices/account" })
+    expect(res.json()).toEqual({ enabled: false, voices: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("ELEVENLABS_ACCOUNT_VOICES=off turns it off on a self-hosted install", async () => {
+    cfgState.accountVoices = "off"
+    const res = await app.inject({ method: "GET", url: "/v1/voices/account" })
+    expect(res.json()).toEqual({ enabled: false, voices: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("under a voice lock lists only voices of an allowed, labelled gender (B4c)", async () => {
+    cfgState.business = true
+    process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ voice: { allowedGenders: ["male"] } })
+    fetchMock.mockResolvedValueOnce(jsonResponse(ACCOUNT))
+    const res = await app.inject({ method: "GET", url: "/v1/voices/account" })
+    expect((res.json() as { voices: Array<{ name: string }> }).voices.map((v) => v.name)).toEqual(["My clone"])
+  })
+})
 
 describe("GET /v1/voices/library — the voice lock (B4c)", () => {
   const PAGE = {

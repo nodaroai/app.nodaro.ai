@@ -4169,6 +4169,7 @@ export const he: ChromeDict = {
   "cfgext.voiceToneWise": "חכם",
   "cfgext.voiceSelectVoice": "בחרו קול",
   "cfgext.voiceTabMyVoices": "הקולות שלי",
+  "cfgext.voiceTabAccount": "הקולות שלי ב־ElevenLabs",
   "cfgext.voiceTabPremade": "מוכנים מראש",
   "cfgext.voiceTabLibrary": "ספריית הקולות",
   "cfgext.voiceBrowseVoices": "עיון בקולות",

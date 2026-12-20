@@ -8,6 +8,7 @@ import { describeLimitedVoices } from "../providers/provider-keys.js"
 import { providerFetch } from "../providers/egress.js"
 import { sharedVoicesHeaders, sharedVoicesUrl, verifiedLanguageCodes, verifiedModelIds, type RawSharedVoicesPage } from "../providers/elevenlabs/shared-voices.js"
 import { getPremadeVoices } from "../lib/premade-voice-catalog.js"
+import { accountVoicesEnabled, getAccountVoices } from "../lib/account-voice-catalog.js"
 import { filterVoicesByAllowedGender, clampLibraryGender, voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { recordLibraryVoiceGenders } from "../lib/library-voice-genders.js"
 import { judgeVoicesUnderLock } from "../lib/voice-lock.js"
@@ -196,6 +197,21 @@ export async function voicesRoutes(app: FastifyInstance) {
     }
     reply.header("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
     return reply.send({ voices })
+  })
+
+  // The voices of the ElevenLabs account the deployment's key belongs to (its
+  // cloned, generated and professional voices), for "My ElevenLabs voices" in
+  // the speech picker. Only where the key is the operator's own
+  // (lib/account-voice-catalog.ts: a self-hosted install, by default; never
+  // the cloud unless ELEVENLABS_ACCOUNT_VOICES=on). Signed in only (not in the
+  // public list of middleware/auth.ts): these are someone's own voices.
+  // Narrowed by the voice lock like every list; the lock's resolver reads the
+  // same list (lib/voice-gender.ts), so a voice listed here is one it can place.
+  app.get("/v1/voices/account", async (req, reply) => {
+    reply.header("Cache-Control", "private, max-age=60")
+    if (!accountVoicesEnabled()) return reply.send({ enabled: false, voices: [] })
+    const voices = forThisSite(req, filterVoicesByAllowedGender(await getAccountVoices()))
+    return reply.send({ enabled: true, voices })
   })
 
   app.get("/v1/voices/library", async (req, reply) => {

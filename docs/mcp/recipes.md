@@ -54,6 +54,7 @@ a generic 404.
 | `scene-chain-reel` | A full cinematic vertical reel from N scenes — stills first with a scene-to-scene reference chain for continuity, one shared motion prompt animating every frame, staged combine, one music bed, trim and format | "cinematic reel", "instagram reel", "multi-scene video", "short cinematic film", and similar |
 | `song-from-reference` | A song similar to an existing one, forked by OWNERSHIP: someone else's track is analyzed (`video-analysis` hears the source), DISTILLED by an `llm-chat` into a name-scrubbed Suno prompt (bundled system prompt), and composed as an original song; a Suno cover is built only from audio the user owns | "similar song", "cover this song", "make a song from this link", and similar |
 | `suno-music-basics` | Songs and instrumentals styled by picker-node stacks (genre, mood, instrumentation, voice) on `suno-generate`'s audio-style input — a short prompt only as a nudge | "make a song", "generate music", "instrumental track", "music for my video", and similar |
+| `video-understanding` | [Understand a source or recreate it](#video-understanding-and-recreation). Requires `video_analysis`, `get_job` and `list_models`. The writing steps appear only where `video_analysis_prompts` is listed. | "turn this video into a prompt", "what camera moves are used", "write a new prompt in the same style" |
 | `video-editor-agent` | **Nodaro Cloud only, for a connection granted the [editor scopes](./tools.md#editor-session-tools).** Editing a video together with a person in their own editor tab: get the files in (by their Media id), open a session they connect to, declare a crew, read and show before editing, edit in small batches by id, look first after an unclear outcome, run the editor's Edit with AI only with the person's own allowance, carry on from a project or one of its versions, check, then report. It states no prices: the person sees a run's total in its quote and allows it in the editor. It is listed only where `open_editor_session`, `get_editor_session` and `editor_get_timeline` are, and each part (crew, runs, projects, uploads, edits) only where its tools are: it follows the deployment's editor switches and the connection's scopes | "edit my video in the editor", "edit these files into a video", "cut my footage", "work in my video editor", and similar |
 | `video-explainer` | A narrated, non-photoreal animated explainer video: one style-locked visual key, N narration blocks each rendered as a silent clip, one consistent voice, finished via `assemble_narrated_video` | "explainer video", "animated explainer", "narrated explainer", "how-it-works video", "concept video", and similar |
 
@@ -71,6 +72,33 @@ related but distinct family — those tools *execute* a narrated-video pipeline 
 in one call; `video-explainer` is a *recipe* the LLM follows itself, tool call by tool
 call, giving it control over every intermediate asset (style key, individual clips, voice
 takes) along the way.
+
+## Video understanding and recreation
+
+Call `get_recipe({"recipe":"video-understanding"})` when available. Start with
+what the person wants to do with the footage.
+
+| Request | How to respond |
+|---|---|
+| “How does the camera move at the reveal?” | Answer from the analysis with source times. |
+| “Compare the lighting in these videos.” | Reuse each analysis and compare the same features. |
+| “Write a new prompt for a bike ad in this style.” | Write an original prompt using the visual and sound cues. Skip the paid writer. |
+| “Turn this video into prompts.” | Use the guided recreation flow and [dedicated writer](tools.md#video_analysis_prompts). |
+| “Recreate this, but write the prompt yourself.” | Follow the explicit instruction and skip the writer. |
+
+When the goal is unclear, ask which outcome the person wants. Reuse a completed
+analysis for follow-ups. For a fresh analysis ask about Smart or Lite. Combine
+that with any unanswered recreation questions in one message, as shown below.
+
+> Should I use the whole video or selected time ranges? Keep the length or
+> shorten or extend it to a specific duration? Use full descriptions or
+> character, location or object references? Split clips automatically or
+> cap each at a maximum length? Anything to preserve or change?
+
+Quote new analysis against the entire source and writing against the selected
+source length. Confirm the charges before starting. For questions and original
+ideas, skip the recreation questions and writer charge. These are agent
+instructions. Clients can still call either tool independently.
 
 ## Authoring a new recipe
 

@@ -296,6 +296,7 @@ export const queryKeys = {
     list: () => ["voices", "list"] as const,
     library: (params: Record<string, string | undefined>) => ["voices", "library", params] as const,
     clones: () => ["voices", "clones"] as const,
+    account: () => ["voices", "account"] as const,
   },
 
   // Executions (global)

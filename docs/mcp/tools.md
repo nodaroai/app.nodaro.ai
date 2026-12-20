@@ -2038,7 +2038,12 @@ prompt with no questions round-trip.
 
 **Scope:** `workflows:execute`
 
-Analyze a video into a scene-by-scene breakdown built for AI re-creation.
+Use the [video understanding recipe](recipes.md#video-understanding-and-recreation)
+to choose the right response. Reuse a matching completed job for questions,
+comparisons and original prompts inspired by the footage. For faithful
+recreation, collect the missing choices and use `video_analysis_prompts`
+after confirming the costs.
+
 Scenes are cut at natural boundaries, each at most **8 seconds** (one
 image/video generation per scene). Every scene carries `visualResolved` — a
 self-contained, prompt-ready visual description and **the field downstream
@@ -2048,7 +2053,7 @@ descriptions; an empty array `[]` means silence), and recurring
 people/objects/places extracted as castable **entity
 slots** so they can be re-cast with your own characters. Returns a `job_id` —
 poll `get_job`; the full analysis JSON (`meta` + `slots` + `scenes[]`) is in
-the job's `output_data`.
+`structuredContent.outputData.json` (text reply `data.output_data.json`).
 
 **Input:**
 
@@ -2090,7 +2095,7 @@ Write prompts from a completed Smart or Lite job without analyzing again. Omit
 `ranges` for the full video. To confirm the price, call `list_models` with
 `priceIds: ["video-prompt:25s"]` for 25 selected source seconds. Use the
 quoted price or zero for a free offer only. An expired free quote cannot start
-a paid run. Poll `get_job` for `output_data.output.clips`.
+a paid run. Poll `get_job` for `structuredContent.outputData.output.clips` (text reply `data.output_data.output.clips`).
 
 ```json
 {

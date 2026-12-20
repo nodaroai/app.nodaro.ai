@@ -4063,6 +4063,7 @@ export const ptBR: ChromeDict = {
   "cfgext.voiceToneWise": "Sábio",
   "cfgext.voiceSelectVoice": "Selecionar voz",
   "cfgext.voiceTabMyVoices": "Minhas vozes",
+  "cfgext.voiceTabAccount": "Minhas vozes do ElevenLabs",
   "cfgext.voiceTabPremade": "Prontas",
   "cfgext.voiceTabLibrary": "Biblioteca de vozes",
   "cfgext.voiceBrowseVoices": "Explorar vozes",

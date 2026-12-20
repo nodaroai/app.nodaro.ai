@@ -4197,6 +4197,7 @@ export const en = {
   "cfgext.voiceToneWise": "Wise",
   "cfgext.voiceSelectVoice": "Select voice",
   "cfgext.voiceTabMyVoices": "My Voices",
+  "cfgext.voiceTabAccount": "My ElevenLabs voices",
   "cfgext.voiceTabPremade": "Premade",
   "cfgext.voiceTabLibrary": "Voice Library",
   "cfgext.voiceBrowseVoices": "Browse Voices",

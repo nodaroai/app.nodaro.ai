@@ -187,6 +187,7 @@ here for each one anyway.
 | `GEMINI_API_KEY` | `""` | Direct Google lane for Gemini models — see "Gemini routing" |
 | `ELEVENLABS_API_KEY` | `""` | Speech, voices, dubbing, Audio Isolation (Voice Extractor) |
 | `ELEVENLABS_BASE_URL` | `https://api.elevenlabs.io` | Where ElevenLabs traffic goes — see 12a |
+| `ELEVENLABS_ACCOUNT_VOICES` | `auto` | List the voices of the ElevenLabs account `ELEVENLABS_API_KEY` belongs to (its cloned, generated and professional voices) in the speech voice picker, as **My ElevenLabs voices** (`GET /v1/voices/account`), so they can be used for speech. `auto`: on for community and business installs (the key is the operator's own, and every user of the install sees its voices), off on Nodaro Cloud. `on` / `off` force it. Needs `ELEVENLABS_API_KEY` |
 | `FAL_KEY` | `""` | fal.ai-hosted models |
 | `HEYGEN_API_KEY` | `""` | AI Avatar / Cinematic Avatar (or run them on the nodaro.ai connection) |
 | `BEEBLE_API_KEY` | `""` | Relight & Switch |

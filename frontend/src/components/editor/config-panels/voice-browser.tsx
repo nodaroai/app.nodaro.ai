@@ -24,7 +24,7 @@ import { FitText } from "@/components/ui/fit-text"
 import { ALL_LANGUAGES } from "@/lib/audio-tags"
 import { LanguageSearchSelect } from "@/components/editor/config-panels/language-search-select"
 import { useVoices } from "@/hooks/use-voices"
-import { useVoiceLibraryInfinite } from "@/hooks/use-voices"
+import { useVoiceLibraryInfinite, useAccountVoices } from "@/hooks/use-voices"
 import { useVoiceClones, useDeleteVoiceClone } from "@/hooks/use-voice-clones"
 import { toast } from "sonner"
 import { useT, tx } from "@/lib/i18n"
@@ -171,7 +171,7 @@ function TONE_OPTIONS(): ReadonlyArray<FilterOption> {
   ]
 }
 
-type TabId = "my-voices" | "premade" | "library"
+type TabId = "my-voices" | "account" | "premade" | "library"
 
 function matchesGender(gender: string, filter: GenderFilter): boolean {
   if (filter === "All") return true
@@ -366,9 +366,17 @@ export function VoiceBrowser({ value, valueLabel, onSelect, compact, showCustomV
     }
   }, [])
 
+  // "My ElevenLabs voices": the voices of the ElevenLabs account the
+  // deployment's key belongs to (cloned, generated, professional) — listed
+  // only on a self-hosted install, where that account is the operator's own
+  // (the server answers none on the cloud). Asked for only where the picker
+  // offers custom voices (speech), and the tab shows only once there is one.
+  const { data: accountVoices = [] } = useAccountVoices(Boolean(showCustomVoices))
+  const hasAccountVoices = Boolean(showCustomVoices) && accountVoices.length > 0
+
   const displayLabel = surfaceVoiceGenderAllowed(undefined)
     ? valueLabel || value || t("cfgext.voiceSelectVoice")
-    : [...allPremade, ...libraryVoices].find((v) => (v.voice_id === value || v.name === value) && surfaceVoiceGenderAllowed(v.gender))?.name || t("cfgext.voiceSelectVoice")
+    : [...allPremade, ...libraryVoices, ...accountVoices].find((v) => (v.voice_id === value || v.name === value) && surfaceVoiceGenderAllowed(v.gender))?.name || t("cfgext.voiceSelectVoice")
 
   // "My Voices" lists the user's own voices: the designed voices they saved
   // (Save voice on the Voice Design node) and the clones they made BEFORE voice
@@ -379,10 +387,17 @@ export function VoiceBrowser({ value, valueLabel, onSelect, compact, showCustomV
   const hasCustomVoices = surfaceVoiceGenderAllowed(undefined) && showCustomVoices && (existingClones?.length ?? 0) > 0
   useEffect(() => {
     if (tab === "my-voices" && !hasCustomVoices) setTab("library")
-  }, [tab, hasCustomVoices])
-  const tabs: TabId[] = hasCustomVoices ? ["library", "my-voices", "premade"] : ["library", "premade"]
+    if (tab === "account" && !hasAccountVoices) setTab("library")
+  }, [tab, hasCustomVoices, hasAccountVoices])
+  const tabs: TabId[] = [
+    "library",
+    ...(hasCustomVoices ? (["my-voices"] as const) : []),
+    ...(hasAccountVoices ? (["account"] as const) : []),
+    "premade",
+  ]
   const tabLabels: Record<TabId, string> = {
     "my-voices": t("cfgext.voiceTabMyVoices"),
+    account: t("cfgext.voiceTabAccount"),
     premade: t("cfgext.voiceTabPremade"),
     library: t("cfgext.voiceTabLibrary"),
   }
@@ -436,6 +451,25 @@ export function VoiceBrowser({ value, valueLabel, onSelect, compact, showCustomV
             playingId={playingId}
             onPlay={handlePlay}
             onSelect={(voiceId, voiceName) => handleSelect(voiceId, voiceName, "custom")}
+          />
+        )}
+
+        {tab === "account" && hasAccountVoices && (
+          <VoiceList
+            voices={accountVoices.map((v) => ({
+              id: v.voice_id,
+              name: v.name,
+              preview_url: v.preview_url,
+              gender: v.gender,
+              accent: v.accent,
+              description: v.description || v.use_case,
+              category: v.category,
+            }))}
+            selectedValue={value}
+            playingId={playingId}
+            onPlay={handlePlay}
+            showCategory
+            onSelect={(v) => handleSelect(v.id, v.name, "custom")}
           />
         )}
 
