@@ -60,6 +60,7 @@ import {
   veoExtendTier,
   isGrokExtendProvider,
   isPixverseExtendProvider,
+  modelWithdrawnMessage,
   refVideoAspectProblem,
 } from "@nodaro/shared/models"
 import { displayVideoSize, extendSourceAspectProblem } from "../lib/extend-source-shape.js"
@@ -431,6 +432,13 @@ async function prepareExtendPrice(req: FastifyRequest, reply: FastifyReply): Pro
   const parsed = extendVideoBody.safeParse(req.body)
   if (!parsed.success) {
     return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
+  }
+  // A withdrawn model (Muse Video 2.0 Extend, decided 2026-12-20) is refused
+  // first, before its source is probed, its run priced or anything held; a
+  // quote of it (`POST /v1/quote`, these same prechecks) is refused alike.
+  const withdrawn = modelWithdrawnMessage(parsed.data.provider)
+  if (withdrawn) {
+    return reply.status(400).send({ error: { code: "model_not_available", message: withdrawn } })
   }
   // The snapped length replaces the body's, so the guard, the
   // reservation, the job and the queue all read the seconds that run.

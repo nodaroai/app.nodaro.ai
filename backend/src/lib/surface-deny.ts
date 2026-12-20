@@ -14,6 +14,7 @@ import { houseModelServed, houseRuleWithholdsAModel, isOwnLabelModel } from "./h
 import { nodaroTransparentAvailable } from "./nodaro-transparent-available.js"
 import { NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID } from "@nodaro/render-rules"
 import { isLlmModelNoLongerServed, llmNoLongerServedMessage } from "@nodaro/shared/llm-models"
+import { isModelWithdrawn, modelWithdrawnMessage } from "@nodaro/shared/models"
 
 /**
  * Backend-authoritative node/model availability for a deployment (B1 + B5).
@@ -328,9 +329,11 @@ export function isHouseModelUnserved(id: string): boolean {
 
 /** True when this deployment does not offer this model id. */
 export function isModelDenied(id: string): boolean {
-  // A house model this install does not serve is no model here at all, and an
-  // LLM model nothing serves any more is no model anywhere.
-  if (isHouseModelUnserved(id) || isLlmModelNoLongerServed(id)) return true
+  // A house model this install does not serve is no model here at all, an
+  // LLM model nothing serves any more is no model anywhere, and a withdrawn
+  // model (`isModelWithdrawn`, @nodaro/shared/models: Muse Video 2.0 Extend,
+  // decided 2026-12-20) is offered on no install until it is released again.
+  if (isHouseModelUnserved(id) || isLlmModelNoLongerServed(id) || isModelWithdrawn(id)) return true
   // Layer 4 first: the admin's switch is not something an override can lift.
   if (isModelSwitchedOff(id)) return true
   const override = availabilityOverride("models")
@@ -448,12 +451,13 @@ function overrideWithholdsAModel(override: ReadonlySet<string>): boolean {
 /**
  * Shared refusal text for a denied model, parallel to the node message. A model
  * nothing serves any more is refused with its own sentence
- * (`llmNoLongerServedMessage`, `@nodaro/shared/llm-models`); any other id with
- * the deployment's.
+ * (`llmNoLongerServedMessage`, `@nodaro/shared/llm-models`), and so is a
+ * withdrawn model (`modelWithdrawnMessage`, `@nodaro/shared/models`); any other
+ * id with the deployment's.
  */
 export function deniedModelRejectionMessage(ids: readonly string[]): string {
-  const retired = ids.map(llmNoLongerServedMessage).filter((m): m is string => m !== undefined)
-  const withheld = ids.filter((id) => !isLlmModelNoLongerServed(id))
+  const retired = ids.map((id) => llmNoLongerServedMessage(id) ?? modelWithdrawnMessage(id)).filter((m): m is string => m !== undefined)
+  const withheld = ids.filter((id) => !isLlmModelNoLongerServed(id) && !isModelWithdrawn(id))
   if (withheld.length === 0) return retired.join(" ")
   return [
     ...retired,

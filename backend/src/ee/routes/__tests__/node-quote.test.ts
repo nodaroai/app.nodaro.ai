@@ -627,6 +627,24 @@ describe("/v1/video-to-video with a Seedance edit model", () => {
 })
 
 describe("POST /v1/quote refusals", () => {
+  // Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): its run
+  // route refuses it first, and so does its quote, with the same 400.
+  it("a withdrawn model (muse-video-2-extend) is refused with the run route's own 400, and nothing is reserved", async () => {
+    const app = await buildApp()
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/quote",
+      payload: { type: "extend-video", params: { provider: "muse-video-2-extend", videoUrl: CLIP, prompt: "the waves roll on", duration: 4 } },
+    })
+    expect(res.statusCode, res.body).toBe(400)
+    expect(res.json().error).toEqual({
+      code: "model_not_available",
+      message: "Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.",
+    })
+    expect(reserveSpy).not.toHaveBeenCalled()
+    await app.close()
+  })
+
   it("answers an invalid body with the run's own 400 and reserves nothing", async () => {
     const app = await buildApp()
     const res = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "video-to-video", params: { prompt: "no clip" } } })

@@ -1925,6 +1925,34 @@ export function isMuseVideo2ExtendProvider(p: unknown): p is MuseVideo2ExtendPro
 }
 
 /**
+ * The models withdrawn for now, each with the sentence that refuses it
+ * (decided 2026-12-20). A withdrawn model keeps its code, its catalog entry
+ * and its price rows, but is offered nowhere: `GET /v1/models`, MCP
+ * `list_models` and every model menu leave it out, and a request, a quote, a
+ * workflow run or an MCP call that names it is refused before anything is
+ * held, on every install. Its catalog entry is `docsHidden`, so the docs, the
+ * MCP tools' model lists and the skills leave it out too. Muse Video 2.0
+ * Extend: withdrawn while what its runs deliver is corrected. Remove an entry
+ * to offer the model again.
+ */
+const WITHDRAWN_MODEL_MESSAGES: Readonly<Record<string, string>> = {
+  [MUSE_VIDEO_2_EXTEND_PROVIDER]: "Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.",
+}
+
+/** Every withdrawn model id ({@link isModelWithdrawn}). */
+export const WITHDRAWN_MODEL_IDS: readonly string[] = Object.keys(WITHDRAWN_MODEL_MESSAGES)
+
+/** Whether a model id is withdrawn for now: offered nowhere and refused before anything is held. */
+export function isModelWithdrawn(id: unknown): boolean {
+  return typeof id === "string" && Object.hasOwn(WITHDRAWN_MODEL_MESSAGES, id)
+}
+
+/** The refusal a request naming a withdrawn model gets, or undefined for any other value. */
+export function modelWithdrawnMessage(id: unknown): string | undefined {
+  return isModelWithdrawn(id) ? WITHDRAWN_MODEL_MESSAGES[id as string] : undefined
+}
+
+/**
  * The Extend Video providers that continue a video from its tail: the
  * source's last frame opens the new footage and its last seconds ride as the
  * `@video_1` reference (Muse Video 2.0: as its previous video), then the two

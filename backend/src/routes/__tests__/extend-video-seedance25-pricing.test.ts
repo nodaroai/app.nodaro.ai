@@ -3,7 +3,7 @@ import { resolveExtendVideoIdentifier } from "@/routes/extend-video.js"
 import { buildPayload } from "@/services/workflow-engine/payload-builder.js"
 import { CreditsService, STATIC_CREDIT_COSTS, getNodeModelIdentifier } from "@/ee/billing/credits.js"
 import { grokExtendCreditId, pixverseExtendCreditId, tailExtendCreditId, tailExtendResolution } from "@nodaro/shared/credits"
-import { EXTEND_VIDEO_PROVIDERS, RETIRED_VIDEO_PROVIDERS, canonicalVideoProvider, isTailExtendProvider } from "@nodaro/shared/models"
+import { EXTEND_VIDEO_PROVIDERS, RETIRED_VIDEO_PROVIDERS, canonicalVideoProvider, isModelWithdrawn, isTailExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceExtendPricedBySecondsSent, seedanceExtendPrice, seedanceExtendRateCreditId } from "@nodaro/render-rules"
 import { quoteBaseCredits } from "@/lib/credit-base-cost.js"
 import { priceMarginKey } from "@/lib/speech-credits.js"
@@ -48,11 +48,13 @@ function producers(data: Record<string, unknown>) {
 // Seedance 2.5's, and a string.
 const DURATIONS = [undefined, 1, 4, 6, 8, 12, 15, 16, 25, 30, 45, "12"] as const
 const RESOLUTIONS = [undefined, "480p", "720p", "1080p", "4k"] as const
-// Every tail-recipe provider and every retired id that runs as one of them.
+// Every tail-recipe provider and every retired id that runs as one of them,
+// but a withdrawn one (Muse Video 2.0 Extend, decided 2026-12-20), which the
+// payload step refuses before it names an id (payload-builder-withdrawn-model.test.ts).
 const TAIL_PROVIDERS = [
   ...EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider),
   ...Object.keys(RETIRED_VIDEO_PROVIDERS).filter((id) => isTailExtendProvider(RETIRED_VIDEO_PROVIDERS[id])),
-]
+].filter((p) => !isModelWithdrawn(p))
 
 describe("route, payload builder and estimate name one id for every tail-recipe extend provider × duration × resolution", () => {
   it("Kling 4 and the retired seedance-2-extend are among the providers checked", () => {
@@ -203,7 +205,8 @@ describe("every Extend Video provider is priced on a row, by all three producers
   // rows it does not know. An Extend Video run priced through it would have no
   // row to reserve and an estimate that falls back to the node-type price.
   const CASES: Array<Record<string, unknown>> = [
-    ...EXTEND_VIDEO_PROVIDERS.map((provider) => ({ provider })),
+    // A withdrawn provider is refused at the payload step instead (payload-builder-withdrawn-model.test.ts).
+    ...EXTEND_VIDEO_PROVIDERS.filter((provider) => !isModelWithdrawn(provider)).map((provider) => ({ provider })),
     ...Object.keys(RETIRED_VIDEO_PROVIDERS)
       .filter((id) => (EXTEND_VIDEO_PROVIDERS as readonly string[]).includes(RETIRED_VIDEO_PROVIDERS[id]!))
       .map((provider) => ({ provider })),
