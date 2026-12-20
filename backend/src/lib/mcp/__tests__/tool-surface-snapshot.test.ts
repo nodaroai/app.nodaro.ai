@@ -109,6 +109,11 @@ const LANDING_CONTRACT_BYTES = 582
 // the 2.5 descriptions are kept to one clause each rather than a paragraph).
 const GPT_IMAGE_2_5_MODELS_BYTES = 151
 //
+// RAISED 2026-12-20 by ONE video model and nothing else: Muse Video 2.0 widens
+// the model lists and capability text the video tools already carry; no tool
+// and no argument was added. Measured on the whole list: 591_261 − 591_106 = 155 B.
+const MUSE_VIDEO_2_MODEL_BYTES = 155
+//
 // RAISED 2026-09-11 by ONE argument: `reference_video_captions` on
 // `generate_video`. The route (`/v1/text-to-video`) and the SDK have taken
 // `referenceVideoCaptions` since the described-references work; the verb was
@@ -2169,6 +2174,7 @@ export const TOOL_WIRE_BUDGET = {
     SUGGEST_PLACEMENT_TOOL_BYTES +
     LANDING_CONTRACT_BYTES +
     GPT_IMAGE_2_5_MODELS_BYTES +
+    MUSE_VIDEO_2_MODEL_BYTES +
     VIDEO_REFERENCE_CAPTIONS_BYTES +
     SUNO_V6_FAMILY_BYTES +
     SCENE3D_ADVISORY_REVIEW_BYTES +

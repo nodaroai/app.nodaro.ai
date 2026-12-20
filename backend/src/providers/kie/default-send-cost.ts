@@ -5,6 +5,7 @@ import { KIE_CREDIT_USD } from "./models.js"
 import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_KIE_CREDITS_PER_SEC } from "./minimax-h3-request.js"
 import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
+import { museVideo2CostUsd } from "./muse-video-2.js"
 
 /**
  * What the default provider bills for ONE send of a routable video model, from
@@ -233,6 +234,12 @@ export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
   "seedance-2-5": seedance25,
   "seedance-2-5-flash": seedance25Flash,
   "minimax-h3": minimaxH3,
+  // References are not billed (KIE lists one output rate and no input rate):
+  // the output's seconds alone, an automatic length at the longest clip.
+  "muse-video-2": (body) => {
+    const sec = sendOutputSec("muse-video-2", body)
+    return sec === undefined ? null : museVideo2CostUsd(sec)
+  },
 }
 
 /** The routable models with no entry above, and why: their sends are checked against the saved routing only. */

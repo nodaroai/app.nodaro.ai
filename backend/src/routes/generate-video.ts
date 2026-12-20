@@ -831,7 +831,10 @@ export function sentVideoReferenceCounts(body: Record<string, unknown>): VideoRe
       }).referenceImageUrls ?? []).length
     : flatFusion ? baseImages.length : new Set(baseImages).size
   const frame = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? 1 : 0)
-  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + (provider === "pixverse-v7" ? 0 : frame(body.endFrameUrl)) }
+  // An end frame is sent only to a model that takes one (catalog `end-frame`):
+  // PixVerse V7 and Muse Video 2.0 leave it out, so it takes no image seat.
+  const endFrameSent = !!provider && hasFeature(provider, "end-frame")
+  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + (endFrameSent ? frame(body.endFrameUrl) : 0) }
 }
 
 export async function validateSeedance2AudioPreHandler(

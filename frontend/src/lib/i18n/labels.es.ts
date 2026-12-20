@@ -732,6 +732,7 @@ const MODEL_DESCRIPTIONS_ES: Record<string, string> = {
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio, start frame or 15 image + 3 MP3 audio refs": "ShengShu Vidu Q4, 3–16 s, 540p–4K, audio nativo, fotograma inicial o 15 refs. de imagen + 3 refs. de audio MP3",
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio (image required)": "ShengShu Vidu Q4, 3–16 s, 540p–4K, audio nativo (imagen obligatoria)",
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 s, 1080p, sonido en la misma pasada, fotograma inicial/final o refs. de imagen/video/audio",
+  "Meta Muse Video 2.0, 4–30s or Auto, 720p, sound in one pass, a guiding start frame or image/video/audio refs": "Meta Muse Video 2.0, 4–30 s o Automático, 720p, sonido en la misma pasada, un fotograma inicial que guía o refs. de imagen/video/audio",
   "Kuaishou Kling 4.0, 3–30s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30 s, 720p/1080p, audio nativo, referencias de imagen/video/personaje/voz",
   "Kuaishou Kling 4.0, 3–30s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 s, fotograma inicial + hasta 8 intermedios + fotograma final, audio nativo",
   "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, sonido, texto o fotograma inicial y final opcional",

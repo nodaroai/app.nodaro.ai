@@ -159,6 +159,12 @@ export const MAGI_2_TEXT_TO_VIDEO_MODEL = "magi-2/text-to-video"
 export const MAGI_2_IMAGE_TO_VIDEO_MODEL = "magi-2/image-to-video"
 export const MAGI_2_REFERENCE_TO_VIDEO_MODEL = "magi-2/reference-to-video"
 
+/** Muse Video 2.0's one KIE task model (`muse-video-2`, both maps): text and
+ *  references alike, a start frame riding as a reference image. Exported so
+ *  every reverse map of KIE ids (the admin credit audit) resolves it back.
+ *  Docs: docs.kie.ai/market/muse/video-2-0 (read 2026-12-19). */
+export const MUSE_VIDEO_2_TASK_MODEL = "muse/video-2-0"
+
 /** PixVerse V6's extend endpoint: any clip by `video_url`, returned whole with
  *  the new seconds joined on. No routing config of its own — pixverse-extend.ts
  *  sends it directly — so no generation menu offers it (its KIE_SPECIAL_MODELS
@@ -1947,6 +1953,28 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  // Muse Video 2.0 — ONE KIE task model (`muse/video-2-0`) under one Nodaro id,
+  // registered in BOTH maps (decided 2026-12-19). Dispatched through the
+  // bespoke `runMuseVideo2` in video.ts: the schema is `additionalProperties:
+  // false` with an INTEGER duration, so the body is an explicit allow-list
+  // (muse-video-2.ts) and these configs carry no extraParams. No frame field: a
+  // start frame rides as a reference image named in the prompt. 4-30s or `-1`
+  // (the model picks), 720p only, sound always on (no lever), no seed. KIE
+  // bills 6 cr/s; `credits`/`cost` are the default tier (10s) for audit logging
+  // only, the runner reports each run's cost. `nsfw_checker` (default false)
+  // is declared, never sent.
+  "muse-video-2": {
+    model: MUSE_VIDEO_2_TASK_MODEL,
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 60,              // KIE: 6 cr/s × 10 (10s @720p)
+    cost: 0.3,
+    imageParam: "reference_images",
+    acceptsResolution: true,  // `resolution` 720p (the only value)
+    supportsEndFrame: false,  // no end frame: the schema has no frame field at all
+    omitSeed: true,           // no seed in the schema (catalog `noSeed`)
+    allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+  },
+
   // Kling 4.0 — two KIE endpoints, two Nodaro ids, each registered in BOTH
   // maps (each endpoint also runs with no image, like wan-3). Dispatched
   // through the bespoke `runKling4` in video.ts (bodies built by kling4.ts):
@@ -2530,6 +2558,18 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     acceptsResolution: true,
     extraParams: { generate_audio: true },
     omitSeed: true,           // offered without a seed (catalog `noSeed`): a seed is never sent
+    allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+  },
+
+  // Muse Video 2.0 — the t2v twin of the i2v entry (same id, same task model,
+  // same bespoke runMuseVideo2).
+  "muse-video-2": {
+    model: MUSE_VIDEO_2_TASK_MODEL,
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 60,              // KIE: 6 cr/s × 10 (10s @720p)
+    cost: 0.3,
+    acceptsResolution: true,
+    omitSeed: true,
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 

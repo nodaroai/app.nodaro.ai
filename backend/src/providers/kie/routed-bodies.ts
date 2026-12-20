@@ -1,8 +1,8 @@
 /**
  * A bespoke runner's prepared default request, in the words of the alternate
  * route's request (lib/alternate-route-request.ts, its request table): what a
- * ROUTED send of Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2 or Grok
- * Imagine Video 1.5 is built from. Pure, no I/O; the default body is read, never
+ * ROUTED send of Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2, Grok
+ * Imagine Video 1.5 or Muse Video 2.0 is built from. Pure, no I/O; the default body is read, never
  * changed.
  *
  * One rule for every model here: a key the route's request has under its own
@@ -16,9 +16,10 @@
  * (ee/billing/video-route-request.ts), through the same functions, so the
  * request a route decides and prices is the request it is sent.
  */
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, speaksWan3Request } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, isMuseVideo2Provider, speaksWan3Request } from "@nodaro/shared/models"
 import { KLING_4_FLASH_KEYFRAME_MODEL } from "./models.js"
 import { neutralizeUndeclaredMentions } from "./kling4.js"
+import { platformMediaMentions } from "./image-mentions.js"
 
 type Body = Readonly<Record<string, unknown>>
 
@@ -101,7 +102,30 @@ export function defaultSendGateBody(modelKey: string, taskModel: string, body: B
   if (isKling4RunnerProvider(modelKey)) return kling4RoutedBody(taskModel, body)
   if (isGeminiOmniPerSecondProvider(modelKey)) return geminiOmni12RoutedBody(body)
   if (isGrokVideo15Provider(modelKey)) return grokVideo15RoutedBody(body)
+  if (isMuseVideo2Provider(modelKey)) return museVideo2RoutedBody(body)
   return body
+}
+
+/**
+ * Muse Video 2.0 (`muse-video-2`, muse-video-2.ts): the reference lists under
+ * the route request's names (`reference_images` / `reference_videos` /
+ * `reference_audios` as `reference_image_urls` / `reference_video_urls` /
+ * `reference_audio_urls`; a start frame is already one of the images, named in
+ * the prompt), `ratio` as `aspect_ratio` ("auto" as "adaptive"), the prompt's
+ * mentions in the platform's spelling (`@image_N` / `@video_N` / `@audio_N`:
+ * the model's `@Image1` is the route's `@image_1`), and the sound the clip
+ * always carries (`generate_audio: true`; the model has no lever). Every other
+ * key is carried over as it is.
+ */
+export function museVideo2RoutedBody(body: Body): Record<string, unknown> {
+  const out = without(body, "reference_images", "reference_videos", "reference_audios", "ratio", "prompt")
+  if (body.reference_images !== undefined) out.reference_image_urls = body.reference_images
+  if (body.reference_videos !== undefined) out.reference_video_urls = body.reference_videos
+  if (body.reference_audios !== undefined) out.reference_audio_urls = body.reference_audios
+  if (body.ratio !== undefined) out.aspect_ratio = followInput(body.ratio)
+  if (body.prompt !== undefined) out.prompt = typeof body.prompt === "string" ? platformMediaMentions(body.prompt) : body.prompt
+  out.generate_audio = true
+  return out
 }
 
 /**

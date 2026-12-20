@@ -9,8 +9,8 @@ import { _resetPluginServicesForTests, setPluginServices } from "../../../lib/pr
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 /**
- * Wan 3.0 (and Prime), Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok
- * Imagine Video 1.5 reach the alternate route from their own runners: each
+ * Wan 3.0 (and Prime), Kling 4.0 (and Flash), Gemini Omni Flash 1.2, Grok
+ * Imagine Video 1.5 and Muse Video 2.0 reach the alternate route from their own runners: each
  * builds its default request, and its routed send is that request in the
  * route request's words (providers/kie/routed-bodies.ts). Admission asks the
  * route about the request built by the same builder (video-route-request.ts),
@@ -236,6 +236,26 @@ describe("the request admission asks about is the request the runner sends", () 
     expect(betweenRun?.keyframes?.map((k) => k.atSec)).toEqual([3, 6])
     expect(betweenRun?.referenceImageUrls).toEqual([])
   })
+
+  it("Muse Video 2.0, a start frame beside a reference image and nothing asked: the frame among the images, named in the prompt, 10 s at 720p with sound", async () => {
+    const input = { provider: "muse-video-2", prompt: "@image_1 walks", imageUrl: FRAME, referenceImageUrls: [REF] }
+    await new KieVideoProvider().imageToVideo(FRAME, "@image_1 walks", "muse-video-2", undefined, undefined, { referenceImageUrls: [REF] }, job("image-to-video"))
+    const fromRun = await sent("image-to-video", "muse-video-2")
+    expect(shapeOf(asked("image-to-video", "muse-video-2", input))).toEqual(shapeOf(fromRun))
+    expect(fromRun).toMatchObject({ resolution: "720p", durationSec: 10, aspectRatio: "16:9", generateAudio: true })
+    expect(fromRun?.prompt).toBe("@image_1 walks\n\nUse @image_2 as the opening (first) frame of the video.")
+    expect(fromRun?.firstFrameUrl).toBeUndefined()
+    expect(fromRun?.referenceImageUrls).toHaveLength(2)
+  })
+
+  it("Muse Video 2.0 on Auto with a reference clip and its own shape: the automatic length carried as asked, `auto` as `adaptive`", async () => {
+    const input = { provider: "muse-video-2", prompt: "dance like @video_1", referenceVideoUrls: [CLIP], duration: -1, aspectRatio: "auto" }
+    await new KieVideoProvider().textToVideo("dance like @video_1", "muse-video-2", -1, "auto", { referenceVideoUrls: [CLIP] }, job("text-to-video"))
+    const fromRun = await sent("text-to-video", "muse-video-2")
+    expect(shapeOf(asked("text-to-video", "muse-video-2", input, [4]))).toEqual(shapeOf(fromRun))
+    expect(fromRun).toMatchObject({ resolution: "720p", durationSec: -1, aspectRatio: "adaptive", generateAudio: true, prompt: "dance like @video_1" })
+    expect(fromRun?.referenceVideoUrls).toHaveLength(1)
+  })
 })
 
 describe("a setting the route's request cannot carry is the host's own refusal", () => {
@@ -263,6 +283,7 @@ describe("a setting the route's request cannot carry is the host's own refusal",
       ["image-to-video", "gemini-omni-flash-1-2", { prompt: "p", referenceVideoUrls: [CLIP] }],
       ["image-to-video", "grok-imagine-video-1.5", { prompt: "p", imageUrl: FRAME, endFrameUrl: END }],
       ["image-to-video", "seedance-2-5", { prompt: "p", characterReferences: [{ name: "Maya", imageUrl: REF }] }],
+      ["image-to-video", "muse-video-2", { prompt: "p", imageUrl: FRAME, endFrameUrl: END, referenceAudioUrls: ["https://cdn.example/voice.mp3"] }],
     ]
     for (const [lane, model, input] of plain) {
       expect(routedRunCannotCarry({ jobType: lane, model, input }), model).toBe(false)
@@ -273,7 +294,7 @@ describe("a setting the route's request cannot carry is the host's own refusal",
   it("a seed stays the host's own `seed-set` where the route does not ignore one, and is ignored where the default drops it", () => {
     expect(unsupportedSetting("text-to-video", { prompt: "p", seed: 7 }, "wan-3")).toBe("seed-set")
     expect(unsupportedSetting("text-to-video", { prompt: "p", seed: 7 }, "gemini-omni-flash-1-2")).toBe("seed-set")
-    for (const model of ["kling-4", "kling-4-flash", "grok-imagine-video-1.5"]) {
+    for (const model of ["kling-4", "kling-4-flash", "grok-imagine-video-1.5", "muse-video-2"]) {
       expect(unsupportedSetting("image-to-video", { prompt: "p", imageUrl: FRAME, seed: 7 }, model), model).toBeUndefined()
     }
   })

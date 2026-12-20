@@ -143,6 +143,7 @@ const NOT_READ: Readonly<Record<string, string>> = {
   "audio_references[].audio_url": "a Fusion sound reference",
   reference_audio_urls: "sounds",
   reference_audio_url: "a sound",
+  reference_audios: "sounds (Muse Video 2.0's reference audio)",
   voice_url: "a voice recording",
   "elements[].voice_url": "a subject's voice recording",
   voices: "voice recordings",

@@ -213,7 +213,7 @@ export interface ProviderOptions {
   frameDelivery?: FrameDelivery
   // Set by that dispatch step only, never by a caller: the start/end frames it
   // moved into `referenceImageUrls` (a "reference" delivery), so a model whose
-  // clip follows its frame's shape can still read it. Only MAGI-2 reads it.
+  // clip follows its frame's shape can still read it. MAGI-2 and Muse Video 2.0 read it.
   deliveredFrameUrls?: { start?: string; end?: string }
   videoTrimStart?: number  // Gemini Omni V2V: source-clip trim start (seconds)
   videoTrimEnd?: number    // Gemini Omni V2V: source-clip trim end (seconds, ends-start ≤ 10; ≤ 15 on Flash 1.2)

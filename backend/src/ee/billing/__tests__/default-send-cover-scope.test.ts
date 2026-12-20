@@ -66,9 +66,10 @@ describe("the default send's cost check against every plain price row of a routa
     // Wan 3.0 and Prime: 2 × (29 lengths + Auto) × 3 sizes = 180; HappyWan and Prime: 2 × (44 lengths + Auto) × 3 sizes = 270;
     // Seedance 2.5: (27 + Auto) × (4 sizes + a draft) = 140; Flash: (27 + Auto) × 2 sizes = 56; MiniMax H3: 12 lengths × 2 sizes = 24.
     // PixVerse V7: 58 lengths × 4 sizes = 232. Kling 4.5 Preview: 43 lengths × 2 sizes = 86.
-    // 988 plain sends, each in 4 shapes.
-    expect(BASE_SENDS.length).toBe(988)
-    expect(SENDS.length).toBe(3952)
+    // Muse Video 2.0: 27 lengths + Auto at 720p = 28.
+    // 1016 plain sends, each in 4 shapes.
+    expect(BASE_SENDS.length).toBe(1016)
+    expect(SENDS.length).toBe(4064)
   })
 
   it("every send prices on a row and has a cost", () => {

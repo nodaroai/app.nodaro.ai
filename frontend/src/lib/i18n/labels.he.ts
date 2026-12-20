@@ -751,6 +751,7 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio, start frame or 15 image + 3 MP3 audio refs": "ShengShu Vidu Q4, 3–16 שניות, 540p–4K, אודיו מובנה, פריים פתיחה או 15 תמונות רפרנס + 3 קטעי אודיו רפרנס (MP3)",
   "ShengShu Vidu Q4, 3\u201316s, 540p\u20134K, native audio (image required)": "ShengShu Vidu Q4, 3–16 שניות, 540p–4K, אודיו מובנה (נדרשת תמונה)",
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 שניות, 1080p, סאונד באותו מעבר, פריים פתיחה/סיום או רפרנסים (תמונה/וידאו/אודיו)",
+  "Meta Muse Video 2.0, 4–30s or Auto, 720p, sound in one pass, a guiding start frame or image/video/audio refs": "Meta Muse Video 2.0, 4–30 שניות או אוטומטי, 720p, סאונד באותו מעבר, פריים פתיחה מנחה או רפרנסים (תמונה/וידאו/אודיו)",
   "Kuaishou Kling 4.0, 3–30s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30 שניות, 720p/1080p, אודיו מובנה, רפרנסים (תמונה/וידאו/דמות/קול)",
   "Kuaishou Kling 4.0, 3\u201330s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 שניות, פריים פתיחה + עד 8 פריימים באמצע + פריים סיום, אודיו מובנה",
   "3–60s, 480p–2K, text, first frame or Fusion image, video and audio references": "3–60 שניות, 480p–2K, טקסט, פריים ראשון או רפרנסים של תמונה, וידאו ואודיו ב־Fusion",

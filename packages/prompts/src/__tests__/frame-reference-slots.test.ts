@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { placeFramesAfterReferences } from "../frame-reference-slots.js"
+import { mediaOrdinalsFor } from "../ref-binding.js"
 
 const R = (n: number) => Array.from({ length: n }, (_, i) => `r${i + 1}`)
 
@@ -30,6 +31,15 @@ describe("placeFramesAfterReferences", () => {
     )
   })
 
+  it("writes Muse Video 2.0's @ImageN form: the frame after the caller's images, named by its seat", () => {
+    const r = placeFramesAfterReferences({ firstFrameUrl: "F", refImageUrls: R(2), imageCap: 20, syntax: "@ImageN" })
+    expect(r.imageUrls).toEqual(["r1", "r2", "F"])
+    expect(r.promptSuffix).toBe("Use @Image3 as the opening (first) frame of the video.")
+    const alone = placeFramesAfterReferences({ firstFrameUrl: "F", imageCap: 20, syntax: "@ImageN" })
+    expect(alone.imageUrls).toEqual(["F"])
+    expect(alone.promptSuffix).toBe("Use @Image1 as the opening (first) frame of the video.")
+  })
+
   it("writes plain `image N` sentences that say what each image is", () => {
     const start = placeFramesAfterReferences({ firstFrameUrl: "F", refImageUrls: R(2), imageCap: 6, syntax: "image N", bindIdentities: true })
     expect(start.promptSuffix).toBe(
@@ -55,5 +65,21 @@ describe("placeFramesAfterReferences", () => {
     const r = placeFramesAfterReferences({ refImageUrls: R(2), imageCap: 9, bindIdentities: true })
     expect(r.imageUrls).toEqual(["r1", "r2"])
     expect(r.promptSuffix).toBe("")
+  })
+})
+
+describe("mediaOrdinalsFor", () => {
+  it("names every kind in the platform's form and in Muse Video 2.0's", () => {
+    const platform = mediaOrdinalsFor("@image_N")
+    expect([platform.image(2), platform.video?.(1), platform.audio?.(3)]).toEqual(["@image_2", "@video_1", "@audio_3"])
+    const muse = mediaOrdinalsFor("@ImageN")
+    expect([muse.image(2), muse.video?.(1), muse.audio?.(3)]).toEqual(["@Image2", "@Video1", "@Audio3"])
+  })
+
+  it("names images only for a syntax that documents nothing else", () => {
+    const grok = mediaOrdinalsFor("@image(n)")
+    expect(grok.image(1)).toBe("@image(1)")
+    expect(grok.video).toBeUndefined()
+    expect(grok.audio).toBeUndefined()
   })
 })

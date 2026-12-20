@@ -2,7 +2,7 @@
 
 **Admin → Video route** chooses which provider runs each routable video
 model — the Seedance 2.x models (Seedance 2, 2 Fast, 2 Mini, 2.5 and 2.5
-Flash), MAGI-2, Wan 3.0 and Wan 3.0 Prime, HappyWan and HappyWan Prime, MiniMax H3, Kling 4.0, Kling 4.0 Flash, Kling 4.5 Preview,
+Flash), MAGI-2, Muse Video 2.0, Wan 3.0 and Wan 3.0 Prime, HappyWan and HappyWan Prime, MiniMax H3, Kling 4.0, Kling 4.0 Flash, Kling 4.5 Preview,
 PixVerse V7, Gemini Omni Flash 1.2 and Grok Imagine Video 1.5: the platform's default provider, or an **alternate route**
 the deployment operates. The choice is
 made per model, and can be overridden per service: a platform lane (Generate
@@ -68,6 +68,23 @@ request is decided, priced and sent the same way:
   do not change the price of a MAGI-2 run on the route: the Run button and
   `/v1/quote` show the run's price for its length, which is what the run holds
   (see [MAGI-2 pricing](../nodes/ai-video/generate-video.md#magi-2)).
+
+## Muse Video 2.0 on the alternate route
+
+The alternate route takes Muse Video 2.0 the way its own supplier does, and
+the request is decided, priced and sent the same way:
+
+- **A start frame is a reference image** on both routes: it joins the
+  reference images after your own and is named in the prompt as the opening
+  frame. It guides the clip; it is not its exact first frame. There is no
+  end frame.
+- **720p** always, with sound, and whole seconds from 4 to 30, or **Auto**
+  (the model picks the length).
+- **No seed.** Muse Video 2.0 is offered without one; a seed a request still
+  carries is ignored, never a reason to refuse it.
+- **Priced per second of output video.** Reference images, videos and audio
+  do not change the price of a Muse Video 2.0 run on the route (see
+  [Muse Video 2.0 pricing](../nodes/ai-video/generate-video.md#muse-video-20-pricing)).
 
 ## What a run on the alternate route costs
 

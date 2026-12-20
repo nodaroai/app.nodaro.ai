@@ -46,6 +46,16 @@ describe("seedance2AutoDurationActualBaseCredits", () => {
     expect(pricedId()).toBe("seedance-2:8s:720p")
   })
 
+  it("Muse Video 2.0 (decided 2026-12-19): a 7.3 s delivery is priced as an 8 s request on its 720p ladder (its docs' worked example)", async () => {
+    probe.probeMediaDuration.mockResolvedValue(7.3)
+    await seedance2AutoDurationActualBaseCredits({ provider: "muse-video-2", resolution: "720p", outputUrl: OUT })
+    expect(pricedId()).toBe(buildVideoCreditModelIdentifier("muse-video-2", 8, undefined, undefined, undefined, "720p", true))
+    expect(pricedId()).toBe("muse-video-2:8s:720p")
+    // Any size asked is the one it renders.
+    await seedance2AutoDurationActualBaseCredits({ provider: "muse-video-2", resolution: "1080p", outputUrl: OUT }, 30)
+    expect(pricedId()).toBe("muse-video-2:30s:720p")
+  })
+
   it("never the -ref composite — nothing was wired", async () => {
     probe.probeMediaDuration.mockResolvedValue(8)
     await seedance2AutoDurationActualBaseCredits({ provider: "seedance-2-5", resolution: undefined, outputUrl: OUT })

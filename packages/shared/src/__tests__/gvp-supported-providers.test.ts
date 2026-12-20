@@ -100,7 +100,7 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
 
   it("a catalog `gvpExcluded` leaves out exactly the models it names, each with its reason, never beside the opt-in", () => {
     const excluded = Object.values(MODEL_CATALOG).filter((m) => m.gvpExcluded !== undefined)
-    expect(excluded.map((m) => m.id)).toEqual(["magi-2"])
+    expect(excluded.map((m) => m.id)).toEqual(["magi-2", "muse-video-2"])
     for (const m of excluded) {
       expect(m.gvpExcluded!.trim().length, m.id).toBeGreaterThan(0)
       expect(m.gvpWithoutReferences, m.id).toBeUndefined()

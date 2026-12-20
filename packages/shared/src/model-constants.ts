@@ -399,6 +399,10 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "ltx-2.5-pro": 5000,
   // MAGI-2 — 1-15000 chars on every task model (docs.kie.ai MAGI-2 pages).
   "magi-2": 15000,
+  // Muse Video 2.0 — KIE takes 1-32000 chars (docs.kie.ai/market/muse/video-2-0);
+  // the routes stop at PROMPT_HARD_CEILING, so that is its cap here. The
+  // builder keeps KIE's limit for the body, where the start-frame line fits.
+  "muse-video-2": PROMPT_HARD_CEILING,
   // PixVerse V6 Extend — 3-5000 chars (docs.kie.ai/market/pixverse/extend);
   // its prompt is sent as written, so the whole cap is the user's.
   "pixverse-v6-extend": 5000,
@@ -1263,6 +1267,9 @@ export const IMAGE_TO_VIDEO_PROVIDERS = [
   // MAGI-2 — one id over three KIE task models (text / image / reference to
   // video); listed here AND in TEXT_TO_VIDEO_PROVIDERS's main section.
   "magi-2",
+  // Muse Video 2.0 — one KIE task model for text and references; a start frame
+  // rides as its first-frame reference image. Listed in both arrays.
+  "muse-video-2",
   // Kling 4.0 — two ids, one per KIE endpoint (reference-to-video and
   // keyframe-to-video). Each endpoint also runs with no image, so each id is
   // listed here AND in TEXT_TO_VIDEO_PROVIDERS's main section (like wan-3).
@@ -1340,6 +1347,8 @@ export const TEXT_TO_VIDEO_PROVIDERS = [
   "pixverse-v7",
   // MAGI-2 — a real text-to-video task model runs an image-less request.
   "magi-2",
+  // Muse Video 2.0 — its one task model runs an image-less request.
+  "muse-video-2",
   // LTX 2.5 — a real text-to-video endpoint per tier.
   "ltx-2.5-fast",
   "ltx-2.5-pro",
@@ -1596,7 +1605,7 @@ export function resolveVideoModeForInputs(
 }
 
 /** The prompt syntax a video provider addresses its images in, by array order. */
-export type VideoReferenceSyntax = "@image_N" | "@image(n)" | "[Image N]" | "image N"
+export type VideoReferenceSyntax = "@image_N" | "@image(n)" | "[Image N]" | "image N" | "@ImageN"
 
 /**
  * The syntax this video model's frame / identity binding sentences are written
@@ -2702,6 +2711,9 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   // MAGI-2 — per-second billing at 1080p, one rate on all three task models,
   // with or without sound and whatever references it carries.
   "magi-2",
+  // Muse Video 2.0 — per-second billing at 720p, its one size, whatever
+  // references it carries.
+  "muse-video-2",
   // Kling 4.0 — per-second billing at two resolution rates (plus a reference-
   // video rate on `kling-4`, see VIDEO_REF_RATE_PROVIDERS).
   "kling-4",
@@ -2946,6 +2958,23 @@ export function isMagi2Provider(provider: string | undefined): boolean {
 
 /** The one resolution MAGI-2 renders, on every task model (schema enum `1080p`). */
 export const MAGI_2_RESOLUTION = "1080p"
+
+/**
+ * Muse Video 2.0 — Meta's model on KIE (`muse/video-2-0`): one task model for
+ * text and references (up to 20 images, 5 videos, 5 audio clips), no frame
+ * fields. A start frame rides as a reference image named in the prompt as the
+ * opening frame. Exact-membership set, like the other family predicates.
+ */
+export const MUSE_VIDEO_2_PROVIDERS = new Set<string>([
+  "muse-video-2",
+])
+
+export function isMuseVideo2Provider(provider: string | undefined): boolean {
+  return !!provider && MUSE_VIDEO_2_PROVIDERS.has(provider)
+}
+
+/** The one resolution Muse Video 2.0 renders (schema enum `720p`). */
+export const MUSE_VIDEO_2_RESOLUTION = "720p"
 
 /**
  * Kling 4.0 family — two Nodaro ids over KIE's two Kling 4.0 endpoints:
@@ -3930,6 +3959,11 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   // clips; frames are not taken beside them (wired frames join the images). A
   // request with more is refused before anything is held.
   "magi-2": { images: 10, videos: 5, audio: 5, requestRefusesOverLimit: true },
+  // Muse Video 2.0 — up to 20 images, 5 videos and 5 audio clips
+  // (docs.kie.ai/market/muse/video-2-0). A start frame rides as one of the
+  // images (the model has no frame field). A request with more is refused
+  // before anything is held.
+  "muse-video-2": { images: 20, videos: 5, audio: 5, requestRefusesOverLimit: true },
   // Multi-image reference providers.
   // `characters` = the dedicated identity input (KIE `character_ids`, max 3).
   // It is NOT an image-reference lane: it draws from the SAME 7-unit budget as
@@ -4165,6 +4199,9 @@ export const VIDEO_REF_VIDEO_DURATION_LIMITS: Record<string, RefVideoDurationLim
   // MAGI-2 — "Each video must be 2–30 seconds long, and all reference videos
   // together at most 30 seconds" (docs.kie.ai MAGI-2 reference-to-video).
   "magi-2": { minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  // Muse Video 2.0 — "The input videos in one request must total 30 seconds or
+  // less" (docs.kie.ai/market/muse/video-2-0); no per-clip floor is stated.
+  "muse-video-2": { minSec: 0, maxSec: 30, maxTotalSec: 30 },
   // Wan 3.0 and Wan 3.0 Prime — "Each clip must be 1–15 seconds, with a total
   // duration ≤ 15 seconds", up to 5 clips, and "the input video duration +
   // `duration` must not exceed 30 seconds" (the model's public API reference;
@@ -4222,6 +4259,9 @@ export const VIDEO_REF_VIDEO_FORMATS: Record<string, readonly string[] | undefin
   "happywan": ["mp4", "mov"],
   "happywan-prime": ["mp4", "mov"],
   "pixverse-v7": ["mp4", "mov"],
+  // Muse Video 2.0 — "Reference videos (MP4 / MOV), up to 5"
+  // (docs.kie.ai/market/muse/video-2-0).
+  "muse-video-2": ["mp4", "mov"],
 }
 
 /**
@@ -4424,6 +4464,9 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // MAGI-2 — per-second billing at its one resolution, the same rate on all
   // three task models (no reference or audio dimension).
   "magi-2": ["1080p"],
+  // Muse Video 2.0 — per-second billing at its one resolution (no reference or
+  // audio dimension).
+  "muse-video-2": ["720p"],
   // Kling 4.0 — per-second billing at three resolution rates on both endpoints.
   // `kling-4` adds a `-ref` rate for a run with a reference video
   // (VIDEO_REF_RATE_PROVIDERS).
@@ -5042,6 +5085,10 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   // lip-synced speech (`native_speech` / `audio_driven` would reroute the
   // Story→Video dialogue pipeline).
   "magi-2": { mode: "ambient", field: "generateAudio", defaultOn: true },
+  // Muse Video 2.0 — its clips carry their sound, with no lever (the schema has
+  // no audio field). Its doc says dialogue in quotes is spoken; classified
+  // "ambient" on the Wan 3.0 rule until a live probe verifies lip-synced speech.
+  "muse-video-2": { mode: "ambient", alwaysOn: true, defaultOn: true },
   // Kling 4.0 — native audio on both endpoints, no lever: neither schema has
   // an audio switch (the reference endpoint's `keep_original_sound` only picks
   // between a reference video's own sound and generated sound). Classified
@@ -5276,6 +5323,8 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   "vidu-q4": "duration+resolution",
   // MAGI-2 — per-second at its one resolution; no reference or audio dimension.
   "magi-2": "duration+resolution",
+  // Muse Video 2.0 — per-second at its one resolution; no reference or audio dimension.
+  "muse-video-2": "duration+resolution",
   // Kling 4.0 — per-second at two resolution rates; `kling-4` adds the
   // reference-video rate.
   "kling-4": "duration+resolution+ref",
@@ -5662,6 +5711,8 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   "vidu-q4": "720p",
   // MAGI-2 — 1080p is its only tier.
   "magi-2": MAGI_2_RESOLUTION,
+  // Muse Video 2.0 — 720p is its only tier.
+  "muse-video-2": MUSE_VIDEO_2_RESOLUTION,
   // Kling 4.0 — KIE renders 720p when `resolution` is omitted, and
   // normalizeKling4Resolution pins the same tier for anything unknown.
   "kling-4": "720p",
@@ -5756,6 +5807,12 @@ const VIDU_Q4_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Ar
 
 /** MAGI-2 per-second tiers — one per allowed duration (4-30s), all three task models. */
 const MAGI_2_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
+  { length: 27 },
+  (_, i) => ({ maxSeconds: i + 4, suffix: `${i + 4}s` }),
+)
+
+/** Muse Video 2.0 per-second tiers — one per allowed duration (4-30s). */
+const MUSE_VIDEO_2_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
   { length: 27 },
   (_, i) => ({ maxSeconds: i + 4, suffix: `${i + 4}s` }),
 )
@@ -5874,6 +5931,7 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "happywan-prime": HAPPYWAN_DURATION_TIERS,
   "vidu-q4": VIDU_Q4_DURATION_TIERS,
   "magi-2": MAGI_2_DURATION_TIERS,
+  "muse-video-2": MUSE_VIDEO_2_DURATION_TIERS,
   "kling-4": KLING_4_DURATION_TIERS,
   "kling-4-keyframes": KLING_4_DURATION_TIERS,
   "kling-4-5-preview": Array.from({ length: 43 }, (_, i) => ({ maxSeconds: i + 3, suffix: `${i + 3}s` })),
