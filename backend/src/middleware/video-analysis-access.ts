@@ -1,3 +1,4 @@
+// @registry-lookup Validates only the requested analysis mode and resolves that mode for dispatch.
 import type { FastifyInstance } from "fastify"
 import { resolveVideoAnalysisModel, isVideoAnalysisTier, VIDEO_ANALYSIS_LLM_MODELS } from "@nodaro/shared/llm-models"
 import { viewerForUser } from "../lib/availability-viewer.js"
