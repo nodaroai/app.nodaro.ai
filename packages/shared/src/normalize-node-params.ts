@@ -160,7 +160,7 @@ export function normalizeNodeModelParams<T extends NodeLike>(
     // The stored reference task type: the one rule every workflow write runs.
     // A Generate Video node's HDR setting is held to its model first.
     if (REFERENCE_TASK_TYPE_NODE_MODES.has(type)) {
-      const hdrFitted = type === "generate-video" ? normalizeVideoHdrNode(node, adjustments) : node
+      const hdrFitted = type === "generate-video" ? normalizeVideoLimitedRatioNode(normalizeVideoHdrNode(node, adjustments), adjustments) : node
       return withListedReferenceTaskTypes([hdrFitted], adjustments)[0]!
     }
     if (!MODEL_PARAM_NODE_TYPES.has(type)) return node
@@ -269,12 +269,14 @@ function normalizeMotionTransferNode<T extends NodeLike>(node: T, adjustments: N
 }
 
 /**
- * A Generate Video node's HDR setting (`dynamicRange`, catalog `hdr`, Kling
- * 4.0), held to its model by `normalizeModelInput`: removed on a model without
- * the setting, an unknown value read as SDR, and HDR at a size it does not
- * render at (720p, or none stored: the 720p it renders) moves the size to 1080p
- * — what the editor shows when HDR is turned on. Only those two keys are
- * rewritten, and only on a node that stores a `dynamicRange`.
+ * A Generate Video node's HDR setting (`dynamicRange`, catalog `hdr`: Kling
+ * 4.0, HappyWan Prime), held to its model by `normalizeModelInput`: removed on
+ * a model without the setting, an unknown value read as SDR, and HDR at a size
+ * it does not render at (Kling 4.0 at 720p, HappyWan Prime below 4K, or none
+ * stored: the size it renders) turned off with the size kept (decided
+ * 2026-12-19): a write never raises the size, and the price, on its own. The
+ * adjustment says so. Only `dynamicRange` (and a size the model does not list)
+ * is rewritten, and only on a node that stores a `dynamicRange`.
  */
 function normalizeVideoHdrNode<T extends NodeLike>(node: T, adjustments: NodeParamAdjustment[]): T {
   const data = node.data
@@ -298,6 +300,33 @@ function normalizeVideoHdrNode<T extends NodeLike>(node: T, adjustments: NodePar
       ...(fitted.resolution !== undefined ? { resolution: fitted.resolution } : {}),
     },
   }
+}
+
+/**
+ * A Generate Video node's stored ratio that its model renders only at some
+ * sizes (catalog `limitedAspectRatios`: HappyWan Prime's UHD and DCI, 4K only,
+ * decided 2026-12-19), stored beside another size: moved to the ratio the run
+ * renders there (16:9), after the HDR step has settled the size. Only the
+ * ratio is rewritten. A start or end frame is an edge, not known here: the run
+ * judges that one (`videoAspectRatioThatRenders` in the request builder).
+ */
+function normalizeVideoLimitedRatioNode<T extends NodeLike>(node: T, adjustments: NodeParamAdjustment[]): T {
+  const data = node.data
+  if (!data || typeof data !== "object" || Array.isArray(data)) return node
+  const d = data as Record<string, unknown>
+  if (typeof d.aspectRatio !== "string") return node
+  const provider = applyDefaultVideoSelection({ provider: namedModel(d.provider) }).provider
+  // Only such a ratio: every other stored ratio is the run's to fit, as before.
+  if (!MODEL_CATALOG[provider]?.limitedAspectRatios?.[d.aspectRatio]) return node
+  const fitted = normalizeModelInput(provider, {
+    aspectRatio: d.aspectRatio,
+    resolution: typeof d.resolution === "string" ? d.resolution : undefined,
+  })
+  const moved = fitted.adjustments.find((a) => a.field === "aspectRatio")
+  if (!moved || fitted.aspectRatio === undefined) return node
+  const nodeId = typeof node.id === "string" ? node.id : "(unknown node)"
+  adjustments.push({ ...moved, nodeId, provider })
+  return { ...node, data: { ...d, aspectRatio: fitted.aspectRatio } }
 }
 
 /** A video run's mode: the twin of an aliased model it sends to (`resolveVideoProviderForMode`). */

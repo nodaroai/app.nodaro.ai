@@ -1,4 +1,4 @@
-// @test-units-by-name prices only the Extend Video providers it names (Seedance 2.5, Seedance 2.0, Kling 4)
+// @test-units-by-name prices only the Extend Video providers it names (Seedance 2.5, Seedance 2.0, Kling 4, HappyWan Prime)
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
@@ -220,6 +220,22 @@ describe("POST /v1/extend-video — each Seedance provider's price", () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("extend_source_below_4k")
     expect(res.json().error.message).toMatch(/already 4K.*1920×1080/)
+    expect(h.guarded).toEqual([])
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  // HappyWan Prime Extend (decided 2026-12-19): a source as many pixels as 4K
+  // but in a shape Prime's own 4K never renders is not a 4K source.
+  it.each([
+    [8000, 1040],
+    [7680, 1080],
+  ])("refuses Prime Extend at 4K on a %ix%i strip with a 400, before anything is checked or held", async (width, height) => {
+    vi.mocked(probeVideoSource).mockResolvedValue({ width, height, durationSeconds: 4, videoDurationSeconds: 4 })
+    const res = await post({ provider: "happywan-prime-extend", duration: 4, resolution: "4k" })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("extend_source_below_4k")
+    expect(res.json().error.message).toMatch(new RegExp(`9:16 to 21:9.*${width}×${height}`))
     expect(h.guarded).toEqual([])
     expect(reserveCreditsForJob).not.toHaveBeenCalled()
     expect(videoQueue.add).not.toHaveBeenCalled()

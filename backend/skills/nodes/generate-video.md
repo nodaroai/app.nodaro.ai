@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-12-19T21:04:49.083Z
-generated_from: eb4d0f7193
+generated_at: 2026-12-20T10:12:56.537Z
+generated_from: 4e7f5009aa
 ---
 
 # Generate Video
@@ -9,7 +9,7 @@ generated_from: eb4d0f7193
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `generate-video`
 **Category:** ai
-**Credit cost:** `11-20713` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `11-21008` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `prompt`, `negative`, `startFrame`, `endFrame`, `imageReferences`, `videoReferences`, `audioReferences`, `assets`, `elements`, `look`, `settings`
 **Outputs (source handles):** `video`
 
@@ -75,7 +75,7 @@ generated_from: eb4d0f7193
 - `extraRefs?: readonly ExtraRef[]`
 - `videoPlayState?: "loop" | "paused" | "stopped"`
 - `pausedAtTime?: number`
-- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"`
+- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "Auto" | "auto"`
 - `keepOriginalSound?: boolean`
 - `dynamicRange?: "sdr" | "hdr"`
 - `referenceImageOrder?: readonly string[]`

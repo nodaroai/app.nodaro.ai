@@ -25,7 +25,7 @@
  *   (`reference_task_type: "extend"`), no start image, the same hard cut —
  *   from a source of at least 2 s (HappyWan's shortest reference video).
  *   Charged per second sent and added on their own rows; Prime's seconds sent
- *   at its lower reference-video rate (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
+ *   at its lower reference-video rate (`seedanceExtendSentSecondWeight`).
  * - Gemini Omni Flash 1.2 (decided 2026-11-17, on fal): the last 10 seconds
  *   (all of a shorter source) as the clip to continue, the user's prompt as
  *   written. The model returns the clip it was sent, its last frames

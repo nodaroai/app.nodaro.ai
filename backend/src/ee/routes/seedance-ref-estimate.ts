@@ -1,7 +1,7 @@
 // @registry-lookup prices the one routed reference-video request it is asked about
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { audioSoundtrackClipSec, billsReferenceVideoSeconds, editSourceProblem, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoHdrResolutionProblem } from "@nodaro/shared/models"
+import { audioSoundtrackClipSec, billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoHdrResolutionProblem } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
@@ -152,6 +152,11 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     const editProblem = editSourceProblem(provider, referenceTaskType, referenceVideoUrls.length + unknownClips)
     if (editProblem) {
       return reply.status(400).send({ error: { code: "too_many_references", message: editProblem } })
+    }
+    // ... and never at a size the model renders only on a new clip (HappyWan Prime's 4K, decided 2026-12-19).
+    const editSizeProblem = editResolutionProblem(provider, referenceTaskType, referenceVideoUrls.length + unknownClips, resolution)
+    if (editSizeProblem) {
+      return reply.status(400).send({ error: { code: "validation_error", message: editSizeProblem } })
     }
 
     try {

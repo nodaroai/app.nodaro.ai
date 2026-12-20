@@ -54,6 +54,23 @@ describe("refuseEditSourceVideosPreHandler", () => {
     expect((await run(alone)).status).toBeUndefined()
   })
 
+  // HappyWan Prime makes 4K clips but never edits at 4K (decided 2026-12-19).
+  it("refuses a HappyWan Prime edit at 4K in any 4K spelling, before anything is held; a 4K reference run passes", async () => {
+    for (const resolution of ["4k", "4K", "2160p", "UHD"]) {
+      const r = await run({ provider: "happywan-prime", referenceTaskType: "edit", referenceVideoUrls: [CLIP], resolution })
+      expect(r.status, resolution).toBe(400)
+      expect(r.body, resolution).toEqual({ error: {
+        code: "validation_error",
+        message: "HappyWan Prime does not edit a video at 4K: choose 480p, 720p, 1080p for the edit, or make a new clip at 4K without the edit.",
+      } })
+    }
+    expect((await run({ provider: "happywan-prime", referenceTaskType: "edit", referenceVideoUrls: [CLIP], resolution: "1080p" })).status).toBeUndefined()
+    expect((await run({ provider: "happywan-prime", referenceTaskType: "reference", referenceVideoUrls: [CLIP], resolution: "4k" })).status).toBeUndefined()
+    expect((await run({ provider: "happywan-prime", resolution: "4k" })).status).toBeUndefined()
+    // The Video to Video edit lane's rewritten body is judged the same way.
+    expect((await run(seedanceEditRunBody({ provider: "happywan-prime", videoUrl: CLIP, prompt: "make it winter", resolution: "4k" })) ).status).toBe(400)
+  })
+
   it("runs in both generation routes' pre-checks, after the reference caps and before the clip-length probe", () => {
     for (const chain of [generateVideoPricing.prechecks, textToVideoPricing.prechecks]) {
       const names = chain.map((f) => f.name)

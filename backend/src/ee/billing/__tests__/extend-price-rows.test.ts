@@ -595,4 +595,26 @@ describe("happywan-extend and happywan-prime-extend: charged per second sent and
     expect(base("happywan-prime-extend", undefined)).toBe(base("happywan-prime-extend", 10))
     expect(base("happywan-extend", 10, 45)).toBe(2750)
   })
+
+  // HappyWan Prime Extend at 4K (decided 2026-12-19), for a source that is already 4K:
+  // the 1080p row scaled by the 4K output rate over 1080p's, rounded up, and a second
+  // sent counts its 4K input rate over its 4K output rate (0.608, rounded up), not 0.6.
+  it("prices HappyWan Prime Extend at 4K on its own row, with its own sent-second weight", () => {
+    expect(STATIC_CREDIT_COSTS["happywan-prime-extend:4k:per-2s"]).toBe(Math.ceil((402 * 102) / 56))
+    expect(STATIC_CREDIT_COSTS["happywan-prime-extend:4k:per-2s"]).toBe(733)
+    expect(seedanceExtendRateCreditId("4k", "happywan-prime-extend")).toBe("happywan-prime-extend:4k:per-2s")
+    const base = (resolution: string, sourcePictureSec: number | undefined, duration?: number): number => {
+      const price = seedanceExtendPrice({ provider: "happywan-prime-extend", duration, resolution, sourcePictureSec })
+      return quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)
+    }
+    // The default run: (10 s sent × 0.608 + 5 s added) ÷ 2 = 5.54 units × 733 = 4060.82, rounded up.
+    expect(base("4k", 25)).toBe(4061)
+    expect(seedanceExtendPrice({ provider: "happywan-prime-extend", duration: undefined, resolution: "4k", sourcePictureSec: 25 })).toMatchObject({ rateId: "happywan-prime-extend:4k:per-2s", units: 5.54 })
+    // Below 4K the weight is still 0.6: the default 720p run is unchanged.
+    expect(base("720p", 25)).toBe(1106)
+    // Every 4K spelling prices the 4K row.
+    for (const spelling of ["4K", "2160p", "UHD"]) expect(seedanceExtendPrice({ provider: "happywan-prime-extend", duration: undefined, resolution: spelling, sourcePictureSec: 25 }).rateId, spelling).toBe("happywan-prime-extend:4k:per-2s")
+    // HappyWan Extend has no 4K: a 4K request renders and prices 720p.
+    expect(seedanceExtendPrice({ provider: "happywan-extend", duration: undefined, resolution: "4k", sourcePictureSec: 25 }).rateId).toBe("happywan-extend:720p:per-2s")
+  })
 })

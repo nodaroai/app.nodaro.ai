@@ -77,6 +77,28 @@ export const SEEDANCE_EXTEND_SENT_SECOND_WEIGHT: Readonly<Record<SentPricedSeeda
   "happywan-prime-extend": 0.6,
 }
 
+/**
+ * A provider's weight at a resolution where it differs from
+ * {@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT}: HappyWan Prime at 4K bills a
+ * second sent at a slightly larger share of a second added (decided
+ * 2026-12-19, the provider's own ratio, 0.6078…), held at 0.608 so a second
+ * sent is never charged below it.
+ */
+export const SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT: Readonly<Partial<Record<SentPricedSeedanceExtendProvider, Readonly<Record<string, number>>>>> = {
+  "happywan-prime-extend": { "4k": 0.608 },
+}
+
+/**
+ * What one second sent counts as, in seconds added, on `provider` at
+ * `resolution` (the size the run renders, catalog spelling): its weight at
+ * that size ({@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT}), else its own
+ * ({@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT}).
+ */
+export function seedanceExtendSentSecondWeight(provider: SentPricedSeedanceExtendProvider, resolution?: string): number {
+  const at = resolution === undefined ? undefined : SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT[provider]?.[resolution]
+  return at ?? SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[provider]
+}
+
 /** A provider's rate row at `resolution`: `<provider>:<resolution>:per-2s`. */
 function rateRowId(provider: SentPricedSeedanceExtendProvider, resolution: string): string {
   return `${provider}:${resolution}:per-${SEEDANCE_EXTEND_RATE_SECONDS}s`
@@ -200,17 +222,20 @@ const WEIGHTED_UNITS_PRECISION = 1_000_000
 
 /**
  * The units of a rate row a run that sends `sentSec` and adds `addedSec` is
- * charged: (sent × the provider's {@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT} +
- * added) ÷ 2. `provider`: Seedance 2.5 Extend (weight 1) when none is named.
+ * charged: (sent × the provider's weight at the run's `resolution`,
+ * {@link seedanceExtendSentSecondWeight}, + added) ÷ 2. `provider`: Seedance
+ * 2.5 Extend (weight 1) when none is named.
  */
 export function seedanceExtendUnits(
   sentSec: number,
   addedSec: number,
   provider: SentPricedSeedanceExtendProvider = SEEDANCE_EXTEND_SENT_PRICED_PROVIDER,
+  /** The size the run renders, catalog spelling (`tailExtendResolution`). */
+  resolution?: string,
 ): number {
-  const weight = SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[provider]
+  const weight = seedanceExtendSentSecondWeight(provider, resolution)
   const units = (sentSec * weight + addedSec) / SEEDANCE_EXTEND_RATE_SECONDS
-  // A fractional weight (Prime's 0.6) leaves binary noise (4.9799…): held to
+  // A fractional weight (Prime's 0.6, or 0.608 at 4K) leaves binary noise (4.9799…): held to
   // a millionth so the run's id and its price stay clean. Weight 1 is exact
   // as it always was, so Seedance's units are untouched.
   return weight === 1 ? units : Math.round(units * WEIGHTED_UNITS_PRECISION) / WEIGHTED_UNITS_PRECISION

@@ -5,6 +5,7 @@
 import { z } from "zod"
 import { MODEL_CATALOG, isVideoAutoAspectToken, videoAutoAspectRunsAt, videoDurationsAt, type ModelInputAdjustment } from "./model-catalog.js"
 import { isAutoVideoDuration, VIDEO_DURATION_AUTO } from "./video-duration-auto.js"
+import { explicitFourKOf } from "./explicit-4k.js"
 import type { DeclaredSeedanceTaskType } from "./seedance-task-type.js"
 
 /** Base USD value of 1 Nodaro credit. Used for cost→credit conversion. */
@@ -2894,7 +2895,12 @@ export const WAN_3_DEFAULT_RESOLUTION = "720P"
  * to {@link WAN_3_DEFAULT_RESOLUTION} — the tier the default credit identifier
  * reserves — so the billed tier can never undercut the rendered one.
  */
-export function normalizeWan3Resolution(resolution: string | undefined): "480P" | "720P" | "1080P" {
+export function normalizeWan3Resolution(resolution: string | undefined, modelKey?: string): "480P" | "720P" | "1080P" | "4K" {
+  // 4K only on a model whose catalog lists it (HappyWan Prime, decided
+  // 2026-12-19; any 4K spelling on it, `explicitFourKOf`): everywhere else a
+  // 4K request still collapses to the default tier, as it always has.
+  if (modelKey !== undefined && (MODEL_CATALOG[modelKey]?.resolutions ?? []).includes("4k")
+    && (explicitFourKOf(modelKey, resolution) ?? resolution?.trim().toLowerCase()) === "4k") return "4K"
   switch (resolution?.trim().toLowerCase()) {
     case "480p": return "480P"
     case "1080p": return "1080P"
@@ -4453,9 +4459,10 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   "wan-3-prime": ["480p", "720p", "1080p"],
   // HappyWan / Prime — per-second billing at three resolution rates, ascending;
   // the billed default (720p) is declared in PRICING_DEFAULT_RESOLUTION and the
-  // runner pins the same 720P (KIE's own default is 1080P).
+  // runner pins the same 720P (KIE's own default is 1080P). Prime adds 4K
+  // (decided 2026-12-19), its HDR priced as an add-on line (catalog `hdr`).
   "happywan": ["480p", "720p", "1080p"],
-  "happywan-prime": ["480p", "720p", "1080p"],
+  "happywan-prime": ["480p", "720p", "1080p", "4k"],
   // Vidu Q4 — per-second billing at five resolution rates, one ladder for both
   // endpoints. Ascending; the billed default (720p) is declared in
   // PRICING_DEFAULT_RESOLUTION, and normalizeViduQ4Resolution pins the same
@@ -4878,7 +4885,8 @@ export function videoRunsHdr(provider: string | undefined, dynamicRange: unknown
  */
 function renderedVideoResolution(provider: string, resolution: string | undefined): string | undefined {
   const entry = MODEL_CATALOG[provider]
-  const r = resolution?.trim().toLowerCase()
+  // A 4K spelling on an explicit-4K model (`2160p`, `UHD`) is its 4K.
+  const r = explicitFourKOf(provider, resolution) ?? resolution?.trim().toLowerCase()
   const listed = r ? entry?.resolutions?.find((x) => x.toLowerCase() === r) : undefined
   return listed ?? entry?.unlistedResolutionRendersAs ?? entry?.defaultResolution ?? entry?.resolutions?.[0]
 }
@@ -4932,6 +4940,69 @@ export function videoHdrResolutionProblem(
     resolution: rendered,
     hdrResolutions,
   }
+}
+
+/** The error code of a {@link videoNamedFrameProblem} refusal. */
+export const VIDEO_NAMED_FRAME_CODE = "aspect_ratio_unsupported" as const
+
+const GEOMETRIC_RATIO = /^\d+(\.\d+)?:\d+(\.\d+)?$/
+const FOLLOWS_INPUT_RATIOS: ReadonlySet<string> = new Set(["auto", "adaptive"])
+
+let namedFrames: ReadonlySet<string> | undefined
+
+/**
+ * The ratio values that name a frame rather than a shape — HappyWan Prime's
+ * `UHD` (3840×2160) and `DCI` (4096×2160), its 4K frames: every value a video
+ * model's catalog `aspectRatios` lists that is not `W:H` and not `auto` /
+ * `adaptive`. Lowercase. Derived from the catalog, so a new model's named
+ * frame joins by its entry alone.
+ */
+export function videoNamedFrameRatios(): ReadonlySet<string> {
+  if (namedFrames) return namedFrames
+  const found = new Set<string>()
+  for (const entry of Object.values(MODEL_CATALOG)) {
+    if (entry.kind !== "video") continue
+    for (const ratio of entry.aspectRatios ?? []) {
+      const lower = ratio.trim().toLowerCase()
+      if (!GEOMETRIC_RATIO.test(lower) && !FOLLOWS_INPUT_RATIOS.has(lower)) found.add(lower)
+    }
+  }
+  namedFrames = found
+  return found
+}
+
+export interface VideoNamedFrameProblem {
+  readonly code: typeof VIDEO_NAMED_FRAME_CODE
+  readonly message: string
+}
+
+/**
+ * A named frame ({@link videoNamedFrameRatios}: `UHD`, `DCI`) asked of a video
+ * model whose catalog does not list it — every model but HappyWan Prime, a
+ * model with no ratio list included — is refused before anything is held
+ * (decided 2026-12-19): it names no shape the nearest listed ratio could stand
+ * for, so it is never moved to another ratio, and never sent to a provider that
+ * does not know it. Undefined for any other value (a `W:H` ratio the model does
+ * not list snaps to its nearest, as before) and for a model that lists it
+ * (HappyWan Prime renders it at 4K, and as 16:9 below 4K or with a frame).
+ */
+export function videoNamedFrameProblem(
+  provider: string | undefined,
+  aspectRatio: unknown,
+  opts: { readonly nothingCharged?: boolean } = {},
+): VideoNamedFrameProblem | undefined {
+  if (typeof aspectRatio !== "string") return undefined
+  const asked = aspectRatio.trim()
+  if (!videoNamedFrameRatios().has(asked.toLowerCase())) return undefined
+  const entry = provider ? MODEL_CATALOG[provider] : undefined
+  if (entry?.aspectRatios?.some((r) => r.toLowerCase() === asked.toLowerCase())) return undefined
+  const label = entry?.label ?? provider ?? "This model"
+  const listed = (entry?.aspectRatios ?? []).filter((r) => GEOMETRIC_RATIO.test(r) || FOLLOWS_INPUT_RATIOS.has(r.toLowerCase()))
+  const choose = listed.length > 0
+    ? `Choose one of its aspect ratios: ${listed.join(", ")}.`
+    : "Leave the aspect ratio out, or name a ratio such as 16:9."
+  const sentence = `${label} does not render the ${asked} frame (a 4K frame only some models render). ${choose}`
+  return { code: VIDEO_NAMED_FRAME_CODE, message: opts.nothingCharged ? `${sentence} Nothing was charged.` : sentence }
 }
 
 /**
@@ -5553,6 +5624,27 @@ export function editSourceProblem(provider: string | undefined, requested: unkno
   if (listedSeedanceTaskType(provider, requested) !== "edit" || !editTakesOneSourceVideo(provider)) return undefined
   if (referenceVideoCount <= 1) return undefined
   return `${provider} takes at most 1 reference video for an edit (the clip it edits); this request sends ${referenceVideoCount}. Remove ${referenceVideoCount - 1}.`
+}
+
+/**
+ * Why a request that asks `provider` for an `edit` cannot run at the size it
+ * asks, or `undefined` when it can (or asks for no edit). A size the model
+ * renders only on a run of its own (catalog `generateOnlyResolutions`:
+ * HappyWan Prime's 4K, decided 2026-12-19, unproven in an edit) is refused
+ * before anything is held, rather than the edit run at another size. A
+ * declared edit with no video is not an edit (dropped, as on every model).
+ * The routes, the workflow run and the provider all ask it, beside
+ * {@link editSourceProblem}.
+ */
+export function editResolutionProblem(provider: string | undefined, requested: unknown, referenceVideoCount: number, resolution: unknown): string | undefined {
+  if (!provider || referenceVideoCount === 0 || listedSeedanceTaskType(provider, requested) !== "edit") return undefined
+  const only = MODEL_CATALOG[provider]?.generateOnlyResolutions ?? []
+  if (only.length === 0 || typeof resolution !== "string") return undefined
+  const asked = explicitFourKOf(provider, resolution) ?? resolution.trim().toLowerCase()
+  if (!only.includes(asked)) return undefined
+  const label = MODEL_CATALOG[provider]?.label ?? provider
+  const offered = (MODEL_CATALOG[provider]?.resolutions ?? []).filter((r) => !only.includes(r))
+  return `${label} does not edit a video at ${asked.toUpperCase()}: choose ${offered.join(", ")} for the edit, or make a new clip at ${asked.toUpperCase()} without the edit.`
 }
 
 /**

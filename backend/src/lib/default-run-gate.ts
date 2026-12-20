@@ -26,9 +26,12 @@
  * The rule is the route service's own (which routing leaves the default
  * provider out); this file only asks and obeys.
  *
- * Inert by construction: no credits (Community, Business), a model no route
- * may take, or no route service (or one without the member) leaves the send
- * exactly as it was. `__tests__/default-run-gate-sites.test.ts` holds every
+ * Not asked, and allowed, for a send the route would never take: a reference
+ * task type it does not take here (HappyWan's edit), or a size it does not
+ * render the model at (HappyWan Prime's 4K) — such a run was priced at the
+ * default provider's price. Inert by construction: no credits (Community,
+ * Business), a model no route may take, or no route service (or one without
+ * the member) leaves the send exactly as it was. `__tests__/default-run-gate-sites.test.ts` holds every
  * default send of a routable model to this gate.
  */
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
@@ -43,6 +46,7 @@ import { insertAppReport } from "./app-reports.js"
 import { alternateRouteRequestOf, type AlternateRouteJobType } from "./alternate-route-request.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
 import { routeTakesTaskTypeHere } from "./video-route-task-type-switches.js"
+import { routeTakesResolution } from "@nodaro/render-rules"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 
 /** What the person reads when the send is stopped: nothing ran, and the credits are back. */
@@ -112,6 +116,12 @@ async function askedVerdict(send: DefaultRunSend): Promise<{ readonly verdict: D
   // body's field for the request's `referenceTaskType` (lib/alternate-route-request.ts). The cost
   // check below still holds it to what it was charged.
   if (!(await routeTakesTaskTypeHere(send.provider, send.body.omni_reference_task_type))) return { verdict: "allowed", asked: false }
+  // A send at a size the route does not render the model at (HappyWan Prime's 4K, HDR, UHD and DCI
+  // included, decided 2026-12-19) runs on the default provider whatever the routing says: it was
+  // priced and held at the default's price (`routedPriceIdOf` gives it no routed id), and the route is
+  // not asked whether it may. The gate body's `resolution` is the routed form's (lowercase,
+  // `wan3RoutedBody`). The cost check below still holds it to what it was charged.
+  if (!routeTakesResolution(send.provider, send.body.resolution)) return { verdict: "allowed", asked: false }
   const service = getPluginServices().alternateRoutes
   if (typeof service?.defaultRunAllowed !== "function") return { verdict: "allowed", asked: false }
   const run = await runContextOf(send.reconcileOpts).catch(() => null)

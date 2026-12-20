@@ -125,7 +125,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
-import { isHappyWanProvider, isKling4RunnerProvider, isMuseVideo2Provider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
@@ -140,7 +140,7 @@ import { rewriteForContentPolicy } from "../../lib/content-policy-rewrite.js"
 import { extractAudioTrack } from "../../providers/video/extract-audio-track.js"
 import { tenBitJoinSource } from "../../providers/video/editing-source.js"
 import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
-import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "../../providers/video/ffmpeg-timeouts.js"
+import { extendClipDownloadMaxMs } from "../../providers/video/ffmpeg-timeouts.js"
 import { queuedPromptText } from "../../lib/queued-prompt-text.js"
 import { directVoiceChanger } from "../../providers/elevenlabs/voice-changer.js"
 import { directElevenLabsTTS, stripAudioTags } from "../../providers/elevenlabs/direct-tts.js"
@@ -404,7 +404,10 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
     const outputSec = auto
       ? seconds.outputSec
       : pricedOutputDurationSec(run.provider, typeof run.duration === "number" || typeof run.duration === "string" ? run.duration : undefined)
-    const cost = happywanSendCostUsd(run.provider, normalizeWan3Resolution(run.resolution), outputSec, seconds.inputSec)
+    // The HDR rate only where the run renders HDR (`videoHdrResolution`: the
+    // model has it, the run asks it, at a size it renders it at), as sent.
+    const hdr = videoHdrResolution(run.provider, run.resolution, run.dynamicRange) !== undefined ? "hdr" : undefined
+    const cost = happywanSendCostUsd(run.provider, normalizeWan3Resolution(run.resolution, run.provider), outputSec, seconds.inputSec, hdr)
     return cost === null ? result : derived(cost)
   }
   if (isMuseVideo2Provider(run.provider)) {
@@ -2067,8 +2070,9 @@ async function finishTailExtension(
   try {
     const generatedPath = join(stitchDir, isMovUrl(gen.url) ? "extension.mov" : "extension.mp4")
     // A followed recipe's extension is fetched under the short-clip ceiling its
-    // job budget counts (`EXTEND_CLIP_DOWNLOAD_MAX_MS`); any other recipe's as before.
-    if (extendResumesProviderTask(provider)) await downloadFile(gen.url, generatedPath, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
+    // job budget counts at the run's size (`extendClipDownloadMaxMs`: 22 minutes
+    // at 4K, 15 otherwise); any other recipe's as before.
+    if (extendResumesProviderTask(provider)) await downloadFile(gen.url, generatedPath, { ceilingMs: extendClipDownloadMaxMs(genResolution) })
     else await downloadFile(gen.url, generatedPath)
     // An extension with less than half the seconds the run is billed for
     // (`extensionTooShort`), no picture included, fails the run before
@@ -2497,7 +2501,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       const chainedMovUrl = recipe.movChain === true ? await findChainedMovReference(sourceUrl, ctx.jobUserId) : undefined
       if (chainedMovUrl) {
         try {
-          const cutPath = await cutChainedMovTail(chainedMovUrl, sentSec, prepDir, { coverSec: sentSec })
+          const cutPath = await cutChainedMovTail(chainedMovUrl, sentSec, prepDir, { coverSec: sentSec, ceilingMs: extendClipDownloadMaxMs(tailExtendResolution(provider, resolution)) })
           chainTailUrl = await uploadJobScratchFile(cutPath, "extend-chain-tail", "mov", "video/quicktime", ctx.jobId)
         } catch (err) {
           console.warn(`[worker] Job ${ctx.jobId}: chained mov cut failed, extending from the tail:`, err)

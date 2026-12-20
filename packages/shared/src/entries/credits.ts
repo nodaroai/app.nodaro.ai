@@ -72,6 +72,8 @@ export {
   SEEDANCE_EXTEND_RATE_SECONDS,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS,
   SEEDANCE_EXTEND_SENT_SECOND_WEIGHT,
+  SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT,
+  seedanceExtendSentSecondWeight,
   isSeedanceExtendPricedBySecondsSent,
   isSeedanceExtendRateCreditId,
   seedanceExtendAddedSec,

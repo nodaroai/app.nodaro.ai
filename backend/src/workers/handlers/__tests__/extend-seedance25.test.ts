@@ -182,7 +182,7 @@ import { extendTailPicture } from "@/providers/video/extend-stitch.js"
 import { defaultLaunchPeakMiB } from "@/providers/video/ffmpeg-admission-instance.js"
 import type { MatchedProbe } from "@/providers/video/matched-encode.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
-import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
+import { EXTEND_4K_CLIP_DOWNLOAD_MAX_MS, EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
 import { setPluginServices, _resetPluginServicesForTests } from "../../../lib/private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../../../lib/private-plugins/types.js"
 
@@ -361,6 +361,8 @@ describe("the job's provider picks the model", () => {
     mocks.mockProbeVideoSource.mockResolvedValue({ width: 3840, height: 2160, durationSeconds: 6, videoDurationSeconds: 6 })
     await run({ provider: "seedance-2-5-extend", resolution: "4k" })
     expect(generation().options).toMatchObject({ resolution: "4k", aspectRatio: "adaptive" })
+    // A 4K extension is fetched under the 4K clip ceiling (22 minutes, decided 2026-12-19).
+    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MP4, `${STITCH_DIR}/extension.mp4`, { ceilingMs: EXTEND_4K_CLIP_DOWNLOAD_MAX_MS })
     mocks.mockImageToVideo.mockClear()
     mocks.mockTextToVideo.mockClear()
     mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: 6, videoDurationSeconds: 6 })
@@ -820,7 +822,7 @@ describe("seedance extend — an HDR source's generation inputs", () => {
 
     expect(mocks.mockCutChainedMovTail).toHaveBeenCalledTimes(1)
     // No HDR conversion of its own; the cut is the seconds the run sends (all of this 6 s source).
-    expect(mocks.mockCutChainedMovTail.mock.calls[0]).toEqual([CHAINED_MOV, 6, PREP_DIR, { coverSec: 6 }])
+    expect(mocks.mockCutChainedMovTail.mock.calls[0]).toEqual([CHAINED_MOV, 6, PREP_DIR, { coverSec: 6, ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS }])
     expect(generation().options).toMatchObject({ referenceVideoUrls: [CHAIN_CUT_URL] })
   })
 
@@ -870,7 +872,7 @@ describe("seedance-2-5-extend — the mov reference chain", () => {
 
     // Cut from the previous raw mov, into the run's own work dir: the last 10 s,
     // which must hold all 10 s the run sends (an 18 s source sends 10)…
-    expect(mocks.mockCutChainedMovTail).toHaveBeenCalledWith(CHAINED_MOV, 10, PREP_DIR, { coverSec: 10 })
+    expect(mocks.mockCutChainedMovTail).toHaveBeenCalledWith(CHAINED_MOV, 10, PREP_DIR, { coverSec: 10, ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
     // …uploaded to the job's scratch folder, as a mov…
     expect(mocks.mockUploadJobScratchFile).toHaveBeenCalledWith(CHAIN_CUT_PATH, "extend-chain-tail", "mov", "video/quicktime", "job-1")
     // …and that cut is the generation's @video_1.
@@ -887,7 +889,7 @@ describe("seedance-2-5-extend — the mov reference chain", () => {
     mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: 18, videoDurationSeconds: 18 })
     mocks.mockFindChainedMovReference.mockResolvedValue(CHAINED_MOV)
     await run({ sourcePictureSec: 6 })
-    expect(mocks.mockCutChainedMovTail).toHaveBeenCalledWith(CHAINED_MOV, 6, PREP_DIR, { coverSec: 6 })
+    expect(mocks.mockCutChainedMovTail).toHaveBeenCalledWith(CHAINED_MOV, 6, PREP_DIR, { coverSec: 6, ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
   })
 
   it("a failed cut (a mov shorter than the seconds sent, an expired clip) falls back to the tail, still completing", async () => {

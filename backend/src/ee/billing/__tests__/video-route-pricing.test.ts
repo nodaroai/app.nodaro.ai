@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD, SEEDANCE_2_PROVIDERS } from "@nodaro/shared/models"
 import { creditsToUsd } from "@nodaro/shared/credits"
-import { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, routeIgnoresSeed } from "@nodaro/render-rules"
+import { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, routeIgnoresSeed, routeTakesResolution } from "@nodaro/render-rules"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { applyServiceMarkup } from "../service-margin.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, chargedPriceTableFrom } from "../credits.js"
@@ -99,7 +99,11 @@ describe("routed price ids", () => {
   const ADD_ON_HEADS: Readonly<Record<string, string>> = {
     "kling-4-hdr": "the HDR add-on, beside the clip's own row",
     "happywan-prime-ref-video": "HappyWan Prime's reference-clip seconds, priced beside the clip's own row",
+    "happywan-prime-hdr": "HappyWan Prime's HDR add-on (4K only), beside the clip's own row",
   }
+  /** An id's size segment (`8s:4k`, `4k:per-2s`, `720p-ref`), in catalog spelling; undefined for none. */
+  const sizeOf = (id: string): string | undefined =>
+    id.split(":").slice(1).map((seg) => seg.replace(/-ref$/, "")).find((seg) => /^\d+p$|^\dk$/i.test(seg))
   /**
    * A static id that belongs to routable model `m`: its head is `m`, one of
    * `m`'s routed heads, or `m` followed by `-` (an extend or finalize of it) —
@@ -118,10 +122,23 @@ describe("routed price ids", () => {
       expect(ids.length, model).toBeGreaterThan(0)
       for (const id of ids) {
         const parsed = routedPriceIdOf(id)
+        // A size the route does not render the model at (`routeResolutions`: HappyWan
+        // Prime's 4K, decided 2026-12-19) is the default provider's run, never a routed one.
+        if (!routeTakesResolution(model, sizeOf(id))) {
+          expect(parsed, id).toBeUndefined()
+          continue
+        }
         expect(parsed, id).toBeDefined()
         expect(isRoutableVideoModel(parsed!.model), id).toBe(true)
       }
     }
+    // HappyWan Prime's 4K ids, every one of them, are the default provider's (its 4K, HDR and UHD / DCI runs).
+    // (`isRoutablePriceId` reads the head only: the parse is what admission, the platform route and settlement ask.)
+    for (const id of ["happywan-prime:5s:4k", "happywan-prime:45s:4k", "happywan-prime-extend:4k:per-2s", "happywan-prime-hdr:5s:4k", "happywan-prime-ref-video:5s:4k"]) {
+      expect(STATIC_CREDIT_COSTS[id], id).toBeDefined()
+      expect(routedPriceIdOf(id), id).toBeUndefined()
+    }
+    expect(routedPriceIdOf("happywan-prime:5s:1080p")).toMatchObject({ model: "happywan-prime", kind: "generate", resolution: "1080p" })
     expect(routedPriceIdOf("seedance-2-5:8s:720p-ref")).toEqual({ model: "seedance-2-5", kind: "generate", resolution: "720p", hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-hd:8s-ref")).toEqual({ model: "seedance-2-5", kind: "draft-finalize", resolution: undefined, hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-flash-extend:720p:per-1s")).toMatchObject({ model: "seedance-2-5-flash", kind: "extend", resolution: "720p" })

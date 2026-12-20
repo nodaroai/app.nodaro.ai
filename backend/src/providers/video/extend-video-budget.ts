@@ -16,8 +16,9 @@
  *  - the downloads at the default path's ceiling (`DEFAULT_DOWNLOAD_MAX_MS`):
  *    the source and the source's kept original for a 10-bit join (a source
  *    can be any length);
- *  - the short clips, fetched under the clip ceiling (`ceilingMs`,
- *    `EXTEND_CLIP_DOWNLOAD_MAX_MS`): the extension and a chained MOV;
+ *  - the short clips, fetched under the clip ceiling at the run's size
+ *    (`ceilingMs`, `extendClipDownloadMaxMs`: 15 minutes, 22 at 4K): the
+ *    extension and a chained MOV, each counted once;
  *  - the raw MOV's copy to storage, at its own bound
  *    (`EXTEND_RAW_MOV_COPY_MAX_MS`);
  *  - the ffmpeg runs, each at the default ceiling: the tail's cut, the last
@@ -42,7 +43,7 @@ import { isTailRecipeProvider, tailRecipeSeconds, TAIL_RECIPES } from "../../lib
 import { extendResumesProviderTask } from "../../lib/extend-sent-task.js"
 import { longRenderPollAttempts } from "../kie/long-render.js"
 import { MAX_POLL_ATTEMPTS_VIDEO, pollDelay } from "../kie/poll-delay.js"
-import { DEFAULT_DOWNLOAD_MAX_MS, DEFAULT_FFMPEG_TIMEOUT_MS, EXTEND_CLIP_DOWNLOAD_MAX_MS, FFPROBE_TIMEOUT_MS } from "./ffmpeg-timeouts.js"
+import { DEFAULT_DOWNLOAD_MAX_MS, DEFAULT_FFMPEG_TIMEOUT_MS, extendClipDownloadMaxMs, FFPROBE_TIMEOUT_MS } from "./ffmpeg-timeouts.js"
 
 /** The downloads a run takes at the default path's ceiling: the source and its 10-bit original (see the module doc). */
 export const EXTEND_DOWNLOADS = 2
@@ -85,10 +86,11 @@ export function extendVideoJobBudgetMs(data: unknown): number | undefined {
   const provider = canonicalVideoProvider(d.provider as string)
   if (typeof provider !== "string" || !isTailRecipeProvider(provider)) return undefined
   const genModel = TAIL_RECIPES[provider].genModel
-  const render = extendRenderPollMs(genModel, tailExtendResolution(provider, d.resolution), tailRecipeSeconds(provider, d.duration))
+  const resolution = tailExtendResolution(provider, d.resolution)
+  const render = extendRenderPollMs(genModel, resolution, tailRecipeSeconds(provider, d.duration))
   const renders = isSeedance2Provider(genModel) ? 2 : 1
   return EXTEND_DOWNLOADS * DEFAULT_DOWNLOAD_MAX_MS
-    + EXTEND_CLIP_DOWNLOADS * EXTEND_CLIP_DOWNLOAD_MAX_MS
+    + EXTEND_CLIP_DOWNLOADS * extendClipDownloadMaxMs(resolution)
     + EXTEND_RAW_MOV_COPY_MAX_MS
     + EXTEND_FFMPEG_RUNS * DEFAULT_FFMPEG_TIMEOUT_MS
     + EXTEND_PROBES * FFPROBE_TIMEOUT_MS

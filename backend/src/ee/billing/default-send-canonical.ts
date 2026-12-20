@@ -28,6 +28,9 @@ export const CANONICAL_DEFAULT_SENDS: readonly CanonicalSend[] = Object.freeze([
     ...range(2, 45).flatMap((duration) => ["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration, resolution } }))),
     ...["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration: -1, resolution } })),
   ]),
+  // Prime at 4K (decided 2026-12-19), which says its range on every send: 2-45 s and Auto, SDR
+  // (an HDR send prices on the same row, its add-on beside it: `defaultSendHdrAddonRowId`).
+  ...[...range(2, 45), -1].map((duration) => ({ provider: "happywan-prime", body: { prompt: "p", duration, resolution: "4K", dynamic_range: "sdr" } })),
   ...[...range(4, 30), -1].flatMap((duration) => [
     ...["480p", "720p", "1080p", "4k"].map((resolution) => ({ provider: "seedance-2-5", body: { prompt: "p", duration, resolution } })),
     { provider: "seedance-2-5", body: { prompt: "p", duration, resolution: "480p", draft: true } },

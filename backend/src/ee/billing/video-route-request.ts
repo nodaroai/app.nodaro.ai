@@ -339,6 +339,10 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         // sent as one, and so is an edit, which is admitted to the route only where this
         // environment's switch takes it (`routeSwitchableTaskTypes`, @nodaro/render-rules).
         ...(req.referenceTaskType ? { referenceTaskType: req.referenceTaskType } : {}),
+        // HDR, as `runWan3` sends it (HappyWan Prime at 4K): the route's request has no
+        // field for it, so such a run is never offered to the route (its 4K price id is
+        // no routed run's either, `routeResolutions`).
+        ...(extras.dynamicRange !== undefined ? { dynamicRange: extras.dynamicRange } : {}),
       })
       return wan3RequestRoutedBody(req.model, input)
     }

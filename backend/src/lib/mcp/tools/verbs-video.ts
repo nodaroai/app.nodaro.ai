@@ -29,8 +29,8 @@ import {
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
-import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
-import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
+import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
+import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES, videoNamedFrameProblem } from "@nodaro/shared/models"
 import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
@@ -261,12 +261,17 @@ const videoPromptHint = `${VIDEO_PROMPT_MAX}; PixVerse V7 ${pixversePromptMax}; 
 
 function videoInputError(
   model: string,
-  args: { prompt?: string; reference_image_urls?: string | string[] },
+  args: { prompt?: string; reference_image_urls?: string | string[]; aspect_ratio?: string },
   composed = args.prompt,
 ) {
   const v7 = model === "pixverse-v7"
   const limit = v7 ? pixversePromptMax : model === "kling-4-5-preview" ? klingPreviewMax : VIDEO_PROMPT_MAX
   const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true as const })
+  // A named 4K frame (UHD, DCI: HappyWan Prime's) asked of a model that does
+  // not list it is refused, as the routes refuse it, never fitted to another
+  // ratio like any other unsupported value (decided 2026-12-19).
+  const frame = videoNamedFrameProblem(model, args.aspect_ratio)
+  if (frame) return refuse(frame.message)
   if ((args.prompt?.length ?? 0) > limit || (limit !== VIDEO_PROMPT_MAX && (composed?.length ?? 0) > limit)) {
     return refuse(`${model}: prompt must be at most ${limit} characters.`)
   }
@@ -342,7 +347,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         aspect_ratio: z
           .string()
           .optional()
-          .describe("Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back."),
+          .describe("Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model."),
         resolution: z
           .string()
           .optional()
@@ -420,7 +425,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `Keeps a person's face (${videoCharacterRefProviders().join(" / ")} only); see docs/nodes/ai-video/generate-video.md.`,
           ),
         keep_original_sound: z.boolean().optional().describe("kling-4(-flash): keep ref videos' sound."),
-        dynamic_range: z.enum(VIDEO_DYNAMIC_RANGES).optional().describe("kling-4(-keyframes): hdr at 1080p/4k, extra cost."),
+        dynamic_range: z.enum(VIDEO_DYNAMIC_RANGES).optional().describe("kling-4(-keyframes): hdr at 1080p/4k; happywan-prime: hdr at 4k; extra cost."),
         audio_soundtrack: z.boolean().optional().describe("kling-4: false = every audio clip a voice, no soundtrack."),
       },
               outputSchema: {
@@ -691,7 +696,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `{ kind: "video", mode: "i2v" } for capabilities + recommendations.`,
           ),
         duration: z.number().optional().describe("Duration (seconds). Snaps to nearest supported."),
-        aspect_ratio: z.string().optional().describe("Aspect ratio. Variations / unsupported fall back."),
+        aspect_ratio: z.string().optional().describe("Aspect ratio. Variations / unsupported fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model."),
         resolution: z
           .string()
           .optional()
@@ -1944,7 +1949,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       const provider = videoToVideoProviderOf(args.model)
       // 4K: Video Remake's engines deliver it, and of this tool's own models only
       // Seedance 2.5 renders it (decided 2026-11-25; 2160p / uhd read as 4k, 2026-11-27).
-      if (isFourKResolution(args.resolution) && explicitFourKOf(provider, args.resolution) === undefined) {
+      // HappyWan Prime renders 4K on a new clip, never in an edit (decided 2026-12-19).
+      if (isFourKResolution(args.resolution) && !(explicitFourKOf(provider, args.resolution) !== undefined && videoEditResolutions(provider).includes("4k"))) {
         return errorResult(400, JSON.stringify({ error: { code: "validation_error", message: "resolution 4k is offered on seedance-2-5, nodaro-prism and nodaro-pulse only." } }))
       }
       // Seedance edits a REFERENCE video (no v2v endpoint): dispatch through the

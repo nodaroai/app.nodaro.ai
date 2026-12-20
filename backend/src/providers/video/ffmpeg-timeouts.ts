@@ -82,14 +82,28 @@ export const DEFAULT_DOWNLOAD_MAX_MS = 30 * 60_000
  * decided 2026-12-10): the default path's body rule under this ceiling
  * (`downloadFile`'s `ceilingMs`), so its job budget counts it at this, not at
  * {@link DEFAULT_DOWNLOAD_MAX_MS} (`extend-video-budget.ts`). A clip is at
- * most 45 s (HappyWan's longest extension; a 4K one at most 30 s). At the
- * default path's floor rate ({@link DEFAULT_DOWNLOAD_FLOOR_BYTES_PER_SEC},
- * 512 kB/s) 15 minutes carry 450 MB: 45 s at 80 Mbit/s, or 30 s at 120. A
- * larger clip still arrives in time from any host faster than its size over
- * 15 minutes (1 MB/s for 900 MB). A clip of known size is still given only
- * its size at the floor rate, as every default-path body is.
+ * most 45 s (HappyWan's longest extension; a 4K one has its own ceiling,
+ * {@link EXTEND_4K_CLIP_DOWNLOAD_MAX_MS}). At the default path's floor rate
+ * ({@link DEFAULT_DOWNLOAD_FLOOR_BYTES_PER_SEC}, 512 kB/s) 15 minutes carry
+ * 450 MB: 45 s at 80 Mbit/s. A larger clip still arrives in time from any host
+ * faster than its size over 15 minutes (1 MB/s for 900 MB). A clip of known
+ * size is still given only its size at the floor rate, as every default-path
+ * body is.
  */
 export const EXTEND_CLIP_DOWNLOAD_MAX_MS = 15 * 60_000
+
+/**
+ * The ceiling a 4K extend's short clips are fetched under: since HappyWan
+ * Prime extends at 4K (decided 2026-12-19) such a clip may be 45 s of 4K. At
+ * the floor rate 22 minutes carry 692 MB: 45 s at 120 Mbit/s. Every other
+ * extend keeps {@link EXTEND_CLIP_DOWNLOAD_MAX_MS}.
+ */
+export const EXTEND_4K_CLIP_DOWNLOAD_MAX_MS = 22 * 60_000
+
+/** The ceiling an extend run at `resolution` (the size it renders, e.g. `tailExtendResolution`'s) fetches its short clips under. */
+export function extendClipDownloadMaxMs(resolution: unknown): number {
+  return typeof resolution === "string" && resolution.trim().toLowerCase() === "4k" ? EXTEND_4K_CLIP_DOWNLOAD_MAX_MS : EXTEND_CLIP_DOWNLOAD_MAX_MS
+}
 
 /** The time a body of `contentLength` bytes is given: its size at the floor
  *  rate, at least `DOWNLOAD_TIMEOUT_MS`, at most `DOWNLOAD_MAX_MS`. Unknown size

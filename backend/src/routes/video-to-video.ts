@@ -11,7 +11,7 @@ import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/re
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
-import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { videoEditResolutions } from "@nodaro/shared/model-catalog"
 import { VIDEO_TO_VIDEO_NODE_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, isHappyWanProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { buildSeedanceVideoEditPrompt } from "@nodaro/prompts/assembly"
@@ -81,9 +81,10 @@ export const videoToVideoBody = z.object({
   referenceVideoUrls: z.array(safeUrlSchema).optional(),
   referenceAudioUrls: z.array(safeUrlSchema).optional(),
 }).superRefine((b, ctx) => {
-  // 4K (decided 2026-11-25): only a model whose catalog lists it (Seedance 2.5,
-  // also the default when no model is named) renders it.
-  if (b.resolution === "4k" && !(MODEL_CATALOG[videoToVideoProviderOf(b.provider)]?.resolutions ?? []).includes("4k")) {
+  // 4K (decided 2026-11-25): only a model that edits at 4K (Seedance 2.5, also
+  // the default when no model is named) renders it. HappyWan Prime makes 4K
+  // clips but never edits at 4K (decided 2026-12-19, `videoEditResolutions`).
+  if (b.resolution === "4k" && !videoEditResolutions(videoToVideoProviderOf(b.provider)).includes("4k")) {
     ctx.addIssue({ code: "custom", path: ["resolution"], message: "4K is available on Seedance 2.5 only" })
   }
   // A body naming no model is the default's (a Seedance edit).

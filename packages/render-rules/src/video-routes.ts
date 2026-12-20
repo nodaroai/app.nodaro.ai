@@ -77,6 +77,18 @@ interface RoutableVideoModel {
    */
   readonly routeSwitchableTaskTypes?: readonly string[]
   /**
+   * The sizes (catalog spelling, as a price id names them) the route renders
+   * the model at, where it renders fewer than the model does (decided
+   * 2026-12-19: HappyWan Prime's 4K, and with it its HDR and its UHD and DCI
+   * frames, which render at 4K only, are the default provider's alone). A
+   * price id at another size is no routed run's (backend `routedPriceIdOf`):
+   * such a run is never offered to the route, never priced on it and never
+   * refused for it, and runs on the default provider at its own price,
+   * whatever the saved routing says ({@link routeTakesResolution}). Absent:
+   * every size the model renders.
+   */
+  readonly routeResolutions?: readonly string[]
+  /**
    * A started run of the model is finished, delivered and charged when it is
    * stopped (backend `lib/stop-rule.ts`), on either route: its send is marked
    * before the task exists, and a resumed run adopts it — the node or fan-out
@@ -144,7 +156,7 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // whose switch says so (`routeSwitchableTaskTypes`), and on the default
   // provider everywhere else, as before the switch existed.
   "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], routeSwitchableTaskTypes: ["edit"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
-  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], routeSwitchableTaskTypes: ["edit"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], routeSwitchableTaskTypes: ["edit"], routeResolutions: ["480p", "720p", "1080p"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
@@ -241,6 +253,17 @@ export function routeTakesReferenceTaskType(model: unknown, taskType: unknown, s
   const listed = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeTakesReferenceTaskTypes : undefined
   if (listed === undefined || (typeof taskType === "string" && listed.includes(taskType))) return true
   return isRouteSwitchableTaskType(model, taskType) && switches(model as string, taskType as string) === true
+}
+
+/**
+ * Whether the route renders `model` at `resolution` (a price id's size
+ * segment, catalog spelling, any case; see `RoutableVideoModel.routeResolutions`):
+ * true for a model that lists no sizes, and for no size named.
+ */
+export function routeTakesResolution(model: unknown, resolution: unknown): boolean {
+  const listed = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeResolutions : undefined
+  if (listed === undefined || typeof resolution !== "string" || resolution === "") return true
+  return listed.includes(resolution.toLowerCase())
 }
 
 /** Whether a stopped run of `model` whose task started is finished and charged (see `RoutableVideoModel.stopFinishesStartedRun`). */

@@ -1,13 +1,21 @@
 /**
  * Video models on which ONLY an explicit 4K renders 4K (decided 2026-11-25:
- * Seedance 2.5, and Seedance 2.5 Extend). The spellings that mean 4K are
+ * Seedance 2.5, and Seedance 2.5 Extend; 2026-12-19: HappyWan Prime and its
+ * Extend). The spellings that mean 4K are
  * {@link isFourKResolution}'s: `4k`, `2160p` and `UHD`, in any case (decided
  * 2026-11-27); each is read as `4k` on every path ({@link explicitFourKOf}). Any
  * other size the model does not list — a K-style value that is not 4K (`2k`,
  * `1K`, `8K`), a Lip Sync `1440p` — lands where it landed before the model
  * gained 4K, never snapped up to it. Other models keep their own rules.
  */
-export const EXPLICIT_4K_ONLY_VIDEO_MODELS: ReadonlySet<string> = new Set(["seedance-2-5", "seedance-2-5-extend"])
+export const EXPLICIT_4K_ONLY_VIDEO_MODELS: ReadonlySet<string> = new Set([
+  "seedance-2-5",
+  "seedance-2-5-extend",
+  // HappyWan Prime and its Extend (decided 2026-12-19): the same reading, and
+  // the extension at 4K only for a source that is already 4K.
+  "happywan-prime",
+  "happywan-prime-extend",
+])
 
 /** The spellings an explicit-4K model reads as 4K (compared trimmed, in lower case). */
 export const FOUR_K_SPELLINGS: readonly string[] = ["4k", "2160p", "uhd"]

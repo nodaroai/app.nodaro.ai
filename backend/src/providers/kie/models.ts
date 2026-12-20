@@ -360,6 +360,25 @@ export interface KieRenderBudget {
    * Absent ⇒ an edit is polled like any other run of its length.
    */
   readonly edit?: KieEditRenderBudget
+  /**
+   * A 4K run's own rate, where a model renders 4K far slower than its other
+   * sizes (HappyWan Prime, decided 2026-12-19): a run at 4K is polled for
+   * `margin` × this rate over the seconds it renders, never past
+   * `EDIT_WAIT_CAP_MS` (long-render.ts), and never for less than its
+   * generation sizing or the standard ceiling. A render that outlasts its
+   * wait is delivered by the reconcile inside its recovery window.
+   */
+  readonly fourK?: KieFourKRenderBudget
+}
+
+/** A model's 4K rate (`KieRenderBudget.fourK`), from measured 4K renders. */
+export interface KieFourKRenderBudget {
+  /** Seconds the slowest measured 4K render took per second of output. */
+  readonly secPerOutputSec: number
+  /** How many times that measure a 4K run is polled for. */
+  readonly margin: number
+  /** The 4K renders measured, and when. */
+  readonly measured: string
 }
 
 /**
@@ -439,6 +458,14 @@ export const HAPPYWAN_RENDER_BUDGET: KieRenderBudget = {
 /** HappyWan Prime: HappyWan's rate, and edits on HappyWan's curve scaled by Prime's one measured edit. */
 export const HAPPYWAN_PRIME_RENDER_BUDGET: KieRenderBudget = {
   ...HAPPYWAN_RENDER_BUDGET,
+  // 4K (decided 2026-12-19): about twice HappyWan's rate. A 5 s 4K run keeps
+  // the standard ceiling; a 12 s one about 19 min; 29 s and longer, or an Auto
+  // run, 45 min (the cap).
+  fourK: {
+    secPerOutputSec: 47,
+    margin: 2,
+    measured: "2 s HappyWan Prime runs at 4K took 77 to 94 s on the provider (2026-12-19); no longer 4K run measured",
+  },
   edit: {
     // 1194 × 306 / 1194 at 6 s; 1794 × 306 / 1194 at 40 s (not measured).
     renders: [{ outputSec: 6, renderSec: 306 }, { outputSec: 40, renderSec: 1794 * 306 / 1194 }],

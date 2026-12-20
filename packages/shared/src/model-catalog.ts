@@ -597,6 +597,25 @@ export interface ModelCatalogEntryFields {
    * Declared with the feature `"hdr"` (`video-hdr.test.ts`).
    */
   hdr?: { readonly resolutions: readonly string[]; readonly addonCreditPrefix: string }
+  /**
+   * Sizes of `resolutions` this video model renders on a run of its own
+   * (Generate Video, and Extend Video through its own entry) but never in an
+   * edit (Video to Video) or a Generate Video Pro segment (decided 2026-12-19,
+   * HappyWan Prime's 4K: unproven in an edit, and not offered in Pro). An edit
+   * asking one is refused before anything is held (`videoEditResolutions`); a
+   * Pro run reads the model's sizes without them (`gvpRenderResolution`).
+   */
+  generateOnlyResolutions?: readonly string[]
+  /**
+   * Aspect ratios of `aspectRatios` this video model takes only at some sizes,
+   * and only on a run with no start or end frame (decided 2026-12-19,
+   * HappyWan Prime's `UHD` and `DCI`: 4K only, never with a frame). Each names
+   * the sizes it renders at and the ratio a run that cannot take it renders
+   * instead (`otherwise`): `videoAspectRatioThatRenders`, read by the request
+   * builder, `normalizeModelInput` and the editor's ratio menu. The price never
+   * depends on the ratio.
+   */
+  limitedAspectRatios?: Readonly<Record<string, { readonly resolutions: readonly string[]; readonly otherwise: string }>>
   qualities?: readonly string[]
   /**
    * The quality a run renders at when none is named, where that is not the
@@ -1048,6 +1067,18 @@ const VIDEO_RATIOS_WAN_3 = ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"] as 
 // prompt). Unlike Wan 3.0 it takes 21:9 (docs.kie.ai/market/happywan/video and
 // /video-prime — identical schemas).
 const VIDEO_RATIOS_HAPPYWAN = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const
+// HappyWan Prime (decided 2026-12-19): the same seven, plus `UHD` (3840 x 2160,
+// the same video as 16:9 at 4K) and `DCI` (4096 x 2160, 17:9), both at 4K only
+// and never with a first or last frame (its schema). Anywhere else each runs
+// as 16:9, the nearest ratio the model lists (`HAPPYWAN_PRIME_LIMITED_RATIOS`).
+const VIDEO_RATIOS_HAPPYWAN_PRIME = [...VIDEO_RATIOS_HAPPYWAN, "UHD", "DCI"] as const
+const HAPPYWAN_PRIME_LIMITED_RATIOS = {
+  UHD: { resolutions: ["4k"], otherwise: "16:9" },
+  DCI: { resolutions: ["4k"], otherwise: "16:9" },
+} as const
+// HappyWan Prime HDR (`dynamic_range: "hdr"`, decided 2026-12-19): 4K only,
+// priced as its own add-on line on the output seconds, as Kling 4.0's.
+const HAPPYWAN_PRIME_HDR = { resolutions: ["4k"], addonCreditPrefix: "happywan-prime-hdr" } as const
 // Vidu Q4 — the reference-to-video enum (docs.kie.ai/market/vidu-q4/reference-to-video,
 // default 16:9). The image-to-video endpoint takes NO aspect ratio: its output
 // inherits the start frame's shape, so these apply to reference runs only.
@@ -3521,10 +3552,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "alibaba",
     label: "HappyWan Prime",
     series: "HappyWan",
-    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound, 2-45s range and video edits at a higher per-second rate; reference videos are billed at a lower input rate.",
+    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound, 2-45s range and video edits at a higher per-second rate, plus 4K (with an HDR option and the UHD and DCI frames); reference videos are billed at a lower input rate.",
     useCases: ["motion", "narrative", "long-form"],
-    features: ["end-frame", "audio", "reference-image", "reference-to-video"],
-    aspectRatios: VIDEO_RATIOS_HAPPYWAN,
+    features: ["end-frame", "audio", "reference-image", "reference-to-video", "hdr"],
+    aspectRatios: VIDEO_RATIOS_HAPPYWAN_PRIME,
+    limitedAspectRatios: HAPPYWAN_PRIME_LIMITED_RATIOS,
+    valueLabels: { UHD: "UHD 16:9 (3840×2160)", DCI: "DCI 17:9 (4096×2160)" },
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
@@ -3533,7 +3566,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
     // decided 2026-12-10): the declared `extend` only its recipe sends.
     recipeTaskTypes: ["extend"],
-    resolutions: ["480p", "720p", "1080p"],
+    // 4K (decided 2026-12-19): 10-bit HEVC, kept as the original beside an SDR
+    // preview; HDR (PQ) at 4K only. A Generate Video run and Extend Video's own
+    // entry render it; an edit and a Generate Video Pro segment never do.
+    resolutions: ["480p", "720p", "1080p", "4k"],
+    generateOnlyResolutions: ["4k"],
+    hdr: HAPPYWAN_PRIME_HDR,
     noSeed: true,
     pricing: [
       { identifier: "happywan-prime", credits: 518, note: "default 5s 720p — see :Ns:res variants for exact" },
@@ -3545,6 +3583,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "happywan-prime:45s:1080p", credits: 10485, note: "45s 1080p (max)" },
       { identifier: "happywan-prime-ref-video:5s:720p", credits: 311, note: "5s of reference video at 720p (the input rate, beside the output's own row)" },
       { identifier: "happywan-prime-ref-video:45s:1080p", credits: 6291, note: "45s of reference video at 1080p (max)" },
+      { identifier: "happywan-prime:5s:4k", credits: 2122, note: "5s 4K" },
+      { identifier: "happywan-prime:45s:4k", credits: 19098, note: "45s 4K (max)" },
+      { identifier: "happywan-prime-hdr:5s:4k", credits: 333, note: "HDR add-on, 5s at 4K (on the output seconds, beside the clip's own price)" },
+      { identifier: "happywan-prime-ref-video:5s:4k", credits: 1290, note: "5s of reference video at 4K" },
     ],
   },
   "wan-i2v": {
@@ -4332,11 +4374,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does (decided
   // 2026-12-10): the source's last 10 s declared as an extension
   // (`reference_task_type: "extend"`), no start image, generated on HappyWan
-  // or HappyWan Prime, 2–45 s added at 480p / 720p / 1080p with a sound
-  // switch. Its own entry, so a deployment can withhold or release it apart
-  // from HappyWan generation. Charged per second of video sent and added, at
-  // its resolution's row, the price of two seconds added; Prime's seconds
-  // sent count at 0.6 of a second added (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
+  // or HappyWan Prime, 2–45 s added at 480p / 720p / 1080p (Prime also 4K,
+  // on a 4K source) with a sound switch. Its own entry, so a deployment can
+  // withhold or release it apart from HappyWan generation. Charged per second
+  // of video sent and added, at its resolution's row, the price of two
+  // seconds added; Prime's seconds sent count at 0.6 of a second added, 0.608
+  // at 4K (`seedanceExtendSentSecondWeight`).
   "happywan-extend": {
     id: "happywan-extend",
     kind: "video",
@@ -4367,19 +4410,23 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "alibaba",
     label: "HappyWan Prime Extend",
     series: "HappyWan",
-    description: "Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more.",
+    description: "Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, or at 4K for a source that is already 4K, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more.",
     useCases: ["extend", "long-form"],
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
-    resolutions: ["480p", "720p", "1080p"],
+    // 4K (decided 2026-12-19): only for a source that is already 4K, as
+    // Seedance 2.5 Extend's (`seedanceExtend4kSourceProblem`).
+    resolutions: ["480p", "720p", "1080p", "4k"],
     pricing: [
       // The default run (5 s added to a source of 10 s or more: 10 s sent at
       // 0.6 of a second added, plus 5 s added — 5.5 units of the two-second
       // row) at each resolution. A run is charged its own seconds:
-      // `happywan-prime-extend:<res>:per-2s` × (sent × 0.6 + added) ÷ 2.
+      // `happywan-prime-extend:<res>:per-2s` × (sent × 0.6 + added) ÷ 2; at
+      // 4K a second sent counts 0.608 of one added (5.54 units).
       { identifier: "happywan-prime-extend:720p:per-2s:5.5u", credits: 1106, note: "default run: 5s added at 720p to a source of 10s or more — priced per second sent and added" },
       { identifier: "happywan-prime-extend:480p:per-2s:5.5u", credits: 550, note: "5s added at 480p to a source of 10s or more" },
       { identifier: "happywan-prime-extend:1080p:per-2s:5.5u", credits: 2211, note: "5s added at 1080p to a source of 10s or more" },
+      { identifier: "happywan-prime-extend:4k:per-2s:5.54u", credits: 4061, note: "5s added at 4K to a 4K source of 10s or more" },
     ],
   },
   "seedance-2-0-extend": {
@@ -6307,6 +6354,20 @@ export interface ModelInputContext {
    * caller that does not pass `masked` because it moves other levers.
    */
   imageSetMasked?: boolean
+  /**
+   * The video run sends a start or end frame: a ratio its model never takes
+   * beside one (`limitedAspectRatios`) runs as its `otherwise`. Absent: the
+   * frames are not known here, and only the size is judged.
+   */
+  framed?: boolean
+  /**
+   * The person turned HDR on, on this node (the config panel's switch, the
+   * run strip's HDR choice): at a size HDR does not render, the size moves up
+   * to the first that does. Absent — a model switch, a workflow or MCP write,
+   * an import — HDR is turned off there and the size is kept (decided
+   * 2026-12-19), so nothing the person did not choose raises the price.
+   */
+  hdrRaisesSize?: boolean
 }
 
 /**
@@ -6911,22 +6972,89 @@ export function normalizeModelInput(
     out.background = undefined
   }
 
-  normalizeDynamicRange(m, input.dynamicRange, out, adjustments)
+  normalizeDynamicRange(m, input.dynamicRange, out, adjustments, context.hdrRaisesSize === true)
+
+  // A ratio this model takes only at some sizes, or never with a frame
+  // (`limitedAspectRatios`): after the size is final (HDR may have moved it).
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, context.framed === true, adjustments)
 
   return out
 }
 
 /**
+ * `aspectRatio` as a run at `resolution` renders it (`videoAspectRatioThatRenders`),
+ * the change said in `adjustments` when a limited ratio moves.
+ */
+function limitedAspectRatioAtRun(
+  modelId: string,
+  m: ModelCatalogEntry,
+  aspectRatio: string | undefined,
+  resolution: string | undefined,
+  framed: boolean,
+  adjustments: ModelInputAdjustment[],
+): string | undefined {
+  if (aspectRatio === undefined) return undefined
+  const renders = videoAspectRatioThatRenders(modelId, aspectRatio, { resolution, framed })
+  if (renders === aspectRatio) return aspectRatio
+  const rule = m.limitedAspectRatios![aspectRatio]!
+  adjustments.push({
+    field: "aspectRatio",
+    from: aspectRatio,
+    to: renders,
+    reason: `${m.label} renders "${aspectRatio}" at ${rule.resolutions.map((r) => r.toUpperCase()).join(" or ")} only, with no start or end frame — using "${renders}".`,
+  })
+  return renders
+}
+
+/**
+ * The aspect ratio a run of `provider` renders for the one it asks: the ratio
+ * itself, except a ratio the model takes only at some sizes and with no frame
+ * (catalog `limitedAspectRatios`, HappyWan Prime's `UHD` and `DCI`: 4K only,
+ * decided 2026-12-19) asked at another size (`resolution`, catalog spelling;
+ * none, or one not listed, renders the model's unlisted size) or beside a
+ * start or end frame (`framed`), which renders its `otherwise` ratio. The ONE
+ * rule the request builder, `normalizeModelInput` and the editor's menu read.
+ */
+export function videoAspectRatioThatRenders(
+  provider: string | undefined,
+  aspectRatio: string,
+  run: { readonly resolution: string | undefined; readonly framed: boolean },
+): string {
+  const entry = provider ? MODEL_CATALOG[provider] : undefined
+  const rule = entry?.limitedAspectRatios?.[aspectRatio]
+  if (!entry || !rule) return aspectRatio
+  const asked = explicitFourKOf(provider, run.resolution) ?? run.resolution?.trim().toLowerCase()
+  const listed = asked ? entry.resolutions?.find((r) => r.toLowerCase() === asked) : undefined
+  const rendered = listed ?? entry.unlistedResolutionRendersAs ?? entry.defaultResolution ?? entry.resolutions?.[0]
+  return !run.framed && rendered !== undefined && rule.resolutions.includes(rendered) ? aspectRatio : rule.otherwise
+}
+
+/**
+ * The sizes an edit (Video to Video) of `provider` renders: its catalog
+ * `resolutions` less its `generateOnlyResolutions` (HappyWan Prime's 4K,
+ * decided 2026-12-19). An edit asking another is refused before anything is
+ * held (`/v1/video-to-video`), and the editor's edit menu offers these only.
+ */
+export function videoEditResolutions(provider: string | undefined): readonly string[] {
+  const entry = provider ? MODEL_CATALOG[provider] : undefined
+  const all = entry?.resolutions ?? []
+  const only = entry?.generateOnlyResolutions ?? []
+  return only.length === 0 ? all : all.filter((r) => !only.includes(r))
+}
+
+/**
  * A video model's HDR setting (catalog `hdr`), after the size: dropped on a
  * model without the setting, an unknown value read as SDR, and HDR on a size
- * that does not render it (Kling 4.0 at 720p, or no size named: the 720p it
- * renders) moves the size up to the first that does (1080p) — what the editor
- * shows when HDR is turned on there. The run itself refuses that pair rather
- * than move it (`videoHdrResolutionProblem`); this is the write boundary's
- * correction, so a node written straight into workflow JSON shows the size and
- * price it will run at.
+ * that does not render it (Kling 4.0 at 720p, HappyWan Prime below 4K, or no
+ * size named: the size it renders) is turned off and the size kept (decided
+ * 2026-12-19): a model switch, a workflow or MCP write, an import never raise
+ * the size, and so the price, on their own. Only the person turning HDR on
+ * (`hdrRaisesSize`) moves the size up to the first HDR renders at. The run
+ * itself refuses the pair rather than fit it (`videoHdrResolutionProblem`);
+ * this is the write boundary's correction, so a node written straight into
+ * workflow JSON shows the size and price it will run at.
  */
-function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, out: NormalizedModelInput, adjustments: ModelInputAdjustment[]): void {
+function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, out: NormalizedModelInput, adjustments: ModelInputAdjustment[], hdrRaisesSize: boolean): void {
   if (asked === undefined) return
   if (!m.hdr) {
     adjustments.push({ field: "dynamicRange", from: asked, to: undefined, reason: `${m.label} has no HDR setting — the value was dropped.` })
@@ -6944,6 +7072,16 @@ function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, 
   const hdrSizes = m.hdr.resolutions
   const rendered = out.resolution ?? m.unlistedResolutionRendersAs ?? m.defaultResolution ?? m.resolutions?.[0]
   if (rendered !== undefined && hdrSizes.some((r) => sameOptionValue(r, rendered))) return
+  if (!hdrRaisesSize) {
+    adjustments.push({
+      field: "dynamicRange",
+      from: asked,
+      to: "sdr",
+      reason: `${m.label} renders HDR at ${hdrSizes.join(" or ")} only, not ${rendered ?? "this size"} — HDR was turned off and the size kept.`,
+    })
+    out.dynamicRange = "sdr"
+    return
+  }
   const to = hdrSizes[0]!
   adjustments.push({
     field: "resolution",
@@ -7271,6 +7409,11 @@ export function normalizeVideoRequestParams(
       out.resolution = next
     }
   }
+
+  // A ratio the model renders only at some sizes (HappyWan Prime's UHD and
+  // DCI, 4K only): judged on the size alone here; the request builder also
+  // judges the frames the run sends.
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, false, out.adjustments)
 
   return out
 }

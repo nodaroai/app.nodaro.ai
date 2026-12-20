@@ -592,9 +592,10 @@ describe("extend_video verb", () => {
     expect(properties.reference_image_urls.description).not.toContain("kling-4-extend")
     expect(properties.generate_audio.description).toContain(`(${seedance} / happywan-extend / happywan-prime-extend / pixverse-v6-extend only`)
     expect(properties.generate_audio.description).not.toContain("kling-4-extend")
-    // Seedance 2.5 Extend also renders 4k on a 4K source (decided 2026-11-25).
-    expect(properties.resolution.description).toContain("seedance-2-5-extend: 480p, 720p, 1080p or 4k")
-    expect(properties.resolution.description).toContain("seedance-2-0-extend / happywan-extend / happywan-prime-extend: 480p, 720p or 1080p")
+    // Seedance 2.5 Extend also renders 4k on a 4K source (decided 2026-11-25), and so
+    // does HappyWan Prime Extend (decided 2026-12-19).
+    expect(properties.resolution.description).toContain("seedance-2-5-extend / happywan-prime-extend: 480p, 720p, 1080p or 4k")
+    expect(properties.resolution.description).toContain("seedance-2-0-extend / happywan-extend: 480p, 720p or 1080p")
     expect(properties.resolution.description).toContain("seedance-2-5-flash-extend: 480p or 720p")
     expect(properties.duration.description).toContain("seedance-2-5-flash-extend 4–30 seconds (default 8)")
     expect(properties.resolution.description).toContain("kling-4-extend: 720p or 1080p")

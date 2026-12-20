@@ -3719,6 +3719,12 @@ so a value the model doesn't support is ignored, never a 400:
   / `1:1` / `21:9` / `4:3`; native audio is always on (`sound` is ignored); no
   `seed`; `prompt` up to 8,000 characters. Priced per second on one ladder per
   resolution. Not available on the free tier.
+- **Named 4K frames:** `aspectRatio: "UHD"` (3840×2160) and `"DCI"`
+  (4096×2160) are HappyWan Prime's 4K frames. On any other model,
+  `POST /v1/generate-video`, `POST /v1/text-to-video` and `POST /v1/quote`
+  answer `400` `aspect_ratio_unsupported` before anything is reserved, and a
+  workflow run refuses the node the same way; the frame is never moved to
+  another ratio.
 - **HDR on both Kling 4.0 ids:** `dynamicRange` is `sdr` (default) or `hdr`
   (on `POST /v1/generate-video` and `POST /v1/text-to-video`). `hdr` renders
   HEVC 10-bit, BT.2020, HLG, at `1080p` or `4k` only. `hdr` at `720p`, or with
