@@ -5113,6 +5113,46 @@ its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
 
+### Write Video Analysis prompts
+
+Start with `POST /v1/video-analysis` using `{"videoUrl":"https://example.com/clip.mp4","llmModel":"lite"}`.
+Use `"smart"` for multiple passes or `"lite"` for one pass per segment.
+See [Video Analysis](nodes/processing-video/video-analysis.md) for input options and pricing.
+Wait for completion using `GET /v1/jobs/{jobId}`. Reuse that job ID to write
+prompts without submitting a second analysis.
+
+`POST /v1/video-analysis/prompts` accepts your own completed Smart or Lite job.
+The server loads the analysis, constructs the writer request and returns
+`{ "jobId": "…" }`. No system message or output schema is required.
+
+```json
+{
+  "analysisJobId": "00000000-0000-4000-8000-000000000001",
+  "promptQuoteCredits": 70,
+  "ranges": [{"startSec": 0, "endSec": 10}, {"startSec": 15, "endSec": 30}],
+  "references": ["character", "object"],
+  "targetSeconds": 20,
+  "maxSeconds": 10,
+  "instructions": "Keep the original dialogue."
+}
+```
+
+Only `analysisJobId` and `promptQuoteCredits` are required. Omit `ranges` for the
+entire source or give up to 100 chronological, non-overlapping intervals in
+seconds. The example selects 25 seconds, retimes them to 20 seconds total
+and limits each output clip to 10 seconds. Omit `maxSeconds` for automatic
+splitting or choose a whole number from 2 through 45. Omit `targetSeconds`
+to keep the selection length. Optional `instructions` accept up to 4,000 characters.
+Use `references` for numbered placeholders as described below.
+
+Quote `video-prompt:25s` for this example. Pass the current price or zero to
+request only a free prompt. A stale paid quote returns 409. Invalid controls
+return 400 and unavailable sources return 422. If a selection is too large,
+split it into shorter sections. Poll the new job and read
+`output_data.output.clips[]`. Each clip has `prompt` and an absolute `endMs`
+on the output timeline. The first starts at zero, subsequent clips at the
+previous end. This writes text only.
+
 #### Speech and vocals in Video Analysis
 
 When recreating a section, the prompt writer uses the source analysis to

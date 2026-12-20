@@ -678,6 +678,7 @@ const OPEN_STRUCTURED_LLM =
 /** Routes with a model field that takes any string the judge sees verbatim, by field — and why that is safe. */
 const OPEN_MODEL_FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "POST /v1/llm/structured": { llmModel: OPEN_STRUCTURED_LLM },
+  "POST /v1/video-analysis/prompts": { llmModel: "The server fixes the writer before the structured model guard runs. The request schema rejects a caller-supplied model." },
   "POST /v1/llm/structured/jobs": { llmModel: OPEN_STRUCTURED_LLM },
   "POST /v1/prompt-helper/wizard": {
     provider:

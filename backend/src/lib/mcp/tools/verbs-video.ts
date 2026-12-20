@@ -98,11 +98,7 @@ const soundArg = (ids: readonly string[]) =>
     "(silent: true, trim_end_frames: 0).",
   )
 
-// The ONE analysis quality the video_analysis tool runs. This tool offers no
-// tier choice, so every video_analysis call is Smart, the accuracy tier; the
-// REST route, the SDK and the Video Analysis node (in the editor, and in
-// workflows run over MCP) keep every tier. Smart always refines its merged
-// result, so the tool never sends a `selectionMode` either.
+// Keep existing calls on Smart. Only an explicit quality can opt into Lite.
 const MCP_VIDEO_ANALYSIS_TIER: VideoAnalysisTier = "smart"
 
 // Credit hint for the video_analysis tool description — the CHARGED price of
@@ -3308,11 +3304,12 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "**Source** — pass EXACTLY ONE of `video_asset_id`, `video_url`, or " +
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
-        `**Pricing** — this tool always runs the ${VIDEO_ANALYSIS_TIER_LABELS[MCP_VIDEO_ANALYSIS_TIER]} analysis ` +
-        "(the highest-accuracy tier), billed per started second. Example prices for (" +
+        `**Pricing** — the default is ${VIDEO_ANALYSIS_TIER_LABELS[MCP_VIDEO_ANALYSIS_TIER]} analysis ` +
+        "(the highest-accuracy tier), billed per started second. Lite costs 60% of regular Smart, rounded up. Smart prices for (" +
         `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `${b}s`).join(" / ")}): ` +
         `${videoAnalysisPricingHint()}.`,
       inputSchema: {
+        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations."),
         video_asset_id: z.string().uuid().optional().describe("Nodaro video job id or uploaded-asset id."),
         video_url: z.string().url().optional().describe("Direct URL of a video file."),
         youtube_url: z.string().optional().describe("YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams."),
@@ -3402,12 +3399,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       const payload: Record<string, unknown> = {
         ...(videoUrl ? { videoUrl } : {}),
         ...(args.youtube_url ? { youtubeUrl: args.youtube_url } : {}),
-        // Always the one tier this tool runs, and no selectionMode (Smart
-        // always refines). A caller still sending the retired llm_model /
-        // selection_mode never reaches here with them: the SDK's input parse
-        // drops keys the schema does not declare.
-        llmModel: MCP_VIDEO_ANALYSIS_TIER,
-        ...(args.variations ? { variations: true } : {}),
+        llmModel: args.quality ?? MCP_VIDEO_ANALYSIS_TIER,
+        ...(args.variations && args.quality !== "lite" ? { variations: true } : {}),
         ...(args.music_video ? { musicVideo: true } : {}),
         ...(args.translate_speech_to_english ? { translateSpeechToEnglish: true } : {}),
         ...(args.translate_on_screen_text_to_english ? { translateOnScreenTextToEnglish: true } : {}),
@@ -3422,10 +3415,42 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         widgetKind: "generic",
         widgetData: {
           prompt: args.analysis_focus ? args.analysis_focus.slice(0, 80) : "(video analysis)",
-          model: MCP_VIDEO_ANALYSIS_TIER,
+          model: args.quality ?? MCP_VIDEO_ANALYSIS_TIER,
         },
       })
     },
+  )
+
+  server.registerTool(
+    "video_analysis_prompts",
+    {
+      title: "Write video prompts",
+      description: "Write prompts from your completed Smart or Lite job. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for output_data.output.clips.",
+      inputSchema: {
+        analysis_job_id: z.string().uuid(),
+        prompt_quote_credits: z.number().int().nonnegative().describe("Confirmed prompt price, or 0 for an eligible free prompt."),
+        ranges: z.array(z.object({ start_sec: z.number().min(0), end_sec: z.number().positive() })).min(1).max(100).optional().describe("Ordered, non-overlapping source intervals in seconds."),
+        references: z.array(z.enum(["character", "location", "object"])).min(1).max(3).optional().describe("Use numbered placeholders for these categories."),
+        target_seconds: z.number().int().min(2).max(1200).optional().describe("Total output duration, 10% to 200% of the selection."),
+        max_seconds: z.number().int().min(2).max(45).optional().describe("Maximum seconds per clip. Omit for automatic splitting."),
+        instructions: z.string().max(4000).optional(),
+      },
+      outputSchema: JOB_OUTPUT_SCHEMA,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      _meta: uiMeta(WIDGET_URI.jobAuto),
+    },
+    async args => dispatchJob(fastify, session, {
+      url: "/v1/video-analysis/prompts",
+      payload: {
+        analysisJobId: args.analysis_job_id, promptQuoteCredits: args.prompt_quote_credits,
+        ranges: args.ranges?.map(r => ({ startSec: r.start_sec, endSec: r.end_sec })),
+        references: args.references, targetSeconds: args.target_seconds, maxSeconds: args.max_seconds,
+        instructions: args.instructions, mcp_client: session.clientName, userId: session.userId,
+      },
+      label: "Video prompts",
+      widgetKind: "generic",
+      widgetData: { prompt: args.instructions || "(video prompts)" },
+    }),
   )
 
   // ── video_audit ──

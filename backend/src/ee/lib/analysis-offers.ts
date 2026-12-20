@@ -27,7 +27,7 @@ export function promptGrant(req: FastifyRequest) {
   return grants.get(req)
 }
 export async function checkPromptGrant(req: FastifyRequest, route: string, userId: string) {
-  if (route !== "/v1/llm/structured/jobs") return false
+  if (route !== "/v1/llm/structured/jobs" && route !== "/v1/video-analysis/prompts") return false
   const source = promptSource(req.body)
   if (!source) return false
   const { data, error } = await supabase.from("jobs").select("id, tier:input_data->>llmModel").eq("id", source).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null)
@@ -43,7 +43,7 @@ export async function checkPromptGrant(req: FastifyRequest, route: string, userI
 // A quote only confirms what was shown. Never use the submitted price as
 // the amount to reserve. A lost free offer must not become a paid request.
 export function promptCharge(req: FastifyRequest, route: string) {
-  if (route !== "/v1/llm/structured/jobs") return
+  if (route !== "/v1/llm/structured/jobs" && route !== "/v1/video-analysis/prompts") return
   const body = req.body as { origin?: string; schemaName?: string; input?: string; promptQuoteCredits?: number } | undefined
   if (body?.origin !== "video-analysis" || body.schemaName !== "video_prompts") return
   const grant = promptGrant(req)

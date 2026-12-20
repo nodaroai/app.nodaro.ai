@@ -4,7 +4,10 @@ import { sampleBeats, shotEvidence, promptEvidence } from "../video-prompt-evide
 
 const { read, frames } = vi.hoisted(() => ({ read: vi.fn(), frames: vi.fn() }))
 vi.mock("../supabase.js", () => ({ supabase: { from: () => ({
-  select() { return this }, eq() { return this }, is() { return this }, maybeSingle: read,
+  select() { return this }, eq() { return this }, is() { return this }, in(key: string, tiers: string[]) {
+    expect([key, tiers]).toEqual(["input_data->>llmModel", ["smart", "lite"]])
+    return this
+  }, maybeSingle: read,
 }) } }))
 vi.mock("../video-prompt-grid.js", () => ({ frameGrid: frames }))
 vi.mock("../video-prompt-source.js", () => ({ promptSource: () => "verified-id" }))

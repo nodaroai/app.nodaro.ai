@@ -8,6 +8,9 @@
 export { LlmResource } from "../resources/llm.js"
 
 export type {
+  AnalyzeVideoInput,
+  VideoAnalysisPromptsInput,
+  VideoAnalysisPromptSet,
   LlmStructuredInput,
   LlmStructuredResult,
   LlmStructuredJobInput,

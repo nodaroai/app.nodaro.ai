@@ -1,3 +1,4 @@
+import { videoAnalysisCommand } from "./commands/video-analysis.js"
 import { Command } from "commander"
 import { authCommand } from "./commands/auth.js"
 import { projectsCommand } from "./commands/projects.js"
@@ -75,6 +76,7 @@ program.addCommand(nodesCommand())
 program.addCommand(jobsCommand())
 program.addCommand(galleryCommand())
 program.addCommand(videoProCommand())
+program.addCommand(videoAnalysisCommand())
 program.addCommand(executionsCommand())
 program.addCommand(charactersCommand())
 program.addCommand(promptCommand())

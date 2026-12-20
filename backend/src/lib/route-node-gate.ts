@@ -124,6 +124,7 @@ export const ROUTE_NODES: Readonly<Record<string, string | BodyResolver>> = Obje
   // capability: a deployment that offers no text generation offers none of them.
   "/v1/llm/structured": "llm-chat",
   "/v1/llm/structured/jobs": "llm-chat",
+  "/v1/video-analysis/prompts": "video-analysis",
   "/v1/llm-suggest-description": "llm-chat",
   // A use-case node's fixed fee, for a client that plans and cuts its result itself (Edit with AI): the node named in the body.
   "/v1/use-case-fee": (body) => (typeof body.type === "string" ? [body.type] : []),

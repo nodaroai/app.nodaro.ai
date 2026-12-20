@@ -41,11 +41,12 @@ it("does not confer the rate from origin or schema name alone", async () => {
   digest.mockReturnValue("different")
   expect(promptSource(req.body)).toBeUndefined()
 })
-it.each([true, false])("shares the prompt offer only when Lite can claim it (%s)", async litePrompt => {
+it.each([route, "/v1/video-analysis/prompts"].flatMap(path => [true, false].map(litePrompt => ({ path, litePrompt }))))(
+  "shares the Lite offer on $path when eligible ($litePrompt)", async ({ path, litePrompt }) => {
   lookup.mockResolvedValueOnce({ data: { id: source, tier: "lite" } })
   rpc.mockResolvedValueOnce({ data: { freePrompt: true, litePrompt } })
   const req = request()
-  expect(await checkPromptGrant(req, route, "user")).toBe(litePrompt)
+  expect(await checkPromptGrant(req, path, "user")).toBe(litePrompt)
   expect(promptGrant(req)).toEqual({ source, free: litePrompt })
   expect(isSmartCharge("video-analysis:lite:5s")).toBe(false)
 })
