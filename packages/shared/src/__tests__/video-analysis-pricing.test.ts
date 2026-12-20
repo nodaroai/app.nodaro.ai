@@ -8,7 +8,7 @@ import {
   buildVideoAuditCreditId, videoAuditCreditsForBucket, bucketSecondsFromAuditCreditId,
 } from "../video-analysis-pricing.js"
 import {
-  VIDEO_ANALYSIS_LLM_MODELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_TIER_ORDER,
+  VIDEO_ANALYSIS_LLM_MODELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_TIER_ORDER, videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS,
   VIDEO_ANALYSIS_MIXED_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS,
   DEFAULT_VIDEO_ANALYSIS_TIER, DEFAULT_VIDEO_ANALYSIS_MODEL, resolveVideoAnalysisModel,
 } from "../llm-models.js"
@@ -82,13 +82,18 @@ describe("video-analysis-pricing", () => {
       expect(VIDEO_ANALYSIS_LLM_MODELS).toContain(m)
       expect(Object.keys(VIDEO_ANALYSIS_TIERS)).toContain(tier)
     }
-    // TIER_ORDER = model-backed tiers + mixed roll-plan tiers, exactly.
-    expect(new Set(VIDEO_ANALYSIS_TIER_ORDER)).toEqual(
+    expect(VIDEO_ANALYSIS_TIER_ORDER).toEqual(["smart", "lite"])
+    expect(new Set(Object.keys(VIDEO_ANALYSIS_TIER_LABELS))).toEqual(
       new Set([...Object.keys(VIDEO_ANALYSIS_TIERS), ...VIDEO_ANALYSIS_MIXED_TIERS]),
     )
     // Mixed tiers are SENTINELS, never model ids — a mixed id leaking into the
     // model list would break the roll-plan dispatch in the analysis engine.
     for (const t of VIDEO_ANALYSIS_MIXED_TIERS) expect(VIDEO_ANALYSIS_LLM_MODELS).not.toContain(t)
+  })
+
+  it("keeps comparison tiers available only to the admin picker", () => {
+    expect(videoAnalysisTierOptions(false)).toEqual(["smart", "lite"])
+    expect(new Set(videoAnalysisTierOptions(true))).toEqual(new Set(["smart", "lite", "fast", "ultra", "pro", "mixed", "mixed-fast"]))
   })
 
   it("fast tier never prices above pro in any bucket", () => {

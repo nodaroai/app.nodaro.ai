@@ -42,7 +42,7 @@ export interface LlmStructuredJobInput extends LlmStructuredInput {
    *  to `input` before the LLM call. */
   videoUrl?: string
   /** Analysis options, handed to the analysis route unchanged (its tiers). */
-  videoAnalysis?: { llmModel?: string; selectionMode?: "choose" | "combine" }
+  videoAnalysis?: { llmModel?: AnalyzeVideoInput["llmModel"] }
   /** Draft from THIS finished `video-analysis` job of yours instead of
    *  analyzing `videoUrl` again: no second analysis, no second analysis
    *  charge — a retry after a failed draft, another model, different

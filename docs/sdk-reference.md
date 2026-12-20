@@ -12770,6 +12770,8 @@ On a personal balance, `analysisOffers.freePrompt` indicates one remaining first
 
 ## Video Analysis and prompt writing
 
+Lite creates a shot list in one tuned pass. Smart uses multiple models and passes for detailed recreation. Both check timing automatically. See [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis) for selecting shots and adjusting duration.
+
 `client.llm.analyzeVideo` takes a direct `videoUrl` or a `youtubeUrl` and
 `llmModel` (`smart` by default or `lite`). Both methods return a job ID.
 Use your own completed analysis as the input to the writer.

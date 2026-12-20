@@ -70,7 +70,8 @@ import { characterMentionSlug, characterMentionableAssetArrays, entityImageUrl, 
 import { sourceCharacterNames, sourceOriginId } from "./source-character-names"
 import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference } from "@nodaro/shared/types"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
-import { VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
+import { useAuth } from "@/hooks/use-auth"
+import { videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
 import { uiResolutionFill } from "@nodaro/shared/video"
@@ -6484,7 +6485,8 @@ function formatProbedDuration(sec: number): string {
 export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysisNodeData>) {
   const t = useT()
   const localizeTier = useLocalizeOptionLabel()
-  // Show the quality tier; a legacy raw model id falls back to the default tier.
+  const { isAdmin } = useAuth()
+  const tiers = videoAnalysisTierOptions(isAdmin)
   const tier = isVideoAnalysisTier(data.llmModel ?? "") ? (data.llmModel as string) : DEFAULT_VIDEO_ANALYSIS_TIER
   // FAIL-SAFE write-back (Provider Enum Sync pitfall 12b): a pre-tier node
   // stores a RAW model id ("gemini-3-flash"). Without this, the dropdown
@@ -6566,7 +6568,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {VIDEO_ANALYSIS_TIER_ORDER.map((tier) => (
+            {tiers.map((tier) => (
               <SelectItem key={tier} value={tier}>
                 {localizeTier(VIDEO_ANALYSIS_TIER_LABELS[tier])}
               </SelectItem>
@@ -6576,8 +6578,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       </div>
       {/* reasoning-effort selector deliberately absent: video-analysis models expose no effort levels (v1) */}
 
-      {tier !== "lite" && <>
-      {/* Best-of-N result strategy */}
+      {isAdmin && tier !== "lite" && tier !== "smart" && (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="video-analysis-selection">{t("vidcfg.resultSelection")}</Label>
         <Select
@@ -6597,6 +6598,8 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
         </p>
       </div>
 
+      )}
+      {tier !== "lite" && <>
       {/* Cast variations opt-in. Off (the default) omits the field entirely so
           the request body is byte-identical to the pre-feature build. The
           warning copy is honest about the measured smart-tier recall trade

@@ -5117,8 +5117,7 @@ its result on a job row too, but only tells you the id with the answer.)
   While the analysis runs `output_data.stage` is `"analyzing"` and `progress`
   mirrors it; then `"drafting"`. The finished row carries `analysisJobId`
   and `analysisCredits` beside the output.
-- `videoAnalysis` — `{ llmModel?, selectionMode? }`, handed to the analysis
-  route unchanged (its tier names and vocabulary; only with `videoUrl`).
+- `videoAnalysis` — with `videoUrl`, set `llmModel` to `lite` or `smart` for [Video Analysis](nodes/processing-video/video-analysis.md).
 
 Credits: the LLM step's hold is reserved at creation under `llm-structured:<model>`
 (`:direct` on the provider's own API) and settled on what the draft used,

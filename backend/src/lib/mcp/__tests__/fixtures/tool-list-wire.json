@@ -1,13 +1,13 @@
 {
   "cloud/every-scope": {
     "tools": 280,
-    "bytes": 612840,
-    "sha256": "bad7a89e687f578599df873e98f8b1aa9b1e74b33e6072875d02478daf272fcf"
+    "bytes": 612604,
+    "sha256": "003b121a279849c10912f72bcc5e0f2a52bb3e607c7f7221e2a57cbe7697fbaa"
   },
   "cloud/all": {
     "tools": 263,
-    "bytes": 591261,
-    "sha256": "49d2ee28c7191958e038c57b863045af548229d16e85a11dda109b73ecee1c54"
+    "bytes": 591025,
+    "sha256": "469bd57f4a7f9ab29b21c96751e4514c5359cb3b70fd9856408db9dd85f0fdb5"
   },
   "cloud/jobs": {
     "tools": 28,
@@ -21,13 +21,13 @@
   },
   "community/every-scope": {
     "tools": 205,
-    "bytes": 476240,
-    "sha256": "987073868138f4da78909b0f8b49bfe95c56122444b70e612c0d0174f11e12d0"
+    "bytes": 476004,
+    "sha256": "3363978841543c2cbd35dceeed89a24d0b4c2c5a73ccaf54370f21069eb97d2c"
   },
   "community/all": {
     "tools": 203,
-    "bytes": 473935,
-    "sha256": "a36b5c40024898374efa394e6b2f27b83fdef8e6d7e1bb6cc9273df96f4e8870"
+    "bytes": 473699,
+    "sha256": "34848843c43b11de4feef68b7b60e88e542d18f405b47be9807acb9b9ef50696"
   },
   "community/none": {
     "tools": 10,
@@ -36,57 +36,57 @@
   },
   "cloud/every-scope+crew": {
     "tools": 282,
-    "bytes": 620648,
-    "sha256": "279acb0088fe62698c30ef33cee734dcb1ea60a3d3a8912a39136dff6e819a12"
+    "bytes": 620412,
+    "sha256": "fd72184706ba101eb6716bf516514bccd1055a7293abe6060a2588f2ccbeee59"
   },
   "cloud/all+crew": {
     "tools": 263,
-    "bytes": 591261,
-    "sha256": "49d2ee28c7191958e038c57b863045af548229d16e85a11dda109b73ecee1c54"
+    "bytes": 591025,
+    "sha256": "469bd57f4a7f9ab29b21c96751e4514c5359cb3b70fd9856408db9dd85f0fdb5"
   },
   "community/every-scope+crew": {
     "tools": 205,
-    "bytes": 476240,
-    "sha256": "987073868138f4da78909b0f8b49bfe95c56122444b70e612c0d0174f11e12d0"
+    "bytes": 476004,
+    "sha256": "3363978841543c2cbd35dceeed89a24d0b4c2c5a73ccaf54370f21069eb97d2c"
   },
   "cloud/every-scope+runs": {
     "tools": 284,
-    "bytes": 619405,
-    "sha256": "b0619c9f50bdf3b6f7cd1d06e6d70d23fe0af66405b07edc0dec623c145fa030"
+    "bytes": 619169,
+    "sha256": "5ab2145ebf0075fd2d07139383715ac038f095084b2662870623447ea5d00ab9"
   },
   "cloud/all+runs": {
     "tools": 263,
-    "bytes": 591261,
-    "sha256": "49d2ee28c7191958e038c57b863045af548229d16e85a11dda109b73ecee1c54"
+    "bytes": 591025,
+    "sha256": "469bd57f4a7f9ab29b21c96751e4514c5359cb3b70fd9856408db9dd85f0fdb5"
   },
   "community/every-scope+runs": {
     "tools": 205,
-    "bytes": 476240,
-    "sha256": "987073868138f4da78909b0f8b49bfe95c56122444b70e612c0d0174f11e12d0"
+    "bytes": 476004,
+    "sha256": "3363978841543c2cbd35dceeed89a24d0b4c2c5a73ccaf54370f21069eb97d2c"
   },
   "cloud/every-scope+crew+runs": {
     "tools": 286,
-    "bytes": 627213,
-    "sha256": "ef483f91fdc9807404226825a17f870735c61ca0e633be26136669a23fd7365c"
+    "bytes": 626977,
+    "sha256": "705b53f9c5a57b08f09225c81ee70efc6704953cdd81d02860aa4e9ced0df5a7"
   },
   "cloud/every-scope+projects": {
     "tools": 282,
-    "bytes": 616984,
-    "sha256": "9acfc12e377a3760a519c89beff2dfa98c38f1ac0ceb570490d4b0dcc912f8c3"
+    "bytes": 616748,
+    "sha256": "badf457b9e53df2d41a5cee05d196596b3793ea3e8e6a574b476052d6ebcf10b"
   },
   "cloud/all+projects": {
     "tools": 263,
-    "bytes": 591261,
-    "sha256": "49d2ee28c7191958e038c57b863045af548229d16e85a11dda109b73ecee1c54"
+    "bytes": 591025,
+    "sha256": "469bd57f4a7f9ab29b21c96751e4514c5359cb3b70fd9856408db9dd85f0fdb5"
   },
   "community/every-scope+projects": {
     "tools": 205,
-    "bytes": 476240,
-    "sha256": "987073868138f4da78909b0f8b49bfe95c56122444b70e612c0d0174f11e12d0"
+    "bytes": 476004,
+    "sha256": "3363978841543c2cbd35dceeed89a24d0b4c2c5a73ccaf54370f21069eb97d2c"
   },
   "cloud/every-scope+crew+runs+projects": {
     "tools": 288,
-    "bytes": 631357,
-    "sha256": "a982ecc4ac22df1e35fa3ea70e7ca3463cf8137fc5900cd65cd6966864b860d8"
+    "bytes": 631121,
+    "sha256": "523436c46da118e0aa339c93ebb0ffd5fe721dcac1d7f14e1e2619417156078d"
   }
 }

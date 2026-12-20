@@ -1536,16 +1536,6 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       defaultValue: DEFAULT_VIDEO_ANALYSIS_TIER,
       options: VIDEO_ANALYSIS_TIER_ORDER.map((t) => ({ value: t, label: VIDEO_ANALYSIS_TIER_LABELS[t] })),
     },
-    {
-      field: "selectionMode",
-      ariaLabel: tx("vidcfg.resultSelection"),
-      icon: Layers,
-      defaultValue: "choose",
-      options: [
-        { value: "choose", label: tx("vidcfg.choose"), description: tx("node.keepTheStrongestPass") },
-        { value: "combine", label: tx("vidcfg.combine"), description: tx("node.foldInEveryPass") },
-      ],
-    },
   ],
   // ── Reference Sheet — top-level `type` + `skin` (flat fields the strip can
   // address). `aspect`/`withText`/`showLabels` live under `flavour` (nested) so

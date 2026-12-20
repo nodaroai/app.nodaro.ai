@@ -2069,13 +2069,14 @@ passing zero or more than one returns a tool error naming what was provided.
 Maximum duration is **10 minutes** (600s) for any source; YouTube live streams
 are rejected.
 
-**Analysis quality** defaults to Smart. Choose `quality: "lite"` for one pass per segment with timing correction. Lite ignores cast variations. Both modes accept the same source inputs. See the [Video Analysis node](../nodes/processing-video/video-analysis.md) for the other workflow tiers and REST `llmModel` values.
+**Analysis quality** accepts `quality: "lite"` or `quality: "smart"` (default). Only Smart supports cast variations. Lite creates a shot list in one tuned pass. Smart uses multiple models and passes for detailed recreation. Both check timing automatically. See [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis) for selecting shots and adjusting duration.
 
-**Pricing** — Smart charges per started second. The examples below are for those exact durations.
+**Pricing** — Both modes charge per started second of source video.
 
 | Tier | 60s | 180s | 360s | 600s |
 |------|------|-------|-------|-------|
-| `smart` (highest accuracy) | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 1528<!-- credits: video-analysis:smart:360s --> | 2499<!-- credits: video-analysis:smart:600s --> |
+| `lite` | 360<!-- credits: video-analysis:lite:60s --> | 480<!-- credits: video-analysis:lite:180s --> | 917<!-- credits: video-analysis:lite:360s --> | 1500<!-- credits: video-analysis:lite:600s --> |
+| `smart` | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 1528<!-- credits: video-analysis:smart:360s --> | 2499<!-- credits: video-analysis:smart:600s --> |
 
 The tool description shows example prices at server start.
 `list_models` and `GET /v1/credits/model-cost` give

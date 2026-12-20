@@ -1037,6 +1037,8 @@ esac
 
 ## Video Analysis and prompt writing
 
+Lite creates a shot list in one tuned pass. Smart uses multiple models and passes for detailed recreation. Both check timing automatically. See [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis) for selecting shots and adjusting duration.
+
 Use a direct video URL or add `--youtube` for a page link. Smart is the default.
 The second command needs the completed analysis job ID and a confirmed quote
 for the selected source length. Replace the example price with the current

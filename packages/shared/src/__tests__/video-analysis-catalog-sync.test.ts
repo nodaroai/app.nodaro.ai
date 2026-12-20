@@ -37,6 +37,11 @@ const auditCatalogRows = Object.values(MODEL_CATALOG)
   .filter((r) => r.identifier.startsWith("video-audit"))
 
 describe("model catalog video-analysis pricing", () => {
+  it("publishes only Lite and Smart", () => {
+    const ids = Object.values(MODEL_CATALOG).filter(m => (m.modes as readonly string[]).includes("video-analysis")).map(m => m.id)
+    expect(ids.sort()).toEqual(["lite-video-analysis", "smart-video-analysis"])
+  })
+
   it("declares at least one row (guard is actually wired to something)", () => {
     expect(catalogRows.length).toBeGreaterThan(0)
   })

@@ -3959,7 +3959,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `quality` | string |  | Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations. One of `smart`, `lite`. |
+| `quality` | string |  | Smart (default) uses multiple models and passes for detailed recreation. Lite uses one tuned pass for a shot list. Both include automated timing checks. Cast variations require Smart. One of `smart`, `lite`. |
 | `video_asset_id` | string |  | Nodaro video job id or uploaded-asset id. |
 | `video_url` | string (URL) |  | Direct URL of a video file. |
 | `youtube_url` | string |  | YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams. |
