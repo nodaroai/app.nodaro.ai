@@ -13,6 +13,9 @@ import {
   isPixverseExtendProvider,
   isSeedanceExtendProvider,
   isTailExtendProvider,
+  isModelWithdrawn,
+  modelWithdrawnMessage,
+  WITHDRAWN_MODEL_IDS,
 } from "../model-constants.js"
 import { MODEL_CATALOG } from "../model-catalog.js"
 import {
@@ -698,5 +701,29 @@ describe("muse-video-2-extend", () => {
           .toBe(tailExtendCreditId(P, duration, res))
       }
     }
+  })
+})
+
+// Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): kept as an
+// Extend Video provider with its catalog entry and price rows, offered nowhere.
+describe("withdrawn models", () => {
+  it("Muse Video 2.0 Extend is the one withdrawn model, with its own refusal", () => {
+    expect(WITHDRAWN_MODEL_IDS).toEqual(["muse-video-2-extend"])
+    expect(isModelWithdrawn(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBe(true)
+    expect(modelWithdrawnMessage(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBe("Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.")
+    // Muse Video 2.0 generation is untouched.
+    expect(isModelWithdrawn("muse-video-2")).toBe(false)
+    expect(modelWithdrawnMessage("muse-video-2")).toBeUndefined()
+    // Never a prototype key, never a non-string.
+    expect(isModelWithdrawn("toString")).toBe(false)
+    expect(isModelWithdrawn(undefined)).toBe(false)
+  })
+
+  it("every withdrawn model keeps its code and catalog entry, and its entry is hidden from the docs", () => {
+    for (const id of WITHDRAWN_MODEL_IDS) {
+      expect(MODEL_CATALOG[id], id).toBeDefined()
+      expect(MODEL_CATALOG[id]!.docsHidden, id).toBe(true)
+    }
+    expect(EXTEND_VIDEO_PROVIDERS).toContain(MUSE_VIDEO_2_EXTEND_PROVIDER)
   })
 })

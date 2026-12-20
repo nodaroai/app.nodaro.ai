@@ -6,7 +6,8 @@
  * a page that never asks: a published app, a signed-out visitor), after a read
  * of it that failed, and once it has answered. Nothing is withheld before an
  * answer but a house model, and the readers that wait for the answer keep
- * waiting; once it answers, it decides.
+ * waiting; once it answers, it decides. A withdrawn model (`isModelWithdrawn`,
+ * decided 2026-12-20) is withheld in every state, whatever the answer says.
  *
  * These pin the behaviour as it was before the lists rule for a deployment
  * that sets lists (`availability-states-lists.test.tsx`), and must keep passing
@@ -16,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { renderHook } from "@testing-library/react"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
+import { WITHDRAWN_MODEL_IDS } from "@nodaro/shared/models"
 import { SCRAPER_ACTOR_LABELS, type ScraperActorId } from "@nodaro/shared/social"
 import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE } from "@nodaro/render-rules"
 import {
@@ -92,9 +94,9 @@ describe.each([
       expect(before).toEqual(expect.arrayContaining(["dubbing", "generate-video", "sticky-note"]))
     })
 
-    it("withholds exactly the house models, and does not restrict models", () => {
+    it("withholds exactly the house models and the withdrawn ones, and does not restrict models", () => {
       expect(HOUSE_MODELS.length).toBeGreaterThan(0)
-      expect(MODEL_IDS.filter(isModelUnavailable).sort()).toEqual([...HOUSE_MODELS].sort())
+      expect(MODEL_IDS.filter(isModelUnavailable).sort()).toEqual([...HOUSE_MODELS, ...WITHDRAWN_MODEL_IDS].sort())
       expect(modelRestrictionActive()).toBe(false)
     })
 
@@ -138,10 +140,10 @@ describe.each([
       expect(renderHook(() => useOneOffCloneWithheld()).result.current).toBe(true)
     })
 
-    it("an answer that withholds nothing offers everything, house models included", () => {
+    it("an answer that withholds nothing offers everything but a withdrawn model, house models included", () => {
       __resetSurfaceAvailabilityForTests({ nodes: [], models: [] })
       expect(NODE_TYPES.filter(isNodeUnavailable)).toEqual([])
-      expect(MODEL_IDS.filter(isModelUnavailable)).toEqual([])
+      expect(MODEL_IDS.filter(isModelUnavailable)).toEqual([...WITHDRAWN_MODEL_IDS])
       expect(isTargetHandleWithheld("camera-switch", CAMERA_SWITCH_SPEAKER_MAP_HANDLE)).toBe(false)
       expect(usecaseFramesViewer()).toBe("offered")
       expect(usecaseMulticamViewer()).toBe("offered")
@@ -150,7 +152,7 @@ describe.each([
 
     it("models: exactly what it withholds, and its own word on whether models are restricted", () => {
       __resetSurfaceAvailabilityForTests({ nodes: [], models: ["nano-banana-2"], modelsRestricted: false })
-      expect(MODEL_IDS.filter(isModelUnavailable)).toEqual(["nano-banana-2"])
+      expect(MODEL_IDS.filter(isModelUnavailable).sort()).toEqual(["nano-banana-2", ...WITHDRAWN_MODEL_IDS].sort())
       expect(withoutDeniedModels(IMAGE_GEN_MODELS, { nodeType: "generate-image" }).map((m) => m.value)).not.toContain("nano-banana-2")
       expect(modelRestrictionActive()).toBe(false)
     })

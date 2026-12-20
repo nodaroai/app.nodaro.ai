@@ -31,7 +31,7 @@ import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
 import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES, videoNamedFrameProblem } from "@nodaro/shared/models"
-import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, modelWithdrawnMessage, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -232,7 +232,15 @@ const LENGTH_EXTEND_WINDOWS = [
  * it runs as (`canonicalVideoProvider`). `nonoptional()` keeps it listed as
  * required: a preprocess alone is listed as optional, its input being anything.
  */
-const extendModelArg = z.preprocess((v) => canonicalVideoProvider(v), z.enum(EXTEND_MODELS)).nonoptional()
+const extendModelArg = z
+  .preprocess(
+    (v) => canonicalVideoProvider(v),
+    // A withdrawn model (Muse Video 2.0 Extend, decided 2026-12-20) is no
+    // `EXTEND_MODELS` member (its entry is `docsHidden`): a call naming it is
+    // refused with its own sentence, before anything is sent or held.
+    z.enum(EXTEND_MODELS, { error: (issue) => modelWithdrawnMessage(issue.input) }),
+  )
+  .nonoptional()
 
 /**
  * The reference caps an MCP video call cuts its lists at: the model's own

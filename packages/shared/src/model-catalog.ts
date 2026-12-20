@@ -4439,7 +4439,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // source. Its own entry, so a deployment can withhold or release it apart
   // from Muse generation. Charged per second ADDED on its own row, the price of
   // two seconds added; the seconds sent are not charged
-  // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, weight 0).
+  // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, weight 0). Withdrawn for now
+  // (`isModelWithdrawn`, @nodaro/shared/models, decided 2026-12-20) while what
+  // its runs deliver is corrected: offered nowhere and refused before anything
+  // is held; `docsHidden` keeps it out of the docs, the MCP tools' model lists
+  // and the skills until it is offered again.
   "muse-video-2-extend": {
     id: "muse-video-2-extend",
     kind: "video",
@@ -4447,6 +4451,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Meta",
     maker: "meta",
     label: "Muse Video 2.0 Extend",
+    docsHidden: true,
     series: "Muse",
     description: "Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p and joined onto it. It follows the prompt: describing a new subject or place can start a new shot. Charged per second added; the source's seconds are not charged. The figure is the default run, 10s added.",
     useCases: ["extend", "long-form"],
