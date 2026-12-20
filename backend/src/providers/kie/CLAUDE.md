@@ -655,8 +655,11 @@ holds except:
   the run carries a reference video), no start image, a hard cut with the
   extends' sound crossfade. Priced by Seedance 2.5 Extend's sent-and-added
   rule on its own `<id>:<res>:per-2s` rows (two seconds of the model's output
-  rate); Prime's sent seconds count 0.6 of an added one
-  (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`, its clip rate over its output rate).
+  rate); Prime's sent seconds count 0.6 of an added one, 0.608 at 4K
+  (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT` and `SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT`,
+  its clip rate over its output rate at that size; read through
+  `seedanceExtendSentSecondWeight`, never the constant alone). Prime Extend
+  renders 4K too (decided 2026-12-19), on a 4K source only, like Seedance 2.5.
   The route carries it (an `extend` price head; `extend-video` jobs read the
   recipe's type through `routedRequestTaskType`).
 - No `seed` in the schema (catalog `noSeed`, both configs `omitSeed`).

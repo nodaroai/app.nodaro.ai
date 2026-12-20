@@ -25,8 +25,8 @@ import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-fra
 import { admissionRouteRequest, isRoutableExtendProvider, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { editSourceVideoSecFor, isMagi2Provider, isMuseVideo2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
-import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
+import { editSourceVideoSecFor, explicitFourKOf, isMagi2Provider, isMuseVideo2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
@@ -1005,6 +1005,9 @@ function plannedReferencePrice(args: Omit<ReferencePriceRequest, "durationsSec" 
 
 export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promise<{ credits: number; min: number; exact: boolean } | null> {
   if (!isRoutableVideoModel(args.provider)) return null
+  // A size the route does not render the model at (HappyWan Prime's 4K, decided 2026-12-19):
+  // the run is held at its default price (`routedPriceIdOf`), so the estimate is the default's.
+  if (!routeTakesResolution(args.provider, explicitFourKOf(args.provider, args.resolution) ?? args.resolution)) return null
   const settings = await getVideoRouteSettings(args.provider)
   const service = args.routeService ?? "image-to-video"
   // A request whose task type the route does not take (HappyWan's edit, where this environment's

@@ -1022,3 +1022,31 @@ describe("payload-builder: a wired Style node's wording follows the consumer's s
     expect(prompt).not.toContain(getStylePromptHint("anime"))
   })
 })
+
+describe("payload-builder: a named 4K frame on a model that does not list it (decided 2026-12-19)", () => {
+  /**
+   * UHD and DCI name HappyWan Prime's 4K frames. On any other model the
+   * workflow run refuses them before the job is reserved (the builder throws,
+   * node-executor drops the placeholder row), with the routes' sentence —
+   * never moved to another ratio, never sent.
+   */
+  function build(type: string, provider: string, data: Record<string, unknown> = {}, inputs: ResolvedInputs = {}) {
+    const node: SimpleNode = { id: "frame-1", type, data: { provider, prompt: "a slow dolly across a rainy street", ...data } }
+    return buildPayload(node, "job-frame-1", inputs, undefined, { nodes: [node], edges: [], nodeStates: {} })
+  }
+
+  it("Generate Video: Kling 4.0 with UHD, and a model with no ratio list (Hailuo 2.3) with DCI, are refused", () => {
+    expect(() => build("generate-video", "kling-4", { aspectRatio: "UHD" })).toThrow(/Kling 4\.0 does not render the UHD frame.*Nothing was charged/)
+    expect(() => build("generate-video", "hailuo-2.3", { aspectRatio: "DCI" }, { startFrameUrl: "https://cdn.example/start.png" })).toThrow(/does not render the DCI frame.*Leave the aspect ratio out/)
+  })
+
+  it("the legacy Text to Video and Image to Video nodes refuse it the same way", () => {
+    expect(() => build("text-to-video", "kling-4", { aspectRatio: "DCI" })).toThrow(/does not render the DCI frame/)
+    expect(() => build("image-to-video", "hailuo-2.3", { aspectRatio: "UHD" }, { startFrameUrl: "https://cdn.example/start.png" })).toThrow(/does not render the UHD frame/)
+  })
+
+  it("HappyWan Prime keeps its own frame at 4K, and a W:H ratio elsewhere is not refused", () => {
+    expect(build("generate-video", "happywan-prime", { aspectRatio: "UHD", resolution: "4k" }).payload.aspectRatio).toBe("UHD")
+    expect(() => build("generate-video", "kling-4", { aspectRatio: "16:9" })).not.toThrow()
+  })
+})

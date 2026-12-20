@@ -27,7 +27,7 @@ import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/us
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
 import { NODE_CREDIT_COSTS, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
 import { previewRunnable } from "./preview-gate"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { isExpandedClone } from "@nodaro/shared/workflow"
@@ -169,9 +169,11 @@ function startFrameOnlyRefusal(node: WorkflowNode, edges: WorkflowEdge[]): strin
 }
 
 /**
- * The sentence a Seedance 2.5 Extend run is refused with when it asks for 4K
- * and the graph knows its source is under 4K (`seedanceExtend4kSourceProblem`:
- * its short side under 2160), else undefined. A source of unknown size is
+ * The sentence a Seedance 2.5 or HappyWan Prime Extend run is refused with when
+ * it asks for 4K and the graph knows its source is not 4K for that model
+ * (`seedanceExtend4kSourceProblem`: its short side under 2160; on HappyWan Prime,
+ * a shape outside its own 4K sizes', or under both the short side and their
+ * pixels — `ownFourKSourceRule`), else undefined. A source of unknown size is
  * left to the server's own probe.
  */
 function extend4kRefusal(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): string | undefined {
@@ -180,6 +182,18 @@ function extend4kRefusal(node: WorkflowNode, allNodes: WorkflowNode[], edges: Wo
   const provider = canonicalVideoProvider(String(data.provider ?? EXTEND_VIDEO_DEFAULT_PROVIDER))
   const frame = geminiOmniExtendEstimateSource(node, allNodes, edges, rerunIds).frame
   if (!frame || seedanceExtend4kSourceProblem(provider, data.resolution, frame) === undefined) return undefined
+  const own = ownFourKSourceRule(provider)
+  if (own) {
+    return tx("vidcfg.extend4kNeedsOwn4kSource", {
+      model: catalogModelLabel(provider),
+      narrow: own.narrowest.ratio,
+      wide: own.widest.ratio,
+      min: SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE,
+      size: `${own.smallest.width}×${own.smallest.height}`,
+      w: frame.width,
+      h: frame.height,
+    })
+  }
   return tx("vidcfg.extend4kNeeds4kSource", {
     model: catalogModelLabel(provider),
     min: SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE,

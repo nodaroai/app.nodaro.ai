@@ -12,8 +12,10 @@ import { normalizeModelInput } from "../model-catalog.js"
  * before it listed 4K; every other model keeps its own rule.
  */
 describe("Seedance 2.5: only an explicit 4K is 4K", () => {
-  it("is Seedance 2.5 and its Extend, and nothing else", () => {
-    expect([...EXPLICIT_4K_ONLY_VIDEO_MODELS]).toEqual(["seedance-2-5", "seedance-2-5-extend"])
+  it("is Seedance 2.5 and its Extend, and HappyWan Prime and its Extend (decided 2026-12-19), and nothing else", () => {
+    expect([...EXPLICIT_4K_ONLY_VIDEO_MODELS]).toEqual(["seedance-2-5", "seedance-2-5-extend", "happywan-prime", "happywan-prime-extend"])
+    expect(explicitFourKOf("happywan-prime", "2160p")).toBe("4k")
+    expect(explicitFourKOf("happywan", "2160p")).toBeUndefined()
     expect(explicitFourKOf("seedance-2-5", "UHD")).toBe("4k")
     expect(explicitFourKOf("seedance-2", "2160p")).toBeUndefined()
     expect(explicitFourKOf("veo3", "2160p")).toBeUndefined()

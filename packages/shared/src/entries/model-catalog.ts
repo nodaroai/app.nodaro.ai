@@ -164,6 +164,8 @@ export {
   videoAutoAspectRunsAt,
   resolutionsAtAspectRatio,
   resolutionAtAspectRatio,
+  videoAspectRatioThatRenders,
+  videoEditResolutions,
 } from "../model-catalog.js"
 export type {
   NormalizedVideoRequest,

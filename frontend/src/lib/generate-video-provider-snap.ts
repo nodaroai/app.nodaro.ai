@@ -206,17 +206,26 @@ function nearestOffered<T extends string | number>(list: ReadonlyArray<T>, from:
 }
 
 /**
- * The HDR setting held to the model (catalog `hdr`, Kling 4.0): cleared on a
- * model without it, and on an HDR node at a size HDR does not render at (720p,
- * or none set: 720p) the size moves up to the first that does (1080p), what the
- * run would otherwise refuse. The same move the HDR switch makes when it is
- * turned on, and `normalizeModelInput`'s at a workflow write.
+ * The HDR setting held to the model (catalog `hdr`: Kling 4.0, HappyWan
+ * Prime): cleared on a model without it. On an HDR node at a size HDR does not
+ * render at (Kling 4.0 at 720p, HappyWan Prime below 4K, or none set: the size
+ * it renders), what the run would otherwise refuse:
+ *   - `turnedOn` (the person ticked HDR on this node: the config panel's
+ *     switch, the run strip's HDR choice): the size moves up to the first HDR
+ *     renders at, shown with its price;
+ *   - otherwise (a model switch, the panel's fail-safe): HDR is turned off and
+ *     the size kept (decided 2026-12-19), as `normalizeModelInput` does at a
+ *     workflow or MCP write — nothing the person did not choose raises the price.
  */
-export function videoHdrSnap(data: Readonly<Record<string, unknown>>, provider: string): Record<string, unknown> {
+export function videoHdrSnap(
+  data: Readonly<Record<string, unknown>>,
+  provider: string,
+  opts: { readonly turnedOn?: boolean } = {},
+): Record<string, unknown> {
   if (data.dynamicRange === undefined) return {}
   if (!videoTakesHdr(provider)) return { dynamicRange: undefined }
   const resolution = typeof data.resolution === "string" ? data.resolution : uiResolutionFill(provider)
-  const fitted = normalizeModelInput(provider, { resolution, dynamicRange: String(data.dynamicRange) })
+  const fitted = normalizeModelInput(provider, { resolution, dynamicRange: String(data.dynamicRange) }, { hdrRaisesSize: opts.turnedOn === true })
   const updates: Record<string, unknown> = {}
   if (fitted.dynamicRange !== data.dynamicRange) updates.dynamicRange = fitted.dynamicRange === "sdr" ? undefined : fitted.dynamicRange
   if (fitted.resolution !== undefined && fitted.resolution !== data.resolution && fitted.resolution !== resolution) updates.resolution = fitted.resolution
@@ -224,16 +233,46 @@ export function videoHdrSnap(data: Readonly<Record<string, unknown>>, provider: 
 }
 
 /**
- * A model's resolution options with HDR on: only the sizes HDR renders at
- * (catalog `hdr.resolutions`), so a menu never offers the pair the run refuses.
- * The list unchanged with HDR off, or on a model without the setting.
+ * Whether a node's HDR holds: HDR on, on a model with the setting, at a size
+ * HDR renders at (catalog `hdr.resolutions`; none stored: the size it renders).
+ */
+function hdrHoldsAt(provider: string, data: { readonly dynamicRange?: unknown; readonly resolution?: unknown }): boolean {
+  if (!videoRunsHdr(provider, data.dynamicRange)) return false
+  const size = typeof data.resolution === "string" ? data.resolution : uiResolutionFill(provider)
+  return size !== undefined && (getModel(provider)?.hdr?.resolutions ?? []).includes(size)
+}
+
+/**
+ * A model's resolution options with HDR on at a size HDR renders: only those
+ * sizes (catalog `hdr.resolutions`), so a menu never offers the pair the run
+ * refuses. The list unchanged with HDR off, on a model without the setting,
+ * and on a node whose HDR is stale (on at a size HDR does not render: a model
+ * switch made with the panel closed, an import): there the HDR choice is what
+ * gives way ({@link staleVideoHdrPatch}), never the stored size (decided
+ * 2026-12-19) — a menu filtered to the HDR sizes would snap the size up.
  */
 export function hdrResolutionOptions<O extends { value: string }>(
   provider: string,
-  dynamicRange: unknown,
+  data: { readonly dynamicRange?: unknown; readonly resolution?: unknown },
   opts: readonly O[] | undefined,
 ): readonly O[] | undefined {
-  if (!opts || !videoRunsHdr(provider, dynamicRange)) return opts
+  if (!opts || !hdrHoldsAt(provider, data)) return opts
   const sizes = getModel(provider)?.hdr?.resolutions ?? []
   return opts.filter((o) => sizes.includes(o.value))
+}
+
+/**
+ * The patch that turns a stale HDR off, keeping the size: `{ dynamicRange:
+ * undefined }` on a node with HDR on at a size HDR does not render (or on a
+ * model without the setting), else undefined. The one rule the menus' fail-safes
+ * and a size picked from the run strip apply — what a workflow or MCP write
+ * does (`normalizeModelInput`): nothing the person did not choose raises the size.
+ */
+export function staleVideoHdrPatch(
+  provider: string,
+  data: { readonly dynamicRange?: unknown; readonly resolution?: unknown },
+): { dynamicRange: undefined } | undefined {
+  // Unset, cleared (an app run's values carry a cleared field as null) or SDR: nothing to turn off.
+  if (data.dynamicRange == null || data.dynamicRange === "" || data.dynamicRange === "sdr") return undefined
+  return hdrHoldsAt(provider, data) ? undefined : { dynamicRange: undefined }
 }

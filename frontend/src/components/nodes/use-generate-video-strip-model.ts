@@ -11,7 +11,7 @@ import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countRefModalityEdges } from "@nodaro/shared/workflow"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
-import { generateVideoProviderSnap } from "@/lib/generate-video-provider-snap"
+import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
 import { getModel, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
 import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -211,7 +211,10 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     if (resolutionOptions && !resolutionOptions.some((o) => o.value === value)) return
     // The length moves with it where the resolution caps it (LTX 2.5 Fast at 1440p).
     const lengthSnap = getModel(currentProvider)?.longClipLimit ? ltx25LengthSnap(currentProvider, { ...(data as Record<string, unknown>), resolution: value }) : {}
-    updateNodeData(nodeId, { resolution: value, ...lengthSnap })
+    // HDR turns off at a size it does not render (HappyWan Prime below 4K, Kling 4.0 at
+    // 720p): the size picked is kept, never a pair the run refuses (decided 2026-12-19).
+    const hdrOff = staleVideoHdrPatch(currentProvider, { dynamicRange: data.dynamicRange, resolution: value }) ?? {}
+    updateNodeData(nodeId, { resolution: value, ...lengthSnap, ...hdrOff })
   }
 
   return {

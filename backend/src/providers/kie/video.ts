@@ -23,7 +23,7 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, editResolutionProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
@@ -1744,7 +1744,7 @@ async function runWan3(
   // Case-insensitive normalize; an unknown or absent value pins the 720P default
   // tier, so the render can never exceed the tier the credit identifier billed
   // (billing collapses through the SAME shared default).
-  const resolution = normalizeWan3Resolution(options?.resolution)
+  const resolution = normalizeWan3Resolution(options?.resolution, modelKey)
   // A missing / 0 / -1 request takes the documented 5s default. Guarded rather
   // than `?? 5` so a falsy 0 can't snap to the bottom of the 2..30 ladder, and
   // the model-chosen `-1` sentinel is deliberately not exposed.
@@ -1759,6 +1759,7 @@ async function runWan3(
   // Backstop: an edit takes the one clip it edits. Every route and the
   // workflow run refuse several before credits are reserved (decided 2026-12-09).
   const editProblem = editSourceProblem(modelKey, options?.referenceTaskType, options?.referenceVideoUrls?.length ?? 0)
+    ?? editResolutionProblem(modelKey, options?.referenceTaskType, options?.referenceVideoUrls?.length ?? 0, options?.resolution)
   if (editProblem) throw createSanitizedError(`${logLabel}: ${editProblem}`, "Video generation")
 
   // Reference images are size-normalized first (the builder is synchronous);
@@ -1770,6 +1771,7 @@ async function runWan3(
     durationSec: snapped,
     resolution: options?.resolution,
     aspectRatio: aspectRatioValue,
+    dynamicRange: options?.dynamicRange,
     firstFrameUrl,
     lastFrameUrl,
     referenceImageUrls: normalizedOptions?.referenceImageUrls,
@@ -1798,7 +1800,7 @@ async function runWan3(
   const wan3Facts: DefaultSendFacts = { referenceVideoSec: options?.referenceVideoDurationsSec }
   const referenceSec = measuredReferenceSec(input, wan3Facts) ?? 0
   const tierCostUsd = (isHappyWanProvider(modelKey)
-    ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec)
+    ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec, input.dynamic_range)
     : wan3SendCostUsd(modelKey, resolution, snapped, referenceSec)) ?? modelConfig.cost
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { billsReferenceVideoInputPart, SEEDANCE_VIDEO_EDIT_PROVIDERS, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 import { isClipPricedV2vProvider, seedanceVideoEditCreditId } from "@nodaro/shared/credits"
-import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, VIDEO_DURATION_AUTO, videoEditResolutions } from "@nodaro/shared/model-catalog"
 import { CreditsService, STATIC_CREDIT_COSTS } from "../credits.js"
 import { seedance2RefVideoQuote } from "../seedance2-ref-video-quote.js"
 
@@ -27,7 +27,9 @@ describe("video-to-video — Seedance edit lane credit identifier", () => {
 
   it("every (provider × resolution) the node can be configured to is priced", () => {
     for (const provider of SEEDANCE_VIDEO_EDIT_PROVIDERS) {
-      const resolutions = MODEL_CATALOG[provider]?.resolutions ?? []
+      // The sizes an edit takes: a size the model renders only on a new clip
+      // (HappyWan Prime's 4K, decided 2026-12-19) is refused before pricing.
+      const resolutions = videoEditResolutions(provider)
       expect(resolutions.length, `${provider} declares no resolutions`).toBeGreaterThan(0)
       // …plus the unset case, which prices the model's own UI fill.
       for (const resolution of [...resolutions, undefined]) {

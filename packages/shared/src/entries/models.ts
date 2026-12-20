@@ -226,6 +226,9 @@ export {
   videoRunsHdr,
   videoHdrResolution,
   videoHdrResolutionProblem,
+  VIDEO_NAMED_FRAME_CODE,
+  videoNamedFrameRatios,
+  videoNamedFrameProblem,
   VIDEO_MODE_ALIASES,
   RETIRED_VIDEO_PROVIDERS,
   canonicalVideoProvider,
@@ -357,11 +360,12 @@ export {
   editSourceVideoSecFor,
   editTakesOneSourceVideo,
   editSourceProblem,
+  editResolutionProblem,
   maxVideoDurationSec,
   PRICING_DEFAULT_RESOLUTION,
 } from "../model-constants.js"
 export type { VideoStartFrameOnlyProblem } from "../model-constants.js"
-export type { VideoDynamicRange, VideoHdrResolutionProblem } from "../model-constants.js"
+export type { VideoDynamicRange, VideoHdrResolutionProblem, VideoNamedFrameProblem } from "../model-constants.js"
 export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"

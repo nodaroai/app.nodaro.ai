@@ -7,7 +7,7 @@ vi.mock("../video-hdr-addon.js", () => ({ videoHdrAddonBaseCredits: addon.base }
 const scope = vi.hoisted(() => ({ parent: undefined as string | undefined }))
 vi.mock("../job-submission-context.js", () => ({ trustedPluginParentJobId: () => scope.parent }))
 
-import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, withVideoHdrAddon } from "../video-hdr-pricing.js"
+import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, withVideoHdrAddon } from "../video-hdr-pricing.js"
 import { generateVideoPricing } from "../../routes/generate-video.js"
 import { textToVideoPricing } from "../../routes/text-to-video.js"
 
@@ -100,5 +100,45 @@ describe("withVideoHdrAddon", () => {
     await expect(priced({ provider: "kling-4", duration: 5, resolution: "1080p", dynamicRange: "hdr" }, req)).resolves.toBe(610)
     expect(req.priceNotes?.expectedBase).toBe(510)
     expect(req.priceNotes?.adjustments).toEqual([expect.objectContaining({ code: "hdr_addon", baseCredits: 110 })])
+  })
+})
+
+// Decided 2026-12-19: the routes' ratio enum takes UHD and DCI (HappyWan Prime's
+// 4K frames) for every model; any model that does not list them is refused here,
+// before the credit guard, never moved to another ratio and never sent.
+describe("a named 4K frame on a model that does not list it is refused before anything is held", () => {
+  it("runs in both routes' pre-checks, ahead of the credit guard (the chain is the pre-checks alone)", () => {
+    for (const pricing of [generateVideoPricing, textToVideoPricing]) {
+      expect(pricing.prechecks).toContain(refuseUnlistedNamedFramePreHandler)
+    }
+  })
+
+  it("answers 400 for UHD / DCI on Kling 4.0, on a model with no ratio list (Hailuo 2.3) and on the default model", async () => {
+    for (const body of [
+      { provider: "kling-4", aspectRatio: "UHD" },
+      { provider: "kling-4", aspectRatio: "DCI" },
+      { provider: "hailuo-2.3", aspectRatio: "DCI" },
+      { aspectRatio: "UHD" },
+    ]) {
+      const { reply, sent } = fakeReply()
+      await refuseUnlistedNamedFramePreHandler(reqOf(body), reply)
+      expect(sent.status, JSON.stringify(body)).toBe(400)
+      expect((sent.body as { error: { code: string; message: string } }).error.code).toBe("aspect_ratio_unsupported")
+      expect((sent.body as { error: { message: string } }).error.message).toMatch(/does not render the (UHD|DCI) frame.*Nothing was charged\.$/)
+    }
+  })
+
+  it("lets HappyWan Prime's own frames and every W:H ratio through", async () => {
+    for (const body of [
+      { provider: "happywan-prime", aspectRatio: "UHD", resolution: "4k" },
+      { provider: "happywan-prime", aspectRatio: "DCI", resolution: "4k" },
+      { provider: "kling-4", aspectRatio: "21:9" },
+      { provider: "hailuo-2.3", aspectRatio: "16:9" },
+      { provider: "kling-4" },
+    ]) {
+      const { reply, sent } = fakeReply()
+      await refuseUnlistedNamedFramePreHandler(reqOf(body), reply)
+      expect(sent.status, JSON.stringify(body)).toBeUndefined()
+    }
   })
 })

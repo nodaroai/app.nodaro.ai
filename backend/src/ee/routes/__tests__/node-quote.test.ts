@@ -288,6 +288,53 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(quote.reserve).toBe(reserved)
   })
 
+  // HappyWan Prime at 4K (decided 2026-12-19): the 4K row, and with HDR its add-on on
+  // the output seconds; the quote prices what the run holds, every 4K spelling alike.
+  it.each([
+    ["text-to-video", { resolution: "4k" }],
+    ["text-to-video", { resolution: "4k", dynamicRange: "hdr" }],
+    ["text-to-video", { resolution: "2160p", dynamicRange: "hdr", aspectRatio: "UHD" }],
+    ["generate-video", { resolution: "4k", dynamicRange: "hdr", imageUrl: "https://cdn.example.com/start.png" }],
+  ] as const)("%s on HappyWan Prime at 4K %o is quoted at what it reserves", async (type, extra) => {
+    const { quote, identifier, reserved } = await quoteThenRun(type, {
+      prompt: "a cat walks", provider: "happywan-prime", duration: 5, ...extra,
+    })
+    expect(identifier).toBe("happywan-prime:5s:4k")
+    expect(quote.identifier).toBe(identifier)
+    expect(quote.reserve).toBe(reserved)
+  })
+
+  // A named 4K frame on a model that does not list it (decided 2026-12-19): refused
+  // with a 400 by the quote and by the run, before anything is held or queued.
+  it.each([
+    ["text-to-video", { provider: "kling-4", aspectRatio: "UHD" }],
+    ["generate-video", { provider: "kling-4", aspectRatio: "DCI", imageUrl: "https://cdn.example.com/start.png" }],
+    ["generate-video", { provider: "hailuo-2.3", aspectRatio: "UHD", imageUrl: "https://cdn.example.com/start.png" }],
+  ] as const)("%s %o: refused before anything is held", async (type, extra) => {
+    const { videoQueue } = await import("../../../lib/queue.js")
+    vi.mocked(videoQueue.add).mockClear()
+    const app = await buildApp()
+    const params = { prompt: "a cat walks", duration: 5, ...extra }
+    for (const [url, payload] of [
+      ["/v1/quote", { type, params }],
+      [`/v1/${type}`, params],
+    ] as const) {
+      const res = await app.inject({ method: "POST", url, payload })
+      expect(res.statusCode, `${url}: ${res.body}`).toBe(400)
+      expect(res.json().error.code, url).toBe("aspect_ratio_unsupported")
+      expect(res.json().error.message, url).toMatch(new RegExp(`does not render the ${extra.aspectRatio} frame`))
+    }
+    expect(reserveSpy).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("HappyWan Prime HDR at 4K reserves more than SDR at 4K (its add-on line)", async () => {
+    const sdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k" })
+    reserveSpy.mockClear()
+    const hdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k", dynamicRange: "hdr" })
+    expect(hdr.reserved).toBeGreaterThan(sdr.reserved)
+  })
+
   // `grok` is Grok Imagine's text-to-video id; /v1/generate-video runs it as
   // `grok-i2v` (`imageToVideoModelPreHandler`), and the quote prices that id too.
   it.each(["grok", "grok-i2v"])("generate-video naming %s is quoted and reserved as grok-i2v", async (provider) => {

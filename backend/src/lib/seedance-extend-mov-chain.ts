@@ -141,11 +141,12 @@ const CHAINED_MOV_COVER_TOLERANCE_SEC = 0.001
  * Throws when the clip cannot be fetched or cut, or is shorter than
  * `coverSec`; the caller falls back to the tail.
  */
-export async function cutChainedMovTail(movUrl: string, seconds: number, workDir: string, opts: { coverSec?: number } = {}): Promise<string> {
+export async function cutChainedMovTail(movUrl: string, seconds: number, workDir: string, opts: { coverSec?: number; ceilingMs?: number } = {}): Promise<string> {
   const input = join(workDir, "chain-source.mov")
   const output = join(workDir, "chain-tail.mov")
-  // A chained MOV is an earlier extension: a short clip, under its ceiling (the extend budget counts it so).
-  await downloadFile(movUrl, input, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
+  // A chained MOV is an earlier extension: a short clip, under the ceiling at
+  // the run's size (`ceilingMs`, `extendClipDownloadMaxMs`; the extend budget counts it so).
+  await downloadFile(movUrl, input, { ceilingMs: opts.ceilingMs ?? EXTEND_CLIP_DOWNLOAD_MAX_MS })
   const probe = await probeReferenceVideo(input)
   const pictureSec = await getVideoStreamDuration(input)
   if (opts.coverSec !== undefined && pictureSec + CHAINED_MOV_COVER_TOLERANCE_SEC < opts.coverSec) {

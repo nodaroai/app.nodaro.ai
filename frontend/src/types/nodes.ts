@@ -2152,7 +2152,8 @@ export type ImageToVideoData = PromptAffixFields & {
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
   activeResultIndex?: number
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"
+  /** `UHD` / `DCI`: HappyWan Prime's 4K frames, with no start or end frame (16:9 otherwise). */
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "Auto" | "auto"
   /** Frame rate, for a model with a frame-rate setting (catalog `frameRates`,
    *  LTX 2.5: 24, 25, 48 or 50; unset = its default, 24). Ignored by every
    *  other model. */
@@ -2354,7 +2355,7 @@ export type TextToVideoData = PromptAffixFields & {
   provider: TextToVideoProvider
   duration: number
   /** Unset reads as the model's own default (`uiAspectRatioFill`, both engines). */
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "auto"
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "auto"
   /** Frame rate, for a model with a frame-rate setting (catalog `frameRates`,
    *  LTX 2.5: 24, 25, 48 or 50; unset = its default, 24). Ignored by every
    *  other model. */
@@ -2445,7 +2446,7 @@ export type GenerateVideoNodeData =
   & {
     provider: VideoGenProvider
     /** Unified aspect ratio — superset of i2v and t2v values. */
-    aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"
+    aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "Auto" | "auto"
     /** Kling 4.0: keep the reference videos' own sound instead of generating
      *  new sound (KIE `keep_original_sound`). Ignored without a reference video
      *  and by every other model. */

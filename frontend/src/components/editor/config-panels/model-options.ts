@@ -4,7 +4,7 @@ import { creditUnits, creditUnitLabel, formatCreditUnits } from "@/lib/credit-un
 import { isModelUnavailable } from "@/lib/surface-availability"
 import { isVariablePricedModel, type CreditRange } from "@/lib/model-credit-range"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
-import { MODEL_CATALOG, VIDEO_DURATION_AUTO, aspectRatioOptionsByKind, resolutionOptionsByKind, qualityOptionsByKind, backgroundOptionsByKind, outputFormatOptionsByKind, svgLevelOptionsByKind, normalizeModelInput, TRANSPARENT_OUTPUT_FORMATS, getModel, durationsByMode, modelsWithFeature, isFlux2Model, resolutionsAtAspectRatio, type LabeledOption } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, VIDEO_DURATION_AUTO, aspectRatioOptionsByKind, resolutionOptionsByKind, qualityOptionsByKind, backgroundOptionsByKind, outputFormatOptionsByKind, svgLevelOptionsByKind, normalizeModelInput, TRANSPARENT_OUTPUT_FORMATS, getModel, durationsByMode, modelsWithFeature, isFlux2Model, resolutionsAtAspectRatio, videoEditResolutions, videoAspectRatioThatRenders, type LabeledOption } from "@nodaro/shared/model-catalog"
 import {
   supportsAutoVideoDuration,
   GVP_SUPPORTED_PROVIDERS,
@@ -26,6 +26,7 @@ import {
   VIDEO_DEPTH_MODELS,
   gvpOfferedResolutions,
   gvpRenderResolution,
+  gvpRendersAspectRatio,
   gvpRendersResolutionAsNamed,
 } from "@nodaro/render-rules"
 export { MODELS_WITH_REFERENCE_IMAGE_SUPPORT, REF_IMAGE_MAX_LIMITS, DEFAULT_REF_IMAGE_MAX, NATIVE_NEGATIVE_PROMPT_MODELS, I2I_STRENGTH_SUPPORT, I2I_MASK_SUPPORT, IMAGE_MASK_MODE, SEED_SUPPORT, RENDERING_SPEED_SUPPORT, GUIDANCE_SCALE_SUPPORT } from "@nodaro/shared/models"
@@ -291,6 +292,22 @@ export function getVideoResolutionOptions(
 }
 
 /**
+ * A model's resolution menu for an EDIT of a video (the Video to Video
+ * Seedance-edit lane): its resolutions less the sizes it renders only on a new
+ * clip (`videoEditResolutions`, catalog `generateOnlyResolutions`: HappyWan
+ * Prime's 4K, decided 2026-12-19), so the menu never offers a size the edit
+ * route refuses.
+ */
+export function getVideoEditResolutionOptions(
+  provider: string,
+): readonly LabeledOption[] | undefined {
+  const opts = VIDEO_RESOLUTION_OPTIONS[provider]
+  if (!opts) return undefined
+  const editable = videoEditResolutions(provider)
+  return opts.filter((o) => editable.includes(o.value))
+}
+
+/**
  * A model's resolution menu in Generate Video Pro (the config panel, the node's
  * run strip and a published app's field read it): the catalog tiers a pro run
  * renders AS NAMED — `gvpOfferedResolutions` (`@nodaro/render-rules`), derived
@@ -440,6 +457,44 @@ export function getAspectRatiosForVideoModel(
   provider: string,
 ): readonly LabeledOption[] {
   return _VIDEO_ASPECT_BY_PROVIDER[provider] ?? (VIDEO_RATIOS as readonly LabeledOption[])
+}
+
+/**
+ * A model's aspect ratio menu for one run: its ratios less those it renders as
+ * another at this size or with a frame (`videoAspectRatioThatRenders`, catalog
+ * `limitedAspectRatios`: HappyWan Prime's `UHD` and `DCI`, 4K with no start or
+ * end frame only, decided 2026-12-19). `resolution` is the size the node runs
+ * at (unset: the model's own); `framed`, whether a start or end frame is sent
+ * as one. Every other model's menu is its full list.
+ */
+export function getAspectRatiosForVideoRun(
+  provider: string,
+  run: { readonly resolution: string | undefined; readonly framed: boolean },
+): readonly LabeledOption[] {
+  const all = getAspectRatiosForVideoModel(provider)
+  if (!MODEL_CATALOG[provider]?.limitedAspectRatios) return all
+  return all.filter((o) => videoAspectRatioThatRenders(provider, o.value, run) === o.value)
+}
+
+/**
+ * A model's aspect ratio menu in Generate Video Pro (the config panel and the
+ * node's run strip): its ratios a pro run renders as named on every segment —
+ * `gvpRendersAspectRatio` (`@nodaro/render-rules`), derived from the sizes a pro
+ * run renders and the ratio rule each segment runs by, so HappyWan Prime's 4K-only
+ * `UHD` and `DCI` (a size Pro never renders) are not offered (decided 2026-12-19).
+ */
+export function gvpAspectRatioOptions(provider: string): readonly LabeledOption[] {
+  return getAspectRatiosForVideoModel(provider).filter((o) => gvpRendersAspectRatio(provider, o.value))
+}
+
+/**
+ * The ratio a stale Generate Video Pro aspect moves to: the one a pro run renders
+ * it as (a stored `UHD` on HappyWan Prime runs as 16:9) when the menu offers it,
+ * else undefined (the caller's own default).
+ */
+export function gvpAspectRatioRunsAs(provider: string, aspectRatio: string): string | undefined {
+  const runsAs = videoAspectRatioThatRenders(provider, aspectRatio, { resolution: gvpOfferedResolutions(provider)[0], framed: true })
+  return gvpAspectRatioOptions(provider).some((o) => o.value === runsAs) ? runsAs : undefined
 }
 
 /** Builds the capability tooltip for a video model — Durations, Resolutions,

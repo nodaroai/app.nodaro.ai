@@ -69,6 +69,17 @@ request is decided, priced and sent the same way:
   `/v1/quote` show the run's price for its length, which is what the run holds
   (see [MAGI-2 pricing](../nodes/ai-video/generate-video.md#magi-2)).
 
+## HappyWan Prime at 4K
+
+The alternate route renders HappyWan Prime at 480p, 720p and 1080p. A
+HappyWan Prime run at 4K (HDR, UHD and DCI included, and a 4K HappyWan Prime
+Extend) is never offered to the route: it runs on the default provider,
+whatever is saved for the model, and is priced, held and charged there. The
+Run button, run estimates and `/v1/quote` show the default provider's price
+for it. Unlike a request the route declines, it is not refused (decided
+2026-12-19). HappyWan's edit, where its switch is off here, is handled the
+same way.
+
 ## Muse Video 2.0 on the alternate route
 
 The alternate route takes Muse Video 2.0 the way its own supplier does, and

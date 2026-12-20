@@ -113,7 +113,7 @@ import {
   type ComponentMetadata,
 } from "@nodaro/shared/apps"
 import { resolveNodeRefs } from "@nodaro/shared/workflow"
-import { billsReferenceVideoSeconds, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { ugcFailure, ugcKeptOutputs } from "@nodaro/shared/ugc"
 import { computeAiWriterInput, computeLlmChatFields, computeNodePrompt, applyPromptAffixes } from "@nodaro/prompts/prompt-fields"
@@ -2662,17 +2662,22 @@ async function executeWorkerNode(
   // 2a'. An edit takes the one clip it edits (HappyWan, decided 2026-12-09):
   // the DAG twin of the routes' `refuseEditSourceVideosPreHandler`, asked on
   // the payload as sent, before any clip is probed or anything is reserved.
-  const editProblem = editSourceProblem(
-    payload.provider as string | undefined,
-    payload.referenceTaskType,
-    Array.isArray(payload.referenceVideoUrls)
-      ? payload.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
-      : 0,
-  )
+  const editVideoCount = Array.isArray(payload.referenceVideoUrls)
+    ? payload.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
+    : 0
+  const editProblem = editSourceProblem(payload.provider as string | undefined, payload.referenceTaskType, editVideoCount)
   if (editProblem) {
     await supabase.from("jobs").delete().eq("id", jobId)
     const err = new Error(editProblem) as Error & { errorCode?: string }
     err.errorCode = "too_many_references"
+    throw err
+  }
+  // ... and never at a size the model renders only on a new clip (HappyWan Prime's 4K, decided 2026-12-19).
+  const editSizeProblem = editResolutionProblem(payload.provider as string | undefined, payload.referenceTaskType, editVideoCount, payload.resolution)
+  if (editSizeProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    const err = new Error(editSizeProblem) as Error & { errorCode?: string }
+    err.errorCode = "validation_error"
     throw err
   }
 

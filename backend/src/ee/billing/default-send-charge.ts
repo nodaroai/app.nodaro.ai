@@ -1,5 +1,5 @@
 // @registry-enumerates prices the one credit id it builds from a send via getModelCreditCostFromDB — a credit id, not a node type, so not a @registry-lookup
-import { referenceVideoInputPartCreditId, videoGenerationCreditId } from "@nodaro/shared/credits"
+import { referenceVideoInputPartCreditId, videoGenerationCreditId, videoHdrAddonCreditId } from "@nodaro/shared/credits"
 import { billsReferenceVideoInputPart, isMinimaxH3Provider, billsReferenceVideoOnOutputLadder } from "@nodaro/shared/models"
 import { getModelCreditBaseCost, getModelCreditCostFromDB } from "./credits.js"
 import { minimaxH3BaseCreditsFromDurations } from "./minimax-h3-credits.js"
@@ -41,6 +41,15 @@ export async function defaultSendChargedCredits(
 ): Promise<{ readonly priceId: string; readonly chargedCredits: number } | null> {
   const priceId = defaultSendPriceId(provider, body)
   if (priceId === null) return null
+  // An HDR send (HappyWan Prime at 4K) is charged its add-on row beside the
+  // clip's, on the output seconds, marked up once with it as its run is held
+  // (`withVideoHdrAddon`).
+  const hdrRowId = defaultSendHdrAddonRowId(provider, body)
+  if (hdrRowId !== undefined) {
+    const partId = referenceInputPartRowId(provider, body, facts)
+    const rows = await Promise.all([priceId, hdrRowId, ...(partId !== undefined ? [partId] : [])].map((id) => getModelCreditBaseCost(id)))
+    return { priceId, chargedCredits: applyServiceMarkup(rows.reduce((sum, r) => sum + r.creditCost, 0), await getAppSettings(), priceId) }
+  }
   // A MiniMax H3 send with references is charged as its run is held: its size's
   // per-second base × output + clips (a clip not measured at the most it can be),
   // plus each image past the free ones, marked up once at the send's own price id.
@@ -136,6 +145,19 @@ export function minimaxH3ReferenceBase(provider: string, body: Readonly<Record<s
     referenceImageCount: images,
     resolution: typeof body.resolution === "string" ? body.resolution : undefined,
   })
+}
+
+/**
+ * The HDR add-on row a default send is charged beside its own price id
+ * (`videoHdrAddonCreditId`: a model with HDR, a send that says
+ * `dynamic_range: "hdr"`, at a size HDR renders at), on the send's output
+ * seconds; undefined for every other send. Pure.
+ */
+export function defaultSendHdrAddonRowId(provider: string, body: Readonly<Record<string, unknown>>): string | undefined {
+  const outputSec = sendOutputSec(provider, body)
+  if (outputSec === undefined) return undefined
+  const resolution = typeof body.resolution === "string" && body.resolution !== "" ? body.resolution : undefined
+  return videoHdrAddonCreditId(provider, outputSec, resolution, body.dynamic_range)
 }
 
 /** The price id of a default send, built from its body (see {@link defaultSendChargedCredits}); null when it cannot be. Pure. */

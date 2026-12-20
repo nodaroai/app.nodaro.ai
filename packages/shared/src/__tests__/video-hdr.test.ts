@@ -16,15 +16,20 @@ import { normalizeNodeModelParams } from "../normalize-node-params.js"
  * no such setting.
  */
 describe("the HDR setting in the catalog", () => {
-  it("is declared on kling-4 and kling-4-keyframes only, with the feature `hdr` beside it", () => {
+  it("is declared on kling-4, kling-4-keyframes and happywan-prime only, with the feature `hdr` beside it", () => {
     const withHdr = Object.values(MODEL_CATALOG).filter((m) => m.hdr !== undefined).map((m) => m.id).sort()
-    expect(withHdr).toEqual(["kling-4", "kling-4-keyframes"])
+    expect(withHdr).toEqual(["happywan-prime", "kling-4", "kling-4-keyframes"])
     for (const m of Object.values(MODEL_CATALOG)) expect(hasFeature(m.id, "hdr"), m.id).toBe(m.hdr !== undefined)
-    for (const id of withHdr) {
+    for (const id of ["kling-4", "kling-4-keyframes"]) {
       expect(MODEL_CATALOG[id]!.hdr).toEqual({ resolutions: ["1080p", "4k"], addonCreditPrefix: "kling-4-hdr" })
+    }
+    // HappyWan Prime: HDR at 4K only (decided 2026-12-19).
+    expect(MODEL_CATALOG["happywan-prime"]!.hdr).toEqual({ resolutions: ["4k"], addonCreditPrefix: "happywan-prime-hdr" })
+    for (const id of withHdr) {
       // Every HDR size is a size the model lists.
       for (const r of MODEL_CATALOG[id]!.hdr!.resolutions) expect(MODEL_CATALOG[id]!.resolutions).toContain(r)
     }
+    expect(videoTakesHdr("happywan")).toBe(false)
     expect(videoTakesHdr("kling-4-flash")).toBe(false)
     expect(videoTakesHdr("seedance-2-5")).toBe(false)
   })
@@ -107,12 +112,25 @@ describe("the credit ids", () => {
 })
 
 describe("normalizeModelInput's HDR lever", () => {
-  it("moves HDR at 720p (or no size) to 1080p and says so", () => {
+  // Decided 2026-12-19: a write (or a model switch) never raises the size, and
+  // the price, on its own; only the person turning HDR on does (`hdrRaisesSize`).
+  it("turns HDR off at 720p (or no size), keeps the size, and says so", () => {
     const at720 = normalizeModelInput("kling-4", { resolution: "720p", dynamicRange: "hdr" })
+    expect(at720.resolution).toBe("720p")
+    expect(at720.dynamicRange).toBe("sdr")
+    expect(at720.adjustments).toEqual([expect.objectContaining({ field: "dynamicRange", from: "hdr", to: "sdr" })])
+    expect(at720.adjustments[0]!.reason).toMatch(/HDR was turned off and the size kept/)
+    const noSize = normalizeModelInput("kling-4-keyframes", { dynamicRange: "hdr" })
+    expect(noSize.resolution).toBeUndefined()
+    expect(noSize.dynamicRange).toBe("sdr")
+  })
+
+  it("the person turning HDR on (hdrRaisesSize) moves 720p (or no size) to 1080p and says so", () => {
+    const at720 = normalizeModelInput("kling-4", { resolution: "720p", dynamicRange: "hdr" }, { hdrRaisesSize: true })
     expect(at720.resolution).toBe("1080p")
     expect(at720.dynamicRange).toBe("hdr")
     expect(at720.adjustments).toEqual([expect.objectContaining({ field: "resolution", from: "720p", to: "1080p" })])
-    expect(normalizeModelInput("kling-4-keyframes", { dynamicRange: "hdr" }).resolution).toBe("1080p")
+    expect(normalizeModelInput("kling-4-keyframes", { dynamicRange: "hdr" }, { hdrRaisesSize: true }).resolution).toBe("1080p")
   })
 
   it("keeps HDR at 1080p and 4K, and SDR at any size", () => {
@@ -135,8 +153,10 @@ describe("normalizeModelInput's HDR lever", () => {
       { id: "c", type: "generate-video", data: { provider: "kling-4", resolution: "4k", dynamicRange: "hdr" } },
     ]
     const { nodes, adjustments } = normalizeNodeModelParams(input)
-    expect((nodes[0]!.data as Record<string, unknown>).resolution).toBe("1080p")
-    expect((nodes[0]!.data as Record<string, unknown>).dynamicRange).toBe("hdr")
+    // HDR at 720p: turned off, the size kept.
+    expect((nodes[0]!.data as Record<string, unknown>).resolution).toBe("720p")
+    expect((nodes[0]!.data as Record<string, unknown>).dynamicRange).toBe("sdr")
+    expect(adjustments[0]).toMatchObject({ nodeId: "a", field: "dynamicRange", from: "hdr", to: "sdr" })
     expect("dynamicRange" in (nodes[1]!.data as Record<string, unknown>)).toBe(false)
     expect(adjustments.map((a) => a.nodeId)).toEqual(["a", "b"])
     // A node that fits is returned as it came.

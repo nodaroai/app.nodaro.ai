@@ -175,7 +175,9 @@ prompt and the price follow the rules below.
   Refs** / **Audio Refs** and cite them as `{image:1}`, `{audio:1}`, … in the
   prompt (on the wire `@image_1`, `@audio_1`). Audio that is not MP3 or WAV is
   converted to MP3; each audio clip is 2–45 seconds, 45 seconds in total.
-- No seed, no draft and no 4K.
+- No seed, no draft and no 4K. HappyWan Prime makes 4K clips in Generate
+  Video, but never edits at 4K (decided 2026-12-19): a 4K edit is refused
+  before anything is held.
 
 **From the API or SDK**, send it to `POST /v1/video-to-video` with
 `provider: "happywan"` or `"happywan-prime"` — `{ videoUrl, prompt, provider,

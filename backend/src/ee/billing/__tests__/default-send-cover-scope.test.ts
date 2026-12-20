@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
-import { defaultSendChargeRowId, defaultSendPriceId, minimaxH3ReferenceBase, referenceInputPartRowId } from "../default-send-charge.js"
+import { defaultSendChargeRowId, defaultSendHdrAddonRowId, defaultSendPriceId, minimaxH3ReferenceBase, referenceInputPartRowId } from "../default-send-charge.js"
 import { CANONICAL_DEFAULT_SENDS } from "../default-send-canonical.js"
 import { applyMarkupPercent } from "../service-margin.js"
 import { loadDocsPriceSettings } from "../docs-pricing.js"
@@ -66,10 +66,11 @@ describe("the default send's cost check against every plain price row of a routa
     // Wan 3.0 and Prime: 2 × (29 lengths + Auto) × 3 sizes = 180; HappyWan and Prime: 2 × (44 lengths + Auto) × 3 sizes = 270;
     // Seedance 2.5: (27 + Auto) × (4 sizes + a draft) = 140; Flash: (27 + Auto) × 2 sizes = 56; MiniMax H3: 12 lengths × 2 sizes = 24.
     // PixVerse V7: 58 lengths × 4 sizes = 232. Kling 4.5 Preview: 43 lengths × 2 sizes = 86.
+    // HappyWan Prime at 4K (decided 2026-12-19): 44 lengths + Auto = 45.
     // Muse Video 2.0: 27 lengths + Auto at 720p = 28.
-    // 1016 plain sends, each in 4 shapes.
-    expect(BASE_SENDS.length).toBe(1016)
-    expect(SENDS.length).toBe(4064)
+    // 1061 plain sends, each in 4 shapes.
+    expect(BASE_SENDS.length).toBe(1061)
+    expect(SENDS.length).toBe(4244)
   })
 
   it("every send prices on a row and has a cost", () => {
@@ -85,6 +86,44 @@ describe("the default send's cost check against every plain price row of a routa
       if (priced.charged * CREDIT_BASE_USD + 1e-9 < cost) below.add(`${priced.priceId}${send.body.draft === true ? " (draft)" : ""}`)
     }
     expect([...below].sort()).toEqual([...APPROVED_BELOW_COST].sort())
+  })
+})
+
+/**
+ * HappyWan Prime's HDR sends (4K only, decided 2026-12-19): charged the clip's
+ * 4K row and the HDR add-on's row on the same output seconds, marked up once
+ * at the send's own price id, as the run is held (`withVideoHdrAddon`). Every
+ * length and Auto, from words and from a start frame, is held to its cost.
+ */
+describe("the default send's cost check against HappyWan Prime's HDR sends", () => {
+  const HDR_SENDS: readonly Send[] = [...range(2, 45), -1].flatMap((duration) => [
+    { provider: "happywan-prime", body: { prompt: "p", duration, resolution: "4K", dynamic_range: "hdr" } },
+    { provider: "happywan-prime", body: { prompt: "p", duration, resolution: "4K", dynamic_range: "hdr", first_frame_url: "https://cdn.example/frame.png" } },
+  ])
+
+  it("prices the add-on on the output seconds (Auto: the 45 s held), and an SDR or smaller send has none", () => {
+    expect(defaultSendHdrAddonRowId("happywan-prime", { duration: 8, resolution: "4K", dynamic_range: "hdr" })).toBe("happywan-prime-hdr:8s:4k")
+    expect(defaultSendHdrAddonRowId("happywan-prime", { duration: -1, resolution: "4K", dynamic_range: "hdr" })).toBe("happywan-prime-hdr:45s:4k")
+    expect(defaultSendHdrAddonRowId("happywan-prime", { duration: 8, resolution: "4K", dynamic_range: "sdr" })).toBeUndefined()
+    expect(defaultSendHdrAddonRowId("happywan-prime", { duration: 8, resolution: "1080P", dynamic_range: "hdr" })).toBeUndefined()
+    expect(defaultSendHdrAddonRowId("happywan", { duration: 8, resolution: "1080P", dynamic_range: "hdr" })).toBeUndefined()
+  })
+
+  it("no HDR send is charged below its cost", () => {
+    const below: string[] = []
+    for (const send of HDR_SENDS) {
+      const priceId = defaultSendPriceId(send.provider, send.body)!
+      const hdrId = defaultSendHdrAddonRowId(send.provider, send.body)!
+      expect(STATIC_CREDIT_COSTS[priceId], priceId).toBeDefined()
+      expect(STATIC_CREDIT_COSTS[hdrId], hdrId).toBeDefined()
+      const charged = applyMarkupPercent(STATIC_CREDIT_COSTS[priceId]! + STATIC_CREDIT_COSTS[hdrId]!, priceSettings.cost_markup_percent)
+      const cost = defaultSendCostUsd(send.provider, send.body)
+      expect(cost, JSON.stringify(send.body)).not.toBeNull()
+      if (charged * CREDIT_BASE_USD + 1e-9 < cost!) below.push(`${priceId} + ${hdrId}`)
+      // HDR costs more than the same SDR send: the add-on is never free on the provider.
+      expect(cost!).toBeGreaterThan(defaultSendCostUsd(send.provider, { ...send.body, dynamic_range: "sdr" })!)
+    }
+    expect(below).toEqual([])
   })
 })
 

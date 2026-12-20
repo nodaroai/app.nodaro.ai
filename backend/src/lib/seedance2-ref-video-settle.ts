@@ -58,7 +58,10 @@ async function settleAutoDuration(args: Seedance2SettleArgs, provider: string): 
     const { outputSec, measuredSec } = await seedance2AutoDurationMeasure({ outputUrl: args.outputUrl })
     return await priceMeasured(
       { outputSec, inputSec: 0 },
-      () => seedance2AutoDurationActualBaseCredits({ provider, resolution: args.resolution, outputUrl: args.outputUrl }, outputSec),
+      // The HDR add-on (HappyWan Prime at 4K) on the seconds delivered, as the clip's own row:
+      // the hold was the longest clip's, so the settle would otherwise drop the add-on.
+      async () => (await seedance2AutoDurationActualBaseCredits({ provider, resolution: args.resolution, outputUrl: args.outputUrl }, outputSec))
+        + (await videoHdrAddonBaseCredits({ provider, duration: outputSec, resolution: args.resolution, dynamicRange: args.dynamicRange })),
       "auto-duration run",
       measuredSec,
     )
@@ -204,15 +207,18 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
       ...(args.jobId ? { jobId: args.jobId } : {}),
     }
     const measured = await seedance2RefVideoActualSeconds(run)
+    // HappyWan is billed the seconds its charge reads (decided 2026-12-09): an
+    // automatic length's whole delivered seconds past a container's overhang,
+    // never the clip rounded to the nearest second (a 6.4 s clip is billed 7).
+    const outputSec = billsReferenceVideoInputPart(provider) ? measured.chargedOutputSec : measured.deliveredSec
+    // The HDR add-on rides on the measured base at the requested seconds, which
+    // a set length renders exactly (Kling 4.0, HappyWan Prime); an automatic
+    // length (HappyWan Prime at 4K) at the seconds it delivered, as its clip.
+    const hdrSec = isAutoVideoDuration(args.duration) ? outputSec : typeof args.duration === "number" || typeof args.duration === "string" ? args.duration : undefined
     return await priceMeasured(
-      // HappyWan is billed the seconds its charge reads (decided 2026-12-09): an
-      // automatic length's whole delivered seconds past a container's overhang,
-      // never the clip rounded to the nearest second (a 6.4 s clip is billed 7).
-      { outputSec: billsReferenceVideoInputPart(provider) ? measured.chargedOutputSec : measured.deliveredSec, inputSec: measured.inputSec },
-      // The HDR add-on rides on the measured base at the price it was held at
-      // (the requested seconds, which Kling 4.0 renders exactly).
+      { outputSec, inputSec: measured.inputSec },
       async () => (await seedance2RefVideoActualBaseCredits(run, measured))
-        + (await videoHdrAddonBaseCredits({ provider, duration: typeof args.duration === "number" || typeof args.duration === "string" ? args.duration : undefined, resolution: args.resolution, dynamicRange: args.dynamicRange })),
+        + (await videoHdrAddonBaseCredits({ provider, duration: hdrSec, resolution: args.resolution, dynamicRange: args.dynamicRange })),
       "reference run",
       measured.measuredSec,
     )

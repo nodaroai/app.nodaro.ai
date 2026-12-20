@@ -311,6 +311,28 @@ describe("GenerateVideoProConfig — render method", () => {
 })
 
 // =============================================================================
+// GenerateVideoProConfig — aspect ratios a pro run renders (decided 2026-12-19)
+// =============================================================================
+
+describe("GenerateVideoProConfig — aspect ratios", () => {
+  const ratios = (container: HTMLElement) =>
+    [...container.querySelectorAll('[role="radiogroup"] button')].map((b) => b.textContent ?? "")
+
+  it("HappyWan Prime: no UHD or DCI (4K only, a size Pro never renders), every other ratio it takes", () => {
+    const { container } = renderGvp({ provider: "happywan-prime", aspectRatio: "16:9" })
+    const shown = ratios(container)
+    expect(shown.some((r) => /UHD|DCI/.test(r))).toBe(false)
+    expect(shown.some((r) => r.includes("21:9"))).toBe(true)
+    expect(shown.some((r) => r.includes("9:16"))).toBe(true)
+  })
+
+  it("a stored UHD on HappyWan Prime moves to 16:9, the ratio a pro run renders it as", () => {
+    const { onUpdate } = renderGvp({ provider: "happywan-prime", aspectRatio: "UHD" })
+    expect(onUpdate).toHaveBeenCalledWith({ aspectRatio: "16:9" })
+  })
+})
+
+// =============================================================================
 // GenerateVideoProConfig — anchor frames (keyframes anchor mode)
 // =============================================================================
 
