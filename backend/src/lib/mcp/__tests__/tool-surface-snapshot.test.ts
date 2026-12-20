@@ -2221,6 +2221,7 @@ export const TOOL_WIRE_BUDGET = {
     DIALOGUE_TRANSCRIPT_WORDING_BYTES +
     LIP_SYNC_AUDIO_LENGTH_BYTES +
     VIDEO_ANALYSIS_SMART_ONLY_BYTES +
+    659 + // Video understanding and recreation guidance on both video tools.
     2305 + // Video Analysis quality and video_analysis_prompts (589438 - 587133).
     TEXT_TO_AUDIO_PER_SECOND_PRICING_BYTES +
     ELEVENLABS_V4_DEFAULT_WORDING_BYTES +

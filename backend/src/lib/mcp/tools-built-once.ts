@@ -70,7 +70,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import type { FastifyInstance } from "fastify"
-import { createMcpServer, registerMcpTools, resolveMcpSession, type McpBuildOpts, type McpRegistration } from "./server.js"
+import { MCP_INSTRUCTIONS, createMcpServer, registerMcpTools, resolveMcpSession, type McpBuildOpts, type McpRegistration } from "./server.js"
 import type { McpSession } from "./session.js"
 import type { ToolOffer } from "./tool-offer.js"
 import { TOOL_NEEDS } from "./tool-needs.js"
@@ -327,7 +327,7 @@ async function buildShared(representative: McpSession, registration: McpRegistra
 
 /** The server one request is answered by: the shared build's handlers, each run for this request's session. */
 function requestServer(shared: SharedBuild, session: McpSession): Server {
-  const server = new Server(shared.serverInfo, { capabilities: shared.capabilities })
+  const server = new Server(shared.serverInfo, { capabilities: shared.capabilities, instructions: MCP_INSTRUCTIONS })
   const context: CallerContext = { session }
   const install = server.setRequestHandler.bind(server) as (schema: unknown, handler: Handler) => void
   for (const { schema, handler } of shared.handlers) {
