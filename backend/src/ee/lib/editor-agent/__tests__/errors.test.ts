@@ -203,7 +203,7 @@ describe("the editor agent error catalogue", () => {
     expect(late.body.error.code).toBe("too_late")
     expect(late.body.error.message).toMatch(/^Nothing was changed/)
     expect(late.body.error.message).toContain("revision 7")
-    expect(late.body.error.recovery).toMatch(/safe to send the same call again/)
+    expect(late.body.error.recovery).toMatch(/still the one the batch was built on \(its expect_revision\), send the batch again; otherwise rebuild the batch on what is there now/)
     expect(late.body.error.recovery).toContain("expect_revision")
     expect(late.body.error.recovery).toContain("editor_undo")
     // Unlike an unknown outcome, there is nothing to look for first.

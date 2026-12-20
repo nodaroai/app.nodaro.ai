@@ -13,6 +13,21 @@ function client(fetchMock: ReturnType<typeof vi.fn>) {
 const body = { system: "S", input: "I", jsonSchema: { type: "object" }, schemaName: "studio_production", origin: "studio" }
 
 describe("llm resource", () => {
+  it("analyzes and writes from a saved job with the same public controls", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => mockOk({ jobId: "job" }))
+    const llm = client(fetchMock).llm
+    await llm.analyzeVideo({ videoUrl: "https://example.com/a.mp4" })
+    await llm.analyzeVideo({ youtubeUrl: "https://youtu.be/abc", llmModel: "lite" })
+    const input = { analysisJobId: "job", targetSeconds: 20, maxSeconds: 10, promptQuoteCredits: 70,
+      ranges: [{ startSec: 1, endSec: 26 }], references: ["object" as const], instructions: "Snow" }
+    await llm.videoAnalysisPrompts(input)
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+      ["https://api.example.com/v1/video-analysis", { videoUrl: "https://example.com/a.mp4", llmModel: "smart" }],
+      ["https://api.example.com/v1/video-analysis", { youtubeUrl: "https://youtu.be/abc", llmModel: "lite" }],
+      ["https://api.example.com/v1/video-analysis/prompts", input],
+    ])
+  })
+
   it("structured POSTs the body to /v1/llm/structured and returns the typed answer", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j1", output: { title: "x" }, usage: { inputTokens: 1, outputTokens: 2 } }))
     const out = await client(fetchMock).llm.structured<{ title: string }>(body)

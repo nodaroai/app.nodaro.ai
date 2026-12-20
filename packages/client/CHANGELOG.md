@@ -1,5 +1,19 @@
 # @nodaro/sdk
 
+## 2.96.0
+
+### Minor Changes
+
+- 8048ad3: Billing: a plan's first-month price (`firstMonth`), plans off sale that still renew (`offSale`), whether an account may take the first month (`firstMonthEligible`), and the pricing page's comparison (`comparison`, with each maker's mark, `logoUrl`). The Starter plan is in the pipeline limits per plan.
+- db07989: Analyze video with Smart or Lite and write prompts from a saved analysis. Select source ranges, reference placeholders, total duration and a clip limit.
+
+### Patch Changes
+
+- 982ebc9: Support Lite video analysis and duration-based quotes derived from Smart.
+- Updated dependencies [8048ad3]
+- Updated dependencies [982ebc9]
+  - @nodaro/shared@3.92.0
+
 ## 2.95.0
 
 ### Minor Changes

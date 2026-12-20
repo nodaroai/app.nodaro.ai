@@ -67,6 +67,7 @@ export const TIER_PIPELINE_PARALLELISM: Record<string, number> = {
   free: 0,
   payg: 1, // derived tier — pipeline entitlements copy basic's
   basic: 1,
+  starter: 2, // = standard
   standard: 2,
   pro: 3,
   business: 5,
@@ -83,6 +84,7 @@ export const TIER_MAX_PIPELINE_COST_CREDITS: Record<string, number> = {
   free: 0,
   payg: 3000, // derived tier — copies basic
   basic: 3000,
+  starter: 5000,
   standard: 8000,
   pro: 20000,
   business: 50000,

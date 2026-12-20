@@ -1,64 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
 import {
-  SUBSCRIPTION_TIERS,
-  TOPUP_PACKAGES,
   FFMPEG_NODES,
   CATEGORY_LABELS,
   CATEGORY_COLORS,
   detectCategory,
 } from "../pricing-data"
 import type { DBCategory } from "../pricing-data"
-
-describe("SUBSCRIPTION_TIERS", () => {
-  it("has exactly 5 tiers", () => {
-    expect(SUBSCRIPTION_TIERS).toHaveLength(5)
-  })
-
-  it("tiers are Free, Basic, Standard, Pro, Business", () => {
-    expect(SUBSCRIPTION_TIERS.map((t) => t.name)).toEqual([
-      "Free", "Basic", "Standard", "Pro", "Business",
-    ])
-  })
-
-  it("every tier has required fields", () => {
-    for (const tier of SUBSCRIPTION_TIERS) {
-      expect(tier.name).toBeTruthy()
-      expect(typeof tier.priceMonthly).toBe("number")
-      expect(typeof tier.priceAnnual).toBe("number")
-      expect(typeof tier.credits).toBe("number")
-      expect(tier.llmRequests).toBeTruthy()
-    }
-  })
-
-  it("free tier has zero prices", () => {
-    expect(SUBSCRIPTION_TIERS[0].priceMonthly).toBe(0)
-    expect(SUBSCRIPTION_TIERS[0].priceAnnual).toBe(0)
-  })
-
-  it("credits increase with tier level", () => {
-    for (let i = 1; i < SUBSCRIPTION_TIERS.length; i++) {
-      expect(SUBSCRIPTION_TIERS[i].credits).toBeGreaterThan(SUBSCRIPTION_TIERS[i - 1].credits)
-    }
-  })
-
-  it("business tier has unlimited LLM requests", () => {
-    expect(SUBSCRIPTION_TIERS[4].llmRequests).toBe("Unlimited")
-  })
-})
-
-describe("TOPUP_PACKAGES", () => {
-  it("has exactly 4 packages", () => {
-    expect(TOPUP_PACKAGES).toHaveLength(4)
-  })
-
-  it("credits increase with price", () => {
-    for (let i = 1; i < TOPUP_PACKAGES.length; i++) {
-      expect(TOPUP_PACKAGES[i].credits).toBeGreaterThan(TOPUP_PACKAGES[i - 1].credits)
-      expect(TOPUP_PACKAGES[i].price).toBeGreaterThan(TOPUP_PACKAGES[i - 1].price)
-    }
-  })
-})
 
 describe("FFMPEG_NODES", () => {
   it("has at least 5 nodes", () => {

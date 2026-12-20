@@ -114,7 +114,7 @@ describe("GET /v1/admin/lanes/config", () => {
     const res = await call("GET", "/v1/admin/lanes/config")
     expect(res.statusCode).toBe(200)
     const body = res.json()
-    expect(Object.keys(body.plans)).toEqual(["free", "payg", "basic", "standard", "pro", "business", "enterprise"])
+    expect(Object.keys(body.plans)).toEqual(["free", "payg", "basic", "starter", "standard", "pro", "business", "enterprise"])
     expect(body.plans.enterprise).toEqual(body.plans.business)
     expect(body.plans.pro).toEqual({ provider: 11, llm: 22, local: 22, run: 11 })
     expect(body.plans.free).toEqual({ provider: 2, llm: 4, local: 4, run: 2 })

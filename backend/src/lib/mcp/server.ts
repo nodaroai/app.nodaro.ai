@@ -65,6 +65,7 @@ import type { Scope } from "../scopes.js"
 import type { McpCallerAuthKind } from "../mcp-caller-auth.js"
 import { supabase } from "../supabase.js"
 import { resolveSessionWorkspace } from "./workspace-session.js"
+import { recordListedTools } from "./listed-tools.js"
 import { installToolOffer, resolveToolOffer, type ToolOffer } from "./tool-offer.js"
 import type { McpLaneAddresses } from "../mcp-lane-addresses.js"
 import { installDeploymentName, mcpServerInfo } from "./deployment-name.js"
@@ -266,6 +267,10 @@ export interface McpRegistration {
  * caller happens inside a handler, when a tool runs.
  */
 export function registerMcpTools(server: McpServer, session: McpSession, opts: McpRegistration): void {
+  // The names this server lists, recorded beneath every wrapper below so a
+  // withheld tool is never among them: get_recipe serves a recipe, and a
+  // recipe's sections, only where the tools they teach are listed.
+  recordListedTools(server)
   // Register UI resource templates BEFORE tools, so tool _meta.ui.resourceUri
   // references resolve cleanly when the host calls resources/read.
   if (opts.conversation) attachUserRequest(server, session)

@@ -20,8 +20,10 @@ export {
 export type {
   PricingPage,
   PricingPageCardModel,
+  PricingPageComparison,
   PricingPageCustomAmount,
   PricingPageFacts,
+  PricingPageFirstMonth,
   PricingPageFreePlan,
   PricingPageKind,
   PricingPageLocale,
@@ -33,6 +35,7 @@ export type {
   PricingPagePlan,
   PricingPagePlanFeatures,
   PricingPageResultKind,
+  PricingPageRivalPlan,
   PricingPageSetting,
   PricingPageStartsFrom,
   PricingPageStartingValues,

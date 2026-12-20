@@ -66,8 +66,43 @@ export interface LlmStructuredJobOutput<T = unknown> {
   analysisCredits?: number
 }
 
+export type AnalyzeVideoInput = ({ videoUrl: string; youtubeUrl?: never } | { youtubeUrl: string; videoUrl?: never }) & {
+  llmModel?: "smart" | "lite"
+  variations?: boolean
+  musicVideo?: boolean
+  translateSpeechToEnglish?: boolean
+  translateOnScreenTextToEnglish?: boolean
+  analysisFocus?: string
+}
+
+export interface VideoAnalysisPromptsInput {
+  analysisJobId: string
+  /** Confirm the quote for the selected source duration. Zero requests the free offer only. */
+  promptQuoteCredits: number
+  ranges?: { startSec: number; endSec: number }[]
+  references?: ("character" | "location" | "object")[]
+  targetSeconds?: number
+  maxSeconds?: number
+  instructions?: string
+}
+
+export interface VideoAnalysisPromptSet {
+  /** Absolute end times on the output timeline, in milliseconds. */
+  clips: { endMs: number; prompt: string }[]
+}
+
 export class LlmResource {
   constructor(private client: NodaroClientCore) {}
+
+  /** Analyze once. Reuse the completed job for multiple prompt sets. */
+  analyzeVideo(input: AnalyzeVideoInput): Promise<{ jobId: string }> {
+    return this.client.request("POST", "/v1/video-analysis", { body: { ...input, llmModel: input.llmModel ?? "smart" } })
+  }
+
+  /** Poll jobs.getStatus for output_data.output (VideoAnalysisPromptSet). */
+  videoAnalysisPrompts(input: VideoAnalysisPromptsInput): Promise<{ jobId: string }> {
+    return this.client.request("POST", "/v1/video-analysis/prompts", { body: input })
+  }
 
   /**
    * Synchronous forced-schema completion (`POST /v1/llm/structured`). A call

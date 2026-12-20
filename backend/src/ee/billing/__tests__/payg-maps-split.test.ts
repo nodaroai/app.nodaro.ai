@@ -42,7 +42,7 @@ describe("payg entitlement maps", () => {
   })
 
   it("TIER_ORDER slots payg between free and basic", () => {
-    expect(TIER_ORDER).toEqual(["free", "payg", "basic", "standard", "pro", "business"])
+    expect(TIER_ORDER).toEqual(["free", "payg", "basic", "starter", "standard", "pro", "business"])
   })
 })
 
@@ -63,7 +63,7 @@ describe("billing maps must NOT know payg", () => {
   it("admin tier enum excludes payg (derived-only; admins set lifetime instead)", () => {
     const adminCredits = read("../../routes/admin-credits.ts")
     expect(adminCredits).toMatch(
-      /tier: z\.enum\(\["free", "basic", "standard", "pro", "business"\]\)/
+      /tier: z\.enum\(\["free", "basic", "starter", "standard", "pro", "business"\]\)/
     )
     expect(adminCredits).not.toMatch(/z\.enum\(\[[^\]]*"payg"/)
   })

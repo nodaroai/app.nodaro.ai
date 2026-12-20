@@ -75,7 +75,10 @@ afterEach(() => {
   config.EDITOR_AGENT_FEATURES = featuresBefore
 })
 
-/** open_editor_session as it is listed where project reads are off, recorded before they existed: every byte of it. */
+/**
+ * open_editor_session as it is listed where project reads are off, recorded before they existed: every byte of
+ * it, with the pointer to the recipe that teaches the whole path (added since).
+ */
 const OPEN_OFF = {
   name: "open_editor_session",
   title: "Open Editor Session",
@@ -85,7 +88,7 @@ const OPEN_OFF = {
     "A session lasts at most 24 hours, and a reloaded editor tab rejoins it by itself. project_id (the cut value in the editor's address) opens that project; " +
     "without it the session works in the project the tab has open. Read before you edit, and keep answers small: ask for operations and frames only when needed. " +
     "If the tab is not connected (tab_not_connected), call again in a few seconds (a reloaded tab rejoins by itself); if it stays away, ask the person to bring the editor tab to the front, " +
-    "or open a new session and give them its link. Free: no credits.",
+    "or open a new session and give them its link. Free: no credits. First load the recipe video-editor-agent with get_recipe: the whole path, in order.",
   inputSchema: {
     $schema: "http://json-schema.org/draft-07/schema#",
     type: "object",
@@ -494,15 +497,19 @@ describe("open_editor_session on a version", () => {
     expect(opened).toMatchObject({ session_id: SID, project_id: PROJECT, version: 7, can_edit: false })
     expect(next).toBe(
       'Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected". ' +
+        "The recipe video-editor-agent (get_recipe) teaches every step after that. " +
         "The link only asks: opening it, the person chooses to restore version 7 or keep the latest. Read version.outcome there (get_editor_session says what each outcome means) before assuming either.",
     )
   })
 
-  it("without a version sends none and says exactly what it always said", async () => {
+  it("without a version sends none and says what it always said, then names the recipe", async () => {
     const { fastify, calls } = editorRoutes(() => ({ status: 200, body: { ...OPENED, version: undefined } }))
     const res = jsonOf(await callTool(serverWith(READ, fastify), "open_editor_session", { project_id: PROJECT }))
     expect(calls[0]!.body).toEqual({ projectId: PROJECT, clientName: "Claude", grant: "read" })
-    expect(res.next).toBe('Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected".')
+    expect(res.next).toBe(
+      'Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected". ' +
+        "The recipe video-editor-agent (get_recipe) teaches every step after that.",
+    )
     expect(res).not.toHaveProperty("version")
   })
 

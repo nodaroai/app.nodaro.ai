@@ -350,7 +350,7 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
   app.put("/v1/admin/users/:id/tier", { preHandler: requirePlatformOperator }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const tierBody = z.object({
-      tier: z.enum(["free", "basic", "standard", "pro", "business"]),
+      tier: z.enum(["free", "basic", "starter", "standard", "pro", "business"]),
       adminUserId: z.string().uuid().optional(),
     }).safeParse(request.body)
     if (!tierBody.success) {

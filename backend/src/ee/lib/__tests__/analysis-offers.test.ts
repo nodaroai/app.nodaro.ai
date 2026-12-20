@@ -3,7 +3,7 @@ import type { FastifyRequest } from "fastify"
 const { rpc, lookup, digest } = vi.hoisted(() => ({ rpc: vi.fn(), lookup: vi.fn(), digest: vi.fn() }))
 vi.mock("node:crypto", () => ({ createHash: () => ({ update: () => ({ digest }) }) }))
 vi.mock("../../../lib/supabase.js", () => ({ supabase: {
-  rpc, from: () => ({ select() { return this }, eq() { return this }, is() { return this }, maybeSingle: lookup }),
+  rpc, from: () => ({ select() { return this }, eq() { return this }, in() { return this }, is() { return this }, maybeSingle: lookup }),
 } }))
 import { selectionCredits, writerQuote } from "../../billing/video-prompt-price.js"
 import { promptCharge, analysisOffers, claimAnalysisOffer, checkPromptGrant, promptGrant, promptSource, isSmartCharge } from "../analysis-offers.js"
@@ -40,6 +40,15 @@ it("does not confer the rate from origin or schema name alone", async () => {
   expect(promptSource({ ...req.body as object, jsonSchema: {} })).toBeUndefined()
   digest.mockReturnValue("different")
   expect(promptSource(req.body)).toBeUndefined()
+})
+it.each([route, "/v1/video-analysis/prompts"].flatMap(path => [true, false].map(litePrompt => ({ path, litePrompt }))))(
+  "shares the Lite offer on $path when eligible ($litePrompt)", async ({ path, litePrompt }) => {
+  lookup.mockResolvedValueOnce({ data: { id: source, tier: "lite" } })
+  rpc.mockResolvedValueOnce({ data: { freePrompt: true, litePrompt } })
+  const req = request()
+  expect(await checkPromptGrant(req, path, "user")).toBe(litePrompt)
+  expect(promptGrant(req)).toEqual({ source, free: litePrompt })
+  expect(isSmartCharge("video-analysis:lite:5s")).toBe(false)
 })
 it("excludes other payers and other analysis modes", async () => {
   expect(await analysisOffers("user", { payer: "workspace" } as never)).toBeNull()

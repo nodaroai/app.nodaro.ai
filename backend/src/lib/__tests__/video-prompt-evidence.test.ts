@@ -4,7 +4,10 @@ import { sampleBeats, shotEvidence, promptEvidence } from "../video-prompt-evide
 
 const { read, frames } = vi.hoisted(() => ({ read: vi.fn(), frames: vi.fn() }))
 vi.mock("../supabase.js", () => ({ supabase: { from: () => ({
-  select() { return this }, eq() { return this }, is() { return this }, maybeSingle: read,
+  select() { return this }, eq() { return this }, is() { return this }, in(key: string, tiers: string[]) {
+    expect([key, tiers]).toEqual(["input_data->>llmModel", ["smart", "lite"]])
+    return this
+  }, maybeSingle: read,
 }) } }))
 vi.mock("../video-prompt-grid.js", () => ({ frameGrid: frames }))
 vi.mock("../video-prompt-source.js", () => ({ promptSource: () => "verified-id" }))
@@ -232,10 +235,11 @@ async function revealRequest(times: number[], sampleStart = 1.2, centered = true
   return { shot: JSON.parse(plan!.text).shots[0], observation: observed.shots[0], camera, visual }
 }
 
-it.each([3, 6])("uses the same %is output clock for every reveal cue, after a source trim", async target => {
+it.each([3, 6])("keeps reveal cues on one evidence clock for the %is target", async target => {
   const { observation } = await revealRequest([.4, .8, 1.2, 3.9], 1.4, true, target)
-  expect(observation.enter.revealFrames).toEqual([1, 2, 3].map(cell => ({ cell, editSec: cell * target / 10 })))
-  expect(observation.enter.trackedReveal).toMatchObject({ earlierEditSec: target / 10, sampleEditSec: 3 * target / 10 })
+  const clock = target === 6 ? 4 : target
+  expect(observation.enter.revealFrames).toEqual([1, 2, 3].map(cell => ({ cell, editSec: cell * clock / 10 })))
+  expect(observation.enter.trackedReveal).toMatchObject({ earlierEditSec: clock / 10, sampleEditSec: 3 * clock / 10 })
 })
 
 it("keeps vertical motion, garment side, actor path and initial tracking independent", async () => {
@@ -258,7 +262,7 @@ it("retains lateral directions for an off-axis move and abstains on one-sided ev
   }
 })
 
-it("retimes exits and frame labels only after reading the selected source frames", async () => {
+it("gives the writer source exits and frame labels for a single expanded clip", async () => {
   read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
   frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1, 2, 3.8] })
   const input = JSON.stringify({ technique: false, durationSec: 4, totalMs: 4000, targetSeconds: 6,
@@ -267,13 +271,20 @@ it("retimes exits and frame labels only after reading the selected source frames
   const [plan, grid] = result!.content as { text: string }[]
   expect(JSON.parse(plan!.text)).toMatchObject({
     durationSec: 6, totalMs: 6000, sourceTotalMs: 4000,
-    shots: [{ endSec: 3, exit: { atSec: 3, edit: "selection splice" } },
-      { startSec: 3, endSec: 6, source: { keepFromSec: 3, keepToSec: 5 } }],
+    shots: [{ endSec: 2, exit: { atSec: 2, edit: "selection splice" } },
+      { startSec: 2, endSec: 4, source: { keepFromSec: 3, keepToSec: 5 } }],
   })
-  expect(grid!.text).toContain('"editSeconds":[0.15,3,5.7]')
+  expect(grid!.text).toContain('"editSeconds":[0.1,2,3.8]')
   expect(result?.system).toContain("exactly 6000 ms")
+  expect(result?.system).toContain("absolute endMs for every beat")
+  expect(result?.system).toContain("360 words")
+  expect(result?.system).toContain("Plan the extra seconds")
+  expect(result?.beatSchema).toBeDefined()
   expect(result?.target?.endMs).toBe(6000)
-  expect(frames.mock.calls.at(-1)?.[4](2)).toBe(3)
+  expect(frames.mock.calls.at(-1)?.[4](2)).toBe(2)
+  expect(result?.system).not.toContain("ALREADY use the new edit clock")
+  expect(result?.system).toContain("source clock")
+  expect(result?.system).toContain("150 words per beat")
   expect(frames.mock.calls.at(-1)?.[1].at(-1).at).toBeLessThan(5)
 })
 
@@ -287,6 +298,8 @@ it("fits a private technique selection into a single shorter clip without fetchi
     durationSec: 45, totalMs: 45000, shots: [{ endSec: 45, source: { keepToSec: 52 } }],
   })
   expect(result?.system).toContain("Shorten pauses")
+  expect(result?.system).toContain("900 words")
+  expect(result?.system).not.toContain("Plan the extra seconds")
 })
 
 it("requests only the selected placeholders while retaining action, speech and visual evidence", async () => {

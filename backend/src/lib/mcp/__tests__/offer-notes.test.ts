@@ -43,7 +43,7 @@ const { NOT_READ_AS_MODELS, namedInText, namedInTool, offerNote, withOfferNote }
 const { TOOL_NEEDS } = await import("../tool-needs.js")
 const { resolveToolOffer } = await import("../tool-offer.js")
 const { WORKFLOW_EDITOR_CONTENT, listAvailableNodeTypes, loadNodeSkillContent } = await import("../tools/skill-loaders.js")
-const { loadRecipeCatalog, loadRecipe, loadRecipeFile } = await import("../tools/recipes.js")
+const { loadRecipeCatalog, loadRecipe, loadAnyRecipe, recipeServedTo } = await import("../tools/recipes.js")
 const { loadVideoDirectorSkill } = await import("../tools/video-director.js")
 const { FILM_DIRECTOR_SKILL_PATH, FALLBACK_SKILL_CONTENT } = await import("../tools/film-director.js")
 const { __resetSurfaceProfileCacheForTests } = await import("../../surface-profile.js")
@@ -106,15 +106,26 @@ function recipeFiles(name: string): string[] {
   return walk(base).map((p) => relative(base, p)).filter((p) => p !== "RECIPE.md").sort()
 }
 
-/** Every document this repository serves, by the call that serves it, as it is served with nothing restricted. */
-function everyDocument(): Record<string, string> {
+/** Every tool the platform declares: a session that lists all of them is served every block of every recipe. */
+const EVERY_TOOL: ReadonlySet<string> = new Set(Object.keys(TOOL_NEEDS))
+
+/**
+ * Every document this repository serves, by the call that serves it, as it is served with nothing restricted to
+ * a session that lists `listed` (a recipe that needs a tool it does not list, and a recipe's block or file that
+ * does, is left out: recipes.ts, GATED RECIPES). The fixture records the documents a session listing every tool
+ * is served.
+ */
+function everyDocument(listed: ReadonlySet<string> = EVERY_TOOL): Record<string, string> {
   const out: Record<string, string> = {}
   for (const type of listAvailableNodeTypes()) out[`get_node_skill ${type}`] = loadNodeSkillContent(type)!
-  const catalog = loadRecipeCatalog()
+  const catalog = loadRecipeCatalog().filter((r) => recipeServedTo(r, listed))
   out["get_recipe"] = `Available recipes:\n${catalog.map((r) => `- **${r.name}** — ${r.description}\n  triggers: ${r.triggers.join(", ")}`).join("\n")}`
   for (const { name } of catalog) {
-    out[`get_recipe ${name}`] = loadRecipe(name)!
-    for (const file of recipeFiles(name)) out[`get_recipe ${name} ${file}`] = loadRecipeFile(name, file)!
+    out[`get_recipe ${name}`] = loadAnyRecipe(name, undefined, { listed })!
+    for (const file of recipeFiles(name)) {
+      const served = loadAnyRecipe(name, file, { listed })
+      if (served !== null) out[`get_recipe ${name} ${file}`] = served
+    }
   }
   out["start_workflow_editor"] = WORKFLOW_EDITOR_CONTENT
   out["start_video_director"] = loadVideoDirectorSkill()
@@ -294,12 +305,13 @@ describe("every document tool on a restricted deployment", () => {
     setProfile({ ...IMAGE_AND_VIDEO, models: { allow: ["gpt-image-2", "seedance-2"] } })
     const mcp = await session()
     const offer = (await resolveToolOffer("u1"))!
-    const docs = everyDocument()
+    const listed = new Set((await mcp.listTools()).map((t) => t.name))
+    const docs = everyDocument(listed)
     const calls: Array<[string, string, Record<string, unknown>]> = [
       ["start_video_director", "start_video_director", {}],
       ["start_film_director", "start_film_director", {}],
       ["get_recipe", "get_recipe", {}],
-      ...loadRecipeCatalog().map((r): [string, string, Record<string, unknown>] => [`get_recipe ${r.name}`, "get_recipe", { recipe: r.name }]),
+      ...loadRecipeCatalog().filter((r) => recipeServedTo(r, listed)).map((r): [string, string, Record<string, unknown>] => [`get_recipe ${r.name}`, "get_recipe", { recipe: r.name }]),
       ["get_node_skill generate-image", "get_node_skill", { node_type: "generate-image" }],
       ["get_node_skill generate-video", "get_node_skill", { node_type: "generate-video" }],
     ]
@@ -337,7 +349,9 @@ describe("each document tool's note on the image-and-video deployment (exact lis
 
   it("the recipe listing names nothing withheld: no note", async () => {
     setProfile(IMAGE_AND_VIDEO)
-    expect(textOf(await (await session()).callTool("get_recipe", {}))).toBe(everyDocument()["get_recipe"])
+    const mcp = await session()
+    const listed = new Set((await mcp.listTools()).map((t) => t.name))
+    expect(textOf(await mcp.callTool("get_recipe", {}))).toBe(everyDocument(listed)["get_recipe"])
   })
 
   it("the podcast-editing recipe names the editing tools this deployment does not list", async () => {

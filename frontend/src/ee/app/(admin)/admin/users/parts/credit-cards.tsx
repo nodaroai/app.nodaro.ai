@@ -130,6 +130,7 @@ export function ChangeTierCard({ user, onChanged }: { readonly user: AdminUser; 
         <SelectContent position="popper" className="z-[9999]">
           <SelectItem value="free">Free</SelectItem>
           <SelectItem value="basic">Basic</SelectItem>
+          <SelectItem value="starter">Starter</SelectItem>
           <SelectItem value="standard">Standard</SelectItem>
           <SelectItem value="pro">Pro</SelectItem>
           <SelectItem value="business">Business</SelectItem>

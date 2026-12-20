@@ -108,6 +108,7 @@
  "kontext-multi": "modify-image",
  "latentsync": "lip-sync",
  "lipsync-2-pro": "lip-sync",
+ "lite-video-analysis": "video-analysis",
  "longcat-avatar-1-6": "lip-sync",
  "ltx-2.3-fast": "character creature generate-video image-to-video location object text-to-video video-to-video",
  "ltx-2.3-pro": "character creature generate-video image-to-video location object text-to-video video-retake video-to-video",

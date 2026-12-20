@@ -64,6 +64,7 @@ export const COLLECTION_TIER_CAPS: Readonly<Record<string, CollectionCaps>> = {
   free: { collections: 3, records: 500 },
   payg: { collections: 10, records: 5_000 },
   basic: { collections: 10, records: 5_000 },
+  starter: { collections: 30, records: 20_000 },
   standard: { collections: 30, records: 20_000 },
   pro: { collections: 100, records: 100_000 },
   business: { collections: 300, records: 250_000 },

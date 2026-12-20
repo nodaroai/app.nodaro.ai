@@ -83,7 +83,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
         "editor_get_timeline with with_operations: true lists the operations and their fields; files come in only through editor_add_media, then by id (placeMedia, addClip): no field may hold a link or a file path (on-video text may name a domain); a refusal lists every problem. " +
         "Returns the batch_id (keep it: undo names it) and the new revision. " +
         "If the outcome is unclear (outcome_unknown, tab_not_responding), never send the batch again blindly: call editor_get_timeline and look for its batch_id in recent_batches first. " +
-        "too_late means nothing was applied: send it again, with expect_revision from a fresh read. " +
+        "too_late means nothing was applied: read again; same revision, send it again, else rebuild it. " +
         "Costs no credits; anything in the editor that spends credits waits for the person to confirm it there.",
       inputSchema: {
         ...editorSessionArgs,

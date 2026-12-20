@@ -22,13 +22,12 @@ import { formatNumber } from "@/lib/i18n/format"
 import { isBlockedSignIn, signInErrorKind, type SignInWay } from "@/lib/sign-in-error"
 import { ssoEntryPath } from "@/lib/sibling-origin"
 import { whenActivated } from "@/lib/prerender"
+import { keepPendingPlan as keepPlan, planCheckoutPath } from "@/lib/plan-link"
 import { Check } from "lucide-react"
 import { SiteHeaderSlot } from "@/components/layout/site-header-slot"
 import { useSharedHeaderMode } from "@/lib/shared-header"
 import { openHeaderSignIn } from "@/lib/header-sign-in"
 import type { MessageKey } from "@/lib/i18n"
-
-const PENDING_PLAN_KEY = "nodaro_pending_plan"
 
 /** What the page says of Flow under Nodaro's site header, beside the sign-in. */
 const PITCH_POINTS: readonly MessageKey[] = ["auth.pitchPointCanvas", "auth.pitchPointModels", "auth.pitchPointAutomate"]
@@ -253,7 +252,7 @@ export default function LoginPage() {
           followSignInRedirect(
             navigate,
             plan && hasCredits()
-              ? `/pricing?plan=${encodeURIComponent(plan)}`
+              ? planCheckoutPath(plan, searchParams.get("cycle"))
               : searchParams.get("redirect") ?? searchParams.get("return_to"),
           )
         })
@@ -322,7 +321,7 @@ export default function LoginPage() {
   /** The plan picked on the pricing page outlives the sign-in, whichever way it goes. */
   function keepPendingPlan() {
     const plan = searchParams.get("plan")
-    if (plan) localStorage.setItem(PENDING_PLAN_KEY, plan)
+    if (plan) keepPlan(plan, searchParams.get("cycle"))
   }
 
   // Under the site header the button opens the header's own sign-in window,

@@ -63,7 +63,17 @@ const VERSION_WITHOUT_PROJECT = toolRefusal(
   { issue: "version: a version needs a project_id" },
 )
 
-const OPEN_NEXT = 'Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected".'
+/**
+ * The recipe that teaches an agent the whole path through these tools (`backend/skills/recipes/`). It
+ * `needs` open_editor_session, and get_recipe is listed in every session, so wherever this tool is listed
+ * the recipe is served: its description and its answer can name it with no condition
+ * (`recipes-editor-agent.test.ts` holds both halves).
+ */
+export const EDITOR_AGENT_RECIPE = "video-editor-agent"
+
+const RECIPE_POINTER = `First load the recipe ${EDITOR_AGENT_RECIPE} with get_recipe: the whole path, in order.`
+
+const OPEN_NEXT = `Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected". The recipe ${EDITOR_AGENT_RECIPE} (get_recipe) teaches every step after that.`
 
 export function registerEditorSessionTools({ server, session, fastify }: RegisterOpts): void {
   if (!passesGate(session, EDITOR_READ_GATE)) return
@@ -84,7 +94,7 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
             "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again). " +
             "Never assume a restore: read the timeline. "
           : "") +
-        `Read before you edit, and keep answers small: ask for operations and frames only when needed. ${TAB_HINT} Free: no credits.`,
+        `Read before you edit, and keep answers small: ask for operations and frames only when needed. ${TAB_HINT} Free: no credits. ${RECIPE_POINTER}`,
       // `version` exists only where project reads are on: elsewhere the schema is exactly what it always was.
       inputSchema: projectsOn
         ? {

@@ -8,6 +8,7 @@ import { useDebouncedValue } from "@/ee/hooks/queries/use-admin-user-lookup"
 import type { PricingPageContent, PricingPageSaved } from "@/ee/lib/pricing-page-admin-types"
 import { CONTROLS, NOTES, NOTES_H, PRICES_FROM, SUBTITLE, TITLE, TO_MODELS, UNAVAILABLE, shownIn } from "./copy"
 import { sameContent } from "./logic"
+import { ComparisonSection } from "./comparison-section"
 import { HistorySection, RecommendedSection, StartSection, TableHiddenSection } from "./more-sections"
 import { RowsSection } from "./rows-section"
 import { SaveBar } from "./save-bar"
@@ -119,6 +120,13 @@ function PricingPageScreen() {
               <StruckSection content={content} plans={view.page.plans} packs={view.page.packs} onStruck={(struck) => edit({ ...content, struck })} footer={bar(false)} />
             )}
             <RecommendedSection value={content.recommendedPlanId} plans={plans} onChange={(recommendedPlanId) => edit({ ...content, recommendedPlanId })} />
+            <ComparisonSection
+              value={content.comparison}
+              plans={plans}
+              units={(view?.page.cardModels ?? []).map((card) => ({ priceId: card.priceId, name: card.name.default || card.modelId }))}
+              shown={view?.page.comparison}
+              onChange={(comparison) => edit({ ...content, comparison })}
+            />
             <TableHiddenSection hidden={content.tableHidden} models={models} onHidden={(tableHidden) => edit({ ...content, tableHidden })} />
             <StartSection start={content.start} now={view?.page.startingValues ?? null} onStart={(start) => edit({ ...content, start })} />
             <HistorySection changes={changes.data ?? []} />

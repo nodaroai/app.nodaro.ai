@@ -55,7 +55,7 @@ export const FEATURE_ALIASES: readonly FeatureAlias[] = [
   { id: "voices", cli: ["voice"], routePrefixes: ["/v1/voices", "/v1/voice-clones", "/v1/voice-clone", "/v1/voice-changer-pro"], mcpFiles: ["voice-changer-pro-engines.ts", "voice-favorites.ts", "saved-voices.ts"] },
   // Dubbing: a dub after it is made (its structure, its captions, a language added to it). Making one is also `voices.dub` and the CLI's `voice dub`.
   { id: "dubbing", cli: [], routePrefixes: ["/v1/dubbing"], mcpFiles: ["dubbing.ts"] },
-  { id: "llm", cli: [], routePrefixes: ["/v1/llm"], mcpFiles: [] },
+  { id: "llm", cli: ["video-analysis"], routePrefixes: ["/v1/llm", "/v1/video-analysis"], mcpFiles: [] },
   { id: "media", cli: ["media"], routePrefixes: ["/v1/media"], mcpFiles: [] },
   // Content rights: the declaration a person confirms before a link is imported, and the confirmation a download carries.
   { id: "contentRights", cli: [], routePrefixes: ["/v1/content-rights"], mcpFiles: [] },
@@ -199,7 +199,6 @@ export const ROUTE_ONLY_FAMILIES: Readonly<Record<string, string>> = {
   "telegram-channel": "the Telegram Channel Feed node's routes",
   ugc: "UGC video building (Cloud plugin)",
   user: "per-user settings and earnings",
-  "video-analysis": "video analysis",
   "video-audit": "the Video Audit route",
   "video-director": "the Video Director",
   "video-face-mesh": "an internal step of Video Remake's face masking (refuses every caller but the platform's own jobs)",

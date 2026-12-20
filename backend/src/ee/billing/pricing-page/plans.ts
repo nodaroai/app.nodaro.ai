@@ -100,7 +100,7 @@ export function plansPart(list: BillingPlans, content: PricingPageContent, price
       id: plan.id,
       name: plan.name,
       credits,
-      monthly: monthly ? { price: monthly.amount, priceId: monthly.priceId, struck: struckOf(monthly.amount, typed?.monthly, typed?.label) } : null,
+      monthly: monthly ? { price: monthly.amount, priceId: monthly.priceId, struck: struckOf(monthly.amount, typed?.monthly, typed?.label), ...(monthly.firstMonth ? { firstMonth: { price: monthly.firstMonth.amount, offerId: monthly.firstMonth.couponId } } : {}) } : null,
       yearly:
         yearly && yearlyPerMonth !== null
           ? {

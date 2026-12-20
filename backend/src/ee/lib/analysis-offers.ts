@@ -17,6 +17,7 @@ export async function analysisOffers(userId: string, ctx?: BillingContext, requi
   const data = result.data
   return {
     freePrompt: data.freePrompt === true,
+    ...(data.litePrompt === true ? { litePrompt: true } : {}),
     smartCeiling: Number.isSafeInteger(data.smartCeiling) ? data.smartCeiling as number : null,
   }
 }
@@ -26,14 +27,15 @@ export function promptGrant(req: FastifyRequest) {
   return grants.get(req)
 }
 export async function checkPromptGrant(req: FastifyRequest, route: string, userId: string) {
-  if (route !== "/v1/llm/structured/jobs") return false
+  if (route !== "/v1/llm/structured/jobs" && route !== "/v1/video-analysis/prompts") return false
   const source = promptSource(req.body)
   if (!source) return false
-  const { data, error } = await supabase.from("jobs").select("id").eq("id", source).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null)
-    .eq("status", "completed").eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
+  const { data, error } = await supabase.from("jobs").select("id, tier:input_data->>llmModel").eq("id", source).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null)
+    .eq("status", "completed").eq("input_data->>type", "video-analysis").in("input_data->>llmModel", ["smart", "lite"]).maybeSingle()
   if (error) throw new Error("Could not verify the source analysis. Refresh the quote.")
   if (!data) return false
-  const free = (await analysisOffers(userId, req.billingContext, true))?.freePrompt === true
+  const offers = await analysisOffers(userId, req.billingContext, true)
+  const free = offers?.freePrompt === true && (data.tier !== "lite" || offers.litePrompt === true)
   grants.set(req, { source, free })
   return free
 }
@@ -41,7 +43,7 @@ export async function checkPromptGrant(req: FastifyRequest, route: string, userI
 // A quote only confirms what was shown. Never use the submitted price as
 // the amount to reserve. A lost free offer must not become a paid request.
 export function promptCharge(req: FastifyRequest, route: string) {
-  if (route !== "/v1/llm/structured/jobs") return
+  if (route !== "/v1/llm/structured/jobs" && route !== "/v1/video-analysis/prompts") return
   const body = req.body as { origin?: string; schemaName?: string; input?: string; promptQuoteCredits?: number } | undefined
   if (body?.origin !== "video-analysis" || body.schemaName !== "video_prompts") return
   const grant = promptGrant(req)

@@ -97,7 +97,7 @@ export interface UserSettings {
  */
 export interface UserSettingsPatch {
   /**
-   * `false` needs the Standard plan or above on Nodaro Cloud (`ForbiddenError`
+   * `false` needs the Starter plan or above on Nodaro Cloud (`ForbiddenError`
    * otherwise) and also takes every existing item out of the public gallery,
    * in the same transaction as the setting, then makes one more pass after
    * that commits for a generation that finished during it; from then on the

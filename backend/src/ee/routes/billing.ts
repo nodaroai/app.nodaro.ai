@@ -18,14 +18,17 @@
  */
 
 import type { FastifyInstance, FastifyRequest } from "fastify"
+import type Stripe from "stripe"
 import { resolveEffectiveTier, resolveStoredTier } from "@nodaro/shared/credits"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
-import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS, TOP_UPS } from "../billing/stripe-config.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
+import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { readBillingPlans } from "../billing/plans.js"
+import { FirstMonthUnavailableError, firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
 import { BILLING_UI_MODES, embeddedSessionAnswer, embeddedSessionParams, stripePublishableKey } from "../billing/embedded-checkout.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
@@ -209,6 +212,23 @@ const SELF_SERVE_DISABLED = {
   },
 } as const
 
+/** Whether the account's auto-recharge is already on with exactly this amount; null when that could not be read. */
+async function keepsSavedRecharge(userId: string, amountUsd: number): Promise<boolean | null> {
+  const { data, error } = await supabase.from("profiles").select("auto_recharge_enabled, auto_recharge_amount_usd").eq("id", userId).single()
+  if (error || !data) {
+    console.error("[billing] auto-recharge config read failed:", error?.message ?? "no profile")
+    return null
+  }
+  return data.auto_recharge_enabled === true && data.auto_recharge_amount_usd === amountUsd
+}
+
+/** Whether the subscription is still in a first month bought with a discount: its newest invoice is the one that began it. */
+async function paidDiscountedFirstInvoice(latest: Stripe.Subscription["latest_invoice"]): Promise<boolean> {
+  if (!latest) return false
+  const invoice = typeof latest === "string" ? await getStripe().invoices.retrieve(latest) : latest
+  return invoice.billing_reason === "subscription_create" && (invoice.total_discount_amounts ?? []).some((each) => each.amount > 0)
+}
+
 export async function billingRoutes(app: FastifyInstance) {
   // The plans and credit packs on sale, with what each costs. Public pricing
   // data (middleware/auth.ts lists the path): no credential is needed, and one
@@ -272,6 +292,16 @@ export async function billingRoutes(app: FastifyInstance) {
           })
         : "free"
 
+    // Whether the first month's price is this account's to take (first-month.ts):
+    // a page shows it only then. Left out when it cannot be read, or where a
+    // deployment pays: a page then shows the plan's own price.
+    const firstMonth = covered
+      ? {}
+      : await paidForPlanBefore(userId).then(
+          (paid) => ({ firstMonthEligible: !paid }),
+          () => ({}),
+        )
+
     const columns = "id, stripe_subscription_id, tier, status, stripe_price_id, current_period_start, current_period_end, cancel_at_period_end, cancel_at, canceled_at"
     const { data, error } = await supabase
       .from("subscriptions")
@@ -282,11 +312,11 @@ export async function billingRoutes(app: FastifyInstance) {
       .single()
 
     if (error || !data) {
-      return reply.status(200).send({ data: null, effectiveTier })
+      return reply.status(200).send({ data: null, effectiveTier, ...firstMonth })
     }
 
     // The live plan first: a newer row that ended does not hide it.
-    return reply.send({ data: await liveSubscriptionFirst(userId, columns, data), effectiveTier })
+    return reply.send({ data: await liveSubscriptionFirst(userId, columns, data), effectiveTier, ...firstMonth })
   })
 
   // Get transaction history for a user. JWT-only like every other billing
@@ -357,7 +387,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (checkoutMode === "subscription" && !ON_SALE_PRICE_TO_PLAN[priceId]) {
       return reply.status(400).send({ error: "Invalid subscription price ID" })
     }
-    if (checkoutMode === "payment" && !TOP_UPS[priceId]) {
+    if (checkoutMode === "payment" && !packOnSale(priceId)) {
       return reply.status(400).send({ error: "Invalid top-up price ID" })
     }
     // The embedded form needs the publishable key the app mounts it with.
@@ -428,6 +458,12 @@ export async function billingRoutes(app: FastifyInstance) {
         return { success_url: successUrl, cancel_url: cancelUrl }
       }
 
+      // A new customer's first month (first-month.ts), read before the session
+      // this one replaces is expired: a failed read leaves that one usable.
+      // Stripe takes a coupon or a promotion code on one session, never both.
+      const plan = checkoutMode === "subscription" ? ON_SALE_PRICE_TO_PLAN[priceId] : undefined
+      const firstMonth = plan ? await firstMonthFor(userId, plan.plan, plan.interval) : null
+
       const notReplaced = expireFirst === null ? null : await finishReplacement(userId, expireFirst)
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 
@@ -445,7 +481,7 @@ export async function billingRoutes(app: FastifyInstance) {
         // Promotion codes apply to plans only. A credit pack is sold at its
         // price: its credits are fixed by the price, so a discount would buy
         // the same credits for less (and a 100%-off one for nothing).
-        ...(checkoutMode === "subscription" ? { allow_promotion_codes: true } : {}),
+        ...(checkoutMode === "subscription" ? (firstMonth ? { discounts: [{ coupon: firstMonth.couponId }], custom_text: { submit: { message: firstMonth.terms } } } : { allow_promotion_codes: true }) : {}),
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
@@ -453,6 +489,9 @@ export async function billingRoutes(app: FastifyInstance) {
       if (uiMode === "embedded") return reply.send({ data: embeddedSessionAnswer(session) })
       return reply.send({ data: { url: session.url } })
     } catch (err) {
+      if (err instanceof FirstMonthUnavailableError) {
+        return reply.status(503).send({ error: "The price of your first month could not be read just now. Nothing was charged. Please try again in a moment." })
+      }
       console.error("[billing] Failed to create checkout session:", (err as Error).message)
       return reply.status(500).send({ error: "Failed to create checkout session" })
     }
@@ -474,7 +513,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
     const parsed = z
       .object({
-        amountUsd: z.number().int().min(MIN_LOAD_USD).max(MAX_LOAD_USD),
+        amountUsd: z.number().int().min(MIN_PURCHASE_USD).max(MAX_LOAD_USD),
         embedded: z.boolean().optional(),
         returnPath: returnPathSchema,
         uiMode: uiModeSchema,
@@ -485,7 +524,7 @@ export async function billingRoutes(app: FastifyInstance) {
       .safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({
-        error: bodyProblem(parsed.error.issues, `amountUsd must be a whole dollar amount between ${MIN_LOAD_USD} and ${MAX_LOAD_USD}`),
+        error: bodyProblem(parsed.error.issues, `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}`),
       })
     }
     const { amountUsd, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
@@ -548,7 +587,7 @@ export async function billingRoutes(app: FastifyInstance) {
             quantity: 1,
           },
         ],
-        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
+        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...LOAD_RATE_METADATA, ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
         // Save the card for off-session auto-recharge (design §5.1), and
         // have Stripe email the charge receipt (Billing-UX, 2026-08-12);
         // grant sizing never reads PI metadata from here.
@@ -634,6 +673,15 @@ export async function billingRoutes(app: FastifyInstance) {
     const { enabled, thresholdCredits, amountUsd } = parsed.data
     if (enabled && (!thresholdCredits || !amountUsd)) {
       return reply.status(400).send({ error: "Enabling requires thresholdCredits and amountUsd" })
+    }
+    // An amount under today's minimum is kept only by a recharge that is already
+    // on with it (saved before the minimum rose): its threshold can change and it
+    // can always be turned off, but no new one is taken.
+    const smallAmount = enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD
+    const kept = smallAmount ? await keepsSavedRecharge(userId, amountUsd) : true
+    if (kept === null) return reply.status(500).send({ error: "Failed to update auto-recharge settings" })
+    if (!kept) {
+      return reply.status(400).send({ error: `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}` })
     }
 
     const { error } = await supabase
@@ -813,7 +861,8 @@ export async function billingRoutes(app: FastifyInstance) {
       // Upgrade: invoice the difference now, and let Stripe apply the new
       // price only once that invoice is paid. Downgrade: today's request,
       // unchanged (nothing is charged; the unused time is credited on the
-      // next invoice).
+      // next invoice). In a discounted first month nothing is credited: the
+      // month's full credits stay, at the first month's price.
       const updated = await getStripe().subscriptions.update(
         sub.stripe_subscription_id,
         isUpgrade
@@ -824,7 +873,7 @@ export async function billingRoutes(app: FastifyInstance) {
             }
           : {
               items: [{ id: itemId, price: newPriceId }],
-              proration_behavior: "create_prorations",
+              proration_behavior: (await paidDiscountedFirstInvoice(stripeSub.latest_invoice)) ? "none" : "create_prorations",
             }
       )
 

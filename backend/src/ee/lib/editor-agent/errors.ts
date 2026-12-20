@@ -335,13 +335,13 @@ export const EDITOR_AGENT_ERRORS = {
     fromTab: true,
   },
   // The editor refused to commit past the command's deadline: nothing changed, so unlike
-  // outcome_unknown this is NOT look-first — the same call is safe to send again.
+  // outcome_unknown this is NOT look-first: an undo is sent again as it was, an edit only on the revision it was built on.
   too_late: {
     status: 409,
     message: (d) =>
       `Nothing was changed: the editor could not start this change in time (the person was in the middle of a change, such as a drag, or the tab was busy)${num(d.revision) !== null ? `. The timeline is at revision ${num(d.revision)}` : ""}.`,
     next: fixed(
-      "It is safe to send the same call again. For editor_apply_edits, first call editor_get_timeline and pass the revision it returns as expect_revision; editor_undo can be sent again as it was.",
+      "Nothing was changed. For an edit (editor_apply_edits, or a show with one), call editor_get_timeline: if its revision is still the one the batch was built on (its expect_revision), send the batch again; otherwise rebuild the batch on what is there now. editor_undo, or a show without an edit, can be sent again as it was.",
     ),
     fromTab: true,
   },

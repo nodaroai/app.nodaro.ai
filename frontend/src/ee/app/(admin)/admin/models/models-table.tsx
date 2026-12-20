@@ -81,6 +81,7 @@ const TIER_OPTIONS = [
   { value: "none", label: "None" },
   { value: "free", label: "Free" },
   { value: "basic", label: "Basic" },
+  { value: "starter", label: "Starter" },
   { value: "standard", label: "Standard" },
   { value: "pro", label: "Pro" },
   { value: "business", label: "Business" },

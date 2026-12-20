@@ -18,7 +18,9 @@
  *
  * No scope gate: this is a content-delivery tool with no side effects, no
  * DB access, no API calls — same posture as `start_workflow_editor` /
- * `get_node_skill` / `start_video_director`.
+ * `get_node_skill` / `start_video_director`. A recipe that teaches tools only
+ * some sessions list declares them, and follows what the session lists (see
+ * GATED RECIPES below).
  *
  * Registration: `registerRecipeTool` is wired into `registerVerbs` in
  * `verbs.ts`, ungated (no scope check) — pure content delivery, same posture
@@ -33,12 +35,80 @@ import type { McpSession } from "../session.js"
 import { getPluginRecipes } from "../../private-plugins/recipe-registry.js"
 import { z } from "zod"
 import { statedDocument } from "../served-documents.js"
+import { listedToolsOf } from "../listed-tools.js"
 
 export interface RecipeMeta {
   name: string
   description: string
   triggers: string[]
   version?: number
+  /** The tools the recipe teaches as a whole: served only to a session that lists every one of them (`needs:` in its frontmatter). */
+  needs?: string[]
+}
+
+/**
+ * GATED RECIPES (decided 2026-12-15). A recipe can teach tools that only some
+ * sessions list: a family on Cloud only, behind a scope the connection was not
+ * granted, behind a deployment switch, or withheld by the deployment's offer.
+ * Rather than a second list of scopes or switches, a recipe names the tools
+ * themselves, and is served by what THIS session lists (`listed-tools.ts`):
+ *
+ *  - `needs: tool_a tool_b` in the frontmatter: the recipe is listed, and
+ *    loadable by name (its body and its files), only where every one of them is
+ *    listed. Elsewhere it is exactly as unknown as a name no recipe has.
+ *  - In the body or a bundled file, a block between a line
+ *    `<!-- needs: tool_a tool_b -->` and a line `<!-- end needs -->` is served
+ *    only where every tool it names is listed. Blocks nest. The marker lines are
+ *    never served. A bundled file that is empty once its blocks are left out
+ *    (one wrapped whole in a block) is a miss, as a file the recipe lacks.
+ *  - A marker anywhere but on a line of its own, or an unbalanced one, makes
+ *    the text unservable (a miss), and `recipes.test.ts` fails it.
+ *
+ * A text with no marker is served byte for byte as it was.
+ */
+const NEEDS_OPEN = /^<!-- needs: ([a-z0-9_]+(?: [a-z0-9_]+)*) -->$/
+const NEEDS_CLOSE = "<!-- end needs -->"
+const ANY_NEEDS_MARKER = /<!--\s*(?:end\s+)?needs\b/
+
+/** No tool at all: what a reader that was given no list sees (a gated recipe is then never served). */
+const NOTHING_LISTED: ReadonlySet<string> = new Set()
+
+/** Each line of `raw` with the tools the blocks around it need, or null when its markers are malformed. */
+export function recipeLines(raw: string): Array<{ text: string; needs: readonly string[] }> | null {
+  const out: Array<{ text: string; needs: readonly string[] }> = []
+  const stack: string[][] = []
+  for (const text of raw.split("\n")) {
+    const open = NEEDS_OPEN.exec(text)
+    if (open) {
+      stack.push(open[1]!.split(" "))
+      continue
+    }
+    if (text === NEEDS_CLOSE) {
+      if (stack.length === 0) return null
+      stack.pop()
+      continue
+    }
+    if (ANY_NEEDS_MARKER.test(text)) return null
+    out.push({ text, needs: [...new Set(stack.flat())] })
+  }
+  return stack.length === 0 ? out : null
+}
+
+/** `raw` as a session listing `listed` is served it: blocks whose tools are not all listed left out, markers never. Null when malformed. */
+export function servedRecipeText(raw: string, listed: ReadonlySet<string>): string | null {
+  if (!ANY_NEEDS_MARKER.test(raw)) return raw
+  const lines = recipeLines(raw)
+  if (!lines) return null
+  return lines
+    .filter((l) => l.needs.every((t) => listed.has(t)))
+    .map((l) => l.text)
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+}
+
+/** Whether a session listing `listed` is served the recipe `meta` at all. */
+export function recipeServedTo(meta: Pick<RecipeMeta, "needs">, listed: ReadonlySet<string>): boolean {
+  return (meta.needs ?? []).every((t) => listed.has(t))
 }
 
 /**
@@ -87,8 +157,11 @@ export function parseRecipeFrontmatter(raw: string): { meta: RecipeMeta; body: s
   if (!name || !description || triggers.length === 0) {
     throw new Error("recipe frontmatter incomplete (name/description/triggers)")
   }
+  const needsRaw = get("needs")
+  const needs = needsRaw ? needsRaw.split(/\s+/) : []
+  if (needs.some((t) => !/^[a-z0-9_]+$/.test(t))) throw new Error("recipe needs: tool names separated by spaces")
   return {
-    meta: { name, description, triggers, ...(versionRaw ? { version: Number(versionRaw) } : {}) },
+    meta: { name, description, triggers, ...(versionRaw ? { version: Number(versionRaw) } : {}), ...(needs.length > 0 ? { needs } : {}) },
     body,
   }
 }
@@ -108,7 +181,9 @@ export function loadRecipeCatalog(): RecipeMeta[] {
         const p = resolve(dir, d.name, "RECIPE.md")
         if (!existsSync(p)) return null
         try {
-          return parseRecipeFrontmatter(readFileSync(p, "utf-8")).meta
+          const { meta, body } = parseRecipeFrontmatter(readFileSync(p, "utf-8"))
+          // A body whose blocks are malformed could never be served: skipped as a malformed frontmatter is.
+          return recipeLines(body) ? meta : null
         } catch {
           return null
         }
@@ -163,13 +238,16 @@ const CATALOG = loadRecipeCatalog()
  * `library` recipes are loadable by name but never listed. A local recipe
  * wins a name collision (the plugin one is dropped with a warning), and a
  * plugin name that is not strict kebab-case is ignored. First-party
- * (copilot) sessions see the local catalog only.
+ * (copilot) sessions see the local catalog only. A local recipe that `needs`
+ * tools is listed only where `listed` (the tools this session lists) holds
+ * every one of them; with no list, never.
  */
-export function listRecipes(session: McpSession): RecipeMeta[] {
-  const local = CATALOG
+export function listRecipes(session: McpSession, listed: ReadonlySet<string> = NOTHING_LISTED): RecipeMeta[] {
+  const local = CATALOG.filter((r) => recipeServedTo(r, listed))
   if (session.firstParty) return local
   const plugin = getPluginRecipes()
-  const localNames = new Set(local.map((r) => r.name))
+  // Every local name wins, a gated one this session is not served included.
+  const localNames = new Set(CATALOG.map((r) => r.name))
   const remote = Object.entries(plugin)
     .filter(([name, r]) => !r.library && !localNames.has(name) && NAME_RE.test(name))
     .map(([name, r]) => ({ name, description: r.description, triggers: [...r.triggers] }))
@@ -189,11 +267,25 @@ export function listRecipes(session: McpSession): RecipeMeta[] {
  * `localOnly` stops before the plugin lookup: first-party (copilot) sessions
  * cannot reach the tools plugin recipes drive, so for them a plugin recipe,
  * library or file is a miss on the load path exactly as it is on the list.
+ *
+ * `listed` is the tools the session lists: a local recipe that `needs` a tool
+ * not among them is a miss, its body and every file, exactly as on the list,
+ * and every text is served without the blocks whose tools are not listed
+ * (`servedRecipeText`). With no list, a gated recipe is never served.
  */
-export function loadAnyRecipe(name: string, file?: string, opts?: { localOnly?: boolean }): string | null {
+export function loadAnyRecipe(name: string, file?: string, opts?: { localOnly?: boolean; listed?: ReadonlySet<string> }): string | null {
   if (!NAME_RE.test(name)) return null
-  const isLocal = CATALOG.some((r) => r.name === name)
-  if (isLocal) return file ? loadRecipeFile(name, file) : loadRecipe(name)
+  const local = CATALOG.find((r) => r.name === name)
+  if (local) {
+    const listed = opts?.listed ?? NOTHING_LISTED
+    if (!recipeServedTo(local, listed)) return null
+    const raw = file ? loadRecipeFile(name, file) : loadRecipe(name)
+    if (raw == null) return null
+    const served = servedRecipeText(raw, listed)
+    // A file left empty once its blocks are out teaches nothing this session can call: a miss.
+    if (served == null || (file !== undefined && served !== raw && served.trim() === "")) return null
+    return served
+  }
   if (opts?.localOnly) return null
   // Own-key lookup on the name axis too: a plain index would resolve a
   // prototype name like `constructor` to Object.prototype's member.
@@ -223,19 +315,22 @@ export function registerRecipeTool(server: McpServer, session: McpSession): void
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args: { recipe?: string; file?: string }) => {
+      // What this session lists, read now that every family has registered (listed-tools.ts): a recipe and
+      // each of its blocks is served only where the tools it teaches are listed.
+      const listed = listedToolsOf(server)
       // Every recipe text is served in the deployment's own terms where it has them (lib/mcp/served-documents.ts).
       if (!args.recipe) {
-        const list = listRecipes(session).map((r) => `- **${r.name}** — ${r.description}\n  triggers: ${r.triggers.join(", ")}`).join("\n")
+        const list = listRecipes(session, listed).map((r) => `- **${r.name}** — ${r.description}\n  triggers: ${r.triggers.join(", ")}`).join("\n")
         return { content: [{ type: "text" as const, text: list ? statedDocument(`Available recipes:\n${list}`, session) : "No recipes available." }] }
       }
       if (args.file) {
-        const f = loadAnyRecipe(args.recipe, args.file, { localOnly: session.firstParty })
+        const f = loadAnyRecipe(args.recipe, args.file, { localOnly: session.firstParty, listed })
         if (f == null) return { isError: true as const, content: [{ type: "text" as const, text: `No file '${args.file}' in recipe '${args.recipe}'.` }] }
         return { content: [{ type: "text" as const, text: statedDocument(f, session) }] }
       }
-      const body = loadAnyRecipe(args.recipe, undefined, { localOnly: session.firstParty })
+      const body = loadAnyRecipe(args.recipe, undefined, { localOnly: session.firstParty, listed })
       if (body == null) {
-        const names = listRecipes(session).map((r) => r.name).join(", ") || "(none)"
+        const names = listRecipes(session, listed).map((r) => r.name).join(", ") || "(none)"
         return { isError: true as const, content: [{ type: "text" as const, text: `No recipe '${args.recipe}'. Available: ${names}.` }] }
       }
       return { content: [{ type: "text" as const, text: statedDocument(body, session) }] }

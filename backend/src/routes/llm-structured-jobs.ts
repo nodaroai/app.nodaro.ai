@@ -1,7 +1,8 @@
 import { validReferences } from "../lib/video-prompt-references.js"
 import { validTarget } from "../lib/video-prompt-duration.js"
 import { preparePromptShape } from "../lib/video-prompt-format.js"
-import type { FastifyInstance, FastifyRequest, LightMyRequestResponse } from "fastify"
+import { prepareVideoPrompts } from "../lib/video-prompt-selection.js"
+import type { FastifyInstance, FastifyReply, FastifyRequest, LightMyRequestResponse } from "fastify"
 import { z } from "zod"
 import { resolveLlmCreditId } from "@nodaro/shared/llm-models"
 import { videoAnalysisResultSchema, type VideoAnalysisResult } from "@nodaro/shared/video"
@@ -221,10 +222,7 @@ function workerPayload(body: LlmStructuredJobBody): Omit<LlmStructuredJobPayload
 }
 
 export async function llmStructuredJobsRoutes(app: FastifyInstance) {
-  app.post(
-    "/v1/llm/structured/jobs",
-    {
-      preHandler: creditGuard((req) => resolveLlmCreditId("llm-structured", req.body), {
+  const guard = creditGuard((req) => resolveLlmCreditId("llm-structured", req.body), {
         runModel: llmRunModel("llm-structured"),
         // Metered (D1): pre-checked at the body's 1-attempt hold — its text,
         // plus the 600 s analysis bound for a movie run (D5; a reused
@@ -238,9 +236,11 @@ export async function llmStructuredJobsRoutes(app: FastifyInstance) {
             : 0
           return precheck && llmPrecheckBaseCredits("llm-structured", precheck, llmTextChars(raw.system, raw.input, raw.jsonSchema) + videoChars)
         },
-      }),
-    },
-    async (req, reply) => {
+      })
+  app.post("/v1/llm/structured/jobs", { preHandler: guard }, enqueueDraft)
+  app.post("/v1/video-analysis/prompts", { preHandler: [prepareVideoPrompts, guard] }, enqueueDraft)
+
+  async function enqueueDraft(req: FastifyRequest, reply: FastifyReply) {
       if (await shouldProxyLlmToCloud()) {
         return reply.status(503).send({
           error: {
@@ -371,6 +371,5 @@ export async function llmStructuredJobsRoutes(app: FastifyInstance) {
       if (reply.sent) return cancelUnusedAnalysisChild(req, analysisReused ? undefined : analysisJobId, userId)
 
       return { jobId: job.id }
-    },
-  )
+  }
 }

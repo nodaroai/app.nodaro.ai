@@ -1,5 +1,19 @@
 # @nodaro/cli
 
+## 1.59.0
+
+### Minor Changes
+
+- db07989: Analyze video with Smart or Lite and write prompts from a saved analysis. Select source ranges, reference placeholders, total duration and a clip limit.
+
+### Patch Changes
+
+- Updated dependencies [8048ad3]
+- Updated dependencies [982ebc9]
+- Updated dependencies [db07989]
+  - @nodaro/shared@3.92.0
+  - @nodaro/sdk@2.96.0
+
 ## 1.58.3
 
 ### Patch Changes

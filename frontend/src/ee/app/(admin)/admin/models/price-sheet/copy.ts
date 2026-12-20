@@ -257,6 +257,7 @@ export const PLANS = {
 
 const PLAN_NAMES: Readonly<Record<string, Words>> = {
   basic: { he: "בייסיק", en: "Basic" },
+  starter: { he: "סטארטר", en: "Starter" },
   standard: { he: "סטנדרט", en: "Standard" },
   pro: { he: "פרו", en: "Pro" },
   business: { he: "ביזנס", en: "Business" },

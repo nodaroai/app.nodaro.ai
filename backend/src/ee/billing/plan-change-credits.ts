@@ -22,7 +22,8 @@
  * left so a later upgrade in the same period starts from it.
  *
  * A paid invoice of 0 (a 100%-off coupon, a balance that covered it) grants
- * nothing. A monthly <-> yearly switch, which restarts Stripe's billing period
+ * nothing, unless the unused time of the plan being left pays for all of it: a
+ * yearly subscriber moving to a monthly plan pays with money already charged. A monthly <-> yearly switch, which restarts Stripe's billing period
  * part-way through, starts a new credit period with no grant
  * (`restartPlanCreditPeriod`).
  */
@@ -67,6 +68,16 @@ export function planChangeFromLines(lines: readonly InvoicePriceLine[]): PlanCha
     }
   }
   return to ? { toTier: to.tier, toCredits: to.credits, fromCredits } : null
+}
+
+/**
+ * Whether the unused time of the plans being left covers everything the invoice
+ * charges for. A discount is not in the lines (a free plan's unused time is
+ * worth 0), so a 100%-off coupon never reads as covered.
+ */
+export function coveredByUnusedTime(lines: readonly InvoicePriceLine[]): boolean {
+  const plans = lines.filter((line) => PRICE_TO_PLAN[line.priceId])
+  return plans.some((line) => line.amount < 0) && plans.reduce((sum, line) => sum + line.amount, 0) <= 0
 }
 
 /** The price an invoice line bills, or null when it names none. */
@@ -131,8 +142,9 @@ export async function grantPaidPlanChange(params: {
   readonly amountPaidCents: number
 }): Promise<PlanChangeGrant | null> {
   // Credits follow money: an invoice that charged nothing (a 100%-off
-  // coupon, or a balance that covered it) buys no credits.
-  if (!(params.amountPaidCents > 0)) {
+  // coupon, or a balance that covered it) buys no credits, unless it was paid
+  // with the unused time of the plan being left.
+  if (!(params.amountPaidCents > 0) && !coveredByUnusedTime(params.lines)) {
     console.warn(`[stripe] plan change: invoice ${params.invoiceId} was paid with 0, nothing granted`)
     return null
   }

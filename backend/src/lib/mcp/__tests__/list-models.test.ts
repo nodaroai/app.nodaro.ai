@@ -20,7 +20,11 @@ function staticFigureOf(identifier: string, modelId: string): number | undefined
   // Extend run, decided 2026-11-17): priced from them by the registry the price lookups read.
   const whole = wholeRequestQuoteOf(identifier)
   if (whole && !parseRateQuoteCreditId(identifier)) {
-    return whole.rows.every((id) => id.startsWith(`${modelId}:`)) ? whole.base((id) => (STATIC_CREDIT_COSTS as Record<string, number | undefined>)[id]) : undefined
+    // Lite derives its duration quotes exclusively from Smart analysis anchors.
+    const prefix = modelId === "lite-video-analysis" && identifier.startsWith("video-analysis:lite:")
+      ? "video-analysis:smart:"
+      : `${modelId}:`
+    return whole.rows.every((id) => id.startsWith(prefix)) ? whole.base((id) => (STATIC_CREDIT_COSTS as Record<string, number | undefined>)[id]) : undefined
   }
   const quote = parseRateQuoteCreditId(identifier)
   if (!quote || !quote.rateId.startsWith(`${modelId}:`)) return undefined
@@ -29,6 +33,12 @@ function staticFigureOf(identifier: string, modelId: string): number | undefined
 }
 
 describe("Model catalog ↔ STATIC_CREDIT_COSTS", () => {
+  it("only permits Lite to derive its prices from Smart analysis rows", () => {
+    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
+    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
+    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
+  })
+
   it("every catalog pricing identifier exists in STATIC_CREDIT_COSTS (or is a whole-run quote of a priced rate) with matching cost", () => {
     const mismatches: string[] = []
     for (const entry of Object.values(MODEL_CATALOG)) {

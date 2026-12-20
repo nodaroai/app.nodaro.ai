@@ -2112,7 +2112,7 @@ describe("video_depth verb", () => {
 })
 
 describe("video_analysis verb", () => {
-  it("calls /v1/video-analysis with snake_case → camelCase translation, always on the Smart tier", async () => {
+  it("calls /v1/video-analysis with snake_case → camelCase translation, defaulting to the Smart tier", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/video-analysis", { jobId: "j-va" })
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
@@ -2125,8 +2125,7 @@ describe("video_analysis verb", () => {
     expect(result.isError).toBeUndefined()
     expect((result.structuredContent as Record<string, unknown>)?.jobId).toBe("j-va")
     expect(received.body?.videoUrl).toBe("https://a/clip.mp4")
-    // The tool has ONE analysis quality: it always asks the route for the
-    // Smart tier (the route resolves tier → engine plan) …
+    // Existing calls still run Smart.
     expect(received.body?.llmModel).toBe("smart")
     // … and never sends a result strategy: Smart always refines its result.
     expect(received.body).not.toHaveProperty("selectionMode")
@@ -2162,7 +2161,33 @@ describe("video_analysis verb", () => {
     expect(received.body).not.toHaveProperty("selection_mode")
   })
 
-  it("offers no analysis-quality choice: llm_model and selection_mode are gone, every other parameter stays", async () => {
+  it("sends Lite without cast variations", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/video-analysis", { jobId: "lite" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "video_analysis", { video_url: "https://a/clip.mp4", quality: "lite", variations: true })
+    expect(result.structuredContent).toMatchObject({ model: "lite" })
+    expect(received.body?.llmModel).toBe("lite")
+    expect(received.body).not.toHaveProperty("variations")
+  })
+
+  it("maps every prompt control into the dedicated endpoint", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/video-analysis/prompts", { jobId: "draft" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const id = "00000000-0000-4000-8000-000000000001"
+    const result = await callTool(server, "video_analysis_prompts", {
+      analysis_job_id: id, prompt_quote_credits: 70, target_seconds: 20, max_seconds: 10,
+      ranges: [{ start_sec: 1, end_sec: 26 }], references: ["character", "object"], instructions: "Keep dialogue",
+    })
+    expect(result.structuredContent).toMatchObject({ jobId: "draft" })
+    expect(received.body).toMatchObject({
+      analysisJobId: id, promptQuoteCredits: 70, targetSeconds: 20, maxSeconds: 10,
+      ranges: [{ startSec: 1, endSec: 26 }], references: ["character", "object"], instructions: "Keep dialogue",
+    })
+  })
+
+  it("offers Smart and Lite through quality while keeping legacy keys retired", async () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify: Fastify() })
     const tool = (await listTools(server)).find((t) => t.name === "video_analysis")
@@ -2172,6 +2197,7 @@ describe("video_analysis verb", () => {
         "video_asset_id",
         "video_url",
         "youtube_url",
+        "quality",
         "variations",
         "music_video",
         "translate_speech_to_english",
@@ -2201,7 +2227,7 @@ describe("video_analysis verb", () => {
     for (const tier of VIDEO_ANALYSIS_TIER_ORDER.filter((t) => t !== "smart")) {
       const ladder = ladderOf(tier)
       for (const credits of ladder) expect(credits).toBeGreaterThan(0)
-      expect(pricing).not.toMatch(new RegExp(`\\b${tier}\\b`, "i"))
+      if (tier !== "lite") expect(pricing).not.toMatch(new RegExp(`\\b${tier}\\b`, "i"))
       expect(pricing).not.toContain(ladder.join("/"))
     }
     expect(pricing).toContain(`${smart.join("/")} credits`)

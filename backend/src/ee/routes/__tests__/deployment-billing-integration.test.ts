@@ -1584,7 +1584,7 @@ describe("GET /pricing", () => {
     expect(body.data[0]).not.toHaveProperty("estimate")
     for (const p of body.data[0].pricing) expect(p).not.toHaveProperty("estimate")
     expect(body.denomination).toMatchObject({ credit: "nodaro_credit", displayUnitsPerCredit: 2000 })
-    expect(body.purchaseOptions[0]).toMatchObject({ amount: 10, currency: "USD", credits: 3300 })
+    expect(body.purchaseOptions[0]).toMatchObject({ amount: 25, currency: "USD", credits: 8000 })
   })
 
   it("metered: a text model is priced at its per-model estimate, and its switches come from the feature row the reservation checks", async () => {

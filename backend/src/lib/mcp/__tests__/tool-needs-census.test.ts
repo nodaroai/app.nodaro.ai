@@ -139,7 +139,7 @@ function siteOf(stack: string): Site | undefined {
     const m = /\((\/[^)]+\.ts):(\d+):\d+\)$/.exec(frame) ?? /at (\/[^ ]+\.ts):(\d+):\d+$/.exec(frame)
     if (!m) continue
     const file = m[1]!
-    if (!file.startsWith(MCP_DIR) || file.includes("__tests__") || file.endsWith("tool-offer.ts") || file.endsWith("flows/user-request.ts")) continue
+    if (!file.startsWith(MCP_DIR) || file.includes("__tests__") || file.endsWith("/listed-tools.ts") || file.endsWith("tool-offer.ts") || file.endsWith("flows/user-request.ts")) continue
     return { file, line: Number(m[2]) }
   }
   return undefined

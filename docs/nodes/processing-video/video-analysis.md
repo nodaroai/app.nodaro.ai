@@ -80,7 +80,7 @@ Any source is capped at **10 minutes (600s)**.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Analysis Quality (`llmModel`) | Select | `pro` | Choose `smart` for recreation, `ultra` for crowded scenes, `pro` for general use, `fast` for economy, or `mixed` / `mixed-fast` for continuity. See [Credit Cost](#credit-cost) |
+| Analysis Quality (`llmModel`) | Select | `pro` | Choose `lite` for a single pass, `smart` for recreation, `ultra` for crowded scenes, `pro` for general use, `fast` for economy, or `mixed` / `mixed-fast` for continuity. See [Credit Cost](#credit-cost) |
 | Result Selection (`selectionMode`) | Select | `choose` | `choose` for a standard result or `combine` for additional detail. Does not apply to `smart`. |
 | Cast variations (`variations`) | Checkbox | off | On — the analysis also detects per-entity appearance **looks** — a plain wardrobe change between scenes (a different outfit at the café, on the boat, at the wedding) counts exactly as much as a dream, flashback, disguise, transformation, or era look — and binds each look to the scenes where it is active (`slots[].variations` + `scenes[].slotVariations`). Off — the result keeps the pre-variations shape. Look extraction runs as its own dedicated pass after the main analysis, so turning it on does not reduce how many entities are extracted |
 | Music video (`musicVideo`) | API / MCP only | off | On — the clip is declared a **music video**: the song IS the piece, so all sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Off — the default classification: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. No canvas control yet — pass it in the request body (`musicVideo: true`) or the MCP tool's `music_video` flag |
@@ -88,6 +88,8 @@ Any source is capped at **10 minutes (600s)**.
 | Translate on-screen text (`translateOnScreenTextToEnglish`) | Checkbox | off | On — signs, captions, and titles come back in English. Independent of the speech checkbox |
 | Analysis Focus (`analysisFocus`) | Text (≤2000 chars) | — | Steer what the model pays attention to, e.g. "focus on the product shots and on-screen text" |
 | `promptPrefix` / `promptSuffix` | text | -- | Optional pre/post text wrapped around the prompt at run time (settings panel → **Pre & post text**; hidden from app users; captured by presets). See [Prompt pre & post text](../../prompt-pre-post-text.md). |
+
+**Lite** reads video and audio in one pass per segment, checks cut timing and extracts reference frames at the suggested timestamps. Videos over three minutes use overlapping segments. For independent reviews and cast variations, use Smart. Lite ignores `variations` and `selectionMode`.
 
 **Quality tiers, no model to pick.** You choose a *tier* — `fast` for an
 economy analysis, `pro` for higher fidelity, the `mixed` tiers for our most
@@ -363,6 +365,8 @@ Check the quote for your clip before running. Unknown lengths use the ten-minute
 |---|---|---|---|---|---|
 | Smart credits | 449<!-- credits: video-analysis:smart:20s --> | 499<!-- credits: video-analysis:smart:30s --> | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 2499<!-- credits: video-analysis:smart:600s --> |
 
+**Lite** costs 60% of the regular Smart quote for the same duration, rounded up to a whole credit. The first-use Smart analysis offer applies only to Smart. Prompt pricing stays the same.
+
 **Other tiers** use duration buckets. The
 bucket is the smallest of **60s / 180s / 360s / 600s** that fits the video's
 probed duration, with a **3-second pricing grace**: a video up to 1:03 is priced as
@@ -403,6 +407,15 @@ not state it, or the platform did not answer), the length the editor read for
 the same link is used if there is one, else the ceiling fallback above; a
 video that then cannot be fetched fails the node and its credits are
 refunded.
+
+## Generate prompts from the result
+
+Use the completed Smart or Lite job ID with [the prompt API](../../api-integration.md#write-video-analysis-prompts),
+[MCP](../../mcp/tools.md#video_analysis_prompts), [SDK](../../sdk-reference.md#video-analysis-and-prompt-writing)
+or [CLI](../../cli.md#video-analysis-and-prompt-writing). Select the entire source
+or ordered time ranges. Choose character, location or object references,
+change the total duration, cap each clip at 2–45 seconds and add writing instructions.
+The writer returns timed text prompts in a separate job.
 
 ## Limits
 
@@ -463,4 +476,4 @@ Where provider details are visible, the admin job page lists structured analysis
 
 A personal account that claimed its signup credits and has never paid can use its first Smart analysis across Video Analysis, the workflow node, Studio or Recast. Below the offer ceiling, the account spends its available credits and the offer covers the shortfall. The first run uses this benefit even when the balance covers it. Video Remake has its own allowance.
 
-Generating prompts from an existing Smart analysis has a separate first use for personal accounts, including subscribers. A paid request reserves and charges the displayed premium price once, even when the selected range returns several prompts. Generating the videos themselves is a separate purchase.
+Generating prompts from a completed Smart or eligible Lite analysis shares one separate first use for personal accounts, including subscribers. A paid request reserves and charges the displayed premium price once, even when the selected range returns several prompts. Generating the videos themselves is a separate purchase.

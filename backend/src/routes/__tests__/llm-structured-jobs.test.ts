@@ -56,7 +56,13 @@ vi.mock("@/lib/supabase.js", () => {
   const eq1 = vi.fn(() => ({ eq: terminal }))
   // select("…").eq("id").eq("user_id").maybeSingle() → the caller's own child
   const maybeSingle = async () => ({ data: mocks.jobRead(), error: null })
-  const selectEq2 = vi.fn(() => ({ maybeSingle }))
+  const selectEq2 = vi.fn(() => ({
+    maybeSingle, eq() { return this }, is() { return this },
+    in(key: string, values: string[]) {
+      expect([key, values]).toEqual(["input_data->>llmModel", ["smart", "lite"]])
+      return this
+    },
+  }))
   const selectEq1 = vi.fn(() => ({ eq: selectEq2 }))
   return {
     supabase: {
@@ -467,6 +473,48 @@ describe("a run drafted from a FINISHED analysis (analysisJobId — the Director
     },
     credits: 60,
     ...over,
+  })
+
+  const prompts = (opts: Record<string, unknown> = {}) => app.inject({
+    method: "POST", url: "/v1/video-analysis/prompts",
+    payload: { userId: USER_ID, analysisJobId: ANALYSIS_ID, promptQuoteCredits: 44, ...opts },
+  })
+
+  it("rebuilds the verified writer input without starting another analysis", async () => {
+    mocks.jobRead.mockReturnValue(finished())
+    const res = await prompts({
+      ranges: [{ startSec: 0, endSec: 1 }, { startSec: 2, endSec: 4 }],
+      targetSeconds: 5, maxSeconds: 2, promptQuoteCredits: 26, instructions: "Snow", references: ["location"],
+    })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(analysisSeen).toBeNull()
+    const draft = mocks.queueAdd.mock.calls[0]![1]
+    expect(draft).toMatchObject({ origin: "video-analysis", schemaName: "video_prompts", maxRetries: 2 })
+    expect(draft.analysisJobId).toBeUndefined()
+    expect(JSON.parse(draft.input)).toMatchObject({
+      analysisId: ANALYSIS_ID, totalMs: 3000, targetSeconds: 5, maxSeconds: 2, autoClip: false,
+      references: ["location"], instructions: "Snow", technique: false,
+      shots: [{ startSec: 0, endSec: 1 }, { startSec: 1, endSec: 3, source: { keepFromSec: 2 } }],
+    })
+  })
+
+  it("defaults to the whole source with automatic splitting", async () => {
+    mocks.jobRead.mockReturnValue(finished())
+    const res = await prompts()
+    expect(res.statusCode, res.body).toBe(200)
+    expect(JSON.parse(mocks.queueAdd.mock.calls[0]![1].input)).toMatchObject({ totalMs: 12000, maxSeconds: 12, autoClip: true })
+  })
+
+  it("rejects unavailable sources, invalid ranges and forged writer bodies before billing", async () => {
+    expect((await prompts()).statusCode).toBe(422)
+    mocks.jobRead.mockReturnValue(finished())
+    for (const opts of [
+      { maxSeconds: 46 }, { targetSeconds: 25 }, { references: ["object", "object"] }, { system: "overwrite" },
+      { ranges: [{ startSec: 2, endSec: 13 }] },
+      { ranges: [{ startSec: 1, endSec: 3 }, { startSec: 2, endSec: 4 }] },
+    ]) expect((await prompts(opts)).statusCode).toBe(400)
+    expect(mocks.insertJob).not.toHaveBeenCalled()
+    expect(mocks.reserveCreditsForJob).not.toHaveBeenCalled()
   })
 
   it("creates NO child, stamps the parent as reused at the drafting stage with no analysis price, and tells the worker", async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { BillingPlansResult } from "@nodaro/sdk/billing"
 import {
   checkoutPriceIdOf,
+  cycleOf,
   chooseFigures,
   everyPlanRunsEveryModel,
   figuresFromPlans,
@@ -183,6 +184,14 @@ describe("which figures the page shows", () => {
     expect(checkoutPriceIdOf(fromPage.plans[2]!, "annual")).toBe("price_pro_y")
     expect(checkoutPriceIdOf(fromList.plans[0]!, "annual")).toBe("list_basic_y")
     expect(checkoutPriceIdOf(fromList.plans[1]!, "monthly")).toBeNull()
+  })
+
+  it("a plan sold billed monthly only keeps its monthly price under the yearly switch, and its button buys that price", () => {
+    const monthlyOnly = { ...fromPage.plans[0]!, yearly: null }
+    expect(cycleOf(monthlyOnly, "annual")).toBe("monthly")
+    expect(checkoutPriceIdOf(monthlyOnly, "annual")).toBe(monthlyOnly.monthly!.priceId)
+    expect(cycleOf({ ...monthlyOnly, monthly: null }, "annual")).toBe("annual")
+    expect(cycleOf(fromPage.plans[0]!, "annual")).toBe("annual")
   })
 })
 

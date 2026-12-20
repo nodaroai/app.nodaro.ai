@@ -275,7 +275,7 @@ export async function userSettingsRoutes(app: FastifyInstance) {
     // to a plan without it (`tierColumns`), so the two cannot disagree.
     if (publicOutputs === false && !planAllowsPrivateOutputs(profile.tier)) {
       return reply.status(403).send({
-        error: "Private mode is available on Standard plan and above",
+        error: "Private mode is available on Starter plan and above",
       })
     }
 

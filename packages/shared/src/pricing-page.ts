@@ -215,11 +215,26 @@ export interface PricingPageStruck {
   readonly label: PricingPageText
 }
 
+/**
+ * A plan's first month for a new customer, billed monthly: this price once,
+ * with the month's full credits, then the plan's own monthly price, with no
+ * commitment (decided on 18 December 2026). Only for an account that never paid
+ * for a plan (`firstMonthEligible` on `GET /v1/billing/subscription`); the
+ * checkout decides it again on the server.
+ */
+export interface PricingPageFirstMonth {
+  readonly price: number
+  /** The provider's coupon the checkout applies by itself; nothing is sent back with it. */
+  readonly offerId: string | null
+}
+
 export interface PricingPageMonthly {
   readonly price: number
   /** What checkout and a plan change take. */
   readonly priceId: string
   readonly struck: PricingPageStruck | null
+  /** Absent or `null`: the plan has no first-month price. */
+  readonly firstMonth?: PricingPageFirstMonth | null
 }
 
 export interface PricingPageYearly {
@@ -251,7 +266,7 @@ export interface PricingPagePlanFeatures {
 }
 
 export interface PricingPagePlan {
-  /** `"basic"`, `"standard"`, `"pro"`, `"business"`. */
+  /** `"starter"`, `"basic"`, `"standard"`, `"pro"`, `"business"`: those on sale. */
   readonly id: string
   readonly name: string
   /** Credits every month, on yearly billing too. */
@@ -325,6 +340,37 @@ export interface PricingPageFacts {
   readonly failedResultRefunded: boolean
 }
 
+/** Another maker's plan at its regular monthly price (never a sale), counted in the comparison's unit. */
+export interface PricingPageRivalPlan {
+  readonly maker: string
+  readonly plan: string
+  /** In the answer's currency. */
+  readonly price: number
+  /** How many of the unit a month of that plan makes. */
+  readonly results: number
+  /** Shown beside the cards; else only in the full table. */
+  readonly band: boolean
+  /** The address (https) of the maker's own mark; absent or `null`: its name alone. */
+  readonly logoUrl?: string | null
+}
+
+/** The plans here beside other makers', in one unit, as an admin wrote it. */
+export interface PricingPageComparison {
+  /** The name the rows of this platform's plans carry. */
+  readonly ours: string
+  /** The unit: the price id of a model on the cards. */
+  readonly priceId: string
+  /** The plan here the comparison is about. */
+  readonly planId: string
+  /** When the other makers' prices were read (ISO-8601 date). */
+  readonly checkedAt: string
+  readonly rivals: readonly PricingPageRivalPlan[]
+  /** A plan here that runs the unit's model where the other maker's plan of that level does not. */
+  readonly lacking: ReadonlyArray<{ readonly planId: string; readonly maker: string; readonly plan: string }>
+  /** How the comparison was made; `null`: no page for it. */
+  readonly methodUrl: string | null
+}
+
 /** The answer of `GET /v1/billing/pricing-page`. */
 export interface PricingPage {
   readonly contract: typeof PRICING_PAGE_CONTRACT
@@ -344,6 +390,8 @@ export interface PricingPage {
   readonly tableModels: readonly PricingPageModel[]
   readonly startingValues: PricingPageStartingValues
   readonly facts: PricingPageFacts
+  /** Absent: an admin wrote none, or what was written cannot be shown. */
+  readonly comparison?: PricingPageComparison | null
   /** When this answer was put together (ISO-8601). */
   readonly generatedAt: string
 }

@@ -13,7 +13,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 |-------|-------|
 | `workflows:read` | `export_workflow`, `get_component_inputs`, `get_project`, `get_recast_status`†, `get_studio_production`†, `get_workflow`, `get_workflow_json`, `list_components`, `list_projects`, `list_studio_productions`†, `list_workflows`, `plan_studio_export`†, `validate_studio_plan`† |
 | `workflows:write` | `clone_studio_production`†, `create_studio_production`†, `create_workflow`, `delete_workflow`, `edit_studio_production`†, `import_recast_script`†, `import_studio_production`†, `import_workflow`, `share_studio_production`†, `update_workflow_json` |
-| `workflows:execute` | `add_captions`, `analyze_prompt`, `animate_image`, `apply_audio_fx`, `apply_edl`, `assemble_narrated_video`, `audio_isolation`, `audio_sync`, `capture_site`, `combine_videos`, `continue_use_case`, `continue_video_pro`, `create_explainer`†, `create_launch_video`†, `delete_app_run`, `download_youtube_audio`, `dubbing`, `edit_3d_scene`, `edit_image`, `enhance_prompt`, `estimate_full_quality`†, `estimate_trend`†, `estimate_use_case`, `extend_video`, `extract_frame`, `face_swap`, `forced_alignment`, `full_quality`†, `generate_3d_scene`, `generate_character`, `generate_character_motion`, `generate_creature`, `generate_creature_motion`, `generate_dialogue`, `generate_image`, `generate_location`, `generate_location_motion`, `generate_mask`, `generate_music`, `generate_object`, `generate_object_motion`, `generate_prompt`, `generate_script`, `generate_speech`, `generate_text`, `generate_video`, `gif_to_video`, `image_collage`, `image_overlay`, `image_to_image`, `image_to_text`, `lip_sync`, `list_voices`, `loop_video`, `make_chapters`, `make_clip_pack`, `make_podcast_pack`, `make_trailer`, `mask_composite`, `merge_video_audio`, `mix_audio`, `modify_image`, `modify_video`, `motion_transfer`, `overlay_images`, `pitch_tempo`, `plan_edit`†, `pro_3d_render`†, `reduce`, `relight_video`, `render_3d_scene`, `render_final`, `render_shot_sequence`, `replace_audio`†, `replace_video_span`†, `resolve_recast_gate`†, `resolve_shot_sequence`, `retry_app_run`, `run_app`, `run_component`, `run_trend`†, `run_workflow`, `save_image_defaults`, `scan_competitor`†, `separate_audio`, `shot_cuts`, `silence_detect`, `slideshow`, `social_search`†, `speaker_layout`, `speaker_map`, `speaker_view`†, `speech_to_video`, `split_into_layers`, `split_media`, `start_recast`†, `still_to_video`, `stop_video_pro`, `suggest_overlay_placement`, `suno_add_instrumental`, `suno_add_vocals`, `suno_convert_wav`, `suno_cover`, `suno_extend`, `suno_generate`, `suno_lyrics`, `suno_mashup`, `suno_music_video`, `suno_replace_section`, `suno_separate_stems`, `suno_speech`, `suno_style_boost`, `suno_upload_extend`, `switch_cameras`†, `text_to_audio`, `tighten_episode`, `transcribe`, `trim_audio`, `trim_video`, `video_analysis`, `video_audit`, `video_depth`, `video_mask`, `video_remake`†, `video_sfx`, `video_upscale`, `voice_changer`, `voice_changer_pro`†, `voice_changer_pro_analyze`†, `voice_changer_pro_export`†, `voice_design`, `voice_remix` |
+| `workflows:execute` | `add_captions`, `analyze_prompt`, `animate_image`, `apply_audio_fx`, `apply_edl`, `assemble_narrated_video`, `audio_isolation`, `audio_sync`, `capture_site`, `combine_videos`, `continue_use_case`, `continue_video_pro`, `create_explainer`†, `create_launch_video`†, `delete_app_run`, `download_youtube_audio`, `dubbing`, `edit_3d_scene`, `edit_image`, `enhance_prompt`, `estimate_full_quality`†, `estimate_trend`†, `estimate_use_case`, `extend_video`, `extract_frame`, `face_swap`, `forced_alignment`, `full_quality`†, `generate_3d_scene`, `generate_character`, `generate_character_motion`, `generate_creature`, `generate_creature_motion`, `generate_dialogue`, `generate_image`, `generate_location`, `generate_location_motion`, `generate_mask`, `generate_music`, `generate_object`, `generate_object_motion`, `generate_prompt`, `generate_script`, `generate_speech`, `generate_text`, `generate_video`, `gif_to_video`, `image_collage`, `image_overlay`, `image_to_image`, `image_to_text`, `lip_sync`, `list_voices`, `loop_video`, `make_chapters`, `make_clip_pack`, `make_podcast_pack`, `make_trailer`, `mask_composite`, `merge_video_audio`, `mix_audio`, `modify_image`, `modify_video`, `motion_transfer`, `overlay_images`, `pitch_tempo`, `plan_edit`†, `pro_3d_render`†, `reduce`, `relight_video`, `render_3d_scene`, `render_final`, `render_shot_sequence`, `replace_audio`†, `replace_video_span`†, `resolve_recast_gate`†, `resolve_shot_sequence`, `retry_app_run`, `run_app`, `run_component`, `run_trend`†, `run_workflow`, `save_image_defaults`, `scan_competitor`†, `separate_audio`, `shot_cuts`, `silence_detect`, `slideshow`, `social_search`†, `speaker_layout`, `speaker_map`, `speaker_view`†, `speech_to_video`, `split_into_layers`, `split_media`, `start_recast`†, `still_to_video`, `stop_video_pro`, `suggest_overlay_placement`, `suno_add_instrumental`, `suno_add_vocals`, `suno_convert_wav`, `suno_cover`, `suno_extend`, `suno_generate`, `suno_lyrics`, `suno_mashup`, `suno_music_video`, `suno_replace_section`, `suno_separate_stems`, `suno_speech`, `suno_style_boost`, `suno_upload_extend`, `switch_cameras`†, `text_to_audio`, `tighten_episode`, `transcribe`, `trim_audio`, `trim_video`, `video_analysis`, `video_analysis_prompts`, `video_audit`, `video_depth`, `video_mask`, `video_remake`†, `video_sfx`, `video_upscale`, `voice_changer`, `voice_changer_pro`†, `voice_changer_pro_analyze`†, `voice_changer_pro_export`†, `voice_design`, `voice_remix` |
 | `jobs:read` | `diagnose_run`, `get_job`, `get_trend`†, `list_jobs`, `list_sessions`, `list_trash`, `list_trends`†, `read_session`, `wait_for_job` |
 | `assets:read` | `browse_gallery`, `browse_uploads`, `competitor_cards`†, `competitor_lessons`†, `competitor_tried`†, `display_asset`, `get_app_run`, `get_asset`, `get_character`, `get_creature`, `get_dubbing`, `get_dubbing_captions`, `get_location`, `get_object`, `list_characters`, `list_collections`, `list_competitors`†, `list_creatures`, `list_favorites`, `list_locations`, `list_moodboards`, `list_objects`, `list_palettes`, `list_saved_posts`†, `list_saved_voices`, `list_voice_favorites`, `read_collection` |
 | `assets:write` | `add_collection_record`, `add_competitor`†, `add_dubbing_language`, `approve_creature_main_image`, `approve_main_image`, `approve_object_main_image`, `approve_portrait`, `create_character`, `create_location`, `create_session`, `delete_node_preset`, `favorite_asset`, `favorite_catalog_option`, `favorite_node_preset`, `favorite_voice`, `mark_card_done`†, `prepare_audio_upload`, `prepare_image_upload`, `prepare_video_upload`, `rate_job`, `recaption_character`, `recaption_creature`, `recaption_location`, `recaption_object`, `request_audio_upload`, `request_image_upload`, `request_video_upload`, `restore_job`, `save_designed_voice`, `save_moodboard`, `save_node_preset`, `save_palette`, `save_post`†, `update_character`, `update_job`, `update_location`, `update_session`, `upload_audio_widget`, `upload_image_widget`, `upload_video_widget` |
@@ -311,7 +311,9 @@ present only where it has turned project reads on (`EDITOR_AGENT_FEATURES`
 lists `projects`); elsewhere they are not listed, `open_editor_session` takes
 no `version`, and `get_editor_session` names no version.
 
-How a session goes:
+How a session goes (the recipe `video-editor-agent`, from
+[`get_recipe`](recipes.md), teaches an agent this whole path, from getting the files in to
+the report, and only with the tools its connection lists):
 
 0. Where the deployment offers project reads, find the project first:
    `list_editor_projects` lists the person's projects, and
@@ -396,8 +398,9 @@ server wrote it (the codes are listed in
   `get_editor_session`. Send it again only when it is not there.
 - `409 too_late` means the editor could not start an edit or an undo in time
   (the person was in the middle of a change, or the tab was busy): nothing
-  changed, so send the same call again, an edit with `expect_revision` from a
-  fresh `editor_get_timeline`.
+  changed. Read the timeline again: if its revision is still the one the
+  batch was built on, send the batch again; otherwise rebuild it on what is
+  there now. An undo is sent again as it was.
 - `409 tab_was_busy` (the tab was still busy with earlier commands) and
   `409 project_not_open` (another project, or a saved version, is on screen in
   the tab) mean the tab did not start the call: send it again. If
@@ -682,8 +685,10 @@ twice. When one
 operation fails, nothing is applied (`422 op_failed`, with
 `details.failedIndex`). When the editor could not start the batch in time (the
 person was in the middle of a change, such as a drag, or the tab was busy),
-nothing is applied (`409 too_late`): unlike an unclear outcome, send the same
-batch again, with `expect_revision` from a fresh `editor_get_timeline`. Files
+nothing is applied (`409 too_late`): unlike an unclear outcome, nothing needs
+looking for. Read the timeline again: if its revision is still the one the
+batch was built on, send the batch again; otherwise rebuild it on what is there
+now. Files
 come in only through `editor_add_media`.
 
 Operations name media only by their ids in the editor's media: add a file
@@ -1935,6 +1940,7 @@ prompt with no questions round-trip.
 | `stop_video_pro` | Gracefully stop a RUNNING `generate-video-pro` job (the segmented long-video engine): the in-flight segment is abandoned (still billed), the rest are skipped, everything completed is stitched into the job's final video, and the untouched reserve refunds. A not-yet-started job is cancelled with a full refund. Accepts `job_id`. |
 | `continue_video_pro` | Continue a stopped / failed / completed `generate-video-pro` run as a NEW job — delivered segments below `from_segment` (1-based; default = first missing) are reused, the rest regenerate; billed only for the regenerated part. Accepts `job_id`, `from_segment?`. Returns the new job id. |
 | `video_analysis` | Scene-by-scene analysis of a video for AI re-creation — ≤8s scenes with prompt-ready `visualResolved` descriptions, layered audio, and castable entity slots. Exactly one source: `video_asset_id` / `video_url` / `youtube_url` (max 10 minutes, no live streams). See [`video_analysis`](#video_analysis) below. |
+| `video_analysis_prompts` | Write timed prompts from a completed Smart or Lite analysis with optional trims, references and instructions. |
 | `video_audit` | Re-watch a video against its analysis and fix what's wrong — a fix-and-disclose pass: corrections are applied under guards and every one is reported, nothing is silently rewritten. Pass `analysis` from a prior `video_analysis`/`video_audit` call to re-verify it, or omit it to auto-run a fast analysis first. See [`video_audit`](#video_audit) below. |
 | `silence_detect` | Detect the silent ranges in a recording — one ffmpeg pass over the source's audio, no transcript and no pixels. `audio_url` accepts an audio OR a video source. Tune `threshold_db` (dBFS, at or below 0), `min_silence_ms`, `pad_ms`. Returns a job id — the silence result is the job's `output_data.json` (`{ ranges, durationMs }`); pass THAT object (not the whole `output_data`) as `plan_edit`'s `silence`, or read `ranges` for a hand-cut EDL. Flat 11 credits<!-- credits: silence-detect --> per run. |
 | `audio_sync` | Measure how far apart the clocks of 2–6 recordings of one conversation are (camera files and/or a master mic), by cross-correlating their audio. `sources` is a list of `{ id, url }` (audio OR video URLs, unique ids); `reference` (one of the ids, default the first) is the clock every offset is measured against. Returns a job id — the result is the job's `output_data.json` (`{ reference, offsets: [{ sourceId, offsetMs, confidence, driftMsPerHour }], notes }`, with referenceMs = sourceMs + offsetMs). Low confidence and clock drift are reported in `notes`, never corrected. To cut the recordings together, pass the result to `plan_edit` as `offsets`, with the same source ids. Credits: 11 × (sources − 1). |
@@ -2046,6 +2052,7 @@ the job's `output_data`.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `quality` | string, optional | `smart` (default) or `lite`. Lite costs 60% of regular Smart rounded up. |
 | `video_asset_id` | uuid, optional | Nodaro video job id or uploaded-asset id. |
 | `video_url` | string, optional | Direct URL of a video file. |
 | `youtube_url` | string, optional | YouTube video URL (youtube.com / youtu.be). |
@@ -2060,15 +2067,7 @@ passing zero or more than one returns a tool error naming what was provided.
 Maximum duration is **10 minutes** (600s) for any source; YouTube live streams
 are rejected.
 
-**Analysis quality** — the tool always runs the **Smart** analysis, the
-highest-accuracy tier, which always refines its merged result. It takes no
-quality or result-strategy argument; a client that still sends `llm_model` or
-`selection_mode` from an older tool list gets Smart, and those keys are
-ignored. The other tiers (`ultra`, `pro`, `fast`, `mixed`, `mixed-fast`) and the
-`choose` / `combine` strategy stay available outside this tool: on the
-[Video Analysis node](../nodes/processing-video/video-analysis.md) — in the
-editor and in workflows, including workflows run over MCP — and on
-`POST /v1/video-analysis`, which takes `llmModel` / `selectionMode`.
+**Analysis quality** defaults to Smart. Choose `quality: "lite"` for one pass per segment with timing correction. Lite ignores cast variations. Both modes accept the same source inputs. See the [Video Analysis node](../nodes/processing-video/video-analysis.md) for the other workflow tiers and REST `llmModel` values.
 
 **Pricing** — Smart charges per started second. The examples below are for those exact durations.
 
@@ -2079,6 +2078,30 @@ editor and in workflows, including workflows run over MCP — and on
 The tool description shows example prices at server start.
 `list_models` and `GET /v1/credits/model-cost` give
 the live figure if an admin has repriced one since.
+
+### `video_analysis_prompts`
+
+**Scope:** `workflows:execute`
+
+Write prompts from a completed Smart or Lite job without analyzing again. Omit
+`ranges` for the full video. To confirm the price, call `list_models` with
+`priceIds: ["video-prompt:25s"]` for 25 selected source seconds. Use the
+quoted price or zero for a free offer only. An expired free quote cannot start
+a paid run. Poll `get_job` for `output_data.output.clips`.
+
+```json
+{
+  "analysis_job_id": "00000000-0000-4000-8000-000000000001",
+  "prompt_quote_credits": 70,
+  "ranges": [{"start_sec": 0, "end_sec": 10}, {"start_sec": 15, "end_sec": 30}],
+  "references": ["character", "object"],
+  "target_seconds": 20,
+  "max_seconds": 10,
+  "instructions": "Keep the original dialogue."
+}
+```
+
+See [selection and timing rules](../api-integration.md#write-video-analysis-prompts).
 
 ### `video_audit`
 
@@ -4232,7 +4255,10 @@ footage; for kinetic-typography/motion-graphics explainers use
 `start_video_director` instead. When the user hasn't specified a style, the
 recipe itself asks (see [Content Recipes](./recipes.md)). On Nodaro Cloud the
 listing also includes a UGC website video: a creator talking to camera about a
-site, with its screenshots as cards.
+site, with its screenshots as cards. A recipe that teaches tools only some
+connections list (the editor session tools, for one) is listed and loaded only
+where those tools are listed, and each of its parts only where the tools it
+teaches are: elsewhere it is as unknown as a name no recipe has.
 
 **Input:**
 

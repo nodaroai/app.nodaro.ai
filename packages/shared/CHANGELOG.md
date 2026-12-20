@@ -1,5 +1,12 @@
 # @nodaro/shared
 
+## 3.92.0
+
+### Minor Changes
+
+- 8048ad3: Billing: a plan's first-month price (`firstMonth`), plans off sale that still renew (`offSale`), whether an account may take the first month (`firstMonthEligible`), and the pricing page's comparison (`comparison`, with each maker's mark, `logoUrl`). The Starter plan is in the pipeline limits per plan.
+- 982ebc9: Support Lite video analysis and duration-based quotes derived from Smart.
+
 ## 3.91.0
 
 ### Minor Changes

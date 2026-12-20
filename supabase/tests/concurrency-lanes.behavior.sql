@@ -51,11 +51,12 @@ BEGIN
 END $$;
 
 -- 2. The seeded plan sizes (provider = the plan's parallelism; llm and local =
---    max(3 / 4, 2 × provider); run = provider; enterprise = business's sizes).
+--    max(3 / 4, 2 × provider); run = provider; enterprise = business's sizes;
+--    starter = standard's, 974).
 SELECT pg_temp.assert_eq('lane_plan_sizes seed',
   (SELECT string_agg(format('%s=%s/%s/%s/%s', tier, provider, llm, local, run), ' ' ORDER BY provider, tier)
      FROM public.lane_plan_sizes),
-  'free=2/4/4/2 basic=4/8/8/4 payg=4/8/8/4 standard=6/12/12/6 pro=10/20/20/10 business=12/24/24/12 enterprise=12/24/24/12');
+  'free=2/4/4/2 basic=4/8/8/4 payg=4/8/8/4 standard=6/12/12/6 starter=6/12/12/6 pro=10/20/20/10 business=12/24/24/12 enterprise=12/24/24/12');
 
 -- ...and a size outside 1–500 is refused.
 DO $$ BEGIN

@@ -5,7 +5,7 @@
 // all, so the billing constants keep their light import graph.
 
 /** The plan tiers with a parallelism of their own, in TIER_PARALLELISM's order (`enterprise` has none). */
-export const PARALLELISM_TIERS = ["free", "payg", "basic", "standard", "pro", "business"] as const
+export const PARALLELISM_TIERS = ["free", "payg", "basic", "starter", "standard", "pro", "business"] as const
 
 export type ParallelismTier = (typeof PARALLELISM_TIERS)[number]
 
@@ -24,6 +24,7 @@ const PROVIDER_PER_TIER: Readonly<Record<ParallelismTier, number>> = Object.free
   free: 2,
   payg: 4, // derived tier (effective-tier.ts) — entitlements = basic's
   basic: 4,
+  starter: 6, // = standard's
   standard: 6,
   pro: 10,
   business: 12,

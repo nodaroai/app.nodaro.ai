@@ -18,5 +18,7 @@ const PHRASE_TIER_NAMES: Readonly<Record<string, MessageKey>> = {
 export function tierDisplayName(tierId: string, t: TFunction): string | undefined {
   const key = PHRASE_TIER_NAMES[tierId]
   if (key) return t(key)
+  // Starter is in the plans the platform answers, not in the pricing data's fallback list.
+  if (tierId === "starter") return "Starter"
   return PRICING_TIERS.find((tier) => tier.id === tierId)?.name
 }

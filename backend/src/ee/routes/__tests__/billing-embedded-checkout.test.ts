@@ -27,6 +27,7 @@ const mockStripe = vi.hoisted(() => ({
 vi.mock("@/ee/billing/stripe-client.js", () => ({ getStripe: () => mockStripe }))
 
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: { pri_basic: { plan: "basic", interval: "monthly" } } as Record<string, { plan: string; interval: string }>,
   PRICE_TO_PLAN: { pri_basic: { plan: "basic", interval: "monthly" } } as Record<string, { plan: string; interval: string }>,
   TOP_UPS: { pri_pack: 8500 } as Record<string, number>,
@@ -34,6 +35,9 @@ vi.mock("@/ee/billing/stripe-config.js", () => ({
   TIER_CREDITS: { free: 1500, basic: 4500, standard: 11000, pro: 23000 } as Record<string, number>,
   TIER_STORAGE_LIMITS: { free: 1, basic: 2, standard: 3, pro: 4 } as Record<string, number>,
 }))
+
+const firstMonth = vi.hoisted(() => ({ couponFor: vi.fn() }))
+vi.mock("@/ee/billing/first-month.js", () => ({ FirstMonthUnavailableError: class extends Error {}, firstMonthFor: firstMonth.couponFor, paidForPlanBefore: vi.fn() }))
 
 vi.mock("@/ee/billing/provision-credits.js", () => ({ ensureStripeCustomer: vi.fn() }))
 
@@ -130,6 +134,7 @@ async function buildApp(hook: (req: FastifyRequest) => void): Promise<FastifyIns
 beforeEach(async () => {
   vi.clearAllMocks()
   surface.selfServe = true
+  firstMonth.couponFor.mockResolvedValue(null)
   config.STRIPE_SECRET_KEY = fakeKey("sk", "test")
   config.STRIPE_PUBLISHABLE_KEY = fakeKey("pk", "test")
   config.VITE_STRIPE_PUBLISHABLE_KEY = ""
@@ -167,6 +172,34 @@ function createParams(): Record<string, unknown> {
 const HOSTED_PACK_KEYS = ["customer", "mode", "line_items", "metadata", "subscription_data", "success_url", "cancel_url", "locale"]
 const HOSTED_PLAN_KEYS = ["customer", "mode", "line_items", "metadata", "subscription_data", "allow_promotion_codes", "success_url", "cancel_url", "locale"]
 const HOSTED_LOAD_KEYS = ["customer", "mode", "line_items", "metadata", "payment_intent_data", "success_url", "cancel_url", "locale"]
+
+describe("a new customer's first month", () => {
+  it.each(["hosted", "embedded"])("%s: the checkout applies the coupon by itself, in place of promotion codes", async (uiMode) => {
+    firstMonth.couponFor.mockResolvedValue({ couponId: "first_basic", terms: "Both prices." })
+    const res = await checkout({ priceId: "pri_basic", uiMode })
+    expect(res.statusCode).toBe(200)
+    expect(firstMonth.couponFor).toHaveBeenCalledWith("user-1", "basic", "monthly")
+    const params = createParams()
+    expect(params.discounts).toEqual([{ coupon: "first_basic" }])
+    expect(params.custom_text).toEqual({ submit: { message: "Both prices." } })
+    expect(params).not.toHaveProperty("allow_promotion_codes")
+    expect(params.line_items).toEqual([{ price: "pri_basic", quantity: 1 }])
+  })
+
+  it("is never asked for a credit pack", async () => {
+    firstMonth.couponFor.mockResolvedValue({ couponId: "first_basic", terms: "Both prices." })
+    expect((await checkout({ priceId: "pri_pack" })).statusCode).toBe(200)
+    expect(firstMonth.couponFor).not.toHaveBeenCalled()
+    expect(createParams()).not.toHaveProperty("discounts")
+  })
+
+  it("opens nothing when the account's payments cannot be read: never the full price after the page said less", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    firstMonth.couponFor.mockRejectedValue(new Error("timeout"))
+    expect((await checkout({ priceId: "pri_basic" })).statusCode).toBe(500)
+    expect(mockStripe.checkout.sessions.create).not.toHaveBeenCalled()
+  })
+})
 
 describe("a hosted request is exactly today's", () => {
   for (const uiMode of [undefined, "hosted"] as const) {

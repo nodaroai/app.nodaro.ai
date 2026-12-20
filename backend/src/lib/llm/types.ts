@@ -129,6 +129,8 @@ export interface LlmMessage {
 }
 
 export interface LlmRequest {
+  /** Native video analysis only. Keep the general model catalog unchanged. */
+  analysisOutput?: "schema" | "json"
   analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
   modelId: string
   system: string
