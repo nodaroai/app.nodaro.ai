@@ -23,6 +23,12 @@
  *   agent's Edit with AI run, only where the page hands the session its run
  *   port. They go in a line of their own, so an edit held for a run's safe
  *   point never keeps a stop or an answer waiting.
+ * - `export_start`, `export_cancel` (`agent-exports.ts`): an agent's export of
+ *   the open project, only where the page hands the session its export flow.
+ *   Each goes in a line of its own: a start waiting for the page's first state
+ *   never keeps a cancel, a run command or an edit waiting. A start on a page
+ *   or an editor that cannot export is refused before the grant and the
+ *   project are checked.
  *
  * While an agent's Edit with AI run is going, an edit (an apply, an undo, a
  * show with an edit; placing added media) waits for the run's next safe point
@@ -41,6 +47,7 @@ import { batchOf, batchRefusal, postBatch } from "./agent-apply"
 import { addMedia } from "./agent-media"
 import { renderFrames } from "./agent-frames"
 import { RUN_EDIT_KINDS, RUN_HANDLERS } from "./agent-runs"
+import { EXPORT_EDIT_KINDS, EXPORT_HANDLERS, exportUnavailable } from "./agent-exports"
 import { show } from "./agent-show"
 import { undo } from "./agent-undo"
 import { shownText } from "../crew/shown-text"
@@ -149,10 +156,11 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   let seen: readonly string[] = []
   const seenSet = new Set<string>()
   let chain: Promise<void> = Promise.resolve()
-  /** The run commands' own line: never behind an edit held for a run's safe point. */
-  let runChain: Promise<void> = Promise.resolve()
+  /** The run commands' line, and each export kind's: never behind an edit held for a run's safe point, nor behind each other. */
+  const lines = new Map<string, Promise<void>>()
   let stopped = false
   const runKind = (kind: string) => !!deps.runs && Object.hasOwn(RUN_HANDLERS, kind)
+  const exportKind = (kind: string) => !!deps.exports && Object.hasOwn(EXPORT_HANDLERS, kind)
 
   const remember = (commandId: string) => {
     seen = [...seen, commandId]
@@ -168,12 +176,22 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
 
   async function dispatch(command: AgentCommand, deadline: Deadline): Promise<Outcome> {
     if (!deps.capabilities().includes(AGENT_SESSION_CAPABILITY)) return fail("editor_too_old", "The editor in the tab cannot take agent commands.")
-    const handler = Object.hasOwn(HANDLERS, command.kind) ? HANDLERS[command.kind] : runKind(command.kind) ? RUN_HANDLERS[command.kind] : undefined
+    const handler = Object.hasOwn(HANDLERS, command.kind)
+      ? HANDLERS[command.kind]
+      : runKind(command.kind)
+        ? RUN_HANDLERS[command.kind]
+        : exportKind(command.kind)
+          ? EXPORT_HANDLERS[command.kind]
+          : undefined
     if (!handler) return fail("unknown_command", `The tab does not know the command "${command.kind}".`)
     if (agentOf(command.args) === null) {
       return fail("invalid_command", "The command names an agent that is not an agent id (lowercase letters, digits and dashes, at most 40). Nothing was done.")
     }
-    if ((isEditCommand(command.kind, command.args) || (runKind(command.kind) && RUN_EDIT_KINDS.has(command.kind))) && deps.grant !== "edit") {
+    // An export on a page or an editor that cannot run one: said first, whatever the grant and the project.
+    const unavailable = exportKind(command.kind) ? exportUnavailable(command.kind, ctx) : null
+    if (unavailable) return unavailable
+    const editKind = isEditCommand(command.kind, command.args) || (runKind(command.kind) && RUN_EDIT_KINDS.has(command.kind)) || (exportKind(command.kind) && EXPORT_EDIT_KINDS.has(command.kind))
+    if (editKind && deps.grant !== "edit") {
       return fail("read_only_session", "This session was opened without edit permission.")
     }
     if (!deps.projectOpen()) {
@@ -213,7 +231,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
    * (`agent-show.ts`); a kind this panel does not run is answered so whatever its time.
    */
   function tooLateToStart(command: AgentCommand, deadline: Deadline): boolean {
-    if (runKind(command.kind)) return deadline.left() < RUN_MIN_START_MS
+    if (runKind(command.kind) || exportKind(command.kind)) return deadline.left() < RUN_MIN_START_MS
     if (command.kind === "show" || !Object.hasOwn(HANDLERS, command.kind)) return false
     // An editor that keeps the deadline refuses a late edit itself, so an edit starts while its commitBy is still ahead.
     const startsAnyway = isEditCommand(command.kind, command.args) && deps.capabilities().includes(AGENT_DEADLINE_CAPABILITY)
@@ -245,10 +263,14 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     run: (command) => {
       if (stopped || seenSet.has(command.commandId)) return
       remember(command.commandId)
-      if (runKind(command.kind)) runChain = runChain.then(() => handle(command)).catch(() => undefined)
-      else chain = chain.then(() => handle(command)).catch(() => undefined)
+      const line = runKind(command.kind) ? "run" : exportKind(command.kind) ? command.kind : null
+      if (line === null) {
+        chain = chain.then(() => handle(command)).catch(() => undefined)
+        return
+      }
+      lines.set(line, (lines.get(line) ?? Promise.resolve()).then(() => handle(command)).catch(() => undefined))
     },
-    idle: () => Promise.all([chain, runChain]).then(() => undefined),
+    idle: () => Promise.all([chain, ...lines.values()]).then(() => undefined),
     stop: () => {
       stopped = true
       stopping.abort()

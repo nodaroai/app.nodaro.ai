@@ -16,7 +16,8 @@
  * is gone) stops it for good. The session's crew comes as `editor_crew`, first
  * when the stream opens and again whenever the agent declares one. Where the
  * server stopped agent-started runs as the stream attached (runs turned off),
- * it says so once (`editor_agent_runs_off { interrupted }`). Any event this
+ * it says so once (`editor_agent_runs_off { interrupted }`), and the same for
+ * exports (`editor_agent_export_off { interrupted }`). Any event this
  * panel does not know is let pass.
  */
 import { SseHttpError } from "@/lib/sse-client"
@@ -148,6 +149,8 @@ export interface StreamCallbacks {
   onCrew?(crew: readonly CrewEntry[]): void
   /** Agent-started runs are off on the server, which ended these runs of the session (`editor_agent_runs_off`). */
   onRunsOff?(interrupted: readonly string[]): void
+  /** Agent-started exports are off on the server, which ended these exports of the session (`editor_agent_export_off`). */
+  onExportOff?(interrupted: readonly string[]): void
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -212,6 +215,8 @@ export function runAgentStream({ open, callbacks, clock, pingGapMs = PING_GAP_MS
           callbacks.onCrew?.(readCrew(data.crew))
         } else if (raw.type === "editor_agent_runs_off") {
           callbacks.onRunsOff?.(Array.isArray(data.interrupted) ? data.interrupted.filter((id): id is string => typeof id === "string") : [])
+        } else if (raw.type === "editor_agent_export_off") {
+          callbacks.onExportOff?.(Array.isArray(data.interrupted) ? data.interrupted.filter((id): id is string => typeof id === "string") : [])
         } else if (raw.type === "editor_command") {
           const command = commandOf(data, clock.now())
           if (command) callbacks.onCommand(command)

@@ -91,6 +91,8 @@ describe("editor agent keys", () => {
       run_start: 10_000,
       run_answer: 5_000,
       run_stop: 5_000,
+      export_start: 10_000,
+      export_cancel: 5_000,
     })
     for (const kind of COMMAND_KINDS) expect(COMMAND_BUDGET_MS[kind], kind).toBeLessThanOrEqual(HARD_CAP_MS)
     // A show with an edit waits as an apply does plus its gesture, under the hard cap.

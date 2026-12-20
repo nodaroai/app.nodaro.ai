@@ -82,6 +82,22 @@ A refused upload does not use up its link: act on the refusal, then send to the 
 - `404 run_not_found`: not a run of this session.
 - `429 runs_rate_limited` (20 quotes and starts a minute): wait `details.retryAfterSeconds`.
 <!-- end needs -->
+<!-- needs: editor_export editor_get_export editor_cancel_export -->
+
+## Exports
+
+- An unclear start or cancel (`502 outcome_unknown`, `504 tab_not_responding`): read the export with `editor_get_export` first (`get_editor_session` names the newest), and start no other until it reads an end.
+- `409 export_revision_changed`: the timeline moved since your `expect_revision`. Read it again, check it is what the person wants exported, then start with its `revision`.
+- `409 exports_declined`: the person said Not now in this session. Do not ask again in it.
+- `409 exports_unanswered`: two asks in this session went unanswered. Do not ask again in it; ask the person in your conversation.
+- `409 export_unavailable_here`: the editor page or the editor in the tab cannot export for an agent yet (`details.missing`). Ask the person to reload the tab once; if it is refused again, tell them export is not available there yet, and stop asking.
+- `409 export_busy`: an export of this session is still going; follow it, or cancel it only when the person asks.
+- `409 nothing_to_export`, `409 media_missing`: add the media, or ask the person to re-link the missing files, first.
+- `409 export_busy_editor`: the person's own export is rendering; start once it is done.
+- `504 export_not_started`, `422 export_failed`: nothing is being exported. Ask the person to keep the tab in front, then start once more at most.
+- `429 exports_rate_limited`: wait `details.retryAfterSeconds`.
+- `404 export_not_found`: use the `export_id` the start answered.
+<!-- end needs -->
 <!-- needs: list_editor_projects get_editor_project -->
 
 ## Projects

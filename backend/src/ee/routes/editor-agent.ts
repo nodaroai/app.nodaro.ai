@@ -13,10 +13,11 @@ import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/
 import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
 import { SERVER_BUILT_ADDRESS_FIELDS } from "../lib/editor-agent/tab-answers.js"
-import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, RUN_COMMAND_KINDS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
+import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, EXPORT_COMMAND_KINDS, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, RUN_COMMAND_KINDS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
+import { editorAgentExports, type ExportStore } from "../lib/editor-agent/export-store.js"
 import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
-import { runsOn } from "../lib/editor-agent/run-kinds.js"
+import { exportsOn, runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, type LimitState, type RunStore } from "../lib/editor-agent/run-store.js"
 import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore, type VersionSaid } from "../lib/editor-agent/sessions.js"
 import { versionSaidOf } from "../lib/editor-agent/session-version.js"
@@ -32,8 +33,8 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  *   POST /v1/editor-agent/sessions/:sid/rejoin  { rejoinToken, projectId|null, editorReady, commandKinds?, drawsCrew? }
  *        → the same, with a new panel secret and rejoin token (the old ones stop working)
  *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_crew, editor_session_ended,
- *        editor_agent_runs_off
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state, agentRuns?, runLimit? } | 410
+ *        editor_agent_runs_off, editor_agent_export_off
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state, agentRuns?, runLimit?, agentExport? } | 410
  *
  * What the tab says of itself — the command kinds its panel runs, and whether
  * it draws the crew in its view now — it says again with every heartbeat, and
@@ -56,6 +57,13 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * going says which (`editor_agent_runs_off`). A tab that names no run kind
  * sees nothing new; the stream of a session with no run going (one that never
  * had a run included) sends nothing new either.
+ * Exports an agent started follow the same rule where the deployment turns
+ * them off (`EDITOR_AGENT_FEATURES` without `export`): a tab that says it runs
+ * them is told `agentExport: "off"` with every heartbeat and cancels every
+ * export an agent started; the session's exports still going end `interrupted`
+ * (reason `export_off`), the person's allowance for the session goes with them,
+ * and a stream that attaches while one was going says which
+ * (`editor_agent_export_off`).
  * Where the deployment turns project reads on (`EDITOR_AGENT_FEATURES` lists
  * `projects`), a pairing may say what the person chose for the version the
  * session was opened on (`versionOutcome`: `restored`, `kept_latest` or
@@ -229,9 +237,14 @@ export interface EditorAgentRouteDeps {
   runsOn?: boolean
   /** Whether project reads and sessions on a version are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
   projectsOn?: boolean
+  /** The session's agent-started exports (ended when exports are off). */
+  exports?: ExportStore
+  /** Whether agent-started exports are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
+  exportsOn?: boolean
 }
 
 const RUN_KINDS: ReadonlySet<string> = new Set(RUN_COMMAND_KINDS)
+const EXPORT_KINDS: ReadonlySet<string> = new Set(EXPORT_COMMAND_KINDS)
 
 /**
  * The keys of a frames answer this server writes itself, from what it stored:
@@ -296,6 +309,23 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
   // A caller that gives its own session store gives its own run store, or none (then no run is ended here).
   const runs = (): RunStore | null => deps.runs ?? (deps.store ? null : editorAgentRuns())
   const runsAreOn = () => deps.runsOn ?? runsOn()
+  // A caller that gives its own session store gives its own export store, or none (then no export is ended here).
+  const exports = (): ExportStore | null => deps.exports ?? (deps.store ? null : editorAgentExports())
+  const exportsAreOn = () => deps.exportsOn ?? exportsOn()
+  /**
+   * Exports are off: every export of the session an agent started and that is still going ends interrupted
+   * (`export_off`), and the person's allowance goes. Best effort, as for runs: the tab is told whatever the store answers.
+   */
+  const endAgentExports = async (req: FastifyRequest, sessionId: string): Promise<string[]> => {
+    const store = exports()
+    if (!store) return []
+    try {
+      return await store.switchOff(sessionId)
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message }, "editor agent exports could not be ended where exports are off")
+      return []
+    }
+  }
   /** What the person chose for the session's version, as the pairing body says it: read only where project reads are on. */
   const versionSaid = (body: unknown): VersionSaid => ((deps.projectsOn ?? editorAgentFeatureOn("projects")) ? versionSaidOf(body) : {})
   /**
@@ -477,6 +507,11 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
         const interrupted = await endAgentRuns(req, record.sessionId)
         if (interrupted.length > 0 && !finished) sse.sendEvent({ type: "editor_agent_runs_off", data: { interrupted } })
       }
+      // Exports are off: the same for an export an agent started (the tab cancels it).
+      if (!exportsAreOn()) {
+        const interrupted = await endAgentExports(req, record.sessionId)
+        if (interrupted.length > 0 && !finished) sse.sendEvent({ type: "editor_agent_export_off", data: { interrupted } })
+      }
       // The tab left while the end or the crew was read: `finish` has detached it, and nothing is pinged.
       if (finished) return reply
       // The pings the tab answers with heartbeats: the first at once, so the tab learns its stream id.
@@ -502,13 +537,16 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       const beat = await store().heartbeat(record, body.projectId, body.streamId ?? null, { commandKinds: body.commandKinds, drawsCrew: body.drawsCrew })
       if ("ended" in beat) return sendEnded(reply, beat.ended.reason, beat.ended.by)
       if ("missing" in beat) return sendRefusal(reply, "session_not_found")
+      // Exports are off and the tab runs them: it cancels every export an agent started (the server ends the ones going).
+      const exportOff = !exportsAreOn() && body.commandKinds?.some((kind) => EXPORT_KINDS.has(kind)) ? { agentExport: "off" as const } : {}
+      if ("agentExport" in exportOff) await endAgentExports(req, record.sessionId)
       // Runs are off and the tab runs them: it stops every run an agent started (the server ends the ones still going).
       if (!runsAreOn() && body.commandKinds?.some((kind) => RUN_KINDS.has(kind))) {
         await endAgentRuns(req, record.sessionId)
-        return reply.header("cache-control", "no-store").send({ ...beat, agentRuns: "off" })
+        return reply.header("cache-control", "no-store").send({ ...beat, agentRuns: "off", ...exportOff })
       }
       // Runs are on and the tab runs them: the session's limit as it stands, for the panel's limit line.
-      return reply.header("cache-control", "no-store").send({ ...beat, ...(await runLimitFor(req, record.sessionId, body.commandKinds)) })
+      return reply.header("cache-control", "no-store").send({ ...beat, ...(await runLimitFor(req, record.sessionId, body.commandKinds)), ...exportOff })
     }),
   )
 

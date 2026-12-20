@@ -25,9 +25,9 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `presets:read` | `get_node_preset`, `list_node_presets` |
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
-| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
+| `editor:read` | `close_editor_session`†, `editor_get_export`†‖, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
-| `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
+| `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_cancel_export`†‖, `editor_export`†‖, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
 
 **Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
@@ -39,6 +39,8 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 § Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `runs`: none is on by default, and a deployment that leaves it off does not offer this tool.
 
 ¶ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `projects`: none is on by default, and a deployment that leaves it off does not offer this tool.
+
+‖ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `export`: none is on by default, and a deployment that leaves it off does not offer this tool.
 
 Every tool's parameters: [MCP tool parameters](tool-parameters.md).
 <!-- AUTO-GEN:END mcp-scopes -->
@@ -288,13 +290,14 @@ sign-in (OAuth).** These tools let an agent work in the video editor a person
 has open in their own browser: read its timeline, edit it, undo its own
 edits, add files from the person's media and look at frames, show the
 person who is working and what each of its agents does, run the editor's
-own Edit with AI, and list and read the person's editor projects without an
-open tab. They are listed only for a connection granted
+own Edit with AI, list and read the person's editor projects without an
+open tab, and export the timeline to the person's Media. They are listed only for a connection granted
 `editor:read`; the three that change the timeline (`editor_apply_edits`,
 `editor_undo`, `editor_add_media`) need `editor:write` as well, and so do an
 `editor_show` that carries an edit and the run tools that quote, start,
 answer or stop a run (`editor_run_ai_edit`, `editor_answer_run`,
-`editor_stop_run`).
+`editor_stop_run`), and the export tools that start or cancel an export
+(`editor_export`, `editor_cancel_export`).
 A personal API key is never given either scope, so a client connected with
 one does not see these tools. A connection made before the two scopes
 existed does not hold them: reconnect the client and allow the editor.
@@ -309,7 +312,10 @@ elsewhere they are not listed, and `get_editor_session` names no crew.
 `get_editor_project` and the `version` argument of `open_editor_session` are
 present only where it has turned project reads on (`EDITOR_AGENT_FEATURES`
 lists `projects`); elsewhere they are not listed, `open_editor_session` takes
-no `version`, and `get_editor_session` names no version.
+no `version`, and `get_editor_session` names no version. `editor_export`,
+`editor_get_export` and `editor_cancel_export` are present only where it has
+turned exports on (`EDITOR_AGENT_FEATURES` lists `export`); elsewhere they
+are not listed, and `get_editor_session` names no export.
 
 How a session goes (the recipe `video-editor-agent`, from
 [`get_recipe`](recipes.md), teaches an agent this whole path, from getting the files in to
@@ -337,14 +343,20 @@ the report, and only with the tools its connection lists):
    do and what it costs, start it with the quote's `quote_id` once they
    accept, then follow it with `editor_get_run` and answer its question with
    `editor_answer_run` or stop it with `editor_stop_run`.
-6. `close_editor_session` when you are done. A session ends by itself after
+6. Where the deployment offers exports, export the finished timeline with
+   `editor_export`, passing the `revision` you last read as
+   `expect_revision`. The person allows exports once per session in the
+   editor; follow the export with `editor_get_export` until it reads `done`,
+   and use the `asset_id` it names (the video in the person's Media).
+7. `close_editor_session` when you are done. A session ends by itself after
    24 hours at most. A reloaded editor tab rejoins it by itself; a tab away
    for more than 3 minutes ends it.
 
 Every tool takes the `session_id` the open answered, except the open itself.
 The tools cost no credits, except an Edit with AI run, whose parts are charged
 to the person as their own run's are, only within a spending limit they allow
-in the editor. Frames are limited per account (240 images an hour and 10
+in the editor. An export costs no credits; the video counts toward the person's
+storage. Frames are limited per account (240 images an hour and 10
 calls a minute). Anything else in the editor that spends credits waits for
 the person to confirm it there.
 
@@ -476,6 +488,28 @@ server wrote it (the codes are listed in
   open a session on the project and read the timeline). A
   `400 validation_error` of these tools names the argument as you wrote it
   (`name_contains`, `with_file`, `project_id`).
+- Exports (`editor_export`, `editor_get_export`, `editor_cancel_export`):
+  `409 export_busy` (an export of this session is still going: follow or
+  cancel the one `details.exportId` names); `409 exports_declined` (the person
+  said Not now to an export in this session: do not ask again in it);
+  `409 exports_unanswered` (two exports of this session waited for the person
+  and ended without their answer: do not ask again in it); `409 run_busy` (an Edit with AI
+  run you started holds the tab); `429 exports_rate_limited` (10 starts an
+  hour per account: wait `details.retryAfterSeconds`);
+  `409 export_revision_changed` (the timeline moved since the revision you
+  passed: read it again, then start with its revision);
+  `409 export_unavailable_here` (the editor page or the editor in the tab
+  cannot export for an agent yet, `details.missing` says which: ask the person
+  to reload the tab); `409 nothing_to_export` (an empty timeline);
+  `409 media_missing` (files of the project are not in the person's browser);
+  `409 export_busy_editor` (the person's own export is rendering);
+  `504 export_not_started` (the editor page did not take the export in time:
+  nothing is being exported); `422 export_failed` (the page refused it,
+  `details.reason` says why); `404 export_not_found` (not an export of this
+  session). When a start or a cancel has an unclear outcome
+  (`502 outcome_unknown`, `504 tab_not_responding`), read the export first
+  with `editor_get_export` (`get_editor_session` names the newest), and start
+  no other export until it reads an end.
 - A connection or server with no editor sessions at all answers
   `404 not_available`.
 
@@ -550,6 +584,7 @@ is doing.
   "run": { "run_id": "run_…", "state": "working" },
   "person_run": false,
   "version": { "asked": 7, "outcome": "restored" },
+  "export": { "export_id": "exp_…", "state": "rendering" },
   "can_edit": true
 }
 ```
@@ -569,6 +604,8 @@ cannot be passed on. Where the deployment offers runs,
 `run` names the session's newest Edit with AI run (`null` before the first),
 also for the hour an ended session is kept, and `person_run` says whether the
 person's own run is going in the panel (no run of yours can start then).
+Where the deployment offers exports, `export` names the session's newest
+export (`null` before the first), also for the hour an ended session is kept.
 
 Where the deployment offers project reads, a session opened on a version
 names it: `version.asked` (the number) and `version.outcome`:
@@ -1219,6 +1256,117 @@ so does a media type that cannot be. One
 over 120 characters is cut, and the cut is checked again: it is shortened at a
 space or a dot when it would not be passed on. A read with `version` or `with_file` counts toward
 10 a minute per account, of the 60 reads (`429 projects_rate_limited`).
+
+---
+
+### `editor_export`
+
+Export the timeline open in the person's editor tab to an MP4 video in their
+Media, with a version labelled "Exported" in the project's history. Present
+only where the deployment has turned exports on (`EDITOR_AGENT_FEATURES`
+lists `export`).
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `expect_revision` (the `revision`
+`editor_get_timeline` answered: exactly that timeline is exported), `size`
+(optional: `project`, the project's own frame size, the default; or `1080` or
+`720`, the short side, never upscaled), `quality` (optional: `high`, the
+default, or `standard`).
+
+**Response shape:**
+```json
+{ "export_id": "exp_…", "state": "awaiting_person", "settings": { "size": "project", "quality": "high" }, "next": "…" }
+```
+
+The person allows exports once per session, in the editor's Edit with AI
+panel: the first export of a session reads `awaiting_person` until they press
+Allow there (only they can), and the next ones start at once (`rendering`).
+If they do not answer within ten minutes, the export ends `expired`. An ask
+the person leaves unanswered (it expired, or you cancelled it while it still
+waited for them) counts: after two, every later export of the session is
+refused `409 exports_unanswered`; ask the person in your conversation instead. If they choose Not now, the export ends `declined`, and every
+later export of the session is refused `409 exports_declined` without asking
+them: do not ask again in it (they can still export the video themselves). An
+export declined because the person started their own Edit with AI run instead
+(`reason: "person_busy"`) does not stop later exports. The tab renders the video
+in the person's browser, saves it to their Media and adds the version; the
+person sees it happen in the editor page and can cancel it there. Keep the
+editor tab in front, and do not edit while it runs: the editor exports the
+timeline exactly as it was at `expect_revision`, and refuses a timeline that
+moved (`409 export_revision_changed`, nothing exported).
+
+One export at a time per session, none while an Edit with AI run you started
+is going, at most 10 starts an hour per account. An export costs no credits;
+the video counts toward the person's storage.
+
+---
+
+### `editor_get_export`
+
+Follow an export of this session. Present only where the deployment has
+turned exports on (`EDITOR_AGENT_FEATURES` lists `export`).
+
+**Scope:** `editor:read`
+**Input:** `session_id`, `export_id`
+
+**Response shape:**
+```json
+{
+  "export_id": "exp_…",
+  "state": "done",
+  "progress": 1,
+  "tab": "connected",
+  "created_at": "2026-12-18T10:00:00.000Z",
+  "updated_at": "2026-12-18T10:02:10.000Z",
+  "settings": { "size": "project", "quality": "high" },
+  "expect_revision": 57,
+  "asset": { "asset_id": "uuid", "name": "nodaro-edit.mp4", "bytes": 48211234, "seconds": 93.4, "width": 1920, "height": 1080 },
+  "version": { "number": 12 },
+  "next": "…"
+}
+```
+
+`state` is `awaiting_person` (the person has not allowed exports in this
+session yet: only they can, in the editor), `starting`, `rendering`,
+`uploading`, `saving_version`, then one end: `done`, `failed`, `cancelled`
+(`by` says whether the person or you cancelled it), `declined` (the person
+chose Not now; `reason: "person_busy"` when their own run took the editor
+instead), `expired` (the person did not answer within ten minutes,
+`reason: "not_answered"`) or `interrupted` (the session ended, the tab no
+longer held it, or exports were turned off). `reason` says why it ended
+otherwise (`storage_full`, `too_long_for_media`, `upload_failed`,
+`render_failed`, `codec_unsupported`, `revision_changed`, `media_missing`,
+`nothing_to_export`, `export_not_started`, `page_refused`, `not_sent`,
+`tab_not_connected`, `unavailable_here`, `refused`, `tab_lost`,
+`tab_reloaded`, `session_ended`, `export_off`). `progress` is of the current step, from 0 to 1.
+
+Once `done`, `asset` names the video in the person's Media by its
+`asset_id`, never by an address: use it with `editor_add_media`,
+`browse_uploads` or any `*_asset_id` argument. Its name and size are read from
+the person's own file; the server keeps a finished export only when the file
+is a video of theirs made since the export began, and not the result of
+another export. `version` is the project's history version labelled
+"Exported", cut since the export began, or `null` with `version_note`
+(`not_saved` or `not_verified`). The export answers while the tab is busy,
+hidden or away, and for an hour after the session ended (`tab: "ended"`).
+
+---
+
+### `editor_cancel_export`
+
+Cancel an export of this session. Present only where the deployment has
+turned exports on (`EDITOR_AGENT_FEATURES` lists `export`).
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `export_id`
+
+**Response shape:** `{ "export_id": "exp_…", "state": "cancelling" }`
+
+`editor_get_export` then reads `cancelled`. An export that ended answers its
+end. An export the tab no longer holds (a start whose outcome was not known,
+or a reloaded tab) ends `interrupted` at once (`state: "interrupted"`), and the
+session can export again. Cancelling an export still waiting for the person
+counts as an ask they left unanswered (two end asking in the session).
 
 ---
 

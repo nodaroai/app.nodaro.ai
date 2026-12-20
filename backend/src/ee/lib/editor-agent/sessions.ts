@@ -543,7 +543,20 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       if (!SESSION_ID_PATTERN.test(sessionId)) return { found: false, alreadyEnded: false, reason: null, by: null }
       const r = await client()
       const reply = (await io(() =>
-        r.eval(END_SCRIPT, 5, keys.session(sessionId), keys.live(sessionId), keys.adds(sessionId), keys.crew(sessionId), keys.runs(sessionId), reason, by, String(now()), String(ENDED_KEEP_S)),
+        r.eval(
+          END_SCRIPT,
+          6,
+          keys.session(sessionId),
+          keys.live(sessionId),
+          keys.adds(sessionId),
+          keys.crew(sessionId),
+          keys.runs(sessionId),
+          keys.exports(sessionId),
+          reason,
+          by,
+          String(now()),
+          String(ENDED_KEEP_S),
+        ),
       )) as string[]
       if (reply[0] === "missing") return { found: false, alreadyEnded: false, reason: null, by: null }
       if (reply[0] === "already") {

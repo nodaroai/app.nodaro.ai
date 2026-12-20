@@ -15,6 +15,7 @@ import * as allowlist from "../address-allowlist.js"
 import * as gate from "../agent-gate.js"
 import * as crew from "../crew.js"
 import * as ee from "../keys.js"
+import * as exportStore from "../export-store.js"
 import * as content from "../project-content.js"
 import * as projects from "../project-limits.js"
 import * as plan from "../run-plan.js"
@@ -112,6 +113,14 @@ describe("the MCP editor tools' limits are the server's", () => {
       expect(mine.source).toBe(theirs.source)
       expect(mine.flags).toBe(theirs.flags)
     }
+  })
+
+  it("states an export's id, sizes, qualities and hourly limit as the server checks them", () => {
+    expect(core.EXPORT_ID_PATTERN.source).toBe(ee.EXPORT_ID_PATTERN.source)
+    expect(core.EXPORT_ID_PATTERN.flags).toBe(ee.EXPORT_ID_PATTERN.flags)
+    expect(core.EXPORTS_PER_HOUR).toBe(ee.EXPORTS_PER_HOUR)
+    expect(core.EXPORT_SIZES).toEqual(exportStore.EXPORT_SIZES)
+    expect(core.EXPORT_QUALITIES).toEqual(exportStore.EXPORT_QUALITIES)
   })
 
   it("states the person's projects' list, name filter, version, file cap and rates as the server checks them", () => {

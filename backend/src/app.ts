@@ -246,6 +246,8 @@ import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
 import { editorAgentInternalCrewRoutes } from "./ee/routes/editor-agent-internal-crew.js"
 import { editorAgentInternalRunsRoutes } from "./ee/routes/editor-agent-internal-runs.js"
 import { editorAgentInternalProjectsRoutes } from "./ee/routes/editor-agent-internal-projects.js"
+import { editorAgentInternalExportsRoutes } from "./ee/routes/editor-agent-internal-exports.js"
+import { editorAgentExportsRoutes } from "./ee/routes/editor-agent-exports.js"
 import { editorAgentRunsRoutes } from "./ee/routes/editor-agent-runs.js"
 import { verifyEditorAgentRun } from "./ee/lib/editor-agent/run-label.js"
 import { registerEditorAgentRunHook, registerEditorAgentRunVerifier } from "./lib/editor-agent-run.js"
@@ -1094,6 +1096,9 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     await app.register(editorAgentInternalRunsRoutes)
     // The person's editor projects read by an agent (registered only where EDITOR_AGENT_FEATURES lists `projects`).
     await app.register(editorAgentInternalProjectsRoutes)
+    // An agent's exports of the open project (-exports.ts, -internal-exports.ts; registered only where EDITOR_AGENT_FEATURES lists `export`).
+    await app.register(editorAgentExportsRoutes)
+    await app.register(editorAgentInternalExportsRoutes)
     // The check behind a job request's run label (ee/lib/editor-agent/run-label.ts). Where
     // EDITOR_AGENT_FEATURES does not list `runs` it reads nothing: the person's own request naming a
     // run is refused `runs_off` (runs turned off while the tab still runs one), any other label dropped.

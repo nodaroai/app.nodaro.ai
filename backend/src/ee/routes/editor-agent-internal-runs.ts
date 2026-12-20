@@ -262,6 +262,7 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       })
       if ("refused" in started) {
         if (started.refused === "run_busy") return sendRefusal(reply, "run_busy", { runId: started.runId })
+        if (started.refused === "export_busy") return sendRefusal(reply, "export_busy", { exportId: started.exportId })
         if (started.refused === "session_ended") return sendEndedOf(reply, store(), record.sessionId)
         if (started.refused === "session_not_found") return sendRefusal(reply, "session_not_found")
         return sendRefusal(reply, started.refused, { quoteId: body.quoteId })

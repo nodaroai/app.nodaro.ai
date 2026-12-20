@@ -44,15 +44,21 @@
  *   Where they are on, the pairing, the rejoin and every such heartbeat say
  *   the session's spending limit (`runLimit`): handed to the port, for the
  *   panel's limit line.
+ * - With the page's export flow (`export-flow.ts`), the export kinds are
+ *   listed too, and the flow is handed the session's server calls while it is
+ *   held. After a rejoin the server is told which export this page still holds
+ *   (none after a reload), once. The session's end cancels a started export.
  *
  * The panel secret and the rejoin credential live in this object only.
  */
 import { EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER, type AgentApi, type ApiResult, type PanelGrant, type TabSays, type VersionSaid } from "./agent-api"
 import { RUN_COMMAND_KINDS } from "./agent-runs"
+import { EXPORT_COMMAND_KINDS } from "./agent-exports"
+import type { ExportFlow, ExportServer } from "./export-flow"
 import type { RunPort, RunServer } from "./run-port"
 import { COMMAND_KINDS_RUN, createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
 import { createSessionCrew, type CrewCard, type CrewStage, type SessionCrew } from "./agent-crew"
-import { AGENT_SESSION_CAPABILITY, NODARO_AGENT_REJOIN, NODARO_AGENT_STATE, type AgentStateWord, type FramedInit } from "./agent-protocol"
+import { AGENT_EXPORT_CAPABILITY, AGENT_SESSION_CAPABILITY, NODARO_AGENT_REJOIN, NODARO_AGENT_STATE, type AgentStateWord, type FramedInit } from "./agent-protocol"
 import { createHeartbeat, runAgentStream, type Clock, type Heartbeat } from "./agent-stream"
 import { createBatchStacks, type BatchStacks } from "./batch-stacks"
 import type { AgentEditorLink } from "./command-kit"
@@ -100,6 +106,8 @@ export interface AgentSessionDeps {
   readonly notesShown?: () => boolean
   /** The page's run port: agent-started Edit with AI runs in the panel beside it (none: no runs here). */
   readonly runs?: RunPort
+  /** The page's agent exports (none: no exports here). */
+  readonly exports?: ExportFlow
 }
 
 export interface AgentSession {
@@ -122,6 +130,8 @@ const SIGN_IN_TRIES = 3
 const REASON_MAX = 64
 const NO_STAGE: CrewStage = { presence: () => undefined, activity: () => undefined }
 const WITH_RUN_KINDS: readonly string[] = [...COMMAND_KINDS_RUN, ...RUN_COMMAND_KINDS]
+const WITH_EXPORT_KINDS: readonly string[] = [...COMMAND_KINDS_RUN, ...EXPORT_COMMAND_KINDS]
+const WITH_BOTH_KINDS: readonly string[] = [...WITH_RUN_KINDS, ...EXPORT_COMMAND_KINDS]
 /** The waits before the run this page holds is told again after a rejoin (the last one repeats). */
 const HELD_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 
@@ -195,7 +205,8 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
   const tabSays = (): TabSays => {
     saidDraws = drawsCrewNow()
     saidRuns = runsServed()
-    return { commandKinds: saidRuns ? WITH_RUN_KINDS : COMMAND_KINDS_RUN, drawsCrew: saidDraws }
+    const kinds = deps.exports ? (saidRuns ? WITH_BOTH_KINDS : WITH_EXPORT_KINDS) : saidRuns ? WITH_RUN_KINDS : COMMAND_KINDS_RUN
+    return { commandKinds: kinds, drawsCrew: saidDraws }
   }
   /**
    * What the person chose for the version the agent's link named, said with the pairing only (the server keeps it
@@ -246,9 +257,11 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
 
   function stopLive() {
     if (!live) return
-    // The session's agent runs stop with it, and nothing more is posted for them.
+    // The session's agent runs stop with it, and nothing more is posted for them; so does its export.
     deps.runs?.controls()?.stopAgentRuns()
     deps.runs?.setServer(null)
+    deps.exports?.stop()
+    deps.exports?.setServer(null)
     live.crew.stop()
     live.stream.stop()
     live.heartbeat.stop()
@@ -329,6 +342,8 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       composeSheet: deps.composeSheet ?? composeSheet,
       newId: deps.newId ?? (() => crypto.randomUUID()),
       ...(deps.runs ? { runs: deps.runs } : {}),
+      ...(deps.exports ? { exports: deps.exports } : {}),
+      pageAbilities: () => init?.pageAbilities ?? [],
       onActivity: (activity) => {
         if (!live || live.sessionId !== sessionId) return
         live.lastAction = activity
@@ -340,10 +355,14 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       clock,
       send: async (streamId) => {
         const says = tabSays()
+        const listedRuns = saidRuns === true
         const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId, ...says })
         const over = endReasonOf(result)
         if (over && live?.sessionId === sessionId) ended(over)
-        else if (result.ok && says.commandKinds === WITH_RUN_KINDS && live?.sessionId === sessionId) {
+        // Exports turned off on the server: every export an agent started is cancelled here.
+        if (!over && result.ok && result.value.agentExport === "off" && live?.sessionId === sessionId) deps.exports?.switchedOff()
+        if (over || !result.ok || live?.sessionId !== sessionId) return
+        if (listedRuns) {
           heardRuns(result.value.agentRuns === "off")
           // The limit as it stands (an answer without one, as from an older server, leaves the last one said).
           if (result.value.agentRuns !== "off" && result.value.runLimit) deps.runs?.setLimit(result.value.runLimit)
@@ -395,10 +414,14 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         onRunsOff: () => {
           if (live?.sessionId === sessionId) runsOff()
         },
+        onExportOff: () => {
+          if (live?.sessionId === sessionId) deps.exports?.switchedOff()
+        },
       },
     })
     live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, crew, lastAction: null, notice: null, tellHeld: rejoined ? "due" : "no" }
     deps.runs?.setServer(runServerOf(api, sessionId, secret, grant.clientName))
+    deps.exports?.setServer(exportServerOf(api, sessionId, secret, grant.clientName))
     // The session's limit, as the pairing or rejoin said it (the panel shows it once runs are known on).
     if (grant.runLimit) deps.runs?.setLimit(grant.runLimit)
     // The credential first: a reload a moment later rejoins with it.
@@ -407,6 +430,21 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     showLive()
     // The crew the session already has rests at its homes; no move or gesture of before is played again.
     crew.declare(grant.crew)
+    if (rejoined && deps.exports) void tellHeldExport(sessionId, secret, deps.exports)
+  }
+
+  /**
+   * After a rejoin, the export this page still holds, told once (tried again only while the server did not answer).
+   * A reloaded panel holds none itself: it asks the page first, and takes over an export the page still runs
+   * (`ExportFlow.resume`), so the page's upload is never left without a panel and the server's slot never stuck.
+   */
+  async function tellHeldExport(sessionId: string, secret: string, exports: ExportFlow) {
+    const held = await exports.resume((init?.pageAbilities ?? []).includes(AGENT_EXPORT_CAPABILITY))
+    for (let tries = 0; live?.sessionId === sessionId && !disposed && api.heldExport; tries += 1) {
+      const told = await api.heldExport(sessionId, secret, held)
+      if (told.ok || !told.transient) return
+      await new Promise<void>((resolve) => clock.setTimeout(resolve, HELD_RETRY_MS[Math.min(tries, HELD_RETRY_MS.length - 1)]!))
+    }
   }
 
   async function run(current: Attempt) {
@@ -595,5 +633,15 @@ function runServerOf(api: AgentApi, sessionId: string, secret: string, clientNam
     heldRun: (runId) => api.heldRun(sessionId, secret, runId),
     personRun: (on) => api.personRun(sessionId, secret, on),
     jobHeaders: (runId) => ({ [EDITOR_PANEL_HEADER]: secret, [EDITOR_RUN_HEADER]: `${sessionId}/${runId}` }),
+  }
+}
+
+/** The session's server calls an export needs, held in closures like a run's. */
+function exportServerOf(api: AgentApi, sessionId: string, secret: string, clientName: string): ExportServer {
+  const notHere = { ok: false, status: 404, code: "export_not_found", transient: false } as const
+  return {
+    clientName,
+    report: (exportId, body) => api.exportReport?.(sessionId, secret, exportId, body) ?? Promise.resolve(notHere),
+    allow: (exportId) => api.exportAllow?.(sessionId, secret, exportId) ?? Promise.resolve(notHere),
   }
 }

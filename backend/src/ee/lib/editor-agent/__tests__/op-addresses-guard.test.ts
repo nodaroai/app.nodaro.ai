@@ -7,8 +7,8 @@
  *    the only places that take a value of any shape (an object that keeps
  *    unknown keys, a record, `unknown`, `any`) are the checked operations;
  *  - every command kind a tab is sent is read: each is one of the commands
- *    route's kinds, or a run kind whose arguments the server builds from the
- *    run routes' bodies;
+ *    route's kinds, or a run or export kind whose arguments the server builds
+ *    from the run or export routes' bodies;
  *  - the relay, the only sender of a command to a tab, refuses operations
  *    with an address for every kind before it touches anything.
  */
@@ -18,10 +18,11 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import type { z } from "zod"
 import { AGENT_COMMAND_BODY, AGENT_SESSION_BODIES } from "../../../routes/editor-agent-internal.js"
+import { EXPORT_BODIES } from "../../../routes/editor-agent-internal-exports.js"
 import { RUN_BODIES } from "../../../routes/editor-agent-internal-runs.js"
 import { crewBody } from "../crew.js"
 import { EditorAgentRefusal } from "../errors.js"
-import { COMMAND_KINDS, RUN_COMMAND_KINDS, type CommandKind } from "../keys.js"
+import { COMMAND_KINDS, EXPORT_COMMAND_KINDS, RUN_COMMAND_KINDS, type CommandKind } from "../keys.js"
 import { ADDRESS_CHECKED, OP_REFUSALS } from "../op-addresses.js"
 import { createRelay } from "../relay.js"
 import type { ChannelSubscriber } from "../channel-subscriber.js"
@@ -92,9 +93,10 @@ describe("no route hands a tab a value of a shape it does not know, but the chec
     expect(commands.checked.sort()).toEqual(["command<apply>.args.ops", "command<show>.args.edit.ops"])
   })
 
-  it("the run, crew and session routes take no value of a shape they do not know, and no operations", () => {
+  it("the run, export, crew and session routes take no value of a shape they do not know, and no operations", () => {
     for (const [name, schema] of [
       ...RUN_BODIES.map((body, i) => [`runs[${i}]`, body] as const),
+      ...EXPORT_BODIES.map((body, i) => [`exports[${i}]`, body] as const),
       ...AGENT_SESSION_BODIES.map((body, i) => [`sessions[${i}]`, body] as const),
       ["crew", crewBody] as const,
     ]) {
@@ -102,11 +104,12 @@ describe("no route hands a tab a value of a shape it does not know, but the chec
     }
   })
 
-  it("every kind of command a tab is sent is the commands route's, or a run kind built from the run routes' bodies", () => {
+  it("every kind of command a tab is sent is the commands route's, or a run or export kind built from those routes' bodies", () => {
     const options = defOf(AGENT_COMMAND_BODY).options as z.ZodType[]
     const routed = options.map((option) => String((defOf((defOf(option).shape as Record<string, z.ZodType>).kind!).values as unknown[])[0]))
     const runs: readonly string[] = RUN_COMMAND_KINDS
-    expect([...routed, ...runs].sort()).toEqual([...COMMAND_KINDS].sort())
+    const exports: readonly string[] = EXPORT_COMMAND_KINDS
+    expect([...routed, ...runs, ...exports].sort()).toEqual([...COMMAND_KINDS].sort())
   })
 })
 

@@ -36,6 +36,7 @@ import { registerEditorEditTools } from "./tools/editor-edits.js"
 import { registerEditorCrewTools } from "./tools/editor-crew.js"
 import { registerEditorRunTools } from "./tools/editor-runs.js"
 import { registerEditorProjectTools } from "./tools/editor-projects.js"
+import { registerEditorExportTools } from "./tools/editor-export.js"
 import { registerSkillLoaders } from "./tools/skill-loaders.js"
 import { registerPipelineTools } from "./tools/pipelines.js"
 import { registerReduce } from "./tools/reduce.js"
@@ -357,13 +358,15 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
     // editor:write as well (checked when it is called). Edit with AI runs:
     // reading one needs editor:read; quoting, starting, answering and stopping
     // editor:write as well. The person's projects (list, read) need
-    // editor:read. Crews, runs and project reads exist only where the
-    // deployment turns them on (EDITOR_AGENT_FEATURES).
+    // editor:read. An export: following it needs editor:read; starting and
+    // cancelling editor:write as well. Crews, runs, project reads and exports
+    // exist only where the deployment turns them on (EDITOR_AGENT_FEATURES).
     registerEditorSessionTools({ server, session, fastify: opts.fastify })
     registerEditorEditTools({ server, session, fastify: opts.fastify })
     registerEditorCrewTools({ server, session, fastify: opts.fastify })
     registerEditorRunTools({ server, session, fastify: opts.fastify })
     registerEditorProjectTools({ server, session, fastify: opts.fastify })
+    registerEditorExportTools({ server, session, fastify: opts.fastify })
   }
   registerReduce({ server, session, fastify: opts.fastify })
   registerPromptHelper({ server, session, fastify: opts.fastify })

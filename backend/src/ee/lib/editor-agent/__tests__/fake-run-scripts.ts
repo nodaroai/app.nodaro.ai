@@ -5,7 +5,8 @@
  * promise is proven only by the same contract on a real Redis
  * (`run-store.redis.test.ts`).
  */
-import { ENDED_KEEP_S } from "../keys.js"
+import { ENDED_KEEP_S, EXPORT_WAIT_S } from "../keys.js"
+import { EXPORT_END_STATES } from "../export-scripts.js"
 import {
   PERSON_RUN_SCRIPT,
   RUN_ABORT_SCRIPT,
@@ -29,6 +30,7 @@ export interface TwinOps {
 }
 
 const ENDS: ReadonlySet<string> = new Set(RUN_END_STATES)
+const EXPORT_ENDS: ReadonlySet<string> = new Set(EXPORT_END_STATES)
 const num = (v: string | undefined) => Number(v ?? "") || 0
 const f = (rid: string, name: string) => `r:${rid}:${name}`
 const listOf = (raw: string | undefined) => (raw ?? "").split(",").filter((x) => x !== "")
@@ -160,6 +162,14 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
     if (active !== "") {
       const st = get(f(active, "state")) ?? ""
       if (st !== "" && !ENDS.has(st)) return ["run_busy", active]
+    }
+    // The twin of `exportHoldingLua`: an export an agent started still holds the tab.
+    const exports = keys[2] ? ops.hash(keys[2], false) : undefined
+    const x = exports?.get("active") ?? ""
+    if (exports && x !== "") {
+      const xs = exports.get(`x:${x}:state`) ?? ""
+      const due = xs === "awaiting_person" && num(exports.get(`x:${x}:created`)) + EXPORT_WAIT_S * 1000 <= now
+      if (xs !== "" && !EXPORT_ENDS.has(xs) && !due) return ["export_busy", x]
     }
     const total = Number(q.total)
     if (!Number.isFinite(total) || total < 0) return ["quote_expired"]

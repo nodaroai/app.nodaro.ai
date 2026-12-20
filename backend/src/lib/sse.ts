@@ -44,6 +44,7 @@ export type StreamEvent =
   // session had some: the tab stops every run an agent started (never the
   // person's own); `interrupted` names the runs the server ended so.
   | { type: "editor_agent_runs_off"; data: { interrupted: string[] } }
+  | { type: "editor_agent_export_off"; data: { interrupted: string[] } }
 
 // ---------------------------------------------------------------------------
 // SSE Controller

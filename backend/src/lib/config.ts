@@ -108,9 +108,16 @@ function isBareHttpOrigin(value: string): boolean {
  *   removed), and a session opened on a named version of a project (`version`
  *   on the session, `&v=` in its link, and the outcome the person's tab
  *   reports with its pairing: restored, or the latest kept).
+ * - `export`: an agent's export of the project open in the person's tab
+ *   (`editor_export`, `editor_get_export`, `editor_cancel_export`, the routes
+ *   `/v1/editor-agent/internal/sessions/:sid/exports…` and the panel's
+ *   `/v1/editor-agent/sessions/:sid/exports/:eid`, `…/allow` and
+ *   `/held-export`, and the two export commands): the tab renders the
+ *   timeline and saves the video to the person's Media once they allowed it
+ *   for the session, and the agent gets the Media file's id.
  * A family added later is a name of its own here.
  */
-export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs", "projects"] as const
+export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs", "projects", "export"] as const
 export type EditorAgentFeature = (typeof EDITOR_AGENT_FEATURE_NAMES)[number]
 
 export const envSchema = z.object({
@@ -791,7 +798,9 @@ export const envSchema = z.object({
    * `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
    * `editor_stop_run`, and the routes and commands an agent's Edit with AI
    * runs take; `projects` turns on the routes that read the person's editor
-   * projects for an agent and a session opened on a project's version. Any case; spaces, blanks and
+   * projects for an agent and a session opened on a project's version; `export`
+   * turns on an agent's export of the open project to the person's Media
+   * (`editor_export`, `editor_get_export`, `editor_cancel_export`). Any case; spaces, blanks and
    * repeats are ignored. Unset or blank: none, and those tools and routes do
    * not exist here (Cloud only either way: the editor sessions are). A name
    * that is not a feature stops the boot, so a typo never ships a deployment

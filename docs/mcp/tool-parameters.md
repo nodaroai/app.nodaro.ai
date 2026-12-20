@@ -812,6 +812,35 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 | `expect_revision` | integer | yes | The revision the batch is built on: from editor_get_timeline, or your last successful edit or undo. At least 0. |
 | `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
+## `editor_cancel_export`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `export_id` | string | yes | The export_id editor_export answered. |
+
+## `editor_export`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `expect_revision` | integer | yes | The timeline revision editor_get_timeline answered: exactly that timeline is exported. At least 0. |
+| `size` | string |  | project (default), 1080 or 720: the short side, never upscaled. One of `720`, `1080`, `project`. |
+| `quality` | string |  | high (default) or standard. One of `high`, `standard`. |
+
+## `editor_get_export`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `export_id` | string | yes | The export_id editor_export answered. |
+
 ## `editor_get_frames`
 
 Needs `editor:read` · Nodaro Cloud only.

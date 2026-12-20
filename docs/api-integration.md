@@ -11939,6 +11939,118 @@ been restored, and `not_restored` that the tab did not confirm a restore: the
 agent reads the timeline to see what is open, never acts as if the version
 were restored, and does not simply ask for the restore again.
 
+### Exports an agent starts
+
+> **Only where the deployment turns them on** (`EDITOR_AGENT_FEATURES` lists
+> `export`; see [Deployment](deployment.md)). Elsewhere none of the routes
+> below is registered (`404`), a tab's export kinds are stored as kinds the
+> server does not know, and the session view names no export. The MCP tools
+> `editor_export`, `editor_get_export` and `editor_cancel_export` reach the
+> agent's routes below, and exist only where exports are on (see
+> [Editor session tools](mcp/tools.md#editor-session-tools)).
+
+An agent can export the timeline open in the person's editor tab: the editor
+renders it in the person's browser as an MP4 video, the editor page saves the
+video to the person's Media and adds a version labelled "Exported" to the
+project's history, and the agent gets the video's Media file id, never an
+address. The flow is **start → the person's say-so (once per session) →
+follow**. An export costs no credits; the video counts toward the person's
+storage.
+
+**The agent's routes** (the MCP hop only, as every route of the agent's side;
+starting and cancelling need `editor:write` and a session opened for editing,
+reading needs `editor:read`):
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/exports` | `{ expectRevision, size?, quality? }` | `{ exportId, state, settings }` |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid/exports/:eid` | — | the export (below); also for the hour after the session ended |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/exports/:eid/cancel` | `{}` | `{ exportId, state }` |
+
+- `expectRevision` is the timeline revision the agent read: the editor
+  exports exactly that timeline and refuses one that moved
+  (`409 export_revision_changed`). `size` is `project` (the project's own
+  frame size, the default), `1080` or `720` (the short side, never
+  upscaled); `quality` is `high` (the default) or `standard`.
+- A start sends the tab the `export_start` command. Until the person allowed
+  exports in this session, the export is made `awaiting_person` and the tab
+  asks the person in its panel; only their press of Allow there moves it on,
+  through the tab's `allow` route below, and the session's later exports start
+  without asking. Not now ends it `declined`, and the session's later exports
+  are refused `409 exports_declined` without reaching the tab (a decline the
+  panel reports with `reason: "person_busy"`, when the person's own run took
+  the editor as they pressed Allow, does not count). An export the person does
+  not answer within ten minutes ends `expired` (`reason: "not_answered"`); the
+  command tells the tab the time (`waitMs`). An expiry, and an agent's cancel
+  of an export still waiting for the person, are asks left unanswered: after
+  two in a session its later exports are refused `409 exports_unanswered`
+  without reaching the tab (the person's Allow or Not now, a `person_busy`
+  decline and a switch-off are not counted).
+- One export at a time per session (`409 export_busy`), none while an Edit
+  with AI run an agent started holds the tab (`409 run_busy`; and no run an
+  agent starts while an export holds it, `409 export_busy`), and at most 10
+  starts an hour per account (`429 exports_rate_limited`). A start the tab
+  never got, or refused, ends `failed` and is not counted.
+- A start whose outcome is not known (`502 outcome_unknown`,
+  `504 tab_not_responding`) keeps its slot: read the export first. A cancel
+  that the tab answers `export_not_found` (it does not hold the export) ends it
+  `interrupted` and frees the slot.
+
+**The export, as the agent reads it:** `{ exportId, state, progress?, reason?,
+by?, tab, createdAt, updatedAt, settings, expectRevision, asset, version,
+versionNote? }`. `state` is `awaiting_person`, `starting`, `rendering`,
+`uploading`, `saving_version`, then one of `done`, `failed`, `cancelled`,
+`declined` or `interrupted` (the session ended, the tab reloaded, or the tab
+no longer held it). `tab` is `connected`, `tab_away`, `waiting_for_tab` or
+`ended`. `asset` is `null` until the export is done, then
+`{ assetId, name, bytes, seconds, width, height }`; `version` is
+`{ number }` or `null` with `versionNote` (`not_saved`, `not_verified`). It
+passes the same read allowlist as everything a tab reports.
+
+**The editor tab's routes** (the person's own sign-in, the session's panel
+secret in `X-Editor-Panel`, the session's own account):
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/sessions/:sid/exports/:eid` | `{ seq, state, progress?, reason?, by?, assetId?, version?, seconds?, width?, height? }` (at most 8 KB) | `204`; `409 export_ended`; `409 export_not_allowed`; `404 export_not_found`; `422 export_asset_not_found`; `410 session_ended` |
+| `POST` | `/v1/editor-agent/sessions/:sid/exports/:eid/allow` | `{}` | `{ exportId, state: "starting" }`; `409 export_not_waiting`; `404 export_not_found` |
+| `POST` | `/v1/editor-agent/sessions/:sid/held-export` | `{ exportId \| null }` | `{ interrupted }` |
+
+- A report is kept only when newer than the last (`seq`; the first is 1), and
+  never moves an export waiting for the person to going
+  (`409 export_not_allowed`). A report no newer than the one kept is answered
+  `409 export_report_stale` with `details.seq`, the seq kept: the tab sends it
+  again above it, so no report is lost without the tab knowing. `state`
+  is `rendering`, `uploading`, `saving_version`, `done`, `failed`,
+  `cancelled` or `declined`; `reason` one of `storage_full`,
+  `too_long_for_media`, `upload_failed`, `render_failed`, `codec_unsupported`,
+  `revision_changed`, `media_missing`, `nothing_to_export`,
+  `export_not_started`, `page_refused` or `person_busy` (any other is kept as
+  none). A refused start the server ends itself is kept with a reason from its
+  own closed list (`not_sent`, `tab_not_connected`, `unavailable_here`,
+  `refused`, …), never the tab's code.
+- `done` names the Media file the page uploaded (`assetId`). The server keeps
+  it only when it is a video of the person's own, made since the export
+  began, and not already the result of another export (claimed in the same
+  step as the report), and reads its name and size from that file
+  (`422 export_asset_not_found` otherwise, and nothing changes). `version` is
+  kept only when the session's project has a version of that number labelled
+  "Exported", cut since the export began. "Since the export began" allows the
+  10 s two clocks can differ by.
+- After a reload, the tab names the export it still holds; the one it no
+  longer holds ends `interrupted` (`reason: "tab_reloaded"`). A reloaded panel
+  first asks the editor page whether it still runs an agent export, and takes
+  it over (its reports go on, above the seq kept), also one that ended while
+  the panel reloaded, whose end it reports first; a reloaded page holds none.
+  `seq` is at most 2,147,483,647.
+- Where exports are turned off, a tab that says it runs them is answered
+  `agentExport: "off"` with every heartbeat and cancels them; the exports still
+  going end `interrupted` (`reason: "export_off"`), the person's allowance for
+  the session goes, and a stream that attaches then says which
+  (`editor_agent_export_off`).
+- When the session ends, an export still going ends `interrupted`
+  (`reason: "session_ended"`), and the person's allowance goes with the session.
+
 ### Errors
 
 Every refusal is `{ error: { code, message, recovery, details? } }`:
@@ -11966,6 +12078,21 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 404 | `unknown_request` | A media report for a request the server did not make. |
 | 404 | `run_not_found` | No such run in the session (another session's included), or the tab no longer holds it. |
 | 404 | `asset_not_found` | The editor could not find a file it was asked to add. |
+| 404 | `export_not_found` | No such export in the session, or the tab no longer holds it (where exports are on). |
+| 409 | `export_busy` | An export of the session is going (`details.exportId`); also an agent's run start while one holds the tab. |
+| 409 | `exports_declined` | The person said Not now to an export in this session; no more are asked for in it. |
+| 409 | `exports_unanswered` | Two exports of the session waited for the person and ended unanswered (expired, or cancelled by the agent); no more are asked for in it. |
+| 409 | `export_report_stale` | The tab's export routes: a report no newer than the one kept (`details.seq`); send it again above it. |
+| 409 | `export_revision_changed` | The timeline moved since `expectRevision`; nothing was exported. |
+| 409 | `export_unavailable_here` | The editor page or the editor in the tab cannot export for an agent yet (`details.missing`: `page` or `editor`). |
+| 409 | `nothing_to_export` | The timeline is empty. |
+| 409 | `media_missing` | Files of the project are not available in the person's browser. |
+| 409 | `export_busy_editor` | The editor is rendering the person's own export. |
+| 409 | `export_ended` / `export_not_waiting` / `export_not_allowed` | The tab's export routes: a report after the export ended, an Allow for an export that does not wait, a report moving an export the person has not allowed. |
+| 422 | `export_failed` | The editor page refused the export (`details.reason`). |
+| 422 | `export_asset_not_found` | A finished export named no video of the person's made since it began. |
+| 429 | `exports_rate_limited` | 10 export starts an hour per account (`details.retryAfterSeconds`). |
+| 504 | `export_not_started` | The editor page did not take the export in time; nothing is being exported. |
 | 409 | `not_paired_yet` | No tab has opened the link yet. |
 | 409 | `project_mismatch` | The tab has another project open than the one the session is for, or (on a rejoin) none yet. |
 | 409 | `tab_not_connected` | The tab is reloading, asleep, offline, closed, or in the background (bring it to the front); `details.rejoinableUntil` says when the session ends unless it comes back. Call again in a few seconds. |

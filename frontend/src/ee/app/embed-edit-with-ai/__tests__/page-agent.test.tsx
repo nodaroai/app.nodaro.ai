@@ -28,7 +28,8 @@ const REJOIN_TOKEN = "R".repeat(43)
 const SID = `eas_${"a".repeat(32)}`
 const STREAM_ID = "11111111-1111-4111-8111-111111111111"
 /** What this panel says of itself: the kinds it runs, and that its view (a shown frame) draws the crew. */
-const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show"], drawsCrew: true }
+// The framed page always has an export flow: the export kinds are listed (an old page or editor refuses each start instead).
+const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show", "export_start", "export_cancel"], drawsCrew: true }
 const CREW = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: "Finds the best takes", home: "lane.audio" }]
 const pairing = { crew: [] as unknown[], clientName: "Example Desktop" }
 
