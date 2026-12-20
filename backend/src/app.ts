@@ -79,6 +79,7 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
 }
 import { loadPrivatePlugins } from "./lib/private-plugins/load.js"
 import { createRoutePricingRegistry } from "./lib/route-pricing-registry.js"
+import { installRequestTimeoutLog, requestTimeoutServerOptions } from "./lib/request-timeout.js"
 import { healthRoutes } from "./routes/health.js"
 import { projectRoutes } from "./routes/projects.js"
 import { generationSessionRoutes } from "./routes/generation-sessions.js"
@@ -584,6 +585,10 @@ export async function buildApp() {
     // it — a caller naming its own id could replay a spend as its "retry").
     requestIdHeader: false,
     bodyLimit: 1_048_576, // 1 MB for JSON endpoints
+    // How long a request may take to arrive (headers + body); never bounds a
+    // response. connectionTimeout and handlerTimeout stay off: both would cut
+    // live streams (a silent GET /mcp, SSE). See lib/request-timeout.ts.
+    ...requestTimeoutServerOptions(config.HTTP_REQUEST_TIMEOUT_MS),
     // Default is 100 chars per path param. Our HMAC-signed upload-page
     // tokens (`/v1/upload-page/:token`) are ~330 chars (base64url-encoded
     // JSON payload + signature), and routes with longer params 404 as
@@ -609,6 +614,8 @@ export async function buildApp() {
   // may wait for a slot and when its client left (lib/concurrency-lanes/
   // request-scope.ts). An onRoute hook: before any plugin or route registers.
   installLaneRequestScope(app)
+  // One log line for each request cut by the request timeout above.
+  installRequestTimeoutLog(app)
 
   // A refusal that escapes a route (a plugin route that lets a toolkit
   // refusal propagate, or the voice lock's own error) answers as itself:

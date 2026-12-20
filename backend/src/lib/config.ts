@@ -2,6 +2,7 @@ import "dotenv/config"
 import { movedPagesSettingsProblem } from "./moved-pages-settings.js"
 import { assertionExchangeClientIdsProblem, mcpAllowedClientIdsProblem } from "./mcp-client-ids.js"
 import { z } from "zod"
+import { DEFAULT_HTTP_REQUEST_TIMEOUT_MS, MIN_HTTP_REQUEST_TIMEOUT_MS } from "./request-timeout.js"
 import { parseSiteCaptureEnabled } from "./site-capture-switch.js"
 import { parseHideProviderDetails } from "./provider-details.js"
 import {
@@ -442,6 +443,24 @@ export const envSchema = z.object({
    *  data variables `date`, `plansUrl`). Empty = no such email is sent. */
   LOOPS_OUTPUTS_PUBLIC_ID: z.string().default(""),
   PORT: z.coerce.number().default(8000),
+  /**
+   * How long a request may take to arrive, headers and body together, in ms
+   * (lib/request-timeout.ts). Past it the server answers 408 and closes the
+   * connection. Never bounds a response: once the body is in, a slow handler,
+   * a stream or an SSE answer runs as long as it needs. Default 330000 (a
+   * reverse proxy's 300 s body limit plus a margin); `0` turns it off; any
+   * other value below 10000 refuses to boot. Blank = unset.
+   */
+  HTTP_REQUEST_TIMEOUT_MS: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v === 0 || (v >= MIN_HTTP_REQUEST_TIMEOUT_MS && v <= 3_600_000), {
+        message: `0 (off) or a whole number of milliseconds from ${MIN_HTTP_REQUEST_TIMEOUT_MS} to 3600000`,
+      })
+      .default(DEFAULT_HTTP_REQUEST_TIMEOUT_MS),
+  ),
   HOST: z.string().default("0.0.0.0"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   EDITION: z.enum(["community", "business", "cloud"]).default("community"),
@@ -1079,7 +1098,8 @@ export function savedVoicesTotalMax(): number | null {
 function loadConfig() {
   const result = envSchema.safeParse(process.env)
   if (!result.success) {
-    const missing = result.error.issues.map((i) => i.path.join(".")).join(", ")
+    // A rule's own message rides along with the variable it names (a number out of range says what it takes).
+    const missing = result.error.issues.map((i) => (i.code === "custom" ? `${i.path.join(".")} (${i.message})` : i.path.join("."))).join(", ")
     throw new Error(`Missing or invalid env vars: ${missing}`)
   }
   // A deployment that must stay on Stripe's test mode: refused here, at boot, in every process, naming the setting.

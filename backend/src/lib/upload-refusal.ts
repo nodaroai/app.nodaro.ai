@@ -1,6 +1,7 @@
 /**
  * Refusing an upload whose body is still arriving (the MCP upload lanes,
- * `PUT /v1/upload-proxy/:token` and `POST /v1/upload-page/:token`), with a
+ * `PUT /v1/upload-proxy/:token` and `POST /v1/upload-page/:token`, and the
+ * web upload routes of routes/upload.ts), with a
  * bound on what is read after the refusal.
  *
  * The answer is written at once, so a sender that reads while it sends (curl
@@ -13,9 +14,9 @@
  * and the socket never returns to keep-alive either way.
  *
  * Without this, answering a request whose body was not read leaves Node to
- * read and drop the rest of it with no bound of its own (the server sets no
- * request or connection timeout), so a sender could stream into the discard
- * for as long as it liked.
+ * read and drop the rest of it, bounded only by the server-wide request
+ * timeout (`HTTP_REQUEST_TIMEOUT_MS`, minutes; lib/request-timeout.ts, and
+ * none at all when it is set to 0).
  *
  * Why these numbers: 4 MB is about the most a sender has in flight (its
  * socket buffers and a proxy's) when it sees the answer and stops — small
