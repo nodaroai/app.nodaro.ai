@@ -66,7 +66,7 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
     starter: {
       productId: "prod_Vq7d9PPsk0sASq",
       monthly: "price_1UoROU6EOX16l3P8JZVf2Y8h",
-      yearly: null,
+      yearly: "price_1UoXtE6EOX16l3P8dAEC4eQG",
     },
     basic: {
       productId: "prod_U6gPUNpvVGjE2f",
@@ -151,11 +151,12 @@ export function pricesOfPlan(products: StripeProducts, plan: PlanKey): Array<[st
 
 const priceId = z.string().regex(/^price_[A-Za-z0-9]+$/)
 const product = z.object({ productId: z.string().regex(/^prod_[A-Za-z0-9]+$/), monthly: priceId, yearly: priceId }).strict()
-const monthlyOnly = z.object({ productId: z.string().regex(/^prod_[A-Za-z0-9]+$/), monthly: priceId, yearly: z.null().default(null) }).strict()
+/** Starter in a test catalogue may name no yearly price: it is then sold monthly only. */
+const yearlyOptional = product.extend({ yearly: priceId.nullable().default(null) })
 const couponId = z.string().min(1).max(200)
 const testCatalogSchema = z
   .object({
-    products: z.object({ basic: product, starter: monthlyOnly.optional(), standard: product, pro: product, business: product }).strict(),
+    products: z.object({ basic: product, starter: yearlyOptional.optional(), standard: product, pro: product, business: product }).strict(),
     firstMonth: z.object({ pro: couponId.optional(), business: couponId.optional() }).strict().optional(),
     retired: z.record(priceId, z.object({ plan: z.enum(PLAN_KEYS), interval: z.enum(["monthly", "yearly"]) }).strict()).default({}),
     topUps: z.record(priceId, z.number().int().positive()),

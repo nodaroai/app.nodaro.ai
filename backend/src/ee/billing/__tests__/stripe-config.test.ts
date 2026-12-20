@@ -23,21 +23,20 @@ describe("stripe-config", () => {
       expect(tiers).toEqual(["starter", "basic", "standard", "pro", "business"])
     })
 
-    it("each product has productId, monthly, yearly as non-empty strings; Starter is monthly only", () => {
+    it("each product has productId, monthly, yearly as non-empty strings", () => {
       for (const [tier, product] of Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string | null }]>) {
         expect(product.productId, `${tier}.productId`).toEqual(expect.any(String))
         expect(product.productId.length, `${tier}.productId length`).toBeGreaterThan(0)
         expect(product.monthly, `${tier}.monthly`).toEqual(expect.any(String))
         expect(product.monthly.length, `${tier}.monthly length`).toBeGreaterThan(0)
-        if (tier === "starter") expect(product.yearly).toBeNull()
-        else expect(product.yearly, `${tier}.yearly`).toMatch(/^price_/)
+        expect(product.yearly, `${tier}.yearly`).toMatch(/^price_/)
       }
     })
   })
 
   describe("ON_SALE_PRICE_TO_PLAN", () => {
-    it("has 5 entries: Starter monthly, Pro and Business in both intervals", () => {
-      expect(Object.keys(ON_SALE_PRICE_TO_PLAN)).toHaveLength(5)
+    it("has 6 entries: Starter, Pro and Business in both intervals", () => {
+      expect(Object.keys(ON_SALE_PRICE_TO_PLAN)).toHaveLength(6)
     })
 
     it("every STRIPE_PRODUCTS price ID maps to its plan, and is on sale only for a plan on sale", () => {
