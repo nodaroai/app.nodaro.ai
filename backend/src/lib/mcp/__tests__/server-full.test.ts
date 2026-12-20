@@ -315,3 +315,22 @@ describe("buildMcpServer full catalog (v1.1)", () => {
     expect(names.some((n) => n.startsWith("component_"))).toBe(false)
   })
 })
+
+it("guides video intent at MCP initialization before a tool is chosen", async () => {
+  const { createMcpServer } = await import("../server.js")
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js")
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
+  const [local, remote] = InMemoryTransport.createLinkedPair()
+  const server = createMcpServer()
+  const client = new Client({ name: "recipe-test", version: "1" })
+  try {
+    await server.connect(remote)
+    await client.connect(local)
+    expect(client.getInstructions()).toContain("video-understanding")
+    expect(client.getInstructions()).toContain("write original work yourself")
+    expect(client.getInstructions()).toContain("confirm costs before paid calls")
+  } finally {
+    await client.close()
+    await server.close()
+  }
+})

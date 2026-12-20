@@ -214,6 +214,7 @@ export function createMcpServer(): McpServer {
   return new McpServer(
     mcpServerInfo(),
     {
+      instructions: "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
       // v1.2: declare `tasks` capability so the SDK accepts our `tasks/*`
       // request handlers. Without this, `Server.assertRequestHandlerCapability`
       // throws "Server does not support tasks capability" the moment a
