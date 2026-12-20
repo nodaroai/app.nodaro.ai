@@ -23,6 +23,7 @@ const db = vi.hoisted(() => ({
 }))
 const library = vi.hoisted(() => ({ recorded: new Map<string, string>(), reads: 0 }))
 const live = vi.hoisted(() => ({ voices: [] as Array<{ voice_id: string; name: string; gender: string }>, reads: 0 }))
+const account = vi.hoisted(() => ({ enabled: false, voices: [] as Array<{ voice_id: string; name: string; gender: string }>, reads: 0 }))
 
 vi.mock("@/lib/supabase.js", async () => {
   const { makeFakeFrom, has } = await import("./fake-supabase-query.js")
@@ -51,6 +52,14 @@ vi.mock("@/lib/premade-voice-catalog.js", () => ({
   }),
 }))
 
+vi.mock("@/lib/account-voice-catalog.js", () => ({
+  accountVoicesEnabled: vi.fn(() => account.enabled),
+  getAccountVoices: vi.fn(async () => {
+    account.reads++
+    return account.voices
+  }),
+}))
+
 import { config } from "../config.js"
 import { __resetSurfaceProfileCacheForTests } from "../surface-profile.js"
 import { judgeVoice, judgeVoices, resolveVoiceGender, resolveVoiceGenders } from "../voice-gender.js"
@@ -64,7 +73,7 @@ function lock(allowedGenders: string[]): void {
 }
 
 function lookups(): number {
-  return db.log.length + library.reads + live.reads
+  return db.log.length + library.reads + live.reads + account.reads
 }
 
 beforeEach(() => {
@@ -75,6 +84,9 @@ beforeEach(() => {
   library.reads = 0
   live.voices = []
   live.reads = 0
+  account.enabled = false
+  account.voices = []
+  account.reads = 0
   __resetSurfaceProfileCacheForTests()
 })
 afterEach(() => {
@@ -142,6 +154,26 @@ describe("a male-only lock", () => {
 
     expect(await judgeVoice("NewPremade00000000001", { userId: OWNER })).toEqual({ allowed: true })
     expect(await resolveVoiceGender("Newcomer", { userId: OWNER })).toBe("male")
+  })
+
+  it("knows a voice of the key's own ElevenLabs account (self-hosted) from the gender its labels state", async () => {
+    account.enabled = true
+    account.voices = [
+      { voice_id: "AcctMale0000000000001", name: "My clone", gender: "male" },
+      { voice_id: "AcctFemale00000000001", name: "My design", gender: "female" },
+      { voice_id: "AcctUnlabelled0000001", name: "Unlabelled", gender: "" },
+    ]
+
+    expect(await judgeVoice("AcctMale0000000000001", { userId: OWNER })).toEqual({ allowed: true })
+    expect(await judgeVoice("AcctFemale00000000001", { userId: OWNER })).toEqual({ allowed: false, reason: "gender_not_allowed" })
+    expect(await judgeVoice("AcctUnlabelled0000001", { userId: OWNER })).toEqual({ allowed: false, reason: "gender_unknown" })
+  })
+
+  it("never asks the account where its voices are not listed (the cloud, or switched off)", async () => {
+    account.voices = [{ voice_id: "AcctMale0000000000001", name: "My clone", gender: "male" }]
+
+    expect(await judgeVoice("AcctMale0000000000001", { userId: OWNER })).toEqual({ allowed: false, reason: "gender_unknown" })
+    expect(account.reads).toBe(0)
   })
 
   it("refuses a voice it cannot vouch for", async () => {

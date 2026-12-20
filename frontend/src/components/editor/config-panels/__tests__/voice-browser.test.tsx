@@ -66,6 +66,11 @@ const PREMADE = Array.from({ length: 5 }, (_, i) => ({
 }))
 
 const mockGetVoices = vi.fn(async () => ({ voices: PREMADE }))
+const ACCOUNT = [
+  { voice_id: "acct-clone", name: "My Clone", preview_url: "", gender: "male", accent: "", age: "", description: "", use_case: "", category: "cloned" },
+  { voice_id: "acct-design", name: "My Design", preview_url: "", gender: "female", accent: "", age: "", description: "", use_case: "", category: "generated" },
+]
+const mockGetAccountVoices = vi.fn(async () => ({ enabled: true, voices: ACCOUNT }))
 const mockSearchVoiceLibrary = vi.fn(
   async (params: { page?: number; page_size?: number; search?: string }) => {
     const page = params.page ?? 0
@@ -82,6 +87,7 @@ vi.mock("@/lib/api", () => ({
   // Referenced by transitively-imported hooks that never run in these tests
   // (MyVoicesTab is not mounted — showCustomVoices defaults off).
   getVoiceCloneList: vi.fn(),
+  getAccountVoices: (...a: unknown[]) => mockGetAccountVoices(...(a as [])),
   deleteVoiceClone: vi.fn(),
 }))
 
@@ -262,5 +268,51 @@ describe("the trigger's name", () => {
       </QueryClientProvider>,
     )
     expect(screen.getByRole("button", { name: "Open voice picker" })).toBeTruthy()
+  })
+})
+
+describe("VoiceBrowser — My ElevenLabs voices (the key's own account, self-hosted)", () => {
+  function renderSpeechBrowser(onSelect = vi.fn(), showCustomVoices = true) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <VoiceBrowser value="" onSelect={onSelect} showCustomVoices={showCustomVoices} triggerAriaLabel="Open voice picker" />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Open voice picker" }))
+    return { onSelect }
+  }
+
+  it("lists the account's voices in their own tab; a pick is a custom voice", async () => {
+    const { onSelect } = renderSpeechBrowser()
+    fireEvent.click(await screen.findByText(translate("en", "cfgext.voiceTabAccount")))
+    expect(await screen.findByText("My Design")).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByText("My Clone"))
+
+    expect(onSelect).toHaveBeenCalledWith("acct-clone", "My Clone", "custom", undefined)
+  })
+
+  it("has no such tab when the deployment lists none (the cloud, no key, or an empty account)", async () => {
+    mockGetAccountVoices.mockResolvedValueOnce({ enabled: false, voices: [] })
+    renderSpeechBrowser()
+    expect(await screen.findByText("Lib Voice 0")).toBeInTheDocument()
+    await waitFor(() => expect(mockGetAccountVoices).toHaveBeenCalled())
+    expect(screen.queryByText(translate("en", "cfgext.voiceTabAccount"))).not.toBeInTheDocument()
+  })
+
+  it("is not asked for by a picker that does not offer custom voices", async () => {
+    renderSpeechBrowser(vi.fn(), false)
+    expect(await screen.findByText("Lib Voice 0")).toBeInTheDocument()
+    expect(mockGetAccountVoices).not.toHaveBeenCalled()
+    expect(screen.queryByText(translate("en", "cfgext.voiceTabAccount"))).not.toBeInTheDocument()
+  })
+
+  it("under a voice lock lists only the account's voices of an allowed gender", async () => {
+    window.__NODARO_RUNTIME__ = { surface: { voice: { allowedGenders: ["male"] } } }
+    renderSpeechBrowser()
+    fireEvent.click(await screen.findByText(translate("en", "cfgext.voiceTabAccount")))
+    expect(await screen.findByText("My Clone")).toBeInTheDocument()
+    expect(screen.queryByText("My Design")).not.toBeInTheDocument()
   })
 })

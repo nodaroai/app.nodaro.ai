@@ -4063,6 +4063,7 @@ export const de: ChromeDict = {
   "cfgext.voiceToneWise": "Weise",
   "cfgext.voiceSelectVoice": "Stimme auswählen",
   "cfgext.voiceTabMyVoices": "Meine Stimmen",
+  "cfgext.voiceTabAccount": "Meine ElevenLabs-Stimmen",
   "cfgext.voiceTabPremade": "Vorgefertigt",
   "cfgext.voiceTabLibrary": "Stimmbibliothek",
   "cfgext.voiceBrowseVoices": "Stimmen entdecken",

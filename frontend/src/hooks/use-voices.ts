@@ -1,12 +1,13 @@
 import { surfaceVoiceGenderAllowed } from "@/lib/surface-selectors"
 import { useQuery, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { getVoices, searchVoiceLibrary, type ElevenLabsVoice, type VoiceLibraryParams, type VoicesResponse } from "@/lib/api"
+import { getAccountVoices, getVoices, searchVoiceLibrary, type ElevenLabsVoice, type VoiceLibraryParams, type VoicesResponse } from "@/lib/api"
 import { TTS_VOICES } from "@/lib/tts-voices"
 
 const STALE_TIME = 6 * 60 * 60 * 1000 // 6 hours
 const GC_TIME = 24 * 60 * 60 * 1000 // 24 hours
 const LIBRARY_STALE_TIME = 5 * 60 * 1000 // 5 minutes
+const ACCOUNT_STALE_TIME = 60 * 1000 // 1 minute: a voice just cloned on ElevenLabs should show up soon
 
 /** Rows fetched per Voice Library page — the infinite query's initial window and
  *  each subsequent sentinel-triggered fetch. Kept ≤ the backend's page_size clamp
@@ -38,6 +39,23 @@ export function useVoices() {
     gcTime: GC_TIME,
     placeholderData: { voices: surfaceVoiceGenderAllowed(undefined) ? PLACEHOLDER_VOICES : [] },
     select: (data) => ({ ...data, voices: data.voices.filter((v) => surfaceVoiceGenderAllowed(v.gender)) }),
+  })
+}
+
+/**
+ * The voices of the ElevenLabs account the deployment's key belongs to ("My
+ * ElevenLabs voices"), narrowed to the deployment's allowed genders. Empty
+ * where the deployment does not list them (the cloud, no key).
+ */
+export function useAccountVoices(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.voices.account(),
+    // A closure, not the bare export: a test that mocks the api module without it then fails only this read.
+    queryFn: () => getAccountVoices(),
+    staleTime: ACCOUNT_STALE_TIME,
+    gcTime: GC_TIME,
+    enabled,
+    select: (data): ElevenLabsVoice[] => data.voices.filter((v) => surfaceVoiceGenderAllowed(v.gender)),
   })
 }
 

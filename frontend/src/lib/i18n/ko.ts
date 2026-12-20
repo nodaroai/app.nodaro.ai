@@ -4063,6 +4063,7 @@ export const ko: ChromeDict = {
   "cfgext.voiceToneWise": "지혜로운",
   "cfgext.voiceSelectVoice": "보이스 선택",
   "cfgext.voiceTabMyVoices": "내 보이스",
+  "cfgext.voiceTabAccount": "내 ElevenLabs 보이스",
   "cfgext.voiceTabPremade": "기본 제공",
   "cfgext.voiceTabLibrary": "보이스 라이브러리",
   "cfgext.voiceBrowseVoices": "보이스 둘러보기",

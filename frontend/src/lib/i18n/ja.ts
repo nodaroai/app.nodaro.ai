@@ -4167,6 +4167,7 @@ export const ja: ChromeDict = {
   "cfgext.voiceToneWise": "思慮深い",
   "cfgext.voiceSelectVoice": "ボイスを選択",
   "cfgext.voiceTabMyVoices": "マイボイス",
+  "cfgext.voiceTabAccount": "マイElevenLabsボイス",
   "cfgext.voiceTabPremade": "標準ボイス",
   "cfgext.voiceTabLibrary": "ボイスライブラリ",
   "cfgext.voiceBrowseVoices": "ボイスを探す",

@@ -8522,6 +8522,27 @@ export interface VoicesResponse {
   hint?: string
 }
 
+/**
+ * `GET /v1/voices/account`: the voices of the ElevenLabs account the
+ * deployment's key belongs to (cloned, generated, professional). Listed only
+ * where the key is the operator's own (a self-hosted install, by default);
+ * elsewhere `enabled` is false and the list empty.
+ */
+export interface AccountVoicesResponse {
+  enabled: boolean
+  voices: ElevenLabsVoice[]
+}
+
+export async function getAccountVoices(): Promise<AccountVoicesResponse> {
+  const res = await fetch(`${API_BASE_URL}/v1/voices/account`, {
+    headers: await getAuthHeaders(),
+  })
+  // A server that predates the route, or a read that failed: no such voices.
+  if (!res.ok) return { enabled: false, voices: [] }
+  const body = (await res.json()) as Partial<AccountVoicesResponse>
+  return { enabled: body.enabled === true, voices: body.voices ?? [] }
+}
+
 export async function getVoices(): Promise<VoicesResponse> {
   const res = await fetch(`${API_BASE_URL}/v1/voices`)
   if (!res.ok) {
