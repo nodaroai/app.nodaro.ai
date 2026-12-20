@@ -96,7 +96,7 @@ import {
 } from "@nodaro/shared/media"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { pricedAsId } from "../../lib/retired-price-id.js"
-import { isSmartCharge, analysisOffers, claimAnalysisOffer } from "../lib/analysis-offers.js"
+import { claimAnalysisOffer } from "../lib/analysis-offers.js"
 import { COVERED_METADATA_KEY, coveredMarkOf, type CoveredMark } from "../../lib/covered-step.js"
 import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credit-ids.js"
 import { nodaroTransparentAvailable } from "../../lib/nodaro-transparent-available.js"
@@ -592,6 +592,7 @@ export interface CreditCheckResult {
 }
 
 export interface UserBalance {
+  smartAnalysis?: boolean
   /** The free-credit video limits (`@nodaro/shared/free-video-limits`),
    *  present only when they apply to this account: it never paid. The editor,
    *  and any app on the SDK, locks the options the credit preflight would refuse. */
@@ -5509,12 +5510,6 @@ export class CreditsService {
     const pools = spendableBalance(profile, webFree)
     const { subscriptionCredits, topupCredits } = pools
     // A covered first Remake run's own step may also draw on its cover (684).
-    if (isSmartCharge(modelIdentifier) && gates.personalBalance && pools.totalBalance < pricing.creditCost) {
-      const offer = await analysisOffers(userId, surface?.billingContext)
-      if (pricing.creditCost < (offer?.smartCeiling ?? 0)) {
-        return { allowed: true, required: Math.max(0, pools.totalBalance), watermark }
-      }
-    }
     const totalBalance = pools.totalBalance + Math.max(0, surface?.firstRemakeCover ?? 0)
 
     // Check if user has enough credits. BYPASSED for a workspace payer: the
@@ -5803,7 +5798,7 @@ export class CreditsService {
     if (covered && (options?.oncePerJob || options?.sideHold)) throw new Error("A covered step holds nothing: it takes no job-once or side hold")
     if ((options?.oncePerJob || options?.sideHold) && pricing.creditCost <= 0) throw new Error("Job reservations require positive configured credits")
     if (!ws && !dep && !covered && !options?.sideHold && !options?.oncePerJob && pricing.creditCost > 0
-        && (isSmartCharge(modelIdentifier) || options?.analysisPromptSource)) {
+        && options?.analysisPromptSource) {
       const creditCost = await claimAnalysisOffer(userId, jobId, pricing.creditCost, options?.analysisPromptSource)
       pricing = { ...pricing, creditCost }
     }

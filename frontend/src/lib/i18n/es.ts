@@ -5583,6 +5583,8 @@ export const es: ChromeDict = {
   "vidcfg.phAvoidSuffix": "Qué evitar (se añade a cada segmento como sufijo «Avoid:»)…",
   "vidcfg.phWhatToAvoid": "Qué evitar…",
   "vidcfg.analysisFocusOptional": "Enfoque del análisis (opcional)",
+  "vidcfg.chooseAnalysis": "Elige Lite o Smart antes de ejecutar.",
+  "vidcfg.smartLocked": "Smart requiere una suscripción.",
   "vidcfg.analysisQuality": "Calidad del análisis",
   "vidcfg.continuationContext": "Contexto de continuación (segundos)",
   "vidcfg.endFrameOptional": "Fotograma final (opcional)",

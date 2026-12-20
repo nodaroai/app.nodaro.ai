@@ -5029,126 +5029,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "depth-anything-frames:80s", credits: 160, note: "80s ceiling (max)" },
     ],
   },
-  // ── Gemini video analysis ── (Gemini-only; billed per duration bucket — the
-  // structural credit formula lives in video-analysis-pricing.ts. Composite id
-  // shape `video-analysis:<model>:<bucket>s` mirrors volcengine-lipsync: bare
-  // row = per-model namespace root at the 10-min ceiling, plus one row per bucket.)
-  "gemini-3.8-flash-video-analysis": {
-    id: "gemini-3.8-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast)",
-    series: "Video Analysis",
-    description: "Analyze a video into a structured shot list (scenes, camera, audio) — fast, economy tier. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.8-flash", credits: 880, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.8-flash:60s", credits: 186 },
-      { identifier: "video-analysis:gemini-3.8-flash:180s", credits: 193 },
-      { identifier: "video-analysis:gemini-3.8-flash:360s", credits: 534 },
-      { identifier: "video-analysis:gemini-3.8-flash:600s", credits: 880, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3-flash-video-analysis": {
-    id: "gemini-3-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast — previous)",
-    series: "Video Analysis",
-    description: "Previous fast-tier analysis model (backed the fast tier until 2026-11-13). Kept so stored raw-model configs keep running and keep pricing under their own identifier; their runs are served by the current fast model.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3-flash", credits: 848, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3-flash:60s", credits: 181 },
-      { identifier: "video-analysis:gemini-3-flash:180s", credits: 185 },
-      { identifier: "video-analysis:gemini-3-flash:360s", credits: 515 },
-      { identifier: "video-analysis:gemini-3-flash:600s", credits: 848, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3.6-flash-video-analysis": {
-    id: "gemini-3.6-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast — legacy)",
-    series: "Video Analysis",
-    description: "Legacy fast-tier analysis model (backed the fast tier from 2026-07 until 2026-07-29). Kept so stored raw-model configs keep running and keep pricing under their own identifier; new fast-tier runs use the current fast model.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.6-flash", credits: 992, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.6-flash:60s", credits: 204 },
-      { identifier: "video-analysis:gemini-3.6-flash:180s", credits: 219 },
-      { identifier: "video-analysis:gemini-3.6-flash:360s", credits: 602 },
-      { identifier: "video-analysis:gemini-3.6-flash:600s", credits: 992, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3.1-pro-video-analysis": {
-    id: "gemini-3.1-pro-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Pro)",
-    series: "Video Analysis",
-    description: "Analyze a video into a structured shot list (scenes, camera, audio) — higher-fidelity, default tier. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "cinematic"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.1-pro", credits: 1056, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.1-pro:60s", credits: 216 },
-      { identifier: "video-analysis:gemini-3.1-pro:180s", credits: 232 },
-      { identifier: "video-analysis:gemini-3.1-pro:360s", credits: 640 },
-      { identifier: "video-analysis:gemini-3.1-pro:600s", credits: 1056, note: "10-min ceiling" },
-    ],
-  },
-  // ULTRA (since 2026-11-13) — the deepest-reasoning analysis model reading
-  // every window, at the same frame sampling as the other single-model tiers.
-  // Priced between the mixed tiers and smart.
-  "gemini-4-carbon-video-analysis": {
-    id: "gemini-4-carbon-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Ultra)",
-    series: "Video Analysis",
-    description: "Deep-reasoning analysis — the most thorough model reads every window of the video. Better on fast cuts and on scenes with many people, and it does not invent cuts. Billed per duration bucket.",
-    // Not `most-accurate`: that tag is Smart's (hand-counted edit list, always
-    // refined). Ultra's strengths are the footage that trips the other tiers.
-    useCases: ["video-analysis", "shot-list", "premium", "fast-cuts", "many-people", "no-invented-cuts"],
-    pricing: [
-      { identifier: "video-analysis:gemini-4-carbon", credits: 1745, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-4-carbon:60s", credits: 349 },
-      { identifier: "video-analysis:gemini-4-carbon:180s", credits: 375 },
-      { identifier: "video-analysis:gemini-4-carbon:360s", credits: 1054 },
-      { identifier: "video-analysis:gemini-4-carbon:600s", credits: 1745, note: "10-min ceiling" },
-    ],
-  },
-  // Both mixed tiers are variants of the same advanced multi-engine analysis
-  // and share this ONE credit family (videoAnalysisCreditSegment maps both;
-  // plan internals live in the private analysis plugin).
-  "mixed-video-analysis": {
-    id: "mixed-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Mixed)",
-    series: "Video Analysis",
-    description: "Our most advanced analysis tier — multiple analysis engines combined into one result for maximum completeness and accuracy. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "premium", "most-complete"],
-    pricing: [
-      { identifier: "video-analysis:mixed", credits: 1209, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:mixed:60s", credits: 275 },
-      { identifier: "video-analysis:mixed:180s", credits: 298 },
-      { identifier: "video-analysis:mixed:360s", credits: 748 },
-      { identifier: "video-analysis:mixed:600s", credits: 1209, note: "10-min ceiling" },
-    ],
-  },
+  // Only public analysis modes belong in discovery. Comparison pricing stays
+  // in video-analysis-pricing.ts for authorized runs.
   "lite-video-analysis": {
     id: "lite-video-analysis",
     kind: "video",
@@ -5157,7 +5039,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "nodaro",
     label: "Video Analysis (Lite)",
     series: "Video Analysis",
-    description: "Analyze shots, audio and subjects in a single pass per segment with timing correction. Billed per started second.",
+    description: "Get a shot list, camera moves and audio cues in one tuned pass with automated timing checks. Billed per started second.",
     useCases: ["video-analysis", "shot-list"],
     pricing: [
       { identifier: "video-analysis:lite:1s", credits: 141 },
@@ -5175,7 +5057,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "nodaro",
     label: "Video Analysis (Smart)",
     series: "Video Analysis",
-    description: "Break a video into timed shots with camera movement, lighting, sound and character continuity. Choose Smart to plan a recreation. Billed per started second.",
+    description: "Plan a recreation with multiple models and passes, plus automated checks for timing and continuity. Billed per started second.",
     useCases: ["video-analysis", "shot-list", "premium", "most-accurate"],
     pricing: [
       { identifier: "video-analysis:smart", credits: 2271, note: "10-min ceiling (no duration given)" },

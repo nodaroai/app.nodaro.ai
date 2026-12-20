@@ -3297,16 +3297,10 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       title: "Video Analysis",
       description:
         "Analyze video for questions, original work or recreation. Load the video-understanding recipe via get_recipe when available. Reuse a matching analysis. Ask Smart or Lite and confirm cost before a new run. Answer questions and write original same-style prompts yourself. For recreation use video_analysis_prompts when listed. " +
-        `Scenes are cut at natural boundaries, each at most ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s ` +
-        "(one image/video generation per scene). Per scene: `visualResolved` — a " +
-        "self-contained visual description and the field downstream " +
-        "consumers read — plus shot type, camera movement, a mode-tagged audio " +
-        "track (speech quoted verbatim in the language actually spoken unless " +
-        "`translate_speech_to_english` is set, music/sfx as generation-ready " +
-        "descriptions, or silence), and recurring people/objects/places extracted " +
-        "as castable entity slots so they can be re-cast with your own " +
-        "characters. Returns a job_id — poll `get_job`; the full analysis JSON " +
-        "(`meta` + `slots` + `scenes[]`) is in `structuredContent.outputData.json`.\n\n" +
+        `Each scene (up to ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s) includes a visualResolved description, ` +
+        "shot type, camera movement and audio (speech in its original language unless translated, music, effects or silence). " +
+        "Recast recurring people, objects and places with slots. Poll get_job with the job_id for structuredContent.outputData.json " +
+        "(meta, slots, scenes).\n\n" +
         "**Source** — pass EXACTLY ONE of `video_asset_id`, `video_url`, or " +
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
@@ -3315,7 +3309,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `${b}s`).join(" / ")}): ` +
         `${videoAnalysisPricingHint()}.`,
       inputSchema: {
-        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations."),
+        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) requires a subscription and uses multiple models and passes. Lite uses one tuned pass. Both check timing automatically. Cast variations require Smart."),
         video_asset_id: z.string().uuid().optional().describe("Nodaro video job id or uploaded-asset id."),
         video_url: z.string().url().optional().describe("Direct URL of a video file."),
         youtube_url: z.string().optional().describe("YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams."),

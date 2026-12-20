@@ -5687,6 +5687,8 @@ export const ja: ChromeDict = {
   "vidcfg.phAvoidSuffix": "避けたい要素（すべてのセグメントに「Avoid:」サフィックスとして追加）…",
   "vidcfg.phWhatToAvoid": "避けたい要素…",
   "vidcfg.analysisFocusOptional": "分析の重点（任意）",
+  "vidcfg.chooseAnalysis": "実行前に Lite または Smart を選んでください。",
+  "vidcfg.smartLocked": "Smart の利用にはサブスクリプションが必要です。",
   "vidcfg.analysisQuality": "分析の品質",
   "vidcfg.continuationContext": "継続コンテキスト（秒）",
   "vidcfg.endFrameOptional": "終了フレーム（任意）",

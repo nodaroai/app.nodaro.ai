@@ -56,10 +56,10 @@ describe("payload-builder-video-analysis.test.ts", () => {
     it("(a) unknown duration → <model>:600s ceiling composite", () => {
       // youtubeUrl but no probe, no upstream duration → ceiling.
       const result = buildPayload(node({ youtubeUrl: YT }), jobId, {}, usageLogId)
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:600s")
-      expect(result.payload.reservedCreditId).toBe("video-analysis:gemini-3.1-pro:600s")
+      expect(result.modelIdentifier).toBe("video-analysis:smart:600s")
+      expect(result.payload.reservedCreditId).toBe("video-analysis:smart:600s")
       // Default model when data.llmModel is absent.
-      expect(result.payload.llmModel).toBe("gemini-3.1-pro")
+      expect(result.payload.llmModel).toBe("smart")
     })
 
     it("(a') respects an explicit llmModel in the ceiling composite", () => {
@@ -80,9 +80,9 @@ describe("payload-builder-video-analysis.test.ts", () => {
         {},
         usageLogId,
       )
-      // 170s → 180s bucket.
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:180s")
-      expect(result.payload.reservedCreditId).toBe("video-analysis:gemini-3.1-pro:180s")
+      // Smart bills the exact 170s.
+      expect(result.modelIdentifier).toBe("video-analysis:smart:170s")
+      expect(result.payload.reservedCreditId).toBe("video-analysis:smart:170s")
       expect(result.payload.youtubeUrl).toBe(YT)
     })
 
@@ -98,7 +98,7 @@ describe("payload-builder-video-analysis.test.ts", () => {
         {},
         usageLogId,
       )
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:600s")
+      expect(result.modelIdentifier).toBe("video-analysis:smart:600s")
     })
 
     it("(d) resolvedInputs.videoDuration wins over probedYoutube", () => {
@@ -111,8 +111,8 @@ describe("payload-builder-video-analysis.test.ts", () => {
         inputs,
         usageLogId,
       )
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:60s")
-      expect(result.payload.reservedCreditId).toBe("video-analysis:gemini-3.1-pro:60s")
+      expect(result.modelIdentifier).toBe("video-analysis:smart:50s")
+      expect(result.payload.reservedCreditId).toBe("video-analysis:smart:50s")
     })
 
     it("(e) videoUrl presence nulls youtubeUrl in the payload", () => {
@@ -129,7 +129,7 @@ describe("payload-builder-video-analysis.test.ts", () => {
       expect(result.payload.youtubeUrl).toBeUndefined()
       // videoUrl carries no youtube pairing; duration comes from the trusted
       // upstream metadata (50s → 60s).
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:60s")
+      expect(result.modelIdentifier).toBe("video-analysis:smart:50s")
     })
 
     it("(f) a post's link wired into the video handle is analyzed before the node's own link", () => {
@@ -153,7 +153,7 @@ describe("payload-builder-video-analysis.test.ts", () => {
         { videoPageUrl: "https://youtu.be/WIRED42" },
         usageLogId,
       )
-      expect(result.modelIdentifier).toBe("video-analysis:gemini-3.1-pro:600s")
+      expect(result.modelIdentifier).toBe("video-analysis:smart:600s")
     })
 
     it("forwards jobId, analysisFocus, nodeId and usageLogId in the payload", () => {

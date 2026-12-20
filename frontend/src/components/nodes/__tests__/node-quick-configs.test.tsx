@@ -330,16 +330,15 @@ describe("video-analysis NODE_QUICK_CONFIGS registration", () => {
   const resolve = (c: NodeQuickConfigControl, data: Record<string, unknown> = {}) =>
     typeof c.options === "function" ? c.options(data) : c.options
 
-  it("registers exactly 2 controls: llmModel (tier), selectionMode", () => {
+  it("only exposes the public mode", () => {
     const controls = getQuickConfigs("video-analysis")
-    expect(controls).toHaveLength(2)
-    expect(controls.map((c) => c.field)).toEqual(["llmModel", "selectionMode"])
+    expect(controls.map((c) => c.field)).toEqual(["llmModel"])
   })
 
   it("Analysis quality offers the shared tier list and declares the shared default", () => {
     const [tierControl] = getQuickConfigs("video-analysis")
     // defaultValue drives the unset-field label, so an untouched node shows the
-    // tier it actually runs at ("Pro") without the strip writing on mount.
+    // tier it actually runs at without the strip writing on mount.
     expect(tierControl.defaultValue).toBe(DEFAULT_VIDEO_ANALYSIS_TIER)
     expect(resolve(tierControl).map((o) => o.value)).toEqual([...VIDEO_ANALYSIS_TIER_ORDER])
   })
@@ -352,14 +351,8 @@ describe("video-analysis NODE_QUICK_CONFIGS registration", () => {
     }
   })
 
-  it("Result selection is Choose/Combine, defaulting to choose", () => {
-    const [, selectionControl] = getQuickConfigs("video-analysis")
-    expect(selectionControl.field).toBe("selectionMode")
-    expect(selectionControl.defaultValue).toBe("choose")
-    expect(resolve(selectionControl).map((o) => o.value)).toEqual(["choose", "combine"])
-  })
-
-  it("neither control is provider-dependent (same options regardless of node data)", () => {
+  it("exposes Lite and Smart without comparison controls", () => {
+    expect(resolve(getQuickConfigs("video-analysis")[0]).map(o => o.value)).toEqual(["smart", "lite"])
     for (const c of getQuickConfigs("video-analysis")) {
       expect(resolve(c, {}), `${c.field} with empty data`).toEqual(resolve(c, { provider: "anything" }))
       expect(resolve(c).length, `${c.field} always has options`).toBeGreaterThan(0)

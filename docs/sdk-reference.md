@@ -12766,9 +12766,13 @@ Character Motion catalog options include optional `motion` metadata at both comp
 
 ## Video Analysis offers
 
-On a personal balance, `analysisOffers.freePrompt` indicates one remaining first prompt. A completed Smart analysis qualifies. A completed Lite analysis also qualifies when `analysisOffers.litePrompt` is true. The two modes share that single use. The analysis discount itself applies only to Smart.
+On a personal balance, `analysisOffers.freePrompt` indicates one remaining first prompt. A completed Smart analysis qualifies. A completed Lite analysis also qualifies when `analysisOffers.litePrompt` is true. The two modes share that single use. Analysis is charged separately.
 
 ## Video Analysis and prompt writing
+
+Lite creates a shot list in one tuned pass. Smart uses multiple models and passes for detailed recreation. Both check timing automatically. See [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis) for selecting shots and adjusting duration.
+
+Smart is the default and requires a subscription. Without a subscription, specify `lite`. Retired modes are rejected before charging.
 
 `client.llm.analyzeVideo` takes a direct `videoUrl` or a `youtubeUrl` and
 `llmModel` (`smart` by default or `lite`). Both methods return a job ID.
