@@ -89,12 +89,26 @@ the request is decided, priced and sent the same way:
   reference images after your own and is named in the prompt as the opening
   frame. It guides the clip; it is not its exact first frame. There is no
   end frame.
-- **720p** always, with sound, and whole seconds from 4 to 30, or **Auto**
-  (the model picks the length).
+- **720p** always, with sound, and whole seconds from 4 to 30. A run at
+  **Auto** length (the model picks the length) is not taken by the route, so
+  it is never priced there: where such a request runs on the default
+  provider, the Run button, run estimates and `/v1/quote` show the default
+  provider's Auto price (held at 30 s, with or without reference videos; see
+  [Muse Video 2.0 pricing](../nodes/ai-video/generate-video.md#muse-video-20-pricing));
+  where it is refused, they give the same refusal the run gets.
 - **No seed.** Muse Video 2.0 is offered without one; a seed a request still
   carries is ignored, never a reason to refuse it.
-- **Priced per second of output video.** Reference images, videos and audio
-  do not change the price of a Muse Video 2.0 run on the route (see
+- **Priced per second of output video, and of reference video.** A run
+  without reference videos is priced on its output seconds; reference images
+  and audio do not change its price. A run that carries reference videos is
+  priced on the route for their seconds as well as the output's (decided
+  2026-12-20): the Run button, run estimates and `/v1/quote` read the clips'
+  lengths. While a clip is not produced yet, the node shows a range: from the
+  run with each such clip 1 second long (or an even share of what the
+  measured clips leave, when that is less) up to the run whose clips fill the
+  30 seconds of reference video it takes in all; a run estimate counts the
+  top of that range. On the default
+  provider its reference videos do not change the price (see
   [Muse Video 2.0 pricing](../nodes/ai-video/generate-video.md#muse-video-20-pricing)).
 
 ## What a run on the alternate route costs

@@ -360,6 +360,7 @@
         "backend/src/ee/billing/provision-credits.ts",
         "backend/src/ee/billing/public-email-providers.ts",
         "backend/src/ee/billing/purchase-on-record.ts",
+        "backend/src/ee/billing/reference-clip-candidates.ts",
         "backend/src/ee/billing/routed-estimate-inputs.ts",
         "backend/src/ee/billing/routed-node-estimators.ts",
         "backend/src/ee/billing/second-subscription.ts",

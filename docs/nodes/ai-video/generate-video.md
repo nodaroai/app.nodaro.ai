@@ -1089,7 +1089,7 @@ Every whole second between has its own row. An omitted `duration` runs and bills
 
 **Auto (Muse Video 2.0).** Duration **Auto** (`duration: -1` on the API, SDK and MCP) lets the model pick the length. Only the model knows it, so an Auto run is **held at 30 s** (495<!-- credits: muse-video-2:30s:720p -->) and **charged for the length it delivers**: the delivered clip's seconds, rounded up (a container overhang under a quarter second is ignored), select the `muse-video-2:<N>s:720p` row, never above the 30 s hold. Example: a delivered 7.3 s clip is charged as 8 s = 132<!-- credits: muse-video-2:8s:720p -->. A delivered clip that cannot be measured is charged the hold. Your balance must cover the hold for the run to start.
 
-On the alternate route ([Video route](../../features/video-route.md)) a Muse Video 2.0 run is priced the same way, per second of output video.
+On the alternate route ([Video route](../../features/video-route.md)) a Muse Video 2.0 run is priced per second of output video too, except that a run with reference videos is also priced on the clips' seconds there (decided 2026-12-20); reference images and audio do not change its price on either route. A run at Auto length is not taken by the alternate route and is never priced there.
 
 ### HappyWan pricing
 

@@ -177,7 +177,8 @@ describe("MAGI-2 run estimate with a wired reference video", () => {
     const { ROUTABLE_VIDEO_MODELS, routedRunBillsReferenceVideoSeconds } = await import("@nodaro/render-rules")
     const billsClips = (model: string) =>
       model.startsWith("seedance-") || model.startsWith("wan-3") || model.startsWith("happywan") ||
-      ["minimax-h3", "pixverse-v7", "kling-4", "kling-4-flash"].includes(model)
+      // Muse Video 2.0: assumed billed on the route until measured (decided 2026-12-20).
+      ["minimax-h3", "pixverse-v7", "kling-4", "kling-4-flash", "muse-video-2"].includes(model)
     for (const model of ROUTABLE_VIDEO_MODELS) expect(routedRunBillsReferenceVideoSeconds(model), model).toBe(billsClips(model))
     expect(routedRunBillsReferenceVideoSeconds("magi-2")).toBe(false)
     expect(routedRunBillsReferenceVideoSeconds("gemini-omni-flash-1-2")).toBe(false)

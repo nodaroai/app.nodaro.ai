@@ -3906,9 +3906,11 @@ so a value the model doesn't support is ignored, never a 400:
   sent is ignored, never refused); `prompt` up to 30,000 characters, quoted
   text spoken as dialogue. Sound is always made with the picture. A
   `negativePrompt` is dropped. Priced per second of output video
-  (`muse-video-2:<N>s:720p`) on either route: reference images, videos and
-  audio do not change the price (`POST /v1/quote` returns the run's own
-  figure). Runs on free credits as a 4 s clip. Not offered by Generate
+  (`muse-video-2:<N>s:720p`): reference images, videos and audio do not
+  change the price on the default provider, and on the alternate route a run
+  with reference videos is priced on their seconds as well (decided
+  2026-12-20; `POST /v1/quote` returns the run's own figure). Runs on free
+  credits as a 4 s clip. Not offered by Generate
   Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the

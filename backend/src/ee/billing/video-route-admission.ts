@@ -25,11 +25,12 @@ import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-fra
 import { admissionRouteRequest, isRoutableExtendProvider, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { editSourceVideoSecFor, explicitFourKOf, isMagi2Provider, isMuseVideo2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
+import { explicitFourKOf, isMagi2Provider, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
-import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
+import { referenceClipCandidates } from "./reference-clip-candidates.js"
 import { pricePlannedVideo } from "./video-route-planned.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
 import type { getAppSettings } from "../../lib/app-settings.js"
@@ -58,6 +59,7 @@ import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.j
 import { hiddenChoiceOfRequest } from "./video-route-choices.js"
 import { registerRoutedNodeEstimators, type RoutedNodeEstimateArgs, type RoutedNodeEstimators } from "./routed-node-estimators.js"
 import { stampSeedanceReferenceTaskType } from "../../lib/seedance-task-type-stamp.js"
+import { videoNodeRunOf } from "../../lib/video-run-levers.js"
 import { routeTaskTypeSwitchesHere } from "../../lib/video-route-task-type-switches.js"
 import type { RouteTaskTypeSwitches } from "@nodaro/render-rules"
 
@@ -773,34 +775,15 @@ function estimateRunInput(args: RoutedNodeEstimateArgs, clipsSec: readonly numbe
 /**
  * The lengths the clips of a routed node's run are asked at: the measured
  * ones, and each clip not measured yet at the lengths that bound what its run
- * can cost — the shortest the model takes, the edit's lower bound when the
- * run requests an edit, and the longest the model takes, within its total
- * beside the measured ones. Throws `RouteCannotTakeRequestError` when the
- * measured clips leave no room for the rest.
+ * can cost, every one longer than 0 s (`referenceClipCandidates`, the one rule
+ * the editor's reference estimate shares). Throws `RouteCannotTakeRequestError`
+ * when the measured clips leave no room for the rest.
  */
 function estimateClipCandidates(args: RoutedNodeEstimateArgs, model: string, priceId: string): number[][] {
   const known = args.clipsSec.filter((d) => Number.isFinite(d) && d > 0)
   // An unreadable upload is counted at the worst case, as before a clip is measured.
   const unknown = args.unknownClips + args.clipsSec.length - known.length
-  if (unknown === 0) return [known]
-  const limits = VIDEO_REF_VIDEO_DURATION_LIMITS[model]
-  const shortest = limits?.minSec ?? 1
-  const longest = refVideoWorstCaseSecFor(model)
-  const available = (limits?.maxTotalSec ?? Infinity) - known.reduce((sum, d) => sum + d, 0)
-  if (unknown * shortest > available) throw new RouteCannotTakeRequestError(priceId, "size_or_length", "reference-videos-too-long")
-  // The edit's lower bound is the model's own (its catalog `editSource`).
-  const editFrom = args.run.levers.referenceTaskType === "edit" ? editSourceVideoSecFor(model)?.min : undefined
-  const sizes = new Set([shortest, ...(editFrom !== undefined ? [editFrom] : []), longest])
-  return [...sizes].map((size) => {
-    let remaining = available
-    const clips = [...known]
-    for (let i = 0; i < unknown; i++) {
-      const sec = Math.min(size, remaining - (unknown - i - 1) * shortest)
-      clips.push(sec)
-      remaining -= sec
-    }
-    return clips
-  })
+  return referenceClipCandidates({ model, known, unknown, edit: args.run.levers.referenceTaskType === "edit", refusalId: priceId })
 }
 
 /** The host's own refusals of a request's settings (`unsupportedSetting`). */
@@ -1024,6 +1007,12 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   }
   // A model whose routed run bills no reference video (MAGI-2) is priced on its output alone.
   try {
+    // Muse Video 2.0 at the length the model picks (Auto): what its admission does with it, never a plan's price.
+    if (museAtAutoLength(args)) {
+      const credits = await museAutoLengthRoutedCredits({ ...args, service, settings })
+      const measured = args.durationsSec.filter((d) => Number.isFinite(d) && d > 0).length
+      return credits === null ? null : { credits, min: credits, exact: args.unknownClips === 0 && measured === args.durationsSec.length }
+    }
     return plannedReferenceRange(routedRunBillsReferenceVideoSeconds(args.provider) ? args : { ...args, durationsSec: [], unknownClips: 0 }, service, settings)
   } catch (err) {
     // The route declined the plan (not: it cannot price at all, or a clip could not be read): the default estimate.
@@ -1032,31 +1021,75 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   }
 }
 
+/**
+ * A Muse Video 2.0 request at the length the model picks (Auto). Its admission
+ * asks the route that length as the model's own (-1, no output seconds), a
+ * request no plan (`quotePlan`) carries, so its estimate is never priced from one.
+ */
+function museAtAutoLength(args: { provider: string; duration?: number | string }): boolean {
+  return isMuseVideo2Provider(args.provider) && isAutoVideoDuration(args.duration)
+}
+
+/**
+ * A Muse Video 2.0 request at Auto length, read as its admission reads it: the
+ * run's own request, decided by the route's answer through the consult a
+ * workflow node's estimate uses (`estimateRoutedNode`, `consultMeasuredRoute`).
+ * The route's figure where it takes the run; null where the run is the
+ * default provider's (the default estimate stands), as on a route that falls
+ * back to it for a request it declines; the refusal admission gives where it
+ * does not. The route takes no Auto length, so such a run is never priced on it.
+ */
+async function museAutoLengthRoutedCredits(args: {
+  provider: string
+  resolution?: string
+  duration?: number | string
+  draft?: boolean
+  generateAudio?: boolean
+  referenceTaskType?: unknown
+  durationsSec: ReadonlyArray<number>
+  unknownClips: number
+  service: string
+  settings: Awaited<ReturnType<typeof getAppSettings>>
+}): Promise<number | null> {
+  // The node a run on this lane comes from, as the editor's estimate names it (no frame is known here).
+  const nodeType = args.service === "image-to-video" ? "image-to-video" : "text-to-video"
+  const data = {
+    provider: args.provider, duration: args.duration,
+    ...(args.resolution !== undefined ? { resolution: args.resolution } : {}),
+    ...(args.draft !== undefined ? { draft: args.draft } : {}),
+    ...(args.generateAudio !== undefined ? { generateAudio: args.generateAudio } : {}),
+    ...(args.referenceTaskType !== undefined ? { referenceTaskType: args.referenceTaskType } : {}),
+  }
+  const run = videoNodeRunOf(nodeType, data, { hasStartFrame: false, hasEndFrame: false, hasImageRefs: false })
+  if (!run) return null
+  const known = args.durationsSec.filter((d) => Number.isFinite(d) && d > 0)
+  const { identifier } = seedance2RefVideoQuoteBasis({ ...args, referenceTaskType: args.referenceTaskType }, known)
+  const choices = await routeChoicesNow()
+  const node = { run, clipsSec: [...args.durationsSec], unknownClips: args.unknownClips, imageRefCount: 0, audioRefCount: 0, priceId: identifier }
+  // A choice the model is not offered right now (a route that does not fall back lists the Auto length among
+  // them): admission's own refusal, before the route is asked, as a workflow's run estimate gives it too.
+  const parsed = routedPriceIdOf(identifier)
+  if (parsed && parsed.kind !== "draft-finalize" && choices.mayHide(args.provider)) {
+    // Each clip's length does not decide a choice: one not produced yet is asked at 1 s.
+    const clips = [...args.durationsSec.map((d) => (Number.isFinite(d) && d > 0 ? d : 1)), ...Array.from({ length: args.unknownClips }, () => 1)]
+    refuseHiddenChoice({ jobId: "estimate", priceId: identifier, parsed, jobType: run.jobType as AlternateRouteJobType, parent: null, service: run.jobType, input: estimateRunInput(node, clips).input, choices })
+  }
+  const estimate = estimateRoutedNode({
+    ...node, settings: args.settings, view: currentRouteView(modelOfPriceId),
+    fallsBackToDefault: (model) => choices.fallsBackToDefault(model),
+    switches: await routeTaskTypeSwitchesHere([args.provider]),
+  })
+  return estimate?.kind === "route" ? estimate.credits : null
+}
+
 function plannedReferenceRange(args: ReferencePriceRequest, service: string, settings: Awaited<ReturnType<typeof getAppSettings>>) {
   const known = args.durationsSec.filter(d => Number.isFinite(d) && d > 0)
   const unknown = args.unknownClips + args.durationsSec.length - known.length
-  const limits = VIDEO_REF_VIDEO_DURATION_LIMITS[args.provider]
-  const shortest = limits?.minSec ?? 1
-  const longest = refVideoWorstCaseSecFor(args.provider)
-  const available = (limits?.maxTotalSec ?? Infinity) - known.reduce((sum, d) => sum + d, 0)
-  // The clips already measured leave no room for the ones still to come: a length the model does not take.
-  if (unknown * shortest > available) throw new RouteCannotTakeRequestError(args.provider, "size_or_length", "reference-videos-too-long")
-  // The range is over feasible runs. Compare the shortest clips, the boundary
-  // where an edit can be declared, and the largest permitted total. At that
-  // total keep one clip as long as possible since it can also size the output.
-  const editFrom = args.referenceTaskType === "edit" ? editSourceVideoSecFor(args.provider)?.min : undefined
-  const candidates = [shortest, ...(editFrom !== undefined ? [editFrom] : []), longest]
-  const prices: number[] = []
-  for (const size of new Set(unknown ? candidates : [0])) {
-    let remaining = available
-    const clips = [...known]
-    for (let i = 0; i < unknown; i++) {
-      const sec = Math.min(size, remaining - (unknown - i - 1) * shortest)
-      clips.push(sec)
-      remaining -= sec
-    }
-    prices.push(plannedReferencePrice(args, clips, service, settings))
-  }
+  // The range is over feasible runs, every clip not measured yet longer than 0 s (`referenceClipCandidates`,
+  // the one rule a workflow node's routed estimate shares); the clips already measured leaving no room for
+  // the ones still to come is a length the model does not take.
+  const candidates = referenceClipCandidates({ model: args.provider, known, unknown, edit: args.referenceTaskType === "edit", refusalId: args.provider })
+  const prices = candidates.map((clips) => plannedReferencePrice(args, clips, service, settings))
   return { credits: Math.max(...prices), min: Math.min(...prices), exact: unknown === 0 }
 }
 

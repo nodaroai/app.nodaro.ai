@@ -35,7 +35,9 @@ interface RoutableVideoModel {
    * seconds as well as its output's. Stated for every model, so a new one
    * says which it is: the Seedance 2.x family's route bills both (as its
    * default route does); MAGI-2's bills its output seconds only (measured
-   * 2026-11-30: reference images, videos and audio add nothing).
+   * 2026-11-30: reference images, videos and audio add nothing). Muse Video
+   * 2.0's is assumed to bill both until a measurement says otherwise (decided
+   * 2026-12-20), though its default route bills its output alone.
    */
   readonly routedBillsReferenceVideoSeconds: boolean
   /**
@@ -165,20 +167,23 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
-  // Muse Video 2.0 (decided 2026-12-19): generation runs only. Billed on its
-  // output seconds alone on both routes until staging measures otherwise;
-  // offered without a seed (catalog `noSeed`), so a seed a request carries is
-  // ignored, as on MAGI-2. Its request: 720p (the only size), 10 s, sound
-  // always on. Its shape is not named: with none asked the clip follows its
-  // start frame's measured shape, else 16:9 (the builder's own rule, as
-  // MAGI-2's and MiniMax H3's), so naming 16:9 here would ask the route a
-  // shape the send does not carry. Its Extend Video run (`muse-video-2-extend`,
-  // decided 2026-12-20) has no price head: the route request has no field for
-  // the previous video it continues, so the extension runs on the default
-  // provider whatever the routing says — its send declares `extend`, a type
-  // this entry does not list (`routeTakesReferenceTaskTypes`), so the default
-  // send's gate never asks the route about it.
-  "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference"], stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
+  // Muse Video 2.0 (decided 2026-12-19): generation runs only. Its default
+  // route bills its output seconds alone (measured: reference media add
+  // nothing there); a routed run that carries a reference video is assumed
+  // billed on the clips' seconds as well (decided 2026-12-20), so an estimate
+  // reads its clips and its price correction has a key of its own, until a
+  // measurement says otherwise. Offered without a seed (catalog `noSeed`), so a
+  // seed a request carries is ignored, as on MAGI-2. Its request: 720p (the
+  // only size), 10 s, sound always on. Its shape is not named: with none asked
+  // the clip follows its start frame's measured shape, else 16:9 (the builder's
+  // own rule, as MAGI-2's and MiniMax H3's), so naming 16:9 here would ask the
+  // route a shape the send does not carry. Its Extend Video run
+  // (`muse-video-2-extend`, decided 2026-12-20) has no price head: the route
+  // request has no field for the previous video it continues, so the extension
+  // runs on the default provider whatever the routing says — its send declares
+  // `extend`, a type this entry does not list (`routeTakesReferenceTaskTypes`),
+  // so the default send's gate never asks the route about it.
+  "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference"], stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
 }
 
 /** What a request of `model` asks when it leaves a setting unset; nothing (no sound) for a model no route may take. */
@@ -198,8 +203,9 @@ export function isRoutableVideoModel(model: unknown): model is string {
 /**
  * Whether a ROUTED run of `model` is billed on its reference videos' seconds as
  * well as its output's (`RoutableVideoModel.routedBillsReferenceVideoSeconds`):
- * the Seedance 2.x family, whose clips its default route bills too; not MAGI-2,
- * whose route bills its output seconds only. An estimate that may price a
+ * the Seedance 2.x family, whose clips its default route bills too; Muse Video
+ * 2.0, whose default route does not; not MAGI-2, whose route bills its output
+ * seconds only. An estimate that may price a
  * routed run reads the run's reference clips only where this is true, and
  * keeps each model's default rule for a run on the default route.
  */

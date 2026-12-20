@@ -273,6 +273,34 @@ describe("seedanceRefQuoteRequest — MAGI-2 (a routable model whose clips move 
   })
 })
 
+// Muse Video 2.0: its default provider bills its output seconds alone, but a
+// run on the alternate route is assumed billed on its reference videos' seconds
+// too (decided 2026-12-20). The server prices both (the plain row unrouted), so
+// its clips are read as a reference-video run's: a clip not produced yet is
+// counted, never left out of a routed run's price.
+describe("seedanceRefQuoteRequest — Muse Video 2.0 (its routed run counts its clips)", () => {
+  const gv = (data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider: "muse-video-2", duration: 10, ...data })
+  const wires = [edge("clip", "gv", "videoReferences")]
+
+  it("a run with a wired reference video asks the server for the run's own price, with the clip", () => {
+    const g = gv({ prompt: "dance like this" })
+    const key = seedanceRefQuoteKeyFor(g, [upload, g], wires)
+    expect(key).toBeDefined()
+    expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
+      type: "text-to-video", params: { provider: "muse-video-2", duration: 10, referenceVideoUrls: [CLIP] },
+    })
+    // Outside a Run too, its clip is priced by the server (the plain row where nothing is routed).
+    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toMatchObject({ provider: "muse-video-2", referenceVideoUrls: [CLIP] })
+  })
+
+  it("a clip not produced yet is counted: no run quote, the server prices the range", () => {
+    const g = gv()
+    const req = seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")], undefined, true)
+    expect(req).toMatchObject({ provider: "muse-video-2", referenceVideoUrls: [], unknownReferenceVideos: 1, routeService: "text-to-video" })
+    expect(req?.runQuote).toBeUndefined()
+  })
+})
+
 describe("the prompt in the other run quotes", () => {
   it("Seedance Lip Sync and Extend are asked with the stand-in prompt too", () => {
     const lip = node("ls", "lip-sync", { provider: "seedance-2", prompt: "say hi", resolution: "720p" })
