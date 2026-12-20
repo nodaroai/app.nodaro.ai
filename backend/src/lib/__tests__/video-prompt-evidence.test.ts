@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import { sampleBeats, shotEvidence, promptEvidence } from "../video-prompt-evidence.js"
 
@@ -356,4 +356,49 @@ it("re-edits selected ranges without restoring omitted dialogue or rescaling obs
 it("keeps the source clock on a tracked reveal during smart shortening", async () => {
   const { observation } = await revealRequest([.4, .8, 1.2, 3.9], 1.4, true, 2)
   expect(observation.enter.trackedReveal).toMatchObject({ earlierEditSec: .4, sampleEditSec: 1.2 })
+})
+
+describe("music across cuts", () => {
+  const music = { mode: "music", content: "same band, changing riff" }
+  const scored = (i: number) => ({ ...shot(i, i + 1), audio: [music] })
+  const request = (shots: unknown[], technique = true) => ({
+    maxRetries: 2, system: "writer", input: JSON.stringify({ technique, shots }),
+  })
+
+  it("directs one continuous performance through picture cuts, vocal fragments and a synchronized effect", async () => {
+    const shots = Array.from({ length: 21 }, (_, i) => scored(i))
+    shots[6]!.audio.push({ mode: "sfx", content: "door slams" })
+    shots[10]!.audio.push({ mode: "speech", content: "first half" })
+    shots[11]!.audio.push({ mode: "speech", content: "second half" })
+    const result = await promptEvidence(request(shots), "user")
+    expect(result?.system).toContain("shots 1–21")
+    expect(result?.system).toContain("picture only")
+    expect(result?.system).toContain("one uninterrupted")
+    expect(result?.system).toContain("lyric")
+    expect(result?.system).not.toContain(music.content)
+    expect(JSON.parse(result?.content as string).shots[6].audio).toEqual(shots[6]!.audio)
+  })
+
+  it("does not bridge skipped footage, absent music or blank cues", async () => {
+    const shots = [scored(0), scored(1), scored(4), scored(5), shot(6, 7), scored(7),
+      { ...shot(8, 9), audio: [{ mode: "music", content: " " }] }, scored(9)]
+    const result = await promptEvidence(request(shots), "user")
+    expect(result?.system).toContain("shots 1–2, 3–4.")
+    expect(result?.system).toContain("song changes")
+    expect((await promptEvidence(request([scored(0), shot(1, 2), scored(2)]), "user"))?.system)
+      .toBe((await promptEvidence(request([shot(0, 1), shot(1, 2), shot(2, 3)]), "user"))?.system)
+  })
+
+  it("applies music direction to the frame-backed writer without changing user instructions", async () => {
+    read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+    frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1, 3] })
+    const shots = [shot(0, 2), shot(2, 5)].map(s => ({ ...s, audio: [music] }))
+    const body = request(shots, false)
+    const instructions = "Fade out after the first line"
+    body.input = JSON.stringify({ ...JSON.parse(body.input), instructions })
+    const result = await promptEvidence(body, "user")
+    expect(result?.system).toContain("shots 1–2.")
+    expect(result?.system).toContain("user edits take priority")
+    expect(result?.content).toMatchObject([{ text: expect.stringContaining(instructions) }, {}, {}])
+  })
 })
