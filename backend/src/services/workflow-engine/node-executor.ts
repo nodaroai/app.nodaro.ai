@@ -94,6 +94,7 @@ import { pluginVoicesTheBuildDispatches, voicesTheBuildDispatches } from "./disp
 import { buildPayloadWithSourceSize, type BuiltPayload } from "./source-size-build.js"
 import { resolveVoiceGenders } from "../../lib/voice-gender.js"
 import { userDirectionForNode } from "./node-user-direction.js"
+import { analysisRefusal } from "../../middleware/video-analysis-access.js"
 import { assertNodeAvailableForUser, viewerForNode } from "../../lib/availability-viewer.js"
 import { passThroughFor } from "./pass-through.js"
 import { ensureWorkflowSheetPanels } from "./reference-sheet-stage-a.js"
@@ -555,6 +556,10 @@ export async function executeNode(
   // run as the workflow's owner) and before any job row or reservation exists.
   // The per-lane checks stay as defence in depth.
   await assertNodeAvailableForUser(node.type, ctx.userId, node.data)
+  if (node.type === "video-analysis") {
+    const refusal = await analysisRefusal(ctx.userId, node.data.llmModel)
+    if (refusal) throw new Error(refusal.error)
+  }
 
   // A paid node that feeds a Speaker View fed a bare video waits for that video
   // and is refused here, free, when the video is already as narrow as the target

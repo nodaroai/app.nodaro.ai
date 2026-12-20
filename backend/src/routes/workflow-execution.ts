@@ -81,6 +81,7 @@ import {
   fromFailedClosedRunSet,
   loadContinuationSource,
 } from "../services/workflow-engine/run-continuation.js"
+import { analysisRefusal } from "../middleware/video-analysis-access.js"
 import { runsInALevel } from "../services/workflow-engine/execution-graph.js"
 import { namedWorkNodeIds } from "../services/workflow-engine/named-work.js"
 import { fromFailedConsidered, isUseCaseNodeType, usecaseContinuePath } from "@nodaro/render-rules"
@@ -871,9 +872,22 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     // Asked of the nodes this run executes (a continue-from-failed's are
     // narrowed above), as the orchestrator asks it.
     try {
-      const candidates = (workflow.nodes ?? []) as Array<{ id: string; data?: unknown }>
+      const candidates = (workflow.nodes ?? []) as Array<{ id: string; type?: string; data?: { llmModel?: unknown } }>
       const runIds = nodeIds
-      assertCanvasExecutionAllowed(runIds ? candidates.filter((node) => runIds.includes(node.id)) : candidates)
+      const running = runIds ? candidates.filter((node) => runIds.includes(node.id)) : candidates
+      assertCanvasExecutionAllowed(running)
+      const checked = new Set<unknown>()
+      for (const node of running) {
+        if (node.type !== "video-analysis") continue
+        const override = (effectiveOverrides as Record<string, { llmModel?: unknown }> | undefined)?.[node.id]
+        const mode = override && Object.hasOwn(override, "llmModel") ? override.llmModel : node.data?.llmModel
+        if (checked.has(mode)) continue
+        const refusal = await analysisRefusal(req.userId, mode)
+        if (refusal) return reply.status(refusal.status).send({
+          error: { code: refusal.code, message: refusal.error, nodeIds: [node.id] },
+        })
+        checked.add(mode)
+      }
     } catch (error) {
       if (error instanceof SequenceExecutionRequiredError) return reply.status(400).send({
         error: { code: error.code, message: error.message, nodeIds: error.nodeIds },

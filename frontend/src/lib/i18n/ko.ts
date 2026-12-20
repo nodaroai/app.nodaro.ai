@@ -5582,6 +5582,8 @@ export const ko: ChromeDict = {
   "vidcfg.phAvoidSuffix": "제외할 요소(모든 세그먼트에 “Avoid:” 접미사로 추가됨)…",
   "vidcfg.phWhatToAvoid": "제외할 요소…",
   "vidcfg.analysisFocusOptional": "분석 초점(선택 사항)",
+  "vidcfg.chooseAnalysis": "실행 전에 Lite 또는 Smart를 선택하세요.",
+  "vidcfg.smartLocked": "Smart를 사용하려면 구독이 필요합니다.",
   "vidcfg.analysisQuality": "분석 품질",
   "vidcfg.continuationContext": "이어 가기 컨텍스트(초)",
   "vidcfg.endFrameOptional": "종료 프레임(선택 사항)",

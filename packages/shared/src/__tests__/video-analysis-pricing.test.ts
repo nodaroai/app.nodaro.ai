@@ -104,9 +104,9 @@ describe("video-analysis-pricing", () => {
     }
   })
 
-  it("resolveVideoAnalysisModel: tier → model, mixed → sentinel, raw model passthrough, default pro on empty/unknown", () => {
-    expect(DEFAULT_VIDEO_ANALYSIS_TIER).toBe("pro")
-    expect(DEFAULT_VIDEO_ANALYSIS_MODEL).toBe("gemini-3.1-pro")
+  it("resolveVideoAnalysisModel: tier → model, mixed → sentinel, raw model passthrough, default Smart on empty/unknown", () => {
+    expect(DEFAULT_VIDEO_ANALYSIS_TIER).toBe("smart")
+    expect(DEFAULT_VIDEO_ANALYSIS_MODEL).toBe("smart")
     expect(resolveVideoAnalysisModel("pro")).toBe("gemini-3.1-pro")
     // The fast tier moved to gemini-3.8-flash when KIE dropped gemini-3-flash's
     // channel (2026-11-13); gemini-3-flash is now a legacy fast backing.
@@ -123,9 +123,9 @@ describe("video-analysis-pricing", () => {
     // exact model they were saved with — never silently re-tiered.
     expect(resolveVideoAnalysisModel("gemini-3-flash")).toBe("gemini-3-flash")
     expect(resolveVideoAnalysisModel("gemini-3.6-flash")).toBe("gemini-3.6-flash")
-    expect(resolveVideoAnalysisModel(undefined)).toBe("gemini-3.1-pro") // default → pro
-    expect(resolveVideoAnalysisModel("")).toBe("gemini-3.1-pro")
-    expect(resolveVideoAnalysisModel("nonsense")).toBe("gemini-3.1-pro") // unknown → default, never throws
+    expect(resolveVideoAnalysisModel(undefined)).toBe("smart") // default → smart
+    expect(resolveVideoAnalysisModel("")).toBe("smart")
+    expect(resolveVideoAnalysisModel("nonsense")).toBe("smart") // unknown → default, never throws
   })
 
   it("ultra prices under its own model's family, above mixed and below smart in every bucket", () => {

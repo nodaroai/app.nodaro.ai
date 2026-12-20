@@ -96,6 +96,7 @@ describe("byte-identical where models are not restricted", () => {
     __resetSurfaceAvailabilityForTests({ nodes: [], models: everyModel, modelsRestricted: false })
     for (const def of NODE_DEFINITIONS) {
       const factory = { ...(def.defaultData as Record<string, unknown>) }
+      if (def.type === "video-analysis") factory.llmModel = "lite" // no signed-in account
       expect(newNodeDefaultData(def.type as SceneNodeType), def.type).toEqual({ ...curatedNodeDefaults(def.type, factory) })
     }
   })

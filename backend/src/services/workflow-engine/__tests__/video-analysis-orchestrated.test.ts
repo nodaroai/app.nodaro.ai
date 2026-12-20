@@ -13,7 +13,7 @@
  *       orchestrator enqueues jobName "video-analysis".
  *   (b) With no probed/upstream duration (and a post that does not say its
  *       length), the reserved model identifier is the CEILING composite
- *       `video-analysis:gemini-3.1-pro:600s`, and that value is the SAME
+ *       `video-analysis:smart:600s`, and that value is the SAME
  *       `reservedCreditId` the enqueued payload carries (single source of
  *       truth — commit/refund key by it).
  *   (c) A completed job's `{ json }` flows through DIRECT_OUTPUT_KEYS into
@@ -81,7 +81,7 @@ vi.mock("../../../providers/video/social-post-video.js", async (importOriginal) 
 }))
 
 vi.mock("../../../ee/billing/credits.js", () => ({
-  CreditsService: { checkCredits: mockCheckCredits, reserveCredits: mockReserveCredits },
+  CreditsService: { getBalance: async () => ({ effectiveTier: "basic" }), checkCredits: mockCheckCredits, reserveCredits: mockReserveCredits },
 }))
 vi.mock("../../../lib/queue.js", () => ({ videoQueue: { add: mockVideoAdd } }))
 vi.mock("../../../lib/render-queue.js", () => ({ renderQueue: { add: mockRenderAdd } }))
@@ -111,7 +111,7 @@ import type {
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const CEILING_ID = "video-analysis:gemini-3.1-pro:600s"
+const CEILING_ID = "video-analysis:smart:600s"
 
 // Minimal-but-valid merged analysis result. Parsed through the SHARED schema so
 // a future contract drift makes THIS fixture fail loudly rather than asserting
@@ -250,7 +250,7 @@ describe("video-analysis — orchestrated dispatch + ceiling reserve + downstrea
     expect(callOrder).toEqual(["probe", "insert"])
     expect(mockReserveCredits).toHaveBeenCalledTimes(1)
     const reservedId = mockReserveCredits.mock.calls[0][2] as string
-    expect(reservedId).toBe("video-analysis:gemini-3.1-pro:60s")
+    expect(reservedId).toBe("video-analysis:smart:42s")
     const enqueuedPayload = mockVideoAdd.mock.calls[0][1] as Record<string, unknown>
     expect(enqueuedPayload.reservedCreditId).toBe(reservedId)
   })

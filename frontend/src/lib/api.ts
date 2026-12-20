@@ -8139,6 +8139,7 @@ export async function saveGeneratedToLibrary(params: {
 // ============================================================
 
 export interface UserBalance {
+  smartAnalysis?: boolean
   analysisOffers?: { smartCeiling: number | null; freePrompt: boolean }
   /** Present only when the free-credit video limits apply (the account never
    *  paid): the editor locks the video options the server would refuse. */

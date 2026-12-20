@@ -67,6 +67,7 @@ export interface LlmStructuredJobOutput<T = unknown> {
 }
 
 export type AnalyzeVideoInput = ({ videoUrl: string; youtubeUrl?: never } | { youtubeUrl: string; videoUrl?: never }) & {
+  /** Smart requires a subscription. Choose Lite without a plan. */
   llmModel?: "smart" | "lite"
   variations?: boolean
   musicVideo?: boolean

@@ -64,6 +64,8 @@ import {
   VIDEO_FPS_OPTIONS,
   isMenuRowWithheld,
 } from "@/components/editor/config-panels/model-options"
+import { useAnalysisAccess } from "@/hooks/use-analysis-access"
+import { rememberAnalysisMode } from "@/lib/analysis-mode"
 import { availableReasoningEfforts, defaultReasoningEffort, DESCRIBE_TO_PICKER_MODELS, LLM_FEATURE_DEFAULTS, LLM_MODELS, type LlmFeature, type LlmModelDef, orderedLlmModels, VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, DEFAULT_VIDEO_ANALYSIS_TIER } from "@nodaro/shared/llm-models"
 import {
   isSeedanceVideoEditProvider,
@@ -1627,7 +1629,18 @@ const ghostTriggerClass =
   "[&[data-state=open]]:bg-black/10 dark:[&[data-state=open]]:bg-white/10"
 
 /** One inline ghost dropdown in the strip, bound to `data[control.field]`. */
-export function QuickConfigSelect({
+type QuickProps = Parameters<typeof QuickSelect>[0]
+export function QuickConfigSelect(props: QuickProps) {
+  return props.control.nodeType === "video-analysis" ? <AnalysisSelect {...props}/> : <QuickSelect {...props}/>
+}
+
+function AnalysisSelect(props: QuickProps) {
+  const access = useAnalysisAccess()
+  return <QuickSelect {...props} analysis={access}/>
+}
+
+function QuickSelect({
+  analysis,
   nodeId,
   control,
   value,
@@ -1636,6 +1649,7 @@ export function QuickConfigSelect({
   onOpenChange,
   wiredFrom,
 }: {
+  readonly analysis?: ReturnType<typeof useAnalysisAccess>
   readonly nodeId: string
   readonly control: NodeQuickConfigControl
   readonly value: string
@@ -1683,7 +1697,9 @@ export function QuickConfigSelect({
   // effort levels): re-resolved when an answer changes it.
   const pricingMode = useLlmPricingMode()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pricingMode` and `availability` are the versions the resolver reads through
-  const options = useMemo(() => resolveOptions(control, data, ctx), [control, data, ctx, pricingMode, availability])
+  const baseOptions = useMemo(() => resolveOptions(control, data, ctx), [control, data, ctx, pricingMode, availability])
+  const options = analysis && !analysis.canSmart ? baseOptions.map(o =>
+    o.value === "smart" ? { ...o, disabled: true, reason: t("vidcfg.smartLocked") } : o) : baseOptions
   // An LLM model control: each model's estimate beside it (metered pricing
   // only, D7), ONE batch for the list. A model switch here clears Advanced
   // (`additionalClear`), so only the current model is quoted with it.
@@ -1714,7 +1730,7 @@ export function QuickConfigSelect({
   // lists `options` is a stable ref, so this only runs when `value` changes.)
   // A customRange control accepts ANY in-range numeric — never snap those.
   useEffect(() => {
-    if (wiredFrom !== undefined) return
+    if (analysis || wiredFrom !== undefined) return
     // Hide-only fields (preserveOnHide) keep their stored value across modes;
     // others clear on hide to avoid an out-of-range value the route rejects.
     const patch = quickConfigSnapPatch(control, value, options, data, ctx)
@@ -1739,7 +1755,11 @@ export function QuickConfigSelect({
     // a blank dropdown when the node was created before this control existed.
     options[0]?.label ??
     effectiveValue
-  const shownLabel = localizeOption(triggerLabel)
+  const shownLabel = analysis && !current
+    ? analysis.isAdmin && Object.hasOwn(VIDEO_ANALYSIS_TIER_LABELS, effectiveValue)
+      ? VIDEO_ANALYSIS_TIER_LABELS[effectiveValue as keyof typeof VIDEO_ANALYSIS_TIER_LABELS]
+      : t("vidcfg.chooseAnalysis")
+    : localizeOption(triggerLabel)
   const CUSTOM = "__custom__"
   const writeValue = (v: string) => updateNodeData(nodeId, quickConfigChoicePatch(control, v, data))
   const draft = inRange(effectiveValue) ? Number(effectiveValue) : range?.min ?? 0
@@ -1759,6 +1779,7 @@ export function QuickConfigSelect({
               }
               // A greyed row is explained, never chosen.
               if (options.find((o) => o.value === v)?.disabled) return
+              if (analysis) rememberAnalysisMode(analysis.userId, v)
               writeValue(v)
             }}
             onOpenChange={onOpenChange}

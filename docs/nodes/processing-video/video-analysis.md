@@ -86,7 +86,7 @@ Any source is capped at **10 minutes (600s)**.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Analysis Quality (`llmModel`) | Select | See below | `lite` for a shot list or `smart` for a detailed recreation. |
+| Analysis Quality (`llmModel`) | Select | Smart for subscribers, Lite otherwise | `lite` for a shot list or `smart` for a detailed recreation. |
 | Cast variations (`variations`) | Checkbox | off | On — the analysis also detects per-entity appearance **looks** — a plain wardrobe change between scenes (a different outfit at the café, on the boat, at the wedding) counts exactly as much as a dream, flashback, disguise, transformation, or era look — and binds each look to the scenes where it is active (`slots[].variations` + `scenes[].slotVariations`). Off — the result keeps the pre-variations shape. Look extraction runs as its own dedicated pass after the main analysis, so turning it on does not reduce how many entities are extracted |
 | Music video (`musicVideo`) | API / MCP only | off | On — the clip is declared a **music video**: the song IS the piece, so all sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Off — the default classification: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. No canvas control yet — pass it in the request body (`musicVideo: true`) or the MCP tool's `music_video` flag |
 | Translate speech (`translateSpeechToEnglish`) | Checkbox | off | On — spoken and sung words come back in English. See [Output language](#output-language) |
@@ -361,7 +361,7 @@ Check the quote for your clip before running. Unknown lengths use the ten-minute
 |---|---|---|---|---|---|
 | Smart credits | 449<!-- credits: video-analysis:smart:20s --> | 499<!-- credits: video-analysis:smart:30s --> | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 2499<!-- credits: video-analysis:smart:600s --> |
 
-**Lite** costs 60% of the regular Smart quote for the same duration, rounded up to a whole credit. The first-use Smart analysis offer applies only to Smart. Prompt pricing stays the same.
+**Lite** costs 60% of the regular Smart quote for the same duration, rounded up to a whole credit. Prompt pricing stays the same.
 
 Both modes bill per started second. Check the quote for the selected length.
 If the duration is unknown, the editor can show the ten-minute ceiling until the length is available.
@@ -398,9 +398,8 @@ The writer returns timed text prompts in a separate job.
 ## Limits
 
 - **Maximum duration:** 600 seconds (10 minutes) for any source. Enforced at
-  submit time, then re-checked worker-side after download (with the allowance
-  above). A longer YouTube video wired from a Video URL node asks for a part
-  of up to 10 minutes before the run; a part of up to a minute costs the least.
+  submit time, then re-checked worker-side after download. A longer YouTube video wired from a Video URL node asks for a part
+  of up to 10 minutes before the run.
 - **YouTube hosts only:** `youtube.com` / `youtu.be`. Other URL hosts are
   rejected.
 - **No live streams:** a YouTube live stream is rejected up front — analyze the
@@ -408,12 +407,7 @@ The writer returns timed text prompts in a separate job.
 
 ## Best Practices
 
-- The default `pro` tier suits most breakdowns — higher-fidelity scene and entity
-  detail. Drop to the `fast` tier for a cheaper, quicker pass when you can trade
-  some fidelity.
-- Step up to `ultra` when the video cuts fast or crowds many people into a
-  scene — music videos, trailers, ensemble scenes. It keeps up with rapid cuts
-  without inventing extra ones, and tells more people apart.
+- Use Lite for a quick shot list. Choose Smart for a detailed recreation.
 - Set **Analysis Focus** to bias the model toward what matters for your
   re-creation (product shots, on-screen text, a specific character) — but don't
   expect it to change the JSON shape.
@@ -446,12 +440,8 @@ The writer returns timed text prompts in a separate job.
   same shape, so anything already wired to this node's output accepts an
   audited one identically.
 
-## Admin job details
+## Access and prompt pricing
 
-Where provider details are visible, the admin job page lists structured analysis attempts with their supplier, model, requested effort, token usage and cost basis. Missing charges appear as unknown. Correction attempts are numbered within each structured call. Older jobs have no breakdown.
-
-### First-use offers
-
-A personal account that claimed its signup credits and has never paid can use its first Smart analysis across Video Analysis, the workflow node, Studio or Recast. Below the offer ceiling, the account spends its available credits and the offer covers the shortfall. The first run uses this benefit even when the balance covers it. Video Remake has its own allowance.
+Smart requires a subscription across the editor, API, MCP, SDK and CLI. Lite works with available credits after sign-in. The editor remembers your last choice on this browser for new analyses. If a saved workflow requests an unavailable mode, choose Lite or Smart before running. API calls with a retired mode are rejected before charging.
 
 Generating prompts from a completed Smart or eligible Lite analysis shares one separate first use for personal accounts, including subscribers. A paid request reserves and charges the displayed premium price once, even when the selected range returns several prompts. Generating the videos themselves is a separate purchase.

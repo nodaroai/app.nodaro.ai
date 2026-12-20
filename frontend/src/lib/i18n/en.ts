@@ -5735,6 +5735,8 @@ export const en = {
   "vidcfg.phWhatToAvoid": "What to avoid...",
   // JSX-text labels
   "vidcfg.analysisFocusOptional": "Analysis focus (optional)",
+  "vidcfg.chooseAnalysis": "Choose Lite or Smart before running.",
+  "vidcfg.smartLocked": "Smart requires a subscription.",
   "vidcfg.analysisQuality": "Analysis quality",
   "vidcfg.continuationContext": "Continuation context (seconds)",
   "vidcfg.endFrameOptional": "End Frame (optional)",

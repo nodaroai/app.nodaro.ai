@@ -51,6 +51,8 @@ import { externalWalletActive } from "../billing/external-wallet.js"
 import { refusePayerBalanceToProgrammaticCaller } from "../lib/payer-balance-guard.js"
 import { getFreeVideoLimits } from "../lib/free-video-config.js"
 import { freeVideoLimitsApply } from "../lib/free-video-limits-for.js"
+import { viewerForUser } from "../../lib/availability-viewer.js"
+import { subscribed } from "../../middleware/video-analysis-access.js"
 import { analysisOffers } from "../lib/analysis-offers.js"
 import { firstRemakeOfferForBalance } from "../lib/first-remake-offer.js"
 import { readFirstGenerationAt } from "../lib/first-generation.js"
@@ -358,6 +360,7 @@ export async function creditsRoutes(app: FastifyInstance) {
       const firstGenerationAt = await readFirstGenerationAt(userId)
       const data: UserBalance = {
         ...balance,
+        smartAnalysis: subscribed(balance.effectiveTier ?? balance.tier) || (await viewerForUser(userId)).admin,
         ...(videoLimits?.enabled ? { freeVideoLimits: videoLimits } : {}),
         ...(grant ? { freeGrantState: grant.state } : {}),
         ...(freeGrantNotice ? { freeGrantNotice } : {}),

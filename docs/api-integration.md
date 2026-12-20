@@ -5141,8 +5141,10 @@ use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 
 ### Write Video Analysis prompts
 
+Smart is the default and requires a subscription. Without a subscription, specify `lite`. Retired modes are rejected before charging.
+
 Start with `POST /v1/video-analysis` using `{"videoUrl":"https://example.com/clip.mp4","llmModel":"lite"}`.
-Use `"smart"` for multiple passes or `"lite"` for one pass per segment.
+Use `"smart"` for multiple models and passes or `"lite"` for one tuned pass. Both check timing automatically.
 See [Video Analysis](nodes/processing-video/video-analysis.md) for input options and pricing.
 Wait for completion using `GET /v1/jobs/{jobId}`. Reuse that job ID to write
 prompts without submitting a second analysis.

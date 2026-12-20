@@ -69,8 +69,8 @@ export interface UserBalance {
    * `firstRemakeOffer.allowed` says which runs it covers.
    */
   firstRemakeOffer?: FirstRemakeOfferState
-  /** Personal payer only. A Smart quote strictly below the ceiling costs
-   * at most the spendable balance. A null ceiling means no Smart offer. */
+  /** Whether the current account can start Smart video analysis. */
+  smartAnalysis?: boolean
   analysisOffers?: { smartCeiling: number | null; freePrompt: boolean; litePrompt?: boolean }
   /**
    * When the account's first generation completed: the `completed_at` of its

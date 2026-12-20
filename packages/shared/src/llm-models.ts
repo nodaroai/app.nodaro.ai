@@ -2631,8 +2631,8 @@ export type VideoAnalysisMixedTier = (typeof VIDEO_ANALYSIS_MIXED_TIERS)[number]
 /** Public modes for discovery and new workflow controls. */
 export const VIDEO_ANALYSIS_TIER_ORDER = ["smart", "lite"] as const
 export type VideoAnalysisTier = VideoAnalysisModelTier | VideoAnalysisMixedTier
-export const DEFAULT_VIDEO_ANALYSIS_TIER: VideoAnalysisTier = "pro"
-export const DEFAULT_VIDEO_ANALYSIS_MODEL: string = VIDEO_ANALYSIS_TIERS[DEFAULT_VIDEO_ANALYSIS_TIER]
+export const DEFAULT_VIDEO_ANALYSIS_TIER: VideoAnalysisTier = "smart"
+export const DEFAULT_VIDEO_ANALYSIS_MODEL: string = DEFAULT_VIDEO_ANALYSIS_TIER
 /** Neutral, vendor-free display labels for the UI. */
 export const VIDEO_ANALYSIS_TIER_LABELS: Record<VideoAnalysisTier, string> = {
   smart: "Smart",

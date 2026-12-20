@@ -2074,6 +2074,8 @@ passing zero or more than one returns a tool error naming what was provided.
 Maximum duration is **10 minutes** (600s) for any source; YouTube live streams
 are rejected.
 
+Smart is the default and requires a subscription. Without a subscription, specify `lite`. Retired modes are rejected before charging.
+
 **Analysis quality** accepts `quality: "lite"` or `quality: "smart"` (default). Only Smart supports cast variations. Lite creates a shot list in one tuned pass. Smart uses multiple models and passes for detailed recreation. Both check timing automatically. See [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis) for selecting shots and adjusting duration.
 
 **Pricing** — Both modes charge per started second of source video.

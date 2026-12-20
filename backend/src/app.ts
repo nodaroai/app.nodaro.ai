@@ -469,6 +469,7 @@ import { registerFirstRemakeEstimateHook } from "./ee/lib/first-remake-offer.js"
 import { registerVideoRemakeQuoteAnswerHook } from "./ee/lib/video-remake-estimate-answer.js"
 import { registerTokenWorkflowScopeGuard } from "./middleware/token-workflow-scope.js"
 import { registerSequenceExecutionGuard } from "./middleware/sequence-execution-guard.js"
+import { registerVideoAnalysisAccess } from "./middleware/video-analysis-access.js"
 import { registerRetiredVideoProviderHook } from "./middleware/retired-video-provider.js"
 import { registerServerOnlyBodyKeysHook } from "./middleware/server-only-body-keys.js"
 import { registerNodaroMotionEngineHook } from "./middleware/nodaro-motion-engine.js"
@@ -727,6 +728,7 @@ export async function buildApp() {
   // A retired video model id in a request body runs as the model it became
   // (RETIRED_VIDEO_PROVIDERS), before any route prices or validates it.
   registerRetiredVideoProviderHook(app)
+  registerVideoAnalysisAccess(app)
   // A Video Remake run or quote naming its engine by any id (public, earlier
   // or internal) reaches the plugin's route as the internal id every engine takes.
   registerNodaroMotionEngineHook(app)

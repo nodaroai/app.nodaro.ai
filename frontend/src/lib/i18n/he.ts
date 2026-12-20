@@ -5705,6 +5705,8 @@ export const he: ChromeDict = {
   "vidcfg.phWhatToAvoid": "ממה להימנע…",
   // JSX-text labels
   "vidcfg.analysisFocusOptional": "מיקוד הניתוח (אופציונלי)",
+  "vidcfg.chooseAnalysis": "בחרו Lite או Smart לפני ההרצה.",
+  "vidcfg.smartLocked": "נדרש מינוי לשימוש ב־Smart.",
   "vidcfg.analysisQuality": "איכות הניתוח",
   "vidcfg.continuationContext": "הקשר המשך (שניות)",
   "vidcfg.endFrameOptional": "פריים סיום (אופציונלי)",

@@ -70,7 +70,8 @@ import { characterMentionSlug, characterMentionableAssetArrays, entityImageUrl, 
 import { sourceCharacterNames, sourceOriginId } from "./source-character-names"
 import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference } from "@nodaro/shared/types"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
-import { useAuth } from "@/hooks/use-auth"
+import { useAnalysisAccess } from "@/hooks/use-analysis-access"
+import { rememberAnalysisMode } from "@/lib/analysis-mode"
 import { videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
@@ -6485,19 +6486,14 @@ function formatProbedDuration(sec: number): string {
 export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysisNodeData>) {
   const t = useT()
   const localizeTier = useLocalizeOptionLabel()
-  const { isAdmin } = useAuth()
+  const { userId, isAdmin, canSmart } = useAnalysisAccess()
   const tiers = videoAnalysisTierOptions(isAdmin)
-  const tier = isVideoAnalysisTier(data.llmModel ?? "") ? (data.llmModel as string) : DEFAULT_VIDEO_ANALYSIS_TIER
-  // FAIL-SAFE write-back (Provider Enum Sync pitfall 12b): a pre-tier node
-  // stores a RAW model id ("gemini-3-flash"). Without this, the dropdown
-  // DISPLAYS the default tier ("Pro") while the run path honors the stored raw
-  // value — display lies, data wins (observed: user saw Pro, flash executed).
-  // Reverse-map the raw id to its true tier — derived from VIDEO_ANALYSIS_TIERS,
-  // never a hardcoded list — so the UI tells the truth; unknown ids snap to the
-  // default tier.
+  const tier = data.llmModel ?? DEFAULT_VIDEO_ANALYSIS_TIER
+  const legacy = !isAdmin && tier !== "smart" && tier !== "lite"
+  // Only administrators can map a historical engine back to its comparison tier.
   useEffect(() => {
     const v = data.llmModel
-    if (!v || isVideoAnalysisTier(v)) return
+    if (!isAdmin || !v || isVideoAnalysisTier(v)) return
     // Reverse-map over the MODEL-BACKED tier map only — mixed tiers are
     // roll-plan sentinels with no model to reverse-map (and isVideoAnalysisTier
     // already returned above for them). A model no tier currently targets may
@@ -6508,7 +6504,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       VIDEO_ANALYSIS_LEGACY_MODELS[v] ??
       DEFAULT_VIDEO_ANALYSIS_TIER
     onUpdate({ llmModel: trueTier })
-  }, [data.llmModel, onUpdate])
+  }, [data.llmModel, isAdmin, onUpdate])
   const url = data.youtubeUrl ?? ""
   const [probeError, setProbeError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | undefined>(undefined)
   const [probing, setProbing] = useState(false)
@@ -6563,19 +6559,24 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       {/* Model */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="video-analysis-model">{t("vidcfg.analysisQuality")}</Label>
-        <Select value={tier} onValueChange={(v) => onUpdate({ llmModel: v })}>
+        <Select value={legacy ? "" : tier} onValueChange={(v) => {
+          if (!v || (v === "smart" && !canSmart)) return
+          rememberAnalysisMode(userId, v)
+          onUpdate({ llmModel: v })
+        }}>
           <SelectTrigger id="video-analysis-model" className="h-9 text-sm">
-            <SelectValue />
+            <SelectValue placeholder={t("vidcfg.chooseAnalysis")} />
           </SelectTrigger>
           <SelectContent>
             {tiers.map((tier) => (
-              <SelectItem key={tier} value={tier}>
+              <SelectItem key={tier} value={tier} disabled={tier === "smart" && !canSmart}>
                 {localizeTier(VIDEO_ANALYSIS_TIER_LABELS[tier])}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+      {!canSmart && <p className="text-sm">{t("vidcfg.smartLocked")}</p>}
       {/* reasoning-effort selector deliberately absent: video-analysis models expose no effort levels (v1) */}
 
       {isAdmin && tier !== "lite" && tier !== "smart" && (

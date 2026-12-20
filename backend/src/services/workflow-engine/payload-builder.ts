@@ -4947,7 +4947,7 @@ function buildPayloadOf(
         resolvedInputs.videoDuration ??
         (youtubeUrl && probed && probed.url === youtubeUrl ? probed.durationSec : undefined)
       // Resolve the tier ("fast"/"pro") or raw model to the internal model
-      // (default pro); worker payload + credit id carry the resolved model.
+      // (default Smart); worker payload + credit id carry the resolved model.
       const model = resolveVideoAnalysisModel(data.llmModel as string | undefined)
       const creditId = buildVideoAnalysisCreditId(model, durationSec)
       return simpleResult("video-analysis", creditId, {
