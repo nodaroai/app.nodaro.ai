@@ -8,8 +8,16 @@ const mocks = vi.hoisted(() => {
   const mockUploadBufferToR2 = vi.fn()
   const mockRunFluxKontextTask = vi.fn()
   const mockLogCreditAudit = vi.fn()
-  return { mockRunKieTask, mockCreateSanitizedError, mockSafeFetch, mockUploadBufferToR2, mockRunFluxKontextTask, mockLogCreditAudit }
+  const mockProbeImageDisplaySize = vi.fn()
+  return { mockRunKieTask, mockCreateSanitizedError, mockSafeFetch, mockUploadBufferToR2, mockRunFluxKontextTask, mockLogCreditAudit, mockProbeImageDisplaySize }
 })
+
+// The first input image's size, read only where the model's own auto is not
+// taken (Seedream 5.5's edit at 3K). No read answers here unless a test says so.
+vi.mock("../../../lib/image-source-size.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/image-source-size.js")>()),
+  probeImageDisplaySize: mocks.mockProbeImageDisplaySize,
+}))
 
 // The credit audit row: what the run is expected to cost, read below.
 vi.mock("../../../lib/credit-audit.js", async (importOriginal) => ({
@@ -624,6 +632,38 @@ describe("Seedream 5.5 — the exact body, input images and what each picture co
     expect(lastModel()).toBe("seedream/5-5-image-to-image")
     expect(lastInput()).toEqual({ prompt: "make it winter", image_urls: ["https://src.png"], aspect_ratio: "auto", size: "1.5K" })
     expect(result.cost).toBeCloseTo(5.04 * KIE_CREDIT_USD, 10)
+  })
+
+  it("text to image at 3K: `size: 3K`, priced at 14.2 KIE credits", async () => {
+    const result = await provider.generateImage("a poster", undefined, "seedream-5-5", { resolution: "3K", aspect_ratio: "21:9" })
+    expect(lastInput()).toEqual({ prompt: "a poster", aspect_ratio: "21:9", size: "3K" })
+    expect(result.cost).toBeCloseTo(14.2 * KIE_CREDIT_USD, 10)
+    expect(mocks.mockProbeImageDisplaySize).not.toHaveBeenCalled()
+  })
+
+  it("a 3K edit naming no ratio is sent the first image's nearest ratio, never auto, at the same size and cost", async () => {
+    mocks.mockProbeImageDisplaySize.mockResolvedValueOnce({ width: 768, height: 1024 })
+    const result = await provider.generateImage("make it winter", urls(2), "seedream-5-5", { resolution: "3K" })
+    expect(lastModel()).toBe("seedream/5-5-image-to-image")
+    expect(mocks.mockProbeImageDisplaySize).toHaveBeenCalledWith(urls(2)[0])
+    expect(lastInput()).toEqual({ prompt: "make it winter", image_urls: urls(2), aspect_ratio: "3:4", size: "3K" })
+    // 14.2 + 2 × 1.44
+    expect(result.cost).toBeCloseTo(17.08 * KIE_CREDIT_USD, 10)
+  })
+
+  it("editImage lane at 3K: auto with a source whose size cannot be read goes as 1:1", async () => {
+    mocks.mockProbeImageDisplaySize.mockResolvedValueOnce(undefined)
+    const result = await provider.editImage("https://src.png", "make it winter", "seedream-5-5-i2i", { resolution: "3K", aspect_ratio: "auto" })
+    expect(lastInput()).toEqual({ prompt: "make it winter", image_urls: ["https://src.png"], aspect_ratio: "1:1", size: "3K" })
+    expect(result.cost).toBeCloseTo(15.64 * KIE_CREDIT_USD, 10)
+  })
+
+  it("a 3K edit naming a ratio is sent that ratio, and a 2K edit keeps auto, neither read", async () => {
+    await provider.editImage("https://src.png", "make it winter", "seedream-5-5-i2i", { resolution: "3K", aspect_ratio: "16:9" })
+    expect(lastInput()).toMatchObject({ aspect_ratio: "16:9", size: "3K" })
+    await provider.generateImage("make it winter", urls(1), "seedream-5-5-i2i", { resolution: "2K", aspect_ratio: "auto" })
+    expect(lastInput()).toMatchObject({ aspect_ratio: "auto", size: "2K" })
+    expect(mocks.mockProbeImageDisplaySize).not.toHaveBeenCalled()
   })
 })
 

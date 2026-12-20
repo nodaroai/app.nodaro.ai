@@ -39,14 +39,16 @@ const ALL_GRANTED: Scope[] = [
 ]
 /** Both editor-session scopes: every editor tool. */
 const EDITOR_GRANTED: Scope[] = ["editor:read", "editor:write"]
-/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, each alone, crews and runs, or all three. */
-type Feature = "crew" | "runs" | "projects"
+/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, each alone, crews and runs, the first three, or all four. */
+type Feature = "crew" | "runs" | "projects" | "export"
 const NO_FEATURES: ReadonlyArray<Feature> = []
 const CREW: ReadonlyArray<Feature> = ["crew"]
 const RUNS: ReadonlyArray<Feature> = ["runs"]
 const PROJECTS: ReadonlyArray<Feature> = ["projects"]
 const CREW_AND_RUNS: ReadonlyArray<Feature> = ["crew", "runs"]
 const ALL_FEATURES: ReadonlyArray<Feature> = ["crew", "runs", "projects"]
+const EXPORT: ReadonlyArray<Feature> = ["export"]
+const FOUR_FEATURES: ReadonlyArray<Feature> = ["crew", "runs", "projects", "export"]
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = JSON.parse(readFileSync(resolve(here, "fixtures/tool-surface.json"), "utf8")) as Record<string, string[]>
 
@@ -2507,6 +2509,15 @@ describe("tool surface — exact membership per edition × scope grant", () => {
     ["cloud", "editor-crew-runs-projects", true, EDITOR_GRANTED, ALL_FEATURES],
     ["cloud", "all", true, ALL_GRANTED, ALL_FEATURES],
     ["cloud", "none", true, [] as Scope[], ALL_FEATURES],
+    // A deployment that turned exports on (EDITOR_AGENT_FEATURES=export) adds
+    // editor_export and editor_cancel_export for editor:read + editor:write,
+    // and editor_get_export alone for editor:read, on Cloud only; nothing else moves.
+    ["cloud", "editor-export", true, EDITOR_GRANTED, EXPORT],
+    ["cloud", "editor-read-export", true, ["editor:read"] as Scope[], EXPORT],
+    ["community", "editor", false, EDITOR_GRANTED, EXPORT],
+    ["cloud", "editor-crew-runs-projects-export", true, EDITOR_GRANTED, FOUR_FEATURES],
+    ["cloud", "all", true, ALL_GRANTED, FOUR_FEATURES],
+    ["cloud", "none", true, [] as Scope[], FOUR_FEATURES],
   ])("%s edition, %s scopes: the fixture names, nothing more, nothing less (features %j)", async (edition, grant, hasCredits, scopes, features) => {
     credits = hasCredits
     config.EDITOR_AGENT_FEATURES = [...features]
@@ -2539,7 +2550,7 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 
 // The editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
-// measures. They get a budget of their own, one per state of the crew, run and project switches (none, each alone, crews and runs, all three):
+// measures. They get a budget of their own, one per state of the crew, run, project and export switches (none, each alone, crews and runs, the first three, all four):
 // each tool under the per-tool cap, and the family under its size as measured
 // by this suite, with the same 85 B of headroom the list above keeps, so a
 // family that grows raises this on purpose.
@@ -2576,6 +2587,19 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 // - Every state grew by 84 B on 2026-12-15: open_editor_session's description
 //   names the recipe that teaches the whole path (get_recipe), listed wherever
 //   the tool is (12_039, 19_841, 18_600, 26_402, 16_181, 30_544 B).
+// - Exports on (EDITOR_AGENT_FEATURES lists `export`): the eleven tools,
+//   16_221 B (2026-12-18): editor_export (2_096 B), editor_get_export (1_193 B)
+//   and editor_cancel_export (909 B; the export id is checked when called, not
+//   listed as a pattern) join the family, and get_editor_session names the
+//   export (68 B).
+// - All four on: the nineteen tools, 34_726 B (2026-12-18), the largest still
+//   editor_show.
+// - Both grew by 194 B the same day: editor_export says an export waits ten
+//   minutes for the person and that after a Not now the session asks no more,
+//   and editor_get_export names the expired end (16_415, 34_920 B).
+// - Both grew by 244 B on 2026-12-20: editor_export, editor_get_export and
+//   editor_cancel_export say two asks the person leaves unanswered end asking in
+//   the session (16_659, 35_164 B).
 const EDITOR_RECIPE_POINTER_BYTES = 84
 const EDITOR_SESSION_TOOLS_BYTES = 11_955 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_757 + EDITOR_RECIPE_POINTER_BYTES + 85
@@ -2583,6 +2607,10 @@ const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_516 + EDITOR_RECIPE_POINTER_BYTE
 const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_318 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 16_097 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_460 + EDITOR_RECIPE_POINTER_BYTES + 85
+// - With the recipe pointer, measured after both landed (2026-12-20): exports on
+//   16_747 B, all four on 35_252 B.
+const EDITOR_SESSION_TOOLS_WITH_EXPORT_BYTES = 16_747 + 85
+const EDITOR_SESSION_TOOLS_WITH_FOUR_FEATURES_BYTES = 35_252 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([
@@ -2592,6 +2620,8 @@ describe("tool surface — wire budget (cloud, editor-session tools)", () => {
     ["crews and runs on", CREW_AND_RUNS, "cloud/editor-crew-runs", EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES],
     ["project reads on", PROJECTS, "cloud/editor-projects", EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES],
     ["all three on", ALL_FEATURES, "cloud/editor-crew-runs-projects", EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES],
+    ["exports on", EXPORT, "cloud/editor-export", EDITOR_SESSION_TOOLS_WITH_EXPORT_BYTES],
+    ["all four on", FOUR_FEATURES, "cloud/editor-crew-runs-projects-export", EDITOR_SESSION_TOOLS_WITH_FOUR_FEATURES_BYTES],
   ] as const)("%s: keeps every editor-session tool and the family under budget", async (_, features, fixture, budget) => {
     credits = true
     config.EDITOR_AGENT_FEATURES = [...features]

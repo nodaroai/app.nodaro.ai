@@ -160,6 +160,22 @@ More in `references/projects.md`.
 - A `null` beside a `removed_addresses` count is text withheld from you, not an empty caption: leave it as it is.
 - Some things no tool can check: how it sounds (levels, music against speech), lip sync, pacing. Name them, and ask the person to play those parts.
 
+<!-- needs: editor_export editor_get_export editor_cancel_export -->
+## Export the video
+
+Only when the person asks for the finished video:
+
+- Read the timeline with `editor_get_timeline` and call `editor_export` with its `revision` as `expect_revision`: exactly that timeline is exported. `size` and `quality` are optional.
+- The person allows exports once per session, in the editor. The first export reads `awaiting_person` until they press Allow there; you cannot allow it. Tell them it waits for them in the editor, and ask nothing else of them.
+- Follow it with `editor_get_export` every few seconds until it reads an end, and do not edit meanwhile. Ask the person to keep the editor tab in front.
+- `done`: the video is in the person's Media, named by its `asset` (`asset_id`, never an address). Tell them it is there; you can add it with its `asset_id` like any other file.
+- `declined`: the person said Not now. Do not ask again in this session (`409 exports_declined` refuses it anyway); they can export it themselves.
+- `expired`: they did not answer within ten minutes. Ask them in this conversation before you start another. Two asks left unanswered (expired, or cancelled by you while waiting) end asking in the session (`409 exports_unanswered`).
+- Cancel with `editor_cancel_export` only when the person asks.
+
+More refusals in `references/refusals.md`.
+
+<!-- end needs -->
 ## Report
 
 Tell the person, briefly:
@@ -169,6 +185,9 @@ Tell the person, briefly:
 - what each run charged, read from its `charged`, never an estimate of yours;
 <!-- end needs -->
 - what you could not check, and which parts to play;
+<!-- needs: editor_export editor_get_export editor_cancel_export -->
+- the exported video's name, when you made one, read from `editor_get_export`;
+<!-- end needs -->
 - that every change is a step in their editor's undo history.
 
 <!-- needs: close_editor_session -->

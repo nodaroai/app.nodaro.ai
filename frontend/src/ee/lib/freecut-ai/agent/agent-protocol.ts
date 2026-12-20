@@ -4,7 +4,7 @@
  * with the editor (FreeCut). Every message is `{ type, payload }`.
  *
  * Page → panel:
- * - INIT (`NODARO_AI_PANEL_INIT`) may carry seven more fields (`FramedInit`):
+ * - INIT (`NODARO_AI_PANEL_INIT`) may carry eight more fields (`FramedInit`):
  *   `agentLink`, an agent's single-use pairing token; `agentRejoin`
  *   `{ sessionId, credential }`, the session a reloaded tab was in and the
  *   credential to rejoin it with; `cloudProjectId`, the account project the
@@ -33,6 +33,29 @@
  *   page shows the panel. Sent at most once for each thing the person is asked;
  *   a page that does not know it ignores it.
  *
+ * Agent exports (where the page runs them: INIT `pageAbilities` names
+ * `agent-export`, and the editor's capabilities name `agent-export` too):
+ * - INIT `pageAbilities`: what the page itself can do for an agent session
+ *   (short words, at most 16; anything else is left out).
+ * - panel → page NODARO_AGENT_EXPORT `{ exportId, expectRevision, size,
+ *   quality, clientName }`: render the open project, upload the video to the
+ *   person's Media and add an "Exported" version (sent only once the person
+ *   allowed exports in the session).
+ * - panel → page NODARO_AGENT_EXPORT_CANCEL `{ exportId }`: stop it.
+ * - page → panel NODARO_AGENT_EXPORT_STATE `{ exportId, state, progress?,
+ *   reason?, by?, assetId?, version?, seconds?, width?, height? }`: how it
+ *   stands; the first one for an export answers its start (`rendering`, or
+ *   `failed` with the page's reason). Read only from the page that frames the
+ *   panel, on its origin; anything malformed, or for an export the panel does
+ *   not hold, is ignored (`export-page.ts`).
+ * - panel → page NODARO_AGENT_EXPORT_QUERY `{}`: sent by a panel that rejoined
+ *   its session (a reloaded panel frame). The page answers with the
+ *   NODARO_AGENT_EXPORT_STATE of the agent export it still runs, or
+ *   NODARO_AGENT_EXPORT_NONE `{}`; the panel takes the export over and goes on
+ *   reporting it. No answer within 3 s reads as none.
+ * NODARO_AI_PANEL_NEEDS_YOU is sent too while an export waits for the
+ * person's Allow and the page does not show the panel.
+ *
  * Panel ↔ editor, carried by the page's own relay: NODARO_RENDER_FRAMES →
  * FREECUT_FRAMES (buffers handed over), and FREECUT_IMPORT_RESULT for an
  * import that carried a `requestId`.
@@ -48,6 +71,14 @@ export const NODARO_AI_PANEL_NEEDS_YOU = "NODARO_AI_PANEL_NEEDS_YOU"
 export const NODARO_RENDER_FRAMES = "NODARO_RENDER_FRAMES"
 export const FREECUT_FRAMES = "FREECUT_FRAMES"
 export const FREECUT_IMPORT_RESULT = "FREECUT_IMPORT_RESULT"
+export const NODARO_AGENT_EXPORT = "NODARO_AGENT_EXPORT"
+export const NODARO_AGENT_EXPORT_CANCEL = "NODARO_AGENT_EXPORT_CANCEL"
+export const NODARO_AGENT_EXPORT_STATE = "NODARO_AGENT_EXPORT_STATE"
+export const NODARO_AGENT_EXPORT_QUERY = "NODARO_AGENT_EXPORT_QUERY"
+export const NODARO_AGENT_EXPORT_NONE = "NODARO_AGENT_EXPORT_NONE"
+
+/** What the page and the editor each name (INIT `pageAbilities`, the editor's capabilities) when they run an agent's export. */
+export const AGENT_EXPORT_CAPABILITY = "agent-export"
 
 /** The editor's capability (FREECUT_READY, passed on in INIT) that takes an agent's commands. */
 export const AGENT_SESSION_CAPABILITY = "agent-session"
@@ -89,6 +120,8 @@ export type FramedInit = AiPanelInitPayload & {
   readonly agentVersionOutcome?: AgentVersionOutcome
   readonly agentVersionReason?: AgentVersionReason
   readonly agentVersion?: number
+  /** What the page itself can do for an agent session (`agent-export`). */
+  readonly pageAbilities?: readonly string[]
 }
 
 export type AgentStateWord = "connecting" | "connected" | "refused" | "ended"
@@ -97,6 +130,9 @@ export type AgentStateWord = "connecting" | "connected" | "refused" | "ended"
 const TOKEN = /^[A-Za-z0-9_-]{16,200}$/
 const SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A page ability: a short word. */
+const ABILITY = /^[a-z0-9][a-z0-9-]{0,39}$/
+const ABILITIES_MAX = 16
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -112,7 +148,7 @@ function readPageLayout(value: unknown): PageLayout | undefined {
 /** The agent fields of an INIT payload, each only when well formed (anything else is left out). */
 export function readAgentFields(
   value: Record<string, unknown>,
-): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId" | "pageLayout" | "agentVersionOutcome" | "agentVersionReason" | "agentVersion"> {
+): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId" | "pageLayout" | "agentVersionOutcome" | "agentVersionReason" | "agentVersion" | "pageAbilities"> {
   const link = typeof value.agentLink === "string" && TOKEN.test(value.agentLink) ? value.agentLink : undefined
   const rejoin = isRecord(value.agentRejoin) ? value.agentRejoin : null
   const grant =
@@ -127,6 +163,10 @@ export function readAgentFields(
   const reason = outcome === "not_restored" && typeof value.agentVersionReason === "string" && VERSION_REASONS.has(value.agentVersionReason) ? (value.agentVersionReason as AgentVersionReason) : undefined
   // The version asked about: a whole number from 1, as a version is numbered.
   const version = typeof value.agentVersion === "number" && Number.isInteger(value.agentVersion) && value.agentVersion >= 1 && value.agentVersion <= 2_147_483_647 ? value.agentVersion : undefined
+  // The page's abilities: only short words, each once, at most 16 (a list that is not one is none).
+  const abilities = Array.isArray(value.pageAbilities)
+    ? [...new Set(value.pageAbilities.filter((a): a is string => typeof a === "string" && ABILITY.test(a)))].slice(0, ABILITIES_MAX)
+    : undefined
   return {
     ...(link ? { agentLink: link } : {}),
     ...(grant ? { agentRejoin: grant } : {}),
@@ -135,5 +175,6 @@ export function readAgentFields(
     ...(outcome ? { agentVersionOutcome: outcome } : {}),
     ...(reason ? { agentVersionReason: reason } : {}),
     ...(version !== undefined ? { agentVersion: version } : {}),
+    ...(abilities ? { pageAbilities: abilities } : {}),
   }
 }

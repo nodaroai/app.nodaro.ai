@@ -89,6 +89,8 @@ import { IMAGE_ASPECT_RATIO_VALUES, MODIFY_IMAGE_PROVIDERS } from "@nodaro/share
 import { resolveNormalizedImageGen } from "@nodaro/shared/credits"
 import { defaultImageModel } from "@nodaro/shared/model-catalog"
 import { UNSET_RATIO_IS_AUTO_EDIT_MODELS } from "../../lib/image-auto-aspect.js"
+import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
+import sharp from "sharp"
 
 // ---------------------------------------------------------------------------
 // Test app setup
@@ -1244,6 +1246,53 @@ describe("POST /v1/image-to-image", () => {
       await debitIdentifierFor({ imageUrl: "https://r2.nodaro.ai/in.png", prompt: "make it night", userId: VALID_UUID, aspectRatio: "1:1" })
       const queued = vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1] as { aspectRatio?: string }
       expect(queued.aspectRatio).toBe("1:1")
+    })
+
+    // Seedream 5.5's edit takes no "auto" at 3K (decided 2026-12-19): there
+    // "auto" or no ratio is sent the fixed ratio nearest the photo, else 1:1,
+    // and the size and price never move.
+    describe("Seedream 5.5's edit at 3K with 'auto' or no ratio", () => {
+      const at3K = { imageUrl: "https://r2.nodaro.ai/in.png", prompt: "make it night", userId: VALID_UUID, provider: "seedream-5-5-i2i", resolution: "3K" }
+      const servePhoto = async (width: number, height: number) => {
+        const png = await sharp({ create: { width, height, channels: 3, background: "#888" } }).png().toBuffer()
+        vi.mocked(fetchOwnMedia).mockImplementationOnce(async () => new Response(new Uint8Array(png), { status: 200 }))
+      }
+
+      it.each([undefined, "auto"])("a 3:4 photo is sent 3:4 (ratio %s), at 3K and its 3K price", async (aspectRatio) => {
+        await servePhoto(768, 1024)
+        const { identifier: debit, inputData } = await debitIdentifierFor({ ...at3K, aspectRatio })
+        expect(debit).toBe("seedream-5-5-i2i:3K:1ref")
+        expect(inputData).toMatchObject({ aspectRatio: "3:4", resolution: "3K" })
+        expect(lastQueued().aspectRatio).toBe("3:4")
+      })
+
+      it("a 1000x1000 photo is sent 1:1", async () => {
+        await servePhoto(1000, 1000)
+        const { inputData } = await debitIdentifierFor({ ...at3K, aspectRatio: "auto" })
+        expect(inputData.aspectRatio).toBe("1:1")
+      })
+
+      it.each([undefined, "auto"])("a photo whose size cannot be read is sent 1:1 (ratio %s), priced as the check priced it", async (aspectRatio) => {
+        const payload = { ...at3K, aspectRatio }
+        const { identifier: debit, inputData } = await debitIdentifierFor(payload)
+        expect(checkIdentifierFor(payload)).toBe(debit)
+        expect(debit).toBe("seedream-5-5-i2i:3K:1ref")
+        expect(inputData).toMatchObject({ aspectRatio: "1:1", resolution: "3K" })
+        expect(lastQueued().aspectRatio).toBe("1:1")
+      })
+
+      it("a named ratio is sent as named, and the photo is never read for it", async () => {
+        const { inputData } = await debitIdentifierFor({ ...at3K, aspectRatio: "16:9" })
+        expect(inputData.aspectRatio).toBe("16:9")
+        expect(fetchOwnMedia).not.toHaveBeenCalled()
+      })
+
+      it.each(["1K", "1.5K", "2K"])("at %s 'auto' is sent as before, and the photo is never read", async (resolution) => {
+        const { identifier: debit, inputData } = await debitIdentifierFor({ ...at3K, resolution, aspectRatio: "auto" })
+        expect(debit).toBe(`seedream-5-5-i2i:${resolution}:1ref`)
+        expect(inputData.aspectRatio).toBe("auto")
+        expect(fetchOwnMedia).not.toHaveBeenCalled()
+      })
     })
 
     // GPT Image 2 prices by size and renders every size at "auto": no ratio at

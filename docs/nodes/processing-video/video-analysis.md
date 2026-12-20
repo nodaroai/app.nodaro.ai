@@ -395,6 +395,13 @@ or ordered time ranges. Choose character, location or object references,
 change the total duration, cap each clip at 2–45 seconds and add writing instructions.
 The writer returns timed text prompts in a separate job.
 
+When the same music continues across adjacent shots, the writer describes it
+once for the clip and treats picture cuts separately from audio changes.
+Lyrics, musical changes and sound effects stay with their actions. For example,
+a door can slam over a continuing guitar riff. Use the writing instructions
+to request a deliberate pause or a change of song. The video model generates
+its own audio, so the result can still differ from the source.
+
 ## Limits
 
 - **Maximum duration:** 600 seconds (10 minutes) for any source. Enforced at

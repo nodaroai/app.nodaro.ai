@@ -157,6 +157,8 @@ export type StartResult =
   | { state: "starting" | "awaiting_person"; left: number; limitSet: boolean; limit: LimitState }
   | { refused: "quote_expired" | "quote_mismatch" }
   | { refused: "run_busy"; runId: string }
+  /** An export an agent started holds the tab. */
+  | { refused: "export_busy"; exportId: string }
   | { refused: "session_not_found" | "session_ended" }
 
 export type AllowResult =
@@ -348,13 +350,18 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
 
     async start(sessionId, { quoteId, planHash, meta }) {
       if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
-      const [outcome, a, b, limit, spent] = await run(RUN_START_SCRIPT, sessionId, quoteId, planHash, now(), meta.runId, JSON.stringify(meta), RUNS_KEPT)
+      const r = await client()
+      const reply = await io(() =>
+        r.eval(RUN_START_SCRIPT, 3, keys.session(sessionId), keys.runs(sessionId), keys.exports(sessionId), quoteId, planHash, String(now()), meta.runId, JSON.stringify(meta), String(RUNS_KEPT)),
+      )
+      const [outcome, a, b, limit, spent] = (Array.isArray(reply) ? reply : [reply]).map(str)
       const session = sessionRefusal(outcome!)
       if (session) return { refused: session }
       if (outcome === "starting" || outcome === "awaiting_person") {
         return { state: outcome, left: Math.max(0, int(a)), limitSet: b === "1", limit: limitOf(b === "1" ? limit : null, spent) }
       }
       if (outcome === "run_busy") return { refused: "run_busy", runId: a ?? "" }
+      if (outcome === "export_busy") return { refused: "export_busy", exportId: a ?? "" }
       if (outcome === "quote_mismatch") return { refused: "quote_mismatch" }
       return { refused: "quote_expired" }
     },

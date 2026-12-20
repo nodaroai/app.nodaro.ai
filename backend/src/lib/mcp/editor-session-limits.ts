@@ -96,6 +96,14 @@ export const RUNS_PER_MINUTE = 20
 /** A quote may be started this long after it was made, once. */
 export const QUOTE_TTL_S = 600
 
+/** An export an agent started. */
+export const EXPORT_ID_PATTERN = /^exp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** Exports one account may start in one clock hour. */
+export const EXPORTS_PER_HOUR = 10
+/** The frame sizes and qualities an export takes. */
+export const EXPORT_SIZES = ["project", "1080", "720"] as const
+export const EXPORT_QUALITIES = ["high", "standard"] as const
+
 /** The most projects one page of `list_editor_projects` holds, and how many when none is asked. */
 export const PROJECT_LIST_MAX = 50
 export const PROJECT_LIST_DEFAULT = 20

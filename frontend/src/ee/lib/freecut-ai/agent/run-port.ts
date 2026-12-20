@@ -29,6 +29,10 @@
  * address and name, from the session's own `add_media`), so a run can be asked
  * on one: an agent never gives an address. And it holds the gate that keeps an
  * agent's edits to a run's safe points (`run/gate.ts`).
+ *
+ * The page's agent exports (`export-flow.ts`) say here which export they hold,
+ * so an agent's run does not start while one waits or goes; they read here
+ * whether a run is held (`controls().held()`, `personBusy()`).
  */
 import type { AiPanelVideo } from "@nodaro/shared/media"
 import type { ApiResult, LimitState } from "./agent-api"
@@ -87,6 +91,8 @@ export interface RunControls {
   held(): string | null
   /** Runs are off, or the session ended: every run an agent started stops now, and nothing more is posted for it. */
   stopAgentRuns(): void
+  /** The person's own run is going, or the panel is busy with their edit (none: unknown, taken as not). */
+  personBusy?(): boolean
 }
 
 export type RunsOffered = "unknown" | "on" | "off"
@@ -121,6 +127,10 @@ export interface RunPort {
   /** Only the page saying again what is on screen (`layoutChanged`): the listener is called. */
   onLayout(listener: () => void): () => void
   readonly gate: EditGate
+  /** Where the page's agent exports say which export they hold (`export-flow.ts`); null: none can be held here. */
+  setExportHeld(held: (() => string | null) | null): void
+  /** The agent export held now (waiting for the person, or going): an agent's run cannot start meanwhile. */
+  exportHeld(): string | null
 }
 
 export interface AgentVideo extends AiPanelVideo {
@@ -136,6 +146,7 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
   let limit: LimitState | null = null
   let videos: readonly AgentVideo[] = []
   let shownVideos: readonly AgentVideo[] = NO_VIDEOS
+  let exportHeld: (() => string | null) | null = null
   const asked = new Set<string>()
   const listeners = new Set<() => void>()
   const layoutListeners = new Set<() => void>()
@@ -204,6 +215,10 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
       }
     },
     gate: createEditGate(clock),
+    setExportHeld: (next) => {
+      exportHeld = next
+    },
+    exportHeld: () => exportHeld?.() ?? null,
   }
 }
 

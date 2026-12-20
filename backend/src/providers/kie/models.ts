@@ -66,18 +66,22 @@ export const KLING_IMAGE_4_INPUT_ITEM_KIE_HUNDREDTHS = 50
 
 /**
  * What KIE bills for one Seedream 5.5 picture, in hundredths of a KIE credit so
- * sums are exact: 3.6 at 1K or 1.5K, 6.3 at 2K (the size sent as `size`), and
- * on an edit 1.44 more for each input image (kie.ai/seedream-5-5 and KIE's
- * price list, read 2026-11-11). `kieImageCostUsd` (image-cost.ts) records it
- * as the job's provider cost; the credit rows are built from it
- * (ee/billing/seedream-5-5-pricing.ts).
+ * sums are exact: 3.6 at 1K or 1.5K, 6.3 at 2K, 14.2 at 3K (the size sent as
+ * `size`), and on an edit 1.44 more for each input image (kie.ai/seedream-5-5
+ * and KIE's price list, read 2026-11-11; 3K read 2026-12-19).
+ * `kieImageCostUsd` (image-cost.ts) records it as the job's provider cost; the
+ * credit rows are built from it (ee/billing/seedream-5-5-pricing.ts).
  */
 export const SEEDREAM_5_5_KIE_HUNDREDTHS: Readonly<Record<Seedream55Resolution, number>> = {
   "1K": 360,
   "1.5K": 360,
   "2K": 630,
+  "3K": 1420,
 }
 export const SEEDREAM_5_5_INPUT_IMAGE_KIE_HUNDREDTHS = 144
+
+/** Seedream 5.5's sizes never offered to an image route: 3K (`routeExcludedResolutions`). */
+const SEEDREAM_5_5_ROUTE_EXCLUDED_RESOLUTIONS: readonly Seedream55Resolution[] = ["3K"]
 
 /**
  * What KIE bills for one FLUX 3 Klein picture, in hundredths of a KIE credit:
@@ -226,6 +230,14 @@ export interface KieModelConfig {
   // editImage in kie/image.ts): our `resolution` is sent under this key instead
   // (seedream-5-flash: `size`).
   resolutionParam?: string                 // KIE input key for resolution (default "resolution")
+  /**
+   * Image sizes (our `resolution` spelling, any case) this model renders on
+   * this provider only: a job at one of them is never offered to an image
+   * route (`imageRouteSizeSendable` in image-route-scope.ts, read at the
+   * admission), whatever the route answers. Seedream 5.5's 3K (decided
+   * 2026-12-19): the alternate route serves it at 1K and 2K only.
+   */
+  routeExcludedResolutions?: readonly string[]
   resolutionMap?: Record<string, string>   // our enum (480p/720p/1080p) → KIE value
   defaultResolution?: string               // KIE resolution value when none supplied
   supportsFastMode?: boolean               // emit pe_fast_mode from options
@@ -1186,8 +1198,10 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     extraParams: { aspect_ratio: "16:9", resolution: "1K", output_format: "png" },
   },
   // Seedream 5.5 — a different model from 5 Lite, Pro and Flash. Like Flash its
-  // size lever is KIE's `size` (1K / 1.5K / 2K, KIE default 2K), carried as our
-  // `resolution` and renamed by `resolutionParam`. Billed per image by size plus
+  // size lever is KIE's `size` (1K / 1.5K / 2K / 3K, KIE default 2K), carried as
+  // our `resolution` and renamed by `resolutionParam`. 3K (decided 2026-12-19)
+  // runs here only (`routeExcludedResolutions`), and the edit refuses "auto" or
+  // no ratio at 3K. Billed per image by size plus
   // a fixed amount for each input image of an edit (SEEDREAM_5_5_KIE_HUNDREDTHS
   // above; `kieImageCostUsd` records it). The text-to-image `aspect_ratio` is
   // REQUIRED and has no `auto`, so its default is a real ratio; the edit's own
@@ -1210,6 +1224,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     credits: SEEDREAM_5_5_KIE_HUNDREDTHS["2K"] / 100,
     cost: (SEEDREAM_5_5_KIE_HUNDREDTHS["2K"] / 100) * KIE_CREDIT_USD,  // 2K default; kieImageCostUsd records the size sent
     resolutionParam: "size",
+    routeExcludedResolutions: SEEDREAM_5_5_ROUTE_EXCLUDED_RESOLUTIONS,
     extraParams: { aspect_ratio: "16:9", resolution: SEEDREAM_5_5_DEFAULT_RESOLUTION },
   },
   "seedream-5-5-i2i": {
@@ -1223,6 +1238,9 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     imageParam: "image_urls",  // Array of URLs, 1–10
     maxInputImages: requestImageLimit("seedream-5-5-i2i"),
     resolutionParam: "size",
+    routeExcludedResolutions: SEEDREAM_5_5_ROUTE_EXCLUDED_RESOLUTIONS,
+    // "auto" is KIE's default here, and refused at 3K: a 3K edit still "auto"
+    // at the send goes as its first image's nearest ratio (native-auto-aspect.ts).
     extraParams: { aspect_ratio: "auto", resolution: SEEDREAM_5_5_DEFAULT_RESOLUTION },
   },
 

@@ -14,12 +14,12 @@ import { buildJobInputData } from "../lib/job-input-data.js"
 import { resolvedModelOfJob } from "../lib/job-resolved-model.js"
 import { applySnappedLevers } from "../lib/image-gen-normalize.js"
 import { sourceImageForAutoAspect } from "../lib/image-source-size.js"
-import { aspectRatioForLoraModel, imageJobPhotoUrl } from "../lib/image-auto-aspect.js"
+import { aspectRatioForLoraModel, imageJobPhotoUrl, imageToImageAspectRatio } from "../lib/image-auto-aspect.js"
 import { baseImageReservedSeats, imageInputLimitProblem } from "../lib/image-input-limit.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
 import { FLUX_LORA_CHARACTER_MODEL_ID, IMAGE_PROMPT_MAX, refusesImagesOverLimitOn } from "@nodaro/shared/models"
 import { normalizedImageGenModelId, resolveNormalizedImageGen } from "@nodaro/shared/credits"
-import { defaultImageModel, pricedSentImages, type ModelInputAdjustment } from "@nodaro/shared/model-catalog"
+import { defaultImageModel, nativeAutoAspectRefusedAt, pricedSentImages, type ModelInputAdjustment } from "@nodaro/shared/model-catalog"
 import { assembleImageInput, type AssembleImageInput } from "@nodaro/prompts/assembly"
 import { REFERENCE_RULES, REFERENCE_RULES_MULTI_PERSON } from "@nodaro/prompts/doctrine"
 import { backendHybridRoles } from "../lib/reference-format.js"
@@ -394,12 +394,26 @@ export async function planImageJob(args: {
   // (`normalizedImageGenModelId`). The CHECK ran before the size was known and
   // priced the same tier — the ratio is not a pricing dimension on any such
   // model (pinned in @nodaro/shared). No photo: "auto" snaps as it always has.
+  const sentModelId = normalizedImageGenModelId({ provider, refCount: sentImages, swapToI2i: true })
+  // No ratio named, with images sent, at a size where the edit model's own
+  // "auto" is refused (Seedream 5.5's edit at 3K): the ratio is asked as
+  // "auto", by /v1/image-to-image's own rule (`imageToImageAspectRatio`), so
+  // it is chosen here from the first image and the job records the ratio
+  // sent, not only the provider call (decided 2026-12-19). Every other size
+  // and model keeps no ratio, as before; the ratio never prices.
+  const aspectRatioAsked =
+    !resolvedLora && sentImages > 0 && nativeAutoAspectRefusedAt(sentModelId, rawResolution)
+      ? imageToImageAspectRatio(sentModelId, rawAspectRatio)
+      : rawAspectRatio
   const sourceImage = resolvedLora
     ? undefined
     : await sourceImageForAutoAspect(
-        normalizedImageGenModelId({ provider, refCount: sentImages, swapToI2i: true }),
-        rawAspectRatio,
+        sentModelId,
+        aspectRatioAsked,
         imageJobPhotoUrl({ baseImageUrl, referenceImageUrls: queueReferenceImageUrls }),
+        false,
+        // The size asked: Seedream 5.5's edit takes no "auto" at 3K.
+        rawResolution,
       )
   const normalized = resolveNormalizedImageGen({
     // Pass the RAW provider — the shared helper decides the T2I→I2I swap
@@ -407,7 +421,7 @@ export async function planImageJob(args: {
     // job is sent to below, so the model sent, this DEBIT, the preHandler
     // CHECK and the workflow orchestrator all come from one decision.
     provider,
-    aspectRatio: rawAspectRatio,
+    aspectRatio: aspectRatioAsked,
     quality: rawQuality,
     resolution: rawResolution,
     renderingSpeed,

@@ -157,17 +157,19 @@ export async function probeImageDisplaySize(url: string): Promise<SourceImageSiz
 
 /**
  * The source size an image request needs, or undefined without any I/O when
- * it would not be used: only "auto" that keeps the photo's shape, or a masked
- * edit on a model that follows its photo, reads it (`sourceImageSizeNeeded`),
- * and only for a real url.
+ * it would not be used: only "auto" that keeps the photo's shape (at the size
+ * the request asks, `resolution`: Seedream 5.5's edit takes no "auto" at 3K),
+ * or a masked edit on a model that follows its photo, reads it
+ * (`sourceImageSizeNeeded`), and only for a real url.
  */
 export async function sourceImageForAutoAspect(
   modelId: string | undefined,
   aspectRatio: unknown,
   imageUrl: unknown,
   masked = false,
+  resolution?: unknown,
 ): Promise<SourceImageSize | undefined> {
-  if (!sourceImageSizeNeeded(modelId, aspectRatio, masked)) return undefined
+  if (!sourceImageSizeNeeded(modelId, aspectRatio, masked, resolution)) return undefined
   if (typeof imageUrl !== "string" || imageUrl.length === 0) return undefined
   return probeImageDisplaySize(imageUrl)
 }

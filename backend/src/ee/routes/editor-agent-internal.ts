@@ -31,7 +31,8 @@ import {
 import { commandIdsOf, editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type SessionStore, type SessionView } from "../lib/editor-agent/sessions.js"
-import { runsOn } from "../lib/editor-agent/run-kinds.js"
+import { exportsOn, runsOn } from "../lib/editor-agent/run-kinds.js"
+import { editorAgentExports, type ExportStore } from "../lib/editor-agent/export-store.js"
 import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
 import { EDITOR_ID_PATTERN, showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
@@ -198,6 +199,9 @@ export interface EditorAgentInternalRouteDeps {
   runsOn?: boolean
   /** Whether project reads and sessions on a version are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
   projectsOn?: boolean
+  exports?: ExportStore
+  /** Whether agent-started exports are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
+  exportsOn?: boolean
 }
 
 export async function editorAgentInternalRoutes(app: FastifyInstance, deps: EditorAgentInternalRouteDeps = {}): Promise<void> {
@@ -207,6 +211,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
   const withRuns = deps.runsOn ?? runsOn()
   const runs = () => deps.runs ?? editorAgentRuns()
   const withProjects = deps.projectsOn ?? editorAgentFeatureOn("projects")
+  const withExports = deps.exportsOn ?? exportsOn()
+  const exports = () => deps.exports ?? editorAgentExports()
   // Frames cost the tab a render and this server storage: a tighter limit than other commands, asked only of frames.
   const framesLimit = app.createRateLimit({
     max: FRAMES_COMMANDS_PER_MINUTE,
@@ -277,7 +283,10 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       // Where projects are on, a session opened on a version names it and what the person chose.
       const versionShown = withProjects ? sessionVersionView(record) : null
       // The tab's media reports reach the agent only as known codes and checked ids (media-adds-shown.ts).
-      const shown = { ...(crewOn ? view : withoutCrew(view)), mediaAdds: shownMediaAdds(view.mediaAdds), ...(versionShown ? { version: versionShown } : {}) }
+      const base = { ...(crewOn ? view : withoutCrew(view)), mediaAdds: shownMediaAdds(view.mediaAdds), ...(versionShown ? { version: versionShown } : {}) }
+      // Where exports are on: the session's newest export (still named the hour an ended session is kept).
+      if (withExports && record.state !== "ended") await exports().expireDue(record.sessionId)
+      const shown = withExports ? { ...base, export: (await exports().sessionExports(record.sessionId, { afterEnd: record.state === "ended" })).newest } : base
       if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
       // Where runs are on: the session's newest run (still named the hour an ended session is kept), and whether the person's own run is on.
       const { newest, personRun } = await runs().sessionRuns(record.sessionId, { afterEnd: record.state === "ended" })

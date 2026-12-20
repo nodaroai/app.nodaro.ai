@@ -1,6 +1,6 @@
 /**
  * What makes Seedream 5.5 price differently from the other Seedream models: its
- * size (1K, 1.5K or 2K), and on an edit the number of input images as well.
+ * size (1K, 1.5K, 2K or 3K), and on an edit the number of input images as well.
  *
  * Only the ids and levers live in this published package. The rates and the
  * formula are `backend/src/ee/billing/seedream-5-5-pricing.ts`.
@@ -10,9 +10,30 @@ export const SEEDREAM_5_5_T2I = "seedream-5-5"
 export const SEEDREAM_5_5_I2I = "seedream-5-5-i2i"
 export type Seedream55Model = typeof SEEDREAM_5_5_T2I | typeof SEEDREAM_5_5_I2I
 
-/** The sizes it renders, smallest first; the provider names the field `size`. */
-export const SEEDREAM_5_5_RESOLUTIONS = ["1K", "1.5K", "2K"] as const
+/**
+ * The sizes it renders, smallest first; the provider names the field `size`.
+ * 3K (about 8 MP: 2880x2880 at 1:1, 3840x2160 at 16:9) joined on 2026-12-19.
+ */
+export const SEEDREAM_5_5_RESOLUTIONS = ["1K", "1.5K", "2K", "3K"] as const
 export type Seedream55Resolution = (typeof SEEDREAM_5_5_RESOLUTIONS)[number]
+
+/**
+ * The sizes at which the edit's own "auto" ratio renders (the provider's
+ * default there). At 3K the provider refuses "auto" and no ratio alike, so a
+ * 3K edit asking either is sent the ratio nearest its first input image, or
+ * 1:1 when that image's size cannot be read (decided 2026-12-19; the catalog's
+ * `nativeAutoAspect`).
+ */
+export const SEEDREAM_5_5_NATIVE_AUTO_RESOLUTIONS: readonly Seedream55Resolution[] = ["1K", "1.5K", "2K"]
+
+/**
+ * The sizes a run gets only by naming them (the catalog's
+ * `resolutionsByNameOnly`): "8K", which runs at a model's largest size, and
+ * MCP's largest size at or below the one asked never land on them, so a
+ * request that ran at 2K before 3K was offered keeps its size and its price
+ * (decided 2026-12-19).
+ */
+export const SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS: readonly Seedream55Resolution[] = ["3K"]
 
 /**
  * The size a run renders when it names none: the provider's own default, and

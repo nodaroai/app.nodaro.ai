@@ -18,6 +18,7 @@ import {
   REJOIN_SCRIPT,
 } from "../scripts.js"
 import type { EditorAgentRedis } from "../sessions.js"
+import { endExportsTwin, exportScriptTwin } from "./fake-export-scripts.js"
 import { endRunsTwin, runScriptTwin } from "./fake-run-scripts.js"
 
 /** `VERSION_OUTCOME_LUA`: the outcome (and reason) a pairing said, written only when the version it asked about is the session's and none is held. */
@@ -239,7 +240,7 @@ export class FakeRedisServer {
       return ["paired", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? "", crew]
     }
     if (script === END_SCRIPT) {
-      const [sessionKey, liveKey, addsKey, crewKey, runsKey] = keys
+      const [sessionKey, liveKey, addsKey, crewKey, runsKey, exportsKey] = keys
       const [reason, by, now, keep] = argv
       const s = this.hash(sessionKey, false)
       if (!s || !s.get("state")) return ["missing"]
@@ -254,6 +255,13 @@ export class FakeRedisServer {
         endRunsTwin(runs, now)
         if (runs.size === 0) this.del(runsKey)
         else this.expireMs(runsKey, Number(keep) * 1000)
+      }
+      // The exports' records too: going ones interrupted, the allowance and the tab let go.
+      const exports = exportsKey ? this.hash(exportsKey, false) : undefined
+      if (exports && exportsKey) {
+        endExportsTwin(exports, now)
+        if (exports.size === 0) this.del(exportsKey)
+        else this.expireMs(exportsKey, Number(keep) * 1000)
       }
       return ["ended", s.get("userId") ?? "", s.get("pairHash") ?? ""]
     }
@@ -317,6 +325,26 @@ export class FakeRedisServer {
       argv,
     )
     if (run !== undefined) return run
+    const exported = exportScriptTwin(
+      {
+        hash: (key, create) => this.hash(key, create),
+        pexpire: (key, ms) => this.expireMs(key, ms),
+        expire: (key, seconds) => this.expireMs(key, seconds * 1000),
+        get: (key) => this.string(key),
+        put: (key, value) => {
+          this.live(key)
+          this.data.set(key, { kind: "string", value })
+        },
+        putFor: (key, value, ms) => {
+          this.data.set(key, { kind: "string", value })
+          this.expiries.set(key, this.clock() + ms)
+        },
+      },
+      script,
+      keys,
+      argv,
+    )
+    if (exported !== undefined) return exported
     throw new Error("fake redis: unknown script")
   }
 

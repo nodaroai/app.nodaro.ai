@@ -220,6 +220,9 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   editor_stop_run: none(MADE),
   list_editor_projects: none(READ),
   get_editor_project: none(READ),
+  editor_export: none(EDITOR_TAB),
+  editor_get_export: none(MADE),
+  editor_cancel_export: none(MADE),
 
   // ── Entities: the library is the caller's; making a sheet runs the node ──
   list_characters: none(READ),

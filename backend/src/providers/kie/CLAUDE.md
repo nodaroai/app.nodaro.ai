@@ -1516,7 +1516,7 @@ Not all models use `aspect_ratio` — getting this wrong causes silent failures 
 | Flux (all variants) | `resolution` | `"1K"`, `"2K"` |
 | Seedream 5 Flash (T2I + I2I) | **`size`** — our `resolution`, renamed on the wire by `resolutionParam: "size"` in `models.ts` (`image.ts` `applyResolutionParam`, both lanes) | `"1K"`, `"2K"` offered (schema also has `"1.5K"`, not offered); flat price at every size |
 | MiniMax H3 Image (T2I + edit) | `resolution` | `"1K"`, `"2K"` (default), `"4K"` at every ratio; 1K and 2K cost the same |
-| Seedream 5.5 (T2I + I2I) | **`size`**, as Flash | `"1K"`, `"1.5K"`, `"2K"` (default, and KIE's): priced per size, 1K and 1.5K the same (see the wire notes below) |
+| Seedream 5.5 (T2I + I2I) | **`size`**, as Flash | `"1K"`, `"1.5K"`, `"2K"` (default, and KIE's), `"3K"`: priced per size, 1K and 1.5K the same; the edit takes no `auto` at 3K (see the wire notes below) |
 | FLUX 3 Klein (T2I + edit) | `resolution` | `"1K"` (default, and KIE's), `"2K"`, `"4K"` at every ratio; priced per size, the same on both endpoints |
 | Kling Image 4.0 (both ids) | `resolution`, **lowercase** on the wire | `"2k"` (default), `"4k"`, `"8k"`; ours are uppercase (`2K`/`4K`/`8K`). No 1K. Only this model lists 8K (see the wire notes below) |
 | Other image models | Not supported | — |
@@ -1821,19 +1821,34 @@ a pipeline pin), in `generateImage` here (`GPT_IMAGE_T2I_TO_I2I`,
 `image-edit-sibling.ts`), since the
 text-to-image schema has no image field at all.
 
-- `size` is `1K`, `1.5K` or `2K` (KIE's default). It is our `resolution`, renamed
+- `size` is `1K`, `1.5K`, `2K` (KIE's default) or `3K` (about 8 MP, added
+  2026-12-19). It is our `resolution`, renamed
   by `resolutionParam: "size"`; the catalog's `defaultResolution` and every place
-  that fills an unset size read `SEEDREAM_5_5_DEFAULT_RESOLUTION` (2K). `1.5K` is
-  a size label no other model lists: it is in the routes' vocabulary
-  (`IMAGE_RESOLUTION_VALUES`), and `normalizeModelInput` moves it on any other
-  model to a size that model lists.
+  that fills an unset size read `SEEDREAM_5_5_DEFAULT_RESOLUTION` (2K). `1.5K` and
+  `3K` are size labels no other model lists: they are in the routes' vocabulary
+  (`IMAGE_RESOLUTION_VALUES`), and `normalizeModelInput` moves them on any other
+  model to a size that model lists. `3K` is reached only by name
+  (`resolutionsByNameOnly`): 8K (`largestSizeFor8K`) and MCP's snap down from a
+  larger size (`normalizeResolution`) still land on 2K, and no quality preset
+  names it. It runs on KIE only: `routeExcludedResolutions: ["3K"]` keeps a 3K
+  job, by its price id or its stated size, off every image route
+  (`imageRouteSizeSendable`, read at the admission), since the alternate route
+  serves 1K and 2K only.
 - `aspect_ratio` is REQUIRED on text to image and has no `auto`: the catalog lists
   the eight real ratios, so `auto` (an unset Generate Image ratio) becomes the
   ratio nearest a photo, else 1:1, and the config's default is 16:9. The edit lists
   `auto` first (KIE's default there); an image-to-image request naming no ratio
   runs at `auto` (`UNSET_RATIO_IS_AUTO_EDIT_MODELS`). Whether the edit's `auto`
   keeps a portrait photo's shape is not yet measured: if it renders square, give
-  the entry `autoAspectFromSourceImage`.
+  the entry `autoAspectFromSourceImage`. At `3K` KIE refuses `auto` and a missing
+  ratio alike (decided 2026-12-19): the edit's catalog `nativeAutoAspect` lists
+  the sizes its own auto is taken at (1K, 1.5K, 2K), and at any other size
+  `normalizeModelInput` turns `auto` into the listed ratio nearest the first
+  input image (read before the run is priced, as for a model with no auto), else
+  1:1; `applyNativeAutoAspect` (`native-auto-aspect.ts`) does the same at the
+  send for any lane that still sends `auto` or no ratio there (an entity route,
+  a pipeline pin, the config's own `auto` default). Neither moves the size or
+  the price.
 - `output_format` `png` (sent as nothing) or `jpeg`; `background` `auto`, `opaque`
   or `transparent`, the last only with PNG (`TRANSPARENT_OUTPUT_FORMATS` moves it
   to `auto` with JPEG, before the run is priced).
@@ -1871,8 +1886,8 @@ text-to-image schema has no image field at all.
   fill on a request (`baseImageReservedSeats`). A workflow run prices and sends
   the first 10 (the assembler's reference cap, then `maxInputImages`), so a
   saved graph keeps running; the price id counts no more than 10.
-- Billing: 3.6 KIE credits per picture at 1K or 1.5K, 6.3 at 2K, plus 1.44 for
-  each input image of an edit (`SEEDREAM_5_5_KIE_HUNDREDTHS`, `models.ts`). Rows
+- Billing: 3.6 KIE credits per picture at 1K or 1.5K, 6.3 at 2K, 14.2 at 3K,
+  plus 1.44 for each input image of an edit (`SEEDREAM_5_5_KIE_HUNDREDTHS`, `models.ts`). Rows
   in `ee/billing/seedream-5-5-pricing.ts`
   (`seedream-5-5:<size>`, `seedream-5-5-i2i:<size>:<N>ref`), every path that
   reserves counting the images through `pricedSentImages` /

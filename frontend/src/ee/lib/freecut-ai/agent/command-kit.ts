@@ -18,6 +18,7 @@ import type { Clock } from "./agent-stream"
 import type { composeSheet } from "./contact-sheet"
 import type { fetchMedia } from "./media-fetch"
 import type { RunPort } from "./run-port"
+import type { ExportFlow } from "./export-flow"
 import type { GateSlot } from "../run/gate"
 import { isAgentId } from "../crew/crew-looks"
 
@@ -72,6 +73,10 @@ export interface CommandContext {
   readonly crew?: SessionCrew
   /** The page's run port (`run-port.ts`): agent runs, and the gate an agent's edits wait at during one. None: no runs here. */
   readonly runs?: RunPort
+  /** The page's agent exports (`export-flow.ts`). None: no exports here. */
+  readonly exports?: ExportFlow
+  /** What the page itself can do for an agent session (INIT `pageAbilities`). */
+  readonly pageAbilities?: () => readonly string[]
 }
 
 /** Kept back from the agent's budget, so the answer reaches the server before the agent stops waiting. */

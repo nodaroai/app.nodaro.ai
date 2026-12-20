@@ -17,10 +17,9 @@
  *  - every tool name the recipe uses is a registered tool (a rename fails);
  *  - no text holds a credit figure, a web address or a marker.
  *
- * The export part of the path is not written yet: its tools do not exist. It
- * goes between "Check before you say it is done" and "Report", in a block of
- * its own that needs those tools, with its reference file, and a row in each
- * case below.
+ * The export part of the path sits between "Check before you say it is done"
+ * and "Report", in a block of its own that needs the three export tools, with
+ * its refusals in `references/refusals.md`.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
@@ -62,11 +61,11 @@ function filesOf(dir: string): string[] {
 }
 const REFERENCE_FILES = filesOf(RECIPE_DIR)
 
-type Feature = "crew" | "runs" | "projects"
+type Feature = "crew" | "runs" | "projects" | "export"
 const EDITOR: Scope[] = ["editor:read", "editor:write"]
 const UPLOADS: Scope[] = ["assets:read", "assets:write"]
 const EVERYTHING_ELSE: Scope[] = ["workflows:read", "workflows:write", "workflows:execute", "jobs:read", "assets:read", "assets:write", "credits:read", "apps:read"]
-const ALL: Feature[] = ["crew", "runs", "projects"]
+const ALL: Feature[] = ["crew", "runs", "projects", "export"]
 
 /** The headings of the body, in order, as each case is to be served them. */
 const H = {
@@ -81,6 +80,7 @@ const H = {
   runs: "Edit with AI",
   projects: "Projects and versions",
   check: "Check before you say it is done",
+  exports: "Export the video",
   report: "Report",
 } as const
 
@@ -102,6 +102,7 @@ const BASE = [H.rules, H.files, H.open, H.read, H.add, H.edit, H.look, H.check, 
 const withCrew = (h: string[]) => [...h.slice(0, 3), H.crew, ...h.slice(3)]
 const withRuns = (h: string[]) => [...h.slice(0, h.indexOf(H.look) + 1), H.runs, ...h.slice(h.indexOf(H.look) + 1)]
 const withProjects = (h: string[]) => [...h.slice(0, h.indexOf(H.check)), H.projects, ...h.slice(h.indexOf(H.check))]
+const withExport = (h: string[]) => [...h.slice(0, h.indexOf(H.report)), H.exports, ...h.slice(h.indexOf(H.report))]
 
 const CASES: Array<[name: string, edition: "cloud" | "community", scopes: Scope[], features: Feature[], served: Served | null]> = [
   // Where open_editor_session is not listed, the recipe does not exist for the session.
@@ -116,14 +117,17 @@ const CASES: Array<[name: string, edition: "cloud" | "community", scopes: Scope[
   ["cloud, editor scopes, crew", "cloud", EDITOR, ["crew"], base({ headings: withCrew(BASE), files: ["references/crew-and-shows.md", "references/refusals.md"], showBeforeEdit: true })],
   ["cloud, editor scopes, runs", "cloud", EDITOR, ["runs"], base({ headings: withRuns(BASE), files: ["references/refusals.md", "references/runs.md"] })],
   ["cloud, editor scopes, projects", "cloud", EDITOR, ["projects"], base({ headings: withProjects(BASE), files: ["references/projects.md", "references/refusals.md"] })],
+  ["cloud, editor scopes, export", "cloud", EDITOR, ["export"], base({ headings: withExport(BASE), files: ["references/refusals.md"] })],
+  // editor:read alone with exports on: only following one is listed, so nothing of the export block is served.
+  ["cloud, editor:read only, export", "cloud", ["editor:read"], ["export"], base({ headings: READ_ONLY, files: ["references/refusals.md"] })],
   [
     "cloud, editor scopes and uploads, every switch",
     "cloud",
     [...EDITOR, ...EVERYTHING_ELSE],
     ALL,
-    base({ headings: withProjects(withRuns(withCrew(BASE))), files: REFERENCE_FILES, uploads: true, browse: true, showBeforeEdit: true }),
+    base({ headings: withExport(withProjects(withRuns(withCrew(BASE)))), files: REFERENCE_FILES, uploads: true, browse: true, showBeforeEdit: true }),
   ],
-  ["cloud, editor scopes, every switch", "cloud", EDITOR, ALL, base({ headings: withProjects(withRuns(withCrew(BASE))), files: REFERENCE_FILES, showBeforeEdit: true })],
+  ["cloud, editor scopes, every switch", "cloud", EDITOR, ALL, base({ headings: withExport(withProjects(withRuns(withCrew(BASE)))), files: REFERENCE_FILES, showBeforeEdit: true })],
   // editor:read alone with every switch: the crew can be declared (editor:read), but no edit, no run (its start needs editor:write).
   ["cloud, editor:read only, every switch", "cloud", ["editor:read"], ALL, base({ headings: withProjects(withCrew(READ_ONLY)), files: ["references/crew-and-shows.md", "references/projects.md", "references/refusals.md"] })],
 ]
@@ -155,6 +159,7 @@ function expectServedTrue(text: string, listed: ReadonlySet<string>) {
   if (!listed.has("editor_get_run")) expect(text.match(/\bruns?\b|Edit with AI/gi), "run words with runs off").toBeNull()
   if (!listed.has("editor_run_ai_edit")) expect(text.match(/Edit with AI|\bspen[dt]/gi), "spending a run with no run to start").toBeNull()
   if (!listed.has("list_editor_projects")) expect(text.match(/\bversions?\b/gi), "versions with project reads off").toBeNull()
+  if (!listed.has("editor_export")) expect(text.match(/\bexport(?:s|ed|ing)?\b/gi), "export words with exports off").toBeNull()
   expect(text).not.toMatch(/<!--|needs:/)
   expect(text).not.toMatch(/\n\n\n/)
 }
@@ -250,6 +255,10 @@ describe(`${EDITOR_AGENT_RECIPE}: what it names`, () => {
     "file_too_large", "projects_rate_limited", "busy", "project_unreadable", "storage_limit_exceeded",
     "unsupported_type", "wrong_kind", "request_failed", "unreadable_answer", "fetch_failed", "invalid_url", "import_failed",
     "unsupported_content_type", "upload_in_progress", "too_many_uploads", "upload_unavailable", "invalid_form",
+    // Exports.
+    "size", "quality", "asset", "export_id", "expired", "export_revision_changed", "exports_declined", "exports_unanswered",
+    "export_unavailable_here", "export_busy", "nothing_to_export", "media_missing", "export_busy_editor", "export_not_started",
+    "export_failed", "exports_rate_limited", "export_not_found",
   ])
   const rawTexts = (): Array<[string, string]> => [["RECIPE.md", loadRecipe(EDITOR_AGENT_RECIPE)!], ...REFERENCE_FILES.map((f): [string, string] => [f, loadRecipeFile(EDITOR_AGENT_RECIPE, f)!])]
 

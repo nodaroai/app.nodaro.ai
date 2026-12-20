@@ -94,6 +94,28 @@ describe("normalizeResolution", () => {
   })
 })
 
+describe("normalizeResolution — a size offered only by name (Seedream 5.5's 3K, decided 2026-12-19)", () => {
+  const seedream = ["1K", "1.5K", "2K", "3K"]
+  const byName = ["3K"]
+
+  it("is kept when asked by name, in any case", () => {
+    expect(normalizeResolution("3K", seedream, byName)).toBe("3K")
+    expect(normalizeResolution("3k", seedream, byName)).toBe("3K")
+  })
+
+  it("is never reached by snapping down from a larger size", () => {
+    expect(normalizeResolution("4K", seedream, byName)).toBe("2K")
+    expect(normalizeResolution("8K", seedream, byName)).toBe("2K")
+    expect(normalizeResolution("16K", seedream, byName)).toBe("2K")
+    expect(normalizeResolution("2K", seedream, byName)).toBe("2K")
+  })
+
+  it("3K asked of a model without it snaps as any unlisted size", () => {
+    expect(normalizeResolution("3K", ["1K", "2K", "4K"])).toBe("2K")
+    expect(normalizeResolution("3K", ["1K", "2K"])).toBe("2K")
+  })
+})
+
 describe("normalizeQuality", () => {
   const supportedMedHigh = ["medium", "high"] as const
   const supportedTurbo = ["TURBO", "BALANCED", "QUALITY"] as const

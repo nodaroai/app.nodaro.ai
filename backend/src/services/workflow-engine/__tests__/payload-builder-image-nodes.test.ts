@@ -847,6 +847,55 @@ describe("Seedream 5.5 in a workflow run", () => {
     expect(r.modelIdentifier).toBe("seedream-5-5-i2i:2K:1ref")
   })
 
+  // 3K (decided 2026-12-19): the edit takes no "auto" there, so "auto" (the
+  // node's unset ratio) goes as the fixed ratio nearest the photo, else 1:1;
+  // the size and the price never move.
+  describe("at 3K", () => {
+    const portrait = { width: 768, height: 1024 }
+    const square = { width: 1000, height: 1000 }
+
+    it("Generate Image sends and prices 3K", () => {
+      const r = buildPayload(node("generate-image", { prompt: "a red bicycle", provider: "seedream-5-5", resolution: "3K", aspectRatio: "21:9" }), "j", {}, "u")
+      expect(r.payload).toMatchObject({ resolution: "3K", aspectRatio: "21:9" })
+      expect(r.modelIdentifier).toBe("seedream-5-5:3K")
+    })
+
+    it("Modify Image with auto: the photo's nearest ratio (3:4, 1:1), else 1:1, at 3K and its 3K price", () => {
+      const modify = (aspectRatio: string | undefined, sourceImage?: { width: number; height: number }) => buildPayload(
+        node("modify-image", { prompt: "make it night", provider: "seedream-5-5-i2i", resolution: "3K", aspectRatio }),
+        "j", { imageUrl: SRC }, "u", sourceImage ? { sourceImage } : undefined,
+      )
+      for (const aspectRatio of ["auto", undefined]) {
+        expect(modify(aspectRatio, portrait).payload.aspectRatio, String(aspectRatio)).toBe("3:4")
+        expect(modify(aspectRatio, square).payload.aspectRatio, String(aspectRatio)).toBe("1:1")
+        expect(modify(aspectRatio).payload.aspectRatio, String(aspectRatio)).toBe("1:1")
+        expect(modify(aspectRatio, portrait).payload.resolution).toBe("3K")
+        expect(modify(aspectRatio, portrait).modelIdentifier).toBe("seedream-5-5-i2i:3K:1ref")
+        expect(modify(aspectRatio).modelIdentifier).toBe("seedream-5-5-i2i:3K:1ref")
+      }
+      // A named ratio is never replaced.
+      expect(modify("16:9", portrait).payload.aspectRatio).toBe("16:9")
+    })
+
+    it("Generate Image with references and auto: priced and sent as the edit, at the photo's ratio", () => {
+      const r = buildPayload(
+        node("generate-image", { prompt: "a red bicycle", provider: "seedream-5-5", resolution: "3K", aspectRatio: "auto" }),
+        "j", { referenceImageUrls: [REF] }, "u", { sourceImage: portrait },
+      )
+      expect(r.payload.model).toBe("seedream-5-5-i2i")
+      expect(r.payload.aspectRatio).toBe("3:4")
+      expect(r.modelIdentifier).toBe("seedream-5-5-i2i:3K:1ref")
+    })
+
+    it("the run reads the photo's size only where it is used: auto at 3K", () => {
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-5-i2i", resolution: "3K", aspectRatio: "auto" }), { imageUrl: SRC })).toBe(SRC)
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-5-i2i", resolution: "2K", aspectRatio: "auto" }), { imageUrl: SRC })).toBeUndefined()
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-5-i2i", resolution: "3K", aspectRatio: "3:4" }), { imageUrl: SRC })).toBeUndefined()
+      expect(generateImageMayUsePhotoSize(node("generate-image", { provider: "seedream-5-5-i2i", resolution: "3K", aspectRatio: "auto" }))).toBe(true)
+      expect(generateImageMayUsePhotoSize(node("generate-image", { provider: "seedream-5-5-i2i", resolution: "2K", aspectRatio: "auto" }))).toBe(false)
+    })
+  })
+
   it("a prompt shorter than the model takes is refused before any job row", () => {
     expect(() => buildPayload(node("generate-image", { prompt: "cat", provider: "seedream-5-5" }), "j", {}, "u")).toThrow(/at least 5 characters/)
     expect(() => buildPayload(node("modify-image", { prompt: "red", provider: "seedream-5-5-i2i" }), "j", { imageUrl: SRC }, "u")).toThrow(/at least 5 characters/)

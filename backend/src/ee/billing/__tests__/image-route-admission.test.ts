@@ -230,6 +230,28 @@ describe("admitRoutedImage (the route's price)", () => {
     expect(acceptsImage).not.toHaveBeenCalled()
   })
 
+  it("never offers Seedream 5.5 at 3K, which the default provider alone renders (decided 2026-12-19); 2K is offered as before", async () => {
+    expect(imageRoutePriceIdMayRoute("seedream-5-5:3K")).toBe(false)
+    expect(imageRoutePriceIdMayRoute("seedream-5-5-i2i:3K:2ref")).toBe(false)
+    expect(imageRoutePriceIdMayRoute("seedream-5-5:2K")).toBe(true)
+    // Asked by price id: nothing is read.
+    expect(await admitRoutedImage({ jobId: JOB, priceId: "seedream-5-5:3K" })).toBeNull()
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: "seedream-5-5-i2i:3K:1ref", heldCredits: 44 })).toBeNull()
+    expect(h.reads).toBe(0)
+    // A job whose price id names no size still states its own: 3K there is never offered either.
+    h.job = jobRow({ input_data: { provider: "seedream-5-5", prompt: "a cat", resolution: "3K", aspectRatio: "16:9" } })
+    expect(await admitRoutedImage({ jobId: JOB, priceId: "seedream-5-5" })).toBeNull()
+    h.job = jobRow({ input_data: { provider: "seedream-5-5-i2i", prompt: "a cat", resolution: "3k", aspectRatio: "3:4", referenceImageUrls: ["https://cdn.example/r.png"] } })
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: "seedream-5-5-i2i", heldCredits: 44 })).toBeNull()
+    expect(acceptsImage).not.toHaveBeenCalled()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    expect(h.updates).toEqual([])
+    // The same job at 2K is offered.
+    h.job = jobRow({ input_data: { provider: "seedream-5-5", prompt: "a cat", resolution: "2K", aspectRatio: "16:9" } })
+    await admitRoutedImage({ jobId: JOB, priceId: "seedream-5-5:2K" })
+    expect(acceptsImage.mock.calls[0]![0]).toMatchObject({ model: "seedream-5-5", resolution: "2K" })
+  })
+
   it("names the model the send will name: a text-to-image id sent with references is its image-to-image sibling", async () => {
     h.job = jobRow({ input_data: { provider: "gpt-image-2", prompt: "x", referenceImageUrls: ["https://cdn.example/r.png"] } })
     await admitRoutedImage({ jobId: JOB, priceId: "gpt-image-2" })
