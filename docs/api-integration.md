@@ -1124,6 +1124,11 @@ changed:
   on a model without a native one gives its first listed ratio, as before, and
   GPT Image 2.6 receives its own `auto`. A reference moves a `gpt-image-2` run
   onto `gpt-image-2-i2i`, so its `auto` is chosen from the photo as above.
+  A `seedream-5-5` run with a photo at `resolution: "3K"` that names no ratio
+  is read as `auto` (decided 2026-12-19): its edit takes neither `auto` nor no
+  ratio at 3K, so it runs at the listed ratio closest to the photo (`1:1` when
+  the photo's size cannot be read), and the job records that ratio. The size
+  and the price stay the same; at 1K, 1.5K and 2K no ratio is sent as before.
 - **No `aspectRatio` on a GPT Image 2, 2.5 or 2.6 edit model, or on MiniMax
   H3 Image's, Seedream 5.5's or FLUX 3 Klein's, is `auto`.** On
   `/v1/image-to-image`, a request to
@@ -1139,7 +1144,11 @@ changed:
   The job records the ratio sent. It costs the same: these models price by
   quality, size and the number of input images, not by ratio, and render every
   size at `auto`. Every other model keeps its own default when no ratio is
-  named.
+  named. The one exception is Seedream 5.5 at `resolution: "3K"` (decided
+  2026-12-19), whose edit takes no `auto`: there `auto`, or no ratio, runs at
+  the listed ratio closest to the first input image (a 3:4 photo at `3:4`), or
+  `1:1` when that image's size cannot be read, at the same size and price. A
+  named ratio is always sent as named.
 - **`outputFormat`** (`png`, the default, `jpeg`, `webp`, `gif`, `svg`, on the
   models that list `outputFormats`) is corrected the same way, and so are the
   levers that follow it:
@@ -2821,7 +2830,7 @@ The image-generating routes (`/v1/generate-character`,
 `/v1/generate-character-asset`, and the location equivalents
 `/v1/generate-location` / `/v1/generate-location-asset`) also accept optional
 `quality` (`"medium"` / `"high"` / `"basic"`) and `resolution` (`"1K"` /
-`"1.5K"` / `"2K"` / `"4K"` / `"8K"` / `"0.5 MP"` / `"1 MP"` / `"2 MP"` / `"4 MP"`). These are
+`"1.5K"` / `"2K"` / `"3K"` / `"4K"` / `"8K"` / `"0.5 MP"` / `"1 MP"` / `"2 MP"` / `"4 MP"`). These are
 **credit-affecting** and price exactly like `/v1/generate-image` (composite
 ids such as `gpt-image:high` / `nano-banana-pro:4K`) — a 4K / high run
 reserves more credits than the same model at its base tier. A value the chosen

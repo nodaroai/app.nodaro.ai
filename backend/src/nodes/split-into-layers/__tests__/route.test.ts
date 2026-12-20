@@ -187,6 +187,9 @@ describe("POST /v1/split-into-layers", () => {
     ["Max layers 100", { imageUrl: IMAGE, maxLayers: 100 }],
     ["Max layers 2.5", { imageUrl: IMAGE, maxLayers: 2.5 }],
     ["an unknown size", { imageUrl: IMAGE, size: "4K" }],
+    // Seedream 5.5's 3K is for generating and editing only (decided 2026-12-19): layers stay at 1K–2K.
+    ["Seedream 5.5's 3K", { imageUrl: IMAGE, size: "3K" }],
+    ["Seedream 5.5's 3K, in lower case", { imageUrl: IMAGE, size: "3k" }],
     ["a description over 2,000 characters", { imageUrl: IMAGE, prompt: "x".repeat(2001) }],
     ["an unknown model", { imageUrl: IMAGE, provider: "nano-banana-2" }],
     ["an unknown resolution", { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "3K" }],

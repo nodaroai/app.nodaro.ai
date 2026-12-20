@@ -136,7 +136,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
           resolution: z
             .string()
             .optional()
-            .describe("Resolution: 1K / 1.5K / 2K / 4K / 8K (8K: Kling Image 4.0). Falls back to nearest supported value."),
+            .describe("Resolution: 1K / 1.5K / 2K / 3K / 4K / 8K (3K: Seedream 5.5; 8K: Kling Image 4.0). Falls back to nearest supported value."),
           quality: z
             .string()
             .optional()

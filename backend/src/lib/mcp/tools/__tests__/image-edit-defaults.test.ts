@@ -96,3 +96,20 @@ describe("modify_image — no ratio named on a GPT Image 2, 2.5 or 2.6 edit is '
     expect(body.aspectRatio).toBe("16:9")
   })
 })
+
+// Seedream 5.5's edit at 3K takes no "auto" (decided 2026-12-19). MCP never
+// picks the ratio itself: it asks /v1/image-to-image for "auto" at 3K, and the
+// route reads the photo and sends its nearest ratio (image-to-image.test.ts).
+describe("Seedream 5.5's edit at 3K — MCP asks the route for 'auto', never a ratio of its own", () => {
+  it.each(["modify_image", "image_to_image"])("%s with no ratio sends 'auto' at 3K", async (tool) => {
+    const { body } = await call(tool, { model: "seedream-5-5-i2i", resolution: "3K" })
+    expect(body.provider).toBe("seedream-5-5-i2i")
+    expect(body.resolution).toBe("3K")
+    expect(body.aspectRatio).toBe("auto")
+  })
+
+  it.each(["modify_image", "image_to_image"])("%s sends a named ratio as named", async (tool) => {
+    const { body } = await call(tool, { model: "seedream-5-5-i2i", resolution: "3K", aspect_ratio: "16:9" })
+    expect(body.aspectRatio).toBe("16:9")
+  })
+})

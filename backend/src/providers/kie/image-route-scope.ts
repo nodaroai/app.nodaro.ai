@@ -46,3 +46,31 @@ export function imageRouteSendable(model: string): boolean {
     && !Object.prototype.hasOwnProperty.call(IMAGE_ROUTE_OUT_OF_SCOPE, model)
     && imageModelFixedUncarried(model).length === 0
 }
+
+/**
+ * Whether a job sent as `model` at `resolution` may be offered to an image
+ * route as far as its size goes: not when the size is one the model renders on
+ * this provider only (`routeExcludedResolutions`: Seedream 5.5's 3K, decided
+ * 2026-12-19), any case. A job naming no size, or another size, may. Pure.
+ */
+export function imageRouteSizeSendable(model: string, resolution: unknown): boolean {
+  if (typeof resolution !== "string" || resolution.trim() === "") return true
+  const config = Object.prototype.hasOwnProperty.call(KIE_IMAGE_MODELS, model)
+    ? (KIE_IMAGE_MODELS as Readonly<Record<string, { routeExcludedResolutions?: readonly string[] }>>)[model]
+    : undefined
+  const asked = resolution.trim().toLowerCase()
+  return !(config?.routeExcludedResolutions ?? []).some((r) => r.toLowerCase() === asked)
+}
+
+/**
+ * Whether a price id may belong to a job a route can take, as far as a size it
+ * names goes: false when a segment after the model is a size that model (or
+ * the image-to-image sibling it is sent as with images) renders on this
+ * provider only (`seedream-5-5:3K`, `seedream-5-5-i2i:3K:2ref`). Pure.
+ */
+export function imageRoutePriceIdSizeSendable(priceId: string): boolean {
+  const [model, ...rest] = priceId.split(":")
+  if (!model || rest.length === 0) return true
+  const models = [...new Set([model, kieImageSendModel(model, true)])]
+  return rest.every((segment) => models.every((m) => imageRouteSizeSendable(m, segment)))
+}

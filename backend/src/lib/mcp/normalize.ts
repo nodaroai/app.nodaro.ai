@@ -125,10 +125,15 @@ export function normalizeAspectRatio(
  * Normalize a resolution string against the model's supported set.
  * "8K" → max available (often 4K). "1080p" → 1K-equivalent if model uses
  * K-notation. Returns undefined when the model doesn't expose resolution.
+ * A size in `byNameOnly` (the catalog's `resolutionsByNameOnly`: Seedream 5.5's
+ * 3K) is returned when it is the one named, and never as the nearest size to
+ * another (decided 2026-12-19), so no request that ran at 2K before 3K was
+ * offered moves to it.
  */
 export function normalizeResolution(
   input: string | undefined | null,
   supported: readonly string[] | undefined,
+  byNameOnly?: readonly string[],
 ): string | undefined {
   if (!supported || supported.length === 0) return undefined
   if (!input) return undefined
@@ -139,6 +144,10 @@ export function normalizeResolution(
   if (supported.includes(upper)) return upper
   const lower = trimmed.toLowerCase()
   if (supported.includes(lower)) return lower
+  // Past the name itself, a size offered only by name is never the answer.
+  const snapTargets = byNameOnly?.length
+    ? supported.filter((v) => !byNameOnly.some((only) => only.toLowerCase() === v.toLowerCase()))
+    : supported
   // K-notation: parse the numeric prefix and snap to the largest supported
   // tier ≤ requested. "8K" with [1K, 2K, 4K] → 4K; "16K" → still 4K.
   const kMatch = trimmed.match(/^(\d+(?:\.\d+)?)K$/i)
@@ -146,7 +155,7 @@ export function normalizeResolution(
     const requested = parseFloat(kMatch[1]!)
     let best: string | undefined
     let bestNum = -Infinity
-    for (const v of supported) {
+    for (const v of snapTargets) {
       const m = v.match(/^(\d+(?:\.\d+)?)K$/i)
       if (!m) continue
       const n = parseFloat(m[1]!)
@@ -159,7 +168,7 @@ export function normalizeResolution(
     // Requested smaller than smallest supported — pick smallest.
     let smallest: string | undefined
     let smallestNum = Infinity
-    for (const v of supported) {
+    for (const v of snapTargets) {
       const m = v.match(/^(\d+(?:\.\d+)?)K$/i)
       if (!m) continue
       const n = parseFloat(m[1]!)
@@ -326,8 +335,8 @@ export function normalizeImageInput(
   // Unlike the ratio's, these helpers answer undefined for an unset value, so
   // the saved default is reached through `??`.
   const resolution =
-    normalizeResolution(raw.resolution, modelEntry?.resolutions)
-    ?? normalizeResolution(saved.resolution, modelEntry?.resolutions)
+    normalizeResolution(raw.resolution, modelEntry?.resolutions, modelEntry?.resolutionsByNameOnly)
+    ?? normalizeResolution(saved.resolution, modelEntry?.resolutions, modelEntry?.resolutionsByNameOnly)
 
   const quality =
     normalizeQuality(raw.quality, modelEntry?.qualities)
@@ -471,7 +480,7 @@ export function imageToImageLevers(
   const aspectRatio =
     given(named.aspect_ratio) ?? fittedSavedRatio ?? imageToImageAspectRatio(provider, undefined)
 
-  const resolution = given(named.resolution) ?? normalizeResolution(saved.resolution, entry?.resolutions)
+  const resolution = given(named.resolution) ?? normalizeResolution(saved.resolution, entry?.resolutions, entry?.resolutionsByNameOnly)
   const quality = given(named.quality) ?? normalizeQuality(saved.quality, entry?.qualities)
 
   return {

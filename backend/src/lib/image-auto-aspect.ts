@@ -46,14 +46,18 @@ export function aspectRatioForLoraModel(aspectRatio: unknown): string | undefine
  * GPT Image 2.5 receives its own auto; it is measured keeping a 3:4 photo
  * only, not a taller or wider one.
  * MiniMax H3 Image's edit is here too: its own auto follows the first image.
- * Seedream 5.5's edit receives its own auto (KIE's default there); whether it
- * keeps a portrait photo's shape is to be checked on a real run. So does FLUX
- * 3 Klein's edit, whose auto takes the first image's shape by its schema (not
- * yet measured on a real run).
+ * Seedream 5.5's edit receives its own auto (KIE's default there) at 1K, 1.5K
+ * and 2K; whether it keeps a portrait photo's shape is to be checked on a real
+ * run. So does FLUX 3 Klein's edit, whose auto takes the first image's shape
+ * by its schema (not yet measured on a real run). At 3K Seedream 5.5's
+ * provider refuses "auto" and no ratio alike, so there "auto" goes as the
+ * ratio nearest the first input image, or 1:1 when its size cannot be read
+ * (catalog `nativeAutoAspect`, decided 2026-12-19).
  *
  * Every listed model prices by quality, size and input images, never by
- * ratio, and renders every size at "auto", so the default never moves a price
- * (pinned in the tests).
+ * ratio, and renders every size at "auto" or at the ratio sent in its place
+ * (Seedream 5.5's 3K), so the default never moves a size or a price (pinned
+ * in the tests).
  */
 export const UNSET_RATIO_IS_AUTO_EDIT_MODELS: ReadonlySet<string> = new Set([
   "gpt-image-2-i2i",

@@ -77,7 +77,7 @@ import {
   type ImageRouteStamp,
   type SignedImageRouteStamp,
 } from "../../lib/image-route-decision.js"
-import { imageRouteSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
+import { imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
 import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer, type SignedPlatformRunWatch } from "../../lib/platform-run-watch.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -141,13 +141,14 @@ export function platformImageRouteWanted(priceId: string): boolean {
 /**
  * Whether a job priced under `priceId` may be one an image route runs: the id
  * names an image model the default provider sends through the hook (as
- * priced, or as its image-to-image sibling). Pure: asked before any read, at
- * admission and at the settlement report.
+ * priced, or as its image-to-image sibling), at a size not kept to the
+ * default provider (`imageRoutePriceIdSizeSendable`: Seedream 5.5's 3K). Pure:
+ * asked before any read, at admission and at the settlement report.
  */
 export function imageRoutePriceIdMayRoute(priceId: unknown): boolean {
   if (typeof priceId !== "string" || priceId.length === 0) return false
   const model = priceId.split(":")[0]!
-  return imageRouteSendable(model) || imageRouteSendable(kieImageSendModel(model, true))
+  return (imageRouteSendable(model) || imageRouteSendable(kieImageSendModel(model, true))) && imageRoutePriceIdSizeSendable(priceId)
 }
 
 /** Whether an admission of this job can matter at all (its price id, and its lane when the caller names it). Pure. */
@@ -175,11 +176,11 @@ async function readJob(jobId: string, laneJobType?: string): Promise<JobRead | n
   return { jobType: laneJobType ?? row.job_type ?? (typeof input.type === "string" ? input.type : ""), input }
 }
 
-/** The request a job states, when a route may be offered it at all. */
+/** The request a job states, when a route may be offered it at all (never at a size kept to the default provider: Seedream 5.5's 3K). */
 function offeredRequest(jobId: string, job: JobRead): PluginAlternateImageRequest | null {
   if (!isImageRouteJobType(job.jobType)) return null
   const request = imageRouteRequestOfInput(jobId, job.jobType, job.input, kieImageSendModel)
-  return request && imageRouteSendable(request.model) ? request : null
+  return request && imageRouteSendable(request.model) && imageRouteSizeSendable(request.model, request.resolution) ? request : null
 }
 
 function safely<T>(jobId: string, member: string, call: () => T): T | null {

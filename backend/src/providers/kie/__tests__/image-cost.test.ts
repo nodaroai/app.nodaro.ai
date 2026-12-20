@@ -79,6 +79,13 @@ describe("kieImageCostUsd: Seedream 5.5", () => {
     expect(kieImageCostUsd("seedream-5-5", config("seedream-5-5"), undefined)).toBeCloseTo(6.3 * KIE_CREDIT_USD, 10)
   })
 
+  it("3K: 14.2 KIE credits, and 1.44 more for each input image of an edit (decided 2026-12-19)", () => {
+    expect(kieImageCostUsd("seedream-5-5", config("seedream-5-5"), "3K")).toBeCloseTo(14.2 * KIE_CREDIT_USD, 10)
+    expect(kieImageCostUsd("seedream-5-5", config("seedream-5-5"), "3k")).toBeCloseTo(14.2 * KIE_CREDIT_USD, 10)
+    expect(kieImageCostUsd("seedream-5-5-i2i", config("seedream-5-5-i2i"), "3K", 1)).toBeCloseTo(15.64 * KIE_CREDIT_USD, 10)
+    expect(kieImageCostUsd("seedream-5-5-i2i", config("seedream-5-5-i2i"), "3K", 10)).toBeCloseTo(28.6 * KIE_CREDIT_USD, 10)
+  })
+
   it("an edit adds 1.44 KIE credits for each input image sent, at least its source", () => {
     // KIE's own example: a 2K edit with two inputs is 6.3 + 2 × 1.44 = 9.18.
     expect(kieImageCostUsd("seedream-5-5-i2i", config("seedream-5-5-i2i"), "2K", 2)).toBeCloseTo(9.18 * KIE_CREDIT_USD, 10)

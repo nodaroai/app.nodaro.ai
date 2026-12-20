@@ -60,11 +60,11 @@ export type ImageAspectRatio = typeof IMAGE_ASPECT_RATIO_VALUES[number]
 
 /**
  * The K tiers of {@link IMAGE_RESOLUTION_VALUES}, smallest first. `1.5K` is
- * Seedream 5.5's middle size and `8K` Kling Image 4.0's largest; no other model
- * lists either, and the catalog snap moves them to a size the chosen model does
- * list.
+ * Seedream 5.5's middle size, `3K` its largest (decided 2026-12-19) and `8K`
+ * Kling Image 4.0's largest; no other model lists any of the three, and the
+ * catalog snap moves them to a size the chosen model does list.
  */
-export const IMAGE_K_RESOLUTION_VALUES = ["1K", "1.5K", "2K", "4K", "8K"] as const
+export const IMAGE_K_RESOLUTION_VALUES = ["1K", "1.5K", "2K", "3K", "4K", "8K"] as const
 
 /**
  * The `resolution` vocabulary `/v1/generate-image` and `/v1/image-to-image`

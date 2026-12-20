@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { MODEL_CATALOG, defaultImageModel } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, defaultImageModel, nativeAutoAspectRefusedAt } from "@nodaro/shared/model-catalog"
 import { MODIFY_IMAGE_PROVIDERS } from "@nodaro/shared/models"
 import { resolveNormalizedImageGen } from "@nodaro/shared/credits"
 import {
@@ -91,8 +91,15 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
             expect(auto.identifier, `${provider} ${quality}/${resolution}/${background}/${refCount}`).toBe(unset.identifier)
             expect(auto.resolution).toBe(unset.resolution)
             expect(auto.quality).toBe(unset.quality)
+            if (nativeAutoAspectRefusedAt(provider, resolution)) {
+              // Seedream 5.5's edit at 3K takes no "auto" (decided 2026-12-19):
+              // with no photo read it goes as 1:1, at the same size and price.
+              expect(auto.aspectRatio).toBe("1:1")
+              expect(auto.resolution).toBe(resolution)
+              continue
+            }
             expect(auto.aspectRatio).toBe("auto")
-            // "auto" itself is never corrected on these models.
+            // "auto" itself is never corrected on these models at any other size.
             expect(auto.adjustments.filter((a) => a.field === "aspectRatio")).toEqual([])
             cases++
           }

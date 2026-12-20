@@ -148,7 +148,7 @@ export async function readImageSourceSize(req: FastifyRequest): Promise<void> {
     ? body.provider
     : defaultImageModel("edit", typeof body.aspectRatio === "string" ? body.aspectRatio : undefined)
   const aspectRatio = imageToImageAspectRatio(provider, body.aspectRatio)
-  if (!sourceImageSizeNeeded(provider, aspectRatio, isMasked(body.maskUrl))) return
+  if (!sourceImageSizeNeeded(provider, aspectRatio, isMasked(body.maskUrl), body.resolution)) return
   if (typeof body.imageUrl !== "string" || !safeUrlSchema.safeParse(body.imageUrl).success) return
   req.imageSourceSize = (await probeImageDisplaySize(body.imageUrl)) ?? null
 }
@@ -218,7 +218,7 @@ export async function imageToImageRoutes(app: FastifyInstance) {
     const masked = isMasked(maskUrl)
     const sourceImage: SourceImageSize | undefined = req.imageSourceSize !== undefined
       ? req.imageSourceSize ?? undefined
-      : await sourceImageForAutoAspect(provider, rawAspectRatio, imageUrl, masked)
+      : await sourceImageForAutoAspect(provider, rawAspectRatio, imageUrl, masked, rawResolution)
     const normalized = resolveNormalizedImageGen({
       provider,
       aspectRatio: rawAspectRatio,

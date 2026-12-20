@@ -187,10 +187,12 @@ export function normalizeNodeModelParams<T extends NodeLike>(
     // accepts. A Generate Image run snaps against its model's i2i sibling once
     // references attach, and this boundary cannot count them (wired ones come
     // from edges), so it asks about both.
+    // At the size the node asks: Seedream 5.5's edit takes no "auto" at 3K, and
+    // its run resolves it against the photo too.
     const deferAuto = AUTO_ASPECT_AT_RUN_NODE_TYPES.has(type) && (
       type === "generate-image"
-        ? imageGenAutoAspectNeedsSourceImage({ provider, aspectRatio: d.aspectRatio })
-        : autoAspectNeedsSourceImage(provider, d.aspectRatio)
+        ? imageGenAutoAspectNeedsSourceImage({ provider, aspectRatio: d.aspectRatio, resolution: d.resolution })
+        : autoAspectNeedsSourceImage(provider, d.aspectRatio, d.resolution)
     )
     const normalized = normalizeModelInput(provider, {
       aspectRatio: !deferAuto && typeof d.aspectRatio === "string" ? d.aspectRatio : undefined,
