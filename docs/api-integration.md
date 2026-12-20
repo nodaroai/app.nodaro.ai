@@ -5135,8 +5135,11 @@ Expansion gives existing actions and reactions more time. Above 150%, the
 writer develops intermediate movement and camera paths without adding scenes.
 When an expansion fits a single clip, the writer uses the selected footage’s
 original timing to plan the new scene lengths. Extra time can go to a
-particular gesture or reveal while speech keeps its cadence. Retimed prompts aim to describe shared details once
-and leave a final title or product in view long enough to read.
+particular gesture or reveal while speech keeps its cadence. Retimed prompts aim to describe
+shared details once and bring linked reveals into view early. When the ending
+shows a title or product, the writer aims to keep it clear for the last fifth
+of the final clip, up to five seconds, where the action allows. Rendered timing
+can vary.
 **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.
 The selected footage and the price basis stay the same.

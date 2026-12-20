@@ -120,3 +120,19 @@ it("pre-scales only when an expansion must span multiple clips", () => {
   expect(target.direction).toContain("ALREADY use the new edit clock")
   expect(beatWriter(edit, scenes, [])!.pacing).toBe("")
 })
+
+it.each([[8, 6.4, 1.6], [30, 25, 5], [38, 33, 5], [45, 40, 5]])(
+  "plans the final view backwards on the %is output clock", (targetSeconds, by, hold) => {
+    const guide = editDirection(targetTimeline({ ...plan, targetSeconds, maxSeconds: 60 }), 6)
+    expect(guide).toContain(`by ${by}s and keep it clear for at least ${hold}s`)
+    expect(guide).toContain("already visible")
+    expect(guide).toContain("eye fully open before the lettering appears")
+    expect(guide.includes("original running time of the approach")).toBe(targetSeconds > 25)
+  },
+)
+
+it("does not apply a whole-edit deadline to a clip-local clock", () => {
+  const guide = editDirection(targetTimeline({ ...plan, targetSeconds: 45, maxSeconds: 15 }), 6)
+  expect(guide).not.toContain("by 40s")
+  expect(guide).toContain("final clip")
+})
