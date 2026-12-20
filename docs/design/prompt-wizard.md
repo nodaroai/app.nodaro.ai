@@ -358,6 +358,7 @@ Lives in `packages/shared/src/prompt-wizard-categories.ts`. AI uses these descri
 | `gemini-omni-flash-1-2-extend` | Extend a 16:9 or 9:16 video by URL — continuation with sound, 3–10s added at 360p–4K, joined onto the original clip (Gemini Omni Flash 1.2) |
 | `happywan-extend` | Extend ANY video by URL — seamless continuation of its last 10s, sound on unless turned off, 2–45s added at 480p/720p/1080p (HappyWan) |
 | `happywan-prime-extend` | Extend ANY video by URL — the higher HappyWan tier, the same 2–45s continuation at 480p/720p/1080p (HappyWan Prime) |
+| `muse-video-2-extend` | Extend ANY video by URL — continuation of its last 10s with sound, 4–30s added at 720p, joined onto the original clip; a new subject or place in the prompt can start a new shot (Muse Video 2.0) |
 | `pixverse-v6-extend` | Extend ANY video by URL — native continuation with optional sound, 1–15s added at 360p–1080p, joined onto the original clip (PixVerse V6) |
 | `grok-extend` | Extend a Grok Imagine video made here (by its task id) — native continuation with sound, 6 or 10s added at the video's own resolution (Grok) |
 

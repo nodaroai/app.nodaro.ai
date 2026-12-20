@@ -165,12 +165,13 @@ describe("the lanes and the error", () => {
     }
     // What that reads today, by name, so a recipe that joins or leaves either
     // side is a change this test is told of: every Seedance 2.x extend,
-    // HappyWan's, HappyWan Prime's and Kling 4.0's; not Gemini Omni Flash
+    // HappyWan's, HappyWan Prime's, Kling 4.0's and Muse Video 2.0's; not Gemini Omni Flash
     // 1.2's (its own lane).
     expect(recipes.filter(([p]) => followsStartedRunToEnd(p)).map(([p]) => p).sort()).toEqual([
       "happywan-extend",
       "happywan-prime-extend",
       "kling-4-extend",
+      "muse-video-2-extend",
       "seedance-2-0-extend",
       "seedance-2-5-extend",
       "seedance-2-5-flash-extend",

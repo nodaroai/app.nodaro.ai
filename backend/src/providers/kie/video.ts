@@ -51,8 +51,9 @@ import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
 import { probeMagi2FrameAspect } from "./magi-2-frame-aspect.js"
-import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec } from "./muse-video-2.js"
+import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec, museVideo2PreviousVideoOf } from "./muse-video-2.js"
 import { probeMuseVideo2FrameAspect } from "./muse-video-2-frame-aspect.js"
+import { probeMuseVideo2PreviousVideoAspect } from "./muse-video-2-previous-video-aspect.js"
 import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
@@ -2706,6 +2707,8 @@ async function runMagi2(
  * the shared size normalization first; reference videos and audio go as they
  * came (KIE takes MP4 / MOV, and WAV / MP3 / OGG / FLAC / M4A). A run that
  * names no shape follows its frame's measured shape, as MAGI-2's does.
+ * Extend Video's run (it declares `extend`) sends its clip as the model's
+ * previous video and follows that clip's measured shape.
  *
  * The alternate route may run the prepared request instead (the send site:
  * `takeRoute`), in the route request's words (`museVideo2RoutedBody`, through
@@ -2730,9 +2733,15 @@ async function runMuseVideo2(
     console.log(`[KIE.ai] ${logLabel}: duration ${duration}s not allowed, snapped to ${sent}s`)
   }
   const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
+  // Extend Video's clip to continue, sent as the model's previous video (the
+  // recipe declares `extend`); a generation sends none.
+  const previousVideoUrl = museVideo2PreviousVideoOf(options)
   // A frame the dispatch step already moved into the references (a "reference"
-  // delivery) is measured too: the clip follows the frame either way.
-  const frameAspectRatio = await probeMuseVideo2FrameAspect(startFrameUrl ?? options?.deliveredFrameUrls?.start, aspectRatioValue)
+  // delivery) is measured too: the clip follows the frame either way. An
+  // extension follows the clip it continues.
+  const frameAspectRatio = previousVideoUrl
+    ? await probeMuseVideo2PreviousVideoAspect(previousVideoUrl, aspectRatioValue)
+    : await probeMuseVideo2FrameAspect(startFrameUrl ?? options?.deliveredFrameUrls?.start, aspectRatioValue)
   const { model, input, droppedRefImages, endFrameDropped } = buildMuseVideo2Request({
     prompt: prompt ?? "",
     durationSec: sent,
@@ -2743,6 +2752,7 @@ async function runMuseVideo2(
     referenceImageUrls: normalizedOptions?.referenceImageUrls,
     referenceVideoUrls: normalizedOptions?.referenceVideoUrls,
     referenceAudioUrls: normalizedOptions?.referenceAudioUrls,
+    ...(previousVideoUrl ? { previousVideoUrl } : {}),
   })
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the 20-image cap`)

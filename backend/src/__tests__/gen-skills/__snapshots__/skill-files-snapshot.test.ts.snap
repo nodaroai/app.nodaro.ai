@@ -887,6 +887,10 @@ Prompt structure (KIE contract guidance): describe the scene, who is in it, the 
 - Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
 - Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
 
+**Continuing a clip**
+- Extend Video (Muse Video 2.0) sends the clip's last seconds (up to 10) as the previous video, a field of its own, not a reference, and leads the prompt with continuing the same shot with no cut. Write what happens next and refer to it as "the previous video"; it takes no @Video name. 4-30 seconds added at 720p, joined onto the original clip.
+- Muse follows the prompt: going on with what is already in the shot continues it from where the clip ends; describing a new subject or place can open on a new shot, which plays as a cut at the join.
+
 **Sound**
 - Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.
 
@@ -1519,6 +1523,10 @@ Prompt structure (KIE contract guidance): describe the scene, who is in it, the 
 **References**
 - Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
 - Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
+
+**Continuing a clip**
+- Extend Video (Muse Video 2.0) sends the clip's last seconds (up to 10) as the previous video, a field of its own, not a reference, and leads the prompt with continuing the same shot with no cut. Write what happens next and refer to it as "the previous video"; it takes no @Video name. 4-30 seconds added at 720p, joined onto the original clip.
+- Muse follows the prompt: going on with what is already in the shot continues it from where the clip ends; describing a new subject or place can open on a new shot, which plays as a cut at the join.
 
 **Sound**
 - Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.

@@ -35,7 +35,12 @@
  *   - `duration` (an INTEGER, 4-30, or `-1`: the model picks the length).
  * No seed, no negative prompt and no sound lever (its clips carry their sound).
  * `nsfw_checker` (default false) is declared as a safety lever and never sent.
- * `previous_video` is Extend Video's, not a generation's.
+ *
+ * `previous_video` is Extend Video's, never a generation's (decided
+ * 2026-12-20): the clip the model continues, sent only by the extend recipe
+ * (`muse-video-2-extend`, which declares `extend`; {@link museVideo2PreviousVideoOf}).
+ * It is not a reference video: it takes no `@Video` name (the prompt calls it
+ * "the previous video"), and the other reference media may ride beside it.
  */
 import { MUSE_VIDEO_2_RESOLUTION, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderReferenceSyntax } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
@@ -70,8 +75,19 @@ export const MUSE_VIDEO_2_KIE_CREDITS_PER_SEC = 6
 
 /** The keys the body may carry — the allow-list the tests hold the builder to. */
 export const MUSE_VIDEO_2_FIELDS = [
-  "prompt", "reference_images", "reference_videos", "reference_audios", "ratio", "resolution", "duration",
+  "prompt", "reference_images", "reference_videos", "reference_audios", "previous_video", "ratio", "resolution", "duration",
 ] as const
+
+/**
+ * The previous video a run continues: the first reference video of a run that
+ * declares `extend` (only Extend Video's recipe does: the catalog lists it
+ * under `recipeTaskTypes`, so a generation's request never resolves to it),
+ * else none. One rule for the send and the gate's body.
+ */
+export function museVideo2PreviousVideoOf(opts: { referenceTaskType?: string; referenceVideoUrls?: readonly (string | undefined)[] } | undefined): string | undefined {
+  if (opts?.referenceTaskType !== "extend") return undefined
+  return present(opts.referenceVideoUrls)[0]
+}
 
 /** The USD KIE bills for a run of `seconds` (references add nothing). */
 export function museVideo2CostUsd(seconds: number): number {
@@ -148,6 +164,12 @@ export interface MuseVideo2RequestArgs {
   referenceImageUrls?: readonly string[]
   referenceVideoUrls?: readonly string[]
   referenceAudioUrls?: readonly string[]
+  /**
+   * Extend Video's clip to continue ({@link museVideo2PreviousVideoOf}), sent
+   * as `previous_video`. Not counted among the reference videos and given no
+   * `@Video` name: the run's reference videos are the others.
+   */
+  previousVideoUrl?: string
 }
 
 export interface MuseVideo2Request {
@@ -178,7 +200,8 @@ export function buildMuseVideo2Request(args: MuseVideo2RequestArgs): MuseVideo2R
     imageCap: limits.images,
     syntax,
   })
-  const videos = present(args.referenceVideoUrls).slice(0, limits.videos)
+  const previousVideoUrl = args.previousVideoUrl?.trim() ? args.previousVideoUrl : undefined
+  const videos = present(args.referenceVideoUrls).filter((u) => u !== previousVideoUrl).slice(0, limits.videos)
   const audios = present(args.referenceAudioUrls).slice(0, limits.audio)
 
   const names = mediaOrdinalsFor(syntax)
@@ -192,6 +215,7 @@ export function buildMuseVideo2Request(args: MuseVideo2RequestArgs): MuseVideo2R
   if (placed.imageUrls.length > 0) input.reference_images = placed.imageUrls
   if (videos.length > 0) input.reference_videos = videos
   if (audios.length > 0) input.reference_audios = audios
+  if (previousVideoUrl) input.previous_video = previousVideoUrl
   // A frame measured: the clip follows its shape unless the request names one.
   input.ratio = resolveMuseVideo2Aspect(args.aspectRatio, args.frameAspectRatio)
   input.resolution = MUSE_VIDEO_2_RESOLUTION

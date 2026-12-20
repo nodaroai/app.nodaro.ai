@@ -10,9 +10,7 @@ import {
   type FrameFit,
   type FrameDelivery,
 } from "@nodaro/shared/video"
-import {
-  getModel,
-} from "@nodaro/shared/model-catalog"
+import { videoProviderTakesReferenceDelivery } from "@nodaro/shared/models"
 import { planFrameDelivery } from "@nodaro/prompts/assembly"
 import { useT } from "@/lib/i18n"
 
@@ -32,13 +30,9 @@ import { useT } from "@/lib/i18n"
  * (model, resolution, aspect) trio has been measured.
  */
 
-/** Does the model accept reference images at all? Same test the backend runs. */
+/** Can a frame travel as a reference image on this model? The one rule the backend's dispatch step reads too. */
 export function supportsReferenceDelivery(provider: string | undefined): boolean {
-  if (!provider) return false
-  const features = getModel(provider)?.features
-  // A keyframes model's reference images are in-between FRAMES — a frame
-  // delivered as a reference would become one (mirrors video-frame-dispatch.ts).
-  return Boolean(features?.includes("reference-image") && !features.includes("keyframes"))
+  return videoProviderTakesReferenceDelivery(provider)
 }
 
 /** Is a persisted value one this select can render? Anything else is stale. */

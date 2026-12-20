@@ -1490,7 +1490,9 @@ loses 11–26% brightness within six frames when the image is sent as a frame; t
 same models hold their look from frame 0 when it is sent as a reference. Every
 other model measured reproduces your opening frame more faithfully as a frame, so
 `Auto` leaves them in frame mode. On a model that takes no reference images the
-setting is hidden and has no effect.
+setting is hidden and has no effect. Muse Video 2.0 hides it too: it has no frame
+field, so its start frame always joins the reference images, named in the prompt
+as the opening frame, whatever the setting says.
 
 Two limits worth knowing. Reference delivery never drops one of your own
 reference images to make room: if the frames would push the request past the

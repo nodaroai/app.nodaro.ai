@@ -358,6 +358,10 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // the recipe's wrapper ("Continue Video1 forward by N seconds: ").
   "happywan-extend": 19900,
   "happywan-prime-extend": 19900,
+  // Muse Video 2.0 Extend: the routes' ceiling, as Muse Video 2.0's own; the
+  // recipe's lead (about 130 characters: continue the previous video forward
+  // by N seconds as the same shot, with no cut) still fits under the model's 32000.
+  "muse-video-2-extend": PROMPT_HARD_CEILING,
   // Seedance 2.5 raises the prompt ceiling to 30000
   // (docs.kie.ai/market/bytedance/seedance-2-5).
   "seedance-2-5": 30000,
@@ -1665,8 +1669,39 @@ export function videoProviderRefModeFrameSeats(
   if (!provider) return 0
   if (!videoProviderAppendsFrames(provider)) return 0
   const start = frames.hasStartFrame ? 1 : 0
-  const end = frames.hasEndFrame && MODEL_CATALOG[provider]?.features?.includes("end-frame") === true ? 1 : 0
+  const end = frames.hasEndFrame && videoProviderTakesEndFrame(provider) ? 1 : 0
   return start + end
+}
+
+/**
+ * True when the model takes a closing frame as a frame: the catalog's
+ * `end-frame` feature (the frames a reference-mode run seats,
+ * `videoProviderRefModeFrameSeats`). A frame delivered as a reference image
+ * (`planFrameDelivery`, @nodaro/prompts) does not read it.
+ */
+export function videoProviderTakesEndFrame(provider: string | undefined): boolean {
+  return !!provider && MODEL_CATALOG[provider]?.features?.includes("end-frame") === true
+}
+
+/**
+ * True when a wired start/end frame can be DELIVERED as a reference image (the
+ * node's `frameDelivery: "reference"`) instead of as a frame. Read by the
+ * dispatch step (`backend/src/lib/video-frame-dispatch.ts`) and the editor's
+ * Delivery select, so the select shows exactly where the choice changes the
+ * request. Three conditions:
+ *   - the model takes reference images;
+ *   - they are not a `keyframes` model's in-between FRAMES (a frame delivered
+ *     as a reference would become one of them);
+ *   - it has a frame field to move the frame out of. Muse Video 2.0 has none:
+ *     its runner always seats a start frame as a reference image named the
+ *     opening frame, so a reference delivery would only seat it a second way,
+ *     and the run would differ from the one its route admits (decided 2026-12-20).
+ */
+export function videoProviderTakesReferenceDelivery(provider: string | undefined): boolean {
+  if (!provider) return false
+  const features = MODEL_CATALOG[provider]?.features
+  if (!features?.includes("reference-image") || features.includes("keyframes")) return false
+  return !isMuseVideo2Provider(provider)
 }
 
 /**
@@ -1833,6 +1868,11 @@ export const EXTEND_VIDEO_PROVIDERS = [
   // second sent and added on their own rows (decided 2026-12-10).
   "happywan-extend",
   "happywan-prime-extend",
+  // Muse Video 2.0 extends ANY video from its tail: the source's last 10 s go
+  // as the model's previous video (`previous_video`), with no start image, and
+  // 4–30 s are added at 720p, the sound always on. Charged per second added on
+  // its own rows; the seconds sent are not charged (decided 2026-12-20).
+  "muse-video-2-extend",
   // PixVerse V6 extends ANY video natively (1–15 s added, 360p–1080p, a sound
   // switch): the whole source goes in and comes back with the new seconds
   // joined on, of which only the new ones are kept. Priced on its own rows.
@@ -1872,14 +1912,28 @@ export function isHappyWanExtendProvider(p: unknown): p is HappyWanExtendProvide
 }
 
 /**
+ * Muse Video 2.0's Extend Video provider (decided 2026-12-20): the source's
+ * last seconds sent as the model's previous video (`previous_video`), which
+ * the model continues.
+ */
+export type MuseVideo2ExtendProvider = Extract<ExtendVideoProvider, "muse-video-2-extend">
+export const MUSE_VIDEO_2_EXTEND_PROVIDER: MuseVideo2ExtendProvider = "muse-video-2-extend"
+
+/** Whether a value is {@link MUSE_VIDEO_2_EXTEND_PROVIDER}. */
+export function isMuseVideo2ExtendProvider(p: unknown): p is MuseVideo2ExtendProvider {
+  return p === MUSE_VIDEO_2_EXTEND_PROVIDER
+}
+
+/**
  * The Extend Video providers that continue a video from its tail: the
  * source's last frame opens the new footage and its last seconds ride as the
- * `@video_1` reference, then the two are stitched into one clip. Each has its
- * own catalog entry (its seconds added and resolutions) and price rows, one
- * per second and resolution (`tailExtendCreditId`).
+ * `@video_1` reference (Muse Video 2.0: as its previous video), then the two
+ * are stitched into one clip. Each has its own catalog entry (its seconds
+ * added and resolutions) and price rows, one per second and resolution
+ * (`tailExtendCreditId`).
  */
-export type TailExtendProvider = SeedanceExtendProvider | HappyWanExtendProvider | Extract<ExtendVideoProvider, "kling-4-extend" | "gemini-omni-flash-1-2-extend">
-const TAIL_EXTEND_PROVIDERS: readonly TailExtendProvider[] = [...SEEDANCE_EXTEND_PROVIDERS, ...HAPPYWAN_EXTEND_PROVIDERS, "kling-4-extend", "gemini-omni-flash-1-2-extend"]
+export type TailExtendProvider = SeedanceExtendProvider | HappyWanExtendProvider | MuseVideo2ExtendProvider | Extract<ExtendVideoProvider, "kling-4-extend" | "gemini-omni-flash-1-2-extend">
+const TAIL_EXTEND_PROVIDERS: readonly TailExtendProvider[] = [...SEEDANCE_EXTEND_PROVIDERS, ...HAPPYWAN_EXTEND_PROVIDERS, MUSE_VIDEO_2_EXTEND_PROVIDER, "kling-4-extend", "gemini-omni-flash-1-2-extend"]
 
 /**
  * Whether a value is one of the tail-recipe Extend Video providers
@@ -1922,7 +1976,7 @@ export function isCatalogExtendProvider(p: unknown): p is CatalogExtendProvider 
  * Whether an Extend Video provider has a sound switch (`generateAudio`, on
  * unless turned off): Seedance's and HappyWan's, which continue the
  * soundtrack, and PixVerse V6's, whose sound is priced on its own rows.
- * Kling 4's sound is always on.
+ * Kling 4's and Muse Video 2.0's sound is always on.
  */
 export function extendHasSoundSwitch(p: unknown): boolean {
   return isSeedanceExtendProvider(p) || isHappyWanExtendProvider(p) || isPixverseExtendProvider(p)

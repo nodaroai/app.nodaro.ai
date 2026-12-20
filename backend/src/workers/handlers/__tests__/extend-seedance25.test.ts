@@ -1,4 +1,4 @@
-// @test-units-by-name runs only the Extend Video providers it names (Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4)
+// @test-units-by-name runs only the Extend Video providers it names (Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4, HappyWan, Muse Video 2.0)
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 // ---------------------------------------------------------------------------
@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   /** A price read that fails, when a test sets it. */
   priceReadFails: { current: false },
   mockProbeMatchedOrThrow: vi.fn(),
+  mockCutNativeExtension: vi.fn(),
 }))
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: mocks.mockFrom } }))
@@ -121,6 +122,11 @@ vi.mock("@/providers/video/matched-encode.js", async (importOriginal) => ({
   probeMatchedOrThrow: mocks.mockProbeMatchedOrThrow,
 }))
 vi.mock("@/providers/video/merge-video-audio.js", () => ({ mergeVideoAudio: vi.fn() }))
+// The cut of a delivery that holds the clip it was sent (Muse Video 2.0, below); never run.
+vi.mock("@/providers/video/native-extension-cut.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/video/native-extension-cut.js")>()),
+  cutNativeExtension: mocks.mockCutNativeExtension,
+}))
 
 vi.mock("@/providers/video/ffmpeg-utils.js", () => ({
   cleanupWorkDir: mocks.mockCleanupWorkDir,
@@ -1291,5 +1297,122 @@ describe("seedance-2-5-flash-extend — Seedance 2.5's recipe on Seedance 2.5 Fl
   it("the same 1080p source's tail is not scaled for Seedance 2.5 Extend", async () => {
     await run({ provider: "seedance-2-5-extend" })
     expect(mocks.mockExtractTailToFile.mock.calls[0]![2]).toEqual({ measureFrom: "picture" })
+  })
+})
+
+/** The tail the worker cuts (`extractTailToFile`'s answer above). */
+const MUSE_TAIL_PATH = "/tmp/test-workdir/source.mp4.tail.mp4"
+/**
+ * The sent tail (`tailSec`, the whole default 6 s source) and a delivery of
+ * `seconds`, told apart by path, so nothing reads one as the other.
+ */
+function delivering(seconds: number, tailSec = 6): void {
+  extensionProbe = { width: 1920, height: 1080, videoCodec: "h264", durationSec: seconds, videoDurationSec: seconds }
+  const tail: MatchedProbe = { width: 1920, height: 1080, videoCodec: "h264", durationSec: tailSec, videoDurationSec: tailSec }
+  mocks.mockProbeMatchedOrThrow.mockImplementation(async (path: string) => (path === MUSE_TAIL_PATH ? tail : extensionProbe))
+}
+
+// Every recipe that generates with no start image sends its generation the
+// ratio it would have sent before Muse Video 2.0 joined (decided 2026-12-20):
+// a model with a "match the input" token keeps "adaptive", which its declared
+// extension requires; Muse Video 2.0 has none, so it is sent the source's
+// measured ratio (the nearest its catalog lists).
+describe("the ratio a no-start-image extension is sent", () => {
+  it.each(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend"] as const)(
+    "%s: adaptive, as before",
+    async (provider) => {
+      await run({ provider, duration: 8 })
+      const [, , , aspect, opts] = mocks.mockTextToVideo.mock.calls[0]!
+      expect(aspect).toBe("adaptive")
+      expect(opts).toMatchObject({ aspectRatio: "adaptive", referenceTaskType: "extend" })
+    },
+  )
+
+  it.each([[1920, 1080, "16:9"], [1080, 1920, "9:16"], [1440, 1080, "4:3"]] as const)(
+    "muse-video-2-extend: a %sx%s source is sent %s",
+    async (width, height, ratio) => {
+      mocks.mockProbeVideoSource.mockResolvedValue({ width, height, durationSeconds: 6, videoDurationSeconds: 6 })
+      delivering(8)
+      await run({ provider: "muse-video-2-extend", duration: 8 })
+      const [, model, , aspect, opts] = mocks.mockTextToVideo.mock.calls[0]!
+      expect(model).toBe("muse-video-2")
+      expect(aspect).toBe(ratio)
+      expect(opts).toMatchObject({ aspectRatio: ratio, referenceTaskType: "extend" })
+    },
+  )
+})
+
+// Measured 2026-12-20: Muse Video 2.0's extension answer is the new seconds
+// alone, and only those are billed. The run never cuts it: a delivery more
+// than 1.5 s past the seconds added is alerted and still delivered whole.
+describe("muse-video-2-extend — the delivery is the new seconds alone, never cut", () => {
+  const muse = (data: Record<string, unknown> = {}) => run({ provider: "muse-video-2-extend", duration: 8, ...data })
+  const alerts = () => vi.mocked(console.error).mock.calls.filter(([line]) => String(line).startsWith("[ALERT]"))
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore()
+  })
+
+  it("sends the source's last seconds as an extension, the prompt leading with the same shot and no cut", async () => {
+    delivering(8)
+    await muse()
+    const [prompt, model, seconds, , opts] = mocks.mockTextToVideo.mock.calls[0]!
+    expect(prompt).toBe(
+      "Continue the previous video forward by 8 seconds as the same shot, with no cut, keeping the same framing and the same camera: she opens the door",
+    )
+    expect(model).toBe("muse-video-2")
+    expect(seconds).toBe(8)
+    expect(opts).toMatchObject({ referenceVideoUrls: [TAIL_URL], referenceTaskType: "extend" })
+  })
+
+  it("an 8 s answer for 8 s added is joined as it came: nothing cut, no alert", async () => {
+    delivering(8)
+    await muse()
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
+    expect(alerts()).toEqual([])
+  })
+
+  it("a 2 s source with 4 s asked and 5.1 s delivered keeps all 5.1 s: nothing cut, no alert", async () => {
+    mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: 2, videoDurationSeconds: 2 })
+    delivering(5.1, 2)
+    await muse({ duration: 4 })
+    expect(mocks.mockTextToVideo.mock.calls[0]![2]).toBe(4)
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
+    expect(alerts()).toEqual([])
+  })
+
+  it("a 14 s answer for 8 s added is delivered whole, never cut on a guess, with an [ALERT] line", async () => {
+    delivering(14)
+    await muse()
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
+    expect(alerts()).toHaveLength(1)
+    expect(String(alerts()[0]![0])).toContain("returned 14.000s for 8s added")
+  })
+
+  it.each([[9.5, 0], [9.6, 1]] as const)("a %s s answer for 8 s added (1.5 s over is the line) logs %s alert(s), delivered whole", async (seconds, count) => {
+    delivering(seconds)
+    await muse()
+    expect(alerts()).toHaveLength(count)
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+  })
+
+  it("an answer under half the seconds added fails the run, refunded, before anything is stitched", async () => {
+    delivering(3)
+    const failure = await muse().then(() => undefined, (err: unknown) => err)
+    expect(isDeterministicJobError(failure)).toBe(true)
+    expect((failure as Error).message).toBe(extensionTooShortMessage(3, 8))
+    expect(mocks.mockStitchExtension).not.toHaveBeenCalled()
+  })
+
+  it.each([8, 14])("charged the seconds added alone, whatever it delivered (%s s)", async (seconds) => {
+    delivering(seconds)
+    await muse()
+    // 8 s added = 4 two-second units × 30; the 6 s sent weigh nothing.
+    expect(mocks.mockFinalizeJobWithMedia.mock.calls[0]![0].meteredBaseCredits).toBe(120)
   })
 })

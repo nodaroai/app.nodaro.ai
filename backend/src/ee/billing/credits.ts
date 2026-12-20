@@ -853,6 +853,17 @@ const HAPPYWAN_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
 }
 
 /**
+ * Muse Video 2.0 Extend's rate row (decided 2026-12-20): Seedance 2.5
+ * Extend's row shape, the price of two seconds ADDED at Muse Video 2.0's own
+ * generation rate (15 a second at 720p, its only size). Its seconds sent are
+ * not charged (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, a weight of 0), so a run is
+ * this row × its seconds added ÷ 2: exactly 15 credits a second added.
+ */
+const MUSE_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
+  "muse-video-2-extend:720p:per-2s": 30,
+}
+
+/**
  * Seedance 2.5 Extend's earlier per-length rows, `seedance-2-5-extend:<N>s:<res>`
  * (N = each length the catalog offers, 4–30 s, at 480p / 720p / 1080p). No run
  * of ours is priced on them, but a client built on an earlier `@nodaro/shared`
@@ -2800,6 +2811,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   ...SEEDANCE_25_EXTEND_FULL_WINDOW_ROWS,
   ...SEEDANCE_25_FLASH_EXTEND_RATE_ROWS,
   ...HAPPYWAN_EXTEND_RATE_ROWS,
+  ...MUSE_EXTEND_RATE_ROWS,
   ...GEMINI_OMNI_EXTEND_RATE_ROWS,
   // ── Seedance 2.0 Extend — one row per second added (4–15s) × resolution,
   //    held to the seedance-2 reference-video price the same way. ──

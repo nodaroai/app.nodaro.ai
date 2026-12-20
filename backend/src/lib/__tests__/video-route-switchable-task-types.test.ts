@@ -18,10 +18,17 @@ import {
 
 const TASK_TYPES = [undefined, null, "", "auto", "reference", "extend", "edit", "something-else"] as const
 
-/** The answer before the switch existed: every type of a model that lists none; HappyWan's and Prime's `reference` and `extend` only. */
+/**
+ * The answer before the switch existed: every type of a model that lists none;
+ * HappyWan's and Prime's `reference` and `extend` only; Muse Video 2.0's
+ * `reference` only (decided 2026-12-20: its Extend Video send declares
+ * `extend`, which the route request cannot carry, so it stays on the default
+ * provider; no switch can add it).
+ */
 function before(model: string, taskType: unknown): boolean {
   if (taskType === undefined || taskType === null || taskType === "" || taskType === "auto") return true
   if (model === "happywan" || model === "happywan-prime") return taskType === "reference" || taskType === "extend"
+  if (model === "muse-video-2") return taskType === "reference"
   return true
 }
 

@@ -988,7 +988,7 @@ describe("cancelInFlightChildJobs — a started Extend Video whose generation mo
   })
 
   it("finds both kinds in the recipe table: Kling 4.0's and HappyWan's extends among the followed, Gemini Omni Flash 1.2's on its own lane", () => {
-    expect(FOLLOWED.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend"]))
+    expect(FOLLOWED.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"]))
     expect(OWN_LANE.map(([p]) => p)).toContain("gemini-omni-flash-1-2-extend")
   })
 

@@ -48,7 +48,11 @@ vi.mock("@/lib/image-source-probe.js", async (orig) => ({
   },
 }))
 
+// The frame fit downloads and reshapes; here it leaves both frames as they came, so the dispatch step's own decision is what is read.
+vi.mock("@/lib/video-frame-fit.js", () => ({ prepareVideoFrames: async () => ({ applied: [] }) }))
+
 const { admitRoutedVideo } = await import("../video-route-admission.js")
+const { applyFrameFitAndDelivery } = await import("../../../lib/video-frame-dispatch.js")
 const { admissionRouteRequest, seatedLikeTheProvider } = await import("../video-route-request.js")
 const { STATIC_CREDIT_COSTS } = await import("../credits.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
@@ -111,6 +115,27 @@ function sentRequest(input: { prompt: string; duration: number; aspectRatio?: st
   return alternateRouteRequestOf(museVideo2RoutedBody(body), { jobId: JOB, jobType: "image-to-video", model: "muse-video-2", parent: null })!
 }
 
+/**
+ * The request the routed send is built from when the run goes through the
+ * dispatch step first (`applyFrameFitAndDelivery`, every video dispatch path),
+ * then `runMuseVideo2`: what the dispatch hands on is what the runner builds from.
+ */
+async function dispatchedSentRequest(input: { prompt: string; duration: number; aspectRatio?: string; imageUrl?: string; endFrameUrl?: string; referenceImageUrls?: string[]; frameDelivery?: "auto" | "frame" | "reference" }): Promise<AltRequest> {
+  const dispatched = await applyFrameFitAndDelivery({
+    model: "muse-video-2",
+    imageUrl: input.imageUrl,
+    endFrameUrl: input.endFrameUrl,
+    prompt: input.prompt,
+    options: { aspectRatio: input.aspectRatio, resolution: "720p", frameDelivery: input.frameDelivery, referenceImageUrls: input.referenceImageUrls },
+  })
+  const { input: body } = buildMuseVideo2Request({
+    prompt: dispatched.prompt ?? "", durationSec: input.duration, aspectRatio: input.aspectRatio,
+    startFrameUrl: dispatched.imageUrl, endFrameUrl: dispatched.endFrameUrl,
+    referenceImageUrls: dispatched.options?.referenceImageUrls,
+  })
+  return alternateRouteRequestOf(museVideo2RoutedBody(body), { jobId: JOB, jobType: "image-to-video", model: "muse-video-2", parent: null })!
+}
+
 const wire = (r: AltRequest) => ({
   prompt: r.prompt, firstFrameUrl: r.firstFrameUrl, lastFrameUrl: r.lastFrameUrl,
   referenceImageUrls: r.referenceImageUrls, referenceVideoUrls: r.referenceVideoUrls, referenceAudioUrls: r.referenceAudioUrls,
@@ -143,6 +168,20 @@ describe("Muse Video 2.0 admission is the routed send", () => {
     await admit(input, "image-to-video", "muse-video-2:7s:720p")
     expect(wire(quoted.at(-1)!)).toEqual(wire(sentRequest(input)))
     expect(quoted.at(-1)!.lastFrameUrl).toBeUndefined()
+  })
+
+  it.each([
+    ["a start and an end frame", { imageUrl: FRAME, endFrameUrl: END }],
+    ["a lone start frame", { imageUrl: FRAME }],
+    ["a start frame beside a reference image", { imageUrl: FRAME, referenceImageUrls: [REF] }],
+  ])("frame delivery asked as 'reference', %s: admission's request is the one the dispatched send builds", async (_name, wired) => {
+    const input = { prompt: "she turns to @image_1 and smiles", duration: 7, aspectRatio: "9:16", frameDelivery: "reference" as const, ...wired }
+    await admit(input, "image-to-video", "muse-video-2:7s:720p")
+    const sent = await dispatchedSentRequest(input)
+    expect(wire(quoted.at(-1)!)).toEqual(wire(sent))
+    // The model takes no end frame: never sent, as a frame or as a reference image.
+    expect(sent.referenceImageUrls).not.toContain(END)
+    expect(sent.prompt).not.toContain("closing")
   })
 
   it("asks 720p whatever the input says, at the snapped whole-second length", () => {
@@ -196,3 +235,26 @@ describe("Muse Video 2.0 admission asks the shape its send follows", () => {
     expect(quoted.at(-1)!.aspectRatio).toBe("16:9")
   })
 })
+
+// Decided 2026-12-20: Muse Video 2.0 Extend runs on the default provider. The
+// route's request has no previous-video field, so its routable entry carries
+// no `extend` price head and lists `reference` alone; admission never prices
+// an Extend Video run on the route, exclusive routing included.
+describe("Muse Video 2.0 Extend is never priced on the route", () => {
+  const TAIL = "https://cdn.example/tail.mp4"
+  const extendInput = { provider: "muse-video-2-extend", prompt: "Continue the previous video forward by 10 seconds: waves", duration: 10, referenceVideoUrls: [TAIL], referenceTaskType: "extend" }
+
+  for (const exclusive of [false, true]) {
+    it(`an Extend Video job's price ids are not admitted, and the route is never asked (exclusive: ${exclusive})`, async () => {
+      h.settings = { ...h.settings, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "muse-video-2": { route: "alternate", exclusive } } } }
+      for (const priceId of ["muse-video-2-extend:720p:per-2s:5u", "muse-video-2-extend:720p:per-2s", "muse-video-2-extend:720p:per-2s:15u"]) {
+        h.job = { job_type: "extend-video", parent_job_id: null, input_data: extendInput }
+        expect(await admitRoutedVideo({ jobId: JOB, priceId }), priceId).toBeNull()
+        // Nothing is written to the job.
+        expect(h.job.input_data).toEqual(extendInput)
+      }
+      expect(quoted).toEqual([])
+    })
+  }
+})
+

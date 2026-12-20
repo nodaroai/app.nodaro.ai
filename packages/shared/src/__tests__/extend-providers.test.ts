@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 import {
   EXTEND_VIDEO_PROVIDERS,
   GROK_EXTEND_PROVIDER,
+  MUSE_VIDEO_2_EXTEND_PROVIDER,
   PIXVERSE_V6_EXTEND_PROVIDER,
   extendHasSoundSwitch,
   getMaxVideoPromptChars,
   isCatalogExtendProvider,
   isGrokExtendProvider,
   isHappyWanExtendProvider,
+  isMuseVideo2ExtendProvider,
   isPixverseExtendProvider,
   isSeedanceExtendProvider,
   isTailExtendProvider,
@@ -31,6 +33,8 @@ import {
   tailExtendResolution,
 } from "../credit-identifiers.js"
 import {
+  MUSE_EXTEND_BILLS_SOURCE_SECONDS,
+  MUSE_EXTEND_MIN_SOURCE_SEC,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDER,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS,
   SEEDANCE_EXTEND_SENT_SECOND_WEIGHT,
@@ -235,8 +239,8 @@ describe("Kling 4 Extend Video provider", () => {
 })
 
 describe("the tail-recipe extend providers", () => {
-  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4, Gemini Omni Flash 1.2, HappyWan and HappyWan Prime", () => {
-    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend"])
+  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4, Gemini Omni Flash 1.2, HappyWan, HappyWan Prime and Muse Video 2.0", () => {
+    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
     expect(isTailExtendProvider("seedance-2-extend")).toBe(false)
     expect(isTailExtendProvider("veo-extend")).toBe(false)
     expect(isTailExtendProvider(undefined)).toBe(false)
@@ -265,7 +269,7 @@ describe("PixVerse V6 Extend Video provider", () => {
   it("is listed after the tail recipes, and is no tail recipe", () => {
     const at = EXTEND_VIDEO_PROVIDERS.indexOf("pixverse-v6-extend")
     expect(at).toBeGreaterThan(-1)
-    expect(EXTEND_VIDEO_PROVIDERS[at - 1]).toBe("happywan-prime-extend")
+    expect(EXTEND_VIDEO_PROVIDERS[at - 1]).toBe("muse-video-2-extend")
     expect(PIXVERSE_V6_EXTEND_PROVIDER).toBe("pixverse-v6-extend")
     expect(isPixverseExtendProvider("pixverse-v6-extend")).toBe(true)
     expect(isPixverseExtendProvider("pixverse-v6-max")).toBe(false)
@@ -276,14 +280,14 @@ describe("PixVerse V6 Extend Video provider", () => {
 
   it("is a catalog extend provider, as the tail recipes are; VEO, Runway and LTX are not", () => {
     expect(EXTEND_VIDEO_PROVIDERS.filter(isCatalogExtendProvider)).toEqual([
-      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend",
+      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend",
     ])
     for (const p of ["veo-extend", "runway-extend", "ltx-2.3-pro", "seedance-2-extend", "toString", undefined]) {
       expect(isCatalogExtendProvider(p), String(p)).toBe(false)
     }
   })
 
-  it("has a sound switch, as Seedance does; Kling 4 has none", () => {
+  it("has a sound switch, as Seedance does; Kling 4 and Muse Video 2.0 have none", () => {
     expect(EXTEND_VIDEO_PROVIDERS.filter(extendHasSoundSwitch)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend"])
   })
 
@@ -543,7 +547,7 @@ describe("Grok Extend Video provider", () => {
 // Decided 2026-11-16: Seedance 2.5 Flash Extend, priced by the seconds it sends on its own rows.
 describe("seedance-2-5-flash-extend", () => {
   it("is priced by the seconds it sends, on its own rows (480p / 720p), and the published defaults stay Seedance 2.5's", () => {
-    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend"])
+    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
     expect(isSeedanceExtendPricedBySecondsSent("seedance-2-5-flash-extend")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:720p:per-2s")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:1080p:per-2s")).toBe(false)
@@ -629,6 +633,69 @@ describe("happywan-extend and happywan-prime-extend", () => {
           expect(buildVideoCreditModelIdentifier(p, duration, undefined, undefined, undefined, res), `${p} ${duration} ${res}`)
             .toBe(tailExtendCreditId(p, duration, res))
         }
+      }
+    }
+  })
+})
+
+// Decided 2026-12-20: Extend Video on Muse Video 2.0, 15 credits a second ADDED
+// at 720p; the seconds it sends are not charged (one switch,
+// MUSE_EXTEND_BILLS_SOURCE_SECONDS).
+describe("muse-video-2-extend", () => {
+  const P = "muse-video-2-extend"
+
+  it("is a tail recipe priced on the sent-seconds rows, and no Seedance or HappyWan extend", () => {
+    expect(MUSE_VIDEO_2_EXTEND_PROVIDER).toBe(P)
+    expect(isMuseVideo2ExtendProvider(P)).toBe(true)
+    for (const p of ["muse-video-2", "happywan-extend", "toString", undefined]) {
+      expect(isMuseVideo2ExtendProvider(p), String(p)).toBe(false)
+    }
+    expect(isTailExtendProvider(P)).toBe(true)
+    expect(isCatalogExtendProvider(P)).toBe(true)
+    expect(isSeedanceExtendProvider(P)).toBe(false)
+    expect(isHappyWanExtendProvider(P)).toBe(false)
+    expect(isSeedanceExtendPricedBySecondsSent(P)).toBe(true)
+    // Its sound is always on: no switch.
+    expect(extendHasSoundSwitch(P)).toBe(false)
+  })
+
+  it("offers 4–30 s at 720p in a catalog entry of its own, its default row first", () => {
+    const entry = MODEL_CATALOG[P]!
+    expect(entry.modes).toEqual(["extend"])
+    expect(entry.maker).toBe("meta")
+    expect(entry.durations).toEqual(range(4, 30))
+    expect(entry.resolutions).toEqual(["720p"])
+    expect(entry.defaultDuration).toBe(10)
+    expect(entry.pricing[0]!.identifier).toBe(tailExtendCreditId(P))
+    // The generation model lists the extend task type for a recipe only.
+    expect(MODEL_CATALOG["muse-video-2"]!.recipeTaskTypes).toEqual(["extend"])
+  })
+
+  it("does not charge the seconds it sends: only the seconds added, half a unit each", () => {
+    expect(MUSE_EXTEND_BILLS_SOURCE_SECONDS).toBe(false)
+    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[P]).toBe(0)
+    expect(seedanceExtendUnits(10, 10, P)).toBe(5)
+    expect(seedanceExtendUnits(2, 10, P)).toBe(5)
+    expect(seedanceExtendUnits(10, 4, P)).toBe(2)
+    expect(seedanceExtendUnits(10, 30, P)).toBe(15)
+    expect(seedanceExtendUnits(7.3, 5, P)).toBe(2.5)
+  })
+
+  it("names its whole-run quotes by the seconds added, whatever the source", () => {
+    expect(tailExtendCreditId(P)).toBe("muse-video-2-extend:720p:per-2s:5u")
+    expect(tailExtendCreditId(P, 4)).toBe("muse-video-2-extend:720p:per-2s:2u")
+    expect(tailExtendCreditId(P, 30, "1080p")).toBe("muse-video-2-extend:720p:per-2s:15u")
+    expect(seedanceExtendRateCreditId("1080p", P)).toBe("muse-video-2-extend:720p:per-2s")
+    expect(seedanceExtendSourceCreditId(4, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:5u")
+    expect(seedanceExtendSourceCreditId(30, 5, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:2.5u")
+    // Its shortest source is 2 s (decided 2026-12-20).
+    expect(MUSE_EXTEND_MIN_SOURCE_SEC).toBe(2)
+    expect(seedanceExtendSourceCreditId(1.9, 10, "720p", P)).toBeUndefined()
+    expect(seedanceExtendSourceCreditId(2, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:5u")
+    for (const duration of [undefined, 4, 10, 30, "12"]) {
+      for (const res of [undefined, "480p", "720p", "1080p"]) {
+        expect(buildVideoCreditModelIdentifier(P, duration, undefined, undefined, undefined, res), `${duration} ${res}`)
+          .toBe(tailExtendCreditId(P, duration, res))
       }
     }
   })

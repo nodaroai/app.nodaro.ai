@@ -157,6 +157,7 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "gemini-omni-flash-1-2-extend": "url",
   "happywan-extend": "url",
   "happywan-prime-extend": "url",
+  "muse-video-2-extend": "url",
   "pixverse-v6-extend": "url",
   // Grok continues only a Grok Imagine video made here, by its task (as VEO's).
   "grok-extend": "task",

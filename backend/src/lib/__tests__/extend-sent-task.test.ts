@@ -113,7 +113,7 @@ describe("which providers store their task", () => {
       expect(extendResumesProviderTask(provider), provider).toBe(followsStartedRunToEnd(provider))
     }
     expect(recipes.filter(([p]) => extendResumesProviderTask(p)).map(([p]) => p)).toEqual(
-      expect.arrayContaining(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "happywan-extend", "happywan-prime-extend"]),
+      expect.arrayContaining(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"]),
     )
   })
 

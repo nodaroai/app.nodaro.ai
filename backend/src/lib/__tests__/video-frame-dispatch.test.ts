@@ -132,6 +132,34 @@ describe("applyFrameFitAndDelivery — delivery", () => {
     expect(kept.options?.deliveredFrameUrls).toBeUndefined()
   })
 
+  // Every model that takes reference delivery folds an end frame beside the
+  // start frame, an end-frame field or not, as it always has (decided
+  // 2026-12-20); only Muse Video 2.0, below, keeps its frames.
+  it.each(["kling-4-flash", "vidu-q4"])("%s: the end frame is delivered as the closing reference image, as before", async (model) => {
+    const end = "https://cdn.example/end.png"
+    const out = await applyFrameFitAndDelivery({
+      model, imageUrl: start, endFrameUrl: end, prompt: "a walk", options: { frameDelivery: "reference" },
+    })
+    expect(out.delivery).toBe("reference")
+    expect(out.imageUrl).toBeUndefined()
+    expect(out.endFrameUrl).toBeUndefined()
+    expect(out.options?.referenceImageUrls).toEqual([start, end])
+    expect(out.options?.deliveredFrameUrls).toEqual({ start, end })
+    expect(out.prompt).toContain("@image_2 as the closing (last) frame")
+  })
+
+  it("Muse Video 2.0 (no frame field) keeps its frames for its own runner, whatever delivery is asked", async () => {
+    const end = "https://cdn.example/end.png"
+    const out = await applyFrameFitAndDelivery({
+      model: "muse-video-2", imageUrl: start, endFrameUrl: end, prompt: "a walk", options: { frameDelivery: "reference" },
+    })
+    expect(out.delivery).toBe("frame")
+    expect(out.imageUrl).toBe(start)
+    expect(out.endFrameUrl).toBe(end)
+    expect(out.prompt).toBe("a walk")
+    expect(out.options?.deliveredFrameUrls).toBeUndefined()
+  })
+
   it("honours an explicit frame request on a model that would otherwise switch", async () => {
     const out = await applyFrameFitAndDelivery({
       model: "seedance-2-fast", imageUrl: start, options: { frameDelivery: "frame" },

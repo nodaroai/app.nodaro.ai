@@ -74,6 +74,8 @@ export {
   SEEDANCE_EXTEND_SENT_SECOND_WEIGHT,
   SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT,
   seedanceExtendSentSecondWeight,
+  MUSE_EXTEND_BILLS_SOURCE_SECONDS,
+  MUSE_EXTEND_MIN_SOURCE_SEC,
   isSeedanceExtendPricedBySecondsSent,
   isSeedanceExtendRateCreditId,
   seedanceExtendAddedSec,

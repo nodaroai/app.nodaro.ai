@@ -357,6 +357,9 @@ export function seedanceRefQuoteKeyFor(
     const effective = withWiredSettings(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
     const data = effective.data as Record<string, unknown>
     const provider = data.provider
+    // Muse Video 2.0 Extend is not here: its source's seconds are not charged
+    // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`), so its price is known without
+    // measuring the source and is never shown as waiting on it.
     if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || isHappyWanExtendProvider(provider))) return undefined
     const inputs = resolveNodeInputs(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
     const params: Record<string, unknown> = {

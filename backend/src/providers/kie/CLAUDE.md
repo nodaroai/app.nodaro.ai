@@ -835,8 +835,7 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
 
 - **No frame field.** KIE's four usages are decided by the inputs: text alone,
   reference images ("use @Image1 as the first frame"), any mix of references,
-  or `previous_video` (continue a shot — Extend Video's, not sent by a
-  generation). A start frame is offered as a GUIDE: it joins
+  or `previous_video` (continue a shot — sent only by Extend Video, below). A start frame is offered as a GUIDE: it joins
   `reference_images` after the caller's own (`placeFramesAfterReferences`) and
   the prompt names it as the opening frame; at the 20-image cap the frame is
   kept and trailing caller images dropped. No end frame (the catalog declares
@@ -872,6 +871,28 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
 - **Alternate route:** routable (`video-routes.ts`); `museVideo2RoutedBody`
   (`routed-bodies.ts`) is built by admission from the same builder, the frame
   seated as a reference image the same way on both routes.
+- **Extend Video** (`muse-video-2-extend`, decided 2026-12-20): a tail recipe
+  (`TAIL_RECIPES`): the source's last 10 s (at least 2 s) is sent as
+  `previous_video` (`museVideo2PreviousVideoOf`: only for a declared `extend`
+  with a reference video; it is then not among `reference_videos`), the prompt
+  `Continue the previous video forward by <N> seconds as the same shot, with
+  no cut, keeping the same framing and the same camera: …` (the lead decided
+  2026-12-20), `duration` 4-30 (no Auto: the Extend node has none), 720p. The
+  model has no `adaptive` ratio, so the handler sends the source's measured
+  ratio (nearest of the catalog's), and a send with no ratio named measures
+  the previous video (`muse-video-2-previous-video-aspect.ts`), 16:9 when
+  unreadable. Measured 2026-12-20 (two direct tasks): the answer is the new
+  seconds alone (4.000 s for `duration` 4) and only those are billed, so it is
+  never cut; a delivery more than 1.5 s past the seconds added logs an
+  `[ALERT]` and is still delivered whole (`newSecondsAlertSec`). Muse follows
+  the prompt: asked to continue the same shot it opens where the source ends;
+  a prompt that brings in a new subject opens on a new shot. Priced on
+  `muse-video-2-extend:720p:per-2s` (30 = generation's 15/s) per second ADDED;
+  the sent seconds weigh 0 (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, one constant
+  in `seedance-extend-rate.ts`). Never routed: the route's request has no
+  previous-video field, so `routeTakesReferenceTaskTypes` lists `reference`
+  alone and the routable entry has no `extend` head. Followed to its end by
+  the stop rule like the other default-send tail recipes.
 - **Not measured yet** (staging): the output's codec and frame rate, render
   time at 30 s, the delivered length of an Auto run, whether a reference
   video's own sound is used, and how closely a clip follows a start frame sent

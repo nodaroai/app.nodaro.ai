@@ -1311,6 +1311,7 @@
         "backend/src/providers/kie/minimax-h3-request.ts",
         "backend/src/providers/kie/models.ts",
         "backend/src/providers/kie/muse-video-2-frame-aspect.ts",
+        "backend/src/providers/kie/muse-video-2-previous-video-aspect.ts",
         "backend/src/providers/kie/muse-video-2.ts",
         "backend/src/providers/kie/omni-character.ts",
         "backend/src/providers/kie/pixverse-v6-max.ts",

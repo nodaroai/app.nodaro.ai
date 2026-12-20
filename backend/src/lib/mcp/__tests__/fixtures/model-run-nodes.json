@@ -117,6 +117,7 @@
  "minimax-h3-image-i2i": "character creature face generate-image location modify-image object reference-board",
  "motion-transfer": "motion-transfer",
  "muse-video-2": "character creature generate-video image-to-video location object text-to-video video-to-video",
+ "muse-video-2-extend": "extend-video",
  "nano-banana": "character creature face generate-image location modify-image object reference-board",
  "nano-banana-2": "character creature face generate-image location modify-image object reference-board",
  "nano-banana-2-1": "character creature face generate-image location modify-image object reference-board",

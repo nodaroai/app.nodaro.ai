@@ -151,7 +151,8 @@ describe("routed price ids", () => {
     expect(routedPriceIdOf("gemini-omni-flash-1-2:3s:360p")).toEqual({ model: "gemini-omni-flash-1-2", kind: "generate", resolution: "360p", hasRefVideo: false, seconds: 3 })
     expect(routedPriceIdOf("grok-imagine-video-1.5:8s:480p")).toEqual({ model: "grok-imagine-video-1.5", kind: "generate", resolution: "480p", hasRefVideo: false, seconds: 8 })
     // A run of the model that is not a generation, or an add-on beside one, is never a routed id.
-    for (const unrouted of ["kling-4-hdr:5s:1080p", "kling-4-extend:5s:720p", "kling-4-keyframes:5s:720p", "gemini-omni-flash-1-2-extend:720p:per-second"]) {
+    // Muse Video 2.0 Extend runs on the default provider (decided 2026-12-20: the route's request has no previous-video field).
+    for (const unrouted of ["kling-4-hdr:5s:1080p", "kling-4-extend:5s:720p", "kling-4-keyframes:5s:720p", "gemini-omni-flash-1-2-extend:720p:per-second", "muse-video-2-extend:720p:per-2s", "muse-video-2-extend:720p:per-2s:5u"]) {
       expect(routedPriceIdOf(unrouted), unrouted).toBeUndefined()
       expect(isRoutablePriceId(unrouted), unrouted).toBe(false)
     }

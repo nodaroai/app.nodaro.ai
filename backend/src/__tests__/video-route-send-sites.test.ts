@@ -49,6 +49,8 @@ vi.mock("../providers/kie/reference-video-reencode.js", async (orig) => ({
   ...(await orig<typeof import("../providers/kie/reference-video-reencode.js")>()),
   reencodeReferenceVideos: vi.fn(async (urls: readonly string[]) => [...urls]),
 }))
+// Muse Video 2.0 Extend measures its previous video's shape when none is named (never read here).
+vi.mock("../providers/kie/muse-video-2-previous-video-aspect.js", () => ({ probeMuseVideo2PreviousVideoAspect: vi.fn(async () => undefined) }))
 vi.mock("../lib/image-source-probe.js", async (orig) => ({
   ...(await orig<typeof import("../lib/image-source-probe.js")>()),
   probeImageSource: vi.fn(async () => ({ size: { width: 1280, height: 720 } })),
@@ -362,7 +364,7 @@ describe("every routable model's default send is marked started before its reque
     .map(([provider, recipe]) => [provider, recipe] as const)
 
   it("the followed extends are read from the recipe table", () => {
-    expect(FOLLOWED_EXTENDS.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend"]))
+    expect(FOLLOWED_EXTENDS.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"]))
     expect(FOLLOWED_EXTENDS.map(([p]) => p)).not.toContain("gemini-omni-flash-1-2-extend")
   })
 

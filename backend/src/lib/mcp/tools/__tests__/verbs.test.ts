@@ -546,7 +546,7 @@ describe("extend_video verb", () => {
     const properties = schema.properties
     // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
     // catalog hides from the docs (`docsHidden`); still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -567,6 +567,7 @@ describe("extend_video verb", () => {
       ["seedance-2-5-flash-extend", "seedance-2-5-flash-extend"],
       ["happywan-extend", "happywan-extend"],
       ["happywan-prime-extend", "happywan-prime-extend"],
+      ["muse-video-2-extend", "muse-video-2-extend"],
     ] as const) {
       const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
       const calling = buildServer()
@@ -599,6 +600,9 @@ describe("extend_video verb", () => {
     expect(properties.resolution.description).toContain("seedance-2-5-flash-extend: 480p or 720p")
     expect(properties.duration.description).toContain("seedance-2-5-flash-extend 4–30 seconds (default 8)")
     expect(properties.resolution.description).toContain("kling-4-extend: 720p or 1080p")
+    // Muse Video 2.0 Extend (decided 2026-12-20): 720p only, 4–30 s, sound always on.
+    expect(properties.resolution.description).toContain("muse-video-2-extend: 720p")
+    expect(properties.generate_audio.description).not.toContain("muse-video-2-extend")
     expect(properties.duration.description).toContain("kling-4-extend 3–30 seconds (default 5)")
     expect(properties.video_url.description).toContain("kling-4-extend")
   })

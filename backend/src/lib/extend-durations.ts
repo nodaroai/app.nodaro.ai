@@ -38,6 +38,7 @@ export const EXTEND_DURATION_SECONDS: Readonly<Record<ExtendVideoProvider, reado
   "gemini-omni-flash-1-2-extend": catalogDurations("gemini-omni-flash-1-2-extend"),
   "happywan-extend": catalogDurations("happywan-extend"),
   "happywan-prime-extend": catalogDurations("happywan-prime-extend"),
+  "muse-video-2-extend": catalogDurations("muse-video-2-extend"),
   "pixverse-v6-extend": catalogDurations("pixverse-v6-extend"),
   "grok-extend": catalogDurations("grok-extend"),
 }

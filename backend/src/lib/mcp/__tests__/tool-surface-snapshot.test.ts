@@ -114,6 +114,12 @@ const GPT_IMAGE_2_5_MODELS_BYTES = 151
 // and no argument was added. Measured on the whole list: 591_261 − 591_106 = 155 B.
 const MUSE_VIDEO_2_MODEL_BYTES = 155
 //
+// RAISED 2026-12-20 by ONE Extend Video model and nothing else: Muse Video 2.0
+// Extend widens `extend_video`'s model list and the per-model lines its
+// arguments already carry (seconds, resolution, the URL models); no tool and no
+// argument was added. Measured on the whole list: 589_755 − 589_593 = 162 B.
+const MUSE_VIDEO_2_EXTEND_MODEL_BYTES = 162
+//
 // RAISED 2026-09-11 by ONE argument: `reference_video_captions` on
 // `generate_video`. The route (`/v1/text-to-video`) and the SDK have taken
 // `referenceVideoCaptions` since the described-references work; the verb was
@@ -2183,6 +2189,7 @@ export const TOOL_WIRE_BUDGET = {
     LANDING_CONTRACT_BYTES +
     GPT_IMAGE_2_5_MODELS_BYTES +
     MUSE_VIDEO_2_MODEL_BYTES +
+    MUSE_VIDEO_2_EXTEND_MODEL_BYTES +
     VIDEO_REFERENCE_CAPTIONS_BYTES +
     SUNO_V6_FAMILY_BYTES +
     SCENE3D_ADVISORY_REVIEW_BYTES +

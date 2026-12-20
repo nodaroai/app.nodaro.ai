@@ -4087,6 +4087,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
     defaultDuration: 10,
     autoDuration: true,
+    // Extend Video continues a clip on it (`muse-video-2-extend`, decided
+    // 2026-12-20): the declared `extend` only its recipe sends, as the model's
+    // previous video (`previous_video`).
+    recipeTaskTypes: ["extend"],
     noNegativePrompt: true,
     noSeed: true,
     gvpExcluded: "Its runs take no exact start frame (a wired frame guides the clip as a reference image), and Generate Video Pro chains its segments on exact frames.",
@@ -4427,6 +4431,35 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "happywan-prime-extend:480p:per-2s:5.5u", credits: 550, note: "5s added at 480p to a source of 10s or more" },
       { identifier: "happywan-prime-extend:1080p:per-2s:5.5u", credits: 2211, note: "5s added at 1080p to a source of 10s or more" },
       { identifier: "happywan-prime-extend:4k:per-2s:5.54u", credits: 4061, note: "5s added at 4K to a 4K source of 10s or more" },
+    ],
+  },
+  // Muse Video 2.0 extends ANY video from its tail (decided 2026-12-20): the
+  // source's last 10 s sent as the model's previous video (`previous_video`),
+  // no start image, 4–30 s added at 720p with its sound, joined onto the
+  // source. Its own entry, so a deployment can withhold or release it apart
+  // from Muse generation. Charged per second ADDED on its own row, the price of
+  // two seconds added; the seconds sent are not charged
+  // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, weight 0).
+  "muse-video-2-extend": {
+    id: "muse-video-2-extend",
+    kind: "video",
+    modes: ["extend"] as const,
+    family: "Meta",
+    maker: "meta",
+    label: "Muse Video 2.0 Extend",
+    series: "Muse",
+    description: "Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p and joined onto it. It follows the prompt: describing a new subject or place can start a new shot. Charged per second added; the source's seconds are not charged. The figure is the default run, 10s added.",
+    useCases: ["extend", "long-form"],
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 10,
+    resolutions: ["720p"],
+    pricing: [
+      // The default run (10 s added: 5 units of the two-second row, whatever
+      // the source). A run is charged its own seconds added:
+      // `muse-video-2-extend:720p:per-2s` × added ÷ 2.
+      { identifier: "muse-video-2-extend:720p:per-2s:5u", credits: 150, note: "default run: 10s added at 720p — priced per second added; the source's seconds are not charged" },
+      { identifier: "muse-video-2-extend:720p:per-2s:2u", credits: 60, note: "4s added at 720p (the fewest)" },
+      { identifier: "muse-video-2-extend:720p:per-2s:15u", credits: 450, note: "30s added at 720p (the most)" },
     ],
   },
   "seedance-2-0-extend": {

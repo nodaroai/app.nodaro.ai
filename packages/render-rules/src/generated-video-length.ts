@@ -272,6 +272,7 @@ export const TAIL_RECIPE_WINDOWS: Readonly<Record<TailExtendProvider, { readonly
   "gemini-omni-flash-1-2-extend": catalogWindow("gemini-omni-flash-1-2-extend"),
   "happywan-extend": catalogWindow("happywan-extend"),
   "happywan-prime-extend": catalogWindow("happywan-prime-extend"),
+  "muse-video-2-extend": catalogWindow("muse-video-2-extend"),
 }
 
 /** Whether an Extend Video provider runs a tail recipe. Own keys only, so `"toString"` answers false. */

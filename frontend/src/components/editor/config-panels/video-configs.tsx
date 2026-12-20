@@ -5710,6 +5710,7 @@ const CATALOG_EXTEND_DESCRIPTION: Readonly<Record<CatalogExtendProvider, Message
   "gemini-omni-flash-1-2-extend": "vidcfg.descGeminiOmniExtend",
   "happywan-extend": "vidcfg.descHappyWanExtend",
   "happywan-prime-extend": "vidcfg.descHappyWanExtend",
+  "muse-video-2-extend": "vidcfg.descMuseExtend",
   "pixverse-v6-extend": "vidcfg.descPixverseExtend",
 }
 

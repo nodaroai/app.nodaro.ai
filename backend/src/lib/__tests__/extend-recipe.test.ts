@@ -11,6 +11,7 @@ import {
   TAIL_RECIPES,
 } from "../extend-recipe.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
+import { buildMuseVideo2Request, MUSE_VIDEO_2_PROMPT_MAX } from "../../providers/kie/muse-video-2.js"
 
 // The tail recipe is what a tail-recipe Extend Video run does: the window it
 // snaps the seconds into is a second copy of the provider's catalog
@@ -346,3 +347,47 @@ describe("happywan-extend and happywan-prime-extend's recipes", () => {
     expect(TAIL_RECIPES["happywan-extend"].tailSec).toBeLessThanOrEqual(limits.maxSec)
   })
 })
+
+// Decided 2026-12-20: Extend Video on Muse Video 2.0 — the source's last 10 s
+// as the previous video, declared `extend`, no start image, a hard cut. The
+// model answers with the new seconds alone (measured 2026-12-20): nothing is
+// cut from its delivery. Its prompt leads with continuing the same shot.
+describe("muse-video-2-extend's recipe", () => {
+  const recipe = TAIL_RECIPES["muse-video-2-extend"]
+
+  it("continues the source's last 10 s on Muse Video 2.0, declared extend, with no start image", () => {
+    expect(isTailRecipeProvider("muse-video-2-extend")).toBe(true)
+    expect(recipe.genModel).toBe("muse-video-2")
+    expect(recipe.tailSec).toBe(10)
+    expect(recipe.referenceTaskType).toBe("extend")
+    expect(recipe.startImage).toBe(false)
+    expect(recipe.transport).toBeUndefined()
+    expect(recipe.movChain).toBeUndefined()
+    expect(recipe.returnsSentClip).toBeUndefined()
+    // New seconds only: never cut; a delivery 1.5 s past the seconds added is alerted.
+    expect(recipe.newSecondsAlertSec).toBe(1.5)
+    expect(recipe.stitch.fallbackTrims).toEqual({ trimEndFrames: 0, trimStartFrames: 0 })
+  })
+
+  it("names the clip as the previous video, never @Video1, leads with the same shot and no cut, in a prompt that fits the model's cap", () => {
+    expect(recipe.prompt("the drone climbs", 8)).toBe(
+      "Continue the previous video forward by 8 seconds as the same shot, with no cut, keeping the same framing and the same camera: the drone climbs",
+    )
+    const ceiling = getMaxVideoPromptChars("muse-video-2-extend")
+    const sent = buildMuseVideo2Request({ prompt: recipe.prompt("x".repeat(ceiling), 30), durationSec: 30, previousVideoUrl: "https://cdn.example/tail.mp4" }).input.prompt as string
+    expect(sent.length).toBeLessThanOrEqual(MUSE_VIDEO_2_PROMPT_MAX)
+    expect(sent.endsWith("x")).toBe(true)
+  })
+
+  it("adds 4–30 s, its catalog window, from a source of at least 2 s", () => {
+    expect(recipe.window).toEqual({ min: 4, max: 30 })
+    expect(tailRecipeSeconds("muse-video-2-extend", undefined)).toBe(10)
+    expect(tailRecipeSeconds("muse-video-2-extend", 60)).toBe(30)
+    expect(tailRecipeSeconds("muse-video-2-extend", 2)).toBe(4)
+    expect(recipe.minSourceSec).toBe(2)
+    expect(extendSourceTooShortMessage("muse-video-2-extend", 1.9)).toContain("at least 2s")
+    expect(tailCutSec("muse-video-2-extend", 25)).toBe(10)
+    expect(tailCutSec("muse-video-2-extend", 6)).toBe(6)
+  })
+})
+
