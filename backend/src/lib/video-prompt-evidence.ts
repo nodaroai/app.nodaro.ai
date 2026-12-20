@@ -172,6 +172,30 @@ Where the same track continues, write one global sound direction in each clip's 
 During a continuous passage keep the music audible under synchronized effects and ambience without a dropout or reset. Keep each lyric in time with its performer, carrying split phrases across picture cuts without extra pauses or repeated words. In timed shots describe only musical changes, vocals and local sounds. Avoid repeating a fresh music cue or ending audio directions with a hard cut. Use shot numbers only for planning.`
 }
 
+// Only include the extra directions for evidence the selection actually has.
+// In particular a caption can be a graphic, and singing in older analyses
+// can be transcribed as speech with a vocal delivery over a separate score.
+type PerformanceShot = Shot & {
+  textKind?: string
+  text?: string
+  audio?: { mode: string; content: string; voice?: string }[]
+}
+
+function performanceDirection(shots: PerformanceShot[]) {
+  const subtitles = shots.some(s => s.textKind === "subtitle" && typeof s.text === "string" && s.text.trim())
+  const sung = (s: PerformanceShot) => Array.isArray(s.audio) && s.audio.some(a =>
+    typeof a?.content === "string" && a.content.trim() && (
+      a.mode === "music" && sungWords(a.content).length > 0 ||
+      a.mode === "speech" && /\b(?:singing|sings|sung|vocalist|vocals?|rapping)\b/i.test(a.voice ?? "")
+    ))
+  const acrossCut = shots.some((s, i) => i > 0 && shots[i - 1]!.source.keepToSec === s.source.keepFromSec &&
+    sung(s) && sung(shots[i - 1]!))
+  return (subtitles ? `
+When retained subtitles are visible, include a global instruction for burned-in subtitles in the clip's visual direction. Match the observed style and placement (for example white lettering on a dark strip at bottom center). In every affected shot repeat the exact visible subtitle in its original script and line order, preserving right-to-left writing. Keep it fixed across cuts while it persists. Time changes and clearing to the evidence. Keep passages without subtitles clear. Never turn dialogue, titles or logos into subtitles. Omit watermarks and watermark logos. Respect trims and explicit user edits.` : "") +
+    (acrossCut ? `
+When the same singer continues a single unfinished line across adjacent intact shots in one clip, including singing recorded as speech, quote it once as one flowing phrase in the first shot. Give its clip-local span and keep singing on the beat through the picture cut. In later shots continue the performance and visible lip sync without repeating the words. For recorded lyric fragments this single quotation satisfies the corresponding beats. Keep ordinary speech, distinct lines, singers and genuine pauses separate. Never join across skipped time, trims or clip boundaries. Preserve explicit edits.` : "")
+}
+
 const voiceDirection = `
 Treat voices as evidence keyed to shot and one-based audio layer. Respect edits and trims. Preserve supported words once at their actual beat, including contractions and the original language. Never invent words from a song title. Keep the same event order in the story and the timed prose.
 For visible dialogue, write a complete action sentence with the edited speaker, a speaking verb, delivery and exact words. Show visible lips forming the words in sync. Keep the line with its speaker and before the resulting reaction. Never leave a floating quotation. Keep narration and offscreen voices separate from visible listeners.
@@ -300,7 +324,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
   return {
-    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : "") + editDirection(target, selection.shots?.length),
+    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : "") + editDirection(target, selection.shots?.length) + performanceDirection(shots),
     ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief), approaches) : writer?.schema,
   }
 }

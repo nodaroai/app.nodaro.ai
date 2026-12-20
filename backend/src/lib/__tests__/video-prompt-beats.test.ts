@@ -162,3 +162,27 @@ it("extracts quoted vocals without turning track names or descriptions into lyri
   expect(sungWords("instrumental song with no vocals")).toEqual([])
   expect(sungWords("a male voice sings 'unclosed")).toEqual([])
 })
+
+it("does not restore a lyric twice when one sung quotation spans adjacent intact beats", () => {
+  const adjacent = [scenes[0]!, { ...scenes[1]!, startSec: 6, endSec: 8 }]
+  const shots = [plan.shots[0]!, { ...plan.shots[1]!, source: { keepFromSec: 6, keepToSec: 8 } }]
+  const joined = one({ direction: "The rider sings “l'été est là déjà vu”." })
+  const writer = beatWriter({ ...plan, shots }, adjacent, slots)!
+  expect(writer.schema.parse(joined).clips[0]!.prompt).not.toContain("Sung words")
+  const skipped = beatWriter(plan, scenes, slots)!
+  expect(skipped.schema.parse(joined).clips[0]!.prompt).toContain("Sung words “déjà vu”")
+  expect(writer.schema.parse(one({ direction: "A sign reads “l'été est là déjà vu”." })).clips[0]!.prompt)
+    .toContain("Sung words “déjà vu”")
+})
+
+it("retains separate chorus lines when only the first has been sung", () => {
+  const chorus = ["Ring, ring", "Gather by the fire"].map((line, i) => ({
+    ...scenes[i]!, startSec: 2 * i, endSec: 2 * i + 2,
+    audio: [{ mode: "music" as const, content: `Male vocals singing '${line}'` }],
+  }))
+  const shots = chorus.map(({ startSec, endSec }) => ({ startSec, endSec,
+    source: { keepFromSec: startSec, keepToSec: endSec } }))
+  const writer = beatWriter({ ...plan, shots }, chorus, slots)!
+  const result = writer.schema.parse(one({ direction: "The vocalist sings “Ring, ring”." }))
+  expect(result.clips[0]!.prompt).toContain("Sung words “Gather by the fire”")
+})

@@ -402,6 +402,12 @@ a door can slam over a continuing guitar riff. Use the writing instructions
 to request a deliberate pause or a change of song. The video model generates
 its own audio, so the result can still differ from the source.
 
+When a sung line spans a picture cut, the writer can quote the whole phrase
+once and carry lip sync into the next shot. If the analysis identifies
+subtitles, the prompt describes their appearance and repeats the visible
+text across shots where it stays on screen. This guides the video model.
+Generated lettering and vocal timing can still vary.
+
 ## Limits
 
 - **Maximum duration:** 600 seconds (10 minutes) for any source. Enforced at
