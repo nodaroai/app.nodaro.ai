@@ -1,5 +1,5 @@
 import { useAuth } from "@/hooks/use-auth"
-import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
+import { useUserCredits } from "@/hooks/use-user-credits"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 import { hasCredits } from "@/lib/edition"
 
