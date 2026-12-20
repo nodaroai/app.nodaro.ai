@@ -3290,11 +3290,17 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Video Analysis",
       description:
-        `Analyze video for recreation. Each scene (up to ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s) includes a self-contained ` +
-        "visualResolved prompt, shot type, camera movement, speech in the original language unless translated, " +
-        "music, effects or silence. Recast recurring people, objects and places with slots. " +
-        "Poll get_job with the job_id for output_data (meta, slots, scenes). " +
-        "Use video_analysis_prompts with the completed job ID to turn selected shots into timed prompts.\n\n" +
+        "Analyze video for questions, original work or recreation. Load the video-understanding recipe via get_recipe when available. Reuse a matching analysis. Ask Smart or Lite and confirm cost before a new run. Answer questions and write original same-style prompts yourself. For recreation use video_analysis_prompts when listed. " +
+        `Scenes are cut at natural boundaries, each at most ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s ` +
+        "(one image/video generation per scene). Per scene: `visualResolved` — a " +
+        "self-contained visual description and the field downstream " +
+        "consumers read — plus shot type, camera movement, a mode-tagged audio " +
+        "track (speech quoted verbatim in the language actually spoken unless " +
+        "`translate_speech_to_english` is set, music/sfx as generation-ready " +
+        "descriptions, or silence), and recurring people/objects/places extracted " +
+        "as castable entity slots so they can be re-cast with your own " +
+        "characters. Returns a job_id — poll `get_job`; the full analysis JSON " +
+        "(`meta` + `slots` + `scenes[]`) is in `structuredContent.outputData.json`.\n\n" +
         "**Source** — pass EXACTLY ONE of `video_asset_id`, `video_url`, or " +
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
@@ -3303,7 +3309,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `${b}s`).join(" / ")}): ` +
         `${videoAnalysisPricingHint()}.`,
       inputSchema: {
-        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) uses multiple models and passes for detailed recreation. Lite uses one tuned pass for a shot list. Both include automated timing checks. Cast variations require Smart."),
+        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations."),
         video_asset_id: z.string().uuid().optional().describe("Nodaro video job id or uploaded-asset id."),
         video_url: z.string().url().optional().describe("Direct URL of a video file."),
         youtube_url: z.string().optional().describe("YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams."),
@@ -3419,7 +3425,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     "video_analysis_prompts",
     {
       title: "Write video prompts",
-      description: "Write prompts from your completed Smart or Lite job. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for output_data.output.clips.",
+      description: "Turn a video into timed prompts for faithful recreation from a completed Smart or Lite job. Skip this tool for questions, new work in the same style or requests to write it yourself. Follow the video-understanding recipe via get_recipe when available. Ask only missing choices together (full video or ranges, keep or change duration, descriptive text or reference categories, automatic or limited clip length, instructions). Confirm costs first. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for structuredContent.outputData.output.clips.",
       inputSchema: {
         analysis_job_id: z.string().uuid(),
         prompt_quote_credits: z.number().int().nonnegative().describe("Confirmed prompt price, or 0 for an eligible free prompt."),
