@@ -74,7 +74,7 @@ import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../../lib/provider-words.js
 import type { SimpleNode, OrchestratorContext } from "../types.js"
 
 function vaNode(): SimpleNode {
-  return { id: "va", type: "video-analysis", data: { youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
+  return { id: "va", type: "video-analysis", data: { llmModel: "lite", youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
 }
 
 function makeCtx(): OrchestratorContext {

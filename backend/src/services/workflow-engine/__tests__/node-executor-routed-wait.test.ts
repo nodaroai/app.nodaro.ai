@@ -98,7 +98,7 @@ import type { SimpleNode, OrchestratorContext } from "../types.js"
 const MINUTE = 60_000
 
 function vaNode(): SimpleNode {
-  return { id: "va", type: "video-analysis", data: { youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
+  return { id: "va", type: "video-analysis", data: { llmModel: "lite", youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
 }
 
 function makeCtx(over: Partial<OrchestratorContext> = {}): OrchestratorContext {

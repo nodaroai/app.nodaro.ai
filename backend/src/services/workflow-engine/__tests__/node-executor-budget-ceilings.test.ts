@@ -163,7 +163,7 @@ function applyEdlNode(minutes: number, output: "video" | "audio" = "video"): Sim
   return { id: "cut", type: "apply-edl", data: { edl: edl(minutes), output, quality: "final" } }
 }
 function vaNode(): SimpleNode {
-  return { id: "va", type: "video-analysis", data: { youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
+  return { id: "va", type: "video-analysis", data: { llmModel: "lite", youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
 }
 function componentNode(): SimpleNode {
   return {
