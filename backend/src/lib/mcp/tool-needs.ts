@@ -301,6 +301,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   video_depth: runs("/v1/video-depth"),
   speech_to_video: runs("/v1/speech-to-video"),
   video_analysis: runs("/v1/video-analysis"),
+  video_analysis_prompts: runs("/v1/video-analysis/prompts"),
   video_audit: runs("/v1/video-audit"),
   continue_video_pro: runs("/v1/generate-video-pro/continue"),
   stop_video_pro: none(MADE),

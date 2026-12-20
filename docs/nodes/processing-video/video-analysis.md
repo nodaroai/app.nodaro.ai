@@ -408,6 +408,15 @@ the same link is used if there is one, else the ceiling fallback above; a
 video that then cannot be fetched fails the node and its credits are
 refunded.
 
+## Generate prompts from the result
+
+Use the completed Smart or Lite job ID with [the prompt API](../../api-integration.md#write-video-analysis-prompts),
+[MCP](../../mcp/tools.md#video_analysis_prompts), [SDK](../../sdk-reference.md#video-analysis-and-prompt-writing)
+or [CLI](../../cli.md#video-analysis-and-prompt-writing). Select the entire source
+or ordered time ranges. Choose character, location or object references,
+change the total duration, cap each clip at 2–45 seconds and add writing instructions.
+The writer returns timed text prompts in a separate job.
+
 ## Limits
 
 - **Maximum duration:** 600 seconds (10 minutes) for any source. Enforced at

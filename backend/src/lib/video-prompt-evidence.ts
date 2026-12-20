@@ -204,7 +204,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   }
   const { data, error } = await supabase.from("jobs").select("input_data,output_data")
     .eq("id", id).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null).eq("status", "completed")
-    .eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
+    .eq("input_data->>type", "video-analysis").in("input_data->>llmModel", ["smart", "lite"]).maybeSingle()
   if (error || !data) throw new Error("Source analysis unavailable for prompt generation")
   const result = data.output_data?.json as VideoAnalysisResult
   const shots: Shot[] = selection.shots

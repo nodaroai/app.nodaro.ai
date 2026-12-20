@@ -265,6 +265,26 @@ Without `--json` the output is a small ASCII table for `list` commands and a pre
 | 2 | `--watch` finished and the execution ended in `failed` |
 | 130 | `--watch` finished and the execution ended in `cancelled` |
 
+## Video Analysis and prompt writing
+
+Use a direct video URL or add `--youtube` for a page link. Smart is the default.
+The second command needs the completed analysis job ID and a confirmed quote
+for the selected source length. Replace the example price with the current
+quote for `video-prompt:25s`. Use zero to allow only a free prompt.
+
+```sh
+nodaro video-analysis analyze "$VIDEO_URL" --quality lite --watch --json
+nodaro video-analysis prompts "$ANALYSIS_JOB_ID" --quote-credits 70 \
+  --range 0:10 --range 15:30 --use-refs character object \
+  --target-seconds 20 --max-seconds 10 --instructions "Keep the original dialogue." --watch --json
+```
+
+Omit all ranges to use the full video. The example uses 25 seconds of footage
+to write 20 seconds of prompts with at most 10 seconds per clip. Leave out
+`--target-seconds` to preserve duration and `--max-seconds` for automatic splitting.
+Use any combination of `character`, `location` and `object` with `--use-refs`,
+or omit it for text without numbered references.
+
 ## Examples
 
 ### Run a workflow nightly with `cron`

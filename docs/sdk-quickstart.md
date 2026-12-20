@@ -955,3 +955,26 @@ if (capabilities.operations.cloneLinkedProductions) {
 The copy starts private, retains its frame inputs using destination storage
 quota, and carries no active jobs or frame acceptance. A stale source revision
 returns a conflict. Shared media views cannot be copied as editable linked plans.
+
+## Write prompts from a video
+
+```ts
+const analysis = await client.llm.analyzeVideo({ videoUrl, llmModel: "lite" })
+const status = async (id: string) => {
+  for (;;) {
+    const { data } = await client.jobs.getStatus(id)
+    if (data.status === "completed") return data.output_data
+    if (!["pending", "queued", "processing", "running"].includes(data.status)) throw new Error(data.status)
+    await new Promise(resolve => setTimeout(resolve, 3000))
+  }
+}
+await status(analysis.jobId)
+const draft = await client.llm.videoAnalysisPrompts({
+  analysisJobId: analysis.jobId, promptQuoteCredits: 0,
+  references: ["character", "location"], maxSeconds: 10,
+})
+console.log(await status(draft.jobId))
+```
+
+Zero allows a free prompt only. For a paid request confirm the current quote
+for the selected footage first. See [timing and range controls](sdk-reference.md#video-analysis-and-prompt-writing).

@@ -3959,6 +3959,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `quality` | string |  | Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations. One of `smart`, `lite`. |
 | `video_asset_id` | string |  | Nodaro video job id or uploaded-asset id. |
 | `video_url` | string (URL) |  | Direct URL of a video file. |
 | `youtube_url` | string |  | YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams. |
@@ -3967,6 +3968,22 @@ Needs `workflows:execute`.
 | `translate_speech_to_english` | boolean |  | Translate spoken and sung words to English. Default false: speech is quoted verbatim in the language actually spoken. Independent of `translate_on_screen_text_to_english` — set this alone for English narration over footage whose signage stays in its original script. |
 | `translate_on_screen_text_to_english` | boolean |  | Translate on-screen text (signs, captions, titles) to English. Default false: transcribed verbatim in its original script. Note this text lives in `visual`, the generation prompt — so translating it means a regenerated shot renders the English wording. Brand, product, person, and place names keep their original form under both flags, and the result's `language` always reports the language actually spoken in the footage. |
 | `analysis_focus` | string |  | Optional steer for the analysis (e.g. 'focus on the product shots and on-screen text'). At most 2000 characters. |
+
+## `video_analysis_prompts`
+
+Needs `workflows:execute`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `analysis_job_id` | string | yes |  |
+| `prompt_quote_credits` | integer | yes | Confirmed prompt price, or 0 for an eligible free prompt. At least 0. |
+| `ranges` | object[] |  | Ordered, non-overlapping source intervals in seconds. From 1 to 100 items. |
+| `ranges[].start_sec` | number | yes | At least 0. |
+| `ranges[].end_sec` | number | yes | Above 0. |
+| `references` | string[] |  | Use numbered placeholders for these categories. From 1 to 3 items. |
+| `target_seconds` | integer |  | Total output duration, 10% to 200% of the selection. From 2 to 1200. |
+| `max_seconds` | integer |  | Maximum seconds per clip. Omit for automatic splitting. From 2 to 45. |
+| `instructions` | string |  | At most 4000 characters. |
 
 ## `video_audit`
 

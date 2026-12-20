@@ -12756,3 +12756,25 @@ Character Motion catalog options include optional `motion` metadata at both comp
 ## Video Analysis offers
 
 On a personal balance, `analysisOffers.freePrompt` indicates one remaining first prompt. A completed Smart analysis qualifies. A completed Lite analysis also qualifies when `analysisOffers.litePrompt` is true. The two modes share that single use. The analysis discount itself applies only to Smart.
+
+## Video Analysis and prompt writing
+
+`client.llm.analyzeVideo` takes a direct `videoUrl` or a `youtubeUrl` and
+`llmModel` (`smart` by default or `lite`). Both methods return a job ID.
+Use your own completed analysis as the input to the writer.
+
+```ts
+const { jobId } = await client.llm.videoAnalysisPrompts({
+  analysisJobId, promptQuoteCredits: 70,
+  ranges: [{ startSec: 0, endSec: 10 }, { startSec: 15, endSec: 30 }],
+  references: ["character", "object"], targetSeconds: 20, maxSeconds: 10,
+  instructions: "Keep the original dialogue.",
+})
+```
+
+Confirm the current quote for the 25 selected seconds before submitting.
+Omit ranges for the full source, references to skip numbered placeholders,
+target duration to preserve length and the clip limit for automatic splitting.
+Poll `client.jobs.getStatus(jobId)` until completed and read
+`data.output_data.output.clips`. See the [API controls](api-integration.md#write-video-analysis-prompts)
+for limits and quote errors. Types are available from `@nodaro/sdk/llm`.
