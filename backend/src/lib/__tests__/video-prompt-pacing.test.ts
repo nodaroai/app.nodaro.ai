@@ -136,3 +136,20 @@ it("does not apply a whole-edit deadline to a clip-local clock", () => {
   expect(guide).not.toContain("by 40s")
   expect(guide).toContain("final clip")
 })
+
+it.each([[8, 28], [30, 60], [38, 60], [45, 60]])(
+  "keeps setup brief in a linked %is edit without moving the final deadline", (targetSeconds, budget) => {
+    const guide = editDirection(targetTimeline({ ...plan, targetSeconds, maxSeconds: 60 }), 6)
+    expect(guide).toContain(`simple opening approach to ${budget} words`)
+    expect(guide).toContain("one timed arrival")
+    expect(guide).toContain("Shared cues stated once")
+    expect(guide).toContain("Preserve deliberate overlaps")
+  },
+)
+
+it("avoids a setup budget for one shot, split clips or very dense edits", () => {
+  const target = targetTimeline({ ...plan, targetSeconds: 38, maxSeconds: 45 })
+  for (const count of [0, 1, 50]) expect(editDirection(target, count)).not.toContain("simple opening approach")
+  expect(editDirection(targetTimeline({ ...plan, targetSeconds: 38, maxSeconds: 15 }), 6))
+    .not.toContain("simple opening approach")
+})
