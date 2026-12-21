@@ -66,9 +66,9 @@ import { LLM_MODELS } from "@nodaro/shared/llm-models"
 import { WITHDRAWN_MODEL_IDS } from "@nodaro/shared/models"
 
 /**
- * The models nothing serves any more (GPT-6 Luna) and the withdrawn ones (Muse
- * Video 2.0 Extend, decided 2026-12-20): refused on every install, so listed as
- * denied on every install.
+ * The models nothing serves any more (GPT-6 Luna) and the withdrawn ones
+ * (`isModelWithdrawn`, decided 2026-12-20; none today): refused on every
+ * install, so listed as denied on every install.
  */
 const NO_LONGER_SERVED = [...LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id), ...WITHDRAWN_MODEL_IDS]
 
@@ -125,7 +125,7 @@ describe("GET /v1/surface/availability", () => {
       })
     }
     expect([...ownLabelModelIds()]).toContain("nodaro-image-upscale")
-    expect(NO_LONGER_SERVED).toEqual(["gpt-6-luna", "muse-video-2-extend"])
+    expect(NO_LONGER_SERVED).toEqual(["gpt-6-luna"])
   })
 
   it("a model the admin switched off on its pricing row is denied for everyone — admins too", async () => {

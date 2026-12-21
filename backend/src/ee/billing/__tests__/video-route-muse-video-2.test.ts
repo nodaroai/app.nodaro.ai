@@ -514,7 +514,7 @@ describe.each<[string, RouteAnswer]>([
 // an Extend Video run on the route, exclusive routing included.
 describe("Muse Video 2.0 Extend is never priced on the route", () => {
   const TAIL = "https://cdn.example/tail.mp4"
-  const extendInput = { provider: "muse-video-2-extend", prompt: "Continue the previous video forward by 10 seconds: waves", duration: 10, referenceVideoUrls: [TAIL], referenceTaskType: "extend" }
+  const extendInput = { provider: "muse-video-2-extend", prompt: "Continue the same shot without any cut: waves, same framing, same camera.", duration: 10, referenceVideoUrls: [TAIL], referenceTaskType: "extend" }
 
   for (const exclusive of [false, true]) {
     it(`an Extend Video job's price ids are not admitted, and the route is never asked (exclusive: ${exclusive})`, async () => {

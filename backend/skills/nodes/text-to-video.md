@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-12-20T20:01:49.827Z
-generated_from: 175c218a9d
+generated_at: 2026-12-20T20:45:13.825Z
+generated_from: 2062dea78b
 ---
 
 # Text to Video
@@ -622,6 +622,10 @@ Prompt structure (KIE contract guidance): describe the scene, who is in it, the 
 **References**
 - Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
 - Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
+
+**Continuing a clip**
+- Extend Video (Muse Video 2.0) sends the clip's last seconds (up to 10) in a field of its own, not as a reference, and leads the prompt with continuing the same shot without any cut. Write only what happens next, as a plain description; it takes no @Video name. 4-30 seconds added at 720p, played after the original clip.
+- Muse follows the prompt: going on with what is already in the shot continues it from where the clip ends; describing a new subject or place can open on a new shot, which plays as a cut at the join.
 
 **Sound**
 - Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.

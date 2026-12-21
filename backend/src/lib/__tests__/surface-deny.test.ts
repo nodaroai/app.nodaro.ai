@@ -56,32 +56,6 @@ describe("surface-deny — model deny reads the profile", () => {
   })
 })
 
-// ── A withdrawn model (Muse Video 2.0 Extend, decided 2026-12-20) ──────────
-
-describe("surface-deny — a withdrawn model", () => {
-  const MUSE_EXTEND = "Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model."
-
-  it("is denied on every install, even where a restriction lists it, and listed among the denied ids", () => {
-    expect(isModelDenied("muse-video-2-extend")).toBe(true)
-    expect(effectiveDeniedModelIds()).toContain("muse-video-2-extend")
-    process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ models: { allow: ["muse-video-2-extend"] } })
-    __resetSurfaceProfileCacheForTests()
-    expect(isModelDenied("muse-video-2-extend")).toBe(true)
-  })
-
-  it("Muse Video 2.0 generation stays offered", () => {
-    expect(isModelDenied("muse-video-2")).toBe(false)
-    expect(effectiveDeniedModelIds()).not.toContain("muse-video-2")
-  })
-
-  it("the refusal is the model's own sentence; any other id keeps the deployment sentence beside it", () => {
-    expect(deniedModelRejectionMessage(["muse-video-2-extend"])).toBe(MUSE_EXTEND)
-    const mixed = deniedModelRejectionMessage(["muse-video-2-extend", "veo3"])
-    expect(mixed.startsWith(MUSE_EXTEND)).toBe(true)
-    expect(mixed).toContain("veo3")
-  })
-})
-
 // ── A model nothing serves any more (GPT-6 Luna, retired by its provider) ────
 
 describe("surface-deny — a model nothing serves any more", () => {

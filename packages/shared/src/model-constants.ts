@@ -359,8 +359,8 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "happywan-extend": 19900,
   "happywan-prime-extend": 19900,
   // Muse Video 2.0 Extend: the routes' ceiling, as Muse Video 2.0's own; the
-  // recipe's lead (about 130 characters: continue the previous video forward
-  // by N seconds as the same shot, with no cut) still fits under the model's 32000.
+  // recipe's lead and close (about 70 characters: continue the same shot
+  // without any cut, same framing, same camera) still fit under the model's 32000.
   "muse-video-2-extend": PROMPT_HARD_CEILING,
   // Seedance 2.5 raises the prompt ceiling to 30000
   // (docs.kie.ai/market/bytedance/seedance-2-5).
@@ -1870,8 +1870,10 @@ export const EXTEND_VIDEO_PROVIDERS = [
   "happywan-prime-extend",
   // Muse Video 2.0 extends ANY video from its tail: the source's last 10 s go
   // as the model's previous video (`previous_video`), with no start image, and
-  // 4–30 s are added at 720p, the sound always on. Charged per second added on
-  // its own rows; the seconds sent are not charged (decided 2026-12-20).
+  // 4–30 s are added at 720p, the sound always on; only the new seconds are
+  // joined onto the whole source. Held per second sent and added on its own
+  // rows, a second sent like a second added, and charged for the seconds the
+  // model returns (decided 2026-12-20).
   "muse-video-2-extend",
   // PixVerse V6 extends ANY video natively (1–15 s added, 360p–1080p, a sound
   // switch): the whole source goes in and comes back with the new seconds
@@ -1930,14 +1932,14 @@ export function isMuseVideo2ExtendProvider(p: unknown): p is MuseVideo2ExtendPro
  * and its price rows, but is offered nowhere: `GET /v1/models`, MCP
  * `list_models` and every model menu leave it out, and a request, a quote, a
  * workflow run or an MCP call that names it is refused before anything is
- * held, on every install. Its catalog entry is `docsHidden`, so the docs, the
- * MCP tools' model lists and the skills leave it out too. Muse Video 2.0
- * Extend: withdrawn while what its runs deliver is corrected. Remove an entry
- * to offer the model again.
+ * held, on every install (the MCP tools' model lists leave it out as well).
+ * Mark its catalog entry `docsHidden` too, so the docs and the skills leave it
+ * out. Remove an entry to offer the model again. None is withdrawn today
+ * (every door's refusal is tested with one withdrawn for the test:
+ * backend/src/lib/__tests__/withdrawn-model.test.ts and the frontend's
+ * surface-availability-withdrawn.test.ts).
  */
-const WITHDRAWN_MODEL_MESSAGES: Readonly<Record<string, string>> = {
-  [MUSE_VIDEO_2_EXTEND_PROVIDER]: "Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.",
-}
+const WITHDRAWN_MODEL_MESSAGES: Readonly<Record<string, string>> = {}
 
 /** Every withdrawn model id ({@link isModelWithdrawn}). */
 export const WITHDRAWN_MODEL_IDS: readonly string[] = Object.keys(WITHDRAWN_MODEL_MESSAGES)

@@ -33,6 +33,13 @@
  *   seconds are kept (cut at the sent clip's length) and joined onto the
  *   original source by PixVerse V6's native-extend stitch. Charged per second
  *   sent and added on its own rows (`gemini-omni-extend-rate.ts`).
+ * - Muse Video 2.0 (decided 2026-12-20): the last 10 seconds (all of a shorter
+ *   source, at least 2 s) as the model's previous video, no start image. Its
+ *   answer is either the new seconds alone or the sent clip followed by them,
+ *   read from its opening frames and, where they do not settle it, the smart
+ *   cut (`mayReturnSentClip`): only its new seconds are joined onto the whole
+ *   source. Held for the seconds sent and added on its own row, charged for
+ *   the seconds its answer holds.
  *
  * The tail length lives here and nowhere else (2.5's is the window its price
  * counts, `SEEDANCE_EXTEND_CONTEXT_MAX_SEC`): the run cuts it, and the
@@ -86,12 +93,21 @@ export interface TailRecipe {
    */
   returnsSentClip?: boolean
   /**
-   * The model's answer is measured to be the new seconds alone, and its price
-   * assumes so: the run never cuts it. A delivery longer than the seconds
-   * added by more than this many seconds is logged as an `[ALERT]` and still
-   * delivered whole, never cut on a guess.
+   * The model answers with either the new seconds alone or the clip it was
+   * sent followed by the new seconds, in one file (Muse Video 2.0, measured
+   * 2026-12-20): the run reads which from the returned file's opening frames
+   * (`compareOpening` and `readReturnedClip`,
+   * providers/video/extend-joined-return.ts), its length breaking a tie, and,
+   * where a smart-cut matcher is registered, from where the source's last
+   * frame turns up in it when the frames do not settle it
+   * (`readJoinedAnswer`, providers/video/extend-joined-match.ts, decided
+   * 2026-12-21). It keeps the source whole either way (decided 2026-12-20).
+   * `newOnlyPastSec`: how far past the seconds added an answer of new seconds
+   * alone may run before its length disagrees with that reading.
+   * `sentClipStitch`: how the new part cut from a sent-clip-first answer is
+   * joined (the recipe's own `stitch` joins a new-only answer).
    */
-  newSecondsAlertSec?: number
+  mayReturnSentClip?: { readonly newOnlyPastSec: number; readonly sentClipStitch: TailRecipeStitch }
   /**
    * Whether the run asks the model for a MOV extension (`seedance25OutputFormat`)
    * and, when the source is an earlier MOV extension of ours, sends that MOV's
@@ -141,16 +157,24 @@ const seedance25Prompt = (userPrompt: string | null | undefined, addedSec: numbe
 const happywanPrompt = (userPrompt: string | null | undefined, addedSec: number): string =>
   `Continue Video1 forward by ${addedSec} seconds: ${userText(userPrompt)}`
 
+/** The words that close Muse Video 2.0's prompt after the user's text ({@link musePrompt}). */
+const MUSE_PROMPT_CLOSE = "same framing, same camera."
+
 /**
- * Muse Video 2.0's prompt: the model's own name for the clip it continues
- * ("the previous video", never a reference mention) and a fixed lead to
- * continue the same shot with no cut, then what happens next. Muse follows its
- * prompt: asked to continue the shot it opens where the source ends, and a
- * prompt that brings in a new subject or place can open on a new shot
- * (measured 2026-12-20; the lead decided 2026-12-20).
+ * Muse Video 2.0's prompt (decided 2026-12-20): the lead of the direct probes
+ * whose answers were the new seconds alone, "Continue the same shot without any
+ * cut: ", then what happens next, then ", same framing, same camera.". It names
+ * neither the clip it continues nor a number of seconds: the lead that said
+ * "Continue the previous video forward by N seconds" is the one difference from
+ * those probes in the runs that came back with the sent clip joined on. The
+ * user's own closing punctuation is dropped so the sentence ends once; an empty
+ * prompt sends the lead and the close alone. Muse follows its prompt: a prompt
+ * that brings in a new subject or place can open on a new shot.
  */
-const musePrompt = (userPrompt: string | null | undefined, addedSec: number): string =>
-  `Continue the previous video forward by ${addedSec} seconds as the same shot, with no cut, keeping the same framing and the same camera: ${userText(userPrompt)}`
+const musePrompt = (userPrompt: string | null | undefined): string => {
+  const text = userText(userPrompt).replace(/[\s.,;:!?…]+$/u, "")
+  return text === "" ? `Continue the same shot without any cut, ${MUSE_PROMPT_CLOSE}` : `Continue the same shot without any cut: ${text}, ${MUSE_PROMPT_CLOSE}`
+}
 
 /** Kling 4's prompt. */
 const klingPrompt = (userPrompt: string | null | undefined): string =>
@@ -291,13 +315,31 @@ export const TAIL_RECIPES: Record<TailExtendProvider, TailRecipe> = {
   // Muse Video 2.0 (decided 2026-12-20): the same 10 s window sent as the
   // model's previous video (`previous_video`, `buildMuseVideo2Request`: the
   // declared `extend`, its catalog `recipeTaskTypes`, so only this recipe
-  // declares it), no start image, the same hard cut. Its answer is the new
-  // seconds alone (measured 2026-12-20), so nothing is cut from it; one more
-  // than 1.5 s past the seconds added is alerted (`newSecondsAlertSec`). Its
-  // shortest source is MUSE_EXTEND_MIN_SOURCE_SEC (the model states none).
+  // declares it), no start image, the same hard cut. Its answer has been the
+  // new seconds alone and the sent clip with the new seconds after it
+  // (measured 2026-12-20), so the run reads which (`mayReturnSentClip`): by
+  // its opening frames, then, where they do not settle it, by where the smart
+  // cut finds the source's last frame in it, else by its length. Either way
+  // the source is kept whole (decided 2026-12-20): a new-only answer is joined
+  // onto it as it is (one that runs more than 1.5 s past the seconds added is
+  // logged), and a sent-clip-first answer gives up only what follows its copy
+  // of the source's last frame. Its shortest source is
+  // MUSE_EXTEND_MIN_SOURCE_SEC (the model states none), which also keeps the
+  // two readings' lengths apart.
   "muse-video-2-extend": {
     genModel: "muse-video-2",
-    newSecondsAlertSec: 1.5,
+    mayReturnSentClip: {
+      newOnlyPastSec: 1.5,
+      // The new part cut from an answer that opens with the sent clip, joined
+      // as Gemini Omni Flash 1.2's is: the sent clip comes back re-rendered, so
+      // its last frames can repeat or nearly repeat the source's at the join.
+      sentClipStitch: {
+        smartCut: { framesFromPrev: 8, framesFromNext: 8 },
+        fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
+        audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
+        dropLeadingRepeats: true,
+      },
+    },
     tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
     minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["muse-video-2-extend"],
     window: TAIL_RECIPE_WINDOWS["muse-video-2-extend"],

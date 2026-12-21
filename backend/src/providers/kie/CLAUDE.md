@@ -879,24 +879,64 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
   (`TAIL_RECIPES`): the source's last 10 s (at least 2 s) is sent as
   `previous_video` (`museVideo2PreviousVideoOf`: only for a declared `extend`
   with a reference video; it is then not among `reference_videos`), the prompt
-  `Continue the previous video forward by <N> seconds as the same shot, with
-  no cut, keeping the same framing and the same camera: …` (the lead decided
-  2026-12-20), `duration` 4-30 (no Auto: the Extend node has none), 720p. The
-  model has no `adaptive` ratio, so the handler sends the source's measured
-  ratio (nearest of the catalog's), and a send with no ratio named measures
-  the previous video (`muse-video-2-previous-video-aspect.ts`), 16:9 when
-  unreadable. Measured 2026-12-20 (two direct tasks): the answer is the new
-  seconds alone (4.000 s for `duration` 4) and only those are billed, so it is
-  never cut; a delivery more than 1.5 s past the seconds added logs an
-  `[ALERT]` and is still delivered whole (`newSecondsAlertSec`). Muse follows
-  the prompt: asked to continue the same shot it opens where the source ends;
-  a prompt that brings in a new subject opens on a new shot. Priced on
-  `muse-video-2-extend:720p:per-2s` (30 = generation's 15/s) per second ADDED;
-  the sent seconds weigh 0 (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, one constant
-  in `seedance-extend-rate.ts`). Never routed: the route's request has no
-  previous-video field, so `routeTakesReferenceTaskTypes` lists `reference`
-  alone and the routable entry has no `extend` head. Followed to its end by
-  the stop rule like the other default-send tail recipes.
+  `Continue the same shot without any cut: <text>, same framing, same camera.`
+  (the lead of the direct probes; it names neither "the previous video" nor a
+  number of seconds), `duration` 4-30 (no Auto: the Extend node has none),
+  720p. The model has no `adaptive` ratio, so the handler sends the source's
+  measured ratio (nearest of the catalog's), and a send with no ratio named
+  measures the previous video (`muse-video-2-previous-video-aspect.ts`), 16:9
+  when unreadable. Measured 2026-12-20: the answer is either the new seconds
+  alone (4.000 s for `duration` 4, two direct probes) or the sent clip
+  followed by the new seconds in one file (8.000 s for 4 s sent + 4 s asked,
+  14.000 s for 10 s + 4 s, two staging runs), and KIE bills every second it
+  returns. The run reads which from the answer's FRAMES (`mayReturnSentClip`,
+  `providers/video/extend-joined-return.ts`, decided 2026-12-20): its first 3
+  frames against the sent tail's first and last frames (ffmpeg `psnr` at
+  128x72, `compareOpening`); the closer end by 3 dB, at 20 dB or more,
+  decides (opens like the first: the sent clip first; like the last: new
+  seconds alone). Undecided (a still shot, a new shot, a comparison that could
+  not run, which is logged and never retried): the length decides,
+  the seconds sent + added (one frame + 0.25 s) being the sent clip first and
+  any other length new seconds alone. A reading its length does not fit (new
+  seconds alone past 1.5 s over the seconds added, or the sent clip first at
+  another length) logs an `[ALERT]`. The SOURCE IS KEPT WHOLE either way
+  (decided 2026-12-20): a sent-clip-first answer's new part is cut where its
+  sent clip ends (`cutNativeExtension`, by time) and joined as Gemini Omni
+  Flash 1.2's is (`sentClipStitch`: smart cut 8x8, leading repeats dropped); a
+  new-only answer is joined whole (hard cut). A resumed run cuts the tail
+  again from the source to compare against. The margin and floor are not yet
+  calibrated on real answers. Where a smart-cut matcher is registered (Cloud;
+  decided 2026-12-21), `providers/video/extend-joined-match.ts` (its header
+  holds both tables) and `extend-join-search.ts` look for the source's LAST
+  frame in the answer: the tail's last second and a sub-clip of the answer
+  (its own frames, no rate change) are scaled to one 384-wide size and given
+  to the matcher with a 1-frame `prev` window, `best-pair`. Searched at the
+  answer's first 8 frames and at ±1 s (≤ 60 frames) around the frame where the
+  seconds sent end. When the frames do not settle the reading (undecided, or
+  the length disagrees), a genuine match at one place decides (both: the
+  higher by 3 dB, else as before; neither: as before + `[ALERT]`). A
+  sent-clip-first answer is cut after the matched frame only when it beats
+  the frame at the seconds sent by 3 dB (a still shot keeps the time cut); no
+  match or a failed search keeps the time cut, logged, never a retry. No
+  matcher: exactly the reading and cut above. Real answers checked with the
+  real engine: new-only answers match at frame 0 (27-28 dB), a sent-clip-first
+  one at its frame 95 (42.7 dB) for 4 s sent at 24 fps. Priced on `muse-video-2-extend:720p:per-2s` (30
+  = generation's 15/s): HELD per second SENT and added
+  (`MUSE_EXTEND_BILLS_SOURCE_SECONDS` true, one constant in
+  `seedance-extend-rate.ts`; every quote names the hold), CHARGED for the
+  seconds returned (`returnedChargedSec`, the container-overhang rule) through
+  `meteredBaseCredits`, never above the hold (an `[ALERT]` when the answer
+  would be); when the returned seconds' price cannot be read after the hold's
+  own was, the run is charged that first figure (sent + added on the measured
+  source), logged. `jobs.provider_cost` is the returned seconds at KIE's rate when
+  the task's record states no bill (`costBasis: "formula"`); a stated bill is
+  kept, a resumed run's too (`pollExtendTask` returns `provider_bill`); a
+  relayed result (`relayJobId`, `cost: null`) keeps none. Muse follows the prompt: a
+  prompt that brings in a new subject opens on a new shot. Never routed: the
+  route's request has no previous-video field, so
+  `routeTakesReferenceTaskTypes` lists `reference` alone and the routable entry
+  has no `extend` head. Followed to its end by the stop rule like the other
+  default-send tail recipes.
 - **Not measured yet** (staging): the output's codec and frame rate, render
   time at 30 s, the delivered length of an Auto run, whether a reference
   video's own sound is used, and how closely a clip follows a start frame sent

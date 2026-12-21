@@ -34,8 +34,8 @@ import { CONTAINER_OVERHANG_SEC } from "./video-duration.js"
  * The Extend Video providers priced by the seconds they send, each on its own
  * rows (decided 2026-11-16: Seedance 2.5 Flash Extend beside Seedance 2.5
  * Extend; 2026-12-10: HappyWan Extend and HappyWan Prime Extend; 2026-12-20:
- * Muse Video 2.0 Extend, whose seconds sent count for nothing, see
- * {@link MUSE_EXTEND_BILLS_SOURCE_SECONDS}). The window
+ * Muse Video 2.0 Extend, its seconds sent charged as
+ * {@link MUSE_EXTEND_BILLS_SOURCE_SECONDS} says). The window
  * ({@link SEEDANCE_EXTEND_CONTEXT_MAX_SEC}), the two seconds a row prices and
  * the seconds rule are the same for all of them; the rows are each provider's
  * own, one per resolution its catalog entry offers.
@@ -65,24 +65,25 @@ export const SEEDANCE_EXTEND_CONTEXT_MAX_SEC = 10
 export const SEEDANCE_EXTEND_RATE_SECONDS = 2
 
 /**
- * Whether a Muse Video 2.0 Extend run is charged for the source seconds it
- * sends as the model's previous video: not charged (decided 2026-12-20). Measured
- * on the provider 2026-12-20: an extension returns only the new seconds and
- * bills only those; the source's seconds are not billed. The run is charged per
- * second ADDED alone, at the generation's own rate. The one switch: set it true
- * and a second sent counts as a second added
- * ({@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT}), on the same rows, with nothing
- * else to change.
+ * Whether a Muse Video 2.0 Extend run is held for the source seconds it sends
+ * as the model's previous video, like a second added (decided 2026-12-20): its
+ * answer can be the clip it was sent followed by the new seconds, or the new
+ * seconds alone, so a run holds its seconds sent and added (the most it can
+ * cost), every quote names that hold, and the run is charged for the seconds
+ * its answer holds, never above it. Set false, a second sent would count for
+ * nothing ({@link SEEDANCE_EXTEND_SENT_SECOND_WEIGHT}) on the same rows; the
+ * editor's estimate reads the source's length for every provider whose weight
+ * is above 0 (`seedanceExtendSentSecondWeight`).
  */
-export const MUSE_EXTEND_BILLS_SOURCE_SECONDS = false
+export const MUSE_EXTEND_BILLS_SOURCE_SECONDS = true
 
 /**
  * What one second SENT counts as, in seconds added, per provider: the
  * provider bills the clip it is sent at this share of the rate it bills the
  * seconds it makes. 1 for every provider but HappyWan Prime, whose reference
  * video is billed at 0.6 of its output rate at every resolution (decided
- * 2026-12-10, the provider's own ratio), and Muse Video 2.0, whose seconds
- * sent are not charged ({@link MUSE_EXTEND_BILLS_SOURCE_SECONDS}). A row is
+ * 2026-12-10, the provider's own ratio). Muse Video 2.0's follows
+ * {@link MUSE_EXTEND_BILLS_SOURCE_SECONDS} (1, charged). A row is
  * still the price of two seconds ADDED; a run is the row × (sent × weight +
  * added) ÷ 2, so the one row of each resolution prices both, and an edit to
  * it moves both together.
@@ -267,7 +268,8 @@ export function seedanceExtendUnits(
   const units = (sentSec * weight + addedSec) / SEEDANCE_EXTEND_RATE_SECONDS
   // A fractional weight (Prime's 0.6, or 0.608 at 4K) leaves binary noise (4.9799…): held to
   // a millionth so the run's id and its price stay clean. Weight 1 is exact
-  // as it always was, so Seedance's units are untouched; weight 0 (Muse's)
-  // leaves the seconds added alone, halved, which the millionth keeps exact.
+  // as it always was, so Seedance's units are untouched; weight 0 (Muse's,
+  // were its seconds sent not charged) leaves the seconds added alone, halved,
+  // which the millionth keeps exact.
   return weight === 1 ? units : Math.round(units * WEIGHTED_UNITS_PRECISION) / WEIGHTED_UNITS_PRECISION
 }
