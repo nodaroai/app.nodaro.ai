@@ -942,3 +942,12 @@ run, once the database may hold an answered request.
   gate's own tests and `ee/routes/__tests__/admin-content-check-held.test.ts`
   hold the rest; `supabase/tests/content-check-held-files.behavior.sql`
   proves the record on the real schema.
+
+## Video Remake depth references
+
+On Wave and Wave Prime, a direct full-depth edit checks the selected source clip before
+making the depth map. A recorded pass covers only the internally generated depth video
+bound to that edit on the default route. The prompt and reference images still go through
+the ordinary request check. A stored Trend mask, a replacement clip or a missing check
+record keeps the ordinary video check. This requires a worker with source checking
+support. Earlier workers continue checking the outgoing video.

@@ -2539,6 +2539,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       supabase,
       internalRequest,
       ...(opts.workerApp ? { workerRequest: workerRequestVia(opts.workerApp) } : {}),
+      checkWaveSource: async (...args) => (await import("../video-remake-depth-check.js")).checkWaveSource(...args),
       supportsJobSubmissionContext: true,
       // Deprecated in a request handler (types.ts): kept for a plugin built
       // before `enqueueJob`, and for a path with no request in hand.

@@ -315,14 +315,22 @@ export async function checkSupplierSendOutcome<T extends Record<string, unknown>
     if (prepared) return { request: withSlotTexts(input, slots, prepared), checked: true, mode: modes.mode }
   }
   const { userId, jobType } = await jobIdentity(jobId, { jobType: context.jobType ?? null })
+  const model = declared.model ?? context.model ?? null
+  // Keep the actual request intact for cache identity and the supplier. Only
+  // a proven derivative is omitted from the items asked of the checker.
+  let checkItems = items
+  if (supplier === "kie" && jobId && userId && model && items.some(item => item.kind === "video" && item.role === "reference_video_urls")) {
+    const { waveSendItems } = await import("./video-remake-depth-check.js")
+    checkItems = await waveSendItems(items, jobId, userId, model, modes.mode)
+  }
   const caps = declared.check.maxChars
   const outcome = await checkSupplierRequest({
     supplier,
     jobId,
     userId,
-    model: declared.model ?? context.model ?? null,
+    model,
     jobType,
-    items,
+    items: checkItems,
     kind: context.kind ?? null,
     textFields: slots.map((slot) => slot.key),
     ...(caps ? { textCaps: slots.map((slot) => caps[slot.key]) } : {}),
