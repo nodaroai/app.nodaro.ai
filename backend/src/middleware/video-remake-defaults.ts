@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify"
-import { castSwapEngineFrom, nodaroMotionEngineFrom } from "@nodaro/shared/models"
+import { castSwapEngineOfRun, nodaroMotionEngineFrom } from "@nodaro/shared/models"
 import { getAppSettings, settingsReadFailed } from "../lib/app-settings.js"
 import { getPluginSupports } from "../lib/private-plugins/supports-registry.js"
 import { offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../lib/video-remake-defaults.js"
@@ -31,7 +31,7 @@ export function withVideoRemakeDefaults(
   if (!engine || !entry) return body
   const additions: Record<string, unknown> = {}
   // The earlier engine hook already normalized an explicit id. Only add an offered engine, in the same vocabulary.
-  if (body.engine === undefined && selected) additions.engine = castSwapEngineFrom(engine)
+  if (body.engine === undefined && selected) additions.engine = castSwapEngineOfRun(engine)
   const style = selected?.engine === engine ? selected.style : entry.style
   if (body.style === undefined && style !== undefined) additions.style = style
   if (!draft) {
@@ -60,7 +60,7 @@ export function registerVideoRemakeDefaultsHook(app: FastifyInstance): void {
     if (route === PLAN) {
       // The role planner takes an engine, never a style, quality or size.
       const plan = body as Record<string, unknown>
-      if (start && plan.engine === undefined && plan.clipKind !== "previz") req.body = { ...plan, engine: castSwapEngineFrom(start.engine) }
+      if (start && plan.engine === undefined && plan.clipKind !== "previz") req.body = { ...plan, engine: castSwapEngineOfRun(start.engine) }
       return
     }
     const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs)
