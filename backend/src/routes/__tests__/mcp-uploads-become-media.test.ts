@@ -287,18 +287,29 @@ describe("MCP uploads become the person's Media files", () => {
   })
 
   it("an id an upload answered is accepted by editor_add_media's resolution; the address is still refused", async () => {
-    const minted = await preparePng()
-    // Before the bytes arrive the id names nothing.
-    const early = await resolveEditorMedia(USER, [minted.asset_id])
-    expect(early.refused).toEqual([{ assetId: minted.asset_id, reason: "not_found" }])
+    // The file must be on this deployment's storage, read where the editor session route reads it (`ownStorageHosts`).
+    const savedConfig = config.R2_PUBLIC_URL
+    const savedEnv = process.env.R2_PUBLIC_URL
+    config.R2_PUBLIC_URL = "https://media.example.com"
+    process.env.R2_PUBLIC_URL = "https://media.example.com"
+    try {
+      const minted = await preparePng()
+      // Before the bytes arrive the id names nothing.
+      const early = await resolveEditorMedia(USER, [minted.asset_id])
+      expect(early.refused).toEqual([{ assetId: minted.asset_id, reason: "not_found" }])
 
-    await put(minted.upload_url)
-    const resolved = await resolveEditorMedia(USER, [minted.asset_id, minted.public_url])
-    expect(resolved.items).toHaveLength(1)
-    expect(resolved.items[0]).toMatchObject({ assetId: minted.asset_id, url: minted.public_url, mime: "image/png" })
-    expect(resolved.refused).toEqual([{ assetId: minted.public_url, reason: "not_found" }])
-    // Another person's resolution never finds it.
-    expect((await resolveEditorMedia("00000000-0000-4000-8000-0000000000bb", [minted.asset_id])).items).toEqual([])
+      await put(minted.upload_url)
+      const resolved = await resolveEditorMedia(USER, [minted.asset_id, minted.public_url])
+      expect(resolved.items).toHaveLength(1)
+      expect(resolved.items[0]).toMatchObject({ assetId: minted.asset_id, url: minted.public_url, mime: "image/png" })
+      expect(resolved.refused).toEqual([{ assetId: minted.public_url, reason: "not_found" }])
+      // Another person's resolution never finds it.
+      expect((await resolveEditorMedia("00000000-0000-4000-8000-0000000000bb", [minted.asset_id])).items).toEqual([])
+    } finally {
+      config.R2_PUBLIC_URL = savedConfig
+      if (savedEnv === undefined) delete process.env.R2_PUBLIC_URL
+      else process.env.R2_PUBLIC_URL = savedEnv
+    }
   })
 
   it("a link that is never used leaves no Media record and no storage charge", async () => {

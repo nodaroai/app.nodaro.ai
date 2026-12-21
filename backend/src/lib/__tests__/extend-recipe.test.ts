@@ -364,19 +364,49 @@ describe("muse-video-2-extend's recipe", () => {
     expect(recipe.transport).toBeUndefined()
     expect(recipe.movChain).toBeUndefined()
     expect(recipe.returnsSentClip).toBeUndefined()
-    // New seconds only: never cut; a delivery 1.5 s past the seconds added is alerted.
-    expect(recipe.newSecondsAlertSec).toBe(1.5)
+    // Its answer may be the new seconds alone or the sent clip with them: the
+    // new part of the second is joined as Gemini Omni Flash 1.2's is.
+    expect(recipe.mayReturnSentClip).toEqual({ newOnlyPastSec: 1.5, sentClipStitch: TAIL_RECIPES["gemini-omni-flash-1-2-extend"].stitch })
     expect(recipe.stitch.fallbackTrims).toEqual({ trimEndFrames: 0, trimStartFrames: 0 })
   })
 
-  it("names the clip as the previous video, never @Video1, leads with the same shot and no cut, in a prompt that fits the model's cap", () => {
-    expect(recipe.prompt("the drone climbs", 8)).toBe(
-      "Continue the previous video forward by 8 seconds as the same shot, with no cut, keeping the same framing and the same camera: the drone climbs",
-    )
+  // The lead of the direct probes whose answers were the new seconds alone (decided 2026-12-20).
+  it("leads with the same shot and no cut, then the user's text, then the same framing and camera", () => {
+    expect(recipe.prompt("the drone climbs", 8)).toBe("Continue the same shot without any cut: the drone climbs, same framing, same camera.")
+  })
+
+  it("names neither the clip it continues nor a number of seconds, whatever is added", () => {
+    for (const added of [4, 10, 30]) {
+      const prompt = recipe.prompt("the drone climbs", added)
+      expect(prompt).not.toMatch(/previous video/i)
+      expect(prompt).not.toMatch(/\d/)
+      expect(prompt).not.toMatch(/@video/i)
+    }
+  })
+
+  it.each([
+    ["the drone climbs.", "the drone climbs"],
+    ["the drone climbs!", "the drone climbs"],
+    ["the drone climbs?!  ", "the drone climbs"],
+    ["the drone climbs...", "the drone climbs"],
+    ["the drone climbs…", "the drone climbs"],
+    ["the drone climbs,", "the drone climbs"],
+    ["  the drone climbs;  ", "the drone climbs"],
+    ["she says \"hello.\"", "she says \"hello.\""],
+    ["Mr. Smith waves. He turns", "Mr. Smith waves. He turns"],
+  ])("ends the sentence once: %j is sent as %j before the close", (text, kept) => {
+    expect(recipe.prompt(text, 8)).toBe(`Continue the same shot without any cut: ${kept}, same framing, same camera.`)
+  })
+
+  it.each([[""], ["   "], [" . "], [undefined], [null]])("an empty prompt (%j) sends the lead and the close alone", (text) => {
+    expect(recipe.prompt(text as string | null | undefined, 8)).toBe("Continue the same shot without any cut, same framing, same camera.")
+  })
+
+  it("fits the model's cap with the longest prompt the node takes, the close kept whole", () => {
     const ceiling = getMaxVideoPromptChars("muse-video-2-extend")
     const sent = buildMuseVideo2Request({ prompt: recipe.prompt("x".repeat(ceiling), 30), durationSec: 30, previousVideoUrl: "https://cdn.example/tail.mp4" }).input.prompt as string
     expect(sent.length).toBeLessThanOrEqual(MUSE_VIDEO_2_PROMPT_MAX)
-    expect(sent.endsWith("x")).toBe(true)
+    expect(sent.endsWith("x, same framing, same camera.")).toBe(true)
   })
 
   it("adds 4–30 s, its catalog window, from a source of at least 2 s", () => {

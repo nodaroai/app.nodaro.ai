@@ -4468,15 +4468,14 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   },
   // Muse Video 2.0 extends ANY video from its tail (decided 2026-12-20): the
   // source's last 10 s sent as the model's previous video (`previous_video`),
-  // no start image, 4–30 s added at 720p with its sound, joined onto the
-  // source. Its own entry, so a deployment can withhold or release it apart
-  // from Muse generation. Charged per second ADDED on its own row, the price of
-  // two seconds added; the seconds sent are not charged
-  // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, weight 0). Withdrawn for now
-  // (`isModelWithdrawn`, @nodaro/shared/models, decided 2026-12-20) while what
-  // its runs deliver is corrected: offered nowhere and refused before anything
-  // is held; `docsHidden` keeps it out of the docs, the MCP tools' model lists
-  // and the skills until it is offered again.
+  // no start image, 4–30 s added at 720p with its sound. Its own entry, so a
+  // deployment can withhold or release it apart from Muse generation. Its
+  // answer is read by its frames, and only its new seconds are joined onto the
+  // whole source (`mayReturnSentClip`, the backend's extend recipe). Held per
+  // second of video sent and added on its own row, the price of two seconds, a
+  // second sent counting as one added (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`), and
+  // charged for the seconds its answer holds, never above the hold (decided
+  // 2026-12-20).
   "muse-video-2-extend": {
     id: "muse-video-2-extend",
     kind: "video",
@@ -4484,20 +4483,20 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Meta",
     maker: "meta",
     label: "Muse Video 2.0 Extend",
-    docsHidden: true,
     series: "Muse",
-    description: "Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p and joined onto it. It follows the prompt: describing a new subject or place can start a new shot. Charged per second added; the source's seconds are not charged. The figure is the default run, 10s added.",
+    description: "Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p; only the new seconds are joined onto the whole source. It follows the prompt: describing a new subject or place can start a new shot. Held per second of video sent and added, charged for the seconds the model returns; the figure is the hold of the default run, 10s added to a source of 10s or more.",
     useCases: ["extend", "long-form"],
     durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
     defaultDuration: 10,
     resolutions: ["720p"],
     pricing: [
-      // The default run (10 s added: 5 units of the two-second row, whatever
-      // the source). A run is charged its own seconds added:
-      // `muse-video-2-extend:720p:per-2s` × added ÷ 2.
-      { identifier: "muse-video-2-extend:720p:per-2s:5u", credits: 150, note: "default run: 10s added at 720p — priced per second added; the source's seconds are not charged" },
-      { identifier: "muse-video-2-extend:720p:per-2s:2u", credits: 60, note: "4s added at 720p (the fewest)" },
-      { identifier: "muse-video-2-extend:720p:per-2s:15u", credits: 450, note: "30s added at 720p (the most)" },
+      // The default run's hold (10 s added to a source of 10 s or more: 20 s
+      // sent and added, 10 units of the two-second row). A run holds its own
+      // seconds, `muse-video-2-extend:720p:per-2s` × (sent + added) ÷ 2, and is
+      // charged for the seconds returned, never above that.
+      { identifier: "muse-video-2-extend:720p:per-2s:10u", credits: 300, note: "default run: 10s added at 720p to a source of 10s or more — held per second sent and added, charged for the seconds returned" },
+      { identifier: "muse-video-2-extend:720p:per-2s:7u", credits: 210, note: "4s added at 720p (the fewest) to a source of 10s or more" },
+      { identifier: "muse-video-2-extend:720p:per-2s:20u", credits: 600, note: "30s added at 720p (the most) to a source of 10s or more" },
     ],
   },
   "seedance-2-0-extend": {

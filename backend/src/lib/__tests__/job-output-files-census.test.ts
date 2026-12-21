@@ -79,6 +79,7 @@ const WRITERS = [
   "copyRecastObject",
   "copyToTemplatePreview",
   "copyR2ObjectToPrefix",
+  "copyOwnObjectToKey",
 ] as const
 /** Writers whose key is derived from an argument that is never a job's id
  *  (`templatePreviewKey(templateId, …)`): never in a job's family. */
@@ -139,7 +140,8 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "lib/video-download.ts :: videoR2Key": `${NOT_A_JOB} (a downloaded source video)`,
   "lib/video-download.ts :: `thumbnails/yt-${outputId}.png`": `${NOT_A_JOB} (a downloaded source video's poster)`,
   "lib/video-frame-fit.ts :: key": `${CACHE} (frame-fit, by source url + plan)`,
-  "providers/audio/youtube-extractor.ts :: `yt-extract-${outputId}`": `${NOT_A_JOB} (extracted source audio)`,
+  "providers/audio/youtube-extractor.ts :: `yt-extract-${outputId}`":
+    `${NOT_A_JOB} (a transcription's source audio extracted from a video link, read by the transcription and never its output; Extract YouTube Audio's own result is stored at its job's slot, \`audios/<jobId>.mp3\`)`,
   "providers/video/edl-timeline.ts :: key": "the render's own resumable chunk checkpoints, deleted by the render itself",
   "routes/large-upload.ts :: thumbKey": `${UPLOAD} (the large-upload lane's poster, beside its video)`,
   "routes/media-process.ts :: r2Key": UPLOAD,
@@ -152,7 +154,10 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "routes/youtube-audio.ts :: thumbR2Key": `${NOT_A_JOB} (downloaded source audio's poster)`,
   "services/media-proxy.ts :: key": `${CACHE} (an analysis proxy, by source url + settings)`,
   "services/media-proxy.ts :: manifestKey": `${CACHE} (the proxy's manifest)`,
-  "nodes/gif-to-video/worker.ts :: cacheKey": `${CACHE} (GIF → MP4, by content hash)`,
+  "nodes/gif-to-video/worker.ts :: cacheKey": `${CACHE} (GIF → MP4, by content hash; each job's result is its own copy at its slot, \`videos/<jobId>.mp4\`)`,
+  "lib/job-cover/cover-store.ts :: newJobCoverKey(userId, sourceKey, ext)":
+    `${NOT_A_JOB} (a job's cover picture copy, \`job-covers/<userId>/…\`: kept while a job shows it, lib/job-cover/cover-job-refs.ts)`,
+  "lib/presets/preview-copy.ts :: dest": `${NOT_A_JOB} (a user preset's picture, kept at a key the preset owns)`,
   "workers/download-audio.ts :: `audios/cover-src-${outputId}.mp3`":
     `${NOT_A_JOB} (a workflow run's link audio, fetched by the run before any of its jobs and read by its later nodes)`,
   // The copy helpers.

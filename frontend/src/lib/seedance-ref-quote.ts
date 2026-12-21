@@ -36,7 +36,6 @@ import {
   isSeedanceVideoEditProvider,
   isSeedance2Provider,
   isSeedanceExtendProvider,
-  isHappyWanExtendProvider,
   videoToVideoProviderOf,
   listedSeedanceTaskType,
   SEEDANCE_VIDEO_EDIT_TASK_TYPE,
@@ -45,6 +44,7 @@ import {
 import {
   referenceModalityForHandle,
 } from "@nodaro/shared/workflow"
+import { isSeedanceExtendPricedBySecondsSent, seedanceExtendSentSecondWeight } from "@nodaro/shared/credits"
 import {
   VIDEO_DURATION_AUTO,
 } from "@nodaro/shared/model-catalog"
@@ -337,6 +337,11 @@ export function sendsPricedReferenceVideo(
   return wiredUrls.some((u) => !subjectClips.includes(u))
 }
 
+/** Whether an Extend Video provider is charged for the seconds of the source it sends (its sent-second weight is above 0). */
+function chargesSecondsSent(provider: string): boolean {
+  return isSeedanceExtendPricedBySecondsSent(provider) && seedanceExtendSentSecondWeight(provider) > 0
+}
+
 /** The node's quote key, or undefined when its price does not follow reference clips. */
 export function seedanceRefQuoteKeyFor(
   node: WorkflowNode,
@@ -357,10 +362,10 @@ export function seedanceRefQuoteKeyFor(
     const effective = withWiredSettings(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
     const data = effective.data as Record<string, unknown>
     const provider = data.provider
-    // Muse Video 2.0 Extend is not here: its source's seconds are not charged
-    // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`), so its price is known without
-    // measuring the source and is never shown as waiting on it.
-    if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || isHappyWanExtendProvider(provider))) return undefined
+    // Every extend whose seconds sent are charged (`seedanceExtendSentSecondWeight`
+    // above 0: HappyWan's two and, since 2026-12-20, Muse Video 2.0's) waits on
+    // the source's length like Seedance's; a weight of 0 would price without it.
+    if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || chargesSecondsSent(provider))) return undefined
     const inputs = resolveNodeInputs(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN, resolution: data.resolution,

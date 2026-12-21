@@ -73,6 +73,10 @@ import type { VideoCharacterReference, FrameFit, FrameDelivery } from "@nodaro/s
 import { mergeVideoAudio } from "../../providers/video/merge-video-audio.js"
 import { drivingAudioUrlOf, layDrivingAudioIfSilent } from "../../lib/driving-audio-lay.js"
 import { extendTailPicture, extensionPictureSeconds, pictureSecondsOf, SQUARE_PIXEL_PICTURE_FILTER, stitchExtension, type ExtendStitchResult } from "../../providers/video/extend-stitch.js"
+import { compareOpening, returnedChargedSec } from "../../providers/video/extend-joined-return.js"
+import { readJoinedAnswer, saidMatch } from "../../providers/video/extend-joined-match.js"
+import { sourceEndingSearch } from "../../providers/video/extend-join-search.js"
+import { stitchRate } from "../../providers/video/extend-stitch-args.js"
 import { cutNativeExtension, nativeExtensionCutStartSec, pictureStartOffsetSec } from "../../providers/video/native-extension-cut.js"
 import { runPixverseExtend } from "../../providers/kie/pixverse-extend.js"
 import { runGrokExtend, type GrokExtendSeconds } from "../../providers/kie/grok-extend.js"
@@ -89,8 +93,9 @@ import {
   tailCutSec,
   tailRecipeSeconds,
   TAIL_RECIPES,
+  type TailRecipeStitch,
 } from "../../lib/extend-recipe.js"
-import { isExtendChargedBySecondsSent, seedanceExtendHeldSourceSec, sentChargedExtendBaseCredits } from "../../lib/seedance-extend-credits.js"
+import { isExtendChargedBySecondsSent, returnedSecondsBaseCredits, seedanceExtendHeldSourceSec, sentChargedExtendBaseCredits } from "../../lib/seedance-extend-credits.js"
 import { EXTEND_TASK_KINDS, extendResumeOnly, extendResumesProviderTask } from "../../lib/extend-sent-task.js"
 import { extendTaskHook, forgetExtendTask, keepExtendSentRecord, pollExtendTask, resumeExtendTask } from "../../lib/extend-provider-task.js"
 import { extendVideoStoresTaskOn } from "../../lib/extend-video-stores-task-setting.js"
@@ -1945,6 +1950,8 @@ interface TailExtensionClip {
   readonly relayCredits?: number | null
   /** Set when an alternate route made the extension (lib/alternate-route.ts). */
   readonly routedVia?: string
+  /** Where `cost` came from (`ProviderResult.costBasis`); undefined: not stated. */
+  readonly costBasis?: ProviderCostBasis
 }
 
 /**
@@ -2067,6 +2074,8 @@ async function finishTailExtension(
   const stitchDir = await createWorkDir("extend-stitch")
   let stitchedVideo: StoredVideo
   let stitchBoundary: ExtendStitchResult["boundary"]
+  // The returned file's picture, measured, when the model may answer with the sent clip as well (its charge and provider cost).
+  let returnedClip: { readonly returnedSec: number | undefined } | undefined
   try {
     const generatedPath = join(stitchDir, isMovUrl(gen.url) ? "extension.mov" : "extension.mp4")
     // A followed recipe's extension is fetched under the short-clip ceiling its
@@ -2087,18 +2096,68 @@ async function finishTailExtension(
     // are its picture less the sent tail's, cut from where the tail's
     // picture ends on its timeline (`nativeExtensionCutStartSec`, as
     // PixVerse V6's are cut at the source's), the sound kept.
-    // A model measured to answer with the new seconds alone (Muse Video
-    // 2.0, `newSecondsAlertSec`, decided 2026-12-20) is never cut: a delivery
-    // longer than the seconds added by more than that is logged as an
-    // `[ALERT]` (its price assumes it never happens) and delivered whole.
+    // A model whose answer may be either (Muse Video 2.0,
+    // `mayReturnSentClip`, decided 2026-12-20): read from its opening frames
+    // against the tail that was sent (`compareOpening`), its length breaking
+    // a tie; where a smart-cut matcher is registered, an answer the frames do
+    // not settle is read by where the source's last frame turns up in it, and
+    // a sent-clip-first answer is cut after the answer's copy of that frame
+    // (`readJoinedAnswer`, decided 2026-12-21). A sent-clip-first answer gives
+    // up only its new seconds, joined as Gemini Omni Flash 1.2's are; a
+    // new-only answer is joined as it is. The source is kept whole either way.
     let extensionPath = generatedPath
     let extensionSec = await extensionPictureSeconds(generatedPath)
-    const alertPastSec = recipe.newSecondsAlertSec
-    if (alertPastSec !== undefined && extensionSec !== undefined && extensionSec > extSeconds + alertPastSec) {
-      console.error(
-        `[ALERT] extend-video ${ctx.jobId} ${provider}: returned ${extensionSec.toFixed(3)}s for ${extSeconds}s added ` +
-          `(more than ${alertPastSec}s over, read as new seconds only); delivered whole, charged for ${ranAddedSec}s`,
-      )
+    let stitchJoin: TailRecipeStitch = recipe.stitch
+    if (recipe.mayReturnSentClip !== undefined) {
+      // The tail's picture rule, and the memory a picture of the source's size
+      // is admitted at (`launch`, above 1080p): every comparison below decodes the tail.
+      const tailPicture = extendTailPicture(await probeMatched(srcLocal))
+      // The tail that was sent: this attempt's cut, or (a resumed run) cut again
+      // from the source the same way, so its frames are the ones the model saw.
+      const sentTail = tailPath ?? await extractTailToFile(srcLocal, sentSec, { measureFrom: "picture", ...tailPicture })
+      const sentMeasuredSec = pictureSecondsOf(await probeMatchedOrThrow(sentTail)) ?? sentSec
+      const returnedProbe = await probeMatchedOrThrow(generatedPath)
+      const returnedSec = pictureSecondsOf(returnedProbe)
+      const fps = stitchRate(returnedProbe).fps
+      // Its opening against the two ends of the tail that was sent. A
+      // comparison or a search that cannot run reads nothing: the reading
+      // goes on without it, and it is logged; never a retry, which would
+      // generate (and pay for) the extension again.
+      let comparison: Awaited<ReturnType<typeof compareOpening>> | undefined
+      if (returnedSec) {
+        try {
+          comparison = await compareOpening(generatedPath, sentTail, stitchDir, tailPicture.launch)
+        } catch (err) {
+          console.error(`[ALERT] extend-video ${ctx.jobId} ${provider}: the answer's opening could not be compared with the clip sent, so its length decides:`, err)
+        }
+      }
+      const search = returnedSec ? sourceEndingSearch({ tailPath: sentTail, answerPath: generatedPath, workDir: stitchDir, launch: tailPicture.launch }) : undefined
+      const answer = await readJoinedAnswer({
+        comparison, search, returnedSec, fps, sentSec: sentMeasuredSec, addedSec: extSeconds, newOnlyPastSec: recipe.mayReturnSentClip.newOnlyPastSec,
+      })
+      const { reading, cut } = answer
+      returnedClip = { returnedSec }
+      const secs = (n: number | undefined): string => (n === undefined ? "none" : `${n.toFixed(3)}s`)
+      const dB = (n: number): string => `${n.toFixed(1)} dB`
+      const said = `returned ${secs(returnedSec)} for ${secs(sentMeasuredSec)} sent and ${extSeconds}s added at ${fps.toFixed(3)} fps` +
+        (comparison ? `, opening ${dB(comparison.openingDb)} against the sent clip's first frame and ${dB(comparison.continuationDb)} against its last` : "") +
+        (answer.verdict ? `, the source's last frame at the answer's start: ${saidMatch(answer.atStart)}; around the join: ${saidMatch(answer.atJoin)}` : "")
+      const by = reading.decidedBy === "smart cut" ? "the smart cut" : `its ${reading.decidedBy}`
+      const read = `read by ${by} as ${reading.carriesSentClip ? "the sent clip followed by the new seconds" : "the new seconds alone"}`
+      if (reading.lengthAgrees) console.log(`[worker] extend-video ${ctx.jobId} ${provider}: ${said}; ${read}`)
+      else console.error(`[ALERT] extend-video ${ctx.jobId} ${provider}: ${said}; ${read}, which its length does not fit`)
+      for (const alert of answer.alerts) console.error(`[ALERT] extend-video ${ctx.jobId} ${provider}: ${alert}`)
+      extensionSec = reading.newSec
+      if (reading.carriesSentClip) {
+        if (extensionTooShort(extensionSec, extSeconds)) {
+          throw new DeterministicJobError(extensionTooShortMessage(extensionSec, extSeconds))
+        }
+        if (cut?.by === "match") {
+          console.log(`[worker] extend-video ${ctx.jobId} ${provider}: cut after the answer's ${saidMatch(answer.atJoin)}, at ${secs(cut.keptFromSec)} rather than the ${secs(sentMeasuredSec)} sent (the frame there: ${saidMatch(answer.atExpected)})`)
+        }
+        extensionPath = await cutNativeExtension(generatedPath, nativeExtensionCutStartSec(returnedProbe, cut?.startSec ?? sentMeasuredSec), stitchDir, { sound: true })
+        stitchJoin = recipe.mayReturnSentClip.sentClipStitch
+      }
     }
     if (recipe.returnsSentClip === true) {
       // Gemini Omni Flash 1.2 read it before the request was sent (or
@@ -2123,15 +2182,10 @@ async function finishTailExtension(
     if (extensionTooShort(extensionSec, extSeconds)) {
       throw new DeterministicJobError(extensionTooShortMessage(extensionSec, extSeconds))
     }
-    const stitched = await stitchExtension({
-      // The preview as before, or its kept original when both clips are 10-bit (decided 2026-11-22).
-      sourcePath: await tenBitJoinSource({ sourceUrl, givenPath: srcLocal, extensionPath, dir: stitchDir, keep: !ctx.shouldWatermark }),
-      extensionPath,
-      workDir: stitchDir,
-      ...recipe.stitch,
-      // Two 10-bit clips are joined in 10-bit HEVC on an unwatermarked run (decided 2026-11-22).
-      keepTenBit: !ctx.shouldWatermark,
-    })
+    // The preview as before, or its kept original when both clips are 10-bit (decided 2026-11-22).
+    const sourcePath = await tenBitJoinSource({ sourceUrl, givenPath: srcLocal, extensionPath, dir: stitchDir, keep: !ctx.shouldWatermark })
+    // Two 10-bit clips are joined in 10-bit HEVC on an unwatermarked run (decided 2026-11-22).
+    const stitched = await stitchExtension({ sourcePath, extensionPath, workDir: stitchDir, ...stitchJoin, keepTenBit: !ctx.shouldWatermark })
     stitchBoundary = stitched.boundary
     await setJobProgress(job, ctx.jobId, 85)
 
@@ -2154,12 +2208,32 @@ async function finishTailExtension(
   // Never above the hold. Seedance 2.0 commits its row. A price that cannot
   // be read here (the price table unreachable) commits the hold as made,
   // rather than failing a run whose deliverable is already stored.
+  // Muse Video 2.0 (decided 2026-12-20): held for the seconds sent and
+  // added, charged for the seconds its answer holds (the new seconds, and the
+  // sent clip's when it came back with them, read by the container-overhang
+  // rule), never above that hold: an answer longer than the hold covers is
+  // charged at the hold, and logged. When the price of the seconds returned
+  // cannot be read after the hold's own price was, the run is charged that
+  // price (the seconds sent and added, on the source measured here), never
+  // above the hold, and the log says so.
   let meteredBaseCredits: number | undefined
   if (isExtendChargedBySecondsSent(provider)) {
     try {
       meteredBaseCredits = await sentChargedExtendBaseCredits({ provider, duration: ranAddedSec, resolution: ranResolution, sourcePictureSec: ranSourcePictureSec })
     } catch (err) {
       console.warn(`[worker] Job ${ctx.jobId}: ${provider} price not read, committing the hold as made:`, err)
+    }
+    if (meteredBaseCredits !== undefined && returnedClip !== undefined && !isGeminiOmniExtendProvider(provider)) {
+      const chargedSec = returnedChargedSec(returnedClip.returnedSec)
+      try {
+        const returnedBase = await returnedSecondsBaseCredits({ provider, resolution: ranResolution, returnedSec: chargedSec })
+        if (returnedBase > meteredBaseCredits) {
+          console.error(`[ALERT] extend-video ${ctx.jobId} ${provider}: its answer of ${chargedSec}s comes to ${returnedBase} base credits, more than the ${meteredBaseCredits} its ${ranAddedSec}s added and seconds sent were held for; charged at the hold`)
+        }
+        meteredBaseCredits = Math.min(meteredBaseCredits, returnedBase)
+      } catch (err) {
+        console.warn(`[worker] Job ${ctx.jobId}: ${provider} price of the ${chargedSec}s returned not read, charged for the ${ranAddedSec}s added and the seconds sent (${meteredBaseCredits} base credits, never above the hold):`, err)
+      }
     }
   }
   // What KIE bills a Seedance 2.5 Flash extension, recorded as the job's
@@ -2169,11 +2243,22 @@ async function finishTailExtension(
   // Gemini Omni Flash 1.2's fal bill, by the rates measured on its
   // endpoint (the queue client does not surface fal's billable units):
   // the seconds added at its resolution, the clip sent, its thinking.
+  // Muse Video 2.0: KIE bills the seconds it returns, the sent clip's too when
+  // it comes back with them (decided 2026-12-20), so a cost the task's record
+  // does not state is the returned picture's seconds at its rate, never the
+  // seconds asked. A relayed result has no provider cost of its own (`cost:
+  // null`, the far end billed the run) and keeps none, as Seedance 2.5
+  // Flash's does; a resumed task whose record states no bill (also `cost:
+  // null`, but KIE's own task) is still worked out.
+  const relayedWithoutCost = gen.relayJobId !== undefined && typeof gen.cost !== "number"
+  const museReturnedCost = genModel === "muse-video-2" && !relayedWithoutCost && gen.costBasis !== "provider_bill" && returnedClip?.returnedSec !== undefined
+    ? museVideo2CostUsd(returnedChargedSec(returnedClip.returnedSec))
+    : undefined
   const providerCost = laneProviderCost(gen, () => genModel === "seedance-2-5-flash" && typeof gen.cost === "number"
     ? seedance25FlashCostUsd({ resolution: genResolution, hasVideoRef: true, inputSec: sentSec, outputSec: extSeconds })
     : recipe.transport === "fal"
       ? falGeminiOmniExtendCostUsd({ resolution: ranResolution, sentSec: sentPictureSec ?? sentSec, addedSec: ranAddedSec })
-      : gen.cost ?? null)
+      : museReturnedCost ?? gen.cost ?? null)
   const { ok: seedanceOk } = await finalizeJobWithMedia({
     jobId: ctx.jobId,
     jobType: "extend-video",
@@ -2184,6 +2269,11 @@ async function finishTailExtension(
     result: withRouteProvider({
       url: stitchedR2Url,
       cost: providerCost,
+      // Muse Video 2.0's recorded cost says where it came from: the task's own
+      // bill (a resumed run's poll states it too), else the returned seconds.
+      ...(genModel === "muse-video-2" && !routed
+        ? museReturnedCost !== undefined ? { costBasis: "formula" as const } : gen.costBasis !== undefined ? { costBasis: gen.costBasis } : {}
+        : {}),
       providerUsed: provider,
       ...(routed ? { routedVia: gen.routedVia } : {}),
       // Same rebuilt-literal carry as lip-sync (:868) and video-upscale
@@ -2246,7 +2336,7 @@ async function resumeTailExtension(job: ExtendJob, ctx: ExtendCtx, provider: Tai
   console.log(`[worker] extend-video ${ctx.jobId} (provider: ${provider}) resumes task ${taskId}`)
   await setJobProgress(job, ctx.jobId, 10)
   const ramp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 75 })
-  let polled: { url: string; cost: number | null }
+  let polled: { url: string; cost: number | null; costBasis?: ProviderCostBasis }
   try {
     polled = await pollExtendTask(taskId, record)
   } catch (err) {

@@ -314,6 +314,26 @@ describe("the prompt in the other run quotes", () => {
   })
 })
 
+// Every Extend Video model that is charged for the seconds of the source it
+// sends waits on the source's length for its price (decided 2026-12-20: Muse
+// Video 2.0 joined HappyWan's two); one charged per length only does not.
+describe("the Extend Video models whose price follows the source", () => {
+  it.each(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])(
+    "%s is quoted on its wired source",
+    (provider) => {
+      const ext = node("ex", "extend-video", { provider, prompt: "keep going", duration: 8 })
+      const key = seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")])
+      expect(key, provider).toBeDefined()
+      expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({ type: "extend-video", params: { provider, videoUrl: CLIP } })
+    },
+  )
+
+  it.each(["kling-4-extend", "veo-extend", "pixverse-v6-extend"])("%s is not", (provider) => {
+    const ext = node("ex", "extend-video", { provider, prompt: "keep going", duration: 8 })
+    expect(seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")]), provider).toBeUndefined()
+  })
+})
+
 describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () => {
   it("prices the source clip at Auto with the node's one resolution field and its draft toggle", () => {
     const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", draft: true })

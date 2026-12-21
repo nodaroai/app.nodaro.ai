@@ -82,7 +82,6 @@ import { invalidateModelPricingCache } from "../../ee/billing/credits.js"
 import { GATEABLE_MODEL_IDS, __resetAvailabilityOverridesForTests } from "../../lib/availability-override.js"
 import { __resetModelSwitchForTests } from "../../lib/model-switch.js"
 import { getFreeVideoLimits } from "../../ee/lib/free-video-config.js"
-import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 
@@ -356,27 +355,5 @@ describe("POST /v1/extend-video — VEO Extend and the admin's model switch", ()
     expect(res.statusCode).toBe(200)
     expect(vi.mocked(reserveCreditsForJob).mock.calls[0]?.[3]).toBe("veo-extend")
     expect(vi.mocked(videoQueue.add).mock.calls[0]?.[1]).toMatchObject({ provider: "veo-extend", kieTaskId: "veo-task-1", model: "lite" })
-  })
-})
-
-// Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): refused
-// first, with its own sentence, before its source is probed, its run priced or
-// anything held, for every account.
-describe("POST /v1/extend-video — a withdrawn model (muse-video-2-extend)", () => {
-  it.each([true, false])("is refused with a 400 before anything is probed or held (paid: %s)", async (paid) => {
-    profile(paid)
-    const res = await app.inject({
-      method: "POST",
-      url: "/v1/extend-video",
-      payload: { provider: "muse-video-2-extend", videoUrl: "https://cdn.example.com/source.mp4", prompt: "she walks out of frame", duration: 4, resolution: "720p" },
-    })
-    expect(res.statusCode).toBe(400)
-    expect(res.json().error).toEqual({
-      code: "model_not_available",
-      message: "Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.",
-    })
-    expect(probeVideoSource).not.toHaveBeenCalled()
-    expect(reserveCreditsForJob).not.toHaveBeenCalled()
-    expect(videoQueue.add).not.toHaveBeenCalled()
   })
 })

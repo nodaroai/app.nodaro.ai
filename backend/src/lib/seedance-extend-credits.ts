@@ -1,6 +1,6 @@
 import { isSeedanceExtendPricedBySecondsSent, seedanceExtendPrice, SEEDANCE_EXTEND_4K_SOURCE_CODE, seedanceExtend4kSourceProblem, type SeedanceExtendPrice, type SentPricedSeedanceExtendProvider } from "@nodaro/render-rules"
 import { canonicalVideoProvider, refVideoAspectProblem } from "@nodaro/shared/models"
-import { seedanceExtendAddedSec, seedanceExtendSentSec } from "@nodaro/shared/credits"
+import { seedanceExtendAddedSec, seedanceExtendRateCreditId, seedanceExtendSentSec } from "@nodaro/shared/credits"
 import {
   GEMINI_OMNI_EXTEND_PROVIDER,
   GEMINI_OMNI_EXTEND_SOURCE_CREDIT_ID,
@@ -38,6 +38,23 @@ export async function seedanceExtendBaseCredits(args: {
 }): Promise<number> {
   const price: SeedanceExtendPrice = seedanceExtendPrice(args)
   return unitRateBaseCredits(price.rateId, price.units)
+}
+
+/**
+ * The BASE (pre-markup) price of an answer of `returnedSec` charged seconds,
+ * on its provider's rate row at its resolution (the price of two seconds):
+ * that row × the seconds ÷ 2, rounded up once. Muse Video 2.0 Extend's
+ * settlement (decided 2026-12-20): it holds the seconds it sends plus the
+ * seconds it adds, and is charged for the seconds its answer holds (the new
+ * seconds, and the sent clip's when it comes back with them), never above
+ * the hold. 0 when credits are off.
+ */
+export async function returnedSecondsBaseCredits(args: {
+  provider: SentPricedSeedanceExtendProvider
+  resolution: unknown
+  returnedSec: number
+}): Promise<number> {
+  return unitRateBaseCredits(seedanceExtendRateCreditId(args.resolution, args.provider), args.returnedSec / 2)
 }
 
 /**

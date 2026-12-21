@@ -685,7 +685,8 @@ const handleExtractYoutubeAudio: HandlerFn = async function handleExtractYoutube
     job,
     ctx.jobId,
     { start: 5, cap: 80 },
-    () => extractYouTubeAudioWithMeta(youtubeUrl, importRightsOf(job, ctx)),
+    // The job's result: stored at its own slot (`audios/<jobId>.mp3`), the person's like any generation's.
+    () => extractYouTubeAudioWithMeta(youtubeUrl, importRightsOf(job, ctx), { deliverFor: { jobId: ctx.jobId, userId: ctx.jobUserId } }),
   )
   await setJobProgress(job, ctx.jobId, 100)
   if (!await shouldSaveJobResult(ctx.jobId)) return

@@ -733,6 +733,7 @@ const MUSE_VIDEO_2_DOCTRINE: ProviderPromptDoctrine = {
     "Up to 20 reference images, 5 reference videos (30 seconds in all) and 5 audio clips; reference media do not change the price.",
     "A wired start frame GUIDES the clip as a reference image; it is not guaranteed to be the exact first frame. There is no end frame. Describe the motion, not the still.",
     "4-30s (default 10) or Auto (the model picks), always 720p; 16:9 / 21:9 / 4:3 / 1:1 / 3:4 / 9:16 or auto. No negative prompt and no seed: state exclusions in the prompt. Prompt cap 30,000 chars.",
+    "Extend Video (Muse Video 2.0) continues a clip's last seconds as the same shot: write only what happens next, as a plain description, never @Video1. A new subject or place can start a new shot.",
   ],
   doctrine: `Prompt structure (KIE contract guidance): describe the scene, who is in it, the action, the camera and the sound, and — with references — which reference is used for what ("The person from @Image1 walks with the camera movement of @Video1, speaking with the voice from @Audio1."). Prompts take 1-30,000 characters.
 
@@ -744,6 +745,10 @@ const MUSE_VIDEO_2_DOCTRINE: ProviderPromptDoctrine = {
 **References**
 - Up to 20 images, 5 videos (MP4 / MOV, at most 30 seconds together) and 5 audio clips. Numbered from 1 in the order they are wired, case-sensitive: @Image1, @Video1, @Audio1. In the editor the reference tokens emit "@image_N" / "@video_N" / "@audio_N", which are sent as the model's own names.
 - Use a reference video to borrow a camera move or motion, a reference audio clip for a voice or music.
+
+**Continuing a clip**
+- Extend Video (Muse Video 2.0) sends the clip's last seconds (up to 10) in a field of its own, not as a reference, and leads the prompt with continuing the same shot without any cut. Write only what happens next, as a plain description; it takes no @Video name. 4-30 seconds added at 720p, played after the original clip.
+- Muse follows the prompt: going on with what is already in the shot continues it from where the clip ends; describing a new subject or place can open on a new shot, which plays as a cut at the join.
 
 **Sound**
 - Sound (dialogue, effects, ambience) is always generated with the picture. Put dialogue in quotes and say who speaks it.

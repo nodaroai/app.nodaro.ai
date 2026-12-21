@@ -198,6 +198,15 @@ describe("extractYouTubeAudioWithMeta", () => {
     expect(mocks.uploadFileToR2).toHaveBeenCalledOnce()
   })
 
+  it("stores the job's result at the job's own slot, charged to its owner; a source for another step under a random key, charged to nobody", async () => {
+    await extractYouTubeAudioWithMeta("https://youtube.com/watch?v=xyz", RIGHTS, { deliverFor: { jobId: "00000000-0000-4000-8000-0000000000aa", userId: "user-1" } })
+    expect(mocks.uploadFileToR2.mock.calls[0]!.slice(1)).toEqual(["00000000-0000-4000-8000-0000000000aa", "audio", "user-1"])
+    await extractYouTubeAudioWithMeta("https://youtube.com/watch?v=xyz", RIGHTS)
+    const [, id, kind, owner] = mocks.uploadFileToR2.mock.calls[1]!
+    expect([kind, owner]).toEqual(["audio", undefined])
+    expect(id).toMatch(/^yt-extract-[0-9a-f-]{36}$/)
+  })
+
   it("does not probe when the download failed", async () => {
     mocks.spawnYtDlp.mockRejectedValue(new Error("download failed"))
     await expect(extractYouTubeAudioWithMeta("https://youtube.com/watch?v=bad", RIGHTS)).rejects.toThrow()

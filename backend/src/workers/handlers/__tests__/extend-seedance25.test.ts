@@ -53,8 +53,12 @@ const mocks = vi.hoisted(() => ({
   mockProbeMatched: vi.fn(),
   /** A price read that fails, when a test sets it. */
   priceReadFails: { current: false },
+  /** The price reads made so far, and from which one on they fail (a test sets it). */
+  priceReads: { made: 0, failFrom: Infinity },
   mockProbeMatchedOrThrow: vi.fn(),
   mockCutNativeExtension: vi.fn(),
+  mockCompareOpening: vi.fn(),
+  mockSourceEndingSearch: vi.fn(),
 }))
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: mocks.mockFrom } }))
@@ -127,6 +131,18 @@ vi.mock("@/providers/video/native-extension-cut.js", async (importOriginal) => (
   ...(await importOriginal<typeof import("@/providers/video/native-extension-cut.js")>()),
   cutNativeExtension: mocks.mockCutNativeExtension,
 }))
+// Muse Video 2.0's answer's opening against the tail it was sent (below): what its frames say; never run.
+vi.mock("@/providers/video/extend-joined-return.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/video/extend-joined-return.js")>()),
+  compareOpening: mocks.mockCompareOpening,
+}))
+
+// Where the source's last frame turns up in Muse Video 2.0's answer (the smart cut's search, below):
+// none (no matcher registered) unless a test gives one; never run.
+vi.mock("@/providers/video/extend-join-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/video/extend-join-search.js")>()),
+  sourceEndingSearch: mocks.mockSourceEndingSearch,
+}))
 
 vi.mock("@/providers/video/ffmpeg-utils.js", () => ({
   cleanupWorkDir: mocks.mockCleanupWorkDir,
@@ -173,7 +189,8 @@ vi.mock("@/lib/credit-base-cost.js", async (importOriginal) => {
   return {
     ...actual,
     unitRateBaseCredits: async (id: string, units: number) => {
-      if (mocks.priceReadFails.current) throw new Error("price table unreachable")
+      mocks.priceReads.made += 1
+      if (mocks.priceReadFails.current || mocks.priceReads.made >= mocks.priceReads.failFrom) throw new Error("price table unreachable")
       const { STATIC_CREDIT_COSTS } = await import("@/ee/billing/credits.js")
       return actual.quoteBaseCredits(STATIC_CREDIT_COSTS[id]!, units)
     },
@@ -184,6 +201,7 @@ vi.mock("@/lib/discard-job-copies.js", () => ({ discardFailedRunCopies: mocks.mo
 import { videoAIHandlers } from "../video-ai.js"
 import { TAIL_RECIPES, extendSourceTooShortMessage, extensionTooShortMessage, tailRecipeSeconds } from "../../../lib/extend-recipe.js"
 import { seedance25FlashCostUsd } from "@/providers/kie/seedance-cost.js"
+import { museVideo2CostUsd } from "@/providers/kie/muse-video-2.js"
 import { extendTailPicture } from "@/providers/video/extend-stitch.js"
 import { defaultLaunchPeakMiB } from "@/providers/video/ffmpeg-admission-instance.js"
 import type { MatchedProbe } from "@/providers/video/matched-encode.js"
@@ -291,11 +309,14 @@ beforeEach(() => {
   extensionProbe = { width: 1920, height: 1080, videoCodec: "h264", durationSec: 30, videoDurationSec: 30 }
   mocks.mockProbeMatched.mockImplementation(async () => sourceProbe)
   mocks.mockProbeMatchedOrThrow.mockImplementation(async () => extensionProbe)
+  mocks.mockSourceEndingSearch.mockReturnValue(undefined)
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
   mocks.priceReadFails.current = false
+  mocks.priceReads.made = 0
+  mocks.priceReads.failFrom = Infinity
 })
 
 describe("the job's provider picks the model", () => {
@@ -1302,14 +1323,19 @@ describe("seedance-2-5-flash-extend — Seedance 2.5's recipe on Seedance 2.5 Fl
 
 /** The tail the worker cuts (`extractTailToFile`'s answer above). */
 const MUSE_TAIL_PATH = "/tmp/test-workdir/source.mp4.tail.mp4"
+/** The source's local copy, whose picture the whole-source check reads. */
+const MUSE_SOURCE_PATH = "/tmp/test-workdir/source.mp4"
 /**
- * The sent tail (`tailSec`, the whole default 6 s source) and a delivery of
- * `seconds`, told apart by path, so nothing reads one as the other.
+ * A source of `sourceSec`, its sent tail (`tailSec`, the whole default 6 s
+ * source) and a delivery of `seconds`, at 24 fps, told apart by path, so
+ * nothing reads one as another.
  */
-function delivering(seconds: number, tailSec = 6): void {
-  extensionProbe = { width: 1920, height: 1080, videoCodec: "h264", durationSec: seconds, videoDurationSec: seconds }
-  const tail: MatchedProbe = { width: 1920, height: 1080, videoCodec: "h264", durationSec: tailSec, videoDurationSec: tailSec }
-  mocks.mockProbeMatchedOrThrow.mockImplementation(async (path: string) => (path === MUSE_TAIL_PATH ? tail : extensionProbe))
+function delivering(seconds: number, tailSec = 6, sourceSec = 6): void {
+  const picture = (sec: number): MatchedProbe => ({ width: 1920, height: 1080, videoCodec: "h264", nominalFpsRational: "24/1", durationSec: sec, videoDurationSec: sec })
+  extensionProbe = picture(seconds)
+  mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: sourceSec, videoDurationSeconds: sourceSec })
+  mocks.mockProbeMatchedOrThrow.mockImplementation(async (path: string) =>
+    path === MUSE_TAIL_PATH ? picture(tailSec) : path === MUSE_SOURCE_PATH ? picture(sourceSec) : extensionProbe)
 }
 
 // Every recipe that generates with no start image sends its generation the
@@ -1331,8 +1357,8 @@ describe("the ratio a no-start-image extension is sent", () => {
   it.each([[1920, 1080, "16:9"], [1080, 1920, "9:16"], [1440, 1080, "4:3"]] as const)(
     "muse-video-2-extend: a %sx%s source is sent %s",
     async (width, height, ratio) => {
-      mocks.mockProbeVideoSource.mockResolvedValue({ width, height, durationSeconds: 6, videoDurationSeconds: 6 })
       delivering(8)
+      mocks.mockProbeVideoSource.mockResolvedValue({ width, height, durationSeconds: 6, videoDurationSeconds: 6 })
       await run({ provider: "muse-video-2-extend", duration: 8 })
       const [, model, , aspect, opts] = mocks.mockTextToVideo.mock.calls[0]!
       expect(model).toBe("muse-video-2")
@@ -1342,14 +1368,27 @@ describe("the ratio a no-start-image extension is sent", () => {
   )
 })
 
-// Measured 2026-12-20: Muse Video 2.0's extension answer is the new seconds
-// alone, and only those are billed. The run never cuts it: a delivery more
-// than 1.5 s past the seconds added is alerted and still delivered whole.
-describe("muse-video-2-extend — the delivery is the new seconds alone, never cut", () => {
+// Measured 2026-12-20: Muse Video 2.0's extension answer can be the new
+// seconds alone or the clip it was sent followed by the new seconds. The run
+// reads which from the answer's opening frames against the tail it was sent
+// (decided 2026-12-20), its length breaking a tie, and keeps the source whole
+// either way: a sent-clip-first answer gives up only its new seconds. It holds
+// its seconds sent and added, and is charged for the seconds it gets back.
+describe("muse-video-2-extend — the answer read by its frames, the source kept whole", () => {
   const muse = (data: Record<string, unknown> = {}) => run({ provider: "muse-video-2-extend", duration: 8, ...data })
   const alerts = () => vi.mocked(console.error).mock.calls.filter(([line]) => String(line).startsWith("[ALERT]"))
+  const stitchArgs = () => mocks.mockStitchExtension.mock.calls[0]![0] as Record<string, unknown>
+  const finalized = () => mocks.mockFinalizeJobWithMedia.mock.calls[0]![0] as { meteredBaseCredits?: number; result: { cost: number; costBasis?: string } }
+  const ANSWER = `${STITCH_DIR}/extension.mp4`
+  const CUT = `${STITCH_DIR}/native-extension.mov`
+  const SENT_CLIP_FIRST = { openingDb: 31, continuationDb: 9 }
+  const NEW_ONLY = { openingDb: 9, continuationDb: 31 }
+  const UNDECIDED = { openingDb: 38, continuationDb: 37 }
+  const opens = (comparison: { openingDb: number; continuationDb: number }) => mocks.mockCompareOpening.mockResolvedValue(comparison)
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {})
+    mocks.mockCutNativeExtension.mockResolvedValue(CUT)
+    opens(NEW_ONLY)
   })
   afterEach(() => {
     vi.mocked(console.error).mockRestore()
@@ -1359,49 +1398,105 @@ describe("muse-video-2-extend — the delivery is the new seconds alone, never c
     delivering(8)
     await muse()
     const [prompt, model, seconds, , opts] = mocks.mockTextToVideo.mock.calls[0]!
-    expect(prompt).toBe(
-      "Continue the previous video forward by 8 seconds as the same shot, with no cut, keeping the same framing and the same camera: she opens the door",
-    )
+    expect(prompt).toBe("Continue the same shot without any cut: she opens the door, same framing, same camera.")
     expect(model).toBe("muse-video-2")
     expect(seconds).toBe(8)
     expect(opts).toMatchObject({ referenceVideoUrls: [TAIL_URL], referenceTaskType: "extend" })
   })
 
-  it("an 8 s answer for 8 s added is joined as it came: nothing cut, no alert", async () => {
+  it("compares the answer's opening with the tail it was sent, in the stitch's folder", async () => {
+    delivering(8)
+    await muse()
+    expect(mocks.mockCompareOpening).toHaveBeenCalledWith(ANSWER, MUSE_TAIL_PATH, STITCH_DIR, undefined)
+  })
+
+  it("a 4K source: the comparison and the search are admitted at the tail's own memory estimate", async () => {
+    sourceProbe = { width: 3840, height: 2160, videoCodec: "h264", colorPrimaries: "bt709", colorTransfer: "bt709", colorSpace: "bt709" }
+    delivering(8)
+    await muse()
+    const launch = extendTailPicture(sourceProbe).launch
+    expect(launch!.peakMemoryMiB).toBeGreaterThan(defaultLaunchPeakMiB())
+    expect(mocks.mockCompareOpening).toHaveBeenCalledWith(ANSWER, MUSE_TAIL_PATH, STITCH_DIR, launch)
+    expect(mocks.mockSourceEndingSearch).toHaveBeenCalledWith({ tailPath: MUSE_TAIL_PATH, answerPath: ANSWER, workDir: STITCH_DIR, launch })
+  })
+
+  it("the new seconds alone (8 s for 8 s added): joined whole onto the whole source with the recipe's stitch, no alert", async () => {
     delivering(8)
     await muse()
     expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
-    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
+    expect(stitchArgs()).toMatchObject({ sourcePath: MUSE_SOURCE_PATH, extensionPath: ANSWER, ...TAIL_RECIPES["muse-video-2-extend"].stitch })
+    expect(stitchArgs().smartCut).toBeUndefined()
     expect(alerts()).toEqual([])
   })
 
-  it("a 2 s source with 4 s asked and 5.1 s delivered keeps all 5.1 s: nothing cut, no alert", async () => {
-    mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: 2, videoDurationSeconds: 2 })
-    delivering(5.1, 2)
+  it("the sent clip first (10 s of a 15 s source sent, 4 s added, 14 s back): its new seconds cut where the sent clip ends, joined onto the whole source", async () => {
+    opens(SENT_CLIP_FIRST)
+    delivering(14, 10, 15)
     await muse({ duration: 4 })
     expect(mocks.mockTextToVideo.mock.calls[0]![2]).toBe(4)
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
+    expect(stitchArgs()).toMatchObject({ sourcePath: MUSE_SOURCE_PATH, extensionPath: CUT, ...TAIL_RECIPES["muse-video-2-extend"].mayReturnSentClip!.sentClipStitch })
+    expect(alerts()).toEqual([])
+    expect(mocks.mockWatermarkLocalVideoAndUpload.mock.calls[0]![0]).toBe(STITCHED_PATH)
+  })
+
+  it("a 4 s source sent whole, 4 s added, 8 s back with the sent clip first: the source whole, then the 4 new seconds", async () => {
+    opens(SENT_CLIP_FIRST)
+    delivering(8, 4, 4)
+    await muse({ duration: 4 })
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 4, STITCH_DIR, { sound: true })
+    expect(stitchArgs()).toMatchObject({ sourcePath: MUSE_SOURCE_PATH, extensionPath: CUT })
+    expect(mocks.mockWatermarkLocalVideoAndUpload.mock.calls[0]![0]).toBe(STITCHED_PATH)
+  })
+
+  it("new seconds alone longer than asked + 1.5 s (6 s for 4 s on a 10 s tail): delivered whole, never refused, with an [ALERT] line", async () => {
+    delivering(6, 10, 15)
+    await muse({ duration: 4 })
     expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
-    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
+    expect(stitchArgs().extensionPath).toBe(ANSWER)
+    expect(alerts()).toHaveLength(1)
+    expect(String(alerts()[0]![0])).toContain("returned 6.000s for 10.000s sent and 4s added at 24.000 fps, opening 9.0 dB against the sent clip's first frame and 31.0 dB against its last; read by its frames as the new seconds alone")
+  })
+
+  it("the sent clip first with fewer seconds than its length says (2 s source, 4 s added, 5 s back): cut after the sent clip, with an [ALERT] line", async () => {
+    opens(SENT_CLIP_FIRST)
+    delivering(5, 2, 2)
+    await muse({ duration: 4 })
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 2, STITCH_DIR, { sound: true })
+    expect(alerts()).toHaveLength(1)
+  })
+
+  it("frames undecided: the sent clip first at the seconds sent plus added, read by the length", async () => {
+    opens(UNDECIDED)
+    delivering(14, 10, 15)
+    await muse({ duration: 4 })
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
     expect(alerts()).toEqual([])
   })
 
-  it("a 14 s answer for 8 s added is delivered whole, never cut on a guess, with an [ALERT] line", async () => {
-    delivering(14)
-    await muse()
+  it("frames undecided at any other length: joined whole after the whole source, with an [ALERT] line (and one for its charge, at the hold)", async () => {
+    opens(UNDECIDED)
+    delivering(20, 10, 15)
+    await muse({ duration: 4 })
     expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
-    expect(mocks.mockStitchExtension.mock.calls[0]![0].extensionPath).toBe(`${STITCH_DIR}/extension.mp4`)
-    expect(alerts()).toHaveLength(1)
-    expect(String(alerts()[0]![0])).toContain("returned 14.000s for 8s added")
+    expect(stitchArgs().extensionPath).toBe(ANSWER)
+    expect(alerts()).toHaveLength(2)
+    expect(String(alerts()[0]![0])).toContain("read by its length as the new seconds alone, which its length does not fit")
+    expect(String(alerts()[1]![0])).toContain("its answer of 20s comes to 300 base credits, more than the 210 its 4s added and seconds sent were held for; charged at the hold")
+    expect(finalized().meteredBaseCredits).toBe(210)
   })
 
-  it.each([[9.5, 0], [9.6, 1]] as const)("a %s s answer for 8 s added (1.5 s over is the line) logs %s alert(s), delivered whole", async (seconds, count) => {
-    delivering(seconds)
-    await muse()
-    expect(alerts()).toHaveLength(count)
+  it("the sent clip first with under half the seconds added after it fails the run, refunded, before anything is cut or stitched", async () => {
+    opens(SENT_CLIP_FIRST)
+    delivering(11, 10, 15)
+    const failure = await muse({ duration: 4 }).then(() => undefined, (err: unknown) => err)
+    expect(isDeterministicJobError(failure)).toBe(true)
+    expect((failure as Error).message).toBe(extensionTooShortMessage(1, 4))
     expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(mocks.mockStitchExtension).not.toHaveBeenCalled()
   })
 
-  it("an answer under half the seconds added fails the run, refunded, before anything is stitched", async () => {
+  it("new seconds alone under half the seconds added fail the run, refunded, before anything is stitched", async () => {
     delivering(3)
     const failure = await muse().then(() => undefined, (err: unknown) => err)
     expect(isDeterministicJobError(failure)).toBe(true)
@@ -1409,10 +1504,212 @@ describe("muse-video-2-extend — the delivery is the new seconds alone, never c
     expect(mocks.mockStitchExtension).not.toHaveBeenCalled()
   })
 
-  it.each([8, 14])("charged the seconds added alone, whatever it delivered (%s s)", async (seconds) => {
-    delivering(seconds)
+  it.each([
+    // [seconds back, read as]
+    [14, "the sent clip first"],
+    [4, "new seconds alone"],
+  ] as const)("a comparison that cannot run lets the length decide, logged, never a retry that generates again (%s s back: %s)", async (seconds, readAs) => {
+    mocks.mockCompareOpening.mockRejectedValue(new Error("ffmpeg exited 1"))
+    delivering(seconds, 10, 15)
+    await muse({ duration: 4 })
+    expect(mocks.mockTextToVideo).toHaveBeenCalledTimes(1)
+    expect(mocks.mockStitchExtension).toHaveBeenCalledTimes(1)
+    if (readAs === "the sent clip first") expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
+    else expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(alerts()).toHaveLength(1)
+    expect(String(alerts()[0]![0])).toContain("the answer's opening could not be compared with the clip sent, so its length decides")
+  })
+
+  // Held for the seconds sent and added (30 credits per two seconds, a second
+  // sent as one added); charged for the seconds the answer holds, by the
+  // container-overhang rule, never above the hold (decided 2026-12-20).
+  it.each([
+    // [answer opens with, seconds back, seconds sent, source, seconds added, base charged]
+    ["the sent clip", 8, 4, 4, 4, 120],
+    ["new seconds", 4, 4, 4, 4, 60],
+    ["the sent clip", 14, 10, 15, 4, 210],
+    ["new seconds", 4, 10, 15, 4, 60],
+    ["the sent clip", 20, 10, 25, 10, 300],
+    ["new seconds", 10, 10, 25, 10, 150],
+    ["the sent clip", 14.04, 10, 15, 4, 210],
+    ["new seconds", 4.3, 10, 15, 4, 65],
+  ] as const)("opening with %s, %s s back for %s s sent of a %s s source and %s s added: base %s", async (opening, seconds, tailSec, sourceSec, added, credits) => {
+    opens(opening === "the sent clip" ? SENT_CLIP_FIRST : NEW_ONLY)
+    delivering(seconds, tailSec, sourceSec)
+    await muse({ duration: added })
+    expect(finalized().meteredBaseCredits).toBe(credits)
+    expect(alerts()).toEqual([])
+  })
+
+  it("an answer longer than the hold covers is charged at the hold, with an [ALERT] line", async () => {
+    // 16 s of new seconds for 10 s sent and 4 added: held 210, the 16 s would be 240.
+    delivering(16, 10, 15)
+    await muse({ duration: 4 })
+    expect(finalized().meteredBaseCredits).toBe(210)
+    expect(alerts().map(([line]) => String(line))).toEqual(expect.arrayContaining([expect.stringContaining("charged at the hold")]))
+  })
+
+  it("records the returned seconds as the provider's cost when the task's record states none", async () => {
+    opens(SENT_CLIP_FIRST)
+    delivering(14, 10, 15)
+    await muse({ duration: 4 })
+    expect(finalized().result.cost).toBeCloseTo(museVideo2CostUsd(14), 10)
+    expect(finalized().result.costBasis).toBe("formula")
+  })
+
+  it("keeps the task's own bill as the provider's cost, marked as the provider's own", async () => {
+    mocks.mockTextToVideo.mockResolvedValue({ url: KIE_MP4, cost: 0.42, costBasis: "provider_bill", providerUsed: "kie", kieTaskId: "kie-9" })
+    opens(SENT_CLIP_FIRST)
+    delivering(14, 10, 15)
+    await muse({ duration: 4 })
+    expect(finalized().result.cost).toBe(0.42)
+    expect(finalized().result.costBasis).toBe("provider_bill")
+  })
+
+  it("a relayed result, which states no cost of its own (the far end billed the run), keeps none: no worked-out figure", async () => {
+    mocks.mockTextToVideo.mockResolvedValue({ url: KIE_MP4, cost: null, providerUsed: "nodaro", relayJobId: "relay-1", relayCredits: 300 })
+    opens(SENT_CLIP_FIRST)
+    delivering(14, 10, 15)
+    await muse({ duration: 4 })
+    expect(finalized().result.cost).toBeNull()
+    expect(finalized().result.costBasis).toBeUndefined()
+    expect(finalized().result).toMatchObject({ relayJobId: "relay-1", relayCredits: 300 })
+  })
+
+  it("the price of the seconds returned not read after the hold's own was: charged that first figure (the seconds sent and added), never above the hold, and the log says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      // 4 s of new seconds for 10 s sent and 4 added: their own price would be 60, the seconds sent and added 210.
+      mocks.priceReads.failFrom = 2
+      delivering(4, 10, 15)
+      await muse({ duration: 4 })
+      expect(mocks.priceReads.made).toBe(2)
+      expect(finalized().meteredBaseCredits).toBe(210)
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual(expect.arrayContaining([
+        expect.stringContaining("muse-video-2-extend price of the 4s returned not read, charged for the 4s added and the seconds sent (210 base credits, never above the hold)"),
+      ]))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("no price read at all: the hold is committed as made, and the log says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      mocks.priceReadFails.current = true
+      delivering(4, 10, 15)
+      await muse({ duration: 4 })
+      expect(finalized()).not.toHaveProperty("meteredBaseCredits")
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual(expect.arrayContaining([expect.stringContaining("price not read, committing the hold as made")]))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+// Where a smart-cut matcher is registered (decided 2026-12-21), the answer is
+// also searched for the source's last frame: at its start and around where
+// the seconds sent end. A sent-clip-first answer is cut right after its copy
+// of that frame; an answer the opening frames do not settle is read by where
+// that frame turns up. The matcher's own tables are tested in
+// extend-joined-match.test.ts and on real files in extend-join-search.test.ts;
+// here, what the run does with what the search says.
+describe("muse-video-2-extend — the answer searched with the smart cut", () => {
+  const muse = (data: Record<string, unknown> = {}) => run({ provider: "muse-video-2-extend", duration: 4, ...data })
+  const alerts = () => vi.mocked(console.error).mock.calls.filter(([line]) => String(line).startsWith("[ALERT]")).map(([line]) => String(line))
+  const logs = () => vi.mocked(console.log).mock.calls.map(([line]) => String(line))
+  const stitchArgs = () => mocks.mockStitchExtension.mock.calls[0]![0] as Record<string, unknown>
+  const ANSWER = `${STITCH_DIR}/extension.mp4`
+  const CUT = `${STITCH_DIR}/native-extension.mov`
+  const found = (frame: number, psnrDb: number) => ({ matched: true, psnrDb, frame })
+  const notFound = (frame: number, psnrDb = 17) => ({ matched: false, psnrDb, frame })
+  type Place = { matched: boolean; psnrDb: number; frame: number }
+  /** A search answering the answer's start, the join's window and one frame alone as given (an Error fails it). */
+  const searching = (places: { start?: Place | Error; join?: Place | Error; frame?: Place }) => {
+    const find = vi.fn(async (w: { from: number; to: number }) => {
+      const place = w.from === 0 && w.to <= 8 ? places.start : w.to - w.from === 1 ? places.frame : places.join
+      if (place === undefined) throw new Error(`no answer set for frames ${w.from}-${w.to - 1}`)
+      if (place instanceof Error) throw place
+      return place
+    })
+    mocks.mockSourceEndingSearch.mockReturnValue({ find })
+    return find
+  }
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    mocks.mockCutNativeExtension.mockResolvedValue(CUT)
+  })
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore()
+    vi.mocked(console.log).mockRestore()
+  })
+
+  it("the sent clip re-rendered half a second longer than sent (14.5 s for 10 sent + 4 added): cut after its copy of the source's last frame, not at the seconds sent", async () => {
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 31, continuationDb: 9 })
+    searching({ start: notFound(3), join: found(251, 46), frame: notFound(239, 20) })
+    delivering(14.5, 10, 15)
     await muse()
-    // 8 s added = 4 two-second units × 30; the 6 s sent weigh nothing.
-    expect(mocks.mockFinalizeJobWithMedia.mock.calls[0]![0].meteredBaseCredits).toBe(120)
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 251.5 / 24, STITCH_DIR, { sound: true })
+    expect(stitchArgs()).toMatchObject({ extensionPath: CUT, ...TAIL_RECIPES["muse-video-2-extend"].mayReturnSentClip!.sentClipStitch })
+    expect(logs()).toEqual(expect.arrayContaining([expect.stringContaining("cut after the answer's frame 251, 46.0 dB, at 10.500s rather than the 10.000s sent (the frame there: best frame 239, 20.0 dB, no match)")]))
+    // An unusual length, logged; read by the smart cut. Its 14.5 s come to more than the hold: charged at the hold, as before.
+    expect(alerts()).toEqual([
+      expect.stringContaining("read by the smart cut as the sent clip followed by the new seconds, which its length does not fit"),
+      expect.stringContaining("charged at the hold"),
+    ])
+    expect((mocks.mockFinalizeJobWithMedia.mock.calls[0]![0] as { meteredBaseCredits?: number }).meteredBaseCredits).toBe(210)
+    expect(mocks.mockTextToVideo).toHaveBeenCalledTimes(1)
+  })
+
+  it("frames undecided and a length off both bands (20 s for 10 + 4), the source's last frame found around the join only: the sent clip first, cut, not joined whole", async () => {
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 38, continuationDb: 37 })
+    searching({ start: notFound(5), join: found(239, 48) })
+    delivering(20, 10, 15)
+    await muse()
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
+    expect(stitchArgs().extensionPath).toBe(CUT)
+    expect(alerts()[0]).toContain("the source's last frame at the answer's start: best frame 5, 17.0 dB, no match; around the join: frame 239, 48.0 dB; read by the smart cut as the sent clip followed by the new seconds")
+  })
+
+  it("frames undecided, the new seconds alone exactly sent + added long (14 s), found at the start only: joined whole, none of it cut away", async () => {
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 38, continuationDb: 37 })
+    searching({ start: found(0, 33), join: notFound(244) })
+    delivering(14, 10, 15)
+    await muse()
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(stitchArgs()).toMatchObject({ extensionPath: ANSWER, ...TAIL_RECIPES["muse-video-2-extend"].stitch })
+    expect(alerts()[0]).toContain("read by the smart cut as the new seconds alone")
+  })
+
+  it("found at neither place: read as without the matcher (joined whole), with an alert", async () => {
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 38, continuationDb: 37 })
+    searching({ start: notFound(2), join: notFound(230) })
+    delivering(20, 10, 15)
+    await muse()
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(stitchArgs().extensionPath).toBe(ANSWER)
+    expect(alerts()).toEqual(expect.arrayContaining([expect.stringContaining("found the source's last frame neither at the answer's start")]))
+  })
+
+  it("a search that fails reads nothing: as without the matcher, with an alert, and the extension is never generated again", async () => {
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 31, continuationDb: 9 })
+    searching({ join: new Error("ffmpeg exited 1") })
+    delivering(14, 10, 15)
+    await muse()
+    expect(mocks.mockTextToVideo).toHaveBeenCalledTimes(1)
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
+    expect(alerts()).toEqual([expect.stringContaining("the smart cut could not search around the join (frames 215-263): ffmpeg exited 1")])
+  })
+
+  it("the copy of the source found late enough that too few new seconds follow it: the run fails, refunded, before anything is cut", async () => {
+    // 12 s back for 10 sent + 4 added; the copy ends at 11 s: 1 s new. Cut at the seconds sent it would have kept 2.
+    mocks.mockCompareOpening.mockResolvedValue({ openingDb: 31, continuationDb: 9 })
+    searching({ start: notFound(4), join: found(263, 44), frame: notFound(239, 18) })
+    delivering(12, 10, 15)
+    const failure = await muse().then(() => undefined, (err: unknown) => err)
+    expect(isDeterministicJobError(failure)).toBe(true)
+    expect((failure as Error).message).toBe(extensionTooShortMessage(1, 4))
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
   })
 })

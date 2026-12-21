@@ -674,27 +674,32 @@ describe("muse-video-2-extend", () => {
     expect(MODEL_CATALOG["muse-video-2"]!.recipeTaskTypes).toEqual(["extend"])
   })
 
-  it("does not charge the seconds it sends: only the seconds added, half a unit each", () => {
-    expect(MUSE_EXTEND_BILLS_SOURCE_SECONDS).toBe(false)
-    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[P]).toBe(0)
-    expect(seedanceExtendUnits(10, 10, P)).toBe(5)
-    expect(seedanceExtendUnits(2, 10, P)).toBe(5)
-    expect(seedanceExtendUnits(10, 4, P)).toBe(2)
-    expect(seedanceExtendUnits(10, 30, P)).toBe(15)
-    expect(seedanceExtendUnits(7.3, 5, P)).toBe(2.5)
+  // Decided 2026-12-20: its answer can carry the clip it was sent, billed
+  // for every second returned, so a second sent counts as a second added.
+  it("charges the seconds it sends like the seconds added, half a unit each", () => {
+    expect(MUSE_EXTEND_BILLS_SOURCE_SECONDS).toBe(true)
+    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[P]).toBe(1)
+    expect(seedanceExtendUnits(10, 10, P)).toBe(10)
+    expect(seedanceExtendUnits(2, 10, P)).toBe(6)
+    expect(seedanceExtendUnits(4, 4, P)).toBe(4)
+    expect(seedanceExtendUnits(10, 4, P)).toBe(7)
+    expect(seedanceExtendUnits(10, 30, P)).toBe(20)
+    expect(seedanceExtendUnits(7.3, 5, P)).toBe(6.15)
   })
 
-  it("names its whole-run quotes by the seconds added, whatever the source", () => {
-    expect(tailExtendCreditId(P)).toBe("muse-video-2-extend:720p:per-2s:5u")
-    expect(tailExtendCreditId(P, 4)).toBe("muse-video-2-extend:720p:per-2s:2u")
-    expect(tailExtendCreditId(P, 30, "1080p")).toBe("muse-video-2-extend:720p:per-2s:15u")
+  it("names its whole-run quotes by the seconds sent and added; an unknown source counts the whole 10 s", () => {
+    expect(tailExtendCreditId(P)).toBe("muse-video-2-extend:720p:per-2s:10u")
+    expect(tailExtendCreditId(P, 4)).toBe("muse-video-2-extend:720p:per-2s:7u")
+    expect(tailExtendCreditId(P, 30, "1080p")).toBe("muse-video-2-extend:720p:per-2s:20u")
     expect(seedanceExtendRateCreditId("1080p", P)).toBe("muse-video-2-extend:720p:per-2s")
-    expect(seedanceExtendSourceCreditId(4, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:5u")
-    expect(seedanceExtendSourceCreditId(30, 5, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:2.5u")
+    expect(seedanceExtendSourceCreditId(4, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:7u")
+    expect(seedanceExtendSourceCreditId(4, 4, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:4u")
+    expect(seedanceExtendSourceCreditId(15, 4, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:7u")
+    expect(seedanceExtendSourceCreditId(30, 5, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:7.5u")
     // Its shortest source is 2 s (decided 2026-12-20).
     expect(MUSE_EXTEND_MIN_SOURCE_SEC).toBe(2)
     expect(seedanceExtendSourceCreditId(1.9, 10, "720p", P)).toBeUndefined()
-    expect(seedanceExtendSourceCreditId(2, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:5u")
+    expect(seedanceExtendSourceCreditId(2, 10, "720p", P)).toBe("muse-video-2-extend:720p:per-2s:6u")
     for (const duration of [undefined, 4, 10, 30, "12"]) {
       for (const res of [undefined, "480p", "720p", "1080p"]) {
         expect(buildVideoCreditModelIdentifier(P, duration, undefined, undefined, undefined, res), `${duration} ${res}`)
@@ -704,26 +709,29 @@ describe("muse-video-2-extend", () => {
   })
 })
 
-// Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): kept as an
-// Extend Video provider with its catalog entry and price rows, offered nowhere.
+// A withdrawn model (decided 2026-12-20) is offered nowhere and refused before
+// anything is held. Muse Video 2.0 Extend was, while what its runs delivered
+// was corrected; it is offered again, and no model is withdrawn today.
 describe("withdrawn models", () => {
-  it("Muse Video 2.0 Extend is the one withdrawn model, with its own refusal", () => {
-    expect(WITHDRAWN_MODEL_IDS).toEqual(["muse-video-2-extend"])
-    expect(isModelWithdrawn(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBe(true)
-    expect(modelWithdrawnMessage(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBe("Muse Video 2.0 is not available for Extend Video right now. Choose another Extend Video model.")
-    // Muse Video 2.0 generation is untouched.
-    expect(isModelWithdrawn("muse-video-2")).toBe(false)
-    expect(modelWithdrawnMessage("muse-video-2")).toBeUndefined()
-    // Never a prototype key, never a non-string.
-    expect(isModelWithdrawn("toString")).toBe(false)
-    expect(isModelWithdrawn(undefined)).toBe(false)
+  it("none is withdrawn today: Muse Video 2.0 Extend is offered again", () => {
+    expect(WITHDRAWN_MODEL_IDS).toEqual([])
+    expect(isModelWithdrawn(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBe(false)
+    expect(modelWithdrawnMessage(MUSE_VIDEO_2_EXTEND_PROVIDER)).toBeUndefined()
+    expect(MODEL_CATALOG[MUSE_VIDEO_2_EXTEND_PROVIDER]!.docsHidden).toBeUndefined()
+    expect(EXTEND_VIDEO_PROVIDERS).toContain(MUSE_VIDEO_2_EXTEND_PROVIDER)
   })
 
-  it("every withdrawn model keeps its code and catalog entry, and its entry is hidden from the docs", () => {
+  it("never reads a prototype key or a non-string as withdrawn", () => {
+    for (const v of ["toString", "constructor", "__proto__", undefined, null, 1, {}]) {
+      expect(isModelWithdrawn(v), String(v)).toBe(false)
+      expect(modelWithdrawnMessage(v), String(v)).toBeUndefined()
+    }
+  })
+
+  it("every withdrawn model keeps its catalog entry, hidden from the docs", () => {
     for (const id of WITHDRAWN_MODEL_IDS) {
       expect(MODEL_CATALOG[id], id).toBeDefined()
       expect(MODEL_CATALOG[id]!.docsHidden, id).toBe(true)
     }
-    expect(EXTEND_VIDEO_PROVIDERS).toContain(MUSE_VIDEO_2_EXTEND_PROVIDER)
   })
 })

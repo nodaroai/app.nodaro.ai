@@ -29,6 +29,7 @@ import { kieTaskCreditsConsumed } from "../providers/kie/image-cost.js"
 import { longRenderPollAttempts } from "../providers/kie/long-render.js"
 import { MAX_POLL_ATTEMPTS_VIDEO } from "../providers/kie/poll-delay.js"
 import type { ProgressCallback } from "../providers/provider.interface.js"
+import type { ProviderCostBasis } from "./job-cost-basis.js"
 
 /** How many times the record's write is tried. */
 const WRITE_TRIES = 3
@@ -99,7 +100,9 @@ export async function resumeExtendTask(jobId: string, taskId: string): Promise<E
  * Poll the saved task `taskId` to its end, for the run's own poll budget (the
  * send's: `longRenderPollAttempts` at the resolution and seconds sent). Its
  * result url, and what the provider billed for it (null when its record
- * states none: the job's column is then left as it is). Throws as the send's
+ * states none: the job's column is then left as it is), marked as the
+ * provider's own bill when it states one (`costBasis`), so a finish that
+ * would otherwise work a cost out keeps the stated one. Throws as the send's
  * poll does: the provider's failure (`isUpstreamKieFailure`), or a task still
  * running past the budget.
  */
@@ -107,12 +110,13 @@ export async function pollExtendTask(
   taskId: string,
   record: Pick<ExtendSentRecord, "genModel" | "resolution" | "addedSec">,
   onProgress?: ProgressCallback,
-): Promise<{ url: string; cost: number | null }> {
+): Promise<{ url: string; cost: number | null; costBasis?: ProviderCostBasis }> {
   const attempts = longRenderPollAttempts(record.genModel, { resolution: record.resolution, duration: record.addedSec }, MAX_POLL_ATTEMPTS_VIDEO)
   const r = await pollKieTask(taskId, attempts, onProgress)
   const url = r.resultJson.resultUrls?.[0] ?? r.resultJson.videoUrl
   if (!url) throw createSanitizedError(`extend task ${taskId} succeeded but no URL found`, "Video generation")
-  return { url, cost: kieRecoveredCostUsd(kieTaskCreditsConsumed(r.rawRecordInfo)) }
+  const cost = kieRecoveredCostUsd(kieTaskCreditsConsumed(r.rawRecordInfo))
+  return { url, cost, ...(cost !== null ? { costBasis: "provider_bill" as const } : {}) }
 }
 
 /**

@@ -855,9 +855,10 @@ const HAPPYWAN_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
 /**
  * Muse Video 2.0 Extend's rate row (decided 2026-12-20): Seedance 2.5
  * Extend's row shape, the price of two seconds ADDED at Muse Video 2.0's own
- * generation rate (15 a second at 720p, its only size). Its seconds sent are
- * not charged (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, a weight of 0), so a run is
- * this row × its seconds added ÷ 2: exactly 15 credits a second added.
+ * generation rate (15 a second at 720p, its only size). A second sent counts
+ * as a second added (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, decided 2026-12-20),
+ * so a run is this row × (its seconds sent + added) ÷ 2: 15 credits a second
+ * of video sent and added.
  */
 const MUSE_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
   "muse-video-2-extend:720p:per-2s": 30,

@@ -433,7 +433,7 @@ async function prepareExtendPrice(req: FastifyRequest, reply: FastifyReply): Pro
   if (!parsed.success) {
     return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
   }
-  // A withdrawn model (Muse Video 2.0 Extend, decided 2026-12-20) is refused
+  // A withdrawn model (`isModelWithdrawn`, decided 2026-12-20) is refused
   // first, before its source is probed, its run priced or anything held; a
   // quote of it (`POST /v1/quote`, these same prechecks) is refused alike.
   const withdrawn = modelWithdrawnMessage(parsed.data.provider)

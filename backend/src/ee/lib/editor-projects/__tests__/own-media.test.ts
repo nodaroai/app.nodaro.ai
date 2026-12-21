@@ -52,6 +52,12 @@ describe("refuseMediaNotTheirs", () => {
     expect(await refusalOf(added)).toBeNull()
   })
 
+  it("passes an extracted audio and a GIF conversion stored at their job's slot; refuses the same kinds under the older keys", async () => {
+    expect(await refusalOf([{ id: "a", url: `${OWN}/audios/${MY_JOB}.mp3` }, { id: "b", url: `${OWN}/videos/${MY_JOB}.mp4` }])).toBeNull()
+    expect(await refusalOf([{ id: "c", url: `${OWN}/audios/yt-extract-b0000000-0000-4000-8000-000000000009.mp3` }])).toMatchObject({ code: "address_not_allowed" })
+    expect(await refusalOf([{ id: "d", url: `${OWN}/videos/gif2mp4/${"c".repeat(64)}.mp4` }])).toMatchObject({ code: "address_not_allowed" })
+  })
+
   it("refuses another person's file and a file that does not exist alike, naming the entry's path", async () => {
     const theirs = await refusalOf([{ id: "m-1", url: `${OWN}/${upload(2)}` }])
     const nowhere = await refusalOf([{ id: "m-1", url: `${OWN}/${upload(3)}` }])

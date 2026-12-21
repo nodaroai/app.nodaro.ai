@@ -331,8 +331,8 @@ export function isHouseModelUnserved(id: string): boolean {
 export function isModelDenied(id: string): boolean {
   // A house model this install does not serve is no model here at all, an
   // LLM model nothing serves any more is no model anywhere, and a withdrawn
-  // model (`isModelWithdrawn`, @nodaro/shared/models: Muse Video 2.0 Extend,
-  // decided 2026-12-20) is offered on no install until it is released again.
+  // model (`isModelWithdrawn`, @nodaro/shared/models, decided 2026-12-20) is
+  // offered on no install until it is released again.
   if (isHouseModelUnserved(id) || isLlmModelNoLongerServed(id) || isModelWithdrawn(id)) return true
   // Layer 4 first: the admin's switch is not something an override can lift.
   if (isModelSwitchedOff(id)) return true

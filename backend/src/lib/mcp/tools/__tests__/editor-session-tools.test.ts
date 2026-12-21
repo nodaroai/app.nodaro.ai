@@ -406,6 +406,17 @@ describe("editor_add_media", () => {
     expect(textOf(res)).toContain(ASSET_2)
   })
 
+  it("a file not found says what the agent can do instead of sending it again: the person adds it, or the step runs again", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [], refused: [{ assetId: ASSET, reason: "not_found" }] })
+    const { fastify } = editorRoutes(() => ({ status: 200, body: { result: {} } }))
+    const res = await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }] })
+    const refusal = refusalOf(res)
+    expect(refusal).toMatchObject({ status: 404, code: "asset_not_found" })
+    expect(refusal.recovery).toContain("only files the person made or uploaded")
+    expect(refusal.recovery).toContain("ask the person to add it in the editor themselves")
+    expect(refusal.recovery).not.toMatch(/send the files again|browse_uploads/)
+  })
+
   it("a generation with no image, video or audio yet refuses as not found (404), not as unsupported", async () => {
     resolveEditorMedia.mockResolvedValue({ items: [], refused: [{ assetId: ASSET, reason: "no_media_yet" }] })
     const { fastify, calls } = editorRoutes(() => ({ status: 200, body: { result: {} } }))

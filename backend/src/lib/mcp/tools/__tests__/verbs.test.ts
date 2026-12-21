@@ -544,10 +544,9 @@ describe("extend_video verb", () => {
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
     const schema = tool.inputSchema as { required?: string[]; properties: Record<string, { enum?: unknown[]; minimum?: number; maximum?: number }> }
     const properties = schema.properties
-    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend and the
-    // withdrawn Muse Video 2.0 Extend (decided 2026-12-20), which the catalog hides from the docs (`docsHidden`);
-    // still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
+    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
+    // catalog hides from the docs (`docsHidden`); still a required argument.
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -568,6 +567,7 @@ describe("extend_video verb", () => {
       ["seedance-2-5-flash-extend", "seedance-2-5-flash-extend"],
       ["happywan-extend", "happywan-extend"],
       ["happywan-prime-extend", "happywan-prime-extend"],
+      ["muse-video-2-extend", "muse-video-2-extend"],
     ] as const) {
       const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
       const calling = buildServer()
@@ -600,25 +600,11 @@ describe("extend_video verb", () => {
     expect(properties.resolution.description).toContain("seedance-2-5-flash-extend: 480p or 720p")
     expect(properties.duration.description).toContain("seedance-2-5-flash-extend 4–30 seconds (default 8)")
     expect(properties.resolution.description).toContain("kling-4-extend: 720p or 1080p")
-    // Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): no lever names it.
-    expect(JSON.stringify(properties)).not.toContain("muse-video-2-extend")
+    // Muse Video 2.0 Extend (decided 2026-12-20): 720p only, 4–30 s, sound always on.
+    expect(properties.resolution.description).toContain("muse-video-2-extend: 720p")
+    expect(properties.generate_audio.description).not.toContain("muse-video-2-extend")
     expect(properties.duration.description).toContain("kling-4-extend 3–30 seconds (default 5)")
     expect(properties.video_url.description).toContain("kling-4-extend")
-  })
-
-  // Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20): a call
-  // naming it is refused with its own sentence, and nothing reaches the run
-  // route, so nothing is held.
-  it("extend_video refuses the withdrawn muse-video-2-extend before calling the route", async () => {
-    const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
-    const calling = buildServer()
-    registerVerbs({ server: calling, session: executeSession(), fastify })
-    const tool = (await listTools(calling)).find((t) => t.name === "extend_video")!
-    expect(tool.description).not.toContain("muse-video-2-extend")
-    const result = await callTool(calling, "extend_video", { prompt: "the car drives off", model: "muse-video-2-extend", video_url: EXTEND_SOURCE, duration: 4 })
-    expect(result.isError).toBe(true)
-    expect(JSON.stringify(result.content)).toContain("Muse Video 2.0 is not available for Extend Video right now")
-    expect(received.body).toBeUndefined()
   })
 
   // PixVerse V6: any video by URL, 1–15 s at 360p / 540p / 720p / 1080p, a

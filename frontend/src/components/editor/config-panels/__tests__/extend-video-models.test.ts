@@ -11,9 +11,6 @@ import { EXTEND_VIDEO_DEFAULT_PROVIDER, EXTEND_VIDEO_MODELS } from "@nodaro/rend
 import { EXTEND_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { NODE_DEFINITIONS } from "@/types/nodes"
-import { withoutDeniedModels } from "../model-options"
-import { isModelUnavailable } from "@/lib/surface-availability"
-import { getQuickConfigs, resolveQuickConfigOptions } from "@/components/nodes/node-quick-configs"
 
 describe("the Extend Video model menu", () => {
   it("offers them in the picker in the decided order", () => {
@@ -44,30 +41,5 @@ describe("the Extend Video model menu", () => {
     expect(MODEL_CATALOG[EXTEND_VIDEO_DEFAULT_PROVIDER]!.resolutions).toContain(data.resolution)
     expect(data).not.toHaveProperty("model")
     expect(data).not.toHaveProperty("seeds")
-  })
-})
-
-// Muse Video 2.0 is withdrawn from Extend Video for now (decided 2026-12-20):
-// its row stays (a saved node still names it), but no menu, quick strip or app
-// input offers it, before the server's availability answer and after it.
-describe("a withdrawn Extend Video model", () => {
-  it("is withheld from the menu, kept only as a saved node's current value", () => {
-    expect(isModelUnavailable("muse-video-2-extend")).toBe(true)
-    const offered = withoutDeniedModels(EXTEND_VIDEO_MODELS, { nodeType: "extend-video" }).map((m) => m.value)
-    expect(offered).not.toContain("muse-video-2-extend")
-    expect(offered).toContain("seedance-2-5-extend")
-    const kept = withoutDeniedModels(EXTEND_VIDEO_MODELS, { nodeType: "extend-video" }, "muse-video-2-extend").map((m) => m.value)
-    expect(kept).toContain("muse-video-2-extend")
-  })
-
-  it("is withheld from the quick strip and app cards (`resolveQuickConfigOptions`)", () => {
-    const control = getQuickConfigs("extend-video").find((q) => q.field === "provider")!
-    const offered = resolveQuickConfigOptions(control, {}).map((o) => o.value)
-    expect(offered).not.toContain("muse-video-2-extend")
-    expect(offered).toContain("seedance-2-5-extend")
-  })
-
-  it("Muse Video 2.0 generation stays offered", () => {
-    expect(isModelUnavailable("muse-video-2")).toBe(false)
   })
 })

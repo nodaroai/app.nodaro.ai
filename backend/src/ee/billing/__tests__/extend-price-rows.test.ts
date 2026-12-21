@@ -22,7 +22,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
-import { buildVideoCreditModelIdentifier, seedanceExtendSentSec, tailExtendCreditId, unitQuoteCreditId } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, MUSE_EXTEND_BILLS_SOURCE_SECONDS, seedanceExtendSentSec, tailExtendCreditId, unitQuoteCreditId } from "@nodaro/shared/credits"
 import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS,
@@ -37,6 +37,7 @@ import { applyMarkupPercent } from "../service-margin.js"
 import { quoteBaseCredits } from "../../../lib/credit-base-cost.js"
 import { parseRateQuoteCreditId } from "../../../lib/unit-quote-rates.js"
 import { TAIL_RECIPES } from "../../../lib/extend-recipe.js"
+import { returnedChargedSec } from "../../../providers/video/extend-joined-return.js"
 import { GEMINI_OMNI_EXTEND_ADDED_CREDIT_IDS, GEMINI_OMNI_EXTEND_MIN_SOURCE_SEC, GEMINI_OMNI_EXTEND_SOURCE_CREDIT_ID, geminiOmniExtendBaseCredits } from "@nodaro/render-rules"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { falGeminiOmniExtendCostUsd } from "../../../providers/fal/pricing.js"
@@ -619,10 +620,12 @@ describe("happywan-extend and happywan-prime-extend: charged per second sent and
   })
 })
 
-// Decided 2026-12-20: Muse Video 2.0 Extend, 15 credits a second ADDED at 720p
-// (Muse Video 2.0's own generation rate), on the sent-seconds row shape with
-// the seconds sent not charged (MUSE_EXTEND_BILLS_SOURCE_SECONDS).
-describe("muse-video-2-extend: charged per second added, the source's seconds not charged", () => {
+// Decided 2026-12-20: Muse Video 2.0 Extend, 15 credits a second at 720p
+// (Muse Video 2.0's own generation rate), on the sent-seconds row shape with a
+// second sent counting as one added (MUSE_EXTEND_BILLS_SOURCE_SECONDS): its
+// answer can be the clip it was sent with the new seconds after it, so a run
+// holds its seconds sent and added and is charged for the seconds it gets back.
+describe("muse-video-2-extend: held per second sent and added, charged per second returned", () => {
   const P = "muse-video-2-extend"
   const base = (sourcePictureSec: number | undefined, duration?: number): number => {
     const price = seedanceExtendPrice({ provider: P, duration, resolution: "720p", sourcePictureSec })
@@ -630,6 +633,7 @@ describe("muse-video-2-extend: charged per second added, the source's seconds no
   }
 
   it("one row, 720p, the price of two seconds of Muse Video 2.0's own output", () => {
+    expect(MUSE_EXTEND_BILLS_SOURCE_SECONDS).toBe(true)
     expect(STATIC_CREDIT_COSTS[`${P}:720p:per-2s`]).toBe(30)
     // Two seconds of the generation's 4-second row (60 for 4 s).
     expect(STATIC_CREDIT_COSTS[`${P}:720p:per-2s`]).toBe(STATIC_CREDIT_COSTS["muse-video-2:4s:720p"]! / 2)
@@ -638,18 +642,50 @@ describe("muse-video-2-extend: charged per second added, the source's seconds no
     for (const res of [undefined, "480p", "720p", "1080p"]) expect(seedanceExtendRateCreditId(res, P)).toBe(`${P}:720p:per-2s`)
   })
 
-  it("15 credits a second added, at every length and from any source", () => {
+  it("15 credits a second sent and added, at every length and from any source; an unmeasured source counts the whole 10 s", () => {
     for (let added = 4; added <= 30; added++) {
-      for (const source of [2, 4.5, 10, 60, undefined]) {
-        expect(base(source, added), `${added} s on ${source}`).toBe(15 * added)
+      for (const source of [2, 4, 4.5, 10, 60, undefined]) {
+        const sent = source === undefined ? 10 : Math.min(10, source)
+        expect(base(source, added), `${added} s on ${source}`).toBe(Math.ceil(15 * (sent + added)))
       }
     }
-    // The default run: 10 s added.
-    expect(base(25)).toBe(150)
-    // Muse Video 2.0's own generation of the same length costs the same.
-    expect(base(25, 10)).toBe(STATIC_CREDIT_COSTS["muse-video-2:10s:720p"])
-    expect(base(25, 4)).toBe(STATIC_CREDIT_COSTS["muse-video-2:4s:720p"])
-    expect(base(25, 30)).toBe(STATIC_CREDIT_COSTS["muse-video-2:30s:720p"])
+    // The default run: 10 s added to a source of 10 s or more.
+    expect(base(25)).toBe(300)
+  })
+
+  it("the two staging runs hold 120 (4 s added to a 4 s source) and 210 (to a 15 s source); both held 60 before", () => {
+    expect(base(4, 4)).toBe(120)
+    expect(base(15, 4)).toBe(210)
+  })
+
+  // The settlement (workers/handlers/video-ai.ts, finishTailExtension): the
+  // seconds returned, by the container-overhang rule, on the same row, never
+  // above the hold; then marked up once, as every metered charge.
+  const settled = (sourcePictureSec: number, added: number, returnedSec: number): number =>
+    Math.min(base(sourcePictureSec, added), quoteBaseCredits(STATIC_CREDIT_COSTS[`${P}:720p:per-2s`]!, returnedChargedSec(returnedSec) / 2))
+  it.each([
+    // [source, added, held; the sent clip first: seconds back, charged; the new seconds alone: seconds back, charged]
+    [4, 4, 132, 8, 132, 4, 66],
+    [15, 4, 231, 14, 231, 4, 66],
+    [25, 10, 330, 20, 330, 10, 165],
+  ] as const)("%s s source, %s s added: held %s; %s s back (the sent clip first) charged %s; %s s back (new seconds alone) charged %s", (source, added, held, joined, chargedJoined, newOnly, chargedNewOnly) => {
+    expect(applyMarkupPercent(base(source, added), 10)).toBe(held)
+    expect(applyMarkupPercent(settled(source, added, joined), 10)).toBe(chargedJoined)
+    expect(applyMarkupPercent(settled(source, added, newOnly), 10)).toBe(chargedNewOnly)
+    // A file a container's quarter second longer is charged the same.
+    expect(settled(source, added, joined + 0.04)).toBe(settled(source, added, joined))
+  })
+
+  it("an answer longer than the hold covers is charged at the hold", () => {
+    expect(settled(15, 4, 16)).toBe(base(15, 4))
+    expect(settled(15, 4, 30)).toBe(210)
+  })
+
+  it("a run costs what generating its seconds sent and added on Muse Video 2.0 costs", () => {
+    for (const [source, added] of [[4, 4], [15, 4], [2, 10], [10, 20], [30, 20]] as const) {
+      const total = Math.min(10, source) + added
+      expect(base(source, added), `${added} s on ${source}`).toBe(STATIC_CREDIT_COSTS[`muse-video-2:${total}s:720p`])
+    }
   })
 
   it("its catalog figures are the charge of the runs they name", () => {

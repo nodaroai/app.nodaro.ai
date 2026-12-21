@@ -1,4 +1,4 @@
-// @test-units-by-name runs only the Extend Video providers it names (Seedance 2.5, Kling 4)
+// @test-units-by-name runs only the Extend Video providers it names (Seedance 2.5, Kling 4, Muse Video 2.0)
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 // ---------------------------------------------------------------------------
@@ -72,6 +72,8 @@ const mocks = vi.hoisted(() => ({
   mockDiscardFailedRunCopies: vi.fn(),
   mockProbeMatched: vi.fn(),
   mockProbeMatchedOrThrow: vi.fn(),
+  mockCompareOpening: vi.fn(),
+  mockCutNativeExtension: vi.fn(),
 }))
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: db.from } }))
@@ -125,6 +127,15 @@ vi.mock("@/providers/video/matched-encode.js", async (importOriginal) => ({
   probeMatchedOrThrow: mocks.mockProbeMatchedOrThrow,
 }))
 vi.mock("@/providers/video/merge-video-audio.js", () => ({ mergeVideoAudio: vi.fn() }))
+// Muse Video 2.0's reading of its answer: the opening's comparison with the sent tail, and the cut of a sent-clip-first answer.
+vi.mock("@/providers/video/extend-joined-return.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/video/extend-joined-return.js")>()),
+  compareOpening: mocks.mockCompareOpening,
+}))
+vi.mock("@/providers/video/native-extension-cut.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/providers/video/native-extension-cut.js")>()),
+  cutNativeExtension: mocks.mockCutNativeExtension,
+}))
 vi.mock("@/providers/video/ffmpeg-utils.js", () => ({
   cleanupWorkDir: vi.fn(async () => {}),
   createWorkDir: mocks.mockCreateWorkDir,
@@ -182,6 +193,7 @@ import { finishesWhenStopped, followedLane, type StopRuleRow } from "../../../li
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
 import { queuedPromptText } from "@/lib/queued-prompt-text.js"
+import { kieCreditsUsd } from "@/providers/kie/billed-cost.js"
 
 const SOURCE_URL = "https://r2.example.com/videos/prev-job.mp4"
 const KIE_MP4 = "https://kie.example.com/extension.mp4"
@@ -484,6 +496,63 @@ describe("a worker that dies after the task is stored", () => {
     expect(isDeterministicJobError(err)).toBe(true)
     expect(mocks.mockPollKieTask).not.toHaveBeenCalled()
     expect(sends()).toBe(0)
+  })
+})
+
+// Muse Video 2.0 (decided 2026-12-20): its answer is read against the tail
+// it was sent, so a resumed run cuts that tail again from the source, the
+// same way; the task's own bill stays the provider's cost.
+describe("a resumed Muse Video 2.0 extension", () => {
+  const MUSE_TAIL = "/tmp/test-workdir/source.mp4.tail.mp4"
+  const ANSWER = `${STITCH_DIR}/extension.mp4`
+  const picture = (sec: number) => ({ width: 1280, height: 720, videoCodec: "h264", nominalFpsRational: "24/1", durationSec: sec, videoDurationSec: sec })
+  /** A 15 s source (its last 10 s sent), 4 s added, and an answer of `answerSec` that opens as `opening` says. */
+  const resumeMuse = async (answerSec: number, opening: { openingDb: number; continuationDb: number }, bill: Record<string, unknown> = {}) => {
+    mocks.mockProbeVideoSource.mockResolvedValue({ width: 1920, height: 1080, durationSeconds: 15, videoDurationSeconds: 15 })
+    mocks.mockProbeMatchedOrThrow.mockImplementation(async (path: string) => (path === MUSE_TAIL ? picture(10) : picture(answerSec)))
+    mocks.mockCompareOpening.mockResolvedValue(opening)
+    mocks.mockCutNativeExtension.mockResolvedValue(`${STITCH_DIR}/native-extension.mov`)
+    mocks.mockTextToVideo.mockImplementation(sendThat("task-m", async () => { throw new Error("worker lost") }))
+    db.state.row = pickedRow({ provider: "muse-video-2-extend", duration: 4 })
+    await expect(run({ provider: "muse-video-2-extend", duration: 4 })).rejects.toThrow("worker lost")
+    mocks.mockExtractTailToFile.mockClear()
+    mocks.mockPollKieTask.mockResolvedValue({ resultJson: { resultUrls: [KIE_MP4] }, rawRecordInfo: bill })
+    await run({ provider: "muse-video-2-extend", duration: 4 }, repickCtx())
+    expect(sends()).toBe(1)
+    return mocks.mockFinalizeJobWithMedia.mock.calls[0]![0] as { result: { cost: number | null; costBasis?: string }; meteredBaseCredits?: number }
+  }
+
+  it("cuts the sent tail again from the source and reads the answer against it", async () => {
+    await resumeMuse(14, { openingDb: 30, continuationDb: 9 })
+    expect(mocks.mockExtractTailToFile).toHaveBeenCalledTimes(1)
+    expect(mocks.mockExtractTailToFile.mock.calls[0]).toEqual([`${PREP_DIR}/source.mp4`, 10, { measureFrom: "picture" }])
+    expect(mocks.mockCompareOpening).toHaveBeenLastCalledWith(ANSWER, MUSE_TAIL, STITCH_DIR, undefined)
+  })
+
+  it("the sent clip first: only its new seconds joined onto the whole source, charged for the 14 s it holds", async () => {
+    const finalized = await resumeMuse(14, { openingDb: 30, continuationDb: 9 })
+    expect(mocks.mockCutNativeExtension).toHaveBeenCalledWith(ANSWER, 10, STITCH_DIR, { sound: true })
+    expect(mocks.mockStitchExtension.mock.calls.at(-1)![0]).toMatchObject({ extensionPath: `${STITCH_DIR}/native-extension.mov`, dropLeadingRepeats: true })
+    expect(finalized.meteredBaseCredits).toBe(210)
+  })
+
+  it("the new seconds alone: joined whole, charged for the 4 s it holds", async () => {
+    const finalized = await resumeMuse(4, { openingDb: 9, continuationDb: 30 })
+    expect(mocks.mockCutNativeExtension).not.toHaveBeenCalled()
+    expect(mocks.mockStitchExtension.mock.calls.at(-1)![0]).toMatchObject({ extensionPath: ANSWER })
+    expect(finalized.meteredBaseCredits).toBe(60)
+  })
+
+  it("keeps the bill the task's record states as the provider's cost, marked as the provider's own", async () => {
+    const finalized = await resumeMuse(14, { openingDb: 30, continuationDb: 9 }, { data: { creditsConsumed: 84 } })
+    expect(finalized.result.cost).toBeCloseTo(kieCreditsUsd(84), 10)
+    expect(finalized.result.costBasis).toBe("provider_bill")
+  })
+
+  it("a record that states no bill: the seconds returned are the provider's cost, marked as worked out", async () => {
+    const finalized = await resumeMuse(14, { openingDb: 30, continuationDb: 9 })
+    expect(finalized.result.costBasis).toBe("formula")
+    expect(finalized.result.cost).toBeGreaterThan(0)
   })
 })
 

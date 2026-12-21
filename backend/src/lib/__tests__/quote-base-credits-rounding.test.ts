@@ -26,11 +26,12 @@ describe("quoteBaseCredits", () => {
     expect(quoteBaseCredits(100, seedanceExtendUnits(2.2, 2, "happywan-extend"))).toBe(210)
   })
 
-  it("a run whose sent seconds are not charged (Muse Video 2.0 Extend) is the seconds added at the row, exactly", () => {
-    // 7.3 s sent × 0 + 5 s added = 2.5 units of a 30-credit row = 75, whatever the source.
-    expect(seedanceExtendUnits(7.3, 5, "muse-video-2-extend")).toBe(2.5)
-    expect(quoteBaseCredits(30, seedanceExtendUnits(7.3, 5, "muse-video-2-extend"))).toBe(75)
-    expect(quoteBaseCredits(30, seedanceExtendUnits(2.05, 29, "muse-video-2-extend"))).toBe(435)
+  it("Muse Video 2.0 Extend counts a second sent as one added (decided 2026-12-20): a fractional source rounds up once", () => {
+    // 7.3 s sent + 5 s added = 6.15 units of a 30-credit row = 184.5 → 185.
+    expect(seedanceExtendUnits(7.3, 5, "muse-video-2-extend")).toBe(6.15)
+    expect(quoteBaseCredits(30, seedanceExtendUnits(7.3, 5, "muse-video-2-extend"))).toBe(185)
+    // 2.05 s sent + 29 s added = 15.525 units = 465.75 → 466.
+    expect(quoteBaseCredits(30, seedanceExtendUnits(2.05, 29, "muse-video-2-extend"))).toBe(466)
   })
 
   it("a real fraction still rounds up", () => {
