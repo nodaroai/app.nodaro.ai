@@ -283,6 +283,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/speaker-layout` | 95 s |
 | `POST /v1/speaker-layout/estimate` | 95 s |
 | `POST /v1/split-image` | 95 s |
+| `POST /v1/still-to-video` | 95 s |
 | `POST /v1/suno/style-boost` | 95 s |
 | `POST /v1/suno/voice/generate` | 95 s |
 | `POST /v1/suno/voice/validate` | 95 s |

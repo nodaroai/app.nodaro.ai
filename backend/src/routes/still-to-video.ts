@@ -60,6 +60,7 @@ export const stillToVideoPricing: RoutePricing = {
 
 export async function stillToVideoRoutes(app: FastifyInstance) {
   app.post("/v1/still-to-video", {
+    config: { slowRoute: true },
     preHandler: creditGuard(stillToVideoPricing.modelResolver, stillToVideoPricing.opts),
   }, async (req, reply) => {
     const stillAudioSeconds = requestMeasure<number>(req, "stillAudioSeconds")
