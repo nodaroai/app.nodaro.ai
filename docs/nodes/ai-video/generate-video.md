@@ -35,7 +35,9 @@ Mode is chosen automatically at execution time from the wiring shape — there i
 
 `imageReferences`, `videoReferences`, and `audioReferences` are order-sensitive — drag-to-reorder writes `referenceImageOrder` (and friends) on the node so the order survives workflow saves and is honored at execution.
 
-**Small images are enlarged.** Some models take an input image only from a minimum size on each side (Kling 4.0, for example, from 300 pixels). A start frame, end frame or reference image smaller than its model's minimum is enlarged before it is sent, its shape kept, until its shorter side reaches the minimum: a 281×369 start frame goes to Kling 4.0 as 300×394. An image is refused only when no enlarged copy of it fits the model, because its width ÷ height is outside the range the model takes, or because its longer side would then pass the largest size sent (2048 px).
+**Small images are enlarged.** Some models take an input image only from a minimum size on each side (Kling 4.0, for example, from 300 pixels). A start frame, end frame or reference image smaller than its model's minimum is enlarged before it is sent, its shape kept, until its shorter side reaches the minimum: a 281×369 start frame goes to Kling 4.0 as 300×394. An image can be refused when no enlarged copy of it fits the model, because its width ÷ height is outside the range the model takes, or because its longer side would then pass the largest size sent (2048 px).
+
+**Kling 4.0 reference images.** If a reference image is taller than 2:5 or wider than 5:2, Nodaro extends the edge pixels on both sides to keep the whole picture in view. For example, a 329×941 image gets 24 pixels on each side and becomes 377×941. This affects only the copy sent for generation. Your original and the video aspect ratio stay unchanged. This applies to `kling-4` image references only, excluding character elements and keyframes.
 
 ### Settings input
 

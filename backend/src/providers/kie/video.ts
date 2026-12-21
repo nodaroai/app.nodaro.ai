@@ -751,6 +751,8 @@ interface ImageConstraints {
   minAspectRatio?: number
   /** Maximum aspect ratio (width/height) */
   maxAspectRatio?: number
+  /** Allow edge padding for free-standing references only. */
+  padReference?: boolean
   /**
    * Re-encode to JPEG even when the source format is otherwise accepted.
    * Drops the alpha channel and shrinks the file — needed for the MiniMax/Hailuo
@@ -837,6 +839,25 @@ export async function ensureImageForProvider(
   }
 }
 
+// Scale before extending so even a panorama stays within the pixel budget.
+// Round the canvas outwards: 941 × 0.4 needs 377 pixels, not 376.
+function planReferencePadding(
+  shown: { width: number; height: number }, min: number, max: number, minSide: number, maxSide: number,
+) {
+  const long = Math.max(shown.width, shown.height)
+  const scale = Math.min(maxSide, Math.max(minSide, long)) / long
+  const innerWidth = Math.max(1, Math.round(shown.width * scale))
+  const innerHeight = Math.max(1, Math.round(shown.height * scale))
+  const width = Math.max(innerWidth, minSide, Math.ceil(innerHeight * min))
+  const height = Math.max(innerHeight, minSide, Math.ceil(innerWidth / max))
+  const left = Math.floor((width - innerWidth) / 2)
+  const top = Math.floor((height - innerHeight) / 2)
+  return {
+    width, height, innerWidth, innerHeight,
+    edges: { left, right: width - innerWidth - left, top, bottom: height - innerHeight - top, extendWith: "copy" as const },
+  }
+}
+
 async function prepareImageForProvider(
   imageUrl: string,
   provider: string,
@@ -894,31 +915,30 @@ async function prepareImageForProvider(
   // EXIF orientation, so a quarter-turned photo's sides are swapped.
   const shown = displayedSize(width, height, meta.orientation)
 
-  // Enforce aspect ratio bounds
-  if (constraints?.minAspectRatio || constraints?.maxAspectRatio) {
-    const ratio = shown.width / shown.height
-    const min = constraints.minAspectRatio ?? 0
-    const max = constraints.maxAspectRatio ?? Infinity
-    if (ratio < min || ratio > max) {
-      // The picture's own shape: no ratio setting would make it fit, so the
-      // sentence names its size and the range the model takes.
-      throw createSanitizedError(
-        `${provider} requires aspect ratio between ${min.toFixed(1)}:1 and ${max.toFixed(1)}:1 (got ${shown.width}:${shown.height})`,
-        context,
-        false,
-        false,
-        { userSafeMessage: pictureShapeSentence(shown.width, shown.height, min, max) },
-      )
-    }
+  const maxDim = constraints?.maxDimension
+  const min = constraints?.minAspectRatio ?? 0
+  const max = constraints?.maxAspectRatio ?? Infinity
+  const ratio = shown.width / shown.height
+  const outside = ratio < min || ratio > max
+  const padding = outside && constraints?.padReference && !constraints.preserveGeometry
+    ? planReferencePadding(shown, min, max, constraints.minDimension ?? 1, maxDim ?? Infinity)
+    : undefined
+  if (outside && !padding) {
+    throw createSanitizedError(
+      `${provider} requires aspect ratio between ${min.toFixed(1)}:1 and ${max.toFixed(1)}:1 (got ${shown.width}:${shown.height})`,
+      context,
+      false,
+      false,
+      { userSafeMessage: pictureShapeSentence(shown.width, shown.height, min, max) },
+    )
   }
 
-  const maxDim = constraints?.maxDimension
   // A picture under the model's minimum side is ENLARGED to it, its shape kept
   // (lib/image-min-size.ts) — refused only when no copy of its shape fits
   // under the maximum side too, or when the caller has something aligned to
   // its pixel grid (`preserveGeometry`: an inpainting mask) that a resize
   // would de-align.
-  const sizePlan = planImageSize(shown.width, shown.height, {
+  const sizePlan = planImageSize(padding?.width ?? shown.width, padding?.height ?? shown.height, {
     minSide: constraints?.minDimension,
     maxSide: maxDim,
     minRatio: constraints?.minAspectRatio,
@@ -973,7 +993,7 @@ async function prepareImageForProvider(
   // this only adds a pass for a file that needed nothing else (lib/image-metadata.ts).
   const needsStrip = !needsConversion && imageHasMetadata(buffer, format)
 
-  if (!needsConversion && !needsCompress && !needsResize && !needsStrip && !needsEnlarge && !needsRelink) {
+  if (!padding && !needsConversion && !needsCompress && !needsResize && !needsStrip && !needsEnlarge && !needsRelink) {
     return imageUrl
   }
 
@@ -1025,6 +1045,7 @@ async function prepareImageForProvider(
   }
   const pipeline = () => {
     const s = sharp(source).rotate()
+    if (padding) return s.resize(padding.innerWidth, padding.innerHeight, { fit: "fill" }).extend(padding.edges)
     if (enlargeTo) return s.resize(enlargeTo.width, enlargeTo.height, { fit: "fill", kernel: "lanczos3" })
     return maxDim !== undefined
       ? s.resize(maxDim, maxDim, { fit: "inside", withoutEnlargement: true })
@@ -1035,7 +1056,7 @@ async function prepareImageForProvider(
   // touch the file: re-encode it in its own format (PNG stays lossless and
   // keeps its alpha), so the pass costs the input nothing a provider would
   // see. Over the size cap it takes the ladder.
-  if ((needsStrip || needsEnlarge || needsRelink) && !needsConversion && !needsResize && !needsCompress && (format === "png" || format === "jpeg" || format === "webp")) {
+  if (!padding && (needsStrip || needsEnlarge || needsRelink) && !needsConversion && !needsResize && !needsCompress && (format === "png" || format === "jpeg" || format === "webp")) {
     const stripped = await encode(
       format === "png"
         ? pipeline().png()
@@ -1063,7 +1084,7 @@ async function prepareImageForProvider(
   // fit under the cap we fall through to the JPEG ladder unchanged, so this
   // can only ever improve on the old behaviour, never fail where it succeeded.
   const losslessFormat: "webp" | "png" | null =
-    (constraints?.preferLossless === true || webpAsPng) && constraints?.forceJpeg !== true
+    (padding || constraints?.preferLossless === true || webpAsPng) && constraints?.forceJpeg !== true
       ? acceptedFormats.has("webp")
         ? "webp"
         : acceptedFormats.has("png")
@@ -1106,7 +1127,7 @@ async function prepareImageForProvider(
   // provider would edit the wrong region. `preserveGeometry` opts out: we ship
   // the ladder's best effort and let the provider reject an oversized file
   // honestly, rather than return a confidently wrong edit.
-  if (converted.length > maxBytes && constraints?.preserveGeometry !== true) {
+  if (converted.length > maxBytes && !padding && constraints?.preserveGeometry !== true) {
     // The width `.rotate().resize(newWidth)` scales: the UPRIGHT picture's,
     // after the enlarge or after the cap on its longer side.
     const cappedScale = maxDim !== undefined ? Math.min(1, maxDim / Math.max(shown.width, shown.height)) : 1
@@ -2058,8 +2079,10 @@ async function runKling4(
   // failure says which one it was (input-label.ts).
   const norm = (u: string, inputLabel: string): Promise<string> =>
     ensureImageForProvider(u, modelKey, { ...constraints, inputLabel: `${logLabel} ${inputLabel}` })
-  const normList = (v: unknown, kind: string): Promise<string[]> | undefined =>
-    Array.isArray(v) ? Promise.all((v as string[]).map((u, i) => norm(u, `${kind} #${i + 1}`))) : undefined
+  const normList = (v: unknown, kind: string, padReference = false): Promise<string[]> | undefined =>
+    Array.isArray(v) ? Promise.all((v as string[]).map((u, i) => ensureImageForProvider(u, modelKey, {
+      ...constraints, padReference, inputLabel: `${logLabel} ${kind} #${i + 1}`,
+    }))) : undefined
   const one = (v: unknown, kind: string): Promise<string> | undefined => (typeof v === "string" ? norm(v, kind) : undefined)
   // Reference videos too: Kling fails an over-size clip (not its shape) with a
   // bare "Generation failed" after accepting the task (reference-video-size.ts).
@@ -2069,7 +2092,7 @@ async function runKling4(
         ensureVideoFitsSize(u, KLING_4_REF_VIDEO_LIMIT, "Video generation", logLabel, `reference video #${i + 1}`)))
       : undefined
   const [imageUrls, keyframeUrls, firstFrame, lastFrame, videoUrls] = await Promise.all([
-    normList(input.image_urls, "reference image"),
+    normList(input.image_urls, "reference image", modelKey === "kling-4"),
     normList(input.keyframe_urls, "keyframe"),
     one(input.first_frame_url, "first frame"),
     one(input.last_frame_url, "last frame"),

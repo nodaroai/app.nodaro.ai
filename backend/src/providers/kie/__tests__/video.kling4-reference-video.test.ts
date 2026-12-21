@@ -97,3 +97,30 @@ describe("Kling 4 Extend's generation call", () => {
     expect(input.prompt).toBe(`${PROMPT}\n\nUse @image_1 as the opening (first) frame of the video.`)
   })
 })
+
+describe("Kling 4 reference image padding", () => {
+  it.each([
+    [375, 941, 377, 941],
+    [329, 941, 377, 941],
+    [941, 328, 941, 377],
+    [4000, 100, 2048, 820],
+    [20, 100, 300, 300],
+  ])("fits %i × %i without cropping", async (width, height, w, h) => {
+    const png = await sharp({ create: { width, height, channels: 3, background: "#3a6" } })
+      .composite([{ input: { create: { width: 8, height: 8, channels: 3, background: "#f00" } }, left: 0, top: 0 }])
+      .png().toBuffer()
+    mocks.safeFetch.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => png })
+    await new KieVideoProvider().textToVideo("animate the image", "kling-4", 4, "16:9", {
+      referenceImageUrls: ["https://cdn.test/ref.png"],
+      referenceVideoUrls: [ORIGINAL],
+    })
+    const [sent, key] = mocks.uploadBufferToR2.mock.calls[0] as [Buffer, string]
+    expect(mocks.runKieTask.mock.calls[0][1].image_urls).toEqual([`https://cdn.test/${key}`])
+    expect(await sharp(sent).metadata()).toMatchObject({ width: w, height: h })
+    if (Math.max(width, height) === 941) {
+      const inner = await sharp(sent).extract({ left: Math.floor((w - width) / 2), top: Math.floor((h - height) / 2), width, height }).raw().toBuffer()
+      expect(inner.equals(await sharp(png).raw().toBuffer())).toBe(true)
+      expect([...await sharp(sent).extract({ left: 0, top: 0, width: 1, height: 1 }).raw().toBuffer()]).toEqual([255, 0, 0, 255])
+    }
+  })
+})
