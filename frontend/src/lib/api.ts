@@ -14279,6 +14279,8 @@ export interface VideoRemakeFormStart {
 
 export interface VideoRemakeDefaultsView {
   formStart?: VideoRemakeFormStart
+  apiStart?: VideoRemakeFormStart
+  mcpStart?: VideoRemakeFormStart
   defaults: VideoRemakeDefaults
   engines: { id: NodaroMotionEngine; name: string }[]
   /** The styles accepted by the running engine package. */
@@ -14291,10 +14293,10 @@ export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsVie
   return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.loadNodaroMotion")).data
 }
 
-export async function saveVideoRemakeFormStart(formStart: VideoRemakeFormStart): Promise<VideoRemakeFormStart> {
+export async function saveVideoRemakeFormStart(formStart: VideoRemakeFormStart, surface: "browser" | "mcp" | "api"): Promise<VideoRemakeFormStart> {
   return (await apiRequest<{ data: { formStart: VideoRemakeFormStart } }>("/v1/admin/video-remake/form-start", "apiErr.saveNodaroMotion", {
     method: "PUT",
-    body: { formStart },
+    body: { formStart, ...(surface === "browser" ? {} : { surface }) },
   })).data.formStart
 }
 

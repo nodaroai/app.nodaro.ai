@@ -35,6 +35,7 @@ import {
   videoRemakeFlashEngineFrom,
   type NodaroMotionEngine,
 } from "@nodaro/shared/models"
+import { requestStart, type VideoRemakeFormStart } from "../video-remake-form-start.js"
 import { hasCredits } from "../config.js"
 import { getAppSettings, settingsReadFailed } from "../app-settings.js"
 import { offeredVideoRemakeChoices, offeredVideoRemakeEngines, type VideoRemakeOffered } from "../cast-swap-engines.js"
@@ -59,6 +60,7 @@ export type VideoRemakeSizesHere = (
   /** What is offered here; absent where it was not resolved (`videoRemakeOfferedOf`). */
   readonly offered?: VideoRemakeOffered
   readonly waveModes?: true
+  readonly start?: VideoRemakeFormStart
 }
 
 const ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]
@@ -94,7 +96,7 @@ const SIZE_ORDER: readonly VideoRemakeDeliveredSize[] = ["480p", "720p", "1080p"
 
 /**
  * What this deployment offers, for `video_remake`'s description. Undefined off Nodaro Cloud (the tool is not
- * registered there). Reads the settings only where the sizes depend on them (as `style-choice` does); a read that
+ * registered there). Reads the MCP selection alongside sizes for any loaded engine package. A read that
  * fails, or throws, answers `unread`. Never throws.
  */
 export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | undefined> {
@@ -106,15 +108,23 @@ export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | 
   // The sizes of the engine choices offered here only, as style-choice's `resolutions` holds them.
   const only = (resolutions: VideoRemakeResolutions): VideoRemakeResolutions =>
     Object.fromEntries(choicesForOffer(offered, modes.waveModes).flatMap((choice) => (resolutions[choice] ? [[choice, resolutions[choice]]] : [])))
-  if (!engineDeliversResolution(cs)) return { ...modes, kind: "engine", offered }
-  if (!deliveredResolutionsReadSettings(cs)) return { ...modes, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
+  const delivered = engineDeliversResolution(cs)
+  const base = delivered
+    ? { ...modes, kind: "delivered" as const, resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
+    : { ...modes, kind: "engine" as const, offered }
+  if (!cs) return base
   try {
     const settings = await getAppSettings()
-    if (settingsReadFailed(settings)) return { ...modes, kind: "unread", offered }
-    return { ...modes, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
+    if (!settingsReadFailed(settings)) {
+      const start = requestStart(settings, "mcp", engines, cs)
+      const defaults = start ? { start } : {}
+      if (!delivered || !deliveredResolutionsReadSettings(cs)) return { ...base, ...defaults }
+      return { ...modes, ...defaults, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
+    }
   } catch {
-    return { ...modes, kind: "unread", offered }
+    // No guessed selection when settings fail. Keep only sizes independent of those settings.
   }
+  return delivered && deliveredResolutionsReadSettings(cs) ? { ...modes, kind: "unread", offered } : base
 }
 
 const quoted = (size: VideoRemakeDeliveredSize) => `"${size}"`
@@ -208,6 +218,7 @@ export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undef
 /** A stable key of the answer, for the shared builds' shape: the sizes and what is offered (both change the texts). */
 export function videoRemakeSizesShape(here: VideoRemakeSizesHere | undefined): unknown {
   const offered = here?.offered ? [here.offered.engines, here.offered.choices] : null
-  if (here?.kind !== "delivered") return [here?.kind ?? null, offered, here?.waveModes === true]
-  return [here.waveModes === true, sizeChoices(here).map((choice) => [choice, here.resolutions[choice] ?? []]), offered]
+  const start = here?.start ? [here.start.engine, here.start.style] : null
+  if (here?.kind !== "delivered") return [here?.kind ?? null, offered, here?.waveModes === true, start]
+  return [here.waveModes === true, sizeChoices(here).map((choice) => [choice, here.resolutions[choice] ?? []]), offered, start]
 }

@@ -232,12 +232,12 @@ describe("getAppSettings", () => {
     expect((await getAppSettings()).nodaro_motion_no_person).toBeNull()
   })
 
-  it("reads only a valid Video Remake form selection", async () => {
+  it.each(["video_remake_form_start", "video_remake_mcp_start", "video_remake_api_start"] as const)("validates %s independently", async (key) => {
     const start = { engine: "nodaro-pulse", style: "motion" }
     for (const value of [start, { ...start, engine: "invalid" }, { ...start, style: null }, null]) {
       invalidateSettingsCache()
-      mockSelect.mockResolvedValueOnce({ data: [{ key: "video_remake_form_start", value }], error: null })
-      expect((await getAppSettings()).video_remake_form_start).toEqual(value === start ? start : null)
+      mockSelect.mockResolvedValueOnce({ data: [{ key, value }], error: null })
+      expect((await getAppSettings())[key]).toEqual(value === start ? start : null)
     }
   })
 
