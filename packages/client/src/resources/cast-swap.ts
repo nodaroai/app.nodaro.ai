@@ -1460,7 +1460,9 @@ export interface VideoRemakeStyleChoice {
    * server: treat it as `{}`.
    */
   resolutions?: Partial<Record<VideoRemakeEngineChoice, VideoRemakeResolution[]>>
-  /** Defaults used by direct runs and estimates when the caller leaves a field out. */
+  /** Browser selection where its engine is available. The API and MCP may have different defaults. */
+  formStart?: { engine: VideoRemakeEngine; style: VideoRemakeStyle }
+  /** Per-engine defaults as displayed in the browser. Send explicit choices to pin API estimates and runs. */
   defaults?: Partial<Record<VideoRemakeEngine, {
     style?: VideoRemakeStyle
     quality?: VideoRemakeQuality
