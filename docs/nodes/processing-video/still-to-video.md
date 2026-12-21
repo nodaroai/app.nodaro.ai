@@ -1,12 +1,12 @@
 # Still to Video
 
-> Turn one still image + one audio track into an MP4 — locally rendered, no AI model, zero credits.
+> Turn one still image + one audio track into an MP4 — locally rendered, priced by audio length and resolution.
 
 ## Overview
 
 The Still to Video node is the non-AI bridge from a still image into the video pipeline. Wire an image and an audio track; the node renders an MP4 whose length **is the audio's length** — there is no duration field anywhere on the node. An optional motion preset (zoom, pan, or Ken Burns) animates the still; with motion set to `none` the render is a fast static frame.
 
-It runs on the platform's local media engine (FFmpeg) — no provider, no GPU — and costs **0 credits**.
+It runs on the platform's local media engine (FFmpeg).
 
 ## Configuration
 
@@ -22,7 +22,15 @@ It runs on the platform's local media engine (FFmpeg) — no provider, no GPU �
 
 ## Credits
 
-**0 credits** — always. There is no provider cost behind this node; it renders locally. No formula, no per-second component, no resolution multiplier.
+The server reads the audio length before reserving credits. Multiply the rate below by audio seconds divided by 60, then round up once to a whole credit, with a minimum of one. Failed runs are refunded. Deleting a finished video does not undo its charge.
+
+| Resolution | Credits per minute |
+| --- | ---: |
+| 720p | 2<!-- credits: still-to-video:minute --> |
+| 1080p | 4<!-- credits: 2*still-to-video:minute --> |
+| 4K | 12<!-- credits: 6*still-to-video:minute --> |
+
+At 1080p, 15 seconds costs one credit and three minutes costs 12 credits<!-- credits: 6*still-to-video:minute -->. The editor estimates one minute until it knows the audio length. If the server cannot measure the audio, the run stops before charging.
 
 ## Inputs & Outputs
 

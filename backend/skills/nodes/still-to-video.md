@@ -1,7 +1,7 @@
 ---
 node_type: still-to-video
-generated_at: 2026-11-30T19:42:35.762Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-21T12:25:56.994Z
+generated_from: 819f0949d7
 ---
 
 # Still to Video
@@ -9,7 +9,7 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `still-to-video`
 **Category:** processing
-**Credit cost:** `0` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `per-minute` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `image`, `audio`
 **Outputs (source handles):** `video`
 

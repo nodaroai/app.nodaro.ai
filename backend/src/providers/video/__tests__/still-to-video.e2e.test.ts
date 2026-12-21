@@ -99,6 +99,7 @@ describe.skipIf(!ffmpegAvailable)("stillToVideo (real ffmpeg)", () => {
     const result = await stillToVideo({
       imageUrl: "https://fixtures.invalid/still.png",
       audioUrl: "https://fixtures.invalid/tone.mp3",
+      stillAudioSeconds: audioDuration,
       motion,
       intensity: 3,
       resolution: "1080p",

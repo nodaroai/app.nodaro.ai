@@ -43,7 +43,7 @@ const slideshowBody = z.object({
 })
 
 export async function slideshowRoutes(app: FastifyInstance) {
-  // Zero credits — same wiring as still-to-video: the "slideshow" pricing row
+  // Zero credits — the "slideshow" pricing row
   // is 0, so the credit check passes trivially while storage limits, the
   // admin kill-switch, and dedup still apply.
   app.post("/v1/slideshow", { preHandler: creditGuard(() => "slideshow") }, async (req, reply) => {

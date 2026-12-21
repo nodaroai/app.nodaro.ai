@@ -134,6 +134,8 @@ import { aiAvatarReserveId, stampAiAvatarAudioLength } from "../../lib/ai-avatar
 import { stampVideoDepthInput, videoDepthReserveId } from "../../lib/video-depth-input.js"
 import { motionTransferReserveId, motionTransferStampedBaseCredits, stampMotionTransferInput } from "../../lib/motion-transfer-input.js"
 import { stampVideoToVideoClipInput, videoToVideoReserveId, videoToVideoStampedBaseCredits } from "../../lib/video-to-video-clip-input.js"
+import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { stampStillVideo, stillVideoCharge } from "../../lib/still-video-price.js"
 import { audioIsolationReserveId, audioIsolationStampedBaseCredits, stampAudioIsolationInput } from "../../lib/audio-isolation-input.js"
 import { stampVoiceChangerInput, voiceChangerReserveId, voiceChangerStampedBaseCredits } from "../../lib/voice-changer-input.js"
 import { stampFaceSwapInput } from "../../lib/face-swap-input.js"
@@ -2889,7 +2891,7 @@ async function executeWorkerNode(
   // audio past 30 minutes or that cannot be read, and stamp the length and the
   // units it is held and charged — before input_data is written and before
   // anything is reserved. Every edition. A refusal leaves no jobs row.
-  const isolationRefusal = await stampAudioIsolationInput(jobName, payload)
+  const isolationRefusal = await stampStillVideo(jobName, payload) ?? await stampAudioIsolationInput(jobName, payload)
   if (isolationRefusal) {
     await supabase.from("jobs").delete().eq("id", jobId)
     const err = new Error(isolationRefusal.message) as Error & { errorCode?: string }
@@ -3333,6 +3335,7 @@ async function executeWorkerNode(
         // Video to Video on a clip-priced model: the row `stampVideoToVideoClipInput` chose above.
         videoToVideoReserveId(jobName, payload) ??
         // Audio Isolation: its per-10-second row, once `stampAudioIsolationInput` read the audio.
+        (jobName === "still-to-video" ? STILL_VIDEO_RATE : undefined) ??
         audioIsolationReserveId(jobName, payload) ??
         // Voice Changer: its per-10-second row, once `stampVoiceChangerInput` read the audio.
         voiceChangerReserveId(jobName, payload) ??
@@ -3368,6 +3371,7 @@ async function executeWorkerNode(
         meteredHold?.holdCredits ??
         routedHold ??
         routedImage?.holdCredits ??
+        (jobName === "still-to-video" ? await stillVideoCharge(payload.stillAudioSeconds, payload.resolution) : undefined) ??
         await applyEdlCreditOverride(jobName, payload) ??
         await speakerViewCreditOverride(jobName, payload) ??
         await speakerFramesCreditOverride(jobName, payload) ??

@@ -23,7 +23,7 @@ export const NODE_DOCS_SUMMARIES: Readonly<Record<string, string>> = {
   "generate-video": "Erstelle KI-Videoclips aus einem Prompt, einem Startframe oder Referenzen mit Seedance, VEO, Kling, Wan und mehr, mit Ton, Endframes und Credits pro Modell.",
   "generate-video-pro": "Erstelle ein langes KI-Video aus einem Prompt oder Skript. Video erstellen Pro teilt es in Segmente, rendert sie nacheinander und fügt einen Clip zusammen.",
   "suno-music-video": "Erstelle ein Musikvideo zu deinem Suno-Song. Verbinde einen Suno-Musik-Node, führe Musikvideo aus und erhalte passende Bilder, für 11 Credits.",
-  "still-to-video": "Verwandle ein Bild und eine Tonspur in ein MP4, mit optionalem Zoom, Schwenk oder Ken-Burns-Effekt. Es läuft kein KI-Modell, also kostet es 0 Credits.",
+  "still-to-video": "Verwandle ein Bild und eine Tonspur in ein MP4, mit optionalem Zoom, Schwenk oder Ken-Burns-Effekt.",
   "slideshow": "Mach aus 2 bis 100 Bildern und einer optionalen Audiospur eine MP4-Diashow mit Bewegung und Übergängen. Ohne KI-Modell kostet sie 0 Credits.",
   "generative-pipeline": "Mach aus einem Story-Prompt einen fertigen KI-Film. Geschichte → Video schreibt das Skript, besetzt, plant, animiert, schneidet und wartet auf deine Freigabe.",
   "scene": "Der Node „Szene“ enthält eine Szene aus „Geschichte → Video“, mit Einstellungen, Kamera, Keyframes und Clip. Prüfe sie, verfeinere sie und gib sie frei.",

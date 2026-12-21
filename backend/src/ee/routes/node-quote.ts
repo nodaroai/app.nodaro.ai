@@ -22,6 +22,7 @@ import { videoUpscaleBody, videoUpscalePricing } from "../../routes/video-upscal
 import { editImageBody, editImagePricing } from "../../routes/edit-image.js"
 import { aiAvatarBody, aiAvatarPricing } from "../../routes/ai-avatar.js"
 import { cinematicAvatarBody, cinematicAvatarPricing } from "../../routes/cinematic-avatar.js"
+import { stillToVideoBody, stillToVideoPricing } from "../../routes/still-to-video.js"
 import { switchXBody, switchXPricing } from "../../routes/switchx.js"
 import { extendVideoBody, extendVideoPricing } from "../../routes/extend-video.js"
 import { lipSyncBody, lipSyncPricing } from "../../routes/lip-sync.js"
@@ -66,6 +67,7 @@ export const QUOTABLE_NODE_TYPES: Readonly<Record<string, QuotableNode>> = {
   // HeyGen's Cinematic Avatar: its exact (resolution, duration) hold.
   "cinematic-avatar": { schema: () => cinematicAvatarBody, pricing: cinematicAvatarPricing },
   // Beeble SwitchX: its frame-block tier, the clip's frames measured as the run measures them.
+  "still-to-video": { schema: () => stillToVideoBody, pricing: stillToVideoPricing },
   "switchx": { schema: () => switchXBody, pricing: switchXPricing },
   // Lip Sync: a model priced by its audio's length on the audio measured as the run measures it;
   // LatentSync's hold, charged what its run used, is the most it costs (`settles_to_actual`).

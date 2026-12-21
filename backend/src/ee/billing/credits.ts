@@ -1,4 +1,5 @@
 import { writerQuote } from "./video-prompt-price.js"
+import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -3735,14 +3736,10 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // output (the base's length, `videoOverlayVideoUnits`), like Mask Composite.
   "video-overlay": 20,
   "video-overlay:video": 10,
-  // Still to Video — one still + one audio → MP4 via local ffmpeg (no
-  // provider cost). Deliberately ZERO credits: the free bridge from a still
-  // into the video pipeline. The 0-cost reservation path still creates a
-  // usage log; the guard still enforces storage/kill-switch/dedup.
-  "still-to-video": 0,
-  // Slideshow — N stills + one optional audio track → MP4 via local ffmpeg
-  // (no provider cost). Zero credits, same rationale and guard behavior as
-  // still-to-video.
+  // Still to Video: one minute at 720p. Scale the charged rate by length and resolution.
+  "still-to-video": 0, // legacy flat row for older workers
+  "still-to-video:minute": 1,
+  // Slideshow remains free.
   "slideshow": 0,
   "transcode-video": 10,
   "audio-isolation": 80,          // alias for elevenlabs-isolation
@@ -7644,6 +7641,10 @@ function estimateNodeCredits(
     if (credits !== undefined) return credits
   }
   const priced = withWiredSettings(node, nodes, edges)
+  if (node.type === "still-to-video") {
+    const seconds = audioIsolationWireSecOf(node, edges, (id) => wires.measuredSec(id, "audio-isolation"))
+    return stillVideoCredits(chargedCredits(prices, STILL_VIDEO_RATE) ?? 2, priced.data?.resolution, seconds ?? 60)
+  }
   // A scrape with AI analysis while metered pricing is on (B5): its fixed
   // scrape plus each requested item's analysis at the analysis model's
   // estimate, marked up once as a whole — what the route holds and then
@@ -9795,6 +9796,7 @@ export function getNodeModelIdentifier(
   // Audio Isolation (decided 2026-11-18): its per-10-second row, which every
   // estimate multiplies by the units (graphPricingUnits). Above the `!provider`
   // bail: the node names no model.
+  if (nodeType === "still-to-video") return STILL_VIDEO_RATE
   if (nodeType === "audio-isolation") return AUDIO_ISOLATION_RATE_ID
 
   // Voice Changer (decided 2026-11-22): its per-10-second row, which every

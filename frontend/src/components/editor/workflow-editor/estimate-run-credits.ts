@@ -38,7 +38,8 @@ import { carriedEdges } from "./carried-edges"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
 import { seedanceHdQuoteIdFor } from "@/lib/seedance-hd-quote"
-import { audioIsolationQuote, lipSyncQuoteIsEstimate, motionTransferPriceIds, motionTransferQuote, nodaroVideoUpscaleRefusedSec, videoToVideoQuote, voiceChangerQuote } from "@/lib/video-utility-estimate"
+import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { audioIsolationQuotedSec, audioIsolationQuote, lipSyncQuoteIsEstimate, motionTransferPriceIds, motionTransferQuote, nodaroVideoUpscaleRefusedSec, videoToVideoQuote, voiceChangerQuote } from "@/lib/video-utility-estimate"
 import { NODARO_VIDEO_UPSCALE_MAX_SEC } from "@nodaro/shared/models"
 import { tx } from "@/lib/i18n"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText, wiredVideoFrames } from "@/lib/video-start-frame-only"
@@ -237,6 +238,7 @@ function isMeteredEstimate(
   }
   // An Audio Isolation whose audio's length the graph does not know is quoted at the 30-minute
   // cap: an estimate — the run reads the audio before it holds anything.
+  if (node.type === "still-to-video") return audioIsolationQuotedSec(node, allNodes, edges, rerunIds) === undefined
   if (node.type === "audio-isolation") return !audioIsolationQuote(node, allNodes, edges, rerunIds).lengthKnown
   // A Voice Changer whose audio's length the graph does not know is quoted at the 5-minute
   // cap: an estimate — the run reads the audio (a video's sound) before it holds anything.
@@ -400,6 +402,10 @@ function oneUnitCost(
   cachedCost: (modelId: string) => number | undefined,
 ): number {
   const cached = cachedCost(modelId)
+  if (modelId === STILL_VIDEO_RATE) {
+    const seconds = audioIsolationQuotedSec(node, allNodes, edges, rerunIds)
+    return stillVideoCredits(cached ?? 2, node.data.resolution, seconds ?? 60)
+  }
   if (cached !== undefined) return cached
   // A metered key the server refuses to price (a model with no rate, R49): the run would be refused,
   // so it is priced nowhere here — never at a NODE_CREDIT_COSTS row or the node's tier estimate.

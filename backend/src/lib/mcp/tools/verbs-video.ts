@@ -2579,7 +2579,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
 
   // ── still_to_video ──
   // FFmpeg-only bridge from a still into the video pipeline: one image + one
-  // audio track → MP4. No AI model, no GPU, ZERO credits. The output duration
+  // audio track → MP4. Priced by duration and resolution. The output duration
   // IS the audio's duration — there is no duration parameter by design.
   server.registerTool(
     "still_to_video",
@@ -2587,12 +2587,11 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       title: "Still to Video",
       description:
         "Turn ONE still image + ONE audio track into an MP4 — locally " +
-        "rendered (FFmpeg), no AI model, ZERO credits. The output length is " +
+        "rendered (FFmpeg), priced by resolution and audio length. The output length is " +
         "exactly the audio's length; there is no duration parameter.\n\n" +
         "Use this for narrated slides (generated image + voiceover), music " +
         "visualizers (cover art + track), or photo moments inside a longer " +
-        "edit — anywhere a still must become video WITHOUT spending " +
-        "video-model credits. For AI motion/animation of the image, use " +
+        "edit. For AI motion/animation of the image, use " +
         "`animate_image` instead.\n\n" +
         "**Inputs:**\n" +
         "  • Image — `image_url` OR `image_asset_id`.\n" +

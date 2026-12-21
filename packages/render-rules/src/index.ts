@@ -1288,3 +1288,4 @@ export {
 export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobText, withCollectionReadText } from "./collection-read-output"
 // The MCP clients Nodaro names and how each is recognised (the one table the MCP Conversations list, its source filter and the editor's labels read).
 export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT_PRODUCTS, MCP_UNKNOWN_APP_CONNECTION_NAME, mcpClientProductById, mcpClientSource, type McpClientProduct, type McpClientSignals, type McpClientSource } from "./mcp-client-products"
+export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"

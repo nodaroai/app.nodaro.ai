@@ -631,15 +631,15 @@
       "family": "Create",
       "link": "https://nodaro.ai/docs/node/still-to-video",
       "page": "https://nodaro.ai/docs/nodes/video/still-to-video",
-      "summary": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion. No AI model runs, so it costs 0 credits.",
+      "summary": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion.",
       "summaries": {
-        "en": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion. No AI model runs, so it costs 0 credits.",
-        "ja": "1 枚の画像と 1 本のオーディオトラックから MP4 を作ります。ズーム、パン、Ken Burns の動きも付けられます。AI モデルを使わないため、料金は 0 クレジットです。",
-        "ko": "이미지 한 장과 오디오 트랙 하나를 MP4로 만들고, 줌, 패닝, Ken Burns 모션을 선택해 넣으세요. AI 모델이 실행되지 않아 0크레딧입니다.",
-        "pt-BR": "Transforme uma imagem e uma faixa de áudio em um MP4, com zoom, pan ou movimento Ken Burns opcional. Nenhum modelo de IA é executado: custa 0 créditos.",
-        "he": "הפכו תמונת סטילס אחת ורצועת אודיו לסרטון MP4, עם זום, פאן או תנועת Ken Burns לבחירה. הרכיב לא מריץ מודל AI, ולכן הוא עולה 0 קרדיטים.",
-        "es": "Convierte una imagen y una pista de audio en un MP4 con zoom, paneo o Ken Burns opcional. Sin modelo de IA, cuesta 0 créditos.",
-        "de": "Verwandle ein Bild und eine Tonspur in ein MP4, mit optionalem Zoom, Schwenk oder Ken-Burns-Effekt. Es läuft kein KI-Modell, also kostet es 0 Credits."
+        "en": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion.",
+        "ja": "1 枚の画像と 1 本のオーディオトラックから MP4 を作ります。ズーム、パン、Ken Burns の動きも付けられます。",
+        "ko": "이미지 한 장과 오디오 트랙 하나를 MP4로 만들고, 줌, 패닝, Ken Burns 모션을 선택해 넣으세요.",
+        "pt-BR": "Transforme uma imagem e uma faixa de áudio em um MP4, com zoom, pan ou movimento Ken Burns opcional.",
+        "he": "הפכו תמונת סטילס אחת ורצועת אודיו לסרטון MP4, עם זום, פאן או תנועת Ken Burns לבחירה.",
+        "es": "Convierte una imagen y una pista de audio en un MP4 con zoom, paneo o Ken Burns opcional.",
+        "de": "Verwandle ein Bild und eine Tonspur in ein MP4, mit optionalem Zoom, Schwenk oder Ken-Burns-Effekt."
       },
       "sections": [
         "when-to-use",

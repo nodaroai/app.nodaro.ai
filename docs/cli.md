@@ -524,7 +524,7 @@ nodaro media add-captions <videoUrl> [--text <text>] [--captions-file <file.json
                                                          # in verbatim (pair it with --no-auto-transcribe). --segments-file gives non-overlapping
                                                          # ranges their own style/look/position.
 nodaro media still-to-video --image <url> --audio <url> [--motion none|zoom-in|zoom-out|pan-left|pan-right|ken-burns] [--intensity <1-10>] [--resolution 720p|1080p|4K] [--aspect-ratio <W:H>] [--fps 24|30] [--fit cover|contain] [--pad-color <hex>] [--watch] [--poll-interval <ms>] [--json]
-                                                         # one still + one audio → MP4, local FFmpeg, 0 credits. Length = the audio's length
+                                                         # one still + one audio → MP4, priced by audio length and resolution
                                                          # (no duration flag by design). --motion animates the still.
 nodaro media slideshow --images <url...> [--audio <url>] [--durations "10,auto,auto"] [--per-image <sec>] [--transition <id>] [--transition-duration <sec>] [--motion none|zoom-in|zoom-out|ken-burns|alternate] [--intensity <1-10>] [--resolution 720p|1080p|4K] [--aspect-ratio <W:H>] [--fps 24|30] [--fit cover|contain] [--pad-color <hex>] [--watch] [--json]
                                                          # 2-100 images + optional audio → MP4 slideshow, 0 credits. Audio wired = it sets the

@@ -8735,7 +8735,7 @@ stillToVideo(input: {
 
 Turn one still image + one audio track into an MP4
 (`POST /v1/still-to-video`) — locally rendered (FFmpeg), no AI model,
-**zero credits**. The output duration is the audio's duration; there is no
+priced by audio length and resolution. The output duration is the audio's duration; there is no
 duration field. `motion` (default `none`) animates the still at `intensity`
 1–10; `fit: "contain"` letterboxes with `padColor` instead of cropping.
 

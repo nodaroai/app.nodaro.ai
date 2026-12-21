@@ -1507,7 +1507,8 @@ const handleImageOverlay: HandlerFn = async function handleImageOverlay(job, ctx
 }
 
 const handleStillToVideo: HandlerFn = async function handleStillToVideo(job, ctx) {
-  const { imageUrl, audioUrl, motion, intensity, resolution, aspectRatio, fps, fit, padColor } = job.data as {
+  const { imageUrl, audioUrl, motion, intensity, resolution, aspectRatio, fps, fit, padColor, stillAudioSeconds } = job.data as {
+    stillAudioSeconds?: number
     jobId: string
     imageUrl: string
     audioUrl: string
@@ -1533,6 +1534,7 @@ const handleStillToVideo: HandlerFn = async function handleStillToVideo(job, ctx
   // failures; the .catch guards the BullMQ updateProgress rejection).
   let lastPct = 5
   const result = await stillToVideo({
+    stillAudioSeconds,
     imageUrl,
     audioUrl,
     motion,

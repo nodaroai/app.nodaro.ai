@@ -7954,7 +7954,7 @@ function buildPayloadOf(
       })
 
     case "slideshow": {
-      // Zero-credit local ffmpeg render. Images arrive ACCUMULATED (the
+      // Duration-priced local ffmpeg render. Images arrive ACCUMULATED (the
       // image-collage lane: multi-edge + list "all" expansion, wire order
       // preserved); the transition TYPE comes from a wired transition
       // parameter node (resolved to the xfade vocabulary — unwired = cut).

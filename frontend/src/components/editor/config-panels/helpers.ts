@@ -2,6 +2,7 @@
 import type { WorkflowNode, WorkflowEdge, FieldMappings, ProbedVideoInfo } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
+import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
@@ -900,6 +901,7 @@ export function getModelIdentifier(
   // Audio Isolation (decided 2026-11-18): its per-10-second row, which every
   // estimate multiplies by the started ten seconds of its audio
   // (PRICING_UNIT_ESTIMATORS → audioIsolationPricingUnits).
+  if (nodeType === "still-to-video") return STILL_VIDEO_RATE
   if (nodeType === "audio-isolation") return AUDIO_ISOLATION_RATE_ID
 
   // Voice Changer (decided 2026-11-22): its per-10-second row, which every
