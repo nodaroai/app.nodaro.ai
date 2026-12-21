@@ -12,7 +12,10 @@ import {
   getSizeLimit,
   type FileCategory,
 } from "../utils/file-validation.js"
-import { speakerTrackUploadLimit } from "../lib/speaker-track-upload.js"
+import { SPEAKER_TRACKS_MAX_BYTES } from "@nodaro/shared/edl"
+import { SPEAKER_TRACKS_UPLOAD_PURPOSE, speakerTrackUploadLimit } from "../lib/speaker-track-upload.js"
+import { readFilePartWithin } from "../lib/upload-part-read.js"
+import { refuseUploadRequest } from "../lib/upload-refusal.js"
 import { putUploadObject, recordUploadedMedia, reserveUploadStorage } from "../lib/upload-media.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
@@ -44,10 +47,28 @@ const ALLOWED_IMAGE_TYPES = new Set([
 // New endpoint supports up to 500 MB (for video), legacy stays at 50 MB
 const LEGACY_MAX_FILE_SIZE = 50 * 1024 * 1024
 const MAX_FILE_SIZE = 500 * 1024 * 1024
+const LEGACY_TOO_LARGE_BODY = { error: { code: "validation_error", message: "File too large. Maximum: 50 MB" } } as const
 
 // ============================================================
 // Helpers
 // ============================================================
+
+/**
+ * The most of a `/v1/upload` file worth reading: its category's limit, or the
+ * face-track cap for a JSON file that names that purpose (whether it IS a
+ * face-track set is only known from its bytes). Undefined when the form's own
+ * cap is no larger (video), or the type has no category: read as before.
+ */
+function uploadReadLimit(resolvedMime: string, purpose: string | undefined): number | undefined {
+  const category = detectCategory(resolvedMime)
+  if (!category) return undefined
+  const categoryLimit = getSizeLimit(category)
+  const limit =
+    purpose === SPEAKER_TRACKS_UPLOAD_PURPOSE && resolvedMime === "application/json"
+      ? Math.max(categoryLimit, SPEAKER_TRACKS_MAX_BYTES)
+      : categoryLimit
+  return limit < MAX_FILE_SIZE ? limit : undefined
+}
 
 // ============================================================
 // Routes
@@ -96,7 +117,6 @@ export async function uploadRoutes(app: FastifyInstance) {
       })
     }
 
-    let buffer = await data.toBuffer()
     const originalFilename = data.filename
     // The CANONICAL type — everything downstream (transcode branch, stored
     // object Content-Type, extension, asset row, upload policy) reads this,
@@ -106,6 +126,24 @@ export async function uploadRoutes(app: FastifyInstance) {
 
     // Parse optional fields from multipart form
     const fields = data.fields as Record<string, { value?: string } | undefined>
+
+    // The file is read up to the most its kind can take (known from its type,
+    // before any byte is buffered), never up to the form's 500 MB cap: past it
+    // the refusal Step 1 would give is answered at once (lib/upload-part-read.ts).
+    const readLimit = uploadReadLimit(resolvedMime, fields?.purpose?.value)
+    let buffer: Buffer
+    if (readLimit === undefined) {
+      buffer = await data.toBuffer()
+    } else {
+      const read = await readFilePartWithin(data.file, readLimit)
+      if (!read.ok) {
+        const tooLarge = validateFile(mimeType, read.bytesRead, originalFilename)
+        return refuseUploadRequest(req, reply, 400, {
+          error: { code: "validation_error", message: tooLarge.error },
+        })
+      }
+      buffer = read.buffer
+    }
     // Use authenticated userId from JWT; reject unauthenticated uploads
     const userId = req.userId ?? null
     if (!userId) {
@@ -241,7 +279,7 @@ export async function uploadRoutes(app: FastifyInstance) {
   // ===========================================================
 
   app.post("/v1/upload/audio", async (req, reply) => {
-    const file = await req.file()
+    const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
     if (!file) {
       return reply.status(400).send({
         error: { code: "validation_error", message: "No file provided" },
@@ -257,13 +295,10 @@ export async function uploadRoutes(app: FastifyInstance) {
       })
     }
 
-    const buffer = await file.toBuffer()
-
-    if (buffer.length > LEGACY_MAX_FILE_SIZE) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: "File too large. Maximum: 50 MB" },
-      })
-    }
+    // Read up to this route's limit, never the form's 500 MB cap.
+    const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE)
+    if (!read.ok) return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+    const buffer = read.buffer
 
     // B4d: deployment upload policy (see /v1/upload).
     const uploadDecision = await applyUploadPolicies({
@@ -288,7 +323,7 @@ export async function uploadRoutes(app: FastifyInstance) {
   })
 
   app.post("/v1/upload/image", async (req, reply) => {
-    const file = await req.file()
+    const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
     if (!file) {
       return reply.status(400).send({
         error: { code: "validation_error", message: "No file provided" },
@@ -302,14 +337,11 @@ export async function uploadRoutes(app: FastifyInstance) {
       })
     }
 
-    let buffer = await file.toBuffer()
+    // Read up to this route's limit, never the form's 500 MB cap.
+    const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE)
+    if (!read.ok) return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+    let buffer = read.buffer
     let mime = imageMime
-
-    if (buffer.length > LEGACY_MAX_FILE_SIZE) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: "File too large. Maximum: 50 MB" },
-      })
-    }
 
     if (isHeifFamilyMime(mime)) {
       try {

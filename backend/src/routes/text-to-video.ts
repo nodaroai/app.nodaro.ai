@@ -24,7 +24,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable } from
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem } from "@nodaro/shared/video"
 import { kling4InputProblem } from "../lib/kling4-inputs.js"
-import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, withVideoHdrAddon } from "../lib/video-hdr-pricing.js"
+import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, withVideoHdrAddon } from "../lib/video-hdr-pricing.js"
 import { videoMaterialCounts } from "../lib/video-material-counts.js"
 import { seatCharacterVideosPreHandler } from "../lib/character-video-seat.js"
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
@@ -60,8 +60,9 @@ export const textToVideoBody = z.object({
   sound: z.boolean().optional(),
   negativePrompt: z.string().max(PROMPT_HARD_CEILING).optional(),
   cfgScale: z.number().min(0).max(1).optional(),
-  // 2:3 / 3:2: PixVerse V6 Max's text-to-video ratios.
-  aspectRatio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "2:3", "3:2", "21:9", "9:21", "adaptive", "auto"]).optional(),
+  // 2:3 / 3:2: PixVerse V6 Max's text-to-video ratios. UHD / DCI: HappyWan
+  // Prime's 4K frames (decided 2026-12-19), 16:9 at any other size.
+  aspectRatio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "2:3", "3:2", "21:9", "9:21", "UHD", "DCI", "adaptive", "auto"]).optional(),
   multiShot: z.boolean().optional(),
   shots: shotsSchema.optional(),
   elements: elementsSchema.optional(),
@@ -156,7 +157,7 @@ export const textToVideoBody = z.object({
 export const textToVideoPricing: RoutePricing = {
   // Reference audio the provider would refuse (format, length) is refused here,
   // before the reservation — the same check /v1/generate-video runs.
-  prechecks: [checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })

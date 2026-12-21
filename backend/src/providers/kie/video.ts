@@ -23,7 +23,7 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, editResolutionProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
@@ -51,8 +51,9 @@ import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
 import { probeMagi2FrameAspect } from "./magi-2-frame-aspect.js"
-import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec } from "./muse-video-2.js"
+import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec, museVideo2PreviousVideoOf } from "./muse-video-2.js"
 import { probeMuseVideo2FrameAspect } from "./muse-video-2-frame-aspect.js"
+import { probeMuseVideo2PreviousVideoAspect } from "./muse-video-2-previous-video-aspect.js"
 import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
@@ -1744,7 +1745,7 @@ async function runWan3(
   // Case-insensitive normalize; an unknown or absent value pins the 720P default
   // tier, so the render can never exceed the tier the credit identifier billed
   // (billing collapses through the SAME shared default).
-  const resolution = normalizeWan3Resolution(options?.resolution)
+  const resolution = normalizeWan3Resolution(options?.resolution, modelKey)
   // A missing / 0 / -1 request takes the documented 5s default. Guarded rather
   // than `?? 5` so a falsy 0 can't snap to the bottom of the 2..30 ladder, and
   // the model-chosen `-1` sentinel is deliberately not exposed.
@@ -1759,6 +1760,7 @@ async function runWan3(
   // Backstop: an edit takes the one clip it edits. Every route and the
   // workflow run refuse several before credits are reserved (decided 2026-12-09).
   const editProblem = editSourceProblem(modelKey, options?.referenceTaskType, options?.referenceVideoUrls?.length ?? 0)
+    ?? editResolutionProblem(modelKey, options?.referenceTaskType, options?.referenceVideoUrls?.length ?? 0, options?.resolution)
   if (editProblem) throw createSanitizedError(`${logLabel}: ${editProblem}`, "Video generation")
 
   // Reference images are size-normalized first (the builder is synchronous);
@@ -1770,6 +1772,7 @@ async function runWan3(
     durationSec: snapped,
     resolution: options?.resolution,
     aspectRatio: aspectRatioValue,
+    dynamicRange: options?.dynamicRange,
     firstFrameUrl,
     lastFrameUrl,
     referenceImageUrls: normalizedOptions?.referenceImageUrls,
@@ -1798,7 +1801,7 @@ async function runWan3(
   const wan3Facts: DefaultSendFacts = { referenceVideoSec: options?.referenceVideoDurationsSec }
   const referenceSec = measuredReferenceSec(input, wan3Facts) ?? 0
   const tierCostUsd = (isHappyWanProvider(modelKey)
-    ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec)
+    ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec, input.dynamic_range)
     : wan3SendCostUsd(modelKey, resolution, snapped, referenceSec)) ?? modelConfig.cost
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
@@ -2704,6 +2707,8 @@ async function runMagi2(
  * the shared size normalization first; reference videos and audio go as they
  * came (KIE takes MP4 / MOV, and WAV / MP3 / OGG / FLAC / M4A). A run that
  * names no shape follows its frame's measured shape, as MAGI-2's does.
+ * Extend Video's run (it declares `extend`) sends its clip as the model's
+ * previous video and follows that clip's measured shape.
  *
  * The alternate route may run the prepared request instead (the send site:
  * `takeRoute`), in the route request's words (`museVideo2RoutedBody`, through
@@ -2728,9 +2733,15 @@ async function runMuseVideo2(
     console.log(`[KIE.ai] ${logLabel}: duration ${duration}s not allowed, snapped to ${sent}s`)
   }
   const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
+  // Extend Video's clip to continue, sent as the model's previous video (the
+  // recipe declares `extend`); a generation sends none.
+  const previousVideoUrl = museVideo2PreviousVideoOf(options)
   // A frame the dispatch step already moved into the references (a "reference"
-  // delivery) is measured too: the clip follows the frame either way.
-  const frameAspectRatio = await probeMuseVideo2FrameAspect(startFrameUrl ?? options?.deliveredFrameUrls?.start, aspectRatioValue)
+  // delivery) is measured too: the clip follows the frame either way. An
+  // extension follows the clip it continues.
+  const frameAspectRatio = previousVideoUrl
+    ? await probeMuseVideo2PreviousVideoAspect(previousVideoUrl, aspectRatioValue)
+    : await probeMuseVideo2FrameAspect(startFrameUrl ?? options?.deliveredFrameUrls?.start, aspectRatioValue)
   const { model, input, droppedRefImages, endFrameDropped } = buildMuseVideo2Request({
     prompt: prompt ?? "",
     durationSec: sent,
@@ -2741,6 +2752,7 @@ async function runMuseVideo2(
     referenceImageUrls: normalizedOptions?.referenceImageUrls,
     referenceVideoUrls: normalizedOptions?.referenceVideoUrls,
     referenceAudioUrls: normalizedOptions?.referenceAudioUrls,
+    ...(previousVideoUrl ? { previousVideoUrl } : {}),
   })
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the 20-image cap`)

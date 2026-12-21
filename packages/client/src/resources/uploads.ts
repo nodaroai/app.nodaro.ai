@@ -1,6 +1,7 @@
 import type { NodaroClientCore } from "../core.js"
 import { LargeUploadUnavailableError, NodaroError } from "../errors.js"
-import { canReportUploadProgress, xhrFetch } from "../xhr-transport.js"
+import { canReportUploadProgress } from "../xhr-transport.js"
+import { sendCountedBody, UploadClock } from "../upload-transport.js"
 
 /**
  * The most `POST /v1/upload` ({@link UploadsResource.upload}) takes: 500 MB.
@@ -10,8 +11,6 @@ import { canReportUploadProgress, xhrFetch } from "../xhr-transport.js"
 export const UPLOAD_MAX_BYTES = 500 * 1024 * 1024
 /** Tries per part: the first, and two retries. */
 const PART_ATTEMPTS = 3
-/** `/complete` reads the stored file's length and makes its poster before it answers. */
-const COMPLETE_TIMEOUT_MS = 5 * 60 * 1000
 
 /** How much of a file has gone up: its bytes sent so far, and its size. */
 export interface UploadProgress {
@@ -27,10 +26,9 @@ export interface UploadOptions {
    * Called as the file goes up. In a browser it follows the bytes as they are
    * sent (the request goes out with `XMLHttpRequest`, since `fetch` cannot
    * report upload progress, so a `fetch` given to the client is not called for
-   * it), and the client's timeout counts from the last bytes sent, so a long
-   * upload is cut only when it stalls. Where `XMLHttpRequest` is missing
-   * (Node), the request goes through `fetch` with its timeout from the start,
-   * and this is called once, after the upload succeeded.
+   * it). Where `XMLHttpRequest` is missing (Node), it is called once, after
+   * the upload succeeded. The upload is timed the same with or without it: see
+   * {@link UploadsResource.upload}.
    *
    * `{ loaded: total, total }` is reported once. It means every byte was
    * sent, not that the upload was accepted: the server may still refuse the
@@ -109,8 +107,20 @@ export class UploadsResource {
    * errors on the usual statuses.
    *
    * `options.onProgress` reports the bytes sent as they go up (see
-   * {@link UploadOptions}), and `options.signal` cancels the upload. Without
-   * them the request is exactly the one this method has always sent.
+   * {@link UploadOptions}), and `options.signal` cancels the upload.
+   *
+   * **Timing.** The upload is cut only when its bytes stop moving for the
+   * client's `uploadStallTimeoutMs` (60 s by default), never by how long it
+   * has taken, and the server then has `uploadAnswerTimeoutMs` (5 minutes by
+   * default) to answer. In a browser the request goes out with
+   * `XMLHttpRequest` to count the bytes, with or without `onProgress`, so a
+   * `fetch` given to the client is not called for it. Outside a browser it
+   * goes through `fetch` with the body as a counted stream where the
+   * runtime's own `fetch` takes one, and otherwise as it is (a `fetch` given
+   * to the client included), under one total limit: `uploadAnswerTimeoutMs`
+   * plus the body's size at 16 KB/s. A
+   * client created with an explicit `timeoutMs` keeps that limit from the
+   * start, as before.
    */
   async upload(file: File, options: UploadOptions = {}): Promise<UploadResult> {
     const { onProgress, signal } = options
@@ -170,6 +180,17 @@ export class UploadsResource {
    *
    * In a browser, storage must allow cross-origin `PUT` from the page's origin
    * for the large lane (the platform's own deployments do).
+   *
+   * **Timing.** A file of 500 MB or less is timed as {@link upload}. On the
+   * large lane every request that carries the file's bytes follows the same
+   * rule: each part is cut only when its bytes stop moving for
+   * `uploadStallTimeoutMs` (and is then tried again), and storage has
+   * `uploadAnswerTimeoutMs` to answer once its last byte is sent. Outside a
+   * browser a part goes whole (its address has its exact length signed in),
+   * so it is held to the total limit of an uncounted body (the answer
+   * allowance plus its size at 16 KB/s). `start` is an ordinary request
+   * under the client's `timeoutMs`, and `complete`, which processes the
+   * stored file, gets `uploadAnswerTimeoutMs`.
    */
   async uploadLarge(file: Blob & { readonly name?: string }, options: UploadLargeOptions = {}): Promise<UploadResult> {
     const filename = options.filename ?? (file.name && file.name.length > 0 ? file.name : "upload")
@@ -196,9 +217,11 @@ export class UploadsResource {
     const { token, partSize, partUrls } = started
     try {
       await this.sendParts(file, partSize, partUrls, options)
+      // `/complete` reads the stored file's length and makes its poster before
+      // it answers: the same work the small lane does after the last byte.
       const res = await this.client.request<{ data: UploadResult }>("POST", "/v1/uploads/large/complete", {
         body: { token },
-        timeoutMs: COMPLETE_TIMEOUT_MS,
+        timeoutMs: this.client.uploadAnswerTimeoutMs,
         ...(signal ? { signal } : {}),
       })
       return res.data
@@ -273,10 +296,9 @@ export class UploadsResource {
     for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
       signal?.throwIfAborted()
       try {
-        const init = { method: "PUT", body: part, ...(signal ? { signal } : {}) }
         // A try starts from nothing: what an earlier try sent must be sent again.
         onPartProgress?.(0)
-        const res = onPartProgress ? await xhrFetch(url, init, onPartProgress) : await this.client.fetch(url, init)
+        const res = await this.sendPart(url, part, signal, onPartProgress)
         if (res.ok) return
         lastStatus = res.status
         // A refusal (expired link, wrong signature) will not change on a retry.
@@ -288,6 +310,44 @@ export class UploadsResource {
     }
     throw new NodaroError(`Uploading part ${partNumber} failed${lastStatus ? ` (HTTP ${lastStatus})` : ""}`, "upload_part_failed", lastStatus)
   }
+  /**
+   * One try of a part: a `PUT` of its bytes to its signed storage address (no
+   * API headers), timed as an upload whatever the client's `timeoutMs` is. A
+   * stall aborts the try with an `AbortError` while `signal` is not aborted,
+   * so {@link putPart} tries it again. Outside a browser the part goes whole:
+   * its address has its exact length signed in.
+   */
+  private async sendPart(
+    url: string,
+    part: Blob,
+    signal: AbortSignal | undefined,
+    onPartProgress: ((loaded: number) => void) | undefined,
+  ): Promise<Response> {
+    const ac = new AbortController()
+    const abort = () => ac.abort(signal?.reason)
+    signal?.addEventListener("abort", abort, { once: true })
+    if (signal?.aborted) abort()
+    const clock = new UploadClock(() => ac.abort(), this.client.uploadStallTimeoutMs, this.client.uploadAnswerTimeoutMs)
+    try {
+      ac.signal.throwIfAborted()
+      return await sendCountedBody(
+        { url, method: "PUT", headers: {}, body: part, signal: ac.signal },
+        {
+          clock,
+          fetch: this.client.fetch,
+          // Read by bracket: the client keeps whether it was given a fetch private.
+          ownFetch: this.client["fetchOverride"] === undefined,
+          stream: false,
+          answerMs: this.client.uploadAnswerTimeoutMs,
+          ...(onPartProgress ? { onProgress: onPartProgress } : {}),
+        },
+      )
+    } finally {
+      clock.stop()
+      signal?.removeEventListener("abort", abort)
+    }
+  }
+
 
   /**
    * Copy a picture from a web address into your storage
@@ -329,7 +389,8 @@ export class UploadsResource {
    * library item.
    */
   uploadJson(json: Record<string, unknown> | readonly unknown[]): Promise<UploadJsonResult> {
-    return this.client.request<UploadJsonResult>("POST", "/v1/upload-json", { body: json })
+    // Up to 25 MB: timed as an upload (see {@link upload}), not from the start.
+    return this.client.request<UploadJsonResult>("POST", "/v1/upload-json", { body: json, upload: true })
   }
 }
 

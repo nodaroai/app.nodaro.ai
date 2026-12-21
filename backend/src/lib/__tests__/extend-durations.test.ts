@@ -60,6 +60,8 @@ describe("EXTEND_DURATION_SECONDS", () => {
     expect(EXTEND_DURATION_MAX_SEC).toBe(45)
     expect(EXTEND_DURATION_SECONDS["happywan-extend"]).toEqual(range(2, 45))
     expect(EXTEND_DURATION_SECONDS["happywan-prime-extend"]).toEqual(range(2, 45))
+    // Muse Video 2.0 Extend (decided 2026-12-20): 4–30 s, its catalog window.
+    expect(EXTEND_DURATION_SECONDS["muse-video-2-extend"]).toEqual(range(4, 30))
   })
 })
 

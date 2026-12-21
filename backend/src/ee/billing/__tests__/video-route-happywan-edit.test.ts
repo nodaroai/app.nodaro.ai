@@ -144,8 +144,12 @@ describe("the model's data says which task types its route takes", () => {
       for (const t of [undefined, null, "", "auto", "reference", "extend"]) expect(routeTakesReferenceTaskType(model, t), `${model} ${String(t)}`).toBe(true)
       expect(routeTakesReferenceTaskType(model, "edit")).toBe(false)
     }
+    // Muse Video 2.0 lists `reference` alone (decided 2026-12-20): its Extend
+    // Video run (`extend`) has no previous-video field on the route's request.
+    for (const t of [undefined, "auto", "reference"]) expect(routeTakesReferenceTaskType("muse-video-2", t), String(t)).toBe(true)
+    for (const t of ["extend", "edit"]) expect(routeTakesReferenceTaskType("muse-video-2", t), t).toBe(false)
     // A model that lists nothing takes every type, as before.
-    for (const model of ROUTABLE_VIDEO_MODELS.filter((m) => !m.startsWith("happywan"))) expect(routeTakesReferenceTaskType(model, "edit"), model).toBe(true)
+    for (const model of ROUTABLE_VIDEO_MODELS.filter((m) => !m.startsWith("happywan") && m !== "muse-video-2")) expect(routeTakesReferenceTaskType(model, "edit"), model).toBe(true)
   })
 
   it("the policy's choice: an edit is the default's under exclusive routing; a generation still routes", () => {

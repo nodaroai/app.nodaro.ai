@@ -147,3 +147,36 @@ describe("8K on the run strip", () => {
     expect(quickConfigSnapPatch(control, "2 MP", resolveQuickConfigOptions(control, stale), stale)).toEqual({ resolution: "1K" })
   })
 })
+
+// Seedream 5.5's 3K (decided 2026-12-19): offered on both of its models, used
+// only when picked, and offered by no other model.
+describe("Seedream 5.5's 3K in the editor", () => {
+  const control = getQuickConfigs("generate-image").find((q) => q.field === "resolution")!
+
+  it("the size menu and the run strip list 3K on both Seedream 5.5 models, and nowhere else", () => {
+    for (const provider of SEEDREAM_5_5) {
+      expect(IMAGE_RESOLUTION_OPTIONS[provider]!.map((o) => o.value), provider).toEqual(["1K", "1.5K", "2K", "3K"])
+      expect(resolveQuickConfigOptions(control, { provider }).map((o) => o.value), provider).toContain("3K")
+    }
+    for (const [provider, options] of Object.entries(IMAGE_RESOLUTION_OPTIONS)) {
+      if (SEEDREAM_5_5.includes(provider)) continue
+      expect(options.map((o) => o.value), provider).not.toContain("3K")
+    }
+  })
+
+  it("3K is kept on Seedream 5.5; 8K there snaps to 2K, not 3K", () => {
+    const kept = { provider: "seedream-5-5", resolution: "3K" }
+    expect(quickConfigSnapPatch(control, "3K", resolveQuickConfigOptions(control, kept), kept)).toBeUndefined()
+    const eight = { provider: "seedream-5-5", resolution: "8K" }
+    expect(quickConfigSnapPatch(control, "8K", resolveQuickConfigOptions(control, eight), eight)).toEqual({ resolution: "2K" })
+  })
+
+  it("a 3K left on a node moved to another model snaps as any size that model does not list", () => {
+    for (const provider of ["nano-banana-pro", "minimax-h3-image", "gpt-image-2"]) {
+      const three = { provider, resolution: "3K" }
+      const stale = { provider, resolution: "2 MP" }
+      expect(quickConfigSnapPatch(control, "3K", resolveQuickConfigOptions(control, three), three), provider)
+        .toEqual(quickConfigSnapPatch(control, "2 MP", resolveQuickConfigOptions(control, stale), stale))
+    }
+  })
+})

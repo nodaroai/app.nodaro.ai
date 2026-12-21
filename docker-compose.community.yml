@@ -238,6 +238,9 @@ services:
       RUN_MIGRATIONS_ON_BOOT: ${RUN_MIGRATIONS_ON_BOOT:-true}
       DATABASE_URL: ${DATABASE_URL:-postgres://postgres:nodaro-postgres-pw@db:5432/postgres}
       REDIS_URL: redis://redis:6379
+      # How long a request may take to arrive (headers + body), in ms. Empty =
+      # 330000; 0 = off. See docs/deployment.md.
+      HTTP_REQUEST_TIMEOUT_MS: ${HTTP_REQUEST_TIMEOUT_MS:-}
       INTERNAL_ORCHESTRATOR_SECRET: ${INTERNAL_ORCHESTRATOR_SECRET:-}
       # Instance encryption key (provider keys pasted on /setup, social OAuth
       # tokens). Leave empty and the app generates one on first boot and keeps

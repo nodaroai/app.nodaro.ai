@@ -20,7 +20,8 @@
  * serve Wan 3 on four axes, which is why this builder exists:
  *   - `duration` must be an INTEGER (the generic path sends `String(snapped)`,
  *     which the Wan schema rejects);
- *   - `resolution` is an UPPERCASE enum (480P/720P/1080P) while every Nodaro
+ *   - `resolution` is an UPPERCASE enum (480P/720P/1080P, and 4K on HappyWan
+ *     Prime, decided 2026-12-19) while every Nodaro
  *     vocabulary — catalog, credit composites, config panels — is lowercase, so
  *     the case normalization lives HERE, at the wire, and nowhere else;
  *   - the native-audio lever is `audio`, not `sound`/`generate_audio`;
@@ -32,8 +33,8 @@
  * alternate route is asked about and what it is sent come from this one
  * builder.
  */
-import { applyVideoAudioToggle, editTakesOneSourceVideo, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
-import { getModel } from "@nodaro/shared/model-catalog"
+import { applyVideoAudioToggle, editResolutionProblem, editTakesOneSourceVideo, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoHdrResolution, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
+import { getModel, videoAspectRatioThatRenders } from "@nodaro/shared/model-catalog"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
 
@@ -80,9 +81,15 @@ export interface Wan3RequestArgs {
   prompt: string
   /** Already snapped to the model's durations, or {@link WAN_3_AUTO_DURATION} on a model that takes an automatic length. */
   durationSec: number
-  /** Any spelling; an unknown or absent value pins the 720P default tier. */
+  /** Any spelling; an unknown or absent value pins the 720P default tier (4K only on a model that lists it). */
   resolution?: string
   aspectRatio?: string
+  /**
+   * The request's HDR setting (`"sdr"` | `"hdr"`). On a model with HDR
+   * (catalog `hdr`, HappyWan Prime: 4K only) a 4K run sends `dynamic_range`,
+   * `"hdr"` when it asks HDR, else `"sdr"`; every other run sends none.
+   */
+  dynamicRange?: string
   firstFrameUrl?: string
   lastFrameUrl?: string
   referenceImageUrls?: readonly string[]
@@ -114,12 +121,14 @@ export interface Wan3Request {
 }
 
 export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
+  const resolution = normalizeWan3Resolution(args.resolution, args.modelKey)
   const input: Record<string, unknown> = {
     prompt: args.prompt,
     // Case-insensitive normalize; an unknown or absent value pins the 720P
     // default tier, so the render can never exceed the tier the credit
     // identifier billed (billing collapses through the SAME shared default).
-    resolution: normalizeWan3Resolution(args.resolution),
+    // 4K only on a model whose catalog lists it (HappyWan Prime).
+    resolution,
     aspect_ratio: resolveWan3Aspect(args.modelKey, args.aspectRatio),
     // INTEGER on purpose — see the module docstring. -1 (the model picks the
     // length) only on a model that offers it; anything else non-positive takes
@@ -130,6 +139,11 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
     // KIE's own default is `true`; sent explicitly so the audit log and
     // deriveKieEgressDimensions see the value that actually rendered.
     audio: true,
+  }
+  // HDR (HappyWan Prime, decided 2026-12-19): only at 4K, where every run
+  // says its range; HDR asked at another size is refused before the hold.
+  if (resolution === "4K" && getModel(args.modelKey)?.hdr !== undefined) {
+    input.dynamic_range = videoHdrResolution(args.modelKey, "4k", args.dynamicRange) === "4k" ? "hdr" : "sdr"
   }
   // Neutral sound/generateAudio intent → Wan's own `audio` boolean, via the
   // single VIDEO_AUDIO_CAPABILITY dispatch point (field: "audio"). No intent
@@ -156,6 +170,7 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   if (loneLastFrame) {
     input.last_frame_url = args.lastFrameUrl!.trim()
     if (!args.omitSeed && args.seed !== undefined && args.seed >= 0) input.seed = args.seed
+    limitAspectRatioToRun(input, args.modelKey)
     return { input, droppedRefImages: 0, imageCap: limits.images }
   }
   const resolved = resolveSeedance2Inputs({
@@ -180,6 +195,11 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   if (resolved.mode === "reference" && REFERENCE_TASK_TYPE_PROVIDERS(args.modelKey)
     && (resolved.referenceImageUrls.length > 0 || resolved.referenceVideoUrls.length > 0 || resolved.referenceAudioUrls.length > 0)) {
     if (declaresEdit(args.modelKey, args.referenceTaskType, resolved.referenceVideoUrls.length)) {
+      // Backstop: an edit never renders a size the model only generates at
+      // (HappyWan Prime's 4K); every route and the workflow run refuse it
+      // before the hold (`editResolutionProblem`).
+      const sizeProblem = editResolutionProblem(args.modelKey, args.referenceTaskType, resolved.referenceVideoUrls.length, args.resolution)
+      if (sizeProblem) throw new Error(sizeProblem)
       // The edit's own shape (the schema: `adaptive` and `-1` only): the
       // output follows the clip it edits (decided 2026-12-09).
       input.reference_task_type = "edit"
@@ -205,10 +225,27 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
     input.aspect_ratio = WAN_3_EXTEND_ASPECT
   }
 
+  limitAspectRatioToRun(input, args.modelKey)
+
   // `reference_file_urls`, `reference_link_urls` and `nsfw_checker` are
   // deliberately never emitted (declared out of scope for this launch); nor
-  // HappyWan's `output_format` or `return_last_frame`.
+  // HappyWan's `output_format` (its default, mp4, is the only one 4K takes)
+  // or `return_last_frame`.
   return { input, droppedRefImages: resolved.droppedRefImages, imageCap: limits.images }
+}
+
+/**
+ * A ratio the model takes only at some sizes and with no frame (HappyWan
+ * Prime's `UHD` and `DCI`: 4K only, never with a first or last frame, decided
+ * 2026-12-19) is sent as asked only on such a run; any other run sends the
+ * ratio it renders instead (`videoAspectRatioThatRenders`, 16:9). The price
+ * never depends on the ratio.
+ */
+function limitAspectRatioToRun(input: Record<string, unknown>, modelKey: string): void {
+  if (typeof input.aspect_ratio !== "string") return
+  const framed = typeof input.first_frame_url === "string" || typeof input.last_frame_url === "string"
+  const resolution = typeof input.resolution === "string" ? input.resolution.toLowerCase() : undefined
+  input.aspect_ratio = videoAspectRatioThatRenders(modelKey, input.aspect_ratio, { resolution, framed })
 }
 
 /**

@@ -1,4 +1,5 @@
 import { interruptGoingLua } from "./run-scripts.js"
+import { interruptGoingExportsLua } from "./export-scripts.js"
 
 /**
  * The session store's atomic steps, as Lua run in Redis. Each one checks and
@@ -109,7 +110,11 @@ return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or '', crew}
  * the quotes, the spending limit, the run holding the tab and the person's run
  * flag are deleted. The runs' records are kept, read-only, as long as the
  * ended session itself (no run script writes to an ended session).
- * KEYS: session key, live key, adds key, crew key, runs key. ARGV: reason, by, now (ms), seconds to keep it.
+ * Of its exports (`export-scripts.ts`), every export still going ends
+ * `interrupted` (`session_ended`), and the person's allowance and the export
+ * holding the tab are deleted; the records are kept read-only the same hour.
+ * KEYS: session key, live key, adds key, crew key, runs key, exports key (an older process passes none).
+ * ARGV: reason, by, now (ms), seconds to keep it.
  * Answers {'ended', userId, pairHash}, {'already', reason, by} or {'missing'}.
  */
 export const END_SCRIPT = `
@@ -128,6 +133,10 @@ ${interruptGoingLua("KEYS[5]", "'session_ended'", "ARGV[3]")}
   end
   redis.call('HDEL', KEYS[5], unpack(spendable))
   redis.call('EXPIRE', KEYS[5], tonumber(ARGV[4]))
+end
+if KEYS[6] and redis.call('EXISTS', KEYS[6]) == 1 then
+${interruptGoingExportsLua("KEYS[6]", "'session_ended'", "ARGV[3]")}
+  redis.call('EXPIRE', KEYS[6], tonumber(ARGV[4]))
 end
 return {'ended', s[4] or '', s[5] or ''}
 `

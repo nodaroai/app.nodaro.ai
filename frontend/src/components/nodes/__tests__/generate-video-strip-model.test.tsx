@@ -178,3 +178,35 @@ describe("useGenerateVideoStripModel — a resolution that takes a start frame o
     store.edges = []
   })
 })
+
+// HDR below the sizes it renders (decided 2026-12-19): a size picked in the run
+// strip that HDR does not render turns HDR off and keeps the size picked —
+// never a pair the run refuses, never the size raised back.
+describe("useGenerateVideoStripModel — a size picked beside HDR", () => {
+  it("HappyWan Prime 4K + HDR → 1080p: HDR turns off, 1080p is kept", () => {
+    store.edges = []
+    store.updateNodeData.mockClear()
+    strip({ provider: "happywan-prime", resolution: "4k", dynamicRange: "hdr" }).onResolutionChange("1080p")
+    expect(store.updateNodeData).toHaveBeenCalledWith("n1", { resolution: "1080p", dynamicRange: undefined })
+  })
+
+  it("HappyWan Prime 4K + HDR stays 4K + HDR", () => {
+    store.updateNodeData.mockClear()
+    strip({ provider: "happywan-prime", resolution: "4k", dynamicRange: "hdr" }).onResolutionChange("4k")
+    expect(store.updateNodeData).toHaveBeenCalledWith("n1", { resolution: "4k" })
+  })
+
+  it("Kling 4.0: 1080p + HDR → 720p turns HDR off; → 4K keeps it", () => {
+    store.updateNodeData.mockClear()
+    strip({ provider: "kling-4", resolution: "1080p", dynamicRange: "hdr" }).onResolutionChange("720p")
+    expect(store.updateNodeData).toHaveBeenLastCalledWith("n1", { resolution: "720p", dynamicRange: undefined })
+    strip({ provider: "kling-4", resolution: "1080p", dynamicRange: "hdr" }).onResolutionChange("4k")
+    expect(store.updateNodeData).toHaveBeenLastCalledWith("n1", { resolution: "4k" })
+  })
+
+  it("a node without HDR writes the size alone", () => {
+    store.updateNodeData.mockClear()
+    strip({ provider: "happywan-prime", resolution: "4k" }).onResolutionChange("1080p")
+    expect(store.updateNodeData).toHaveBeenCalledWith("n1", { resolution: "1080p" })
+  })
+})

@@ -70,7 +70,11 @@ vi.mock("@/lib/supabase.js", () => {
 })
 
 // The rows the hold reads (DB-first at run time; here the approved figures).
-const ROWS = vi.hoisted((): Record<string, number> => ({ "kling-4:5s:1080p": 540, "kling-4:5s:4k": 1240, "kling-4-hdr:5s:1080p": 110, "kling-4-hdr:5s:4k": 180 }))
+const ROWS = vi.hoisted((): Record<string, number> => ({
+  "kling-4:5s:1080p": 540, "kling-4:5s:4k": 1240, "kling-4-hdr:5s:1080p": 110, "kling-4-hdr:5s:4k": 180,
+  // HappyWan Prime at 4K (decided 2026-12-19): its HDR add-on, 4K only.
+  "happywan-prime:5s:4k": 2122, "happywan-prime-hdr:5s:4k": 333, "happywan-prime:45s:4k": 19098, "happywan-prime-hdr:45s:4k": 2997,
+}))
 vi.mock("@/ee/billing/credits.js", () => ({
   CreditsService: {
     checkCredits: mockCheckCredits,
@@ -229,5 +233,39 @@ describe("node-executor — Kling 4.0 HDR hold", () => {
   it("an SDR run is held at the identifier's price, as before (no override)", async () => {
     dispatch({ resolution: "1080p" }, "kling-4:5s:1080p")
     await expect(heldOverride()).resolves.toBeUndefined()
+  })
+})
+
+describe("node-executor — HappyWan Prime HDR hold (4K only)", () => {
+  const prime: SimpleNode = { id: "n1", type: "generate-video", data: { provider: "happywan-prime" } }
+  const primeDispatch = (payload: Record<string, unknown>, modelIdentifier: string) => {
+    built.result = { jobName: "text-to-video", queueName: "video-generation", modelIdentifier, payload: { jobId: "test-job-id", provider: "happywan-prime", duration: 5, ...payload } }
+  }
+  const primeHeld = async (): Promise<number | undefined> => {
+    await expect(executeNode(prime, {}, [], [], {}, ctx)).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+    const options = mockReserveCredits.mock.calls[0]![5] as { creditOverride?: number } | undefined
+    return options?.creditOverride
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetAppSettings.mockResolvedValue({ cost_markup_percent: 0 })
+    mockCheckCredits.mockResolvedValue({ allowed: true, balance: 50_000, watermark: false })
+    mockReserveCredits.mockRejectedValue(new Error("reservation-sentinel"))
+  })
+
+  it("HDR at 4K: the clip's row plus the add-on's, on the output seconds", async () => {
+    primeDispatch({ resolution: "4k", dynamicRange: "hdr" }, "happywan-prime:5s:4k")
+    await expect(primeHeld()).resolves.toBe(2122 + 333)
+  })
+
+  it("Auto with HDR: both held at the longest clip, 45 s", async () => {
+    primeDispatch({ resolution: "4k", dynamicRange: "hdr", duration: -1 }, "happywan-prime:45s:4k")
+    await expect(primeHeld()).resolves.toBe(19098 + 2997)
+  })
+
+  it("an SDR run at 4K is held at the identifier's price (no override)", async () => {
+    primeDispatch({ resolution: "4k" }, "happywan-prime:5s:4k")
+    await expect(primeHeld()).resolves.toBeUndefined()
   })
 })

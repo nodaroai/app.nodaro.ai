@@ -100,6 +100,18 @@ function unionOf(models: readonly string[], lever: "aspectRatios" | "resolutions
   return values
 }
 
+/**
+ * The sizes of a fan-out a run gets only by naming them: those every model
+ * listing them offers only by name (`resolutionsByNameOnly`: Seedream 5.5's 3K).
+ */
+function byNameOnlyOf(models: readonly string[]): string[] {
+  const sizes = unionOf(models, "resolutions")
+  return sizes.filter((size) => models.every((model) => {
+    const entry = MODEL_CATALOG[model]
+    return !entry?.resolutions?.includes(size) || (entry.resolutionsByNameOnly ?? []).includes(size)
+  }))
+}
+
 /** A fan-out's levers, spelled the catalog way against every model's lists (the caller's, else the saved defaults). */
 export function fanOutLevers(
   models: readonly string[],
@@ -108,11 +120,12 @@ export function fanOutLevers(
 ): { aspectRatio?: string; resolution?: string; quality?: string } {
   const ratios = unionOf(models, "aspectRatios")
   const resolutions = unionOf(models, "resolutions")
+  const byNameOnly = byNameOnlyOf(models)
   const qualities = unionOf(models, "qualities")
   return {
     // The saved ratio is chosen before the fit: an unset ratio fits to 16:9, never to nothing.
     aspectRatio: normalizeAspectRatio(requestedAspectRatio(raw.aspect_ratio, saved.aspectRatio), ratios, "16:9"),
-    resolution: normalizeResolution(raw.resolution, resolutions) ?? normalizeResolution(saved.resolution, resolutions),
+    resolution: normalizeResolution(raw.resolution, resolutions, byNameOnly) ?? normalizeResolution(saved.resolution, resolutions, byNameOnly),
     quality: normalizeQuality(raw.quality, qualities) ?? normalizeQuality(saved.quality, qualities),
   }
 }

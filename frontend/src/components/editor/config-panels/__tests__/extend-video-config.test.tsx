@@ -13,6 +13,7 @@ import { render as rtlRender, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { tailExtendCreditId } from "@nodaro/shared/credits"
 import { EXTEND_VIDEO_MODELS } from "@nodaro/render-rules"
+import { isModelWithdrawn } from "@nodaro/shared/models"
 import type { ExtendVideoData } from "@/types/nodes"
 import type { ConfigProps } from "../types"
 
@@ -424,10 +425,13 @@ describe("ExtendVideoConfig — free credits", () => {
     const { container } = render(<ExtendVideoConfig data={data({ provider: "veo-extend" })} onUpdate={vi.fn()} {...EXTRA} />)
     const provider = container.querySelector('output[aria-label="Provider"]')!.closest("[data-testid=select]") as HTMLElement
     const rows = within(provider).getAllByRole("button")
-    expect(rows.map((r) => r.getAttribute("data-value"))).toEqual(EXTEND_VIDEO_MODELS.map((m) => m.value))
+    // Every row but a withdrawn model's (Muse Video 2.0, decided 2026-12-20), which no menu offers.
+    const offered = EXTEND_VIDEO_MODELS.filter((m) => !isModelWithdrawn(m.value))
+    expect(offered.length).toBe(EXTEND_VIDEO_MODELS.length - 1)
+    expect(rows.map((r) => r.getAttribute("data-value"))).toEqual(offered.map((m) => m.value))
     // Each one locked as an extension — not LTX 2.3 Pro by its generation model's shortest clip.
     expect(Object.fromEntries(rows.map((r) => [r.getAttribute("data-value"), r.getAttribute("data-locked")]))).toEqual(
-      Object.fromEntries(EXTEND_VIDEO_MODELS.map((m) => [m.value, EXTEND_LOCK])),
+      Object.fromEntries(offered.map((m) => [m.value, EXTEND_LOCK])),
     )
   })
 

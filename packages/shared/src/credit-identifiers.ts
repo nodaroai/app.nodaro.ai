@@ -338,8 +338,9 @@ export function normalizedImageGenModelId(opts: {
 /**
  * Whether "auto" on a Generate Image request can need its photo's size: the
  * model the snap runs against (`normalizedImageGenModelId` with the swap on)
- * has no native auto. Given the ASSEMBLED reference count, it asks about exactly
- * that model; without one — a write boundary, or a run before its references
+ * has no native auto, or none at the size asked (`resolution`: Seedream 5.5's
+ * edit at 3K). Given the ASSEMBLED reference count, it asks about exactly that
+ * model; without one — a write boundary, or a run before its references
  * assemble — about both the provider and its i2i sibling, since references may
  * yet attach.
  */
@@ -347,9 +348,11 @@ export function imageGenAutoAspectNeedsSourceImage(opts: {
   provider: unknown
   aspectRatio: unknown
   refCount?: number
+  /** The size the request asks, as it asks it (unset: the model's default). */
+  resolution?: unknown
 }): boolean {
   const asks = (refCount: number) =>
-    autoAspectNeedsSourceImage(normalizedImageGenModelId({ provider: opts.provider, refCount, swapToI2i: true }), opts.aspectRatio)
+    autoAspectNeedsSourceImage(normalizedImageGenModelId({ provider: opts.provider, refCount, swapToI2i: true }), opts.aspectRatio, opts.resolution)
   return opts.refCount === undefined ? asks(0) || asks(1) : asks(opts.refCount)
 }
 
@@ -579,7 +582,7 @@ function ltxPricedTier(
  */
 function wireNormalizedResolution(provider: string, resolution: string | undefined): string | undefined {
   // HappyWan's runner sends through the same normalizer (speaksWan3Request).
-  if (speaksWan3Request(provider)) return normalizeWan3Resolution(resolution).toLowerCase()
+  if (speaksWan3Request(provider)) return normalizeWan3Resolution(resolution, provider).toLowerCase()
   if (isViduQ4Provider(provider)) return normalizeViduQ4Resolution(resolution)
   if (isKling4Provider(provider)) return normalizeKling4Resolution(resolution)
   // Kling 4.0 Flash renders 720p whatever it is asked (its runner sends 720p).
@@ -995,7 +998,8 @@ function seedanceExtendWholeRunCreditId(
   duration: number | string | undefined,
   resolution: unknown,
 ): string {
-  const units = seedanceExtendUnits(sentSec, seedanceExtendAddedSec(provider, duration), provider)
+  // The weight is the one of the size the run renders (HappyWan Prime's 4K, decided 2026-12-19).
+  const units = seedanceExtendUnits(sentSec, seedanceExtendAddedSec(provider, duration), provider, tailExtendResolution(provider, resolution))
   return unitQuoteCreditId(seedanceExtendRateCreditId(resolution, provider), units)
 }
 

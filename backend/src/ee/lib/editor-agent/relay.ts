@@ -62,6 +62,7 @@ import {
   HARD_CAP_MS,
   INLINE_ANSWER_MAX_BYTES,
   MAX_ANSWER_BYTES,
+  EXPORT_COMMAND_KINDS,
   PENDING_TTL_S,
   RUN_COMMAND_KINDS,
   editorAgentNamespace,
@@ -109,12 +110,13 @@ export function neverReachedTab(outcome: RelayOutcome): outcome is Extract<Relay
   return outcome.status === "refused" && outcome.code === "tab_not_connected"
 }
 
-/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent, the run. */
+/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent, the run, the export. */
 export interface CommandIds {
   batchId?: string
   requestId?: string
   agent?: string
   runId?: string
+  exportId?: string
 }
 
 /**
@@ -198,7 +200,14 @@ export function commandIdsOf(args: Record<string, unknown>): CommandIds {
   const requestId = id(args.requestId)
   const agent = id(args.agent)
   const runId = id(args.runId)
-  return { ...(batchId ? { batchId } : {}), ...(requestId ? { requestId } : {}), ...(agent ? { agent } : {}), ...(runId ? { runId } : {}) }
+  const exportId = id(args.exportId)
+  return {
+    ...(batchId ? { batchId } : {}),
+    ...(requestId ? { requestId } : {}),
+    ...(agent ? { agent } : {}),
+    ...(runId ? { runId } : {}),
+    ...(exportId ? { exportId } : {}),
+  }
 }
 
 /** What an ambiguous outcome carries: the command's kind and ids, so its recovery can say where to look. */
@@ -242,8 +251,8 @@ export function createRelay(deps: {
    * The tab's answer as it came back, read as a `TabReply`. Only the replies route sends one, always readable;
    * anything else is never taken for the tab's own refusal (`error`: it did not carry the command out), so it never
    * gives back what a run command debited (decided 2026-12-12). It becomes this server's refusal instead: for a run
-   * command `outcome_unknown` with the command's kind and ids (the tab may have carried it out: the run is read
-   * first), for any other command `editor_error`, as such an answer always was.
+   * or export command `outcome_unknown` with the command's kind and ids (the tab may have carried it out: the run
+   * or the export is read first), for any other command `editor_error`, as such an answer always was.
    */
   const replyOf = (value: unknown, ambiguous: Details): TabReply => {
     const answer = objectOf(value)
@@ -260,7 +269,7 @@ export function createRelay(deps: {
         return { ok: false, refusal: { code: refusal.code, ...(details ? { details: details as Details } : {}) } }
       }
     }
-    return (RUN_COMMAND_KINDS as readonly unknown[]).includes(ambiguous.kind)
+    return ([...RUN_COMMAND_KINDS, ...EXPORT_COMMAND_KINDS] as readonly unknown[]).includes(ambiguous.kind)
       ? { ok: false, refusal: { code: "outcome_unknown", details: ambiguous } }
       : { ok: false, refusal: { code: "editor_error" } }
   }

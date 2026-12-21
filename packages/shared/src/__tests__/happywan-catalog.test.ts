@@ -34,7 +34,7 @@ import {
   GVP_SUPPORTED_PROVIDERS,
   GVP_EXTEND_PROVIDERS,
 } from "../model-constants.js"
-import { buildVideoCreditModelIdentifier, referenceVideoInputPartCreditId } from "../credit-identifiers.js"
+import { buildVideoCreditModelIdentifier, referenceVideoInputPartCreditId, videoHdrAddonCreditId } from "../credit-identifiers.js"
 
 /**
  * HappyWan / HappyWan Prime (decided 2026-12-09): a different model from Wan
@@ -61,8 +61,8 @@ describe("happywan / happywan-prime catalog", () => {
         expect(entry.maker).toBe("alibaba")
       })
 
-      it("lists resolutions ascending, with 720p the declared default", () => {
-        expect(entry.resolutions).toEqual(["480p", "720p", "1080p"])
+      it("lists resolutions ascending, with 720p the declared default (Prime adds 4K, decided 2026-12-19)", () => {
+        expect(entry.resolutions).toEqual(id === "happywan-prime" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p", "1080p"])
         expect(PRICING_DEFAULT_RESOLUTION[id]).toBe("720p")
       })
 
@@ -75,8 +75,10 @@ describe("happywan / happywan-prime catalog", () => {
         expect(entry.noSeed).toBe(true)
       })
 
-      it("takes the seven-ratio set, adaptive first and 21:9 included", () => {
-        expect(entry.aspectRatios).toEqual(["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
+      it("takes the seven-ratio set, adaptive first and 21:9 included (Prime adds its 4K frames UHD and DCI)", () => {
+        expect(entry.aspectRatios).toEqual(id === "happywan-prime"
+          ? ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "UHD", "DCI"]
+          : ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
       })
 
       it("declares frames, sound and references, but not video-reference (no edit / extend)", () => {
@@ -120,7 +122,7 @@ describe("happywan provider wiring", () => {
     it(`${id} prices per second: one tier per second 2-45 at three resolutions`, () => {
       expect(DURATION_PRICED_PROVIDERS.has(id)).toBe(true)
       expect(VIDEO_DURATION_TIERS[id]!.map((t) => t.maxSeconds)).toEqual(DURATIONS_2_TO_45)
-      expect(RESOLUTION_DURATION_PRICING[id]).toEqual(["480p", "720p", "1080p"])
+      expect(RESOLUTION_DURATION_PRICING[id]).toEqual(id === "happywan-prime" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p", "1080p"])
     })
 
     it(`${id} takes a lone last frame as a last frame, never folded into a reference`, () => {
@@ -205,7 +207,9 @@ describe("happywan credit identifiers — totality over (duration × resolution)
 
     it(`${id} prices an omitted or unsupported resolution at 720p, and every spelling as it renders`, () => {
       expect(build(id, 5)).toBe(`${id}:5s:720p`)
-      for (const bogus of ["4k", "2k", "360p", "not-a-resolution"]) expect(build(id, 5, bogus), bogus).toBe(`${id}:5s:720p`)
+      for (const bogus of ["2k", "360p", "not-a-resolution"]) expect(build(id, 5, bogus), bogus).toBe(`${id}:5s:720p`)
+      // 4K: Prime renders it in any 4K spelling (decided 2026-12-19); HappyWan renders 720p.
+      for (const fourK of ["4k", "4K", " 4K ", "2160p", "UHD"]) expect(build(id, 5, fourK), fourK).toBe(id === "happywan-prime" ? `${id}:5s:4k` : `${id}:5s:720p`)
       expect(build(id, 10, "1080P")).toBe(`${id}:10s:1080p`)
       expect(build(id, 10, " 480p ")).toBe(`${id}:10s:480p`)
     })
@@ -223,12 +227,14 @@ describe("happywan credit identifiers — totality over (duration × resolution)
     for (const id of IDS) {
       for (const row of MODEL_CATALOG[id].pricing ?? []) {
         if (row.identifier === id) continue
-        const m = /^(.+):(\d+)s:(\d+p)$/.exec(row.identifier)
+        const m = /^(.+):(\d+)s:(\d+p|4k)$/.exec(row.identifier)
         expect(m, row.identifier).not.toBeNull()
         const [, head, sec, res] = m!
         const built = head === "happywan-prime-ref-video"
           ? referenceVideoInputPartCreditId("happywan-prime", Number(sec), res)
-          : build(head!, Number(sec), res)
+          : head === "happywan-prime-hdr"
+            ? videoHdrAddonCreditId("happywan-prime", Number(sec), res, "hdr")
+            : build(head!, Number(sec), res)
         expect(built).toBe(row.identifier)
       }
     }

@@ -224,6 +224,18 @@ describe("sourceImageForAutoAspect", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("reads the source for 'auto' on Seedream 5.5's edit at 3K only, where its own auto is not taken (decided 2026-12-19)", async () => {
+    const png = await sharp(canvas(768, 1024)).png().toBuffer()
+    fetchMock.mockImplementation(async () => streamed(png).response)
+    expect(await sourceImageForAutoAspect("seedream-5-5-i2i", "auto", "https://cdn.example.com/s3k.png", false, "3K")).toEqual({ width: 768, height: 1024 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    for (const resolution of [undefined, "1K", "1.5K", "2K"]) {
+      expect(await sourceImageForAutoAspect("seedream-5-5-i2i", "auto", "https://cdn.example.com/s2k.png", false, resolution), String(resolution)).toBeUndefined()
+    }
+    expect(await sourceImageForAutoAspect("seedream-5-5-i2i", "3:4", "https://cdn.example.com/s2k.png", false, "3K")).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it("does not touch the network when the size would not be used", async () => {
     expect(await sourceImageForAutoAspect("gpt-image-2-5-flare-i2i", "auto", "https://cdn.example.com/s.png")).toBeUndefined()
     expect(await sourceImageForAutoAspect("gpt-image-2-i2i", "3:4", "https://cdn.example.com/s.png")).toBeUndefined()

@@ -70,6 +70,8 @@ describe("FrameFitFields", () => {
 
   it("hides delivery on a model with no reference-image support", () => {
     expect(supportsReferenceDelivery("veo3")).toBe(false)
+    // No frame field: its runner seats a start frame as a reference image itself.
+    expect(supportsReferenceDelivery("muse-video-2")).toBe(false)
     const { container } = mount({ provider: "veo3", resolution: undefined, aspectRatio: undefined })
     expect(container.querySelector('[data-select-id="frameFit"]')).not.toBeNull()
     expect(container.querySelector('[data-select-id="frameDelivery"]')).toBeNull()

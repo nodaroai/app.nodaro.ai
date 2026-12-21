@@ -2,17 +2,19 @@
  * Seedream 5.5: base credits per size and, on an edit, per input image.
  *
  * KIE bills a flat price per picture by its size — 3.6 KIE credits at 1K or
- * 1.5K, 6.3 at 2K — and an edit adds 1.44 for each input image (kie.ai's
- * product page and price list, read 2026-11-11; KIE's own example, a 2K edit
- * with two inputs, is 6.3 + 2 × 1.44 = 9.18). The parts are summed first and
+ * 1.5K, 6.3 at 2K, 14.2 at 3K — and an edit adds 1.44 for each input image
+ * (kie.ai's product page and price list, read 2026-11-11, 3K on 2026-12-19;
+ * KIE's own example, a 2K edit with two inputs, is 6.3 + 2 × 1.44 = 9.18).
+ * The parts are summed first and
  * rounded once, in hundredths of a KIE credit so the rounding is exact:
  * base = ceil(KIE credits × 2.5), the credit conversion (as
  * `gpt-image-2-6-pricing.ts`). The KIE figures are `SEEDREAM_5_5_KIE_HUNDREDTHS`
  * in providers/kie/models.ts, the ones the job's provider cost records.
  *
- * Text to image: 9 at 1K and 1.5K, 16 at 2K. An edit with n input images:
- * ceil((360 + 144n) × 25 / 1000) at 1K and 1.5K (1 → 13, 10 → 45),
- * ceil((630 + 144n) × 25 / 1000) at 2K (1 → 20, 10 → 52).
+ * Text to image: 9 at 1K and 1.5K, 16 at 2K, 36 at 3K. An edit with n input
+ * images: ceil((360 + 144n) × 25 / 1000) at 1K and 1.5K (1 → 13, 10 → 45),
+ * ceil((630 + 144n) × 25 / 1000) at 2K (1 → 20, 10 → 52),
+ * ceil((1420 + 144n) × 25 / 1000) at 3K (1 → 40, 10 → 72).
  */
 import {
   SEEDREAM_5_5_DEFAULT_RESOLUTION,

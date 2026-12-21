@@ -149,6 +149,8 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         `${editorAgentFeatureOn("runs") ? "run (the session's newest Edit with AI run: run_id and state, or null), person_run (true while the person's own run goes: none of yours can start), " : ""}` +
         // The version only where the deployment offers sessions on a version (project reads).
         `${projectsOn ? `version (a session opened on a version: asked, outcome and, when not_restored, reason; ${VERSION_OUTCOMES}), ` : ""}` +
+        // The exports only where the deployment offers them (editor_export exists only there).
+        `${editorAgentFeatureOn("export") ? "export (the session's newest export: export_id and state, or null), " : ""}` +
         `and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). ` +
         "Call it after opening a session until state is connected, and after editor_add_media until each item is added, placed or failed. Free.",
       inputSchema: { ...editorSessionArgs },

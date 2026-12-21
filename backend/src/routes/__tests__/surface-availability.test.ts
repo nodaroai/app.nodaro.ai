@@ -63,9 +63,14 @@ import { serveEveryHouseModel, serveNoHouseModel } from "../../test/house-models
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
+import { WITHDRAWN_MODEL_IDS } from "@nodaro/shared/models"
 
-/** The models nothing serves any more (GPT-6 Luna): refused on every install, so listed as denied on every install. */
-const NO_LONGER_SERVED = LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id)
+/**
+ * The models nothing serves any more (GPT-6 Luna) and the withdrawn ones (Muse
+ * Video 2.0 Extend, decided 2026-12-20): refused on every install, so listed as
+ * denied on every install.
+ */
+const NO_LONGER_SERVED = [...LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id), ...WITHDRAWN_MODEL_IDS]
 
 const USER = "user-1"
 const ADMIN = "admin-1"
@@ -120,7 +125,7 @@ describe("GET /v1/surface/availability", () => {
       })
     }
     expect([...ownLabelModelIds()]).toContain("nodaro-image-upscale")
-    expect(NO_LONGER_SERVED).toEqual(["gpt-6-luna"])
+    expect(NO_LONGER_SERVED).toEqual(["gpt-6-luna", "muse-video-2-extend"])
   })
 
   it("a model the admin switched off on its pricing row is denied for everyone — admins too", async () => {
@@ -135,7 +140,8 @@ describe("GET /v1/surface/availability", () => {
   it("a deployment that serves its house models lists none of them as denied", async () => {
     serveEveryHouseModel()
     try {
-      expect((await get(USER)).json().models).toEqual({ denied: NO_LONGER_SERVED, restricted: false, deniedModes: [] })
+      const models = (await get(USER)).json().models
+      expect({ ...models, denied: [...models.denied].sort() }).toEqual({ denied: [...NO_LONGER_SERVED].sort(), restricted: false, deniedModes: [] })
     } finally {
       serveNoHouseModel()
     }

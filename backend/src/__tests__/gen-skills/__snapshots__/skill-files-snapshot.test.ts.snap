@@ -315,7 +315,7 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 - \`flow_id\`",
   "node-data-shape": "**Type:** \`generate-video\`
 **Category:** ai
-**Credit cost:** \`11-20713\` charged on Nodaro Cloud — the price a run is charged is \`GET /v1/credits/model-cost?model=<model id>\` (MCP: \`list_models\`); \`GET /v1/nodes\` gives this node's figure live.
+**Credit cost:** \`11-21008\` charged on Nodaro Cloud — the price a run is charged is \`GET /v1/credits/model-cost?model=<model id>\` (MCP: \`list_models\`); \`GET /v1/nodes\` gives this node's figure live.
 **Inputs (target handles):** \`prompt\`, \`negative\`, \`startFrame\`, \`endFrame\`, \`imageReferences\`, \`videoReferences\`, \`audioReferences\`, \`assets\`, \`elements\`, \`look\`, \`settings\`
 **Outputs (source handles):** \`video\`
 
@@ -381,7 +381,7 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 - \`extraRefs?: readonly ExtraRef[]\`
 - \`videoPlayState?: "loop" | "paused" | "stopped"\`
 - \`pausedAtTime?: number\`
-- \`aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"\`
+- \`aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "Auto" | "auto"\`
 - \`keepOriginalSound?: boolean\`
 - \`dynamicRange?: "sdr" | "hdr"\`
 - \`referenceImageOrder?: readonly string[]\`
@@ -950,7 +950,7 @@ exports[`per-node skill file snapshots > image-to-video.md auto-gen blocks match
 - \`flow_id\`",
   "node-data-shape": "**Type:** \`image-to-video\`
 **Category:** ai
-**Credit cost:** \`11-20713\` charged on Nodaro Cloud — the price a run is charged is \`GET /v1/credits/model-cost?model=<model id>\` (MCP: \`list_models\`); \`GET /v1/nodes\` gives this node's figure live.
+**Credit cost:** \`11-21008\` charged on Nodaro Cloud — the price a run is charged is \`GET /v1/credits/model-cost?model=<model id>\` (MCP: \`list_models\`); \`GET /v1/nodes\` gives this node's figure live.
 **Inputs (target handles):** \`startFrame\`, \`endFrame\`, \`audio\`
 **Outputs (source handles):** \`video\`
 
@@ -974,7 +974,7 @@ exports[`per-node skill file snapshots > image-to-video.md auto-gen blocks match
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
 - \`activeResultIndex?: number\`
-- \`aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"\`
+- \`aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "UHD" | "DCI" | "adaptive" | "Auto" | "auto"\`
 - \`fps?: number\`
 - \`multiShot?: boolean\`
 - \`draft?: boolean\`

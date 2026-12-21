@@ -382,3 +382,25 @@ it("counts structured text toward the PixVerse V7 prompt limit", async () => {
   expect(hits).toHaveLength(0)
   expect(errorText(result)).toContain("20000")
 })
+
+// Decided 2026-12-19: UHD and DCI are HappyWan Prime's 4K frames. Asked of any
+// other model they are refused, as the routes refuse them, never fitted to
+// another ratio and never sent.
+describe("a named 4K frame on a model that does not list it", () => {
+  it.each([
+    ["generate_video", { model: "kling-4", aspect_ratio: "UHD" }],
+    ["generate_video", { model: "hailuo-2.3", aspect_ratio: "DCI", image_url: START }],
+    ["animate_image", { model: "kling-4", aspect_ratio: "DCI" }],
+  ] as const)("%s %o is refused before anything is sent", async (tool, args) => {
+    const { result, hits } = await run(tool, args)
+    expect(hits).toHaveLength(0)
+    expect(JSON.stringify(result)).toMatch(new RegExp(`does not render the ${args.aspect_ratio} frame`))
+    expect((result as { isError?: boolean }).isError).toBe(true)
+  })
+
+  it("HappyWan Prime is sent its own frame", async () => {
+    const { hits, hit } = await run("generate_video", { model: "happywan-prime", aspect_ratio: "UHD", resolution: "4k" })
+    expect(hits).toHaveLength(1)
+    expect(hit!.body).toMatchObject({ provider: "happywan-prime", aspectRatio: "UHD", resolution: "4k" })
+  })
+})

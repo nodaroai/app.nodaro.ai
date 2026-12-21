@@ -39,7 +39,7 @@ async function submit(opts: Flags, start: (client: Client) => Promise<{ jobId: s
 
 export function videoAnalysisCommand() {
   const cmd = new Command("video-analysis").description("analyze a video and write prompts from a completed analysis")
-  runFlags(cmd.command("analyze <url>").description("start Smart or Lite analysis"))
+  runFlags(cmd.command("analyze <url>").description("analyze a video with Lite (one tuned pass) or Smart (subscription required, multiple models and passes), both with automated checks"))
     .addOption(new Option("--quality <tier>").choices(["smart", "lite"]).default("smart"))
     .option("--youtube", "treat the URL as a page link")
     .option("--focus <text>", "analysis focus")

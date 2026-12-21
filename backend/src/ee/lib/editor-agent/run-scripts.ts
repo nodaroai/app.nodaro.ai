@@ -62,6 +62,7 @@
  *     never changes again.
  */
 
+import { exportHoldingLua } from "./export-scripts.js"
 import { ENDED_KEEP_S } from "./keys.js"
 
 /** The states a run's record ends in: it never changes after one but to refresh the same one. */
@@ -136,17 +137,19 @@ return {'set'}
 
 /**
  * Starts a run from its quote, in one step: the quote is there, unexpired and
- * made for this plan and video (its hash); no run holds the tab; then the
+ * made for this plan and video (its hash); no run holds the tab, nor an export
+ * an agent started (`export-scripts.ts`; a process older than exports passes
+ * no exports key); then the
  * quote is used up, and the run is made. Its total is debited against the
  * person's limit when what is left covers it (or it costs nothing): the run is
  * `starting`. Otherwise nothing is debited and the run waits for the person
  * (`awaiting_person`). A limit that cannot be read as a number is no limit:
  * nothing is debited, and the person is asked.
- * KEYS: session, runs. ARGV: quote id, plan hash, now (ms), run id, the run's
+ * KEYS: session, runs, exports (optional). ARGV: quote id, plan hash, now (ms), run id, the run's
  * meta JSON, the most runs kept.
  * Answers {'starting' | 'awaiting_person', left after (a number as text), limit set '1'/'0',
  * the limit (0 for none), spent after}, {'quote_expired'}, {'quote_mismatch'},
- * {'run_busy', run id}, {'missing'} or {'ended'}: the start's own figures, so
+ * {'run_busy', run id}, {'export_busy', export id}, {'missing'} or {'ended'}: the start's own figures, so
  * nothing is read between the start and the command that tells the tab.
  */
 export const RUN_START_SCRIPT = `${SESSION_OPEN("ARGV[3]")}
@@ -163,6 +166,10 @@ local active = redis.call('HGET', KEYS[2], 'active') or ''
 if active ~= '' then
   local st = redis.call('HGET', KEYS[2], f(active, 'state')) or ''
   if st ~= '' and not ENDS[st] then return {'run_busy', active} end
+end
+if KEYS[3] then
+${exportHoldingLua("KEYS[3]", "now")}
+  if exportHolding ~= '' then return {'export_busy', exportHolding} end
 end
 local total = tonumber(q.total)
 if not total or total < 0 then return {'quote_expired'} end

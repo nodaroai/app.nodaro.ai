@@ -39,14 +39,16 @@ const ALL_GRANTED: Scope[] = [
 ]
 /** Both editor-session scopes: every editor tool. */
 const EDITOR_GRANTED: Scope[] = ["editor:read", "editor:write"]
-/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, each alone, crews and runs, or all three. */
-type Feature = "crew" | "runs" | "projects"
+/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, each alone, crews and runs, the first three, or all four. */
+type Feature = "crew" | "runs" | "projects" | "export"
 const NO_FEATURES: ReadonlyArray<Feature> = []
 const CREW: ReadonlyArray<Feature> = ["crew"]
 const RUNS: ReadonlyArray<Feature> = ["runs"]
 const PROJECTS: ReadonlyArray<Feature> = ["projects"]
 const CREW_AND_RUNS: ReadonlyArray<Feature> = ["crew", "runs"]
 const ALL_FEATURES: ReadonlyArray<Feature> = ["crew", "runs", "projects"]
+const EXPORT: ReadonlyArray<Feature> = ["export"]
+const FOUR_FEATURES: ReadonlyArray<Feature> = ["crew", "runs", "projects", "export"]
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = JSON.parse(readFileSync(resolve(here, "fixtures/tool-surface.json"), "utf8")) as Record<string, string[]>
 
@@ -113,6 +115,12 @@ const GPT_IMAGE_2_5_MODELS_BYTES = 151
 // the model lists and capability text the video tools already carry; no tool
 // and no argument was added. Measured on the whole list: 591_261 − 591_106 = 155 B.
 const MUSE_VIDEO_2_MODEL_BYTES = 155
+//
+// RAISED 2026-12-20 by ONE Extend Video model and nothing else: Muse Video 2.0
+// Extend widens `extend_video`'s model list and the per-model lines its
+// arguments already carry (seconds, resolution, the URL models); no tool and no
+// argument was added. Measured on the whole list: 589_755 − 589_593 = 162 B.
+const MUSE_VIDEO_2_EXTEND_MODEL_BYTES = 162
 //
 // RAISED 2026-09-11 by ONE argument: `reference_video_captions` on
 // `generate_video`. The route (`/v1/text-to-video`) and the SDK have taken
@@ -2162,6 +2170,14 @@ const MCP_UPLOAD_LIMITS_BYTES = 1_788
 // change merged onto the video guidance for agents: 582_845 B in all, 38 B over the 582_807 B budget as it stood;
 // raised by 42 B, so the list keeps its 4 B of headroom. No tool reaches the per-tool budget.
 const VEO_EXTEND_LITE_BYTES = 42
+// RAISED by HappyWan Prime's 4K, HDR and named 4K frames (decided 2026-12-19): `generate_video` and
+// `animate_image` say in `aspect_ratio` that UHD and DCI (HappyWan Prime's 4K frames) are refused on any other
+// model rather than fitted to another ratio, `generate_video`'s `dynamic_range` says happywan-prime takes hdr at 4k,
+// and `extend_video` lists happywan-prime-extend with the models that extend at 4k. No tool was added and no
+// argument, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite on dev's tree
+// and on this change's: 589_438 B, then 589_619 B, 181 B more, with no headroom before it (dev's list sat exactly on
+// its budget), so none after it either. No tool reaches the per-tool budget.
+const HAPPYWAN_PRIME_4K_HDR_BYTES = 181
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2175,6 +2191,7 @@ export const TOOL_WIRE_BUDGET = {
     LANDING_CONTRACT_BYTES +
     GPT_IMAGE_2_5_MODELS_BYTES +
     MUSE_VIDEO_2_MODEL_BYTES +
+    MUSE_VIDEO_2_EXTEND_MODEL_BYTES +
     VIDEO_REFERENCE_CAPTIONS_BYTES +
     SUNO_V6_FAMILY_BYTES +
     SCENE3D_ADVISORY_REVIEW_BYTES +
@@ -2437,7 +2454,8 @@ export const TOOL_WIRE_BUDGET = {
     VIDEO_AGENT_GUIDANCE_BYTES +
     MCP_UPLOADS_MEDIA_BYTES +
     MCP_UPLOAD_LIMITS_BYTES +
-    VEO_EXTEND_LITE_BYTES,
+    VEO_EXTEND_LITE_BYTES +
+    HAPPYWAN_PRIME_4K_HDR_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }
@@ -2491,6 +2509,15 @@ describe("tool surface — exact membership per edition × scope grant", () => {
     ["cloud", "editor-crew-runs-projects", true, EDITOR_GRANTED, ALL_FEATURES],
     ["cloud", "all", true, ALL_GRANTED, ALL_FEATURES],
     ["cloud", "none", true, [] as Scope[], ALL_FEATURES],
+    // A deployment that turned exports on (EDITOR_AGENT_FEATURES=export) adds
+    // editor_export and editor_cancel_export for editor:read + editor:write,
+    // and editor_get_export alone for editor:read, on Cloud only; nothing else moves.
+    ["cloud", "editor-export", true, EDITOR_GRANTED, EXPORT],
+    ["cloud", "editor-read-export", true, ["editor:read"] as Scope[], EXPORT],
+    ["community", "editor", false, EDITOR_GRANTED, EXPORT],
+    ["cloud", "editor-crew-runs-projects-export", true, EDITOR_GRANTED, FOUR_FEATURES],
+    ["cloud", "all", true, ALL_GRANTED, FOUR_FEATURES],
+    ["cloud", "none", true, [] as Scope[], FOUR_FEATURES],
   ])("%s edition, %s scopes: the fixture names, nothing more, nothing less (features %j)", async (edition, grant, hasCredits, scopes, features) => {
     credits = hasCredits
     config.EDITOR_AGENT_FEATURES = [...features]
@@ -2523,7 +2550,7 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 
 // The editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
-// measures. They get a budget of their own, one per state of the crew, run and project switches (none, each alone, crews and runs, all three):
+// measures. They get a budget of their own, one per state of the crew, run, project and export switches (none, each alone, crews and runs, the first three, all four):
 // each tool under the per-tool cap, and the family under its size as measured
 // by this suite, with the same 85 B of headroom the list above keeps, so a
 // family that grows raises this on purpose.
@@ -2560,6 +2587,19 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 // - Every state grew by 84 B on 2026-12-15: open_editor_session's description
 //   names the recipe that teaches the whole path (get_recipe), listed wherever
 //   the tool is (12_039, 19_841, 18_600, 26_402, 16_181, 30_544 B).
+// - Exports on (EDITOR_AGENT_FEATURES lists `export`): the eleven tools,
+//   16_221 B (2026-12-18): editor_export (2_096 B), editor_get_export (1_193 B)
+//   and editor_cancel_export (909 B; the export id is checked when called, not
+//   listed as a pattern) join the family, and get_editor_session names the
+//   export (68 B).
+// - All four on: the nineteen tools, 34_726 B (2026-12-18), the largest still
+//   editor_show.
+// - Both grew by 194 B the same day: editor_export says an export waits ten
+//   minutes for the person and that after a Not now the session asks no more,
+//   and editor_get_export names the expired end (16_415, 34_920 B).
+// - Both grew by 244 B on 2026-12-20: editor_export, editor_get_export and
+//   editor_cancel_export say two asks the person leaves unanswered end asking in
+//   the session (16_659, 35_164 B).
 const EDITOR_RECIPE_POINTER_BYTES = 84
 const EDITOR_SESSION_TOOLS_BYTES = 11_955 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_757 + EDITOR_RECIPE_POINTER_BYTES + 85
@@ -2567,6 +2607,10 @@ const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_516 + EDITOR_RECIPE_POINTER_BYTE
 const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_318 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 16_097 + EDITOR_RECIPE_POINTER_BYTES + 85
 const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_460 + EDITOR_RECIPE_POINTER_BYTES + 85
+// - With the recipe pointer, measured after both landed (2026-12-20): exports on
+//   16_747 B, all four on 35_252 B.
+const EDITOR_SESSION_TOOLS_WITH_EXPORT_BYTES = 16_747 + 85
+const EDITOR_SESSION_TOOLS_WITH_FOUR_FEATURES_BYTES = 35_252 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([
@@ -2576,6 +2620,8 @@ describe("tool surface — wire budget (cloud, editor-session tools)", () => {
     ["crews and runs on", CREW_AND_RUNS, "cloud/editor-crew-runs", EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES],
     ["project reads on", PROJECTS, "cloud/editor-projects", EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES],
     ["all three on", ALL_FEATURES, "cloud/editor-crew-runs-projects", EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES],
+    ["exports on", EXPORT, "cloud/editor-export", EDITOR_SESSION_TOOLS_WITH_EXPORT_BYTES],
+    ["all four on", FOUR_FEATURES, "cloud/editor-crew-runs-projects-export", EDITOR_SESSION_TOOLS_WITH_FOUR_FEATURES_BYTES],
   ] as const)("%s: keeps every editor-session tool and the family under budget", async (_, features, fixture, budget) => {
     credits = true
     config.EDITOR_AGENT_FEATURES = [...features]

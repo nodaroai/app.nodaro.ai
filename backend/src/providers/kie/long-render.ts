@@ -7,8 +7,9 @@
  * Each model declares its own rate as data, `renderBudget` on its
  * `KieModelConfig` (models.ts), from a measured render: Seedance 2.5 at 4K,
  * Kling 4.0 at 4K or in HDR, and MAGI-2, HappyWan and HappyWan Prime at every
- * size. A model with none keeps the standard ceiling and the `kie-standard`
- * reconcile kind. A budget may give edits a curve of their own
+ * size, with a 4K rate of its own on HappyWan Prime (`renderBudget.fourK`,
+ * capped at `EDIT_WAIT_CAP_MS`). A model with none keeps the standard ceiling
+ * and the `kie-standard` reconcile kind. A budget may give edits a curve of their own
  * (`renderBudget.edit`, HappyWan's and Prime's), from measured edit renders:
  * such an edit waits what it waited before (the generation sizing) or its
  * curve's wait if that is longer, never past `EDIT_WAIT_CAP_MS`.
@@ -86,7 +87,7 @@ export function isLongKieVideoRender(model: string | undefined, resolution: unkn
   const budget = coveringBudget(model, resolution, dynamicRange)
   if (!budget || model === undefined) return false
   if (budget.longKind === "every-covered-run") return true
-  return attemptsFor(model, budget, duration, false, undefined, MAX_POLL_ATTEMPTS_VIDEO, pollDelay) > MAX_POLL_ATTEMPTS_VIDEO
+  return attemptsFor(model, budget, duration, false, undefined, MAX_POLL_ATTEMPTS_VIDEO, pollDelay, false, rendersAtFourK(model, resolution)) > MAX_POLL_ATTEMPTS_VIDEO
 }
 
 /**
@@ -150,9 +151,15 @@ function attemptsFor(
   defaultAttempts: number,
   pollDelayMs: (attempt: number) => number,
   curveEdit = false,
+  fourK = false,
 ): number {
   const seconds = budgetSeconds(model, duration, edit, referenceVideoSec)
   const generation = pollsFor(seconds * budget.secPerOutputSec * budget.margin * 1000, pollDelayMs)
+  // A 4K run on a model with a 4K rate of its own (`budget.fourK`), capped as an edit's curve is.
+  if (fourK && budget.fourK) {
+    const atFourK = pollsFor(seconds * budget.fourK.secPerOutputSec * budget.fourK.margin * 1000, pollDelayMs, EDIT_WAIT_CAP_MS)
+    return Math.max(defaultAttempts, generation, atFourK)
+  }
   if (!curveEdit || !budget.edit) return Math.max(defaultAttempts, generation)
   const editSeconds = budgetSeconds(model, duration, true, referenceVideoSec)
   const curve = pollsFor(editRenderSec(budget.edit, editSeconds) * budget.edit.margin * 1000, pollDelayMs, EDIT_WAIT_CAP_MS)
@@ -180,5 +187,5 @@ export function longRenderPollAttempts(
   const edit = context.edit === true || input.omni_reference_task_type === "edit"
   // A budget with an edit curve also reads HappyWan's own request key (`reference_task_type`, `buildWan3Request`).
   const curveEdit = budget.edit !== undefined && (edit || input.reference_task_type === "edit")
-  return attemptsFor(model, budget, input.duration, edit, context.referenceVideoSec, defaultAttempts, pollDelayMs, curveEdit)
+  return attemptsFor(model, budget, input.duration, edit, context.referenceVideoSec, defaultAttempts, pollDelayMs, curveEdit, rendersAtFourK(model, input.resolution))
 }

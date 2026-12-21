@@ -96,7 +96,7 @@ import {
 } from "@nodaro/shared/media"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { pricedAsId } from "../../lib/retired-price-id.js"
-import { isSmartCharge, analysisOffers, claimAnalysisOffer } from "../lib/analysis-offers.js"
+import { claimAnalysisOffer } from "../lib/analysis-offers.js"
 import { COVERED_METADATA_KEY, coveredMarkOf, type CoveredMark } from "../../lib/covered-step.js"
 import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credit-ids.js"
 import { nodaroTransparentAvailable } from "../../lib/nodaro-transparent-available.js"
@@ -592,6 +592,7 @@ export interface CreditCheckResult {
 }
 
 export interface UserBalance {
+  smartAnalysis?: boolean
   /** The free-credit video limits (`@nodaro/shared/free-video-limits`),
    *  present only when they apply to this account: it never paid. The editor,
    *  and any app on the SDK, locks the options the credit preflight would refuse. */
@@ -845,6 +846,21 @@ const HAPPYWAN_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
   "happywan-prime-extend:480p:per-2s": 100,
   "happywan-prime-extend:720p:per-2s": 201,
   "happywan-prime-extend:1080p:per-2s": 402,
+  // 4K (decided 2026-12-19, migration 975): only on a source that is already
+  // 4K (`seedanceExtend4kSourceProblem`), a second sent counting 0.608 of one
+  // added (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT`).
+  "happywan-prime-extend:4k:per-2s": 733,
+}
+
+/**
+ * Muse Video 2.0 Extend's rate row (decided 2026-12-20): Seedance 2.5
+ * Extend's row shape, the price of two seconds ADDED at Muse Video 2.0's own
+ * generation rate (15 a second at 720p, its only size). Its seconds sent are
+ * not charged (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, a weight of 0), so a run is
+ * this row × its seconds added ÷ 2: exactly 15 credits a second added.
+ */
+const MUSE_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
+  "muse-video-2-extend:720p:per-2s": 30,
 }
 
 /**
@@ -1877,7 +1893,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   //    to a whole second; Prime "at a separate input-video rate", the
   //    `happywan-prime-ref-video` rows below (29.88 / 62.16 / 139.8 a second). Not
   //    a "-ref" dimension: output + clips reach 90 s, past the 45 s rows.
-  //    Machine-generated with migrations 934 and 939 — never edit one value by hand.
+  //    Machine-generated with migrations 934, 939 and 975 (4K, its HDR add-on) — never edit one value by hand.
   "happywan": 278,            // (5s 720p default render)
   // 480p — 26.6 per second
   "happywan:2s:480p": 54, "happywan:3s:480p": 80, "happywan:4s:480p": 107, "happywan:5s:480p": 133, "happywan:6s:480p": 160,
@@ -1940,6 +1956,16 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "happywan-prime:32s:1080p": 7456, "happywan-prime:33s:1080p": 7689, "happywan-prime:34s:1080p": 7922, "happywan-prime:35s:1080p": 8155, "happywan-prime:36s:1080p": 8388,
   "happywan-prime:37s:1080p": 8621, "happywan-prime:38s:1080p": 8854, "happywan-prime:39s:1080p": 9087, "happywan-prime:40s:1080p": 9320, "happywan-prime:41s:1080p": 9553,
   "happywan-prime:42s:1080p": 9786, "happywan-prime:43s:1080p": 10019, "happywan-prime:44s:1080p": 10252, "happywan-prime:45s:1080p": 10485,
+  // 4K — 424.4 per second (decided 2026-12-19, migration 975)
+  "happywan-prime:2s:4k": 849, "happywan-prime:3s:4k": 1274, "happywan-prime:4s:4k": 1698, "happywan-prime:5s:4k": 2122, "happywan-prime:6s:4k": 2547,
+  "happywan-prime:7s:4k": 2971, "happywan-prime:8s:4k": 3396, "happywan-prime:9s:4k": 3820, "happywan-prime:10s:4k": 4244, "happywan-prime:11s:4k": 4669,
+  "happywan-prime:12s:4k": 5093, "happywan-prime:13s:4k": 5518, "happywan-prime:14s:4k": 5942, "happywan-prime:15s:4k": 6366, "happywan-prime:16s:4k": 6791,
+  "happywan-prime:17s:4k": 7215, "happywan-prime:18s:4k": 7640, "happywan-prime:19s:4k": 8064, "happywan-prime:20s:4k": 8488, "happywan-prime:21s:4k": 8913,
+  "happywan-prime:22s:4k": 9337, "happywan-prime:23s:4k": 9762, "happywan-prime:24s:4k": 10186, "happywan-prime:25s:4k": 10610, "happywan-prime:26s:4k": 11035,
+  "happywan-prime:27s:4k": 11459, "happywan-prime:28s:4k": 11884, "happywan-prime:29s:4k": 12308, "happywan-prime:30s:4k": 12732, "happywan-prime:31s:4k": 13157,
+  "happywan-prime:32s:4k": 13581, "happywan-prime:33s:4k": 14006, "happywan-prime:34s:4k": 14430, "happywan-prime:35s:4k": 14854, "happywan-prime:36s:4k": 15279,
+  "happywan-prime:37s:4k": 15703, "happywan-prime:38s:4k": 16128, "happywan-prime:39s:4k": 16552, "happywan-prime:40s:4k": 16976, "happywan-prime:41s:4k": 17401,
+  "happywan-prime:42s:4k": 17825, "happywan-prime:43s:4k": 18250, "happywan-prime:44s:4k": 18674, "happywan-prime:45s:4k": 19098,
   // 480p — 29.88 per second
   "happywan-prime-ref-video:2s:480p": 60, "happywan-prime-ref-video:3s:480p": 90, "happywan-prime-ref-video:4s:480p": 120, "happywan-prime-ref-video:5s:480p": 150, "happywan-prime-ref-video:6s:480p": 180,
   "happywan-prime-ref-video:7s:480p": 210, "happywan-prime-ref-video:8s:480p": 240, "happywan-prime-ref-video:9s:480p": 269, "happywan-prime-ref-video:10s:480p": 299, "happywan-prime-ref-video:11s:480p": 329,
@@ -1970,6 +1996,30 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "happywan-prime-ref-video:32s:1080p": 4474, "happywan-prime-ref-video:33s:1080p": 4614, "happywan-prime-ref-video:34s:1080p": 4754, "happywan-prime-ref-video:35s:1080p": 4893, "happywan-prime-ref-video:36s:1080p": 5033,
   "happywan-prime-ref-video:37s:1080p": 5173, "happywan-prime-ref-video:38s:1080p": 5313, "happywan-prime-ref-video:39s:1080p": 5453, "happywan-prime-ref-video:40s:1080p": 5592, "happywan-prime-ref-video:41s:1080p": 5732,
   "happywan-prime-ref-video:42s:1080p": 5872, "happywan-prime-ref-video:43s:1080p": 6012, "happywan-prime-ref-video:44s:1080p": 6152, "happywan-prime-ref-video:45s:1080p": 6291,
+  // 4K — 258 per second (decided 2026-12-19, migration 975)
+  "happywan-prime-ref-video:2s:4k": 516, "happywan-prime-ref-video:3s:4k": 774, "happywan-prime-ref-video:4s:4k": 1032, "happywan-prime-ref-video:5s:4k": 1290, "happywan-prime-ref-video:6s:4k": 1548,
+  "happywan-prime-ref-video:7s:4k": 1806, "happywan-prime-ref-video:8s:4k": 2064, "happywan-prime-ref-video:9s:4k": 2322, "happywan-prime-ref-video:10s:4k": 2580, "happywan-prime-ref-video:11s:4k": 2838,
+  "happywan-prime-ref-video:12s:4k": 3096, "happywan-prime-ref-video:13s:4k": 3354, "happywan-prime-ref-video:14s:4k": 3612, "happywan-prime-ref-video:15s:4k": 3870, "happywan-prime-ref-video:16s:4k": 4128,
+  "happywan-prime-ref-video:17s:4k": 4386, "happywan-prime-ref-video:18s:4k": 4644, "happywan-prime-ref-video:19s:4k": 4902, "happywan-prime-ref-video:20s:4k": 5160, "happywan-prime-ref-video:21s:4k": 5418,
+  "happywan-prime-ref-video:22s:4k": 5676, "happywan-prime-ref-video:23s:4k": 5934, "happywan-prime-ref-video:24s:4k": 6192, "happywan-prime-ref-video:25s:4k": 6450, "happywan-prime-ref-video:26s:4k": 6708,
+  "happywan-prime-ref-video:27s:4k": 6966, "happywan-prime-ref-video:28s:4k": 7224, "happywan-prime-ref-video:29s:4k": 7482, "happywan-prime-ref-video:30s:4k": 7740, "happywan-prime-ref-video:31s:4k": 7998,
+  "happywan-prime-ref-video:32s:4k": 8256, "happywan-prime-ref-video:33s:4k": 8514, "happywan-prime-ref-video:34s:4k": 8772, "happywan-prime-ref-video:35s:4k": 9030, "happywan-prime-ref-video:36s:4k": 9288,
+  "happywan-prime-ref-video:37s:4k": 9546, "happywan-prime-ref-video:38s:4k": 9804, "happywan-prime-ref-video:39s:4k": 10062, "happywan-prime-ref-video:40s:4k": 10320, "happywan-prime-ref-video:41s:4k": 10578,
+  "happywan-prime-ref-video:42s:4k": 10836, "happywan-prime-ref-video:43s:4k": 11094, "happywan-prime-ref-video:44s:4k": 11352, "happywan-prime-ref-video:45s:4k": 11610,
+  // HappyWan Prime HDR (decided 2026-12-19, migration 975): its OWN add-on
+  //    line on the OUTPUT seconds only, beside the clip's 4K row, as Kling
+  //    4.0's (`videoHdrAddonCreditId`, catalog `hdr`): 66.6 per second,
+  //    rounded up. Never on the reference clips' input part.
+  // 4K — 66.6 per second
+  "happywan-prime-hdr:2s:4k": 134, "happywan-prime-hdr:3s:4k": 200, "happywan-prime-hdr:4s:4k": 267, "happywan-prime-hdr:5s:4k": 333, "happywan-prime-hdr:6s:4k": 400,
+  "happywan-prime-hdr:7s:4k": 467, "happywan-prime-hdr:8s:4k": 533, "happywan-prime-hdr:9s:4k": 600, "happywan-prime-hdr:10s:4k": 666, "happywan-prime-hdr:11s:4k": 733,
+  "happywan-prime-hdr:12s:4k": 800, "happywan-prime-hdr:13s:4k": 866, "happywan-prime-hdr:14s:4k": 933, "happywan-prime-hdr:15s:4k": 999, "happywan-prime-hdr:16s:4k": 1066,
+  "happywan-prime-hdr:17s:4k": 1133, "happywan-prime-hdr:18s:4k": 1199, "happywan-prime-hdr:19s:4k": 1266, "happywan-prime-hdr:20s:4k": 1332, "happywan-prime-hdr:21s:4k": 1399,
+  "happywan-prime-hdr:22s:4k": 1466, "happywan-prime-hdr:23s:4k": 1532, "happywan-prime-hdr:24s:4k": 1599, "happywan-prime-hdr:25s:4k": 1665, "happywan-prime-hdr:26s:4k": 1732,
+  "happywan-prime-hdr:27s:4k": 1799, "happywan-prime-hdr:28s:4k": 1865, "happywan-prime-hdr:29s:4k": 1932, "happywan-prime-hdr:30s:4k": 1998, "happywan-prime-hdr:31s:4k": 2065,
+  "happywan-prime-hdr:32s:4k": 2132, "happywan-prime-hdr:33s:4k": 2198, "happywan-prime-hdr:34s:4k": 2265, "happywan-prime-hdr:35s:4k": 2331, "happywan-prime-hdr:36s:4k": 2398,
+  "happywan-prime-hdr:37s:4k": 2465, "happywan-prime-hdr:38s:4k": 2531, "happywan-prime-hdr:39s:4k": 2598, "happywan-prime-hdr:40s:4k": 2664, "happywan-prime-hdr:41s:4k": 2731,
+  "happywan-prime-hdr:42s:4k": 2798, "happywan-prime-hdr:43s:4k": 2864, "happywan-prime-hdr:44s:4k": 2931, "happywan-prime-hdr:45s:4k": 2997,
   // ── Vidu Q4 (KIE vidu-q4/image-to-video + vidu-q4/reference-to-video) ──
   //    ONE per-second ladder for both endpoints and for audio on or off:
   //    credits = the tier's per-second base rate × seconds, rounded UP to the
@@ -2761,6 +2811,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   ...SEEDANCE_25_EXTEND_FULL_WINDOW_ROWS,
   ...SEEDANCE_25_FLASH_EXTEND_RATE_ROWS,
   ...HAPPYWAN_EXTEND_RATE_ROWS,
+  ...MUSE_EXTEND_RATE_ROWS,
   ...GEMINI_OMNI_EXTEND_RATE_ROWS,
   // ── Seedance 2.0 Extend — one row per second added (4–15s) × resolution,
   //    held to the seedance-2 reference-video price the same way. ──
@@ -5471,12 +5522,6 @@ export class CreditsService {
     const pools = spendableBalance(profile, webFree)
     const { subscriptionCredits, topupCredits } = pools
     // A covered first Remake run's own step may also draw on its cover (684).
-    if (isSmartCharge(modelIdentifier) && gates.personalBalance && pools.totalBalance < pricing.creditCost) {
-      const offer = await analysisOffers(userId, surface?.billingContext)
-      if (pricing.creditCost < (offer?.smartCeiling ?? 0)) {
-        return { allowed: true, required: Math.max(0, pools.totalBalance), watermark }
-      }
-    }
     const totalBalance = pools.totalBalance + Math.max(0, surface?.firstRemakeCover ?? 0)
 
     // Check if user has enough credits. BYPASSED for a workspace payer: the
@@ -5765,7 +5810,7 @@ export class CreditsService {
     if (covered && (options?.oncePerJob || options?.sideHold)) throw new Error("A covered step holds nothing: it takes no job-once or side hold")
     if ((options?.oncePerJob || options?.sideHold) && pricing.creditCost <= 0) throw new Error("Job reservations require positive configured credits")
     if (!ws && !dep && !covered && !options?.sideHold && !options?.oncePerJob && pricing.creditCost > 0
-        && (isSmartCharge(modelIdentifier) || options?.analysisPromptSource)) {
+        && options?.analysisPromptSource) {
       const creditCost = await claimAnalysisOffer(userId, jobId, pricing.creditCost, options?.analysisPromptSource)
       pricing = { ...pricing, creditCost }
     }

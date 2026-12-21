@@ -9,7 +9,8 @@
  *   editor can do: the parts it would cost and what each needs.
  * - Start: the quote is worked out again; a changed one is refused with the
  *   new one. One run at a time: the person's own, or one waiting for them,
- *   makes it `run_busy`. A start the person's limit covers goes at once; one it
+ *   makes it `run_busy`; an agent's export held in the tab makes it
+ *   `export_busy`. A start the person's limit covers goes at once; one it
  *   does not waits for them: the limit dialog names the app, what the run will
  *   do and its price, and the run starts only once their Allow set a limit the
  *   server says covers it. "Not now" declines it.
@@ -233,6 +234,8 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
       if (held) return refuse("run_busy", "An agent's Edit with AI run is already going in the editor tab.", { runId: held })
       const now = latest.current.session
       if (now.running || now.busy) return refuse("run_busy", "The person's own Edit with AI run is going in the editor tab.", { by: "person" })
+      const exporting = port.exportHeld()
+      if (exporting) return refuse("export_busy", "An agent's export is waiting or going in the editor tab.", { exportId: exporting })
       return null
     }
     return {
@@ -292,6 +295,7 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
         return refuse("run_not_found", "The editor tab does not hold that run.", { runId })
       },
       held: () => activeRef.current?.runId ?? waitingRef.current?.runId ?? null,
+      personBusy: () => latest.current.session.running || latest.current.session.busy,
       stopAgentRuns: () => {
         showWaiting(null)
         // Nothing more goes out for any run of the session's, an ended one's last report included.

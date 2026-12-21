@@ -18,6 +18,12 @@
  */
 import { readBinaryResponse } from "./binary-response.js"
 import { canReportUploadProgress, xhrFetch, type UploadProgressListener } from "./xhr-transport.js"
+import {
+  DEFAULT_UPLOAD_ANSWER_TIMEOUT_MS,
+  DEFAULT_UPLOAD_STALL_TIMEOUT_MS,
+  sendCountedBody,
+  UploadClock,
+} from "./upload-transport.js"
 import { throwFromResponse } from "./errors.js"
 import { TOKEN_REJECTED_WAIT_MS, type Auth } from "./auth.js"
 import type { DeveloperAppKind, DeveloperAppScope } from "./resources/developer-apps.js"
@@ -65,8 +71,34 @@ export interface ClientOptions {
   auth: Auth
   /** Optional fetch override (for tests or custom transports). */
   fetch?: typeof fetch
-  /** Default request timeout in ms. Default 60s. */
+  /**
+   * Default request timeout in ms, counted from the start of the request.
+   * Default 60s.
+   *
+   * A request that carries a file (`uploads.upload`, `uploads.uploadLarge`,
+   * `uploads.uploadJson` and every other multipart call) is not held to it by
+   * default: it is cut only when its bytes stop moving
+   * ({@link uploadStallTimeoutMs}), and the server then has
+   * {@link uploadAnswerTimeoutMs} to answer. Setting `timeoutMs` yourself
+   * keeps such a request to it as before: a limit from the start (restarted
+   * by the bytes going up when you pass an upload's `onProgress` in a
+   * browser).
+   */
   timeoutMs?: number
+  /**
+   * An upload is cut when none of its bytes have been sent for this long, in
+   * ms. Default 60s. Applies to every request that carries a file, unless
+   * `timeoutMs` is set (see {@link timeoutMs}); a part of a large upload
+   * (`uploads.uploadLarge`) that stalls is tried again.
+   */
+  uploadStallTimeoutMs?: number
+  /**
+   * How long the server has to answer once the last byte of an upload is sent,
+   * in ms. Default 5 minutes: a large video may be remuxed, converted and
+   * thumbnailed before the answer. Also the wait for `uploads.uploadLarge`'s
+   * final step, which does that work on the stored file.
+   */
+  uploadAnswerTimeoutMs?: number
   /**
    * Overrides the `X-Nodaro-Client` label. Defaults to `sdk/<version>`.
    *
@@ -95,19 +127,26 @@ interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined>
   headers?: Record<string, string>
   signal?: AbortSignal
-  /** This request's timeout in ms, in place of the client's `timeoutMs`. */
+  /**
+   * This request's timeout in ms, in place of the client's `timeoutMs`. Like
+   * the client's own when set explicitly, it holds a body-carrying request to
+   * a limit from the start.
+   */
   timeoutMs?: number
+  /**
+   * Times this request as an upload (the stall limit while its body goes up,
+   * then the answer allowance) though its body is JSON: for a large document.
+   * A `FormData` body is always timed so.
+   */
+  upload?: boolean
   /**
    * Called with the request body's bytes sent so far and its total size (0
    * when the runtime cannot tell) as the body goes up. `fetch` cannot report
    * that, so where `XMLHttpRequest` exists (a browser) the request is sent
    * with it instead: the same URL, method, headers, body, abort and typed
-   * errors, but a `fetch` given to the client is not called for it. Its
-   * timeout counts from the last bytes sent rather than from the start, so a
-   * long upload is cut only when it stalls (and the server has the timeout to
-   * answer once the last byte is sent). Where `XMLHttpRequest` is missing
-   * (Node), the request goes through `fetch` as always, with the timeout from
-   * the start, and this is never called.
+   * errors, but a `fetch` given to the client is not called for it. Where
+   * `XMLHttpRequest` is missing (Node), it is never called. How the request is
+   * timed is the same with or without it; see {@link ClientOptions.timeoutMs}.
    */
   onUploadProgress?: UploadProgressListener
 }
@@ -172,6 +211,12 @@ export class NodaroClientCore {
   readonly baseUrl: string
   readonly auth: Auth
   readonly timeoutMs: number
+  /** No bytes of an upload sent for this long cuts it (ms); see {@link ClientOptions.uploadStallTimeoutMs}. */
+  readonly uploadStallTimeoutMs: number
+  /** The server's time to answer once an upload's last byte is sent (ms); see {@link ClientOptions.uploadAnswerTimeoutMs}. */
+  readonly uploadAnswerTimeoutMs: number
+  /** Whether `timeoutMs` was given (it then holds uploads to a limit from the start). */
+  private readonly timeoutMsExplicit: boolean
   /** Value sent as `X-Nodaro-Client`; recorded by the backend as job provenance. */
   readonly clientLabel: string
   /** Whether to actually send it — see the note on {@link CLIENT_HEADER}. */
@@ -196,6 +241,9 @@ export class NodaroClientCore {
     this.auth = opts.auth
     this.fetchOverride = opts.fetch
     this.timeoutMs = opts.timeoutMs ?? 60_000
+    this.timeoutMsExplicit = opts.timeoutMs !== undefined
+    this.uploadStallTimeoutMs = opts.uploadStallTimeoutMs ?? DEFAULT_UPLOAD_STALL_TIMEOUT_MS
+    this.uploadAnswerTimeoutMs = opts.uploadAnswerTimeoutMs ?? DEFAULT_UPLOAD_ANSWER_TIMEOUT_MS
     this.clientLabel = opts.clientLabel ?? `sdk/${SDK_VERSION}`
     this.workspaceId = opts.workspaceId
     // Explicit label = deliberate opt-in, always sent. The default is suppressed
@@ -209,6 +257,9 @@ export class NodaroClientCore {
    * inside the abort timer, so `timeoutMs` bounds the body download too (a
    * stalled CSV stream aborts, it does not hang forever). Both the JSON path
    * ({@link request}) and the text path ({@link requestText}) go through here.
+   *
+   * A request that carries a file is timed by {@link UploadClock} instead
+   * (see `upload-transport.ts`), unless a `timeoutMs` was set explicitly.
    */
   private async send<T>(
     method: string,
@@ -237,7 +288,12 @@ export class NodaroClientCore {
 
     const ac = new AbortController()
     const timeoutMs = options.timeoutMs ?? this.timeoutMs
-    let timeoutId = setTimeout(() => ac.abort(), timeoutMs)
+    const explicitTimeout = options.timeoutMs !== undefined || this.timeoutMsExplicit
+    const carriesUpload = isFormData || (options.upload === true && options.body !== undefined)
+    const clock = carriesUpload && !explicitTimeout
+      ? new UploadClock(() => ac.abort(), this.uploadStallTimeoutMs, this.uploadAnswerTimeoutMs)
+      : undefined
+    let timeoutId = clock ? undefined : setTimeout(() => ac.abort(), timeoutMs)
     const abort = () => ac.abort(options.signal?.reason)
     options.signal?.addEventListener("abort", abort, { once: true })
     if (options.signal?.aborted) abort()
@@ -256,7 +312,19 @@ export class NodaroClientCore {
         signal: ac.signal,
       }
       const onUploadProgress = options.onUploadProgress
-      const res = onUploadProgress && canReportUploadProgress()
+      const res = clock
+        ? await sendCountedBody(
+            { url, method, headers, body: init.body!, signal: ac.signal },
+            {
+              clock,
+              fetch: this.fetch,
+              ownFetch: this.fetchOverride === undefined,
+              stream: true,
+              answerMs: this.uploadAnswerTimeoutMs,
+              ...(onUploadProgress ? { onProgress: onUploadProgress } : {}),
+            },
+          )
+        : onUploadProgress && canReportUploadProgress()
         ? await xhrFetch(url, init, (loaded, total) => {
             // Bytes are moving: the timeout starts again from them.
             clearTimeout(timeoutId)
@@ -278,6 +346,7 @@ export class NodaroClientCore {
 
       return await read(res)
     } finally {
+      clock?.stop()
       clearTimeout(timeoutId)
       options.signal?.removeEventListener("abort", abort)
     }

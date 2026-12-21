@@ -55,15 +55,19 @@ import {
   GVP_PROVIDERS,
   EVP_PROVIDERS,
   GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK,
-  getAspectRatiosForVideoModel,
+  gvpAspectRatioOptions,
+  gvpAspectRatioRunsAs,
+  getAspectRatiosForVideoRun,
   getDurationsForVideoModel,
-  getVideoResolutionOptions,
+  getVideoEditResolutionOptions,
   gvpVideoResolutionOptions,
   GVP_RETAINED_RESOLUTION_OPTIONS,
   VIDEO_RESOLUTION_OPTIONS,
   VIDEO_FPS_OPTIONS,
   isMenuRowWithheld,
 } from "@/components/editor/config-panels/model-options"
+import { useAnalysisAccess } from "@/hooks/use-analysis-access"
+import { rememberAnalysisMode } from "@/lib/analysis-mode"
 import { availableReasoningEfforts, defaultReasoningEffort, DESCRIBE_TO_PICKER_MODELS, LLM_FEATURE_DEFAULTS, LLM_MODELS, type LlmFeature, type LlmModelDef, orderedLlmModels, VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, DEFAULT_VIDEO_ANALYSIS_TIER } from "@nodaro/shared/llm-models"
 import {
   isSeedanceVideoEditProvider,
@@ -100,9 +104,10 @@ import {
   videoUpscaleResolutionsFor,
   getModel,
   videoDurationsAt,
+  videoAspectRatioThatRenders,
 } from "@nodaro/shared/model-catalog"
 import { uiResolutionFill } from "@nodaro/shared/video"
-import { hdrResolutionOptions, videoHdrSnap } from "@/lib/generate-video-provider-snap"
+import { hdrResolutionOptions, staleVideoHdrPatch, videoHdrSnap } from "@/lib/generate-video-provider-snap"
 import { SHEET_TYPES, SHEET_SKINS, type SheetType, type SheetSkin } from "@nodaro/shared/entities"
 import { SCENE3D_LIMITS } from "@nodaro/shared/scene3d"
 import { VIDEO_OVERLAY_OUTPUT_ASPECTS } from "@nodaro/shared/video"
@@ -199,6 +204,12 @@ export interface QuickConfigControl {
    *  layout twin: side by side → stacked) names it here. Must return one of the
    *  options' values. */
   readonly snap?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string
+  /** A stored value the menu offers (or an unset one) beside OTHER settings of
+   *  the node it makes stale (HDR on at a size HDR does not render): the patch
+   *  the fail-safe writes for it, or undefined when it holds. Never consulted
+   *  for a value the menu does not offer (that one snaps); the person can still
+   *  pick any option again (its `write` then does what a choice does). */
+  readonly staleFix?: (value: string, data: Record<string, unknown>) => Record<string, unknown> | undefined
   /** Write the chosen value as a number (option values are strings). */
   readonly numeric?: boolean
   /** Additional node-data fields to set to `undefined` whenever this control's
@@ -380,8 +391,10 @@ export function quickConfigRetainedOption(control: QuickConfigControl, v: string
 }
 
 /** The fail-safe for a stale value (mirrors the config panels' provider-change
- *  snap): `undefined` when there is nothing to do — the value is unset, valid,
- *  or an in-range custom numeric — else the patch that snaps it to a valid
+ *  snap): `undefined` when there is nothing to do — the value is unset, valid
+ *  (unless its control's `staleFix` finds it stale beside the node's other
+ *  settings, which writes that patch), or an in-range custom numeric — else
+ *  the patch that snaps it to a valid
  *  option (`snap`'s pick, else the first), or clears it when the current
  *  provider has no such lever (kept when `preserveOnHide`). Unlike a user's
  *  choice it calls `write` WITHOUT data and clears nothing else: an effect must
@@ -393,7 +406,8 @@ export function quickConfigSnapPatch(
   data: Record<string, unknown>,
   ctx?: QuickConfigContext,
 ): Record<string, unknown> | undefined {
-  if (value === "" || value == null) return undefined
+  // An unset value has nothing to snap; a stale sibling (HDR at the size the node renders) still gets its fix.
+  if (value === "" || value == null) return control.staleFix?.("", data)
   // A model the deployment HIDES is not stale: the node keeps it (labelled on
   // the trigger, refused at run with its own message) — never silently moved
   // to the first listed model, nor cleared when the hidden one was the only
@@ -404,7 +418,7 @@ export function quickConfigSnapPatch(
     const preserve = typeof control.preserveOnHide === "function" ? control.preserveOnHide(data) : control.preserveOnHide === true
     return preserve ? undefined : { [control.field]: undefined }
   }
-  if (options.some((o) => o.value === value) || isInQuickConfigRange(control, value)) return undefined
+  if (options.some((o) => o.value === value) || isInQuickConfigRange(control, value)) return control.staleFix?.(value, data)
   if (quickConfigRetainedOption(control, value)) return undefined
   const snapped = control.snap?.(value, data, ctx)
   // A fail-safe writes an OPEN option: the first that is not greyed (the
@@ -826,8 +840,9 @@ const faceSwapProviderControl = (): QuickConfigControl => ({
  *     instead — see video-configs.tsx) → `[]`, so QuickConfigSelect hides the
  *     control AND clears the stale value.
  *   - the Seedance EDIT lane adds 480p, read straight off MODEL_CATALOG via
- *     `getVideoResolutionOptions` — the SAME source that panel's select and its
- *     fail-safe snap read, so the two can never drift.
+ *     `getVideoEditResolutionOptions` (less a size the model renders only on a
+ *     new clip) — the SAME source that panel's select and its fail-safe snap
+ *     read, so the two can never drift.
  *   - every other route provider keeps V2V_RESOLUTION_OPTIONS (720p/1080p).
  *  A static superset here would be the Zod-reject trap CLAUDE.md calls out:
  *  480p written by the strip and then carried onto a Wan provider is rejected
@@ -837,7 +852,7 @@ const v2vResolutionControl = (): QuickConfigControl => ({
   options: (data) => {
     const provider = videoToVideoProviderOf(data.provider)
     if (provider === "runway-aleph") return []
-    if (isSeedanceVideoEditProvider(provider)) return draftLockedResolutions(provider, data.draft, getVideoResolutionOptions(provider) ?? [])
+    if (isSeedanceVideoEditProvider(provider)) return draftLockedResolutions(provider, data.draft, getVideoEditResolutionOptions(provider) ?? [])
     return toOptions(V2V_RESOLUTION_OPTIONS)
   },
 })
@@ -1137,9 +1152,18 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       field: "aspectRatio",
       ariaLabel: tx("node.aspect"),
       icon: Ratio,
+      // A ratio the model renders only at some sizes (HappyWan Prime's UHD /
+      // DCI: 4K) is offered at those sizes only; the strip cannot see the
+      // node's wires, so a frame is left to the config panel and the run.
       options: (data) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
-        return getAspectRatiosForVideoModel(provider)
+        return getAspectRatiosForVideoRun(provider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), framed: false })
+      },
+      // Such a ratio at another size moves to the one the run renders there (16:9); else the first listed.
+      snap: (value, data) => {
+        const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
+        const renders = videoAspectRatioThatRenders(provider, value, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), framed: false })
+        return renders !== value ? renders : ""
       },
     },
     {
@@ -1178,17 +1202,23 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       options: (data) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
         return withFreeVideoLocks(
-          // With HDR on (Kling 4.0), only the sizes HDR renders at.
-          draftLockedResolutions(provider, data.draft, hdrResolutionOptions(provider, data.dynamicRange, VIDEO_RESOLUTION_OPTIONS[provider] ?? []) ?? []),
+          // With HDR on at a size it renders (Kling 4.0 at 1080p, HappyWan Prime at 4K), only
+          // the sizes HDR renders at. A stale HDR (on below them) leaves the list whole: the
+          // HDR control's fail-safe turns it off and the size stays (decided 2026-12-19).
+          draftLockedResolutions(provider, data.draft, hdrResolutionOptions(provider, data, VIDEO_RESOLUTION_OPTIONS[provider] ?? []) ?? []),
           (v, limits) => lockedVideoResolution(limits, provider, v),
         )
       },
+      // The same fail-safe as the HDR control's: a published app shows this card
+      // alone (HDR is not an app field), so it turns a stale HDR off too and keeps
+      // the size (decided 2026-12-19).
+      staleFix: (_value, data) => staleVideoHdrPatch(typeof data.provider === "string" ? data.provider : "seedance-2-fast", data),
     },
     {
       // HDR, on a model with the setting (catalog `hdr`, Kling 4.0); [] for
       // every other model, so the strip hides it and clears a stale one.
-      // Turning it on at 720p moves the size to 1080p (videoHdrSnap), as the
-      // config panel's switch does.
+      // Turning it on at a size HDR does not render moves the size up to the
+      // first it does (videoHdrSnap, turnedOn), as the config panel's switch does.
       field: "dynamicRange",
       ariaLabel: tx("vidcfg.hdr"),
       icon: Sun,
@@ -1199,8 +1229,12 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       write: (value, data) => {
         if (value !== "hdr") return { dynamicRange: undefined }
         const provider = typeof data?.provider === "string" ? data.provider : undefined
-        return provider && data ? { dynamicRange: "hdr", ...videoHdrSnap({ ...data, dynamicRange: "hdr" }, provider) } : { dynamicRange: "hdr" }
+        return provider && data ? { dynamicRange: "hdr", ...videoHdrSnap({ ...data, dynamicRange: "hdr" }, provider, { turnedOn: true }) } : { dynamicRange: "hdr" }
       },
+      // A stored HDR at a size it does not render (a model switch made elsewhere,
+      // an import): HDR turns off and the size stays, the one rule a workflow write
+      // applies too — only ticking HDR here raises the size (decided 2026-12-19).
+      staleFix: (_value, data) => staleVideoHdrPatch(typeof data.provider === "string" ? data.provider : "seedance-2-fast", data),
       // Not a published app's input: its HDR choice moves the size with it,
       // which an app's input card does not apply, and offering HDR to an app's
       // visitors was not part of the decision (2026-11-22).
@@ -1265,10 +1299,10 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       // Zod-reject trap CLAUDE.md calls out — it would let the strip write an
       // aspect the selected model rejects at generate time. Same source as the
       // config panel's selector + its fail-safe snap, so the two cannot drift.
-      options: (data) =>
-        getAspectRatiosForVideoModel(
-          typeof data.provider === "string" ? data.provider : "seedance-2",
-        ),
+      // Only the ratios a pro run renders as named (gvpAspectRatioOptions: no HappyWan
+      // Prime UHD / DCI, 4K only); a stale one moves to the ratio it runs as.
+      options: (data) => gvpAspectRatioOptions(typeof data.provider === "string" ? data.provider : "seedance-2"),
+      snap: (v, data) => gvpAspectRatioRunsAs(typeof data.provider === "string" ? data.provider : "seedance-2", v) ?? "",
       // The runtime default (payload-builder/route both fall back to
       // "adaptive") sits LAST in the seedance list — without this the unset
       // trigger displayed the list's first entry ("16:9") instead.
@@ -1536,16 +1570,6 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       defaultValue: DEFAULT_VIDEO_ANALYSIS_TIER,
       options: VIDEO_ANALYSIS_TIER_ORDER.map((t) => ({ value: t, label: VIDEO_ANALYSIS_TIER_LABELS[t] })),
     },
-    {
-      field: "selectionMode",
-      ariaLabel: tx("vidcfg.resultSelection"),
-      icon: Layers,
-      defaultValue: "choose",
-      options: [
-        { value: "choose", label: tx("vidcfg.choose"), description: tx("node.keepTheStrongestPass") },
-        { value: "combine", label: tx("vidcfg.combine"), description: tx("node.foldInEveryPass") },
-      ],
-    },
   ],
   // ── Reference Sheet — top-level `type` + `skin` (flat fields the strip can
   // address). `aspect`/`withText`/`showLabels` live under `flavour` (nested) so
@@ -1637,7 +1661,18 @@ const ghostTriggerClass =
   "[&[data-state=open]]:bg-black/10 dark:[&[data-state=open]]:bg-white/10"
 
 /** One inline ghost dropdown in the strip, bound to `data[control.field]`. */
-export function QuickConfigSelect({
+type QuickProps = Parameters<typeof QuickSelect>[0]
+export function QuickConfigSelect(props: QuickProps) {
+  return props.control.nodeType === "video-analysis" ? <AnalysisSelect {...props}/> : <QuickSelect {...props}/>
+}
+
+function AnalysisSelect(props: QuickProps) {
+  const access = useAnalysisAccess()
+  return <QuickSelect {...props} analysis={access}/>
+}
+
+function QuickSelect({
+  analysis,
   nodeId,
   control,
   value,
@@ -1646,6 +1681,7 @@ export function QuickConfigSelect({
   onOpenChange,
   wiredFrom,
 }: {
+  readonly analysis?: ReturnType<typeof useAnalysisAccess>
   readonly nodeId: string
   readonly control: NodeQuickConfigControl
   readonly value: string
@@ -1693,7 +1729,9 @@ export function QuickConfigSelect({
   // effort levels): re-resolved when an answer changes it.
   const pricingMode = useLlmPricingMode()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pricingMode` and `availability` are the versions the resolver reads through
-  const options = useMemo(() => resolveOptions(control, data, ctx), [control, data, ctx, pricingMode, availability])
+  const baseOptions = useMemo(() => resolveOptions(control, data, ctx), [control, data, ctx, pricingMode, availability])
+  const options = analysis && !analysis.canSmart ? baseOptions.map(o =>
+    o.value === "smart" ? { ...o, disabled: true, reason: t("vidcfg.smartLocked") } : o) : baseOptions
   // An LLM model control: each model's estimate beside it (metered pricing
   // only, D7), ONE batch for the list. A model switch here clears Advanced
   // (`additionalClear`), so only the current model is quoted with it.
@@ -1724,7 +1762,7 @@ export function QuickConfigSelect({
   // lists `options` is a stable ref, so this only runs when `value` changes.)
   // A customRange control accepts ANY in-range numeric — never snap those.
   useEffect(() => {
-    if (wiredFrom !== undefined) return
+    if (analysis || wiredFrom !== undefined) return
     // Hide-only fields (preserveOnHide) keep their stored value across modes;
     // others clear on hide to avoid an out-of-range value the route rejects.
     const patch = quickConfigSnapPatch(control, value, options, data, ctx)
@@ -1749,7 +1787,11 @@ export function QuickConfigSelect({
     // a blank dropdown when the node was created before this control existed.
     options[0]?.label ??
     effectiveValue
-  const shownLabel = localizeOption(triggerLabel)
+  const shownLabel = analysis && !current
+    ? analysis.isAdmin && Object.hasOwn(VIDEO_ANALYSIS_TIER_LABELS, effectiveValue)
+      ? VIDEO_ANALYSIS_TIER_LABELS[effectiveValue as keyof typeof VIDEO_ANALYSIS_TIER_LABELS]
+      : t("vidcfg.chooseAnalysis")
+    : localizeOption(triggerLabel)
   const CUSTOM = "__custom__"
   const writeValue = (v: string) => updateNodeData(nodeId, quickConfigChoicePatch(control, v, data))
   const draft = inRange(effectiveValue) ? Number(effectiveValue) : range?.min ?? 0
@@ -1769,6 +1811,7 @@ export function QuickConfigSelect({
               }
               // A greyed row is explained, never chosen.
               if (options.find((o) => o.value === v)?.disabled) return
+              if (analysis) rememberAnalysisMode(analysis.userId, v)
               writeValue(v)
             }}
             onOpenChange={onOpenChange}

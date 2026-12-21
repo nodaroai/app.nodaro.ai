@@ -5,6 +5,8 @@ import {
   videoProviderAppendsFrames,
   videoProviderRefModeFrameSeats,
   videoProviderReferenceSyntax,
+  videoProviderTakesEndFrame,
+  videoProviderTakesReferenceDelivery,
 } from "../model-constants.js"
 
 /**
@@ -86,5 +88,39 @@ describe("videoProviderReferenceSyntax", () => {
       expect(m.kind, m.id).toBe("video")
       expect(m.features, m.id).toContain("reference-image")
     }
+  })
+})
+
+describe("frame delivery as a reference image (videoProviderTakesReferenceDelivery)", () => {
+  it("is the reference-capable, non-keyframes models, less one with no frame field", () => {
+    expect(videoProviderTakesReferenceDelivery("seedance-2-fast")).toBe(true)
+    expect(videoProviderTakesReferenceDelivery("kling-4")).toBe(true)
+    // Keyframes: its reference images are in-between frames.
+    expect(videoProviderTakesReferenceDelivery("kling-4-keyframes")).toBe(false)
+    // Muse Video 2.0 has no frame field: its runner seats a start frame as a reference itself.
+    expect(videoProviderTakesReferenceDelivery("muse-video-2")).toBe(false)
+    expect(videoProviderTakesReferenceDelivery("wan-i2v")).toBe(false)
+    expect(videoProviderTakesReferenceDelivery(undefined)).toBe(false)
+  })
+
+  it("answers for every other catalog model exactly as the rule before it did (decided 2026-12-20: Muse alone changes)", () => {
+    // The rule the dispatch step and the Delivery select read before Muse
+    // Video 2.0: reference images, and not a keyframes model's in-between frames.
+    const before = (id: string): boolean => {
+      const features = MODEL_CATALOG[id]?.features
+      return Boolean(features?.includes("reference-image") && !features.includes("keyframes"))
+    }
+    for (const id of Object.keys(MODEL_CATALOG)) {
+      if (id === "muse-video-2") continue
+      expect(videoProviderTakesReferenceDelivery(id), id).toBe(before(id))
+    }
+  })
+
+  it("takes an end frame only where the catalog lists end-frame", () => {
+    expect(videoProviderTakesEndFrame("seedance-2-fast")).toBe(true)
+    expect(videoProviderTakesEndFrame("magi-2")).toBe(true)
+    expect(videoProviderTakesEndFrame("muse-video-2")).toBe(false)
+    expect(videoProviderTakesEndFrame("kling-4")).toBe(false)
+    expect(videoProviderTakesEndFrame(undefined)).toBe(false)
   })
 })

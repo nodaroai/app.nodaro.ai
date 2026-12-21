@@ -595,4 +595,78 @@ describe("happywan-extend and happywan-prime-extend: charged per second sent and
     expect(base("happywan-prime-extend", undefined)).toBe(base("happywan-prime-extend", 10))
     expect(base("happywan-extend", 10, 45)).toBe(2750)
   })
+
+  // HappyWan Prime Extend at 4K (decided 2026-12-19), for a source that is already 4K:
+  // the 1080p row scaled by the 4K output rate over 1080p's, rounded up, and a second
+  // sent counts its 4K input rate over its 4K output rate (0.608, rounded up), not 0.6.
+  it("prices HappyWan Prime Extend at 4K on its own row, with its own sent-second weight", () => {
+    expect(STATIC_CREDIT_COSTS["happywan-prime-extend:4k:per-2s"]).toBe(Math.ceil((402 * 102) / 56))
+    expect(STATIC_CREDIT_COSTS["happywan-prime-extend:4k:per-2s"]).toBe(733)
+    expect(seedanceExtendRateCreditId("4k", "happywan-prime-extend")).toBe("happywan-prime-extend:4k:per-2s")
+    const base = (resolution: string, sourcePictureSec: number | undefined, duration?: number): number => {
+      const price = seedanceExtendPrice({ provider: "happywan-prime-extend", duration, resolution, sourcePictureSec })
+      return quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)
+    }
+    // The default run: (10 s sent × 0.608 + 5 s added) ÷ 2 = 5.54 units × 733 = 4060.82, rounded up.
+    expect(base("4k", 25)).toBe(4061)
+    expect(seedanceExtendPrice({ provider: "happywan-prime-extend", duration: undefined, resolution: "4k", sourcePictureSec: 25 })).toMatchObject({ rateId: "happywan-prime-extend:4k:per-2s", units: 5.54 })
+    // Below 4K the weight is still 0.6: the default 720p run is unchanged.
+    expect(base("720p", 25)).toBe(1106)
+    // Every 4K spelling prices the 4K row.
+    for (const spelling of ["4K", "2160p", "UHD"]) expect(seedanceExtendPrice({ provider: "happywan-prime-extend", duration: undefined, resolution: spelling, sourcePictureSec: 25 }).rateId, spelling).toBe("happywan-prime-extend:4k:per-2s")
+    // HappyWan Extend has no 4K: a 4K request renders and prices 720p.
+    expect(seedanceExtendPrice({ provider: "happywan-extend", duration: undefined, resolution: "4k", sourcePictureSec: 25 }).rateId).toBe("happywan-extend:720p:per-2s")
+  })
 })
+
+// Decided 2026-12-20: Muse Video 2.0 Extend, 15 credits a second ADDED at 720p
+// (Muse Video 2.0's own generation rate), on the sent-seconds row shape with
+// the seconds sent not charged (MUSE_EXTEND_BILLS_SOURCE_SECONDS).
+describe("muse-video-2-extend: charged per second added, the source's seconds not charged", () => {
+  const P = "muse-video-2-extend"
+  const base = (sourcePictureSec: number | undefined, duration?: number): number => {
+    const price = seedanceExtendPrice({ provider: P, duration, resolution: "720p", sourcePictureSec })
+    return quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)
+  }
+
+  it("one row, 720p, the price of two seconds of Muse Video 2.0's own output", () => {
+    expect(STATIC_CREDIT_COSTS[`${P}:720p:per-2s`]).toBe(30)
+    // Two seconds of the generation's 4-second row (60 for 4 s).
+    expect(STATIC_CREDIT_COSTS[`${P}:720p:per-2s`]).toBe(STATIC_CREDIT_COSTS["muse-video-2:4s:720p"]! / 2)
+    expect(STATIC_CREDIT_COSTS[`${P}:480p:per-2s`]).toBeUndefined()
+    expect(STATIC_CREDIT_COSTS[`${P}:1080p:per-2s`]).toBeUndefined()
+    for (const res of [undefined, "480p", "720p", "1080p"]) expect(seedanceExtendRateCreditId(res, P)).toBe(`${P}:720p:per-2s`)
+  })
+
+  it("15 credits a second added, at every length and from any source", () => {
+    for (let added = 4; added <= 30; added++) {
+      for (const source of [2, 4.5, 10, 60, undefined]) {
+        expect(base(source, added), `${added} s on ${source}`).toBe(15 * added)
+      }
+    }
+    // The default run: 10 s added.
+    expect(base(25)).toBe(150)
+    // Muse Video 2.0's own generation of the same length costs the same.
+    expect(base(25, 10)).toBe(STATIC_CREDIT_COSTS["muse-video-2:10s:720p"])
+    expect(base(25, 4)).toBe(STATIC_CREDIT_COSTS["muse-video-2:4s:720p"])
+    expect(base(25, 30)).toBe(STATIC_CREDIT_COSTS["muse-video-2:30s:720p"])
+  })
+
+  it("its catalog figures are the charge of the runs they name", () => {
+    for (const row of MODEL_CATALOG[P]!.pricing) {
+      const parts = parseRateQuoteCreditId(row.identifier)
+      expect(parts, row.identifier).toBeDefined()
+      expect(quoteBaseCredits(STATIC_CREDIT_COSTS[parts!.rateId]!, parts!.units), row.identifier).toBe(row.credits)
+    }
+  })
+
+  it("every whole-run quote parses", () => {
+    for (const duration of [4, 5, 10, 30]) {
+      for (const sourcePictureSec of [2, 4, 10, 60, undefined]) {
+        const price = seedanceExtendPrice({ provider: P, duration, resolution: "720p", sourcePictureSec })
+        expect(parseRateQuoteCreditId(unitQuoteCreditId(price.rateId, price.units)), `${duration} ${sourcePictureSec}`).toEqual({ rateId: price.rateId, units: price.units })
+      }
+    }
+  })
+})
+

@@ -30,7 +30,7 @@ const routeFiles = readdirSync(ROUTES)
 const agentSide = routeFiles.filter((file) => /preHandler:\s*\[\s*onlyTheMcpHop\b/.test(file.text))
 
 /** A read of what the tab answered, or a view built from what it reported. */
-const TAB_READ = /\.reply\b(?!\.ok\b)|\brunView\(|\bquoteView\(|\.report\b/
+const TAB_READ = /\.reply\b(?!\.ok\b)|\brunView\(|\bquoteView\(|\bexportView\(|\.report\b/
 const SHAPED = /\btabAnswerForApp\(|\btabFieldsForApp\(/
 
 /** Reads of what the tab wrote that never reach an app as they are, by the text of their line. */
@@ -52,6 +52,21 @@ const NEVER_HANDED_ON: ReadonlyArray<{ file: string; line: string; why: string }
   },
   {
     file: "editor-agent-internal-runs.ts",
+    line: "return outcome.reply.error",
+    why: "the same `tabRefusalOf`",
+  },
+  {
+    file: "editor-agent-internal-exports.ts",
+    line: "const said = isRecordOf(outcome.reply.result)?.state",
+    why: "the tab's word only picks one of two of this server's own states (`awaiting_person`, `rendering`); nothing else of the result is answered",
+  },
+  {
+    file: "editor-agent-internal-exports.ts",
+    line: 'if (outcome.status !== "answered" || outcome.reply.ok || !("error" in outcome.reply)) return null',
+    why: "`tabRefusalOf`: the tab's refusal of an export command, read for its code (the export's end reason, or which of this server's answers); handed on through `refuseOutcome`, shaped",
+  },
+  {
+    file: "editor-agent-internal-exports.ts",
     line: "return outcome.reply.error",
     why: "the same `tabRefusalOf`",
   },

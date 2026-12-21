@@ -4,7 +4,7 @@
  * the editor (the config panel, the run strip and a published app's field),
  * so a menu can never offer a tier a run renders as another.
  */
-import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, videoAspectRatioThatRenders } from "@nodaro/shared/model-catalog"
 import { explicitFourKOf, isMinimaxH3Provider, normalizeMinimaxH3Resolution } from "@nodaro/shared/models"
 
 /** The tiers the rule speaks, low → high. */
@@ -35,7 +35,10 @@ export function gvpRenderResolution(provider: string, resolution: string): strin
   if (provider === "pixverse-v7") resolution = resolution.toLowerCase()
   if (provider === "pixverse-v7" && resolution === "2k") return resolution
   if (isMinimaxH3Provider(provider)) return normalizeMinimaxH3Resolution(resolution)
-  const supported: readonly string[] = MODEL_CATALOG[provider]?.resolutions ?? ["480p", "720p", "1080p"]
+  // A size the model renders only on a run of its own (catalog `generateOnlyResolutions`,
+  // HappyWan Prime's 4K, decided 2026-12-19) is not a pro tier: such a request runs at the nearest one that is.
+  const generateOnly: readonly string[] = MODEL_CATALOG[provider]?.generateOnlyResolutions ?? []
+  const supported: readonly string[] = (MODEL_CATALOG[provider]?.resolutions ?? ["480p", "720p", "1080p"]).filter((r) => !generateOnly.includes(r))
   // Seedance 2.5: a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
   const want = explicitFourKOf(provider, resolution) ?? (resolution === "4k" ? "4k" : resolution === "1080p" ? "1080p" : resolution === "720p" ? "720p" : "480p")
   if (supported.includes(want)) return want
@@ -74,4 +77,20 @@ export function gvpRendersResolutionAsNamed(provider: string, resolution: string
  */
 export function gvpOfferedResolutions(provider: string): string[] {
   return ((MODEL_CATALOG[provider]?.resolutions ?? []) as readonly string[]).filter((r) => gvpRendersResolutionAsNamed(provider, r))
+}
+
+/**
+ * Whether Generate Video Pro renders this aspect ratio AS NAMED on this model:
+ * at a resolution a pro run renders ({@link gvpOfferedResolutions}), on every
+ * segment — the first, and each one after it, which starts on the frame the
+ * last ended on. A ratio the model takes only at some sizes and never beside a
+ * frame (catalog `limitedAspectRatios`: HappyWan Prime's `UHD` and `DCI`, 4K
+ * only, a size Pro never renders) runs as another (`videoAspectRatioThatRenders`),
+ * so no Pro menu offers it (decided 2026-12-19). Every other ratio: true.
+ */
+export function gvpRendersAspectRatio(provider: string, aspectRatio: string): boolean {
+  const sizes: readonly (string | undefined)[] = gvpOfferedResolutions(provider)
+  return (sizes.length > 0 ? sizes : [undefined]).some((resolution) =>
+    [false, true].every((framed) => videoAspectRatioThatRenders(provider, aspectRatio, { resolution, framed }) === aspectRatio),
+  )
 }

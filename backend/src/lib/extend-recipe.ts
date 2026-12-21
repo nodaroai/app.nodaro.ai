@@ -25,7 +25,7 @@
  *   (`reference_task_type: "extend"`), no start image, the same hard cut —
  *   from a source of at least 2 s (HappyWan's shortest reference video).
  *   Charged per second sent and added on their own rows; Prime's seconds sent
- *   at its lower reference-video rate (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
+ *   at its lower reference-video rate (`seedanceExtendSentSecondWeight`).
  * - Gemini Omni Flash 1.2 (decided 2026-11-17, on fal): the last 10 seconds
  *   (all of a shorter source) as the clip to continue, the user's prompt as
  *   written. The model returns the clip it was sent, its last frames
@@ -72,7 +72,7 @@ export interface TailRecipeStitch {
 
 export interface TailRecipe {
   /** The video model that generates the continuation. */
-  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2" | "happywan" | "happywan-prime"
+  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2" | "happywan" | "happywan-prime" | "muse-video-2"
   /**
    * Where the continuation is generated: KIE through the capability router
    * (absent, every Seedance and Kling recipe), or fal's extend endpoint called
@@ -85,6 +85,13 @@ export interface TailRecipe {
    * follows the sent clip's picture (`cutNativeExtension`) before the stitch.
    */
   returnsSentClip?: boolean
+  /**
+   * The model's answer is measured to be the new seconds alone, and its price
+   * assumes so: the run never cuts it. A delivery longer than the seconds
+   * added by more than this many seconds is logged as an `[ALERT]` and still
+   * delivered whole, never cut on a guess.
+   */
+  newSecondsAlertSec?: number
   /**
    * Whether the run asks the model for a MOV extension (`seedance25OutputFormat`)
    * and, when the source is an earlier MOV extension of ours, sends that MOV's
@@ -133,6 +140,17 @@ const seedance25Prompt = (userPrompt: string | null | undefined, addedSec: numbe
 /** HappyWan's prompt: its own reference token (Video1, no space), then what happens next. */
 const happywanPrompt = (userPrompt: string | null | undefined, addedSec: number): string =>
   `Continue Video1 forward by ${addedSec} seconds: ${userText(userPrompt)}`
+
+/**
+ * Muse Video 2.0's prompt: the model's own name for the clip it continues
+ * ("the previous video", never a reference mention) and a fixed lead to
+ * continue the same shot with no cut, then what happens next. Muse follows its
+ * prompt: asked to continue the shot it opens where the source ends, and a
+ * prompt that brings in a new subject or place can open on a new shot
+ * (measured 2026-12-20; the lead decided 2026-12-20).
+ */
+const musePrompt = (userPrompt: string | null | undefined, addedSec: number): string =>
+  `Continue the previous video forward by ${addedSec} seconds as the same shot, with no cut, keeping the same framing and the same camera: ${userText(userPrompt)}`
 
 /** Kling 4's prompt. */
 const klingPrompt = (userPrompt: string | null | undefined): string =>
@@ -265,6 +283,27 @@ export const TAIL_RECIPES: Record<TailExtendProvider, TailRecipe> = {
     startImage: false,
     referenceTaskType: "extend",
     prompt: happywanPrompt,
+    stitch: {
+      fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
+      audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
+    },
+  },
+  // Muse Video 2.0 (decided 2026-12-20): the same 10 s window sent as the
+  // model's previous video (`previous_video`, `buildMuseVideo2Request`: the
+  // declared `extend`, its catalog `recipeTaskTypes`, so only this recipe
+  // declares it), no start image, the same hard cut. Its answer is the new
+  // seconds alone (measured 2026-12-20), so nothing is cut from it; one more
+  // than 1.5 s past the seconds added is alerted (`newSecondsAlertSec`). Its
+  // shortest source is MUSE_EXTEND_MIN_SOURCE_SEC (the model states none).
+  "muse-video-2-extend": {
+    genModel: "muse-video-2",
+    newSecondsAlertSec: 1.5,
+    tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
+    minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["muse-video-2-extend"],
+    window: TAIL_RECIPE_WINDOWS["muse-video-2-extend"],
+    startImage: false,
+    referenceTaskType: "extend",
+    prompt: musePrompt,
     stitch: {
       fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
       audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,

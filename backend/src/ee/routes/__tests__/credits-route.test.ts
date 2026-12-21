@@ -270,7 +270,7 @@ describe("GET /v1/user/credits", () => {
 
     expect(res.statusCode).toBe(200)
     const body = res.json()
-    expect(body.data).toEqual(balance)
+    expect(body.data).toEqual({ ...balance, smartAnalysis: true })
     expect(mockGetBalance).toHaveBeenCalledWith(TEST_USER_ID)
   })
 
@@ -281,7 +281,7 @@ describe("GET /v1/user/credits", () => {
     mockGetBalance.mockResolvedValue({ subscriptionCredits: 0, topupCredits: 0, dailySpent: 0, tier: "free" })
     const res = await authedGet("/v1/user/credits")
     expect(res.statusCode).toBe(200)
-    expect(res.json().data.analysisOffers).toEqual(offers)
+    expect(res.json().data.analysisOffers).toEqual({ ...offers, smartCeiling: null })
     expect(supabase.rpc).toHaveBeenCalledWith("analysis_offers", { p_user_id: TEST_USER_ID })
   })
 
@@ -301,7 +301,7 @@ describe("GET /v1/user/credits", () => {
     // Second request should use cache
     const res2 = await authedGet("/v1/user/credits")
     expect(res2.statusCode).toBe(200)
-    expect(res2.json().data).toEqual(balance)
+    expect(res2.json().data).toEqual({ ...balance, smartAnalysis: true })
 
     // CreditsService.getBalance should have been called only once
     expect(mockGetBalance).toHaveBeenCalledTimes(1)
@@ -315,7 +315,7 @@ describe("GET /v1/user/credits", () => {
     // First request populates cache
     const res1 = await authedGet("/v1/user/credits")
     expect(res1.statusCode).toBe(200)
-    expect(res1.json().data).toEqual(balance1)
+    expect(res1.json().data).toEqual({ ...balance1, smartAnalysis: false })
 
     // Invalidate cache (simulates expiry)
     invalidateBalanceCache(TEST_USER_ID)
@@ -323,7 +323,7 @@ describe("GET /v1/user/credits", () => {
     // Second request should fetch fresh data
     const res2 = await authedGet("/v1/user/credits")
     expect(res2.statusCode).toBe(200)
-    expect(res2.json().data).toEqual(balance2)
+    expect(res2.json().data).toEqual({ ...balance2, smartAnalysis: false })
 
     expect(mockGetBalance).toHaveBeenCalledTimes(2)
   })

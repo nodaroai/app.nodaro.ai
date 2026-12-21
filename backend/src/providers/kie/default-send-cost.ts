@@ -71,18 +71,25 @@ export function wan3SendCostUsd(model: string, wireResolution: string, outputSec
  * Per-second rate (USD) of HappyWan, by WIRE resolution tier, for the output
  * and for the reference clips. The provider publishes credits per second at
  * $0.005 a credit: 10 / 20 / 40 for happywan (its clips at the same rate) and
- * 13.6 / 28 / 56 for happywan-prime (its clips at 8.16 / 16.8 / 33.6). It
- * bills the output's seconds plus the clips'. The runner reports it as the
- * job's provider cost; the customer's charge is the seeded rows, not this.
+ * 13.6 / 28 / 56 / 102 (4K) for happywan-prime (its clips at 8.16 / 16.8 /
+ * 33.6 / 62), and 118 for a Prime 4K HDR output (`outputHdr`, its clips at the
+ * 4K rate). It bills the output's seconds plus the clips'. The runner reports
+ * it as the job's provider cost; the customer's charge is the seeded rows, not this.
  */
-export const HAPPYWAN_RATE_USD_PER_SEC: Readonly<Record<string, { readonly output: Readonly<Record<string, number>>; readonly reference: Readonly<Record<string, number>> }>> = {
+export const HAPPYWAN_RATE_USD_PER_SEC: Readonly<Record<string, {
+  readonly output: Readonly<Record<string, number>>
+  readonly reference: Readonly<Record<string, number>>
+  /** The output's rate on an HDR run, at the sizes HDR renders at. */
+  readonly outputHdr?: Readonly<Record<string, number>>
+}>> = {
   "happywan": {
     output: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 },
     reference: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 },
   },
   "happywan-prime": {
-    output: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 },
-    reference: { "480P": 0.0408, "720P": 0.084, "1080P": 0.168 },
+    output: { "480P": 0.068, "720P": 0.14, "1080P": 0.28, "4K": 0.51 },
+    reference: { "480P": 0.0408, "720P": 0.084, "1080P": 0.168, "4K": 0.31 },
+    outputHdr: { "4K": 0.59 },
   },
 }
 
@@ -91,11 +98,13 @@ export const HAPPYWAN_RATE_USD_PER_SEC: Readonly<Record<string, { readonly outpu
  * reference clips' seconds as the charge bills them (`refVideoInputPartBilledSec`:
  * rounded up, at most the 45 s clip total) at the clips' rate. THE HappyWan
  * cost: the runner, the worker's measured re-pricing and the default send's
- * check all read it. Null for a tier with no rate.
+ * check all read it. Null for a tier with no rate (HDR included: a size with
+ * no HDR rate has no HDR cost to name).
  */
-export function happywanSendCostUsd(model: string, wireResolution: string, outputSec: number, referenceSec: number): number | null {
+export function happywanSendCostUsd(model: string, wireResolution: string, outputSec: number, referenceSec: number, dynamicRange?: unknown): number | null {
   const rates = HAPPYWAN_RATE_USD_PER_SEC[model]
-  const output = rates?.output[wireResolution]
+  const hdr = typeof dynamicRange === "string" && dynamicRange.trim().toLowerCase() === "hdr"
+  const output = hdr ? rates?.outputHdr?.[wireResolution] : rates?.output[wireResolution]
   const reference = rates?.reference[wireResolution]
   if (output === undefined || reference === undefined) return null
   return output * outputSec + reference * refVideoInputPartBilledSec(model, referenceSec)
@@ -173,7 +182,7 @@ const wan3 = (model: string): DefaultSendCost => (body, facts) => {
 const happywan = (model: string): DefaultSendCost => (body, facts) => {
   const sec = sendOutputSec(model, body)
   const res = str(body.resolution)
-  return sec === undefined || !res ? null : happywanSendCostUsd(model, res.toUpperCase(), sec, heldReferenceSec(model, body, facts))
+  return sec === undefined || !res ? null : happywanSendCostUsd(model, res.toUpperCase(), sec, heldReferenceSec(model, body, facts), body.dynamic_range)
 }
 
 /** The input images a MiniMax H3 send is billed for past the free ones (its reference images; a frame run sends none). */

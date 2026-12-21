@@ -26,6 +26,13 @@ describe("quoteBaseCredits", () => {
     expect(quoteBaseCredits(100, seedanceExtendUnits(2.2, 2, "happywan-extend"))).toBe(210)
   })
 
+  it("a run whose sent seconds are not charged (Muse Video 2.0 Extend) is the seconds added at the row, exactly", () => {
+    // 7.3 s sent × 0 + 5 s added = 2.5 units of a 30-credit row = 75, whatever the source.
+    expect(seedanceExtendUnits(7.3, 5, "muse-video-2-extend")).toBe(2.5)
+    expect(quoteBaseCredits(30, seedanceExtendUnits(7.3, 5, "muse-video-2-extend"))).toBe(75)
+    expect(quoteBaseCredits(30, seedanceExtendUnits(2.05, 29, "muse-video-2-extend"))).toBe(435)
+  })
+
   it("a real fraction still rounds up", () => {
     expect(quoteBaseCredits(100, 2.205)).toBe(221)
     expect(quoteBaseCredits(3, 1.5)).toBe(5)

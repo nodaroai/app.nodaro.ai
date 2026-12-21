@@ -483,3 +483,42 @@ describe("a HappyWan edit runs on the default provider whatever the saved routin
     expect(ask).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("a Muse Video 2.0 Extend Video run goes to the default provider whatever the saved routing (decided 2026-12-20)", () => {
+  const TAIL = "https://cdn.example/tail.mp4"
+  /** The body the runner hands the gate: its default request in the route request's words (`museVideo2RoutedBody`). */
+  const bodyOf = async (previousVideo: boolean) => {
+    const { buildMuseVideo2Request } = await import("../../providers/kie/muse-video-2.js")
+    const { museVideo2RoutedBody } = await import("../../providers/kie/routed-bodies.js")
+    const built = buildMuseVideo2Request({
+      prompt: "Continue the previous video forward by 8 seconds: the tide comes in", durationSec: 8, aspectRatio: "16:9",
+      referenceVideoUrls: [TAIL], ...(previousVideo ? { previousVideoUrl: TAIL } : {}),
+    })
+    return museVideo2RoutedBody(built.input)
+  }
+  const sendOf = (body: Record<string, unknown>, jobType: "extend-video" | "text-to-video") =>
+    ({ provider: "muse-video-2", body, reconcileOpts: { routeJob: { jobId: JOB, jobType } } })
+
+  it("the route service is never asked about an extension: the route's request has no previous video to carry", async () => {
+    h.rows.set(JOB, { job_type: "extend-video", parent_job_id: null })
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    h.charge = null
+    const send = sendOf(await bodyOf(true), "extend-video")
+    expect(send.body.omni_reference_task_type).toBe("extend")
+    await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it("a generation of the same model with a reference video is still held back under that routing", async () => {
+    h.rows.set(JOB, { job_type: "text-to-video", parent_job_id: null })
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    const send = sendOf(await bodyOf(false), "text-to-video")
+    expect(send.body.omni_reference_task_type).toBeUndefined()
+    await expect(defaultRunVerdict(send)).resolves.toBe("closed")
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+})
+

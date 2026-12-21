@@ -55,6 +55,7 @@ import { MAIN_TEXT_HANDLE, TEXT_PRODUCING_SOURCE_TYPES } from "@/lib/main-text-h
 import { resolveNodeDefaults, rememberSelection, pickRelevantFields, isNodeDefaultType, readMemory, type AdminDefault } from "@/lib/node-defaults"
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
+import { preferredAnalysisMode } from "@/lib/analysis-mode"
 import { getCachedUserId } from "@/hooks/use-auth"
 import type { LoadedWorkflowAccess } from "@/lib/workflow-content"
 import { withLiveRunsInFlight } from "@/lib/run-in-flight-mark"
@@ -958,6 +959,11 @@ export function newNodeDefaultData(type: SceneNodeType): Record<string, unknown>
     adminDefaults,
     userId: getCachedUserId(),
   })
+  if (type === "video-analysis") {
+    const id = getCachedUserId()
+    const balance = id ? queryClient.getQueryData<{ smartAnalysis?: boolean }>(queryKeys.credits.balance(id)) : undefined
+    return { ...resolvedDefaults, llmModel: preferredAnalysisMode(id, balance?.smartAnalysis !== false) }
+  }
   return { ...withOfferedNewNodeModels(type, curatedNodeDefaults(type, resolvedDefaults)) }
 }
 

@@ -16,9 +16,9 @@ import { gptImage26EstimatedImages, gptImage26SentImages } from "../gpt-image-2-
 import { SEEDREAM_5_5_DEFAULT_RESOLUTION, seedream55Resolution } from "../seedream-5-5.js"
 
 describe("Seedream 5.5 in the catalog", () => {
-  it("takes 1K, 1.5K and 2K, 2K when none is named", () => {
+  it("takes 1K, 1.5K, 2K and 3K, 2K when none is named", () => {
     for (const id of ["seedream-5-5", "seedream-5-5-i2i"]) {
-      expect(MODEL_CATALOG[id]!.resolutions).toEqual(["1K", "1.5K", "2K"])
+      expect(MODEL_CATALOG[id]!.resolutions).toEqual(["1K", "1.5K", "2K", "3K"])
       expect(defaultResolutionFor(id)).toBe("2K")
     }
     expect(SEEDREAM_5_5_DEFAULT_RESOLUTION).toBe("2K")

@@ -140,7 +140,7 @@ export const KIE_VIDEO_SEND: KieSendCheck = {
     ],
     videos: [
       "video_references[].video_url",
-      "video_url", "video_urls", "reference_video_urls", "reference_videos", "video_list", "video_list[].url",
+      "video_url", "video_urls", "reference_video_urls", "reference_videos", "previous_video", "video_list", "video_list[].url",
       "elements[].video_url", "kling_elements[].element_input_video_urls",
     ],
   },

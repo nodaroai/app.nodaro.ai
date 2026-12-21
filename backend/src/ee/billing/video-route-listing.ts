@@ -6,7 +6,7 @@
  * without an import cycle.
  */
 import { usdToCredits } from "@nodaro/shared/credits"
-import { ROUTED_PRICE_HEADS } from "@nodaro/render-rules"
+import { ROUTED_PRICE_HEADS, routeTakesResolution } from "@nodaro/render-rules"
 import { pricedAsId } from "../../lib/retired-price-id.js"
 import { priceFactorKey, priceFactorOf, videoRouteChoiceFor, type VideoRoutePolicy, type VideoRoutePriceFactors, type VideoRoutePriceKind } from "../../lib/video-route-policy.js"
 import type { RouteView } from "../../lib/video-route-decision.js"
@@ -89,6 +89,9 @@ export function routedPriceIdOf(priceId: string): RoutedPriceId | undefined {
       return undefined
     }
   }
+  // A size the route does not render the model at (HappyWan Prime's 4K, decided
+  // 2026-12-19): the run is the default provider's, at its own price.
+  if (!routeTakesResolution(head.model, resolution)) return undefined
   return { model: head.model, kind: head.kind, resolution, hasRefVideo, ...(seconds !== undefined ? { seconds } : {}) }
 }
 

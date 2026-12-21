@@ -42,10 +42,12 @@ export {
 } from "../minimax-h3-image.js"
 export type { MinimaxH3ImageModel, MinimaxH3ImageResolution } from "../minimax-h3-image.js"
 export {
+  SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS,
   SEEDREAM_5_5_DEFAULT_RESOLUTION,
   SEEDREAM_5_5_I2I,
   SEEDREAM_5_5_MAX_INPUT_IMAGES,
   SEEDREAM_5_5_MIN_PROMPT_CHARS,
+  SEEDREAM_5_5_NATIVE_AUTO_RESOLUTIONS,
   SEEDREAM_5_5_RESOLUTIONS,
   SEEDREAM_5_5_T2I,
   isSeedream55,
@@ -155,6 +157,8 @@ export {
   defaultResolutionFor,
   nearestCatalogAspectRatio,
   autoAspectNeedsSourceImage,
+  nativeAutoAspectRefusedAt,
+  ratioForRefusedNativeAuto,
   maskEditMatchesSource,
   sourceImageSizeNeeded,
   resolutionNearestSource,
@@ -164,6 +168,8 @@ export {
   videoAutoAspectRunsAt,
   resolutionsAtAspectRatio,
   resolutionAtAspectRatio,
+  videoAspectRatioThatRenders,
+  videoEditResolutions,
 } from "../model-catalog.js"
 export type {
   NormalizedVideoRequest,

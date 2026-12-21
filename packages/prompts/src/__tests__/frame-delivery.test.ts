@@ -34,6 +34,22 @@ describe("planFrameDelivery", () => {
     expect(plan.promptSuffix).toContain("@image_4 as the closing (last) frame")
   })
 
+  // An end frame is folded beside the start frame on every model that takes
+  // reference delivery, an end-frame field or not, as it always was (decided
+  // 2026-12-20: Muse Video 2.0, which has no frame field, takes no reference
+  // delivery at all, `videoProviderTakesReferenceDelivery`, and is the only
+  // model that never folds one).
+  it.each(["kling-4-flash", "vidu-q4", "kling-4"])("%s: folds the end frame as the closing frame, beside the start frame", (provider) => {
+    const plan = planFrameDelivery({
+      provider, requested: "reference", supportsReferenceImages: true, startFrameUrl: START, endFrameUrl: END,
+      userReferenceUrls: ["https://cdn.example/a.png"],
+    })
+    expect(plan.delivery).toBe("reference")
+    expect(plan.referenceImageUrls).toEqual(["https://cdn.example/a.png", START, END])
+    expect(plan.promptSuffix).toContain("@image_2 as the opening (first) frame")
+    expect(plan.promptSuffix).toContain("@image_3 as the closing (last) frame")
+  })
+
   it("adds no second opening sentence when the prompt already binds one", () => {
     const plan = planFrameDelivery({
       provider: "seedance-2-fast",

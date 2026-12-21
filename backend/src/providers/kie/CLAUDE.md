@@ -655,8 +655,11 @@ holds except:
   the run carries a reference video), no start image, a hard cut with the
   extends' sound crossfade. Priced by Seedance 2.5 Extend's sent-and-added
   rule on its own `<id>:<res>:per-2s` rows (two seconds of the model's output
-  rate); Prime's sent seconds count 0.6 of an added one
-  (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`, its clip rate over its output rate).
+  rate); Prime's sent seconds count 0.6 of an added one, 0.608 at 4K
+  (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT` and `SEEDANCE_EXTEND_SENT_SECOND_WEIGHT_AT`,
+  its clip rate over its output rate at that size; read through
+  `seedanceExtendSentSecondWeight`, never the constant alone). Prime Extend
+  renders 4K too (decided 2026-12-19), on a 4K source only, like Seedance 2.5.
   The route carries it (an `extend` price head; `extend-video` jobs read the
   recipe's type through `routedRequestTaskType`).
 - No `seed` in the schema (catalog `noSeed`, both configs `omitSeed`).
@@ -832,8 +835,7 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
 
 - **No frame field.** KIE's four usages are decided by the inputs: text alone,
   reference images ("use @Image1 as the first frame"), any mix of references,
-  or `previous_video` (continue a shot — Extend Video's, not sent by a
-  generation). A start frame is offered as a GUIDE: it joins
+  or `previous_video` (continue a shot — sent only by Extend Video, below). A start frame is offered as a GUIDE: it joins
   `reference_images` after the caller's own (`placeFramesAfterReferences`) and
   the prompt names it as the opening frame; at the 20-image cap the frame is
   kept and trailing caller images dropped. No end frame (the catalog declares
@@ -868,7 +870,33 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
   (`withMeasuredRenderCost`).
 - **Alternate route:** routable (`video-routes.ts`); `museVideo2RoutedBody`
   (`routed-bodies.ts`) is built by admission from the same builder, the frame
-  seated as a reference image the same way on both routes.
+  seated as a reference image the same way on both routes. A routed run with
+  reference videos is assumed billed on their seconds too
+  (`routedBillsReferenceVideoSeconds: true`, decided 2026-12-20, until a
+  measurement says otherwise); the default send's price and cost check above
+  are unchanged.
+- **Extend Video** (`muse-video-2-extend`, decided 2026-12-20): a tail recipe
+  (`TAIL_RECIPES`): the source's last 10 s (at least 2 s) is sent as
+  `previous_video` (`museVideo2PreviousVideoOf`: only for a declared `extend`
+  with a reference video; it is then not among `reference_videos`), the prompt
+  `Continue the previous video forward by <N> seconds as the same shot, with
+  no cut, keeping the same framing and the same camera: …` (the lead decided
+  2026-12-20), `duration` 4-30 (no Auto: the Extend node has none), 720p. The
+  model has no `adaptive` ratio, so the handler sends the source's measured
+  ratio (nearest of the catalog's), and a send with no ratio named measures
+  the previous video (`muse-video-2-previous-video-aspect.ts`), 16:9 when
+  unreadable. Measured 2026-12-20 (two direct tasks): the answer is the new
+  seconds alone (4.000 s for `duration` 4) and only those are billed, so it is
+  never cut; a delivery more than 1.5 s past the seconds added logs an
+  `[ALERT]` and is still delivered whole (`newSecondsAlertSec`). Muse follows
+  the prompt: asked to continue the same shot it opens where the source ends;
+  a prompt that brings in a new subject opens on a new shot. Priced on
+  `muse-video-2-extend:720p:per-2s` (30 = generation's 15/s) per second ADDED;
+  the sent seconds weigh 0 (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, one constant
+  in `seedance-extend-rate.ts`). Never routed: the route's request has no
+  previous-video field, so `routeTakesReferenceTaskTypes` lists `reference`
+  alone and the routable entry has no `extend` head. Followed to its end by
+  the stop rule like the other default-send tail recipes.
 - **Not measured yet** (staging): the output's codec and frame rate, render
   time at 30 s, the delivered length of an Auto run, whether a reference
   video's own sound is used, and how closely a clip follows a start frame sent
@@ -1492,7 +1520,7 @@ Not all models use `aspect_ratio` — getting this wrong causes silent failures 
 | Flux (all variants) | `resolution` | `"1K"`, `"2K"` |
 | Seedream 5 Flash (T2I + I2I) | **`size`** — our `resolution`, renamed on the wire by `resolutionParam: "size"` in `models.ts` (`image.ts` `applyResolutionParam`, both lanes) | `"1K"`, `"2K"` offered (schema also has `"1.5K"`, not offered); flat price at every size |
 | MiniMax H3 Image (T2I + edit) | `resolution` | `"1K"`, `"2K"` (default), `"4K"` at every ratio; 1K and 2K cost the same |
-| Seedream 5.5 (T2I + I2I) | **`size`**, as Flash | `"1K"`, `"1.5K"`, `"2K"` (default, and KIE's): priced per size, 1K and 1.5K the same (see the wire notes below) |
+| Seedream 5.5 (T2I + I2I) | **`size`**, as Flash | `"1K"`, `"1.5K"`, `"2K"` (default, and KIE's), `"3K"`: priced per size, 1K and 1.5K the same; the edit takes no `auto` at 3K (see the wire notes below) |
 | FLUX 3 Klein (T2I + edit) | `resolution` | `"1K"` (default, and KIE's), `"2K"`, `"4K"` at every ratio; priced per size, the same on both endpoints |
 | Kling Image 4.0 (both ids) | `resolution`, **lowercase** on the wire | `"2k"` (default), `"4k"`, `"8k"`; ours are uppercase (`2K`/`4K`/`8K`). No 1K. Only this model lists 8K (see the wire notes below) |
 | Other image models | Not supported | — |
@@ -1797,19 +1825,34 @@ a pipeline pin), in `generateImage` here (`GPT_IMAGE_T2I_TO_I2I`,
 `image-edit-sibling.ts`), since the
 text-to-image schema has no image field at all.
 
-- `size` is `1K`, `1.5K` or `2K` (KIE's default). It is our `resolution`, renamed
+- `size` is `1K`, `1.5K`, `2K` (KIE's default) or `3K` (about 8 MP, added
+  2026-12-19). It is our `resolution`, renamed
   by `resolutionParam: "size"`; the catalog's `defaultResolution` and every place
-  that fills an unset size read `SEEDREAM_5_5_DEFAULT_RESOLUTION` (2K). `1.5K` is
-  a size label no other model lists: it is in the routes' vocabulary
-  (`IMAGE_RESOLUTION_VALUES`), and `normalizeModelInput` moves it on any other
-  model to a size that model lists.
+  that fills an unset size read `SEEDREAM_5_5_DEFAULT_RESOLUTION` (2K). `1.5K` and
+  `3K` are size labels no other model lists: they are in the routes' vocabulary
+  (`IMAGE_RESOLUTION_VALUES`), and `normalizeModelInput` moves them on any other
+  model to a size that model lists. `3K` is reached only by name
+  (`resolutionsByNameOnly`): 8K (`largestSizeFor8K`) and MCP's snap down from a
+  larger size (`normalizeResolution`) still land on 2K, and no quality preset
+  names it. It runs on KIE only: `routeExcludedResolutions: ["3K"]` keeps a 3K
+  job, by its price id or its stated size, off every image route
+  (`imageRouteSizeSendable`, read at the admission), since the alternate route
+  serves 1K and 2K only.
 - `aspect_ratio` is REQUIRED on text to image and has no `auto`: the catalog lists
   the eight real ratios, so `auto` (an unset Generate Image ratio) becomes the
   ratio nearest a photo, else 1:1, and the config's default is 16:9. The edit lists
   `auto` first (KIE's default there); an image-to-image request naming no ratio
   runs at `auto` (`UNSET_RATIO_IS_AUTO_EDIT_MODELS`). Whether the edit's `auto`
   keeps a portrait photo's shape is not yet measured: if it renders square, give
-  the entry `autoAspectFromSourceImage`.
+  the entry `autoAspectFromSourceImage`. At `3K` KIE refuses `auto` and a missing
+  ratio alike (decided 2026-12-19): the edit's catalog `nativeAutoAspect` lists
+  the sizes its own auto is taken at (1K, 1.5K, 2K), and at any other size
+  `normalizeModelInput` turns `auto` into the listed ratio nearest the first
+  input image (read before the run is priced, as for a model with no auto), else
+  1:1; `applyNativeAutoAspect` (`native-auto-aspect.ts`) does the same at the
+  send for any lane that still sends `auto` or no ratio there (an entity route,
+  a pipeline pin, the config's own `auto` default). Neither moves the size or
+  the price.
 - `output_format` `png` (sent as nothing) or `jpeg`; `background` `auto`, `opaque`
   or `transparent`, the last only with PNG (`TRANSPARENT_OUTPUT_FORMATS` moves it
   to `auto` with JPEG, before the run is priced).
@@ -1847,8 +1890,8 @@ text-to-image schema has no image field at all.
   fill on a request (`baseImageReservedSeats`). A workflow run prices and sends
   the first 10 (the assembler's reference cap, then `maxInputImages`), so a
   saved graph keeps running; the price id counts no more than 10.
-- Billing: 3.6 KIE credits per picture at 1K or 1.5K, 6.3 at 2K, plus 1.44 for
-  each input image of an edit (`SEEDREAM_5_5_KIE_HUNDREDTHS`, `models.ts`). Rows
+- Billing: 3.6 KIE credits per picture at 1K or 1.5K, 6.3 at 2K, 14.2 at 3K,
+  plus 1.44 for each input image of an edit (`SEEDREAM_5_5_KIE_HUNDREDTHS`, `models.ts`). Rows
   in `ee/billing/seedream-5-5-pricing.ts`
   (`seedream-5-5:<size>`, `seedream-5-5-i2i:<size>:<N>ref`), every path that
   reserves counting the images through `pricedSentImages` /

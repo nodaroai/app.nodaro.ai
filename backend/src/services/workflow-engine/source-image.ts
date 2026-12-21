@@ -79,7 +79,12 @@ export function generateImageNodeProvider(data: Record<string, unknown>): string
  */
 export function generateImageMayUsePhotoSize(node: SimpleNode): boolean {
   return node.type === "generate-image" &&
-    imageGenAutoAspectNeedsSourceImage({ provider: generateImageNodeProvider(node.data), aspectRatio: nodeAspectRatio(node.type, node.data.aspectRatio) })
+    imageGenAutoAspectNeedsSourceImage({
+      provider: generateImageNodeProvider(node.data),
+      aspectRatio: nodeAspectRatio(node.type, node.data.aspectRatio),
+      // At the node's size: Seedream 5.5's edit takes no "auto" at 3K.
+      resolution: node.data.resolution,
+    })
 }
 
 /**
@@ -93,6 +98,7 @@ export function generateImageAutoNeedsPhotoSize(node: SimpleNode, assembledRefCo
     provider: generateImageNodeProvider(node.data),
     aspectRatio: nodeAspectRatio(node.type, node.data.aspectRatio),
     refCount: assembledRefCount,
+    resolution: node.data.resolution,
   })
 }
 
@@ -125,8 +131,9 @@ export function orderedSourceImages(
  * The url whose size decides this node's "auto" aspect ratio, or a masked
  * edit's ratio and size on a model that follows its photo; undefined when the
  * build will not use a size: only a source-image node
- * (`SOURCE_IMAGE_NODE_TYPES`) asking for "auto" that keeps the photo's shape,
- * or carrying a mask on such a model (`sourceImageSizeNeeded`). The caller
+ * (`SOURCE_IMAGE_NODE_TYPES`) asking for "auto" that keeps the photo's shape
+ * at the node's size, or carrying a mask on such a model
+ * (`sourceImageSizeNeeded`). The caller
  * reads the size (the builder is synchronous) and hands it back as
  * `PayloadBuildContext.sourceImage`.
  */
@@ -137,7 +144,7 @@ export function autoAspectSourceImageUrl(
 ): string | undefined {
   if (!SOURCE_IMAGE_NODE_TYPES.has(node.type)) return undefined
   const masked = Boolean(resolvedInputs.maskUrl || node.data.maskUrl)
-  if (!sourceImageSizeNeeded(sourceImageNodeProvider(node.type, node.data), nodeAspectRatio(node.type, node.data.aspectRatio), masked)) return undefined
+  if (!sourceImageSizeNeeded(sourceImageNodeProvider(node.type, node.data), nodeAspectRatio(node.type, node.data.aspectRatio), masked, node.data.resolution)) return undefined
   const { main } = orderedSourceImages(node, resolvedInputs, graph)
   return typeof main === "string" && main.length > 0 ? main : undefined
 }

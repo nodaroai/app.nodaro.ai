@@ -1008,6 +1008,12 @@ export {
   SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE,
   SEEDANCE_EXTEND_4K_SOURCE_CODE,
   isFourKSource,
+  isFourKSourceFor,
+  HAPPYWAN_PRIME_4K_SIZES,
+  OWN_4K_SHAPE_TOLERANCE,
+  ownFourKSourceRule,
+  type FourKOutputSize,
+  type OwnFourKSourceRule,
   seedanceExtend4kSourceProblem,
   seedanceExtendOfferedResolutions,
 } from "./seedance-extend-4k"
@@ -1214,7 +1220,7 @@ export {
   type SunoSpeechVocalGender,
 } from "./suno-speech"
 // Generate Video Pro's resolution rule: the tier a run renders, and the menus derived from it.
-export { gvpOfferedResolutions, gvpRenderResolution, gvpRendersResolutionAsNamed } from "./gvp-resolution"
+export { gvpOfferedResolutions, gvpRenderResolution, gvpRendersAspectRatio, gvpRendersResolutionAsNamed } from "./gvp-resolution"
 // The audio a Generate Video Pro segment is sent with and priced at (the plugin toolkit, the pro pricing, the editor's estimate).
 export { GVP_GENERATE_AUDIO_DEFAULT, gvpSegmentAudio, pluginVideoAudioRequest } from "./gvp-audio"
 // The anchor choices Generate Video Pro's panel offers for a model (no "reference" where the model takes no reference images).
@@ -1229,7 +1235,7 @@ export { REPLACE_AUDIO_CREDIT_IDS, REPLACE_AUDIO_LEVERS, REPLACE_AUDIO_MODES, RE
 // Generate 3D Scene's brief limit and the plan check's warning codes, shared by the server and the editor.
 export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "./scene3d-authoring"
 // The video models an alternate route may be chosen for, and the price ids their routed runs are priced on (the one list the server and the editor read).
-export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
+export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
   ROUTE_CHOICE_FIELD_SETTINGS,

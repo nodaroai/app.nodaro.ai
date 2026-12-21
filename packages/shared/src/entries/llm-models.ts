@@ -32,6 +32,7 @@ export {
   DEFAULT_VIDEO_ANALYSIS_MODEL,
   VIDEO_ANALYSIS_TIER_LABELS,
   isVideoAnalysisTier,
+  videoAnalysisTierOptions,
   isVideoAnalysisMixedTier,
   resolveVideoAnalysisModel,
   LLM_FEATURE_DEFAULTS,

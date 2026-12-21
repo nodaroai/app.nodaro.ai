@@ -895,12 +895,7 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
       fields: [
         { key: "videoUrl", type: "string" },
         { key: "youtubeUrl", type: "string" },
-        // Public tiers, never vendor model ids (raw ids remain accepted for
-        // back-compat but are not advertised). Mixed tiers = advanced
-        // multi-engine plans (internals live in the private analysis plugin).
-        // Derived from the shared tier vocabulary — never hand-listed.
         { key: "llmModel", type: "select", options: [...VIDEO_ANALYSIS_TIER_ORDER] },
-        { key: "selectionMode", type: "select", options: ["choose", "combine"] },
         // Cast-variations opt-in: per-slot appearance looks + per-scene bindings.
         { key: "variations", type: "boolean" },
         { key: "translateSpeechToEnglish", type: "boolean" },

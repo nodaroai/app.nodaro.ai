@@ -192,6 +192,7 @@ import {
   videoProviderTakesLoneEndFrame,
   videoStartFrameOnlyProblem,
   videoHdrResolutionProblem,
+  videoNamedFrameProblem,
   videoRunsHdr,
   PRICING_DEFAULT_RESOLUTION,
   supportsExtendRender,
@@ -4176,6 +4177,10 @@ function buildPayloadOf(
       // normalizing raw `data.*` would erase it (R5). One builder with the
       // estimates that price this run (lib/video-run-levers.ts).
       const i2vNorm = videoGenerationRunNorm(provider, data)
+      // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
+      // refused before the reservation, never moved to another ratio (decided 2026-12-19).
+      const i2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
+      if (i2vFrameProblem) throw new Error(i2vFrameProblem.message)
       if (i2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
@@ -4343,6 +4348,10 @@ function buildPayloadOf(
       // See the i2v note above (R5): the ui-fill is the effective request for an
       // untouched node, so it is what gets normalized — never raw `data.*`.
       const t2vNorm = videoGenerationRunNorm(provider, data)
+      // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
+      // refused before the reservation, never moved to another ratio (decided 2026-12-19).
+      const t2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
+      if (t2vFrameProblem) throw new Error(t2vFrameProblem.message)
       if (t2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
@@ -4765,6 +4774,11 @@ function buildPayloadOf(
       // before the reservation, with the sentence the routes answer.
       const hdrProblem = videoHdrResolutionProblem(resolvedProvider, { resolution: gvNorm.resolution, dynamicRange: data.dynamicRange, nothingCharged: true })
       if (hdrProblem) throw new Error(hdrProblem.message)
+      // A named 4K frame (`UHD`, `DCI`) on a model that does not list it:
+      // refused before the reservation, with the sentence the routes answer —
+      // never moved to another ratio (decided 2026-12-19).
+      const frameProblem = videoNamedFrameProblem(resolvedProvider, data.aspectRatio, { nothingCharged: true })
+      if (frameProblem) throw new Error(frameProblem.message)
       return videoGenerationResult(
         effectiveMode,
         {
@@ -4947,7 +4961,7 @@ function buildPayloadOf(
         resolvedInputs.videoDuration ??
         (youtubeUrl && probed && probed.url === youtubeUrl ? probed.durationSec : undefined)
       // Resolve the tier ("fast"/"pro") or raw model to the internal model
-      // (default pro); worker payload + credit id carry the resolved model.
+      // (default Smart); worker payload + credit id carry the resolved model.
       const model = resolveVideoAnalysisModel(data.llmModel as string | undefined)
       const creditId = buildVideoAnalysisCreditId(model, durationSec)
       return simpleResult("video-analysis", creditId, {

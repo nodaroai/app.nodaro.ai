@@ -95,6 +95,11 @@ export {
   EXTEND_VIDEO_PROVIDERS,
   isSeedanceExtendProvider,
   isHappyWanExtendProvider,
+  MUSE_VIDEO_2_EXTEND_PROVIDER,
+  isMuseVideo2ExtendProvider,
+  WITHDRAWN_MODEL_IDS,
+  isModelWithdrawn,
+  modelWithdrawnMessage,
   isTailExtendProvider,
   PIXVERSE_V6_EXTEND_PROVIDER,
   isPixverseExtendProvider,
@@ -226,6 +231,9 @@ export {
   videoRunsHdr,
   videoHdrResolution,
   videoHdrResolutionProblem,
+  VIDEO_NAMED_FRAME_CODE,
+  videoNamedFrameRatios,
+  videoNamedFrameProblem,
   VIDEO_MODE_ALIASES,
   RETIRED_VIDEO_PROVIDERS,
   canonicalVideoProvider,
@@ -242,6 +250,7 @@ export {
   videoProviderReferenceSyntax,
   videoProviderAppendsFrames,
   videoProviderRefModeFrameSeats,
+  videoProviderTakesReferenceDelivery,
   VIDEO_PROVIDERS_WITH_SEPARATE_FRAME_CHANNEL,
   isSeedance2Provider,
   isEditVideoProProvider,
@@ -357,11 +366,12 @@ export {
   editSourceVideoSecFor,
   editTakesOneSourceVideo,
   editSourceProblem,
+  editResolutionProblem,
   maxVideoDurationSec,
   PRICING_DEFAULT_RESOLUTION,
 } from "../model-constants.js"
 export type { VideoStartFrameOnlyProblem } from "../model-constants.js"
-export type { VideoDynamicRange, VideoHdrResolutionProblem } from "../model-constants.js"
+export type { VideoDynamicRange, VideoHdrResolutionProblem, VideoNamedFrameProblem } from "../model-constants.js"
 export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"
@@ -438,6 +448,7 @@ export type {
   ExtendVideoProvider,
   SeedanceExtendProvider,
   HappyWanExtendProvider,
+  MuseVideo2ExtendProvider,
   TailExtendProvider,
   PixverseExtendProvider,
   CatalogExtendProvider,

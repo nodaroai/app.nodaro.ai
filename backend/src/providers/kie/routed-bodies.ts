@@ -114,13 +114,22 @@ export function defaultSendGateBody(modelKey: string, taskModel: string, body: B
  * the prompt), `ratio` as `aspect_ratio` ("auto" as "adaptive"), the prompt's
  * mentions in the platform's spelling (`@image_N` / `@video_N` / `@audio_N`:
  * the model's `@Image1` is the route's `@image_1`), and the sound the clip
- * always carries (`generate_audio: true`; the model has no lever). Every other
- * key is carried over as it is.
+ * always carries (`generate_audio: true`; the model has no lever). Extend
+ * Video's previous video (`previous_video`) is the request's declared
+ * extension: `omni_reference_task_type: "extend"` with the clip as the first
+ * reference video. The route takes no extension of this model (its entry
+ * lists only `reference`, decided 2026-12-20), so the default send's gate
+ * reads that type and never asks the route about it. Every other key is
+ * carried over as it is.
  */
 export function museVideo2RoutedBody(body: Body): Record<string, unknown> {
-  const out = without(body, "reference_images", "reference_videos", "reference_audios", "ratio", "prompt")
+  const out = without(body, "reference_images", "reference_videos", "reference_audios", "previous_video", "ratio", "prompt")
   if (body.reference_images !== undefined) out.reference_image_urls = body.reference_images
-  if (body.reference_videos !== undefined) out.reference_video_urls = body.reference_videos
+  const previous = typeof body.previous_video === "string" && body.previous_video ? [body.previous_video] : []
+  if (previous.length > 0) out.omni_reference_task_type = "extend"
+  if (body.reference_videos !== undefined || previous.length > 0) {
+    out.reference_video_urls = [...previous, ...(Array.isArray(body.reference_videos) ? body.reference_videos : [])]
+  }
   if (body.reference_audios !== undefined) out.reference_audio_urls = body.reference_audios
   if (body.ratio !== undefined) out.aspect_ratio = followInput(body.ratio)
   if (body.prompt !== undefined) out.prompt = typeof body.prompt === "string" ? platformMediaMentions(body.prompt) : body.prompt

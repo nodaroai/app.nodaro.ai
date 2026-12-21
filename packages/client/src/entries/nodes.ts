@@ -129,6 +129,7 @@ export type {
   SunoAddVocalsParams,
   SunoAddInstrumentalParams,
   SunoMashupParams,
+  SunoRequests,
 } from "../resources/nodes-suno-params.js"
 
 export type {

@@ -18,7 +18,7 @@ export async function analysisOffers(userId: string, ctx?: BillingContext, requi
   return {
     freePrompt: data.freePrompt === true,
     ...(data.litePrompt === true ? { litePrompt: true } : {}),
-    smartCeiling: Number.isSafeInteger(data.smartCeiling) ? data.smartCeiling as number : null,
+    smartCeiling: null,
   }
 }
 

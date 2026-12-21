@@ -13,9 +13,32 @@ import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
  * offered, and the node's price carries the add-on's own row.
  */
 describe("the HDR snap (config panel switch, run strip, provider change)", () => {
-  it("HDR on at 720p, or with no size (720p), moves the size to 1080p", () => {
-    expect(videoHdrSnap({ provider: "kling-4", resolution: "720p", dynamicRange: "hdr" }, "kling-4")).toEqual({ resolution: "1080p" })
-    expect(videoHdrSnap({ provider: "kling-4-keyframes", dynamicRange: "hdr" }, "kling-4-keyframes")).toEqual({ resolution: "1080p" })
+  it("HDR turned on at 720p, or with no size (720p), moves the size to 1080p", () => {
+    expect(videoHdrSnap({ provider: "kling-4", resolution: "720p", dynamicRange: "hdr" }, "kling-4", { turnedOn: true })).toEqual({ resolution: "1080p" })
+    expect(videoHdrSnap({ provider: "kling-4-keyframes", dynamicRange: "hdr" }, "kling-4-keyframes", { turnedOn: true })).toEqual({ resolution: "1080p" })
+  })
+
+  // Decided 2026-12-19: only the person turning HDR on raises the size; a model
+  // switch (or the panel's fail-safe) turns HDR off and keeps the size.
+  it("HDR not turned on here at a size it does not render: HDR off, the size kept", () => {
+    expect(videoHdrSnap({ provider: "kling-4", resolution: "720p", dynamicRange: "hdr" }, "kling-4")).toEqual({ dynamicRange: undefined })
+    expect(videoHdrSnap({ provider: "happywan-prime", resolution: "1080p", dynamicRange: "hdr" }, "happywan-prime")).toEqual({ dynamicRange: undefined })
+  })
+
+  it("a Kling 4.0 1080p + HDR node switched to HappyWan Prime: 1080p, HDR off", () => {
+    const updates = generateVideoProviderSnap({ provider: "kling-4", resolution: "1080p", dynamicRange: "hdr" }, "happywan-prime", null, { switched: true })
+    expect(updates).toMatchObject({ dynamicRange: undefined })
+    expect("resolution" in updates ? updates.resolution : "1080p").toBe("1080p")
+    // At 4K, HDR renders on Prime: kept as it is.
+    const at4k = generateVideoProviderSnap({ provider: "kling-4", resolution: "4k", dynamicRange: "hdr" }, "happywan-prime", null, { switched: true })
+    expect("dynamicRange" in at4k).toBe(false)
+    expect("resolution" in at4k).toBe(false)
+  })
+
+  it("turning HDR on on a HappyWan Prime 1080p node moves it to 4K with HDR (panel switch and run strip)", () => {
+    expect(videoHdrSnap({ provider: "happywan-prime", resolution: "1080p", dynamicRange: "hdr" }, "happywan-prime", { turnedOn: true })).toEqual({ resolution: "4k" })
+    const control = NODE_QUICK_CONFIGS()["generate-video"]!.find((c) => c.field === "dynamicRange")!
+    expect(control.write!("hdr", { provider: "happywan-prime", resolution: "1080p" })).toEqual({ dynamicRange: "hdr", resolution: "4k" })
   })
 
   it("HDR at 1080p or 4K, and SDR at any size, stay as they are", () => {
@@ -27,15 +50,19 @@ describe("the HDR snap (config panel switch, run strip, provider change)", () =>
   it("a model without HDR clears the setting (the provider-change fail-safe)", () => {
     expect(videoHdrSnap({ resolution: "720p", dynamicRange: "hdr" }, "kling-4-flash")).toEqual({ dynamicRange: undefined })
     expect(generateVideoProviderSnap({ provider: "kling-4-flash", resolution: "1080p", dynamicRange: "hdr" }, "kling-4-flash")).toMatchObject({ dynamicRange: undefined })
-    // Switching onto Kling 4.0 with HDR stored and no size: the persisted 720p moves up to 1080p.
-    expect(generateVideoProviderSnap({ provider: "kling-4", dynamicRange: "hdr" }, "kling-4")).toMatchObject({ resolution: "1080p" })
+    // Switching onto Kling 4.0 with HDR stored and no size (it renders 720p): HDR off, no size written.
+    const noSize = generateVideoProviderSnap({ provider: "kling-4", dynamicRange: "hdr" }, "kling-4")
+    expect(noSize).toMatchObject({ dynamicRange: undefined })
+    expect(noSize.resolution).not.toBe("1080p")
   })
 
-  it("with HDR on only the sizes HDR renders at are offered", () => {
+  it("with HDR on at a size it renders only those sizes are offered; a stale HDR leaves the list whole", () => {
     const all = getVideoResolutionOptions("kling-4")
     expect(all?.map((o) => o.value)).toEqual(["720p", "1080p", "4k"])
-    expect(hdrResolutionOptions("kling-4", "hdr", all)?.map((o) => o.value)).toEqual(["1080p", "4k"])
-    expect(hdrResolutionOptions("kling-4", "sdr", all)).toBe(all)
+    expect(hdrResolutionOptions("kling-4", { dynamicRange: "hdr", resolution: "1080p" }, all)?.map((o) => o.value)).toEqual(["1080p", "4k"])
+    expect(hdrResolutionOptions("kling-4", { dynamicRange: "sdr", resolution: "1080p" }, all)).toBe(all)
+    // HDR at 720p (decided 2026-12-19): HDR gives way, never the size, so the menu stays whole.
+    expect(hdrResolutionOptions("kling-4", { dynamicRange: "hdr", resolution: "720p" }, all)).toBe(all)
   })
 
   it("the run strip offers SDR / HDR on Kling 4.0 only, and its HDR choice moves 720p to 1080p", () => {
@@ -47,7 +74,9 @@ describe("the HDR snap (config panel switch, run strip, provider change)", () =>
     expect(control.write!("sdr", { provider: "kling-4", resolution: "1080p", dynamicRange: "hdr" })).toEqual({ dynamicRange: undefined })
     const resolution = NODE_QUICK_CONFIGS()["generate-video"]!.find((c) => c.field === "resolution")!
     const sizes = resolution.options as (d: Record<string, unknown>) => ReadonlyArray<{ value: string }>
-    expect(sizes({ provider: "kling-4", dynamicRange: "hdr" }).map((o) => o.value)).toEqual(["1080p", "4k"])
+    expect(sizes({ provider: "kling-4", resolution: "1080p", dynamicRange: "hdr" }).map((o) => o.value)).toEqual(["1080p", "4k"])
+    // HDR with no size (it renders 720p) is stale: HDR gives way, the menu stays whole (decided 2026-12-19).
+    expect(sizes({ provider: "kling-4", dynamicRange: "hdr" }).map((o) => o.value)).toEqual(["720p", "1080p", "4k"])
     expect(sizes({ provider: "kling-4" }).map((o) => o.value)).toEqual(["720p", "1080p", "4k"])
   })
 })

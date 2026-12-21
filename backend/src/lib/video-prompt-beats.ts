@@ -74,6 +74,23 @@ function withLyrics(prose: string, lines: string[]) {
   return remaining.length ? text + " Sung words " + remaining.map(line => "“" + line + "”").join(" ") + "." : text
 }
 
+// Only a complete, attributed quotation can satisfy several recorded
+// fragments. Never suppress a fallback across a gap, edit or clip boundary.
+function sungPhrase(prose: string, i: number, retained: { shot: number; end: number; lyrics: string[] }[],
+  beats: { lyricChange: string }[], shots: Shot[], endMs: number) {
+  const first = retained[i]!
+  if (first.lyrics.length !== 1 || i + 1 === retained.length) return
+  const quotes = vocalQuotes(prose, true).map(q => q.words)
+  let phrase = first.lyrics[0]!
+  for (let j = i + 1; j < retained.length && quotes.some(q => q.startsWith(phrase + " ")); j++) {
+    const next = retained[j]!
+    if (next.end > endMs || next.lyrics.length !== 1 || beats[j]!.lyricChange ||
+        shots[next.shot - 2]!.source.keepToSec !== shots[next.shot - 1]!.source.keepFromSec) return
+    phrase += " " + next.lyrics[0]!
+    if (quotes.includes(phrase)) return { phrase, last: j }
+  }
+}
+
 type Category = "character" | "location" | "object"
 
 // Preserve only a standalone actor-led clause from the tokenized observation.
@@ -177,6 +194,7 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
       }
       let prompt = intro
       let cursor = start
+      let sungThrough = -1
       for (const [i, b] of beats.entries()) {
         const f = retained[i]!
         const whole = f.start >= start && f.end <= endMs
@@ -208,7 +226,12 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
         const prose = action && !alreadyWritten && timedSpeech
           ? `Action overview — ${action} Timing — ${[b.opening, b.direction].filter(Boolean).join(" ")}`
           : [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
-        const text = whole && f.lyrics.length && !b.lyricChange ? withLyrics(prose, f.lyrics) : prose
+        let text = prose
+        if (whole && f.lyrics.length && !b.lyricChange && i > sungThrough) {
+          const joined = sungPhrase(prose, i, retained, beats, plan.shots, endMs)
+          if (joined) sungThrough = joined.last
+          text = withLyrics(prose, joined ? [joined.phrase] : f.lyrics)
+        }
         const sameTake = i > 0 && retained[i - 1]!.continuous
         prompt += (sameTake ? " " : "\n\n") + [window, window ? withoutWindow(text, from, to) : text].filter(Boolean).join(" ")
       }

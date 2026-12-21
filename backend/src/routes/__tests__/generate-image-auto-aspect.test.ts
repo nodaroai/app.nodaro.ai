@@ -293,6 +293,65 @@ describe("/v1/generate-image — GPT Image 2 with a reference sends the photo's 
 })
 
 /**
+ * Seedream 5.5's edit takes neither "auto" nor no ratio at 3K, so a 3K edit
+ * that names no ratio takes the ratio nearest its first image (decided
+ * 2026-12-19). It is chosen before the hold and recorded on the job, the same
+ * way /v1/image-to-image does it; 1K to 2K and the price stay as they were.
+ */
+describe("/v1/generate-image — Seedream 5.5 with a reference at 3K and no ratio", () => {
+  const debitOf = () => vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]
+
+  it.each([
+    [LANDSCAPE, "16:9"], [PORTRAIT, "3:4"],
+  ] as const)("a reference %s → %s, sent and recorded, priced as with no ratio", async (reference, ratio) => {
+    const payload = { userId: USER, prompt: "a lighthouse at dusk", provider: "seedream-5-5", referenceImageUrls: [reference], resolution: "3K" }
+    const { queued, inputData, body } = await post(payload)
+    expect(queued.provider).toBe("seedream-5-5-i2i")
+    expect(queued.aspectRatio).toBe(ratio)
+    expect(inputData.aspectRatio).toBe(ratio)
+    expect(queued.resolution).toBe("3K")
+    expect(body.adjustments).toEqual([expect.objectContaining({ field: "aspectRatio", from: "auto", to: ratio })])
+    expect(fetched()).toEqual([reference])
+    // The pre-check reads the request as sent (no ratio) and prices the same.
+    expect(resolveImageCreditIdentifier({ body: payload } as FastifyRequest)).toBe(debitOf())
+    expect(debitOf()).toBe("seedream-5-5-i2i:3K:1ref")
+  })
+
+  it("a reference whose size cannot be read → 1:1, recorded", async () => {
+    const { queued, inputData } = await post({ provider: "seedream-5-5", referenceImageUrls: [MISSING], resolution: "3K" })
+    expect(queued.provider).toBe("seedream-5-5-i2i")
+    expect(queued.aspectRatio).toBe("1:1")
+    expect(inputData.aspectRatio).toBe("1:1")
+  })
+
+  it("a named ratio at 3K is sent as named, and nothing is read", async () => {
+    const { queued, inputData } = await post({ provider: "seedream-5-5", referenceImageUrls: [LANDSCAPE], resolution: "3K", aspectRatio: "9:16" })
+    expect(queued.aspectRatio).toBe("9:16")
+    expect(inputData.aspectRatio).toBe("9:16")
+    expect(fetched()).toEqual([])
+  })
+
+  it.each([undefined, "1K", "1.5K", "2K"] as const)("at %s no ratio stays unset, and nothing is read", async (resolution) => {
+    const payload = { userId: USER, prompt: "a lighthouse at dusk", provider: "seedream-5-5", referenceImageUrls: [LANDSCAPE], ...(resolution ? { resolution } : {}) }
+    const { queued, inputData, body } = await post(payload)
+    expect(queued.provider).toBe("seedream-5-5-i2i")
+    expect(queued.aspectRatio).toBeUndefined()
+    expect(inputData.aspectRatio).toBeUndefined()
+    expect(body.adjustments).toBeUndefined()
+    expect(fetched()).toEqual([])
+    expect(resolveImageCreditIdentifier({ body: payload } as FastifyRequest)).toBe(debitOf())
+  })
+
+  it("with no reference the text to image at 3K keeps no ratio, and nothing is read", async () => {
+    const { queued, inputData } = await post({ provider: "seedream-5-5", resolution: "3K" })
+    expect(queued.provider).toBe("seedream-5-5")
+    expect(queued.aspectRatio).toBeUndefined()
+    expect(inputData.aspectRatio).toBeUndefined()
+    expect(fetched()).toEqual([])
+  })
+})
+
+/**
  * NO PROVIDER EVER RECEIVES "auto" IT CANNOT TAKE. Every Generate Image model
  * without a native auto, on the two no-photo paths: none wired, and one wired
  * whose size cannot be read. Both must send exactly today's snapped value.

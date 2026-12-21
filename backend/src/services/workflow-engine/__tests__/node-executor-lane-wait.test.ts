@@ -126,7 +126,7 @@ const TODAY_POLL_TIMEOUT = "Poll timeout: job did not complete within 5400s (may
 const TODAY_NODE_TIMEOUT = "Node timeout after 5400s of processing"
 
 function vaNode(): SimpleNode {
-  return { id: "va", type: "video-analysis", data: { youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
+  return { id: "va", type: "video-analysis", data: { llmModel: "lite", youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
 }
 function componentNode(): SimpleNode {
   return {

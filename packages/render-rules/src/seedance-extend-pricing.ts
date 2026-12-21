@@ -35,6 +35,7 @@ import {
   seedanceExtendRateCreditId,
   seedanceExtendSentSec,
   seedanceExtendUnits,
+  tailExtendResolution,
   type SentPricedSeedanceExtendProvider,
 } from "@nodaro/shared/credits"
 import { resolveGraphOrigin, type EstimateGraphEdge, type EstimateGraphNode } from "./apply-edl-estimate"
@@ -144,7 +145,8 @@ export function seedanceExtendPrice(args: {
   const addedSec = seedanceExtendAddedSec(args.provider, args.duration)
   return {
     rateId: seedanceExtendRateCreditId(args.resolution, args.provider),
-    units: seedanceExtendUnits(sentSec, addedSec, args.provider),
+    // A second sent counts by the weight of the size the run renders (HappyWan Prime's 4K, decided 2026-12-19).
+    units: seedanceExtendUnits(sentSec, addedSec, args.provider, tailExtendResolution(args.provider, args.resolution)),
     sentSec,
     addedSec,
   }

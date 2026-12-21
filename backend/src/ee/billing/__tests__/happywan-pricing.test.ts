@@ -77,6 +77,24 @@ describe("the price ladder", () => {
     }
   })
 
+  // HappyWan Prime at 4K (decided 2026-12-19): the same construction at its 4K
+  // rates, the HDR add-on on the output seconds, and its 4K input row. HappyWan
+  // itself has no 4K row.
+  it("Prime's 4K rows: output, HDR add-on and reference clips, 2-45 s", () => {
+    const FOUR_K_HUNDREDTHS: Record<string, number> = { "happywan-prime": 42440, "happywan-prime-hdr": 6660, "happywan-prime-ref-video": 25800 }
+    for (const [head, rate] of Object.entries(FOUR_K_HUNDREDTHS)) {
+      for (let s = 2; s <= 45; s++) {
+        expect(row(head, s, "4k"), `${head}:${s}s:4k`).toBe(Math.ceil((rate * s) / 100))
+      }
+    }
+    expect(row("happywan-prime", 5, "4k")).toBe(2122)
+    expect(row("happywan-prime-hdr", 5, "4k")).toBe(333)
+    expect(row("happywan-prime-ref-video", 5, "4k")).toBe(1290)
+    expect(Object.keys(STATIC_CREDIT_COSTS).filter((k) => /^happywan(-hdr|-ref-video)?:\d+s:4k$/.test(k))).toEqual([])
+    // HDR has no row below 4K: it renders at 4K only.
+    expect(Object.keys(STATIC_CREDIT_COSTS).filter((k) => k.startsWith("happywan-prime-hdr:") && !k.endsWith(":4k"))).toEqual([])
+  })
+
   it("the bare ids are the default render, 5 s at 720p", () => {
     expect(STATIC_CREDIT_COSTS["happywan"]).toBe(row("happywan", 5))
     expect(STATIC_CREDIT_COSTS["happywan"]).toBe(278)
@@ -115,8 +133,13 @@ describe("the gate: HappyWan prices its clips as a part of their own", () => {
     expect(referenceVideoInputPartCreditId("happywan", 5, "720p")).toBe("happywan:5s:720p")
     expect(referenceVideoInputPartCreditId("happywan-prime", 5, "720p")).toBe("happywan-prime-ref-video:5s:720p")
     expect(referenceVideoInputPartCreditId("happywan-prime", 8, "1080P")).toBe("happywan-prime-ref-video:8s:1080p")
-    // An unknown size bills the 720p row it renders.
-    expect(referenceVideoInputPartCreditId("happywan-prime", 8, "4k")).toBe("happywan-prime-ref-video:8s:720p")
+    // Prime renders 4K (decided 2026-12-19): its clips are billed on its 4K input row, in any 4K spelling.
+    expect(referenceVideoInputPartCreditId("happywan-prime", 8, "4k")).toBe("happywan-prime-ref-video:8s:4k")
+    expect(referenceVideoInputPartCreditId("happywan-prime", 8, "4K")).toBe("happywan-prime-ref-video:8s:4k")
+    expect(referenceVideoInputPartCreditId("happywan-prime", 8, "2160p")).toBe("happywan-prime-ref-video:8s:4k")
+    // An unknown size bills the 720p row it renders; HappyWan itself has no 4K.
+    expect(referenceVideoInputPartCreditId("happywan-prime", 8, "2k")).toBe("happywan-prime-ref-video:8s:720p")
+    expect(referenceVideoInputPartCreditId("happywan", 8, "4k")).toBe("happywan:8s:720p")
     expect(referenceVideoInputPartCreditId("happywan", 0, "720p")).toBeUndefined()
     expect(referenceVideoInputPartCreditId("wan-3", 5, "720p")).toBeUndefined()
   })
@@ -149,6 +172,11 @@ describe("the price: the output's row plus the clips' row", () => {
   it("Prime: its clips on its input ladder", () => {
     expect(seedance2RefVideoBaseCredits({ provider: "happywan-prime", resolution: "720p", outputDurationSec: 10, inputVideoDurationSec: 5 }))
       .toBe(row("happywan-prime", 10) + row("happywan-prime-ref-video", 5))
+  })
+
+  it("Prime at 4K: its 4K output row plus its 4K input row", () => {
+    expect(seedance2RefVideoBaseCredits({ provider: "happywan-prime", resolution: "4k", outputDurationSec: 10, inputVideoDurationSec: 5 }))
+      .toBe(row("happywan-prime", 10, "4k") + row("happywan-prime-ref-video", 5, "4k"))
   })
 
   it("45 s out + 45 s of clips is two 45 s rows (output + clips past the ladder never collapse into one)", () => {

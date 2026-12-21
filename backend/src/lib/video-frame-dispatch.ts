@@ -21,7 +21,7 @@
  * the private-plugin toolkit, and the LTX branch that bypasses the router. A
  * guard test fails the build when a new path skips it.
  */
-import { getModel } from "@nodaro/shared/model-catalog"
+import { videoProviderTakesReferenceDelivery } from "@nodaro/shared/models"
 import type { FrameDelivery } from "@nodaro/shared/video"
 import { planFrameDelivery } from "@nodaro/prompts/assembly"
 import { prepareVideoFrames, type FrameFitApplied } from "./video-frame-fit.js"
@@ -43,14 +43,6 @@ export interface FrameDispatchResult {
   /** What the fit did, if anything — for the job's output_data. */
   readonly applied: readonly FrameFitApplied[]
   readonly delivery: Exclude<FrameDelivery, "auto">
-}
-
-function supportsReferenceImages(model: string | undefined): boolean {
-  if (!model) return false
-  const features = getModel(model)?.features
-  // A keyframes model's reference images are in-between FRAMES: a start/end
-  // frame delivered "as a reference" would become one of them.
-  return Boolean(features?.includes("reference-image") && !features.includes("keyframes"))
 }
 
 /**
@@ -85,7 +77,8 @@ export async function applyFrameFitAndDelivery(input: FrameDispatchInput): Promi
   const plan = planFrameDelivery({
     provider: model,
     requested: options?.frameDelivery,
-    supportsReferenceImages: supportsReferenceImages(model),
+    // The same rule the editor's Delivery select reads (@nodaro/shared).
+    supportsReferenceImages: videoProviderTakesReferenceDelivery(model),
     startFrameUrl: imageUrl,
     endFrameUrl,
     userReferenceUrls: options?.referenceImageUrls,

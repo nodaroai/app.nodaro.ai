@@ -146,7 +146,7 @@ Needs `workflows:execute`.
 | `image_asset_id` | string |  |  |
 | `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, muse-video-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported. |
-| `aspect_ratio` | string |  | Aspect ratio. Variations / unsupported fall back. |
+| `aspect_ratio` | string |  | Aspect ratio. Variations / unsupported fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. Unknown values fall back to the model's default. |
 | `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4-5-preview, magi-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, vidu-q4, wan-3, wan-3-prime. Kling Preview off: supported routes only, 4–45s, prompt, fixed ratio, Draft or 1080p. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, muse-video-2, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
@@ -812,6 +812,35 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 | `expect_revision` | integer | yes | The revision the batch is built on: from editor_get_timeline, or your last successful edit or undo. At least 0. |
 | `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
+## `editor_cancel_export`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `export_id` | string | yes | The export_id editor_export answered. |
+
+## `editor_export`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `expect_revision` | integer | yes | The timeline revision editor_get_timeline answered: exactly that timeline is exported. At least 0. |
+| `size` | string |  | project (default), 1080 or 720: the short side, never upscaled. One of `720`, `1080`, `project`. |
+| `quality` | string |  | high (default) or standard. One of `high`, `standard`. |
+
+## `editor_get_export`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `export`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `export_id` | string | yes | The export_id editor_export answered. |
+
 ## `editor_get_frames`
 
 Needs `editor:read` · Nodaro Cloud only.
@@ -1021,7 +1050,7 @@ Needs `workflows:execute`.
 | `video_asset_id` | string |  | Nodaro job/upload asset id whose output is a video (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / kling-4-extend / gemini-omni-flash-1-2-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only) |
 | `model` | string | yes | One of `veo-extend`, `seedance-2-5-extend`, `seedance-2-5-flash-extend`, `seedance-2-0-extend`, `kling-4-extend`, `gemini-omni-flash-1-2-extend`, `happywan-extend`, `happywan-prime-extend`, `pixverse-v6-extend`, `grok-extend`. |
 | `duration` | integer |  | Seconds to add: seedance-2-5-extend / seedance-2-5-flash-extend 4–30 seconds (default 8), seedance-2-0-extend 4–15 seconds (default 8), kling-4-extend 3–30 seconds (default 5), gemini-omni-flash-1-2-extend 3–10 seconds (default 8), happywan-extend / happywan-prime-extend 2–45 seconds (default 5), pixverse-v6-extend 1–15 seconds (default 5), grok-extend 6 or 10 seconds (default 6). Any other length is refused. From 1 to 45. |
-| `resolution` | string |  | Extension resolution (seedance-2-5-extend: 480p, 720p, 1080p or 4k; seedance-2-5-flash-extend: 480p or 720p; seedance-2-0-extend / happywan-extend / happywan-prime-extend: 480p, 720p or 1080p; kling-4-extend: 720p or 1080p; gemini-omni-flash-1-2-extend: 360p, 720p, 1080p or 4k; pixverse-v6-extend: 360p, 540p, 720p or 1080p; default 720p — match the source for the cleanest seam). Any other is refused. One of `360p`, `480p`, `540p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
+| `resolution` | string |  | Extension resolution (seedance-2-5-extend / happywan-prime-extend: 480p, 720p, 1080p or 4k; seedance-2-5-flash-extend: 480p or 720p; seedance-2-0-extend / happywan-extend: 480p, 720p or 1080p; kling-4-extend: 720p or 1080p; gemini-omni-flash-1-2-extend: 360p, 720p, 1080p or 4k; pixverse-v6-extend: 360p, 540p, 720p or 1080p; default 720p — match the source for the cleanest seam). Any other is refused. One of `360p`, `480p`, `540p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `generate_audio` | boolean |  | Continue the soundtrack into the extension (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only, default true) |
 | `reference_image_urls` | string (URL)[] |  | Reference images for the extension (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend only, up to 8). Mention them in the prompt as @image_1…@image_N in list order. At most 8 items. |
 | `seed` | integer |  | From 10000 to 99999. |
@@ -1265,7 +1294,7 @@ Needs `workflows:execute`.
 | `count` | integer |  | 1-4 images per model. |
 | `models` | string[] |  | 2-4 models instead of model. |
 | `image_set_count` | integer |  | A set of 2-10 coherent images from one job, on models that make sets (Kling Image 4.0); charged per image returned. Not with count. |
-| `resolution` | string |  | Resolution: 1K / 1.5K / 2K / 4K / 8K (8K: Kling Image 4.0). Falls back to nearest supported value. |
+| `resolution` | string |  | Resolution: 1K / 1.5K / 2K / 3K / 4K / 8K (3K: Seedream 5.5; 8K: Kling Image 4.0). Falls back to nearest supported value. |
 | `quality` | string |  | Quality by model (list_models). Auto bills real cost, up to Max. |
 | `background` | string |  | Models that list it. Transparent: 1K on GPT Image. One of `auto`, `opaque`, `transparent`. |
 | `output_format` | string |  | png, jpeg, webp, gif (animated, square) or svg; see outputFormats. |
@@ -1580,7 +1609,7 @@ Needs `workflows:execute`.
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
 | `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, muse-video-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported value. -1 = Auto (Seedance 2): the model picks the length. |
-| `aspect_ratio` | string |  | Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back. |
+| `aspect_ratio` | string |  | Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. |
 | `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3.0, kling-4-5-preview, magi-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, wan-3, wan-3-prime. Kling Preview off: supported routes only, 4–45s, prompt, fixed ratio, Draft or 1080p. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, muse-video-2, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
@@ -1660,7 +1689,7 @@ Needs `workflows:execute`.
 | `character_references[].voice_preset` | string |  | Gemini voice id (e.g. kore): pins this character's voice. |
 | `character_references[].video_url` | string |  | kling-4(-flash): 3-8s clip; a video subject. |
 | `keep_original_sound` | boolean |  | kling-4(-flash): keep ref videos' sound. |
-| `dynamic_range` | string |  | kling-4(-keyframes): hdr at 1080p/4k, extra cost. One of `sdr`, `hdr`. |
+| `dynamic_range` | string |  | kling-4(-keyframes): hdr at 1080p/4k; happywan-prime: hdr at 4k; extra cost. One of `sdr`, `hdr`. |
 | `audio_soundtrack` | boolean |  | kling-4: false = every audio clip a voice, no soundtrack. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |
 | `flow_id` | string |  | "new" starts a flow; a flow id from a result continues it. At most 36 characters. |
@@ -2019,7 +2048,7 @@ Needs `workflows:execute`.
 | `prompt` | string | yes | Transformation description. From 1 to 2000 characters. |
 | `model` | string |  | img2img model. Default gpt-image-2-6-flare-i2i. Options: flux-2-max, flux-2-pro, flux-3-klein-i2i, flux-fill, flux-i2i, flux-kontext, flux-kontext-max, flux-pro-i2i, gpt-image-2-5-flare-i2i, gpt-image-2-5-sunburst-i2i, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, gpt-image-2-i2i, gpt-image-i2i, grok-2-edit, grok-2-i2i, grok-2-segment, grok-i2i, ideogram-edit, ideogram-remix, kling-image-4-i2i, kontext-multi, minimax-h3-image-i2i, nano-banana, nano-banana-2, nano-banana-2-1, nano-banana-2-lite, nano-banana-3, nano-banana-edit, nano-banana-pro, qwen-edit, qwen-i2i, seedream-5-5-i2i, seedream-5-flash-i2i, seedream-5-lite-i2i, seedream-5-pro-i2i, seedream-edit. An unknown model is refused. |
 | `reference_image_urls` | string[] or string |  | Extra reference images (URLs or Nodaro asset ids, up to 13; 15 on GPT Image 2.6 or MiniMax H3, 9 on Seedream 5.5, FLUX 3 Klein or Kling Image 4.0 — on those models more is refused, saying how many to remove) for multi-ref models — asset ids are resolved server-side. Accepts an array; a lone URL or a JSON-stringified array is coerced. |
-| `resolution` | string |  | One of `1K`, `1.5K`, `2K`, `4K`, `8K`. |
+| `resolution` | string |  | One of `1K`, `1.5K`, `2K`, `3K`, `4K`, `8K`. |
 | `quality` | string |  | One of `auto`, `low`, `medium`, `high`, `xhigh`, `max`, `basic`. |
 | `strength` | number |  | How much the prompt overrides the source image (0=subtle, 1=full repaint). From 0 to 1. |
 | `aspect_ratio` | string |  |  |
@@ -3959,7 +3988,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `quality` | string |  | Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations. One of `smart`, `lite`. |
+| `quality` | string |  | Smart (default) requires a subscription and uses multiple models and passes. Lite uses one tuned pass. Both check timing automatically. Cast variations require Smart. One of `smart`, `lite`. |
 | `video_asset_id` | string |  | Nodaro video job id or uploaded-asset id. |
 | `video_url` | string (URL) |  | Direct URL of a video file. |
 | `youtube_url` | string |  | YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams. |

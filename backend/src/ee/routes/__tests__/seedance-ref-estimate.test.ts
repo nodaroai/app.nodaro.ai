@@ -250,6 +250,199 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     }
   })
 
+  // Muse Video 2.0: its default provider bills its output seconds alone, so with
+  // nothing routed the estimate is its plain row whatever its clips — the row
+  // its run is held at (an omitted length runs 10 s, Auto is held at 30 s).
+  it("Muse Video 2.0 on its default provider: the plain row of the length it is held at, exact, whatever its clips", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    const charged = (id: string) => applyServiceMarkup(STATIC_CREDIT_COSTS[id]!, settings.value as Parameters<typeof applyServiceMarkup>[1], id)
+    const cases: Array<[number | undefined, string, number]> = [
+      [undefined, "muse-video-2:10s:720p", 165],
+      [10, "muse-video-2:10s:720p", 165],
+      [VIDEO_DURATION_AUTO, "muse-video-2:30s:720p", 495],
+    ]
+    for (const [duration, id, credits] of cases) {
+      expect(charged(id)).toBe(credits)
+      for (const clips of [
+        { referenceVideoUrls: [CLIP_4] },
+        { referenceVideoUrls: [CLIP_4, CLIP_10] },
+        { referenceVideoUrls: [], unknownReferenceVideos: 1, routeService: "text-to-video" },
+      ]) {
+        const res = await post({ provider: "muse-video-2", ...(duration !== undefined ? { duration } : {}), ...clips })
+        expect(res.statusCode, `${duration} ${JSON.stringify(clips)}: ${res.body}`).toBe(200)
+        expect(res.json().data, `${duration} ${JSON.stringify(clips)}`).toEqual({ credits, min: credits, exact: true })
+      }
+    }
+  })
+
+  // Muse Video 2.0 on the alternate route: a run with reference videos is
+  // assumed billed on their seconds as well as the output's (decided
+  // 2026-12-20), so the route is asked with the clips' lengths, and a clip not
+  // produced yet is a range: from the run with that clip at 1 s to the run
+  // with the clips filling the model's 30 s in all. The route here bills as
+  // a route does: it prices no clip of 0 s, no length outside 4-30 s and no
+  // clips past 30 s in all. A run at Auto length is asked as its admission
+  // asks it, at the model's own length, which the route does not take: it is
+  // never priced on the route.
+  describe.each<[string, boolean, { duration: string[] } | undefined]>([
+    ["falls back to the default provider", false, undefined],
+    ["does not fall back", true, undefined],
+    // What the route answers where it does not fall back: the Auto length among the choices it cannot serve.
+    ["does not fall back and cannot serve the Auto length", true, { duration: ["auto"] }],
+  ])("Muse Video 2.0 on an alternate route that %s (decided 2026-12-20)", (_name, exclusive, cannotServe) => {
+    const CLIP_1 = "https://cdn.example/clip-1.mp4"
+    const CLIP_26 = "https://cdn.example/clip-26.mp4"
+    const CLIP_30 = "https://cdn.example/clip-30.mp4"
+    const BROKEN = "https://cdn.example/broken.mp4"
+    const asked: Array<{ outputSec: number; referenceVideoDurationsSec: readonly number[] }> = []
+    /** Every request the route was asked to take, and every one it was asked to quote. */
+    const accepted: Array<{ durationSec?: number; outputSec?: number }> = []
+    const quoted: Array<{ outputSec?: number }> = []
+
+    beforeEach(async () => {
+      const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+      const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
+      const { _resetRouteChoicesForTests } = await import("../../../lib/route-choices.js")
+      const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
+      const { creditsToUsd } = await import("@nodaro/shared/credits")
+      probe.durations.set(CLIP_1, 1).set(CLIP_26, 26).set(CLIP_30, 30)
+      asked.length = 0
+      accepted.length = 0
+      quoted.length = 0
+      const takesLength = (sec: number | undefined) => typeof sec === "number" && Number.isInteger(sec) && sec >= 4 && sec <= 30
+      const takesClips = (secs: readonly number[] | undefined, clips: number) =>
+        (secs ?? []).length === clips && (secs ?? []).every((d) => Number.isFinite(d) && d > 0) && (secs ?? []).reduce((a, b) => a + b, 0) <= 30
+      const billed = (outputSec: number, secs: readonly number[] | undefined) => outputSec + (secs ?? []).reduce((a, b) => a + b, 0)
+      _resetPluginServicesForTests()
+      _resetAlternateRoutePricesForTests()
+      _resetRouteChoicesForTests()
+      setPluginServices({
+        alternateRoutes: {
+          accepts: (req) => {
+            accepted.push(req)
+            return takesLength(req.durationSec) && takesClips(req.referenceVideoDurationsSec, req.referenceVideoUrls.length) ? { routeId: "r1" } : null
+          },
+          capable: (model) => model === "muse-video-2",
+          start: async () => ({ taskRef: "t" }),
+          poll: async () => ({ state: "running" }),
+          prices: () => [{ id: "muse-video-2:10s:720p", usd: creditsToUsd(150) }],
+          quote: (req) => {
+            quoted.push(req)
+            if (!takesLength(req.outputSec) || !takesClips(req.referenceVideoDurationsSec, req.referenceVideoUrls.length)) return null
+            const sec = billed(req.outputSec!, req.referenceVideoDurationsSec)
+            return { billedSeconds: sec, usd: creditsToUsd(15) * sec }
+          },
+          // 15 credits' worth a second of output and of reference video.
+          quotePlan: (plan) => {
+            asked.push({ outputSec: plan.outputSec, referenceVideoDurationsSec: plan.referenceVideoDurationsSec })
+            if (!takesLength(plan.outputSec) || !takesClips(plan.referenceVideoDurationsSec, plan.referenceVideoDurationsSec.length)) return null
+            const sec = billed(plan.outputSec, plan.referenceVideoDurationsSec)
+            return { routeId: "r1", billedSeconds: sec, usd: creditsToUsd(15) * sec }
+          },
+          routeChoices: (model) => (model === "muse-video-2" ? { exclusive, cannotServe: cannotServe ?? {} } : null),
+        },
+      })
+      settings.value = { cost_markup_percent: 10, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "muse-video-2": { route: "alternate" } } } }
+    })
+    afterEach(async () => {
+      const { _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+      const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
+      const { _resetRouteChoicesForTests } = await import("../../../lib/route-choices.js")
+      _resetPluginServicesForTests()
+      _resetAlternateRoutePricesForTests()
+      _resetRouteChoicesForTests()
+    })
+
+    const muse = async (duration: number, clips: string[], unknownReferenceVideos = 0) => {
+      const res = await post({ provider: "muse-video-2", duration, referenceVideoUrls: clips, ...(unknownReferenceVideos > 0 ? { unknownReferenceVideos } : {}), routeService: "text-to-video" })
+      expect(res.statusCode, res.body).toBe(200)
+      return res.json().data as { credits: number; min: number; exact: boolean }
+    }
+
+    it("measured clips: the route is asked with their seconds, exact", async () => {
+      // 10 s of output and a 4 s clip: 14 billed seconds, 210 base, 231 charged.
+      expect(await muse(10, [CLIP_4])).toEqual({ credits: 231, min: 231, exact: true })
+      expect(asked.at(-1)).toEqual({ outputSec: 10, referenceVideoDurationsSec: [4] })
+    })
+
+    // Each figure is the route's quote of the candidate's billed seconds, charged at this file's settings:
+    // 11 s holds 187, 12 s 198, 15 s 253, 31 s 517, 40 s 660 and 60 s 990.
+    it.each([
+      ["one clip not produced yet", 10, [], 1, { credits: 660, min: 187 }, [[1], [30]]],
+      ["two clips not produced yet", 10, [], 2, { credits: 660, min: 198 }, [[1, 1], [29, 1]]],
+      ["a measured 4 s clip and one not produced yet", 10, ["clip-4"], 1, { credits: 660, min: 253 }, [[4, 1], [4, 26]]],
+      ["a clip the probe cannot read, counted as not measured", 10, ["broken"], 0, { credits: 660, min: 187 }, [[1], [30]]],
+    ])("%s: a range, never a clip of 0 s asked", async (_case, duration, named, unknown, expected, candidates) => {
+      const urls = (named as string[]).map((n) => (n === "broken" ? BROKEN : CLIP_4))
+      expect(await muse(duration as number, urls, unknown as number)).toEqual({ ...expected, exact: false })
+      const outputSec = duration as number
+      expect(asked).toEqual((candidates as number[][]).map((refs) => ({ outputSec, referenceVideoDurationsSec: refs })))
+    })
+
+    // What admission does with the run (video-route-muse-video-2.test.ts holds the two equal): where the route
+    // falls back, the default provider runs it at its 30 s row (450 base, 495 charged here) and the estimate is
+    // that row, exact whatever the clips (the default provider bills no clip); where it does not, the refusal.
+    it.each([
+      ["a measured 4 s clip", [CLIP_4], 0, "text-to-video"],
+      ["a clip not produced yet", [], 1, "text-to-video"],
+      ["a measured 4 s clip and one not produced yet", [CLIP_4], 1, "text-to-video"],
+      // The lane the editor names for a node with a start frame.
+      ["a measured 4 s clip, beside a start frame", [CLIP_4], 0, "image-to-video"],
+    ])("Auto length with %s: never priced on the route", async (_case, clips, unknownReferenceVideos, routeService) => {
+      const res = await post({ provider: "muse-video-2", duration: VIDEO_DURATION_AUTO, referenceVideoUrls: clips, ...(unknownReferenceVideos > 0 ? { unknownReferenceVideos } : {}), routeService })
+      if (cannotServe) {
+        // Not offered right now: refused before the route is asked, as admission refuses it.
+        expect(res.statusCode, res.body).toBe(422)
+        expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: "Auto length isn't available for this model right now. Pick a length.", identifier: "muse-video-2:30s:720p", choice: { setting: "duration", value: "auto" } } })
+        expect(accepted).toEqual([])
+      } else if (exclusive) {
+        expect(res.statusCode, res.body).toBe(422)
+        expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "other", message: "This model can't run this request right now; try another model or setting.", identifier: "muse-video-2:30s:720p" } })
+      } else {
+        expect(res.statusCode, res.body).toBe(200)
+        expect(STATIC_CREDIT_COSTS["muse-video-2:30s:720p"]).toBe(450)
+        expect(res.json().data).toEqual({ credits: 495, min: 495, exact: true })
+      }
+      // The route was asked the request admission asks (Auto as the model's own length, no output seconds),
+      // and priced nothing: no plan, no quote of an output length.
+      if (!cannotServe) expect(accepted.length).toBeGreaterThan(0)
+      for (const req of accepted) {
+        expect(req.durationSec).toBe(-1)
+        expect(req).not.toHaveProperty("outputSec")
+      }
+      expect(asked).toEqual([])
+      expect(quoted.filter((req) => req.outputSec !== undefined)).toEqual([])
+    })
+
+    it("Auto length with no clip: not this estimate's to price (the node's own price stands), as for every length", async () => {
+      const res = await post({ provider: "muse-video-2", duration: VIDEO_DURATION_AUTO, referenceVideoUrls: [], routeService: "text-to-video" })
+      expect(res.statusCode).toBe(400)
+      expect(accepted).toEqual([])
+    })
+
+    it("no measured clips' run is priced above the estimate of the clip not produced yet", async () => {
+      const unknown = await muse(10, [], 1)
+      const twoUnknown = await muse(10, [], 2)
+      const withFour = await muse(10, [CLIP_4], 1)
+      for (const clips of [[CLIP_1], [CLIP_4], [CLIP_10], [CLIP_26], [CLIP_30]]) {
+        const measured = await muse(10, clips)
+        expect(measured.exact).toBe(true)
+        expect(measured.credits, clips.join()).toBeLessThanOrEqual(unknown.credits)
+        // Every clip here is 1 s or longer: at or above the range's low end too.
+        expect(measured.credits, clips.join()).toBeGreaterThanOrEqual(unknown.min)
+      }
+      for (const clips of [[CLIP_1, CLIP_1], [CLIP_4, CLIP_10], [CLIP_4, CLIP_26]]) {
+        expect((await muse(10, clips)).credits, clips.join()).toBeLessThanOrEqual(twoUnknown.credits)
+      }
+      for (const clips of [[CLIP_4, CLIP_1], [CLIP_4, CLIP_10], [CLIP_4, CLIP_26]]) {
+        expect((await muse(10, clips)).credits, clips.join()).toBeLessThanOrEqual(withFour.credits)
+      }
+      // The clips filling 30 s reach it.
+      expect((await muse(10, [CLIP_30])).credits).toBe(unknown.credits)
+      expect((await muse(10, [CLIP_4, CLIP_26])).credits).toBe(withFour.credits)
+    })
+  })
+
   // An edit on HappyWan / HappyWan Prime runs on the default provider only,
   // whatever the model's saved routing says (decided 2026-12-10): routed
   // exclusively, the route hiding the edit, its estimate is the one with

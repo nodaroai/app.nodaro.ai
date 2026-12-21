@@ -79,6 +79,7 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
 }
 import { loadPrivatePlugins } from "./lib/private-plugins/load.js"
 import { createRoutePricingRegistry } from "./lib/route-pricing-registry.js"
+import { installRequestTimeoutLog, requestTimeoutServerOptions } from "./lib/request-timeout.js"
 import { healthRoutes } from "./routes/health.js"
 import { projectRoutes } from "./routes/projects.js"
 import { generationSessionRoutes } from "./routes/generation-sessions.js"
@@ -245,6 +246,8 @@ import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
 import { editorAgentInternalCrewRoutes } from "./ee/routes/editor-agent-internal-crew.js"
 import { editorAgentInternalRunsRoutes } from "./ee/routes/editor-agent-internal-runs.js"
 import { editorAgentInternalProjectsRoutes } from "./ee/routes/editor-agent-internal-projects.js"
+import { editorAgentInternalExportsRoutes } from "./ee/routes/editor-agent-internal-exports.js"
+import { editorAgentExportsRoutes } from "./ee/routes/editor-agent-exports.js"
 import { editorAgentRunsRoutes } from "./ee/routes/editor-agent-runs.js"
 import { verifyEditorAgentRun } from "./ee/lib/editor-agent/run-label.js"
 import { registerEditorAgentRunHook, registerEditorAgentRunVerifier } from "./lib/editor-agent-run.js"
@@ -469,6 +472,7 @@ import { registerFirstRemakeEstimateHook } from "./ee/lib/first-remake-offer.js"
 import { registerVideoRemakeQuoteAnswerHook } from "./ee/lib/video-remake-estimate-answer.js"
 import { registerTokenWorkflowScopeGuard } from "./middleware/token-workflow-scope.js"
 import { registerSequenceExecutionGuard } from "./middleware/sequence-execution-guard.js"
+import { registerVideoAnalysisAccess } from "./middleware/video-analysis-access.js"
 import { registerRetiredVideoProviderHook } from "./middleware/retired-video-provider.js"
 import { registerServerOnlyBodyKeysHook } from "./middleware/server-only-body-keys.js"
 import { registerNodaroMotionEngineHook } from "./middleware/nodaro-motion-engine.js"
@@ -584,6 +588,10 @@ export async function buildApp() {
     // it — a caller naming its own id could replay a spend as its "retry").
     requestIdHeader: false,
     bodyLimit: 1_048_576, // 1 MB for JSON endpoints
+    // How long a request may take to arrive (headers + body); never bounds a
+    // response. connectionTimeout and handlerTimeout stay off: both would cut
+    // live streams (a silent GET /mcp, SSE). See lib/request-timeout.ts.
+    ...requestTimeoutServerOptions(config.HTTP_REQUEST_TIMEOUT_MS),
     // Default is 100 chars per path param. Our HMAC-signed upload-page
     // tokens (`/v1/upload-page/:token`) are ~330 chars (base64url-encoded
     // JSON payload + signature), and routes with longer params 404 as
@@ -609,6 +617,8 @@ export async function buildApp() {
   // may wait for a slot and when its client left (lib/concurrency-lanes/
   // request-scope.ts). An onRoute hook: before any plugin or route registers.
   installLaneRequestScope(app)
+  // One log line for each request cut by the request timeout above.
+  installRequestTimeoutLog(app)
 
   // A refusal that escapes a route (a plugin route that lets a toolkit
   // refusal propagate, or the voice lock's own error) answers as itself:
@@ -727,6 +737,7 @@ export async function buildApp() {
   // A retired video model id in a request body runs as the model it became
   // (RETIRED_VIDEO_PROVIDERS), before any route prices or validates it.
   registerRetiredVideoProviderHook(app)
+  registerVideoAnalysisAccess(app)
   // A Video Remake run or quote naming its engine by any id (public, earlier
   // or internal) reaches the plugin's route as the internal id every engine takes.
   registerNodaroMotionEngineHook(app)
@@ -1085,6 +1096,9 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     await app.register(editorAgentInternalRunsRoutes)
     // The person's editor projects read by an agent (registered only where EDITOR_AGENT_FEATURES lists `projects`).
     await app.register(editorAgentInternalProjectsRoutes)
+    // An agent's exports of the open project (-exports.ts, -internal-exports.ts; registered only where EDITOR_AGENT_FEATURES lists `export`).
+    await app.register(editorAgentExportsRoutes)
+    await app.register(editorAgentInternalExportsRoutes)
     // The check behind a job request's run label (ee/lib/editor-agent/run-label.ts). Where
     // EDITOR_AGENT_FEATURES does not list `runs` it reads nothing: the person's own request naming a
     // run is refused `runs_off` (runs turned off while the tab still runs one), any other label dropped.

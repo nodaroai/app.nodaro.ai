@@ -210,6 +210,7 @@ describe("totality: every surface of the lane that lists models applies the node
 })
 
 /** How many models each kind lists, before (nothing restricted) and on the small offer. */
-const UNRESTRICTED_BY_KIND = { image: 64, video: 98, audio: 39 }
+// 92 video models: Muse Video 2.0 Extend is withdrawn for now (decided 2026-12-20).
+const UNRESTRICTED_BY_KIND = { image: 64, video: 92, audio: 39 }
 const SMALL_OFFER_BY_KIND = { image: 53, video: 52, audio: 9 }
 const IMAGE_AND_VIDEO_BY_KIND = { image: 53, video: 52 }

@@ -113,8 +113,9 @@ describe("a node already carrying a resolution the menu no longer offers", () =>
   const strip = getQuickConfigs("generate-video-pro").find((c) => c.field === "resolution")!
 
   it("is retained by the run strip — never snapped away", () => {
-    expect(GVP_RETAINED_RESOLUTION_OPTIONS.map((o) => o.value).sort()).toEqual(["2k", "360p", "540p"])
-    for (const [provider, value] of [["vidu-q4", "540p"], ["vidu-q4", "2k"], ["gemini-omni-flash-1-2", "360p"], [ID, "540p"]] as const) {
+    // 4k: HappyWan Prime's, a size it renders only on a clip of its own (a pro run renders it at 1080p, decided 2026-12-19).
+    expect(GVP_RETAINED_RESOLUTION_OPTIONS.map((o) => o.value).sort()).toEqual(["2k", "360p", "4k", "540p"])
+    for (const [provider, value] of [["vidu-q4", "540p"], ["vidu-q4", "2k"], ["gemini-omni-flash-1-2", "360p"], [ID, "540p"], ["happywan-prime", "4k"]] as const) {
       const data = { provider, resolution: value }
       const options = resolveQuickConfigOptions(strip, data)
       expect(options.map((o) => o.value), `${provider} ${value}`).not.toContain(value)
@@ -128,6 +129,7 @@ describe("a node already carrying a resolution the menu no longer offers", () =>
     expect(gvpShownResolution("gemini-omni-flash-1-2", "360p")).toBe("720p")
     expect(gvpShownResolution(ID, "360p")).toBe("720p")
     expect(gvpShownResolution("vidu-q4", "1080p")).toBe("1080p")
+    expect(gvpShownResolution("happywan-prime", "4k")).toBe("1080p")
     expect(gvpShownResolution("vidu-q4", undefined)).toBeUndefined()
   })
 })

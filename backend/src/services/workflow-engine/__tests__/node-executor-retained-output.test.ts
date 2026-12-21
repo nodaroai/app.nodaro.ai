@@ -75,7 +75,7 @@ const RETAINED_DRAFT = {
 }
 
 function vaNode(): SimpleNode {
-  return { id: "va", type: "video-analysis", data: { youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
+  return { id: "va", type: "video-analysis", data: { llmModel: "lite", youtubeUrl: "https://youtu.be/dQw4w9WgXcQ" } }
 }
 
 function makeCtx(): OrchestratorContext {

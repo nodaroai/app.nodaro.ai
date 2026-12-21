@@ -44,6 +44,7 @@ const MEMBERS: Record<StreamEvent["type"], true> = {
   editor_ping: true,
   editor_crew: true,
   editor_agent_runs_off: true,
+  editor_agent_export_off: true,
 }
 
 /** The same list, indexed by the CLIENT's union: a member missing there is a compile error too. */

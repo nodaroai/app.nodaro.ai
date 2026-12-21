@@ -551,7 +551,10 @@ export interface GenerateVideoParams extends VideoGenerationOptions, StructuredR
    *  10-bit, BT.2020, HLG) at `1080p` or `4k`, priced as an add-on on the
    *  output seconds. HDR at `720p` (or with no resolution, which renders 720p)
    *  answers `400` before anything is charged. The downloaded clip keeps HDR;
-   *  editing nodes produce SDR. Default `"sdr"`; ignored by every other model. */
+   *  editing nodes produce SDR. HappyWan Prime (`happywan-prime`): `"hdr"`
+   *  renders HDR (HEVC 10-bit, BT.2020, PQ) at `4k` only, priced the same way;
+   *  at any other size it answers `400`. Default `"sdr"`; ignored by every
+   *  other model. */
   dynamicRange?: "sdr" | "hdr"
   /** Kling 4.0 (`kling-4`): play the first `referenceAudioUrls` clip as the
    *  result's soundtrack — it is sent as one more reference video (a still
@@ -640,7 +643,7 @@ export interface TextToVideoParams extends VideoGenerationOptions, StructuredRef
   characterReferences?: VideoCharacterReference[]
   /** Kling 4.0 (`kling-4`, `kling-4-flash`): keep the reference videos' own sound — see {@link GenerateVideoParams.keepOriginalSound}. */
   keepOriginalSound?: boolean
-  /** Kling 4.0 (`kling-4`, `kling-4-keyframes`): HDR at 1080p or 4K — see {@link GenerateVideoParams.dynamicRange}. */
+  /** Kling 4.0 (`kling-4`, `kling-4-keyframes`): HDR at 1080p or 4K; HappyWan Prime (`happywan-prime`): HDR at 4K — see {@link GenerateVideoParams.dynamicRange}. */
   dynamicRange?: "sdr" | "hdr"
   /** Kling 4.0 (`kling-4`): play the first audio clip as the soundtrack — see {@link GenerateVideoParams.audioSoundtrack}. */
   audioSoundtrack?: boolean

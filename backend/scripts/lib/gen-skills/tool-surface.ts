@@ -51,7 +51,7 @@ const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surfac
  * that needs one (capture-tool-surface.ts), so a deployment that leaves a
  * feature off, as by default, is never read as offering its tools.
  */
-export const DOCUMENTED_EDITOR_AGENT_FEATURES = ["crew", "runs", "projects"] as const
+export const DOCUMENTED_EDITOR_AGENT_FEATURES = ["crew", "runs", "projects", "export"] as const
 
 /**
  * The child's WHOLE environment, and the config the docs describe: Nodaro

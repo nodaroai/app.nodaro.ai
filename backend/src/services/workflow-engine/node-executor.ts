@@ -94,6 +94,7 @@ import { pluginVoicesTheBuildDispatches, voicesTheBuildDispatches } from "./disp
 import { buildPayloadWithSourceSize, type BuiltPayload } from "./source-size-build.js"
 import { resolveVoiceGenders } from "../../lib/voice-gender.js"
 import { userDirectionForNode } from "./node-user-direction.js"
+import { analysisRefusal } from "../../middleware/video-analysis-access.js"
 import { assertNodeAvailableForUser, viewerForNode } from "../../lib/availability-viewer.js"
 import { passThroughFor } from "./pass-through.js"
 import { ensureWorkflowSheetPanels } from "./reference-sheet-stage-a.js"
@@ -112,7 +113,7 @@ import {
   type ComponentMetadata,
 } from "@nodaro/shared/apps"
 import { resolveNodeRefs } from "@nodaro/shared/workflow"
-import { billsReferenceVideoSeconds, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { ugcFailure, ugcKeptOutputs } from "@nodaro/shared/ugc"
 import { computeAiWriterInput, computeLlmChatFields, computeNodePrompt, applyPromptAffixes } from "@nodaro/prompts/prompt-fields"
@@ -555,6 +556,10 @@ export async function executeNode(
   // run as the workflow's owner) and before any job row or reservation exists.
   // The per-lane checks stay as defence in depth.
   await assertNodeAvailableForUser(node.type, ctx.userId, node.data)
+  if (node.type === "video-analysis") {
+    const refusal = await analysisRefusal(ctx.userId, node.data.llmModel)
+    if (refusal) throw new Error(refusal.error)
+  }
 
   // A paid node that feeds a Speaker View fed a bare video waits for that video
   // and is refused here, free, when the video is already as narrow as the target
@@ -2657,17 +2662,22 @@ async function executeWorkerNode(
   // 2a'. An edit takes the one clip it edits (HappyWan, decided 2026-12-09):
   // the DAG twin of the routes' `refuseEditSourceVideosPreHandler`, asked on
   // the payload as sent, before any clip is probed or anything is reserved.
-  const editProblem = editSourceProblem(
-    payload.provider as string | undefined,
-    payload.referenceTaskType,
-    Array.isArray(payload.referenceVideoUrls)
-      ? payload.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
-      : 0,
-  )
+  const editVideoCount = Array.isArray(payload.referenceVideoUrls)
+    ? payload.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
+    : 0
+  const editProblem = editSourceProblem(payload.provider as string | undefined, payload.referenceTaskType, editVideoCount)
   if (editProblem) {
     await supabase.from("jobs").delete().eq("id", jobId)
     const err = new Error(editProblem) as Error & { errorCode?: string }
     err.errorCode = "too_many_references"
+    throw err
+  }
+  // ... and never at a size the model renders only on a new clip (HappyWan Prime's 4K, decided 2026-12-19).
+  const editSizeProblem = editResolutionProblem(payload.provider as string | undefined, payload.referenceTaskType, editVideoCount, payload.resolution)
+  if (editSizeProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    const err = new Error(editSizeProblem) as Error & { errorCode?: string }
+    err.errorCode = "validation_error"
     throw err
   }
 

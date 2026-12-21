@@ -284,7 +284,7 @@ export const VIDEO_V2V_MODELS: readonly { value: VideoToVideoNodeProvider; label
   { value: "wan-flash", label: "Wan 2.6 Flash", desc: "Faster: a new clip featuring your video's subject, in the scene your prompt describes — optional audio & multi-shot; does not edit the clip" },
 ]
 
-/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then HappyWan and HappyWan Prime, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node starts on Seedance 2.5, the first row (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
+/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then HappyWan and HappyWan Prime, then Muse Video 2.0, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node starts on Seedance 2.5, the first row (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
 export const EXTEND_VIDEO_MODELS = [
   { value: "seedance-2-5-extend", label: "Seedance 2.5" },
   { value: "seedance-2-5-flash-extend", label: "Seedance 2.5 Flash" },
@@ -293,6 +293,7 @@ export const EXTEND_VIDEO_MODELS = [
   { value: "gemini-omni-flash-1-2-extend", label: "Gemini Omni Flash 1.2" },
   { value: "happywan-extend", label: "HappyWan" },
   { value: "happywan-prime-extend", label: "HappyWan Prime" },
+  { value: "muse-video-2-extend", label: "Muse Video 2.0" },
   { value: "veo-extend", label: "VEO Extend" },
   { value: "runway-extend", label: "Runway Extend" },
   { value: "ltx-2.3-pro", label: "LTX 2.3 Pro" },

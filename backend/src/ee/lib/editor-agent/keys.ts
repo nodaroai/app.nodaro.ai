@@ -79,7 +79,18 @@ export const MAX_ANSWER_BYTES = 2 * 1024 * 1024
 export const RUN_COMMAND_KINDS = ["run_quote", "run_start", "run_answer", "run_stop"] as const
 export type RunCommandKind = (typeof RUN_COMMAND_KINDS)[number]
 
-export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", ...RUN_COMMAND_KINDS] as const
+/**
+ * The commands that export the project open in the tab for an agent: start an
+ * export, and cancel one. They exist only where the deployment turns exports
+ * on (`EDITOR_AGENT_FEATURES` lists `export`), and reach the tab only through
+ * the export routes (`ee/routes/editor-agent-internal-exports.ts`), never the
+ * commands route. Both are edits: an export writes to the person's Media and
+ * History.
+ */
+export const EXPORT_COMMAND_KINDS = ["export_start", "export_cancel"] as const
+export type ExportCommandKind = (typeof EXPORT_COMMAND_KINDS)[number]
+
+export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", ...RUN_COMMAND_KINDS, ...EXPORT_COMMAND_KINDS] as const
 export type CommandKind = (typeof COMMAND_KINDS)[number]
 
 /** What a session may do: read the editor, or read and edit it. */
@@ -120,7 +131,7 @@ export const FRAMES_COMMANDS_PER_MINUTE = 10
  * it carries an edit (`isEditCommand`). Starting, answering and stopping a run
  * spend or change the person's work, so they are edits; a quote changes nothing.
  */
-export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media", "run_start", "run_answer", "run_stop"])
+export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media", "run_start", "run_answer", "run_stop", "export_start", "export_cancel"])
 
 /**
  * Whether a command changes the project: an apply, an undo, a media add, or a
@@ -149,6 +160,10 @@ export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
   run_start: 15_000,
   run_answer: 10_000,
   run_stop: 10_000,
+  // The tab checks what it can, asks the page, and answers once the page took the export (or the person must allow
+  // it first): the render and the upload go on after the command is answered.
+  export_start: 15_000,
+  export_cancel: 10_000,
 }
 /** No relayed call waits longer than this: MCP clients give up at about 60 s. */
 export const HARD_CAP_MS = 45_000
@@ -167,6 +182,23 @@ export const QUOTE_TTL_S = 600
 export const QUOTES_KEPT = 40
 /** The runs a session keeps the records of (the oldest that ended go first). */
 export const RUNS_KEPT = 20
+/** Exports one account may start in one clock hour (across its sessions). */
+export const EXPORTS_PER_HOUR = 10
+/**
+ * How long an export waits for the person's Allow before it ends `expired`
+ * (never a decline: it does not stop the session's later exports).
+ */
+export const EXPORT_WAIT_S = 600
+/**
+ * Asks the person never answered in one session (an export waiting for them that
+ * the agent cancelled, or that expired) after which the session's later exports
+ * are refused (`exports_unanswered`).
+ */
+export const EXPORTS_UNANSWERED_MAX = 2
+/** The highest seq an export's report may carry: far above one report a second for a day, and read exactly everywhere. */
+export const EXPORT_SEQ_MAX = 2_147_483_647
+/** The exports a session keeps the records of (the oldest that ended go first). */
+export const EXPORTS_KEPT = 20
 /** The newest lines of a run's log its record keeps. */
 export const RUN_FEED_MAX = 50
 /** The jobs one run's record may name, whose charges make up what the run charged. */
@@ -188,7 +220,7 @@ export const TAB_BUDGET_GRACE_MS = 5_000
  * The budget the tab is given for a command the server waits `budgetMs` for:
  * that wait less `TAB_BUDGET_GRACE_MS` (timeline 10 s, apply 25 s, undo 10 s,
  * add_media 20 s, frames 35 s, show 5 s, or 28 s with an edit; run_quote and
- * run_start 10 s, run_answer and run_stop 5 s). A wait shorter than twice the grace — only
+ * run_start 10 s, run_answer and run_stop 5 s; export_start 10 s, export_cancel 5 s). A wait shorter than twice the grace — only
  * tests use one — gives the tab half of it.
  */
 export function tabBudgetMs(budgetMs: number): number {
@@ -205,6 +237,8 @@ export const BATCH_ID_PATTERN = /^b_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 /** An Edit with AI run an agent started (`newRunId`), and a quote of one (`newQuoteId`). */
 export const RUN_ID_PATTERN = /^run_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const QUOTE_ID_PATTERN = /^q_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** An export an agent started (`newExportId`). */
+export const EXPORT_ID_PATTERN = /^exp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Every key and channel starts `editor-agent:<host of the app's address>:`:
@@ -257,6 +291,16 @@ export interface EditorAgentKeys {
    * (`run-store.ts`). Kept no longer than the session, and deleted when it ends.
    */
   runs(sessionId: string): string
+  /**
+   * Hash: the session's exports an agent started, and whether the person
+   * allowed exports for the session (`export-store.ts`). Kept no longer than
+   * the session; its records are kept read-only for the hour after it ended.
+   */
+  exports(sessionId: string): string
+  /** String → count: exports an account started in one clock hour (`hour`: hours since the epoch). */
+  exportBudget(userId: string, hour: number): string
+  /** String → export id: the export a Media file was claimed as the result of (one export per file). */
+  exportAsset(assetId: string): string
 }
 
 /** The per-minute allowances a session's calls are counted against. */
@@ -279,6 +323,9 @@ export function keysFor(namespace: string): EditorAgentKeys {
     crewChanges: (sid) => `${namespace}crew:${sid}`,
     perMinute: (name, sid, minute) => `${namespace}${name}:${sid}:${minute}`,
     runs: (sid) => `${namespace}runs:${sid}`,
+    exports: (sid) => `${namespace}exports:${sid}`,
+    exportBudget: (userId, hour) => `${namespace}exports-hour:${userId}:${hour}`,
+    exportAsset: (assetId) => `${namespace}export-asset:${assetId}`,
   }
 }
 
@@ -288,6 +335,7 @@ export const newBatchId = (): string => `b_${randomUUID()}`
 export const newAddRequestId = (): string => `add_${randomUUID()}`
 export const newRunId = (): string => `run_${randomUUID()}`
 export const newQuoteId = (): string => `q_${randomUUID()}`
+export const newExportId = (): string => `exp_${randomUUID()}`
 /** A link token, a panel secret or a rejoin token: 32 random bytes, base64url. Only its hash is ever stored. */
 export const newSecret = (): string => randomBytes(32).toString("base64url")
 

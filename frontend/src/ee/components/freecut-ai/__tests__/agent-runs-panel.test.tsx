@@ -190,6 +190,32 @@ describe("an agent's Edit with AI run in the panel", () => {
     expect(again).toMatchObject({ ok: false, code: "run_busy", details: { runId: RUN } })
   })
 
+  it("refuses an agent's start while an agent export is held in the tab, and starts it once none is", async () => {
+    const { port } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    const exportId = "exp_0f8fad5b-d9cb-469f-a165-70867728950e"
+    let held: string | null = exportId
+    port.setExportHeld(() => held)
+    const quote = await quoted(port)
+    expect(await port.controls()!.start({ runId: RUN, quote, awaitingPerson: false, limit: LIMIT })).toMatchObject({ ok: false, code: "export_busy", details: { exportId } })
+    expect(run.calls).toHaveLength(0)
+    held = null
+    expect(await port.controls()!.start({ runId: RUN, quote, awaitingPerson: false, limit: LIMIT })).toEqual({ ok: true, value: { state: "starting" } })
+  })
+
+  it("tells an export whether the person's own run is going", async () => {
+    run.hold = true
+    const { port } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    expect(port.controls()!.personBusy?.()).toBe(false)
+    const [box] = screen.getAllByRole("textbox").filter((el) => el.tagName === "TEXTAREA")
+    fireEvent.change(box!, { target: { value: "Cut the pauses" } })
+    fireEvent.click(screen.getByRole("button", { name: /^(Edit the video|Make it)/ }))
+    await screen.findByText(/Reading your request|Working/)
+    expect(port.controls()!.personBusy?.()).toBe(true)
+    run.release?.()
+  })
+
   it("refuses a quote whose parts changed, with the new one", async () => {
     const { port } = setup()
     await waitFor(() => expect(port.controls()).not.toBeNull())

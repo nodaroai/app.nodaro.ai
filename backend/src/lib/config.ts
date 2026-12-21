@@ -2,6 +2,7 @@ import "dotenv/config"
 import { movedPagesSettingsProblem } from "./moved-pages-settings.js"
 import { assertionExchangeClientIdsProblem, mcpAllowedClientIdsProblem } from "./mcp-client-ids.js"
 import { z } from "zod"
+import { DEFAULT_HTTP_REQUEST_TIMEOUT_MS, MIN_HTTP_REQUEST_TIMEOUT_MS } from "./request-timeout.js"
 import { parseSiteCaptureEnabled } from "./site-capture-switch.js"
 import { parseHideProviderDetails } from "./provider-details.js"
 import {
@@ -107,9 +108,16 @@ function isBareHttpOrigin(value: string): boolean {
  *   removed), and a session opened on a named version of a project (`version`
  *   on the session, `&v=` in its link, and the outcome the person's tab
  *   reports with its pairing: restored, or the latest kept).
+ * - `export`: an agent's export of the project open in the person's tab
+ *   (`editor_export`, `editor_get_export`, `editor_cancel_export`, the routes
+ *   `/v1/editor-agent/internal/sessions/:sid/exports…` and the panel's
+ *   `/v1/editor-agent/sessions/:sid/exports/:eid`, `…/allow` and
+ *   `/held-export`, and the two export commands): the tab renders the
+ *   timeline and saves the video to the person's Media once they allowed it
+ *   for the session, and the agent gets the Media file's id.
  * A family added later is a name of its own here.
  */
-export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs", "projects"] as const
+export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs", "projects", "export"] as const
 export type EditorAgentFeature = (typeof EDITOR_AGENT_FEATURE_NAMES)[number]
 
 export const envSchema = z.object({
@@ -442,6 +450,24 @@ export const envSchema = z.object({
    *  data variables `date`, `plansUrl`). Empty = no such email is sent. */
   LOOPS_OUTPUTS_PUBLIC_ID: z.string().default(""),
   PORT: z.coerce.number().default(8000),
+  /**
+   * How long a request may take to arrive, headers and body together, in ms
+   * (lib/request-timeout.ts). Past it the server answers 408 and closes the
+   * connection. Never bounds a response: once the body is in, a slow handler,
+   * a stream or an SSE answer runs as long as it needs. Default 330000 (a
+   * reverse proxy's 300 s body limit plus a margin); `0` turns it off; any
+   * other value below 10000 refuses to boot. Blank = unset.
+   */
+  HTTP_REQUEST_TIMEOUT_MS: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v === 0 || (v >= MIN_HTTP_REQUEST_TIMEOUT_MS && v <= 3_600_000), {
+        message: `0 (off) or a whole number of milliseconds from ${MIN_HTTP_REQUEST_TIMEOUT_MS} to 3600000`,
+      })
+      .default(DEFAULT_HTTP_REQUEST_TIMEOUT_MS),
+  ),
   HOST: z.string().default("0.0.0.0"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   EDITION: z.enum(["community", "business", "cloud"]).default("community"),
@@ -772,7 +798,9 @@ export const envSchema = z.object({
    * `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
    * `editor_stop_run`, and the routes and commands an agent's Edit with AI
    * runs take; `projects` turns on the routes that read the person's editor
-   * projects for an agent and a session opened on a project's version. Any case; spaces, blanks and
+   * projects for an agent and a session opened on a project's version; `export`
+   * turns on an agent's export of the open project to the person's Media
+   * (`editor_export`, `editor_get_export`, `editor_cancel_export`). Any case; spaces, blanks and
    * repeats are ignored. Unset or blank: none, and those tools and routes do
    * not exist here (Cloud only either way: the editor sessions are). A name
    * that is not a feature stops the boot, so a typo never ships a deployment
@@ -1079,7 +1107,8 @@ export function savedVoicesTotalMax(): number | null {
 function loadConfig() {
   const result = envSchema.safeParse(process.env)
   if (!result.success) {
-    const missing = result.error.issues.map((i) => i.path.join(".")).join(", ")
+    // A rule's own message rides along with the variable it names (a number out of range says what it takes).
+    const missing = result.error.issues.map((i) => (i.code === "custom" ? `${i.path.join(".")} (${i.message})` : i.path.join("."))).join(", ")
     throw new Error(`Missing or invalid env vars: ${missing}`)
   }
   // A deployment that must stay on Stripe's test mode: refused here, at boot, in every process, naming the setting.

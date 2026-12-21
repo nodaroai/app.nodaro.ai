@@ -22,6 +22,12 @@
  *   POST /v1/editor-agent/sessions/:sid/held-run     { runId | null } → { interrupted }
  *   POST /v1/editor-agent/sessions/:sid/person-run   { on } → 204
  *
+ * Where the page runs an agent's exports (`export-flow.ts`):
+ *
+ *   POST /v1/editor-agent/sessions/:sid/exports/:eid        an export's report → 204
+ *   POST /v1/editor-agent/sessions/:sid/exports/:eid/allow  {} (the person's Allow) → { exportId, state: "starting" }
+ *   POST /v1/editor-agent/sessions/:sid/held-export         { exportId | null } → { interrupted }
+ *
  * Pairing, rejoining and every heartbeat say what this panel does: the
  * command kinds it runs and whether its view draws the crew now (`TabSays`).
  * A grant's `crew` is read again here (`readCrew`); an older server's grant
@@ -129,6 +135,11 @@ export interface AgentApi {
   runLimitLower(sessionId: string, secret: string, credits: number | null): Promise<ApiResult<{ readonly limit: LimitState }>>
   heldRun(sessionId: string, secret: string, runId: string | null): Promise<ApiResult<{ readonly interrupted: string | null }>>
   personRun(sessionId: string, secret: string, on: boolean): Promise<ApiResult<null>>
+  /** An export's report (204). Optional: a panel whose page runs no exports never calls it. */
+  exportReport?(sessionId: string, secret: string, exportId: string, body: unknown): Promise<ApiResult<null>>
+  /** The person's Allow of a waiting export: `starting` once the server took it. */
+  exportAllow?(sessionId: string, secret: string, exportId: string): Promise<ApiResult<{ readonly state: string }>>
+  heldExport?(sessionId: string, secret: string, exportId: string | null): Promise<ApiResult<{ readonly interrupted: string | null }>>
 }
 
 /** A heartbeat's answer: the session's state and, for a tab that said it runs agent runs, whether they are off, or the session's limit for them. */
@@ -136,6 +147,8 @@ export interface HeartbeatAnswer {
   readonly state: string
   readonly agentRuns?: "off"
   readonly runLimit?: LimitState
+  /** For a tab that said it runs agent exports: the server turned them off (the panel cancels every one an agent started). */
+  readonly agentExport?: "off"
 }
 
 /** The person's spending limit for the session, as the limit route answers it (raw credits). */
@@ -258,7 +271,12 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
         (value) => {
           if (!isRecord(value) || typeof value.state !== "string") return null
           const runLimit = limitStateOf(value.runLimit)
-          return { state: value.state, ...(value.agentRuns === "off" ? { agentRuns: "off" as const } : {}), ...(runLimit ? { runLimit } : {}) }
+          return {
+            state: value.state,
+            ...(value.agentRuns === "off" ? { agentRuns: "off" as const } : {}),
+            ...(runLimit ? { runLimit } : {}),
+            ...(value.agentExport === "off" ? { agentExport: "off" as const } : {}),
+          }
         },
         CALL_TIMEOUT_MS.short,
       ),
@@ -292,6 +310,17 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
     heldRun: (sessionId, secret, runId) =>
       call(sessionPath(sessionId, "held-run"), { runId }, secret, (value) => (isRecord(value) ? { interrupted: text(value.interrupted) } : null), CALL_TIMEOUT_MS.short),
     personRun: (sessionId, secret, on) => call(sessionPath(sessionId, "person-run"), { on }, secret, () => null, CALL_TIMEOUT_MS.short),
+    exportReport: (sessionId, secret, exportId, body) => call(sessionPath(sessionId, `exports/${encodeURIComponent(exportId)}`), body, secret, () => null, CALL_TIMEOUT_MS.short),
+    exportAllow: (sessionId, secret, exportId) =>
+      call(
+        sessionPath(sessionId, `exports/${encodeURIComponent(exportId)}/allow`),
+        {},
+        secret,
+        (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state } : null),
+        CALL_TIMEOUT_MS.short,
+      ),
+    heldExport: (sessionId, secret, exportId) =>
+      call(sessionPath(sessionId, "held-export"), { exportId }, secret, (value) => (isRecord(value) ? { interrupted: text(value.interrupted) } : null), CALL_TIMEOUT_MS.short),
     openStream: (sessionId, secret, signal) => ({
       async *[Symbol.asyncIterator]() {
         const headers = { ...(await headersOf()), [EDITOR_PANEL_HEADER]: secret }

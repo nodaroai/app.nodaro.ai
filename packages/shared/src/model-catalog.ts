@@ -35,7 +35,7 @@ import { MINIMAX_H3_IMAGE_DEFAULT_RESOLUTION, MINIMAX_H3_IMAGE_RESOLUTIONS } fro
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 import { LIP_SYNC_PROVIDERS } from "./lip-sync-providers.js"
 import { SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "./seedance-task-type.js"
-import { SEEDREAM_5_5_DEFAULT_RESOLUTION, SEEDREAM_5_5_RESOLUTIONS } from "./seedream-5-5.js"
+import { SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS, SEEDREAM_5_5_DEFAULT_RESOLUTION, SEEDREAM_5_5_NATIVE_AUTO_RESOLUTIONS, SEEDREAM_5_5_RESOLUTIONS } from "./seedream-5-5.js"
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, FLUX_3_KLEIN_RESOLUTIONS } from "./flux-3-klein.js"
 import { KLING_IMAGE_4_ASPECT_RATIOS, KLING_IMAGE_4_DEFAULT_RESOLUTION, KLING_IMAGE_4_RESOLUTIONS, KLING_IMAGE_4_SET_MAX, KLING_IMAGE_4_SET_MIN } from "./kling-image-4.js"
 import {
@@ -501,6 +501,21 @@ export interface ModelCatalogEntryFields {
    */
   autoAspectRatios?: Readonly<Record<string, readonly string[]>>
   /**
+   * The sizes at which this model's own "auto" ratio renders, where that is not
+   * every size of `resolutions`, and the ratio sent in its place at any other
+   * size when no photo's size is known. Seedream 5.5's edit: "auto" (its
+   * default) at 1K, 1.5K and 2K; at 3K the provider refuses "auto" and no
+   * ratio alike (docs.kie.ai/market/seedream/5-5-image-to-image.md). There
+   * "auto" is resolved as on a model without a native auto: to the listed
+   * ratio nearest the photo (the first input image), and with no photo, or one
+   * whose size cannot be read, to `withoutPhoto` (decided 2026-12-19). The
+   * size, and with it the price, never moves for it (`autoAspectNeedsSourceImage`
+   * with the size, `ratioForRefusedNativeAuto`, `normalizeModelInput`). "auto"
+   * stays in `aspectRatios`, so every menu still offers it. Never served by
+   * `GET /v1/models` or MCP `list_models`.
+   */
+  nativeAutoAspect?: { readonly resolutions: readonly string[]; readonly withoutPhoto: string }
+  /**
    * The provider's endpoint refuses an aspect ratio this model does not list.
    * Set only when that was read from the provider's own schema: a ratio field
    * marked required, with a closed list (Seedream 5.5: text to image requires
@@ -537,6 +552,15 @@ export interface ModelCatalogEntryFields {
    */
   maskEditMatchesSource?: true
   resolutions?: readonly string[]
+  /**
+   * Sizes of `resolutions` a run gets only by naming them: never the size
+   * another value falls back or snaps to ("8K" on a model without it, which
+   * runs at the model's largest size, `imageResolutionFor8K`; MCP's largest
+   * size at or below the one asked). Seedream 5.5's 3K (decided 2026-12-19):
+   * a request that ran at 2K before 3K was offered keeps that size and its
+   * price. Never served by `GET /v1/models` or MCP `list_models`.
+   */
+  resolutionsByNameOnly?: readonly string[]
   /**
    * The aspect ratios at which this model renders fewer sizes than
    * `resolutions`: each one names the sizes it renders, in the catalog's own
@@ -597,6 +621,25 @@ export interface ModelCatalogEntryFields {
    * Declared with the feature `"hdr"` (`video-hdr.test.ts`).
    */
   hdr?: { readonly resolutions: readonly string[]; readonly addonCreditPrefix: string }
+  /**
+   * Sizes of `resolutions` this video model renders on a run of its own
+   * (Generate Video, and Extend Video through its own entry) but never in an
+   * edit (Video to Video) or a Generate Video Pro segment (decided 2026-12-19,
+   * HappyWan Prime's 4K: unproven in an edit, and not offered in Pro). An edit
+   * asking one is refused before anything is held (`videoEditResolutions`); a
+   * Pro run reads the model's sizes without them (`gvpRenderResolution`).
+   */
+  generateOnlyResolutions?: readonly string[]
+  /**
+   * Aspect ratios of `aspectRatios` this video model takes only at some sizes,
+   * and only on a run with no start or end frame (decided 2026-12-19,
+   * HappyWan Prime's `UHD` and `DCI`: 4K only, never with a frame). Each names
+   * the sizes it renders at and the ratio a run that cannot take it renders
+   * instead (`otherwise`): `videoAspectRatioThatRenders`, read by the request
+   * builder, `normalizeModelInput` and the editor's ratio menu. The price never
+   * depends on the ratio.
+   */
+  limitedAspectRatios?: Readonly<Record<string, { readonly resolutions: readonly string[]; readonly otherwise: string }>>
   qualities?: readonly string[]
   /**
    * The quality a run renders at when none is named, where that is not the
@@ -1048,6 +1091,18 @@ const VIDEO_RATIOS_WAN_3 = ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"] as 
 // prompt). Unlike Wan 3.0 it takes 21:9 (docs.kie.ai/market/happywan/video and
 // /video-prime — identical schemas).
 const VIDEO_RATIOS_HAPPYWAN = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const
+// HappyWan Prime (decided 2026-12-19): the same seven, plus `UHD` (3840 x 2160,
+// the same video as 16:9 at 4K) and `DCI` (4096 x 2160, 17:9), both at 4K only
+// and never with a first or last frame (its schema). Anywhere else each runs
+// as 16:9, the nearest ratio the model lists (`HAPPYWAN_PRIME_LIMITED_RATIOS`).
+const VIDEO_RATIOS_HAPPYWAN_PRIME = [...VIDEO_RATIOS_HAPPYWAN, "UHD", "DCI"] as const
+const HAPPYWAN_PRIME_LIMITED_RATIOS = {
+  UHD: { resolutions: ["4k"], otherwise: "16:9" },
+  DCI: { resolutions: ["4k"], otherwise: "16:9" },
+} as const
+// HappyWan Prime HDR (`dynamic_range: "hdr"`, decided 2026-12-19): 4K only,
+// priced as its own add-on line on the output seconds, as Kling 4.0's.
+const HAPPYWAN_PRIME_HDR = { resolutions: ["4k"], addonCreditPrefix: "happywan-prime-hdr" } as const
 // Vidu Q4 — the reference-to-video enum (docs.kie.ai/market/vidu-q4/reference-to-video,
 // default 16:9). The image-to-video endpoint takes NO aspect ratio: its output
 // inherits the start frame's shape, so these apply to reference runs only.
@@ -2244,8 +2299,10 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     pricing: [{ identifier: "seedream-5-flash-i2i", credits: 10, note: "1K / 2K flat" }],
   },
   // Seedream 5.5 — a different model from Seedream 5 Lite, Pro and Flash, priced
-  // by its size (1K and 1.5K the same, 2K dearer) and, on an edit, by each input
-  // image (the rows are `ee/billing/seedream-5-5-pricing.ts`).
+  // by its size (1K and 1.5K the same, 2K dearer, 3K dearer still) and, on an
+  // edit, by each input image (the rows are `ee/billing/seedream-5-5-pricing.ts`).
+  // 3K (decided 2026-12-19) is chosen only by name (`resolutionsByNameOnly`), and
+  // the edit's own "auto" does not render at 3K (`nativeAutoAspect`).
   // See: docs.kie.ai/market/seedream/5-5-text-to-image.md
   //      docs.kie.ai/market/seedream/5-5-image-to-image.md
   "seedream-5-5": {
@@ -2256,13 +2313,14 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "bytedance",
     label: "Seedream 5.5",
     series: "Seedream",
-    description: "Seedream 5.5 - more natural light, materials and skin, and dense small text that stays readable. A transparent background in one step, PNG or JPEG, at 1K, 1.5K or 2K (the default); 1K and 1.5K cost the same.",
+    description: "Seedream 5.5 - more natural light, materials and skin, and dense small text that stays readable. A transparent background in one step, PNG or JPEG, at 1K, 1.5K, 2K (the default) or 3K; 1K and 1.5K cost the same.",
     useCases: ["realistic", "typography", "product", "transparent"],
     features: ["reference-image"],
     aspectRatios: SEEDREAM_RATIOS,
     strictAspectRatios: true,
     resolutions: SEEDREAM_5_5_RESOLUTIONS,
     defaultResolution: SEEDREAM_5_5_DEFAULT_RESOLUTION,
+    resolutionsByNameOnly: SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS,
     backgrounds: SEEDREAM_5_5_BACKGROUNDS,
     outputFormats: SEEDREAM_5_5_FORMATS,
     pricing: [
@@ -2270,6 +2328,7 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "seedream-5-5:1K", credits: 9, note: "1K" },
       { identifier: "seedream-5-5:1.5K", credits: 9, note: "1.5K, the same as 1K" },
       { identifier: "seedream-5-5:2K", credits: 16, note: "2K" },
+      { identifier: "seedream-5-5:3K", credits: 36, note: "3K" },
     ],
   },
   "seedream-5-5-i2i": {
@@ -2280,13 +2339,16 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "bytedance",
     label: "Seedream 5.5 (I2I)",
     series: "Seedream",
-    description: "Seedream 5.5 edits - change what you ask, round after round, and the rest of the picture stays as it was. Up to 10 input images, priced per image; a transparent background, PNG or JPEG, at 1K, 1.5K or 2K (the default).",
+    description: "Seedream 5.5 edits - change what you ask, round after round, and the rest of the picture stays as it was. Up to 10 input images, priced per image; a transparent background, PNG or JPEG, at 1K, 1.5K, 2K (the default) or 3K.",
     useCases: ["edit", "iteration", "transparent"],
     features: ["reference-image"],
     aspectRatios: SEEDREAM_5_5_I2I_RATIOS,
     strictAspectRatios: true,
+    // At 3K the provider refuses "auto" and no ratio: the photo's nearest ratio, else 1:1.
+    nativeAutoAspect: { resolutions: SEEDREAM_5_5_NATIVE_AUTO_RESOLUTIONS, withoutPhoto: "1:1" },
     resolutions: SEEDREAM_5_5_RESOLUTIONS,
     defaultResolution: SEEDREAM_5_5_DEFAULT_RESOLUTION,
+    resolutionsByNameOnly: SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS,
     backgrounds: SEEDREAM_5_5_BACKGROUNDS,
     outputFormats: SEEDREAM_5_5_FORMATS,
     pricing: [
@@ -2294,8 +2356,10 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "seedream-5-5-i2i:1K:1ref", credits: 13, note: "1K, one input image (the least)" },
       { identifier: "seedream-5-5-i2i:1.5K:1ref", credits: 13, note: "1.5K, one input image" },
       { identifier: "seedream-5-5-i2i:2K:1ref", credits: 20, note: "2K, one input image" },
+      { identifier: "seedream-5-5-i2i:3K:1ref", credits: 40, note: "3K, one input image" },
       { identifier: "seedream-5-5-i2i:1K:10ref", credits: 45, note: "1K, ten input images" },
-      { identifier: "seedream-5-5-i2i:2K:10ref", credits: 52, note: "2K, ten input images (the most)" },
+      { identifier: "seedream-5-5-i2i:2K:10ref", credits: 52, note: "2K, ten input images" },
+      { identifier: "seedream-5-5-i2i:3K:10ref", credits: 72, note: "3K, ten input images (the most)" },
     ],
   },
 
@@ -3521,10 +3585,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "alibaba",
     label: "HappyWan Prime",
     series: "HappyWan",
-    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound, 2-45s range and video edits at a higher per-second rate; reference videos are billed at a lower input rate.",
+    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound, 2-45s range and video edits at a higher per-second rate, plus 4K (with an HDR option and the UHD and DCI frames); reference videos are billed at a lower input rate.",
     useCases: ["motion", "narrative", "long-form"],
-    features: ["end-frame", "audio", "reference-image", "reference-to-video"],
-    aspectRatios: VIDEO_RATIOS_HAPPYWAN,
+    features: ["end-frame", "audio", "reference-image", "reference-to-video", "hdr"],
+    aspectRatios: VIDEO_RATIOS_HAPPYWAN_PRIME,
+    limitedAspectRatios: HAPPYWAN_PRIME_LIMITED_RATIOS,
+    valueLabels: { UHD: "UHD 16:9 (3840×2160)", DCI: "DCI 17:9 (4096×2160)" },
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
@@ -3533,7 +3599,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
     // decided 2026-12-10): the declared `extend` only its recipe sends.
     recipeTaskTypes: ["extend"],
-    resolutions: ["480p", "720p", "1080p"],
+    // 4K (decided 2026-12-19): 10-bit HEVC, kept as the original beside an SDR
+    // preview; HDR (PQ) at 4K only. A Generate Video run and Extend Video's own
+    // entry render it; an edit and a Generate Video Pro segment never do.
+    resolutions: ["480p", "720p", "1080p", "4k"],
+    generateOnlyResolutions: ["4k"],
+    hdr: HAPPYWAN_PRIME_HDR,
     noSeed: true,
     pricing: [
       { identifier: "happywan-prime", credits: 518, note: "default 5s 720p — see :Ns:res variants for exact" },
@@ -3545,6 +3616,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "happywan-prime:45s:1080p", credits: 10485, note: "45s 1080p (max)" },
       { identifier: "happywan-prime-ref-video:5s:720p", credits: 311, note: "5s of reference video at 720p (the input rate, beside the output's own row)" },
       { identifier: "happywan-prime-ref-video:45s:1080p", credits: 6291, note: "45s of reference video at 1080p (max)" },
+      { identifier: "happywan-prime:5s:4k", credits: 2122, note: "5s 4K" },
+      { identifier: "happywan-prime:45s:4k", credits: 19098, note: "45s 4K (max)" },
+      { identifier: "happywan-prime-hdr:5s:4k", credits: 333, note: "HDR add-on, 5s at 4K (on the output seconds, beside the clip's own price)" },
+      { identifier: "happywan-prime-ref-video:5s:4k", credits: 1290, note: "5s of reference video at 4K" },
     ],
   },
   "wan-i2v": {
@@ -4045,6 +4120,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
     defaultDuration: 10,
     autoDuration: true,
+    // Extend Video continues a clip on it (`muse-video-2-extend`, decided
+    // 2026-12-20): the declared `extend` only its recipe sends, as the model's
+    // previous video (`previous_video`).
+    recipeTaskTypes: ["extend"],
     noNegativePrompt: true,
     noSeed: true,
     gvpExcluded: "Its runs take no exact start frame (a wired frame guides the clip as a reference image), and Generate Video Pro chains its segments on exact frames.",
@@ -4332,11 +4411,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does (decided
   // 2026-12-10): the source's last 10 s declared as an extension
   // (`reference_task_type: "extend"`), no start image, generated on HappyWan
-  // or HappyWan Prime, 2–45 s added at 480p / 720p / 1080p with a sound
-  // switch. Its own entry, so a deployment can withhold or release it apart
-  // from HappyWan generation. Charged per second of video sent and added, at
-  // its resolution's row, the price of two seconds added; Prime's seconds
-  // sent count at 0.6 of a second added (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
+  // or HappyWan Prime, 2–45 s added at 480p / 720p / 1080p (Prime also 4K,
+  // on a 4K source) with a sound switch. Its own entry, so a deployment can
+  // withhold or release it apart from HappyWan generation. Charged per second
+  // of video sent and added, at its resolution's row, the price of two
+  // seconds added; Prime's seconds sent count at 0.6 of a second added, 0.608
+  // at 4K (`seedanceExtendSentSecondWeight`).
   "happywan-extend": {
     id: "happywan-extend",
     kind: "video",
@@ -4367,19 +4447,57 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "alibaba",
     label: "HappyWan Prime Extend",
     series: "HappyWan",
-    description: "Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more.",
+    description: "Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, or at 4K for a source that is already 4K, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more.",
     useCases: ["extend", "long-form"],
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
-    resolutions: ["480p", "720p", "1080p"],
+    // 4K (decided 2026-12-19): only for a source that is already 4K, as
+    // Seedance 2.5 Extend's (`seedanceExtend4kSourceProblem`).
+    resolutions: ["480p", "720p", "1080p", "4k"],
     pricing: [
       // The default run (5 s added to a source of 10 s or more: 10 s sent at
       // 0.6 of a second added, plus 5 s added — 5.5 units of the two-second
       // row) at each resolution. A run is charged its own seconds:
-      // `happywan-prime-extend:<res>:per-2s` × (sent × 0.6 + added) ÷ 2.
+      // `happywan-prime-extend:<res>:per-2s` × (sent × 0.6 + added) ÷ 2; at
+      // 4K a second sent counts 0.608 of one added (5.54 units).
       { identifier: "happywan-prime-extend:720p:per-2s:5.5u", credits: 1106, note: "default run: 5s added at 720p to a source of 10s or more — priced per second sent and added" },
       { identifier: "happywan-prime-extend:480p:per-2s:5.5u", credits: 550, note: "5s added at 480p to a source of 10s or more" },
       { identifier: "happywan-prime-extend:1080p:per-2s:5.5u", credits: 2211, note: "5s added at 1080p to a source of 10s or more" },
+      { identifier: "happywan-prime-extend:4k:per-2s:5.54u", credits: 4061, note: "5s added at 4K to a 4K source of 10s or more" },
+    ],
+  },
+  // Muse Video 2.0 extends ANY video from its tail (decided 2026-12-20): the
+  // source's last 10 s sent as the model's previous video (`previous_video`),
+  // no start image, 4–30 s added at 720p with its sound, joined onto the
+  // source. Its own entry, so a deployment can withhold or release it apart
+  // from Muse generation. Charged per second ADDED on its own row, the price of
+  // two seconds added; the seconds sent are not charged
+  // (`MUSE_EXTEND_BILLS_SOURCE_SECONDS`, weight 0). Withdrawn for now
+  // (`isModelWithdrawn`, @nodaro/shared/models, decided 2026-12-20) while what
+  // its runs deliver is corrected: offered nowhere and refused before anything
+  // is held; `docsHidden` keeps it out of the docs, the MCP tools' model lists
+  // and the skills until it is offered again.
+  "muse-video-2-extend": {
+    id: "muse-video-2-extend",
+    kind: "video",
+    modes: ["extend"] as const,
+    family: "Meta",
+    maker: "meta",
+    label: "Muse Video 2.0 Extend",
+    docsHidden: true,
+    series: "Muse",
+    description: "Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p and joined onto it. It follows the prompt: describing a new subject or place can start a new shot. Charged per second added; the source's seconds are not charged. The figure is the default run, 10s added.",
+    useCases: ["extend", "long-form"],
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 10,
+    resolutions: ["720p"],
+    pricing: [
+      // The default run (10 s added: 5 units of the two-second row, whatever
+      // the source). A run is charged its own seconds added:
+      // `muse-video-2-extend:720p:per-2s` × added ÷ 2.
+      { identifier: "muse-video-2-extend:720p:per-2s:5u", credits: 150, note: "default run: 10s added at 720p — priced per second added; the source's seconds are not charged" },
+      { identifier: "muse-video-2-extend:720p:per-2s:2u", credits: 60, note: "4s added at 720p (the fewest)" },
+      { identifier: "muse-video-2-extend:720p:per-2s:15u", credits: 450, note: "30s added at 720p (the most)" },
     ],
   },
   "seedance-2-0-extend": {
@@ -4982,126 +5100,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "depth-anything-frames:80s", credits: 160, note: "80s ceiling (max)" },
     ],
   },
-  // ── Gemini video analysis ── (Gemini-only; billed per duration bucket — the
-  // structural credit formula lives in video-analysis-pricing.ts. Composite id
-  // shape `video-analysis:<model>:<bucket>s` mirrors volcengine-lipsync: bare
-  // row = per-model namespace root at the 10-min ceiling, plus one row per bucket.)
-  "gemini-3.8-flash-video-analysis": {
-    id: "gemini-3.8-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast)",
-    series: "Video Analysis",
-    description: "Analyze a video into a structured shot list (scenes, camera, audio) — fast, economy tier. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.8-flash", credits: 880, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.8-flash:60s", credits: 186 },
-      { identifier: "video-analysis:gemini-3.8-flash:180s", credits: 193 },
-      { identifier: "video-analysis:gemini-3.8-flash:360s", credits: 534 },
-      { identifier: "video-analysis:gemini-3.8-flash:600s", credits: 880, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3-flash-video-analysis": {
-    id: "gemini-3-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast — previous)",
-    series: "Video Analysis",
-    description: "Previous fast-tier analysis model (backed the fast tier until 2026-11-13). Kept so stored raw-model configs keep running and keep pricing under their own identifier; their runs are served by the current fast model.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3-flash", credits: 848, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3-flash:60s", credits: 181 },
-      { identifier: "video-analysis:gemini-3-flash:180s", credits: 185 },
-      { identifier: "video-analysis:gemini-3-flash:360s", credits: 515 },
-      { identifier: "video-analysis:gemini-3-flash:600s", credits: 848, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3.6-flash-video-analysis": {
-    id: "gemini-3.6-flash-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Fast — legacy)",
-    series: "Video Analysis",
-    description: "Legacy fast-tier analysis model (backed the fast tier from 2026-07 until 2026-07-29). Kept so stored raw-model configs keep running and keep pricing under their own identifier; new fast-tier runs use the current fast model.",
-    useCases: ["video-analysis", "shot-list", "fast"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.6-flash", credits: 992, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.6-flash:60s", credits: 204 },
-      { identifier: "video-analysis:gemini-3.6-flash:180s", credits: 219 },
-      { identifier: "video-analysis:gemini-3.6-flash:360s", credits: 602 },
-      { identifier: "video-analysis:gemini-3.6-flash:600s", credits: 992, note: "10-min ceiling" },
-    ],
-  },
-  "gemini-3.1-pro-video-analysis": {
-    id: "gemini-3.1-pro-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Pro)",
-    series: "Video Analysis",
-    description: "Analyze a video into a structured shot list (scenes, camera, audio) — higher-fidelity, default tier. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "cinematic"],
-    pricing: [
-      { identifier: "video-analysis:gemini-3.1-pro", credits: 1056, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-3.1-pro:60s", credits: 216 },
-      { identifier: "video-analysis:gemini-3.1-pro:180s", credits: 232 },
-      { identifier: "video-analysis:gemini-3.1-pro:360s", credits: 640 },
-      { identifier: "video-analysis:gemini-3.1-pro:600s", credits: 1056, note: "10-min ceiling" },
-    ],
-  },
-  // ULTRA (since 2026-11-13) — the deepest-reasoning analysis model reading
-  // every window, at the same frame sampling as the other single-model tiers.
-  // Priced between the mixed tiers and smart.
-  "gemini-4-carbon-video-analysis": {
-    id: "gemini-4-carbon-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Ultra)",
-    series: "Video Analysis",
-    description: "Deep-reasoning analysis — the most thorough model reads every window of the video. Better on fast cuts and on scenes with many people, and it does not invent cuts. Billed per duration bucket.",
-    // Not `most-accurate`: that tag is Smart's (hand-counted edit list, always
-    // refined). Ultra's strengths are the footage that trips the other tiers.
-    useCases: ["video-analysis", "shot-list", "premium", "fast-cuts", "many-people", "no-invented-cuts"],
-    pricing: [
-      { identifier: "video-analysis:gemini-4-carbon", credits: 1745, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:gemini-4-carbon:60s", credits: 349 },
-      { identifier: "video-analysis:gemini-4-carbon:180s", credits: 375 },
-      { identifier: "video-analysis:gemini-4-carbon:360s", credits: 1054 },
-      { identifier: "video-analysis:gemini-4-carbon:600s", credits: 1745, note: "10-min ceiling" },
-    ],
-  },
-  // Both mixed tiers are variants of the same advanced multi-engine analysis
-  // and share this ONE credit family (videoAnalysisCreditSegment maps both;
-  // plan internals live in the private analysis plugin).
-  "mixed-video-analysis": {
-    id: "mixed-video-analysis",
-    kind: "video",
-    modes: ["video-analysis"] as const,
-    family: "Nodaro",
-    maker: "nodaro",
-    label: "Video Analysis (Mixed)",
-    series: "Video Analysis",
-    description: "Our most advanced analysis tier — multiple analysis engines combined into one result for maximum completeness and accuracy. Billed per duration bucket.",
-    useCases: ["video-analysis", "shot-list", "premium", "most-complete"],
-    pricing: [
-      { identifier: "video-analysis:mixed", credits: 1209, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:mixed:60s", credits: 275 },
-      { identifier: "video-analysis:mixed:180s", credits: 298 },
-      { identifier: "video-analysis:mixed:360s", credits: 748 },
-      { identifier: "video-analysis:mixed:600s", credits: 1209, note: "10-min ceiling" },
-    ],
-  },
+  // Only public analysis modes belong in discovery. Comparison pricing stays
+  // in video-analysis-pricing.ts for authorized runs.
   "lite-video-analysis": {
     id: "lite-video-analysis",
     kind: "video",
@@ -5110,7 +5110,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "nodaro",
     label: "Video Analysis (Lite)",
     series: "Video Analysis",
-    description: "Analyze shots, audio and subjects in a single pass per segment with timing correction. Billed per started second.",
+    description: "Get a shot list, camera moves and audio cues in one tuned pass with automated timing checks. Billed per started second.",
     useCases: ["video-analysis", "shot-list"],
     pricing: [
       { identifier: "video-analysis:lite:1s", credits: 141 },
@@ -5128,7 +5128,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "nodaro",
     label: "Video Analysis (Smart)",
     series: "Video Analysis",
-    description: "Break a video into timed shots with camera movement, lighting, sound and character continuity. Choose Smart to plan a recreation. Billed per started second.",
+    description: "Plan a recreation with multiple models and passes, plus automated checks for timing and continuity. Billed per started second.",
     useCases: ["video-analysis", "shot-list", "premium", "most-accurate"],
     pricing: [
       { identifier: "video-analysis:smart", credits: 2271, note: "10-min ceiling (no duration given)" },
@@ -6307,6 +6307,20 @@ export interface ModelInputContext {
    * caller that does not pass `masked` because it moves other levers.
    */
   imageSetMasked?: boolean
+  /**
+   * The video run sends a start or end frame: a ratio its model never takes
+   * beside one (`limitedAspectRatios`) runs as its `otherwise`. Absent: the
+   * frames are not known here, and only the size is judged.
+   */
+  framed?: boolean
+  /**
+   * The person turned HDR on, on this node (the config panel's switch, the
+   * run strip's HDR choice): at a size HDR does not render, the size moves up
+   * to the first that does. Absent — a model switch, a workflow or MCP write,
+   * an import — HDR is turned off there and the size is kept (decided
+   * 2026-12-19), so nothing the person did not choose raises the price.
+   */
+  hdrRaisesSize?: boolean
 }
 
 /**
@@ -6319,12 +6333,13 @@ export function maskEditMatchesSource(modelId: string | undefined, masked: unkno
 
 /**
  * True when the photo's size can change what a request on `modelId` sends:
- * "auto" that keeps the photo's shape (`autoAspectNeedsSourceImage`), or a
- * masked edit that follows its photo (`maskEditMatchesSource`). A caller that
- * has to fetch the size asks this first.
+ * "auto" that keeps the photo's shape (`autoAspectNeedsSourceImage`, at the
+ * size the request asks: `resolution`, unset for its default), or a masked
+ * edit that follows its photo (`maskEditMatchesSource`). A caller that has to
+ * fetch the size asks this first.
  */
-export function sourceImageSizeNeeded(modelId: string | undefined, aspectRatio: unknown, masked: unknown): boolean {
-  return autoAspectNeedsSourceImage(modelId, aspectRatio) || maskEditMatchesSource(modelId, masked)
+export function sourceImageSizeNeeded(modelId: string | undefined, aspectRatio: unknown, masked: unknown, resolution?: unknown): boolean {
+  return autoAspectNeedsSourceImage(modelId, aspectRatio, resolution) || maskEditMatchesSource(modelId, masked)
 }
 
 /**
@@ -6459,16 +6474,59 @@ export function nearestCatalogAspectRatio(
 /**
  * True when `aspectRatio` is "auto" and `modelId`'s catalog ratio list does not
  * carry "auto", or carries it but the model's own auto does not keep the
- * photo's shape (`autoAspectFromSourceImage`) — the cases where the source
- * image's size decides the ratio. A caller that has to fetch the size asks
- * this first, so a request that will not use it never pays for the read.
+ * photo's shape (`autoAspectFromSourceImage`), or is not taken at the size the
+ * run renders (`nativeAutoAspect`: Seedream 5.5's edit at 3K) — the cases where
+ * the source image's size decides the ratio. `resolution` is the size the
+ * request asks, as it asks it (unset: the model's default). A caller that has
+ * to fetch the size asks this first, so a request that will not use it never
+ * pays for the read.
  */
-export function autoAspectNeedsSourceImage(modelId: string | undefined, aspectRatio: unknown): boolean {
+export function autoAspectNeedsSourceImage(modelId: string | undefined, aspectRatio: unknown, resolution?: unknown): boolean {
+  return autoAspectFromPhotoAtEverySize(modelId, aspectRatio) ||
+    (!!modelId && isAutoAspectToken(aspectRatio) && nativeAutoAspectRefusedAt(modelId, resolution))
+}
+
+/** `autoAspectNeedsSourceImage` at every size: no native auto, or one that does not keep the photo's shape. */
+function autoAspectFromPhotoAtEverySize(modelId: string | undefined, aspectRatio: unknown): boolean {
   if (!modelId || !isAutoAspectToken(aspectRatio)) return false
   const entry = MODEL_CATALOG[modelId]
   const ratios = entry?.aspectRatios
   if (ratios === undefined || ratios.length === 0) return false
   return entry?.autoAspectFromSourceImage === true || !ratios.some(isAutoAspectToken)
+}
+
+/**
+ * True when a run of `modelId` asking the size `resolution` (as it asks it;
+ * unset: the model's default) renders at a size where the model's own "auto"
+ * ratio is refused (`nativeAutoAspect`: Seedream 5.5's edit at 3K). The size is
+ * the one `normalizeModelInput` sends, so "8K" or a stray spelling is judged
+ * at the size it runs at. False for a model without the declaration.
+ */
+export function nativeAutoAspectRefusedAt(modelId: string | undefined, resolution: unknown): boolean {
+  const m = modelId ? MODEL_CATALOG[modelId] : undefined
+  const rule = m?.nativeAutoAspect
+  if (!modelId || !m || !rule) return false
+  const asked = typeof resolution === "string" && resolution.trim().length > 0 ? resolution : undefined
+  const size = normalizeModelInput(modelId, { resolution: asked }).resolution ?? defaultResolutionFor(modelId) ?? m.resolutions?.[0]
+  return size !== undefined && !rule.resolutions.some((r) => sameOptionValue(r, size))
+}
+
+/**
+ * The ratio "auto" (or no ratio) is sent as on a run of `modelId` at a size
+ * where its own auto is refused (`nativeAutoAspectRefusedAt`): the listed ratio
+ * nearest the photo's shape when its size is known, else the model's
+ * `withoutPhoto` (Seedream 5.5's edit: 1:1, decided 2026-12-19). `undefined`
+ * for a model without `nativeAutoAspect`. The ONE pick `normalizeModelInput`
+ * and the provider's last-mile check both make.
+ */
+export function ratioForRefusedNativeAuto(modelId: string, sourceImage: SourceImageSize | undefined): string | undefined {
+  const m = MODEL_CATALOG[modelId]
+  const rule = m?.nativeAutoAspect
+  if (!m || !rule) return undefined
+  const fromPhoto = usableSize(sourceImage)
+    ? nearestCatalogAspectRatio(sourceImage.width, sourceImage.height, m.aspectRatios ?? [])
+    : undefined
+  return fromPhoto ?? rule.withoutPhoto
 }
 
 /**
@@ -6559,13 +6617,17 @@ function kTier(token: string): number | undefined {
  * The model's largest K size when `asked` is 8K and the model does not list
  * it, else undefined. Only 8K: it is the one size this vocabulary gained for
  * Kling Image 4.0, and every value that was valid before keeps its old snap.
+ * A size the model offers only by name (`resolutionsByNameOnly`: Seedream
+ * 5.5's 3K) is never the answer, so an 8K run keeps the size it had before
+ * that size was offered (decided 2026-12-19).
  */
-function largestSizeFor8K(asked: string | undefined, listed: readonly string[] | undefined): string | undefined {
+function largestSizeFor8K(asked: string | undefined, listed: readonly string[] | undefined, byNameOnly?: readonly string[]): string | undefined {
   if (asked === undefined || !listed?.length || asked.trim().toUpperCase() !== "8K") return undefined
   if (listed.some((r) => r.toUpperCase() === "8K")) return undefined
   let best: string | undefined
   let bestTier = -Infinity
   for (const r of listed) {
+    if (byNameOnly?.some((only) => sameOptionValue(only, r))) continue
     const t = kTier(r)
     if (t !== undefined && t > bestTier) { bestTier = t; best = r }
   }
@@ -6582,7 +6644,7 @@ function largestSizeFor8K(asked: string | undefined, listed: readonly string[] |
 export function imageResolutionFor8K(model: string | undefined, asked: unknown): string | undefined {
   if (typeof asked !== "string" || !model) return undefined
   const m = getModel(model)
-  return m?.kind === "image" ? largestSizeFor8K(asked, m.resolutions) : undefined
+  return m?.kind === "image" ? largestSizeFor8K(asked, m.resolutions, m.resolutionsByNameOnly) : undefined
 }
 
 /**
@@ -6733,7 +6795,7 @@ export function normalizeModelInput(
   // those that render at the size the run is sent at; a masked edit that
   // follows its photo keeps the listed ratios (its size follows the ratio).
   const fromSource =
-    !gif && autoAspectNeedsSourceImage(modelId, askedRatio) && usableSize(context.sourceImage)
+    !gif && autoAspectFromPhotoAtEverySize(modelId, askedRatio) && usableSize(context.sourceImage)
       ? !followsSource && m.autoAspectRatios
         ? autoAspectRatioAtSize(modelId, m, m.autoAspectRatios, context.sourceImage, input)
         : { ratio: nearestCatalogAspectRatio(context.sourceImage.width, context.sourceImage.height, m.aspectRatios ?? []) }
@@ -6788,7 +6850,7 @@ export function normalizeModelInput(
     // The size whose long side is nearest the photo's: the result is the
     // photo's own size, so the run is rendered, and priced, near it.
     // 8K on a model without it is its largest size here too (decided 2026-11-23).
-    const largestFor8K = m.kind === "image" ? largestSizeFor8K(input.resolution, m.resolutions) : undefined
+    const largestFor8K = m.kind === "image" ? largestSizeFor8K(input.resolution, m.resolutions, m.resolutionsByNameOnly) : undefined
     const asked = snap("resolution", input.resolution, m.resolutions, largestFor8K ?? defaultResolutionFor(modelId))
     const nearest = resolutionNearestSource(modelId, out.aspectRatio, context.sourceImage)
     const from = asked ?? m.defaultResolution ?? m.resolutions?.[0]
@@ -6817,7 +6879,7 @@ export function normalizeModelInput(
     // size, as MCP's normaliser sends it. Every other value snaps exactly as
     // it always has (its default fallback), so no price that was valid before
     // 8K joined the vocabulary moves.
-    const largest = m.kind === "image" ? largestSizeFor8K(input.resolution, m.resolutions) : undefined
+    const largest = m.kind === "image" ? largestSizeFor8K(input.resolution, m.resolutions, m.resolutionsByNameOnly) : undefined
     // Seedance 2.5: a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
     const fourK = explicitFourKOf(modelId, input.resolution)
     if (fourK !== undefined && m.resolutions?.includes(fourK)) {
@@ -6911,22 +6973,124 @@ export function normalizeModelInput(
     out.background = undefined
   }
 
-  normalizeDynamicRange(m, input.dynamicRange, out, adjustments)
+  normalizeDynamicRange(m, input.dynamicRange, out, adjustments, context.hdrRaisesSize === true)
+
+  // A ratio this model takes only at some sizes, or never with a frame
+  // (`limitedAspectRatios`): after the size is final (HDR may have moved it).
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, context.framed === true, adjustments)
+
+  // "auto" at a size where the model's own auto is refused (`nativeAutoAspect`:
+  // Seedream 5.5's edit at 3K): the photo's nearest ratio, else its fallback.
+  // After the size is final; the size never moves for it.
+  out.aspectRatio = nativeAutoAspectAtRun(modelId, m, out.aspectRatio, out.resolution, context.sourceImage, adjustments)
 
   return out
 }
 
 /**
+ * `aspectRatio` as a run at `resolution` sends it on a model whose own "auto"
+ * is refused at some sizes (`nativeAutoAspect`): "auto" at such a size becomes
+ * `ratioForRefusedNativeAuto`'s pick, the change said in `adjustments`. Every
+ * other ratio, size and model comes back as it is.
+ */
+function nativeAutoAspectAtRun(
+  modelId: string,
+  m: ModelCatalogEntry,
+  aspectRatio: string | undefined,
+  resolution: string | undefined,
+  sourceImage: SourceImageSize | undefined,
+  adjustments: ModelInputAdjustment[],
+): string | undefined {
+  if (!m.nativeAutoAspect || aspectRatio === undefined || !isAutoAspectToken(aspectRatio)) return aspectRatio
+  if (!nativeAutoAspectRefusedAt(modelId, resolution)) return aspectRatio
+  const size = resolution ?? defaultResolutionFor(modelId) ?? m.resolutions?.[0]
+  const to = ratioForRefusedNativeAuto(modelId, sourceImage) ?? m.nativeAutoAspect.withoutPhoto
+  const shape = usableSize(sourceImage) ? ` (${sourceImage.width}x${sourceImage.height})` : ""
+  adjustments.push({
+    field: "aspectRatio",
+    from: aspectRatio,
+    to,
+    reason: shape
+      ? `${m.label} takes no "auto" aspect ratio at ${size} — using "${to}", the supported ratio closest to the source image's shape${shape}.`
+      : `${m.label} takes no "auto" aspect ratio at ${size}, and the source image's size is not known — using "${to}".`,
+  })
+  return to
+}
+
+/**
+ * `aspectRatio` as a run at `resolution` renders it (`videoAspectRatioThatRenders`),
+ * the change said in `adjustments` when a limited ratio moves.
+ */
+function limitedAspectRatioAtRun(
+  modelId: string,
+  m: ModelCatalogEntry,
+  aspectRatio: string | undefined,
+  resolution: string | undefined,
+  framed: boolean,
+  adjustments: ModelInputAdjustment[],
+): string | undefined {
+  if (aspectRatio === undefined) return undefined
+  const renders = videoAspectRatioThatRenders(modelId, aspectRatio, { resolution, framed })
+  if (renders === aspectRatio) return aspectRatio
+  const rule = m.limitedAspectRatios![aspectRatio]!
+  adjustments.push({
+    field: "aspectRatio",
+    from: aspectRatio,
+    to: renders,
+    reason: `${m.label} renders "${aspectRatio}" at ${rule.resolutions.map((r) => r.toUpperCase()).join(" or ")} only, with no start or end frame — using "${renders}".`,
+  })
+  return renders
+}
+
+/**
+ * The aspect ratio a run of `provider` renders for the one it asks: the ratio
+ * itself, except a ratio the model takes only at some sizes and with no frame
+ * (catalog `limitedAspectRatios`, HappyWan Prime's `UHD` and `DCI`: 4K only,
+ * decided 2026-12-19) asked at another size (`resolution`, catalog spelling;
+ * none, or one not listed, renders the model's unlisted size) or beside a
+ * start or end frame (`framed`), which renders its `otherwise` ratio. The ONE
+ * rule the request builder, `normalizeModelInput` and the editor's menu read.
+ */
+export function videoAspectRatioThatRenders(
+  provider: string | undefined,
+  aspectRatio: string,
+  run: { readonly resolution: string | undefined; readonly framed: boolean },
+): string {
+  const entry = provider ? MODEL_CATALOG[provider] : undefined
+  const rule = entry?.limitedAspectRatios?.[aspectRatio]
+  if (!entry || !rule) return aspectRatio
+  const asked = explicitFourKOf(provider, run.resolution) ?? run.resolution?.trim().toLowerCase()
+  const listed = asked ? entry.resolutions?.find((r) => r.toLowerCase() === asked) : undefined
+  const rendered = listed ?? entry.unlistedResolutionRendersAs ?? entry.defaultResolution ?? entry.resolutions?.[0]
+  return !run.framed && rendered !== undefined && rule.resolutions.includes(rendered) ? aspectRatio : rule.otherwise
+}
+
+/**
+ * The sizes an edit (Video to Video) of `provider` renders: its catalog
+ * `resolutions` less its `generateOnlyResolutions` (HappyWan Prime's 4K,
+ * decided 2026-12-19). An edit asking another is refused before anything is
+ * held (`/v1/video-to-video`), and the editor's edit menu offers these only.
+ */
+export function videoEditResolutions(provider: string | undefined): readonly string[] {
+  const entry = provider ? MODEL_CATALOG[provider] : undefined
+  const all = entry?.resolutions ?? []
+  const only = entry?.generateOnlyResolutions ?? []
+  return only.length === 0 ? all : all.filter((r) => !only.includes(r))
+}
+
+/**
  * A video model's HDR setting (catalog `hdr`), after the size: dropped on a
  * model without the setting, an unknown value read as SDR, and HDR on a size
- * that does not render it (Kling 4.0 at 720p, or no size named: the 720p it
- * renders) moves the size up to the first that does (1080p) — what the editor
- * shows when HDR is turned on there. The run itself refuses that pair rather
- * than move it (`videoHdrResolutionProblem`); this is the write boundary's
- * correction, so a node written straight into workflow JSON shows the size and
- * price it will run at.
+ * that does not render it (Kling 4.0 at 720p, HappyWan Prime below 4K, or no
+ * size named: the size it renders) is turned off and the size kept (decided
+ * 2026-12-19): a model switch, a workflow or MCP write, an import never raise
+ * the size, and so the price, on their own. Only the person turning HDR on
+ * (`hdrRaisesSize`) moves the size up to the first HDR renders at. The run
+ * itself refuses the pair rather than fit it (`videoHdrResolutionProblem`);
+ * this is the write boundary's correction, so a node written straight into
+ * workflow JSON shows the size and price it will run at.
  */
-function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, out: NormalizedModelInput, adjustments: ModelInputAdjustment[]): void {
+function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, out: NormalizedModelInput, adjustments: ModelInputAdjustment[], hdrRaisesSize: boolean): void {
   if (asked === undefined) return
   if (!m.hdr) {
     adjustments.push({ field: "dynamicRange", from: asked, to: undefined, reason: `${m.label} has no HDR setting — the value was dropped.` })
@@ -6944,6 +7108,16 @@ function normalizeDynamicRange(m: ModelCatalogEntry, asked: string | undefined, 
   const hdrSizes = m.hdr.resolutions
   const rendered = out.resolution ?? m.unlistedResolutionRendersAs ?? m.defaultResolution ?? m.resolutions?.[0]
   if (rendered !== undefined && hdrSizes.some((r) => sameOptionValue(r, rendered))) return
+  if (!hdrRaisesSize) {
+    adjustments.push({
+      field: "dynamicRange",
+      from: asked,
+      to: "sdr",
+      reason: `${m.label} renders HDR at ${hdrSizes.join(" or ")} only, not ${rendered ?? "this size"} — HDR was turned off and the size kept.`,
+    })
+    out.dynamicRange = "sdr"
+    return
+  }
   const to = hdrSizes[0]!
   adjustments.push({
     field: "resolution",
@@ -7272,6 +7446,11 @@ export function normalizeVideoRequestParams(
     }
   }
 
+  // A ratio the model renders only at some sizes (HappyWan Prime's UHD and
+  // DCI, 4K only): judged on the size alone here; the request builder also
+  // judges the frames the run sends.
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, false, out.adjustments)
+
   return out
 }
 
@@ -7341,6 +7520,8 @@ const MODEL_VALUE_LABELS: Record<string, string> = {
   // Only Seedream 5.5 lists it.
   "1.5K": "1.5K (Medium)",
   "2K": "2K (High)",
+  // Only Seedream 5.5 lists it, as its largest size.
+  "3K": "3K (Ultra)",
   "4K": "4K (Ultra)",
   "4k": "4K",
   "2k": "2K",

@@ -4,6 +4,12 @@
 
 ## Overview
 
+For a visual workflow, open [Video Analysis](https://nodaro.ai/video-analysis)
+and follow [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis).
+For automation, [write prompts from a completed analysis](#generate-prompts-from-the-result)
+without analyzing the footage again.
+
+
 **Availability.** Native on Nodaro Cloud. On a self-hosted install the node
 appears with a **NODARO** mark and runs through your
 [nodaro.ai connection](../../community-cloud-connect.md) — OAuth Connect or a
@@ -80,8 +86,7 @@ Any source is capped at **10 minutes (600s)**.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Analysis Quality (`llmModel`) | Select | `pro` | Choose `lite` for a single pass, `smart` for recreation, `ultra` for crowded scenes, `pro` for general use, `fast` for economy, or `mixed` / `mixed-fast` for continuity. See [Credit Cost](#credit-cost) |
-| Result Selection (`selectionMode`) | Select | `choose` | `choose` for a standard result or `combine` for additional detail. Does not apply to `smart`. |
+| Analysis Quality (`llmModel`) | Select | Smart for subscribers, Lite otherwise | `lite` for a shot list or `smart` for a detailed recreation. |
 | Cast variations (`variations`) | Checkbox | off | On — the analysis also detects per-entity appearance **looks** — a plain wardrobe change between scenes (a different outfit at the café, on the boat, at the wedding) counts exactly as much as a dream, flashback, disguise, transformation, or era look — and binds each look to the scenes where it is active (`slots[].variations` + `scenes[].slotVariations`). Off — the result keeps the pre-variations shape. Look extraction runs as its own dedicated pass after the main analysis, so turning it on does not reduce how many entities are extracted |
 | Music video (`musicVideo`) | API / MCP only | off | On — the clip is declared a **music video**: the song IS the piece, so all sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Off — the default classification: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. No canvas control yet — pass it in the request body (`musicVideo: true`) or the MCP tool's `music_video` flag |
 | Translate speech (`translateSpeechToEnglish`) | Checkbox | off | On — spoken and sung words come back in English. See [Output language](#output-language) |
@@ -89,18 +94,9 @@ Any source is capped at **10 minutes (600s)**.
 | Analysis Focus (`analysisFocus`) | Text (≤2000 chars) | — | Steer what the model pays attention to, e.g. "focus on the product shots and on-screen text" |
 | `promptPrefix` / `promptSuffix` | text | -- | Optional pre/post text wrapped around the prompt at run time (settings panel → **Pre & post text**; hidden from app users; captured by presets). See [Prompt pre & post text](../../prompt-pre-post-text.md). |
 
-**Lite** reads video and audio in one pass per segment, checks cut timing and extracts reference frames at the suggested timestamps. Videos over three minutes use overlapping segments. For independent reviews and cast variations, use Smart. Lite ignores `variations` and `selectionMode`.
-
-**Quality tiers, no model to pick.** You choose a *tier* — `fast` for an
-economy analysis, `pro` for higher fidelity, the `mixed` tiers for our most
-advanced, most complete analysis, `ultra` for the deepest read of every window,
-or `smart` for the highest accuracy — not a specific model. The underlying
-analysis model is selected for you (Video Analysis requires native video *and*
-audio understanding, which only a subset of models provide) and is intentionally
-not surfaced, so a tier's backing model can improve over time without changing
-your workflow.
-
-**Result Selection.** Use `choose` for the standard result or `combine` for additional detail. Smart ignores this setting.
+**Lite** uses one tuned pass to describe shots, movement and sound.
+**Smart** uses multiple models and passes to track details across scenes.
+Both include automated timing checks. Choose Smart for cast variations.
 
 ### Output language
 
@@ -365,33 +361,15 @@ Check the quote for your clip before running. Unknown lengths use the ten-minute
 |---|---|---|---|---|---|
 | Smart credits | 449<!-- credits: video-analysis:smart:20s --> | 499<!-- credits: video-analysis:smart:30s --> | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 2499<!-- credits: video-analysis:smart:600s --> |
 
-**Lite** costs 60% of the regular Smart quote for the same duration, rounded up to a whole credit. The first-use Smart analysis offer applies only to Smart. Prompt pricing stays the same.
+**Lite** costs 60% of the regular Smart quote for the same duration, rounded up to a whole credit. Prompt pricing stays the same.
 
-**Other tiers** use duration buckets. The
-bucket is the smallest of **60s / 180s / 360s / 600s** that fits the video's
-probed duration, with a **3-second pricing grace**: a video up to 1:03 is priced as
-≤60s, up to 3:03 as ≤180s, up to 6:03 as ≤360s
-(`VIDEO_ANALYSIS_BUCKET_GRACE_SEC`). A part of a longer YouTube video cut at
-1:00 in the Video URL node downloads at about 1:03, because the cut lands on
-keyframes, and is priced as a minute. Each tier has its own per-bucket price. The table below is
-priced from `VIDEO_ANALYSIS_BUCKET_CREDITS` in
-`packages/shared/src/video-analysis-pricing.ts` (the price rows, generated and
-drift-guarded internally, never hand-written); the figures are what a run is
-charged on Nodaro Cloud.
-
-| Tier | ≤60s | ≤180s | ≤360s | ≤600s |
-|------|------|-------|-------|-------|
-| `fast` (economy) | 205<!-- credits: video-analysis:gemini-3.8-flash:60s --> | 213<!-- credits: video-analysis:gemini-3.8-flash:180s --> | 588<!-- credits: video-analysis:gemini-3.8-flash:360s --> | 968<!-- credits: video-analysis:gemini-3.8-flash:600s --> |
-| `pro` (default) | 238<!-- credits: video-analysis:gemini-3.1-pro:60s --> | 256<!-- credits: video-analysis:gemini-3.1-pro:180s --> | 704<!-- credits: video-analysis:gemini-3.1-pro:360s --> | 1162<!-- credits: video-analysis:gemini-3.1-pro:600s --> |
-| `mixed` / `mixed-fast` | 303<!-- credits: video-analysis:mixed:60s --> | 328<!-- credits: video-analysis:mixed:180s --> | 823<!-- credits: video-analysis:mixed:360s --> | 1330<!-- credits: video-analysis:mixed:600s --> |
-| `ultra` (deepest reasoning) | 384<!-- credits: video-analysis:gemini-4-carbon:60s --> | 413<!-- credits: video-analysis:gemini-4-carbon:180s --> | 1160<!-- credits: video-analysis:gemini-4-carbon:360s --> | 1920<!-- credits: video-analysis:gemini-4-carbon:600s --> |
-
-The two mixed options share a price. Both can report continuity issues across scenes. For Smart, use the quote for the exact clip duration.
+Both modes bill per started second. Check the quote for the selected length.
+If the duration is unknown, the editor can show the ten-minute ceiling until the length is available.
 
 **After a generated video or a Trim in a workflow run.** After a video made at an
 automatic length, or by a Seedance 2.5 Edit or Extend, a workflow run prices
 this node by that video's recorded length, as the editor's own run already
-does, rather than the ceiling bucket (see
+does, rather than the maximum duration (see
 [Steps after a video of automatic length](../ai-video/generate-video.md#steps-after-a-video-of-automatic-length)).
 After a Trim it prices it by the length of the file the Trim made, which the
 Trim records: a Trim with Lossless on can make a file a little longer than its
@@ -401,7 +379,7 @@ length its settings pass on.
 **Links in a workflow run.** A link the node reads in a workflow run — typed in
 the field, or wired from another node such as a trigger's Video link — is probed
 the same way before anything is reserved, so the run is priced by the video's
-own bucket. A live stream or a video over 10 minutes is refused at that point
+actual duration. A live stream or a video over 10 minutes is refused at that point
 and nothing is charged. When the probe cannot read the length (the page does
 not state it, or the platform did not answer), the length the editor read for
 the same link is used if there is one, else the ceiling fallback above; a
@@ -417,12 +395,24 @@ or ordered time ranges. Choose character, location or object references,
 change the total duration, cap each clip at 2–45 seconds and add writing instructions.
 The writer returns timed text prompts in a separate job.
 
+When the same music continues across adjacent shots, the writer describes it
+once for the clip and treats picture cuts separately from audio changes.
+Lyrics, musical changes and sound effects stay with their actions. For example,
+a door can slam over a continuing guitar riff. Use the writing instructions
+to request a deliberate pause or a change of song. The video model generates
+its own audio, so the result can still differ from the source.
+
+When a sung line spans a picture cut, the writer can quote the whole phrase
+once and carry lip sync into the next shot. If the analysis identifies
+subtitles, the prompt describes their appearance and repeats the visible
+text across shots where it stays on screen. This guides the video model.
+Generated lettering and vocal timing can still vary.
+
 ## Limits
 
 - **Maximum duration:** 600 seconds (10 minutes) for any source. Enforced at
-  submit time, then re-checked worker-side after download (with the allowance
-  above). A longer YouTube video wired from a Video URL node asks for a part
-  of up to 10 minutes before the run; a part of up to a minute costs the least.
+  submit time, then re-checked worker-side after download. A longer YouTube video wired from a Video URL node asks for a part
+  of up to 10 minutes before the run.
 - **YouTube hosts only:** `youtube.com` / `youtu.be`. Other URL hosts are
   rejected.
 - **No live streams:** a YouTube live stream is rejected up front — analyze the
@@ -430,12 +420,7 @@ The writer returns timed text prompts in a separate job.
 
 ## Best Practices
 
-- The default `pro` tier suits most breakdowns — higher-fidelity scene and entity
-  detail. Drop to the `fast` tier for a cheaper, quicker pass when you can trade
-  some fidelity.
-- Step up to `ultra` when the video cuts fast or crowds many people into a
-  scene — music videos, trailers, ensemble scenes. It keeps up with rapid cuts
-  without inventing extra ones, and tells more people apart.
+- Use Lite for a quick shot list. Choose Smart for a detailed recreation.
 - Set **Analysis Focus** to bias the model toward what matters for your
   re-creation (product shots, on-screen text, a specific character) — but don't
   expect it to change the JSON shape.
@@ -468,12 +453,8 @@ The writer returns timed text prompts in a separate job.
   same shape, so anything already wired to this node's output accepts an
   audited one identically.
 
-## Admin job details
+## Access and prompt pricing
 
-Where provider details are visible, the admin job page lists structured analysis attempts with their supplier, model, requested effort, token usage and cost basis. Missing charges appear as unknown. Correction attempts are numbered within each structured call. Older jobs have no breakdown.
-
-### First-use offers
-
-A personal account that claimed its signup credits and has never paid can use its first Smart analysis across Video Analysis, the workflow node, Studio or Recast. Below the offer ceiling, the account spends its available credits and the offer covers the shortfall. The first run uses this benefit even when the balance covers it. Video Remake has its own allowance.
+Smart requires a subscription across the editor, API, MCP, SDK and CLI. Lite works with available credits after sign-in. The editor remembers your last choice on this browser for new analyses. If a saved workflow requests an unavailable mode, choose Lite or Smart before running. API calls with a retired mode are rejected before charging.
 
 Generating prompts from a completed Smart or eligible Lite analysis shares one separate first use for personal accounts, including subscribers. A paid request reserves and charges the displayed premium price once, even when the selected range returns several prompts. Generating the videos themselves is a separate purchase.

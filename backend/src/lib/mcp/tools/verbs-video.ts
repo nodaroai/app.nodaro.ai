@@ -29,9 +29,9 @@ import {
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
-import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
-import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
-import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
+import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES, videoNamedFrameProblem } from "@nodaro/shared/models"
+import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, modelWithdrawnMessage, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -157,6 +157,7 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "gemini-omni-flash-1-2-extend": "url",
   "happywan-extend": "url",
   "happywan-prime-extend": "url",
+  "muse-video-2-extend": "url",
   "pixverse-v6-extend": "url",
   // Grok continues only a Grok Imagine video made here, by its task (as VEO's).
   "grok-extend": "task",
@@ -231,7 +232,15 @@ const LENGTH_EXTEND_WINDOWS = [
  * it runs as (`canonicalVideoProvider`). `nonoptional()` keeps it listed as
  * required: a preprocess alone is listed as optional, its input being anything.
  */
-const extendModelArg = z.preprocess((v) => canonicalVideoProvider(v), z.enum(EXTEND_MODELS)).nonoptional()
+const extendModelArg = z
+  .preprocess(
+    (v) => canonicalVideoProvider(v),
+    // A withdrawn model (Muse Video 2.0 Extend, decided 2026-12-20) is no
+    // `EXTEND_MODELS` member (its entry is `docsHidden`): a call naming it is
+    // refused with its own sentence, before anything is sent or held.
+    z.enum(EXTEND_MODELS, { error: (issue) => modelWithdrawnMessage(issue.input) }),
+  )
+  .nonoptional()
 
 /**
  * The reference caps an MCP video call cuts its lists at: the model's own
@@ -261,12 +270,17 @@ const videoPromptHint = `${VIDEO_PROMPT_MAX}; PixVerse V7 ${pixversePromptMax}; 
 
 function videoInputError(
   model: string,
-  args: { prompt?: string; reference_image_urls?: string | string[] },
+  args: { prompt?: string; reference_image_urls?: string | string[]; aspect_ratio?: string },
   composed = args.prompt,
 ) {
   const v7 = model === "pixverse-v7"
   const limit = v7 ? pixversePromptMax : model === "kling-4-5-preview" ? klingPreviewMax : VIDEO_PROMPT_MAX
   const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true as const })
+  // A named 4K frame (UHD, DCI: HappyWan Prime's) asked of a model that does
+  // not list it is refused, as the routes refuse it, never fitted to another
+  // ratio like any other unsupported value (decided 2026-12-19).
+  const frame = videoNamedFrameProblem(model, args.aspect_ratio)
+  if (frame) return refuse(frame.message)
   if ((args.prompt?.length ?? 0) > limit || (limit !== VIDEO_PROMPT_MAX && (composed?.length ?? 0) > limit)) {
     return refuse(`${model}: prompt must be at most ${limit} characters.`)
   }
@@ -342,7 +356,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         aspect_ratio: z
           .string()
           .optional()
-          .describe("Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back."),
+          .describe("Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model."),
         resolution: z
           .string()
           .optional()
@@ -420,7 +434,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `Keeps a person's face (${videoCharacterRefProviders().join(" / ")} only); see docs/nodes/ai-video/generate-video.md.`,
           ),
         keep_original_sound: z.boolean().optional().describe("kling-4(-flash): keep ref videos' sound."),
-        dynamic_range: z.enum(VIDEO_DYNAMIC_RANGES).optional().describe("kling-4(-keyframes): hdr at 1080p/4k, extra cost."),
+        dynamic_range: z.enum(VIDEO_DYNAMIC_RANGES).optional().describe("kling-4(-keyframes): hdr at 1080p/4k; happywan-prime: hdr at 4k; extra cost."),
         audio_soundtrack: z.boolean().optional().describe("kling-4: false = every audio clip a voice, no soundtrack."),
       },
               outputSchema: {
@@ -691,7 +705,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `{ kind: "video", mode: "i2v" } for capabilities + recommendations.`,
           ),
         duration: z.number().optional().describe("Duration (seconds). Snaps to nearest supported."),
-        aspect_ratio: z.string().optional().describe("Aspect ratio. Variations / unsupported fall back."),
+        aspect_ratio: z.string().optional().describe("Aspect ratio. Variations / unsupported fall back, except UHD and DCI (HappyWan Prime's 4K frames), refused on any other model."),
         resolution: z
           .string()
           .optional()
@@ -1944,7 +1958,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       const provider = videoToVideoProviderOf(args.model)
       // 4K: Video Remake's engines deliver it, and of this tool's own models only
       // Seedance 2.5 renders it (decided 2026-11-25; 2160p / uhd read as 4k, 2026-11-27).
-      if (isFourKResolution(args.resolution) && explicitFourKOf(provider, args.resolution) === undefined) {
+      // HappyWan Prime renders 4K on a new clip, never in an edit (decided 2026-12-19).
+      if (isFourKResolution(args.resolution) && !(explicitFourKOf(provider, args.resolution) !== undefined && videoEditResolutions(provider).includes("4k"))) {
         return errorResult(400, JSON.stringify({ error: { code: "validation_error", message: "resolution 4k is offered on seedance-2-5, nodaro-prism and nodaro-pulse only." } }))
       }
       // Seedance edits a REFERENCE video (no v2v endpoint): dispatch through the
@@ -3291,16 +3306,10 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       title: "Video Analysis",
       description:
         "Analyze video for questions, original work or recreation. Load the video-understanding recipe via get_recipe when available. Reuse a matching analysis. Ask Smart or Lite and confirm cost before a new run. Answer questions and write original same-style prompts yourself. For recreation use video_analysis_prompts when listed. " +
-        `Scenes are cut at natural boundaries, each at most ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s ` +
-        "(one image/video generation per scene). Per scene: `visualResolved` — a " +
-        "self-contained visual description and the field downstream " +
-        "consumers read — plus shot type, camera movement, a mode-tagged audio " +
-        "track (speech quoted verbatim in the language actually spoken unless " +
-        "`translate_speech_to_english` is set, music/sfx as generation-ready " +
-        "descriptions, or silence), and recurring people/objects/places extracted " +
-        "as castable entity slots so they can be re-cast with your own " +
-        "characters. Returns a job_id — poll `get_job`; the full analysis JSON " +
-        "(`meta` + `slots` + `scenes[]`) is in `structuredContent.outputData.json`.\n\n" +
+        `Each scene (up to ${VIDEO_ANALYSIS_MAX_SCENE_SEC}s) includes a visualResolved description, ` +
+        "shot type, camera movement and audio (speech in its original language unless translated, music, effects or silence). " +
+        "Recast recurring people, objects and places with slots. Poll get_job with the job_id for structuredContent.outputData.json " +
+        "(meta, slots, scenes).\n\n" +
         "**Source** — pass EXACTLY ONE of `video_asset_id`, `video_url`, or " +
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
@@ -3309,7 +3318,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `${b}s`).join(" / ")}): ` +
         `${videoAnalysisPricingHint()}.`,
       inputSchema: {
-        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) verifies multiple passes. Lite runs once per segment and ignores variations."),
+        quality: z.enum(["smart", "lite"]).optional().describe("Smart (default) requires a subscription and uses multiple models and passes. Lite uses one tuned pass. Both check timing automatically. Cast variations require Smart."),
         video_asset_id: z.string().uuid().optional().describe("Nodaro video job id or uploaded-asset id."),
         video_url: z.string().url().optional().describe("Direct URL of a video file."),
         youtube_url: z.string().optional().describe("YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams."),

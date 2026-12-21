@@ -195,7 +195,8 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "minimax-h3-image":     { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   "minimax-h3-image-i2i": { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   // Seedream 5.5's lever is its size too (KIE `size`): mid is its default, 2K;
-  // low the cheapest, 1K (1.5K costs the same, and is the panel's to pick).
+  // low the cheapest, 1K (1.5K costs the same, and is the panel's to pick);
+  // high stays 2K (3K is the panel's to pick, decided 2026-12-19).
   "seedream-5-5":         { field: "resolution", values: { low: "1K", mid: SEEDREAM_5_5_DEFAULT_RESOLUTION, high: "2K" } },
   "seedream-5-5-i2i":     { field: "resolution", values: { low: "1K", mid: SEEDREAM_5_5_DEFAULT_RESOLUTION, high: "2K" } },
   // Kling Image 4.0 has no 1K: low and mid are its default, 2K; high is 4K

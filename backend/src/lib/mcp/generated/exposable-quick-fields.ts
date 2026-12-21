@@ -67,7 +67,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "reasoningEffort": { valueType: "string", fixed: false, values: ["high","low","max","medium","none","xhigh"] },
   },
   "generate-image": {
-    "resolution": { valueType: "string", fixed: false, values: ["0.5 MP","1 MP","1.5K","1K","2 MP","2K","4 MP","4K","8K"] },
+    "resolution": { valueType: "string", fixed: false, values: ["0.5 MP","1 MP","1.5K","1K","2 MP","2K","3K","4 MP","4K","8K"] },
   },
   "generate-mask": {
     "threshold": { valueType: "number", fixed: true, values: [0.2,0.3,0.45] },
@@ -80,7 +80,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "reasoningEffort": { valueType: "string", fixed: false, values: ["high","low","max","medium","none","xhigh"] },
   },
   "generate-video": {
-    "aspectRatio": { valueType: "string", fixed: false, values: ["16:9","1:1","21:9","2:3","3:2","3:4","4:3","4:5","5:4","9:16","9:21","adaptive","auto"] },
+    "aspectRatio": { valueType: "string", fixed: false, values: ["16:9","1:1","21:9","2:3","3:2","3:4","4:3","4:5","5:4","9:16","9:21","DCI","UHD","adaptive","auto"] },
     "draft": { valueType: "boolean", fixed: false, values: [true] },
     "duration": { valueType: "number", fixed: false, values: [-1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60] },
     "fps": { valueType: "number", fixed: false, values: [24,25,48,50] },
@@ -168,8 +168,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "provider": { valueType: "string", fixed: true, values: ["elevenlabs-stt","nemotron-3-5-transcribe"] },
   },
   "video-analysis": {
-    "llmModel": { valueType: "string", fixed: true, values: ["fast","lite","mixed","mixed-fast","pro","smart","ultra"] },
-    "selectionMode": { valueType: "string", fixed: true, values: ["choose","combine"] },
+    "llmModel": { valueType: "string", fixed: true, values: ["lite","smart"] },
   },
   "video-depth": {
     "colormap": { valueType: "string", fixed: false, values: ["grayscale","inferno","magma","turbo","viridis"] },

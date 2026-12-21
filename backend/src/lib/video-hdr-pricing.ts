@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify"
-import { applyDefaultVideoSelection, videoHdrResolutionProblem } from "@nodaro/shared/models"
+import { applyDefaultVideoSelection, videoHdrResolutionProblem, videoNamedFrameProblem } from "@nodaro/shared/models"
 import { noteAddon } from "./video-price-notes.js"
 import { noteExpectedBase } from "./price-notes.js"
 import { videoHdrAddonBaseCredits } from "./video-hdr-addon.js"
@@ -41,6 +41,27 @@ export async function refuseHdrAtUnsupportedResolutionPreHandler(
     dynamicRange: body.dynamicRange,
     nothingCharged: true,
   })
+  if (problem) {
+    return reply.status(400).send({ error: { code: problem.code, message: problem.message } })
+  }
+}
+
+/**
+ * A named 4K frame (`UHD`, `DCI`: HappyWan Prime's) asked of a model whose
+ * catalog does not list it is refused before anything is held (decided
+ * 2026-12-19): a 400 with the shared sentence (`videoNamedFrameProblem`),
+ * never moved to another ratio and never sent. The route's ratio enum takes
+ * both for every model, so this is where the model is asked. A pre-check of
+ * `/v1/generate-video` and `/v1/text-to-video` (and so of a quote), judged on
+ * the model the run uses (the platform default when none is named).
+ */
+export async function refuseUnlistedNamedFramePreHandler(
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const { provider } = applyDefaultVideoSelection({ provider: typeof body.provider === "string" ? body.provider : undefined })
+  const problem = videoNamedFrameProblem(provider, body.aspectRatio, { nothingCharged: true })
   if (problem) {
     return reply.status(400).send({ error: { code: problem.code, message: problem.message } })
   }

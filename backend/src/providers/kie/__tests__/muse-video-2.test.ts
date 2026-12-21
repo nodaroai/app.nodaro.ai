@@ -12,6 +12,7 @@ import {
   MUSE_VIDEO_2_DEFAULT_PROMPT,
   MUSE_VIDEO_2_FIELDS,
   MUSE_VIDEO_2_PROMPT_MAX,
+  museVideo2PreviousVideoOf,
 } from "../muse-video-2.js"
 import { museVideo2RoutedBody } from "../routed-bodies.js"
 import { platformMediaMentions, respellMediaMentions } from "../image-mentions.js"
@@ -231,3 +232,49 @@ describe("Muse Video 2.0 on the alternate route (routed-bodies.ts)", () => {
     expect(routed).toEqual({ prompt: "p", aspect_ratio: "adaptive", resolution: "720p", duration: -1, generate_audio: true })
   })
 })
+
+// Decided 2026-12-20: Extend Video sends the source's tail as `previous_video`,
+// a field of its own, never a reference video, and with no @Video name.
+describe("Muse Video 2.0 Extend Video's previous video", () => {
+  const TAIL = "https://cdn.example/tail.mp4"
+
+  it("is the extension's clip only when the run declares `extend`", () => {
+    expect(museVideo2PreviousVideoOf({ referenceTaskType: "extend", referenceVideoUrls: [TAIL] })).toBe(TAIL)
+    expect(museVideo2PreviousVideoOf({ referenceTaskType: "extend", referenceVideoUrls: [undefined, TAIL] })).toBe(TAIL)
+    expect(museVideo2PreviousVideoOf({ referenceTaskType: "reference", referenceVideoUrls: [TAIL] })).toBeUndefined()
+    expect(museVideo2PreviousVideoOf({ referenceVideoUrls: [TAIL] })).toBeUndefined()
+    expect(museVideo2PreviousVideoOf({ referenceTaskType: "extend", referenceVideoUrls: [] })).toBeUndefined()
+    expect(museVideo2PreviousVideoOf(undefined)).toBeUndefined()
+  })
+
+  it("is sent as previous_video, never among the reference videos, and the prompt is sent as written", () => {
+    const prompt = "Continue the previous video forward by 8 seconds: the drone climbs past @video_1"
+    const { input } = buildMuseVideo2Request({ prompt, durationSec: 8, aspectRatio: "9:16", referenceVideoUrls: [TAIL], previousVideoUrl: TAIL })
+    expect(input).toEqual({ prompt: "Continue the previous video forward by 8 seconds: the drone climbs past video_1", previous_video: TAIL, ratio: "9:16", resolution: "720p", duration: 8 })
+    expect(input).not.toHaveProperty("reference_videos")
+    keysWithin(input)
+  })
+
+  it("leaves the run's other reference videos theirs, numbered without it", () => {
+    const { input } = buildMuseVideo2Request({ prompt: "@video_1 moves", durationSec: 6, aspectRatio: "16:9", referenceVideoUrls: [TAIL, vid(1)], previousVideoUrl: TAIL })
+    expect(input.previous_video).toBe(TAIL)
+    expect(input.reference_videos).toEqual([vid(1)])
+    expect(input.prompt).toBe("@Video1 moves")
+  })
+
+  it("the wrapper and the longest prompt the route takes fit KIE's 32,000-character cap", () => {
+    const { input } = buildMuseVideo2Request({ prompt: `Continue the previous video forward by 30 seconds: ${"x".repeat(30_000)}`, durationSec: 30, previousVideoUrl: TAIL })
+    expect((input.prompt as string).endsWith("x")).toBe(true)
+    expect((input.prompt as string).length).toBeLessThanOrEqual(MUSE_VIDEO_2_PROMPT_MAX)
+    expect((input.prompt as string).length).toBe(30_000 + "Continue the previous video forward by 30 seconds: ".length)
+  })
+
+  it("on the alternate route it is the reference video declared `extend`, though Extend Video never routes it", () => {
+    const { input } = buildMuseVideo2Request({ prompt: "p", durationSec: 8, aspectRatio: "16:9", referenceVideoUrls: [vid(1)], previousVideoUrl: TAIL })
+    const routed = museVideo2RoutedBody(input)
+    expect(routed.reference_video_urls).toEqual([TAIL, vid(1)])
+    expect(routed.omni_reference_task_type).toBe("extend")
+    expect(routed).not.toHaveProperty("previous_video")
+  })
+})
+

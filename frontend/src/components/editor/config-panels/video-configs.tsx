@@ -42,7 +42,7 @@ import type {
   VideoAuditNodeData,
   WorkflowNode,
 } from "@/types/nodes"
-import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, getAspectRatiosForVideoModel, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
+import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, getVideoEditResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, gvpAspectRatioOptions, gvpAspectRatioRunsAs, getAspectRatiosForVideoModel, getAspectRatiosForVideoRun, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
 import { isMenuRowWithheld } from "./model-options"
 import {
   SEEDANCE_DRAFT_FINALIZE_PROVIDER,
@@ -52,6 +52,7 @@ import {
   MODEL_CATALOG,
   normalizeVideoUpscaleResolution,
   videoUpscaleResolutionsFor,
+  videoAspectRatioThatRenders,
 } from "@nodaro/shared/model-catalog"
 import { TOPAZ_VIDEO_FPS_CHOICES, TOPAZ_VIDEO_RESOLUTIONS, clampTopazVideoFps, isTopazVideoResolution, NODARO_VIDEO_UPSCALE_PROVIDER, type NodaroVideoUpscaleMode, type TopazVideoResolution } from "@nodaro/shared/models"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtendOfferedResolutions, nodaroVideoUpscaleModeTierOf, seedanceExtendRateCreditId } from "@nodaro/render-rules"
@@ -62,7 +63,7 @@ import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isMuseVideo2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
+import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -70,7 +71,9 @@ import { characterMentionSlug, characterMentionableAssetArrays, entityImageUrl, 
 import { sourceCharacterNames, sourceOriginId } from "./source-character-names"
 import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference } from "@nodaro/shared/types"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
-import { VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
+import { useAnalysisAccess } from "@/hooks/use-analysis-access"
+import { rememberAnalysisMode } from "@/lib/analysis-mode"
+import { videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
 import { uiResolutionFill } from "@nodaro/shared/video"
@@ -1349,7 +1352,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
               routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
-              options={getAspectRatiosForVideoModel(currentI2VProvider)}
+              // Its image is a start frame: HappyWan Prime's UHD / DCI (no frame only) are not offered.
+              options={getAspectRatiosForVideoRun(currentI2VProvider, { resolution: data.resolution ?? uiResolutionFill(currentI2VProvider), framed: true })}
               value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
             />
@@ -1652,8 +1656,9 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   // fields live in their own block below.
   const isSeedanceEdit = isSeedanceVideoEditProvider(provider)
   // Provider-aware resolution list, straight off MODEL_CATALOG (never a literal
-  // — a retune of the model's resolutions reaches this select for free).
-  const seedanceResolutions = getVideoResolutionOptions(provider) ?? []
+  // — a retune of the model's resolutions reaches this select for free), less
+  // a size the model renders only on a new clip (HappyWan Prime's 4K).
+  const seedanceResolutions = getVideoEditResolutionOptions(provider) ?? []
   // Seed is shown only where it reaches the provider — MODEL_CATALOG `noSeed`,
   // pinned to the KIE configs' `omitSeed` (seed-capability-parity.test.ts).
   // Seedance 2.5 takes none, so its Edit lane has no Seed field.
@@ -3077,7 +3082,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
               routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
-              options={getAspectRatiosForVideoModel(currentProvider)}
+              options={getAspectRatiosForVideoRun(currentProvider, { resolution: data.resolution ?? uiResolutionFill(currentProvider), framed: false })}
               value={data.aspectRatio || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
             />
@@ -3516,6 +3521,21 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // as its audio, so the length (and, without a start frame, the shape: 16:9) is not a setting. The stored
   // values are kept, not cleared — unwiring the clip brings them back.
   const drivingAudioRun = isDrivingAudioRun(currentProvider, wiredAudioCount(sources))
+  // Whether the run sends a wired start or end frame AS a frame: only with no
+  // reference media, which would otherwise take it in as a reference image
+  // (`resolveSeedance2Inputs`). HappyWan Prime's UHD and DCI render with none.
+  const sendsFrames = connectedImages.some((i) => i.targetHandle === "startFrame" || i.targetHandle === "endFrame")
+    && connectedRefImages.length + connectedRefVideos.length + connectedRefAudio.length === 0
+  // Fail-safe (Provider Enum Sync step 12b): a ratio this model renders only at
+  // some sizes and with no frame (HappyWan Prime's UHD / DCI: 4K, decided
+  // 2026-12-19) moves to the ratio the run renders once the size or a frame
+  // says otherwise, so the node shows the shape and the run sends it.
+  const runRatio = data.aspectRatio
+    ? videoAspectRatioThatRenders(currentProvider, data.aspectRatio, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames })
+    : undefined
+  useEffect(() => {
+    if (runRatio !== undefined && runRatio !== data.aspectRatio) onUpdate({ aspectRatio: runRatio as GenerateVideoNodeData["aspectRatio"] })
+  }, [runRatio, data.aspectRatio, onUpdate])
   // Seedance 2.5 "Use the reference video as": the controls the RUN's
   // declaration decides are locked, read from the wired clips' lengths through
   // the same answer the node's price reads (`seedanceTaskTypeAsRun`); one line
@@ -3530,6 +3550,19 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     asRun: taskTypeAsRun,
   })
   const taskTypeLock = taskTypeState.lock
+  // A size the model renders a new clip at but never edits at (HappyWan Prime's
+  // 4K, decided 2026-12-19): with "The video to edit" set and a clip connected
+  // the menu leaves it out, and a stored one moves to the largest size an edit
+  // takes, HDR (4K only) off with it. The server refuses that pair before
+  // anything is held (`editResolutionProblem`); this keeps the node runnable.
+  const editsClip = editResolutionProblem(currentProvider, data.referenceTaskType, connectedRefVideos.length, "4k") !== undefined
+  const editSizeProblem = editResolutionProblem(currentProvider, data.referenceTaskType, connectedRefVideos.length, data.resolution)
+  useEffect(() => {
+    if (editSizeProblem === undefined) return
+    const sizes = getVideoEditResolutionOptions(currentProvider) ?? []
+    const largest = sizes[sizes.length - 1]?.value
+    if (largest !== undefined) onUpdate({ resolution: largest, dynamicRange: undefined })
+  }, [editSizeProblem, currentProvider, onUpdate])
   // A Duration wired in from a Settings node is what the panel shows (and what
   // runs) in place of the stored one, so the line below says nothing then.
   const wiredDuration = useWiredSettingField("duration")
@@ -4355,7 +4388,10 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               credit identifier, the fail-safe persist above and the KIE runner
               all default to, so panel, badge and render agree. */}
           {(() => {
-            const opts = getVideoResolutionOptions(currentProvider)
+            // With HDR on at 4K (HappyWan Prime), only the sizes HDR renders at (4K;
+            // a stale HDR below 4K is turned off by the fail-safe, never the size raised);
+            // in an edit, only the sizes an edit renders at (no 4K).
+            const opts = hdrResolutionOptions(currentProvider, data, editsClip ? getVideoEditResolutionOptions(currentProvider) : getVideoResolutionOptions(currentProvider))
             return opts && opts.length > 0 ? (
               <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
                 <Select
@@ -4375,11 +4411,29 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
-              options={getAspectRatiosForVideoModel(currentProvider)}
+              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames })}
               value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
             />
           </MappableField>
+          {videoTakesHdr(currentProvider) && !editsClip && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 px-1">
+                <input
+                  type="checkbox"
+                  id="gv-wan3Hdr"
+                  checked={data.dynamicRange === "hdr"}
+                  // On below 4K moves the size up to 4K, shown here with its price (videoHdrSnap).
+                  onChange={(e) => onUpdate(e.target.checked
+                    ? { dynamicRange: "hdr", ...videoHdrSnap({ ...data, dynamicRange: "hdr" }, currentProvider, { turnedOn: true }) }
+                    : { dynamicRange: undefined })}
+                  className="rounded border-muted-foreground/40"
+                />
+                <label htmlFor="gv-wan3Hdr" className="text-xs">{t("vidcfg.hdr4kOnly")}</label>
+              </div>
+              <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.hdrNote")}</p>
+            </div>
+          )}
           <div className="flex items-center gap-2 px-1">
             <input
               type="checkbox"
@@ -4451,7 +4505,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               credit identifier, the fail-safe persist above and `runKling4` all
               default to. With HDR on, only the sizes HDR renders at are offered. */}
           {(() => {
-            const opts = hdrResolutionOptions(currentProvider, data.dynamicRange, getVideoResolutionOptions(currentProvider))
+            const opts = hdrResolutionOptions(currentProvider, data, getVideoResolutionOptions(currentProvider))
             return opts && opts.length > 0 ? (
               <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
                 <Select
@@ -4490,7 +4544,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
                   // On at a size HDR does not render (720p) moves the size up
                   // to 1080p, shown here with its price (videoHdrSnap).
                   onChange={(e) => onUpdate(e.target.checked
-                    ? { dynamicRange: "hdr", ...videoHdrSnap({ ...data, dynamicRange: "hdr" }, currentProvider) }
+                    ? { dynamicRange: "hdr", ...videoHdrSnap({ ...data, dynamicRange: "hdr" }, currentProvider, { turnedOn: true }) }
                     : { dynamicRange: undefined })}
                   className="rounded border-muted-foreground/40"
                 />
@@ -4894,7 +4948,8 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
   }, [currentProvider]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const resolutionOptions = gvpVideoResolutionOptions(currentProvider)
-  const aspectOptions = getAspectRatiosForVideoModel(currentProvider)
+  // The ratios a pro run renders as named (no HappyWan Prime UHD / DCI: 4K only).
+  const aspectOptions = gvpAspectRatioOptions(currentProvider)
   const canExtend = supportsExtendRender(currentProvider)
   // Anchor frames are a KEYFRAMES concept — under the extend chain each segment
   // continues the previous one's video tail, so there is no anchor to choose.
@@ -4939,11 +4994,12 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
   // veo3 kept a value the dropdown no longer shows and the backend Zod rejects
   // at run time. Snap to the new provider's own default.
   useEffect(() => {
-    const opts = getAspectRatiosForVideoModel(currentProvider)
+    const opts = gvpAspectRatioOptions(currentProvider)
     if (data.aspectRatio && !opts.some((o) => o.value === data.aspectRatio)) {
-      // Prefer the provider's documented default; fall back to its first
-      // offered ratio so the snap can never write another unsupported value.
-      const preferred = defaultVideoAspectRatio(currentProvider)
+      // A ratio the pro run renders as another (HappyWan Prime's UHD → 16:9) moves
+      // to that one; else prefer the provider's documented default, then its first
+      // offered ratio, so the snap can never write another unsupported value.
+      const preferred = gvpAspectRatioRunsAs(currentProvider, data.aspectRatio) ?? defaultVideoAspectRatio(currentProvider)
       const next = opts.some((o) => o.value === preferred) ? preferred : opts[0]?.value
       if (next) onUpdate({ aspectRatio: next })
     }
@@ -5654,6 +5710,7 @@ const CATALOG_EXTEND_DESCRIPTION: Readonly<Record<CatalogExtendProvider, Message
   "gemini-omni-flash-1-2-extend": "vidcfg.descGeminiOmniExtend",
   "happywan-extend": "vidcfg.descHappyWanExtend",
   "happywan-prime-extend": "vidcfg.descHappyWanExtend",
+  "muse-video-2-extend": "vidcfg.descMuseExtend",
   "pixverse-v6-extend": "vidcfg.descPixverseExtend",
 }
 
@@ -6484,18 +6541,14 @@ function formatProbedDuration(sec: number): string {
 export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysisNodeData>) {
   const t = useT()
   const localizeTier = useLocalizeOptionLabel()
-  // Show the quality tier; a legacy raw model id falls back to the default tier.
-  const tier = isVideoAnalysisTier(data.llmModel ?? "") ? (data.llmModel as string) : DEFAULT_VIDEO_ANALYSIS_TIER
-  // FAIL-SAFE write-back (Provider Enum Sync pitfall 12b): a pre-tier node
-  // stores a RAW model id ("gemini-3-flash"). Without this, the dropdown
-  // DISPLAYS the default tier ("Pro") while the run path honors the stored raw
-  // value — display lies, data wins (observed: user saw Pro, flash executed).
-  // Reverse-map the raw id to its true tier — derived from VIDEO_ANALYSIS_TIERS,
-  // never a hardcoded list — so the UI tells the truth; unknown ids snap to the
-  // default tier.
+  const { userId, isAdmin, canSmart } = useAnalysisAccess()
+  const tiers = videoAnalysisTierOptions(isAdmin)
+  const tier = data.llmModel ?? DEFAULT_VIDEO_ANALYSIS_TIER
+  const legacy = !isAdmin && tier !== "smart" && tier !== "lite"
+  // Only administrators can map a historical engine back to its comparison tier.
   useEffect(() => {
     const v = data.llmModel
-    if (!v || isVideoAnalysisTier(v)) return
+    if (!isAdmin || !v || isVideoAnalysisTier(v)) return
     // Reverse-map over the MODEL-BACKED tier map only — mixed tiers are
     // roll-plan sentinels with no model to reverse-map (and isVideoAnalysisTier
     // already returned above for them). A model no tier currently targets may
@@ -6506,7 +6559,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       VIDEO_ANALYSIS_LEGACY_MODELS[v] ??
       DEFAULT_VIDEO_ANALYSIS_TIER
     onUpdate({ llmModel: trueTier })
-  }, [data.llmModel, onUpdate])
+  }, [data.llmModel, isAdmin, onUpdate])
   const url = data.youtubeUrl ?? ""
   const [probeError, setProbeError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | undefined>(undefined)
   const [probing, setProbing] = useState(false)
@@ -6561,23 +6614,27 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       {/* Model */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="video-analysis-model">{t("vidcfg.analysisQuality")}</Label>
-        <Select value={tier} onValueChange={(v) => onUpdate({ llmModel: v })}>
+        <Select value={legacy ? "" : tier} onValueChange={(v) => {
+          if (!v || (v === "smart" && !canSmart)) return
+          rememberAnalysisMode(userId, v)
+          onUpdate({ llmModel: v })
+        }}>
           <SelectTrigger id="video-analysis-model" className="h-9 text-sm">
-            <SelectValue />
+            <SelectValue placeholder={t("vidcfg.chooseAnalysis")} />
           </SelectTrigger>
           <SelectContent>
-            {VIDEO_ANALYSIS_TIER_ORDER.map((tier) => (
-              <SelectItem key={tier} value={tier}>
+            {tiers.map((tier) => (
+              <SelectItem key={tier} value={tier} disabled={tier === "smart" && !canSmart}>
                 {localizeTier(VIDEO_ANALYSIS_TIER_LABELS[tier])}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+      {!canSmart && <p className="text-sm">{t("vidcfg.smartLocked")}</p>}
       {/* reasoning-effort selector deliberately absent: video-analysis models expose no effort levels (v1) */}
 
-      {tier !== "lite" && <>
-      {/* Best-of-N result strategy */}
+      {isAdmin && tier !== "lite" && tier !== "smart" && (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="video-analysis-selection">{t("vidcfg.resultSelection")}</Label>
         <Select
@@ -6597,6 +6654,8 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
         </p>
       </div>
 
+      )}
+      {tier !== "lite" && <>
       {/* Cast variations opt-in. Off (the default) omits the field entirely so
           the request body is byte-identical to the pre-feature build. The
           warning copy is honest about the measured smart-tier recall trade

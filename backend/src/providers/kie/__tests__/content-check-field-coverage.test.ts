@@ -105,6 +105,8 @@ vi.mock("@/providers/video/ffmpeg-utils.js", async (orig) => ({
   createWorkDir: vi.fn(async () => "/work"),
   cleanupWorkDir: vi.fn(async () => undefined),
   runFfmpeg: vi.fn(async () => undefined),
+  // Muse Video 2.0 Extend measures its previous video's shape (never read here).
+  probeVideoOverlayBaseSource: vi.fn(async () => { throw new Error("not probed in this test") }),
 }))
 vi.mock("sharp", () => {
   const chain: Record<string, unknown> = {}
@@ -338,6 +340,11 @@ async function driveEveryLane(image: KieImageProvider, video: KieVideoProvider):
   for (const id of Object.keys(KIE_TEXT_TO_VIDEO_MODELS)) {
     await drive(`t2v:${id}`, () => video.textToVideo("the tide comes in", id, 5, "16:9", refs, job))
     await drive(`t2v-plain:${id}`, () => video.textToVideo("the tide comes in", id, 5, "16:9", {}, job))
+  }
+  // Extend Video's shape of a recipe's generation: the source's tail as a declared extension
+  // (Muse Video 2.0 sends it as `previous_video`; HappyWan as a reference video with its type).
+  for (const id of ["muse-video-2", "happywan"]) {
+    await drive(`t2v-extend:${id}`, () => video.textToVideo("the tide comes in", id, 5, "adaptive", { referenceVideoUrls: [VID("extend-tail")], referenceTaskType: "extend" }, { routeJob: { ...job.routeJob, jobType: "extend-video" as const } }))
   }
   for (const id of Object.keys(KIE_VIDEO_TO_VIDEO_MODELS)) {
     await drive(`v2v:${id}`, () => video.videoToVideo(VID("source"), "make it night", id, { referenceImageUrl: PIC("v2v-ref"), referenceImageUrls: [PIC("v2v-ref")] }, job))

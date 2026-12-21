@@ -274,11 +274,65 @@ describe("HappyWan's edit budget", () => {
 })
 
 /**
+ * HappyWan Prime at 4K (decided 2026-12-19): 4K renders take about twice its
+ * other sizes, so a 4K run is polled at its own rate (47 s a second of output,
+ * twice over), never past the cap the edits keep (the long kind's staleness
+ * less the reconcile's 30-minute recovery window), and never for less than
+ * the generation sizing. HappyWan, and Prime below 4K, are unchanged.
+ */
+describe("HappyWan Prime's 4K budget", () => {
+  const MIN = 60_000
+  const CAP_MS = STALE_THRESHOLD_MS["kie-long-video"] - 30 * MIN
+  const polledMs = (model: string, input: Record<string, unknown>) => waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO))
+  /** The longest wait the poll grid gives at or under `ms`. */
+  const gridUnder = (ms: number) => {
+    let attempts = 0
+    while (waitedMs(attempts + 1) <= ms) attempts++
+    return waitedMs(attempts)
+  }
+
+  it("declares its 4K rate, measured", () => {
+    expect(kieRenderBudget("happywan-prime")?.fourK).toMatchObject({ secPerOutputSec: 47, margin: 2 })
+    expect(kieRenderBudget("happywan")?.fourK).toBeUndefined()
+  })
+
+  it("a 4K run waits twice its 4K measure, up to the cap", () => {
+    for (const sec of [2, 5, 12, 15, 20, 29, 45]) {
+      const wanted = sec * 47 * 2 * 1000
+      const waited = polledMs("happywan-prime", { resolution: "4K", duration: sec })
+      const generation = polledMs("happywan-prime", { resolution: "1080P", duration: sec })
+      // At least the 4K measure twice over (or all the cap allows), never less than the generation sizing,
+      // and past the cap only where the generation sizing itself is.
+      expect(waited, `${sec} s`).toBeGreaterThanOrEqual(Math.min(wanted, gridUnder(CAP_MS)))
+      expect(waited, `${sec} s`).toBeGreaterThanOrEqual(generation)
+      expect(waited, `${sec} s`).toBeLessThanOrEqual(Math.max(CAP_MS, generation))
+    }
+    // An Auto run is sized at its longest, 45 s: the cap.
+    expect(polledMs("happywan-prime", { resolution: "4K", duration: -1 })).toBe(polledMs("happywan-prime", { resolution: "4K", duration: 45 }))
+  })
+
+  it("reads every 4K spelling, and changes no other size or model", () => {
+    const at4k = polledMs("happywan-prime", { resolution: "4K", duration: 15 })
+    for (const spelling of ["4k", "2160p", "UHD"]) expect(polledMs("happywan-prime", { resolution: spelling, duration: 15 }), spelling).toBe(at4k)
+    expect(at4k).toBeGreaterThan(polledMs("happywan-prime", { resolution: "1080P", duration: 15 }))
+    expect(polledMs("happywan", { resolution: "4K", duration: 15 })).toBe(polledMs("happywan", { resolution: "1080P", duration: 15 }))
+  })
+
+  it("a 4K run past the standard ceiling is recorded as a long render, and its wait leaves the recovery window", () => {
+    expect(isLongKieVideoRender("happywan-prime", "4K", 15, "sdr")).toBe(true)
+    expect(isLongKieVideoRender("happywan-prime", "4K", 5, "sdr")).toBe(false)
+    expect(providerKindForVideoModel("happywan-prime", { resolution: "4K", duration: 15 })).toBe("kie-long-video")
+    expect(STALE_THRESHOLD_MS["kie-long-video"] - polledMs("happywan-prime", { resolution: "4K", duration: 45 })).toBeGreaterThanOrEqual(30 * MIN)
+  })
+})
+
+/**
  * Every wait that is not a HappyWan edit is what it was before the edit had a
  * budget of its own, to the millisecond: read from long-render.ts before the
  * change, across the models with a budget (and two without), sizes, lengths,
  * task types and edit contexts. Entries not listed waited the standard
- * ceiling (1 132 000 ms); long renders not listed were not long.
+ * ceiling (1 132 000 ms); long renders not listed were not long. HappyWan
+ * Prime at 4K (decided 2026-12-19) waits at its own 4K rate: listed apart.
  */
 describe("every wait but a HappyWan edit's is unchanged", () => {
   const INPUTS: Record<string, Record<string, unknown>> = {
@@ -325,11 +379,15 @@ describe("every wait but a HappyWan edit's is unchanged", () => {
     "kling-4-keyframes|fourKAutoRefEdit|none": 2702000, "kling-4-keyframes|fourKAutoRefEdit|clip6": 2702000, "kling-4-keyframes|fourKAutoRefEdit|clip40edit": 2702000,
     "magi-2|p1080autoRefEdit|none": 2762000, "magi-2|p1080autoRefEdit|clip6": 2762000, "magi-2|p1080autoRefEdit|clip40edit": 2762000,
     "magi-2|fourKAutoRefEdit|none": 2762000, "magi-2|fourKAutoRefEdit|clip6": 2762000, "magi-2|fourKAutoRefEdit|clip40edit": 2762000,
+    // HappyWan Prime at 4K (decided 2026-12-19): 15 s × 47 s a second × 2, past the standard ceiling.
+    "happywan-prime|fourK15|none": 1412000, "happywan-prime|fourK15|clip6": 1412000,
   }
   const LONG_BEFORE = new Set([
     ...["seedance-2-5", "kling-4", "kling-4-keyframes"].flatMap((m) => ["-1", "5", "15", "29", "30", "45", "undefined"].map((d) => `${m}|4k|${d}`)),
     ...["magi-2"].flatMap((m) => ["-1", "15", "29", "30", "45"].flatMap((d) => ["480p", "1080p", "4k"].map((r) => `${m}|${r}|${d}`))),
     ...["happywan", "happywan-prime"].flatMap((m) => ["-1", "29", "30", "45"].flatMap((d) => ["480p", "1080p", "4k"].map((r) => `${m}|${r}|${d}`))),
+    // HappyWan Prime at 4K (decided 2026-12-19): a 15 s run outlasts the standard ceiling at its 4K rate.
+    "happywan-prime|4k|15",
   ])
   const isHappyWanEdit = (model: string, input: Record<string, unknown>, ctx: { edit?: boolean }) =>
     model.startsWith("happywan") && (ctx.edit === true || input.omni_reference_task_type === "edit" || input.reference_task_type === "edit")

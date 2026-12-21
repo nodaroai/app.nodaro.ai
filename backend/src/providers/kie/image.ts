@@ -18,6 +18,7 @@ import { runFluxKontextTask } from "./kontext-client.js"
 import { KIE_IMAGE_MODELS, kieSeedForWire, type KieModelConfig, KIE_CREDIT_USD, GPT_IMAGE_2_6_SVG_AUTHOR_MODELS } from "./models.js"
 import { expectedKieCreditsFor, kieImageCostUsd, kieTaskCreditsConsumed } from "./image-cost.js"
 import { GPT_IMAGE_T2I_TO_I2I } from "./image-edit-sibling.js"
+import { applyNativeAutoAspect } from "./native-auto-aspect.js"
 import { IMAGE_GIF_FRAME_SIZE, flux3KleinResolution, isFlux3Klein, isGptImage26AutoRun, isKlingImage4 } from "@nodaro/shared/model-catalog"
 import { buildKlingImage4Request, klingImageSubjectsOf } from "./kling-image-4.js"
 import { settledOrThrow } from "../../lib/settled-or-throw.js"
@@ -683,6 +684,9 @@ export class KieImageProvider
     applyOutputFormat(modelConfig, input)
     // After the format: whether this request may carry a mask depends on it.
     const maskEditSourceUrl = await applyMaskFormat(modelConfig, input, extraParams)
+    // "auto" (or no ratio) at a size the model's own auto is not taken at
+    // (Seedream 5.5's edit at 3K): the first input image's nearest ratio, else 1:1.
+    await applyNativeAutoAspect(provider, input, wireResolution(modelConfig, input), firstInputImage(modelConfig, input))
     keepDeclaredInputFields(modelConfig, input)
 
     console.log(
@@ -1069,6 +1073,10 @@ export class KieImageProvider
 
     // Same seed rules as generateImage (models.ts `seedType`, `seedRange`).
     applySeedForWire(modelConfig, input)
+
+    // Same ratio check as generateImage: "auto" (or no ratio) at a size the
+    // model's own auto is not taken at goes as the source's nearest ratio.
+    await applyNativeAutoAspect(provider, input, wireResolution(modelConfig, input), firstInputImage(modelConfig, input))
 
     keepDeclaredInputFields(modelConfig, input)
 
