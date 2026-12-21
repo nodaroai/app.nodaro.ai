@@ -15,7 +15,8 @@ import { CreditsService } from "../ee/billing/credits.js"
 import { MOTION_GRAPHICS_SYSTEM_PROMPT } from "../prompts/motion-graphics-system.js"
 import { validateMotionGraphicsPlan } from "../lib/motion-graphics-validator.js"
 import { extractJsonFromAIResponse } from "../lib/json-utils.js"
-import { llmComplete } from "../lib/llm-client.js"
+import { llmStream } from "../lib/llm-client.js"
+import { spendLlmCall } from "../lib/meter-sync-llm.js"
 import { LLM_ROUTE_DEFAULTS, LLM_MODEL_IDS, LLM_REASONING_EFFORTS, buildLlmCreditIdentifier, resolveLlmCreditId, LLM_FEATURE_DEFAULTS, motionGraphicsFeature } from "@nodaro/shared/llm-models"
 import { ASPECT_DIMENSIONS } from "../lib/aspect-dimensions.js"
 import { LLM_ADVANCED_SHAPE, advancedModeError, resolveLlmParams } from "../lib/llm-advanced-mode.js"
@@ -29,7 +30,8 @@ import { LlmSpend, llmPrecheckBaseCredits, reserveLlmCall, settleLlmJob, stampSy
 import type { LlmRequest } from "../lib/llm/types.js"
 import { buildLottieRequest } from "../lib/lottie-request.js"
 import { completeSettledSyncJob } from "../lib/metered-sync-completion.js"
-import { extendSocketTimeout } from "../lib/llm-route-timeout.js"
+import { RouteDeadlineError, holdRouteForWork } from "../lib/llm-route-timeout.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { llmRunModel, textField } from "../lib/run-model.js"
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
@@ -82,14 +84,18 @@ export async function motionGraphicsAIRoutes(app: FastifyInstance) {
         }),
         laneGuard(...syncRouteLane("/v1/motion-graphics/generate")),
       ],
-      config: { requestTimeout: 60000 } as Record<string, unknown>,
+      // Waits on a model for up to its budget (holdRouteForWork below).
+      config: { slowRoute: true },
     },
     async (req, reply) => {
       // Keyless install with a live connection: the cloud runs the same
       // code, so forward the body and pass its answer straight back (the
       // sibling lottie / 3d-title routes do the same; this one was missed).
       if (await maybeProxyLlmRouteToCloud(req, reply, "/v1/motion-graphics/generate", "motion-graphics")) return
-      extendSocketTimeout(req, reply, 60000)
+      // One budget for the whole route (SYNC_ROUTE_DEADLINE_MS from arrival):
+      // it bounds the model call below AND sets the socket's idle timeout to
+      // outlast it, so the route always answers — its result, or 504 llm_timeout.
+      const budget = holdRouteForWork(req, reply)
 
       const parsed = generateBody.safeParse(req.body)
       if (!parsed.success) {
@@ -226,6 +232,8 @@ Prompt: ${prompt}`
         messages: [{ role: "user", content: userMessage }],
         ...resolveLlmParams(parsed.data, LLM_ROUTE_DEFAULTS["motion-graphics"]),
         reasoningEffort: parsed.data.reasoningEffort,
+        // Each serving lane's own limit, inside the route's budget.
+        timeoutMs: budget.workMs,
       }
 
       // Reserve credits. Metered (D1): the hold of this request under
@@ -253,14 +261,12 @@ Prompt: ${prompt}`
       try {
         console.log(`[motion-graphics-ai] Generating for job ${job.id}, ${durationSeconds}s`)
 
-        let response: Awaited<ReturnType<typeof llmComplete>>
-        try {
-          response = await llmComplete(request)
-        } catch (err) {
-          spend.add(llmModel, request, { error: err })
-          throw err
-        }
-        spend.add(llmModel, request, { response })
+        // Recorded in `spend` (answer or failure), as before. Streamed so the
+        // budget's signal stops the provider's work on every lane when it runs
+        // out (a TimeoutError: billed nothing, refunded); the text is read whole.
+        const response = await budget.within(() =>
+          spendLlmCall(spend, llmModel, request, () => withLiveStreamHeartbeat(job.id, () => llmStream(request, () => {}, budget.signal))),
+        )
 
         const rawText = response.text
 
@@ -321,7 +327,8 @@ Prompt: ${prompt}`
           autoFixes: validation.autoFixed,
         })
       } catch (err) {
-        const message = userFacingMessage(err, "Motion graphics plan generation failed")
+        const timedOut = err instanceof RouteDeadlineError
+        const message = timedOut ? err.message : userFacingMessage(err, "Motion graphics plan generation failed")
         console.error(`[motion-graphics-ai] Error for job ${job.id}:`, message)
 
         if (metered.metered) {
@@ -344,8 +351,8 @@ Prompt: ${prompt}`
           }
         }
 
-        return reply.status(502).send({
-          error: { code: llmErrorCode(err), message },
+        return reply.status(timedOut ? err.statusCode : 502).send({
+          error: { code: timedOut ? err.code : llmErrorCode(err), message },
         })
       }
     },

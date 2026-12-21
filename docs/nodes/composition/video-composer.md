@@ -10,6 +10,8 @@ Reasoning-capable models additionally show an **Effort** selector next to the mo
 
 **Credits.** The scene-graph plan is one LLM call, charged for the tokens it actually used at the selected model's rate on the lane that served it ([LLM model rates](../../pricing/llm-models.md)): the Run button shows an estimate, ≈6 credits<!-- credits: scene-graph-ai:claude-sonnet-5.5 --> for a typical plan on the default Claude Sonnet 5.5. A failure the provider billed is charged for that usage; one it did not bill is refunded.
 
+**Time limit.** A request to the node's plan route is answered within 90 seconds, counted from when the request arrives: a model that has not answered by then is stopped and the run fails with `llm_timeout` (HTTP 504), and the call is refunded. A workflow the server runs (a scheduled run, an app, a run started through the API) gives the plan up to 10 minutes. A larger model, a higher reasoning effort or a bigger output cap makes a timeout likelier. A self-hosted install can change the 90 seconds with `SYNC_ROUTE_DEADLINE_MS` ([Deployment](../../deployment.md)).
+
 ## Configuration
 
 | Field | Type | Default | Description |

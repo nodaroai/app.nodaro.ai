@@ -78,6 +78,8 @@ The Run button shows an estimate of a typical run:
 
 A failure the provider billed (an answer cut off at the cap, an animation that never validated) is charged for that usage, and the error says how much; one it did not bill is refunded.
 
+**Time limit (Classic engine).** A request to the node's plan route is answered within 90 seconds, counted from when the request arrives: a model that has not answered by then is stopped and the run fails with `llm_timeout` (HTTP 504), and the call is refunded. A workflow the server runs (a scheduled run, an app, a run started through the API) gives the plan up to 10 minutes. A larger model, a higher reasoning effort or a bigger output cap makes a timeout likelier. A Lottie run is a background job and has no such limit. A self-hosted install can change the 90 seconds with `SYNC_ROUTE_DEADLINE_MS` ([Deployment](../../deployment.md)).
+
 ## Configuration
 
 | Field | Type | Default | Description |

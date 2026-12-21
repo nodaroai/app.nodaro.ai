@@ -171,6 +171,9 @@ vi.mock("../../ee/services/credits.js", () => ({
 vi.mock("../../lib/llm-client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/llm-client.js")>()),
   llmComplete: h.llmComplete,
+  // The composition routes stream their call (under their deadline's signal);
+  // the double answers it as the plain call, so one stub serves both.
+  llmStream: (req: LlmRequest) => h.llmComplete(req),
   llmCompleteStructured: h.llmCompleteStructured,
 }))
 vi.mock("../../lib/safe-fetch.js", () => ({ safeFetch: vi.fn(async () => { throw new Error("offline") }) }))

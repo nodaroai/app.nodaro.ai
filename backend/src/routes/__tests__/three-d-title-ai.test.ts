@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { anthropicClientFrom } from "../../test/anthropic-stream-double.js"
 import Fastify, { type FastifyInstance } from "fastify"
 
 vi.mock("@/lib/supabase.js", () => {
@@ -102,7 +103,7 @@ beforeEach(async () => {
   vi.mocked(supabase.from).mockReturnValue({ insert: mockInsert, update: mockUpdate } as never)
 
   const mockCreate = vi.fn().mockResolvedValue(MOCK_ANTHROPIC_RESPONSE)
-  vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+  vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
   vi.mocked(validateThreeDTitlePlan).mockReturnValue({
     valid: true, plan: MOCK_TITLE_PLAN, errors: [], autoFixed: [],
@@ -172,7 +173,7 @@ describe("POST /v1/3d-title/generate", () => {
 
   it("returns 502 when Claude API throws", async () => {
     const mockCreate = vi.fn().mockRejectedValue(new Error("API error"))
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
     const res = await app.inject({ method: "POST", url: "/v1/3d-title/generate", payload: VALID_PAYLOAD })
     expect(res.statusCode).toBe(502)
@@ -185,7 +186,7 @@ describe("POST /v1/3d-title/generate", () => {
       content: [{ type: "text", text: "not json" }],
       usage: { input_tokens: 100, output_tokens: 200 },
     })
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
     const { extractJsonFromAIResponse } = await import("../../lib/json-utils.js")
     vi.mocked(extractJsonFromAIResponse).mockReturnValueOnce("not json")
 

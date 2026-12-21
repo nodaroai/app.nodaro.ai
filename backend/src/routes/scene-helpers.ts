@@ -270,6 +270,8 @@ const HELPERS: ReadonlyArray<HelperConfig<unknown>> = [
 function registerHelperRoute(app: FastifyInstance, cfg: HelperConfig<unknown>) {
   app.post<{ Params: { id: string; sceneId: string } }>(
     `/v1/pipelines/:id/entities/:sceneId/helpers/${cfg.name}`,
+    // A helper's model call runs in the request (lib/slow-route.ts).
+    { config: { slowRoute: true } },
     async (req, reply) => {
       if (!gateEdition(reply)) return
       if (!gateScope(req, reply, "pipelines:approve")) return

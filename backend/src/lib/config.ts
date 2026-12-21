@@ -3,6 +3,8 @@ import { movedPagesSettingsProblem } from "./moved-pages-settings.js"
 import { assertionExchangeClientIdsProblem, mcpAllowedClientIdsProblem } from "./mcp-client-ids.js"
 import { z } from "zod"
 import { DEFAULT_HTTP_REQUEST_TIMEOUT_MS, MIN_HTTP_REQUEST_TIMEOUT_MS } from "./request-timeout.js"
+import { PROXY_ANSWER_DEADLINE_MS } from "./pre-charge-probe-bounds.js"
+import { LONG_CALL_BUDGET_MS } from "./long-call-budget.js"
 import { parseSiteCaptureEnabled } from "./site-capture-switch.js"
 import { parseHideProviderDetails } from "./provider-details.js"
 import {
@@ -467,6 +469,27 @@ export const envSchema = z.object({
         message: `0 (off) or a whole number of milliseconds from ${MIN_HTTP_REQUEST_TIMEOUT_MS} to 3600000`,
       })
       .default(DEFAULT_HTTP_REQUEST_TIMEOUT_MS),
+  ),
+  /**
+   * How long a synchronous composition route (after effects, Lottie overlay,
+   * motion graphics, video composer, 3D title) may take to answer, in ms,
+   * counted from when its handler starts (lib/llm-route-timeout.ts). Its model
+   * call is stopped before this and the route answers 504 `llm_timeout`,
+   * refunded. Default 90000: under the about 100 s a proxy in front of the
+   * server waits for an answer. An install with no such proxy may raise it,
+   * up to the long-call budget (`LONG_CALL_BUDGET_MS`, 600000) that a
+   * workflow's own calls get and its loopback outwaits: above it the API
+   * refuses to boot. Blank = unset.
+   */
+  SYNC_ROUTE_DEADLINE_MS: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v >= 10_000 && v <= LONG_CALL_BUDGET_MS, {
+        message: `a whole number of milliseconds from 10000 to ${LONG_CALL_BUDGET_MS} (the long-call budget a workflow's own calls get)`,
+      })
+      .default(PROXY_ANSWER_DEADLINE_MS),
   ),
   HOST: z.string().default("0.0.0.0"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),

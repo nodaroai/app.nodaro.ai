@@ -253,10 +253,21 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/mask-composite` | 95 s |
 | `POST /v1/media/process` | 95 s |
 | `POST /v1/meta-ads-scrape` | 95 s |
+| `POST /v1/meta-ads-scrape/advertisers` | 95 s |
 | `POST /v1/motion-graphics/generate` | 95 s |
 | `POST /v1/motion-transfer` | 95 s |
 | `POST /v1/objects/:id/approve-main-image` | 95 s |
 | `POST /v1/objects/:id/llm-caption` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/add_broll` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/anchor_scene_style` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/audit_images` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/audit_prompt` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/bridge_to_next_scene` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/fix_continuity` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/generate_motion` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/improve_prompt` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/optimize_for_model` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/validate_match_cut` | 95 s |
 | `POST /v1/pipelines/:id/stages/:stage_name/chat` | 95 s |
 | `POST /v1/pitch-tempo` | 95 s |
 | `POST /v1/podcast-pack` | 95 s |
@@ -296,6 +307,25 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/voice-clones/from-design` | 95 s |
 | `POST /v1/web-scrape` | 95 s |
 | `POST /v1/workflows/import` | 95 s |
+| `POST /v1/youtube-audio` | 95 s |
+| `POST /v1/video-remake` | 95 s |
+| `POST /v1/video-remake/estimate` | 95 s |
+| `POST /v1/video-remake/describe-style` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality/estimate` | 95 s |
+| `POST /v1/competitor-discover` | 95 s |
+| `GET /v1/studio/productions/:id/export-plan` | 95 s |
+| `POST /v1/studio/productions/:id/frame` | 95 s |
+| `POST /v1/studio/productions/:id/voice` | 95 s |
+| `POST /v1/recast` | 95 s |
+| `GET /v1/recast/:id` | 95 s |
+| `POST /v1/replace-audio` | 95 s |
+| `POST /v1/ugc/cards` | 95 s |
+| `POST /v1/edit-video-pro` | 95 s |
+| `POST /v1/video-analysis` | 95 s |
+| `POST /v1/video-audit` | 95 s |
+| `POST /v1/edit-plan` | 95 s |
+| `POST /v1/speaker-frames` | 95 s |
 
 On Nodaro Cloud, these routes served by the hosted platform wait the same 95 s:
 

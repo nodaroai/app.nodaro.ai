@@ -61,6 +61,7 @@ const LOWER_LEVEL_STREAMS: ReadonlySet<string> = new Set([
   "streamWithFallback",
   "streamWithDirectFallback",
   "streamWithExhaustionFallback",
+  "streamWithDirectFirstFallback",
   "exhaustionKieStreamFallback",
   "streamKie",
   "streamKieMessages",

@@ -27,7 +27,8 @@ const videoAudioBody = z.object({
 
 export async function youtubeAudioRoutes(app: FastifyInstance) {
   // An import lands a file in the account: a connected app needs a scope that lets it write.
-  app.post("/v1/youtube-audio", { preHandler: requireAppWriteScope() }, async (req, reply) => {
+  // yt-dlp downloads and encodes in the request (lib/slow-route.ts).
+  app.post("/v1/youtube-audio", { preHandler: requireAppWriteScope(), config: { slowRoute: true } }, async (req, reply) => {
     const parsed = videoAudioBody.safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({

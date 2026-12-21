@@ -1,4 +1,4 @@
-// @test-watches backend/src/routes/** backend/src/ee/routes/** backend/src/nodes/** frontend/src/nodes/** packages/client/src/route-time-limits.ts
+// @test-watches backend/src/routes/** backend/src/ee/routes/** backend/src/nodes/** frontend/src/nodes/** packages/client/src/route-time-limits.ts docs/sdk-reference.md
 /**
  * The SDK's list of slow routes (`packages/client/src/route-time-limits.ts`)
  * against the routes this server marks slow (`config: { slowRoute: true }`,
@@ -34,24 +34,10 @@ const SRC = join(__dirname, "..")
  * Slow routes the SDK lists that this server does not mark yet, each with why.
  * Only shrinks: an entry whose route becomes marked fails the test below.
  */
-const LISTED_NOT_MARKED: Readonly<Record<string, string>> = {
-  // The five composition routes wait on a model with their socket held to a
-  // minute; their timing is being reworked on its own, and they are marked
-  // there.
-  "POST /v1/after-effects/generate": "handled separately",
-  "POST /v1/lottie-overlay/generate": "handled separately",
-  "POST /v1/motion-graphics/generate": "handled separately",
-  "POST /v1/scene-graph/generate": "handled separately",
-  "POST /v1/3d-title/generate": "handled separately",
-}
+const LISTED_NOT_MARKED: Readonly<Record<string, string>> = {}
 
 /** Route files that call a slow-looking helper and still answer fast, each with why. */
 const FAST_DESPITE_SLOW_CALLS: Readonly<Record<string, string>> = {
-  "routes/after-effects-ai.ts": "handled separately (see LISTED_NOT_MARKED)",
-  "routes/lottie-overlay-ai.ts": "handled separately (see LISTED_NOT_MARKED)",
-  "routes/motion-graphics-ai.ts": "handled separately (see LISTED_NOT_MARKED)",
-  "routes/scene-graph-ai.ts": "handled separately (see LISTED_NOT_MARKED)",
-  "routes/three-d-title-ai.ts": "handled separately (see LISTED_NOT_MARKED)",
   "ee/routes/admin-repeat-infringers.ts": "its measure* calls are date arithmetic, no I/O",
   "routes/download.ts": "streams the file: its answer starts at once",
   "routes/image-proxy.ts": "streams the image: its answer starts with the first byte",
@@ -63,13 +49,37 @@ const FAST_DESPITE_SLOW_CALLS: Readonly<Record<string, string>> = {
 }
 
 /**
+ * Routes that answer fast in a file whose other routes wait, each with why.
+ * Every route of a file with a slow call is marked, listed here, or its whole
+ * file is in FAST_DESPITE_SLOW_CALLS.
+ */
+const FAST_ROUTES_IN_SLOW_FILES: Readonly<Record<string, string>> = {
+  "POST /v1/ai-writer/generate-stream": "the editor's SSE stream: the SDK does not call it, and its keepalives hold it open once its slot is taken",
+  "POST /v1/llm-chat/generate-stream": "the editor's SSE stream: the SDK does not call it, and its keepalives hold it open once its slot is taken",
+  "POST /v1/pipelines/:id/entities/:sceneId/helpers/accept_match_cut_break": "a flag flip on the shot, no model call",
+  "POST /v1/suno/generate": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/cover": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/extend": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/lyrics": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/separate": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/music-video": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/mashup": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/replace-section": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/convert-wav": "queues a job and answers with its id; the job does the work",
+  "POST /v1/suno/upload-extend": "queues a job and answers with its id; the job does the work",
+  "GET /v1/suno/voice/validate-info": "one status call to the provider",
+  "GET /v1/suno/voice/record-info": "one status call to the provider",
+  "POST /v1/suno/voice/regenerate": "one status call to the provider",
+}
+
+/**
  * A call that can keep a request waiting past a minute: a model call, the
  * socket extension a long answer needs, a slot wait, a media probe, ffmpeg, a
  * download or outside fetch, a measure before a charge, a use case's input
  * reads.
  */
 const SLOW_CALL =
-  /\b(llmComplete\w*|llmStream\w*|callLLM|streamAnalysis|extendSocketTimeout|laneGuard|withConcurrencySlot|acquireFfmpegSlot|probe[A-Z]\w*|runFfmpeg\w*|runFfprobe\w*|downloadFile\w*|downloadTo\w*|safeFetch\w*|measure[A-Z]\w*|prepareUseCase)\s*\(/
+  /\b(llmComplete\w*|llmStream\w*|callLLM|streamAnalysis|extendSocketTimeout|holdRouteForWork|laneGuard|withConcurrencySlot|acquireFfmpegSlot|probe[A-Z]\w*|runFfmpeg\w*|runFfprobe\w*|runYtDlp\w*|downloadFile\w*|downloadTo\w*|safeFetch\w*|measure[A-Z]\w*|prepareUseCase)\s*\(|\(await import\([^)]*\)\)\s*\.(run[A-Z]\w*)\s*\(/
 
 const h = vi.hoisted(() => {
   const routes: Array<{ key: string; file: string; slow: boolean }> = []
@@ -154,10 +164,36 @@ describe("the SDK's slow routes", () => {
   })
 })
 
+describe("the lists' shape and the public docs", () => {
+  /** A route key as the lookup reads it: a method, then `/v1/…` segments, each a literal or a `:param`. */
+  const ROUTE_KEY = /^(GET|POST|PUT|PATCH|DELETE) \/v1(\/(?:[a-z0-9][a-z0-9._-]*|:[A-Za-z][A-Za-z0-9_]*))+$/
+
+  it("every entry of both lists is a well-formed route key, listed once", () => {
+    const all = [...SLOW_ROUTES, ...HOSTED_SLOW_ROUTES]
+    expect(all.filter((k) => !ROUTE_KEY.test(k)), "not METHOD /v1/segment/:param").toEqual([])
+    expect(all.filter((k, i) => all.indexOf(k) !== i), "listed twice").toEqual([])
+  })
+
+  it("the shape check refuses a malformed key (control)", () => {
+    for (const bad of ["POST v1/x", "post /v1/x", "POST /v1/x/", "POST /v1//x", "POST /v1/x y", "POST /v1/:"]) expect(ROUTE_KEY.test(bad), bad).toBe(false)
+    expect(ROUTE_KEY.test("GET /v1/studio/productions/:id/export-plan")).toBe(true)
+  })
+
+  it("docs/sdk-reference.md lists exactly the SDK's slow routes, in its order, at its limit", () => {
+    const docs = readFileSync(join(SRC, "..", "..", "docs", "sdk-reference.md"), "utf8")
+    const head = "| Route | Default limit |\n|-------|---------------|\n"
+    const start = docs.indexOf(head)
+    expect(start, "the slow-route table").toBeGreaterThan(-1)
+    const rows = docs.slice(start + head.length).split("\n")
+    const table = rows.slice(0, rows.findIndex((r) => !r.startsWith("|")))
+    const limit = `${SLOW_ROUTE_TIMEOUT_MS / 1000} s`
+    expect(table).toEqual([...SLOW_ROUTES, ...HOSTED_SLOW_ROUTES].map((k) => `| \`${k}\` | ${limit} |`))
+  })
+})
+
 describe("a route file that can keep a request waiting", () => {
-  it("marks one of its routes slow, or says why it answers fast", () => {
+  it("marks every one of its routes slow, or says why that route (or the whole file) answers fast", () => {
     const files = [...new Set(h.routes.map((r) => r.file))].filter((f) => f !== "?").sort()
-    const slowFiles = new Set(h.routes.filter((r) => r.slow).map((r) => r.file))
     const unmarked: string[] = []
     const callers = new Set<string>()
     for (const file of files) {
@@ -165,11 +201,28 @@ describe("a route file that can keep a request waiting", () => {
       const call = SLOW_CALL.exec(source)
       if (!call) continue
       callers.add(file)
-      if (!slowFiles.has(file) && !(file in FAST_DESPITE_SLOW_CALLS)) unmarked.push(`${file} (${call[1]})`)
+      if (file in FAST_DESPITE_SLOW_CALLS) continue
+      for (const route of h.routes.filter((r) => r.file === file && !r.slow)) {
+        if (!(route.key in FAST_ROUTES_IN_SLOW_FILES)) unmarked.push(`${route.key} in ${file} (${call[1] ?? call[2]})`)
+      }
     }
-    expect(unmarked, "mark the route that waits `config: { slowRoute: true }` (lib/slow-route.ts) and add it to the SDK's SLOW_ROUTES, or list the file in FAST_DESPITE_SLOW_CALLS with why").toEqual([])
-    const stale = Object.keys(FAST_DESPITE_SLOW_CALLS).filter((f) => !callers.has(f) || slowFiles.has(f))
-    expect(stale, "no longer needed in FAST_DESPITE_SLOW_CALLS").toEqual([])
+    expect(unmarked, "mark the route that waits `config: { slowRoute: true }` (lib/slow-route.ts) and add it to the SDK's SLOW_ROUTES, or list it in FAST_ROUTES_IN_SLOW_FILES (or its file in FAST_DESPITE_SLOW_CALLS) with why").toEqual([])
+    const slowFiles = new Set(h.routes.filter((r) => r.slow).map((r) => r.file))
+    const staleFiles = Object.keys(FAST_DESPITE_SLOW_CALLS).filter((f) => !callers.has(f) || slowFiles.has(f))
+    expect(staleFiles, "no longer needed in FAST_DESPITE_SLOW_CALLS (a file with a marked route lists its fast routes in FAST_ROUTES_IN_SLOW_FILES)").toEqual([])
+    const byKey = new Map(h.routes.map((r) => [r.key, r]))
+    const staleRoutes = Object.keys(FAST_ROUTES_IN_SLOW_FILES).filter((k) => {
+      const route = byKey.get(k)
+      return route === undefined || route.slow || !callers.has(route.file)
+    })
+    expect(staleRoutes, "no longer needed in FAST_ROUTES_IN_SLOW_FILES").toEqual([])
+  })
+
+  it("the slow-call pattern reads a dynamic import's run and a yt-dlp run (control)", () => {
+    expect(SLOW_CALL.test('(await import("../ee/pipelines/llms/helpers/audit-prompt.js"))\n        .runAuditPrompt(args)')).toBe(true)
+    expect(SLOW_CALL.test("await runYtDlpOptions(url, options)")).toBe(true)
+    expect(SLOW_CALL.test("const budget = holdRouteForWork(req, reply)")).toBe(true)
+    expect(SLOW_CALL.test("const x = await import(\"./a.js\")")).toBe(false)
   })
 })
 
