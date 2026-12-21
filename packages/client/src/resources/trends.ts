@@ -1,5 +1,5 @@
 import type { NodaroClientCore } from "../core.js"
-import type { FirstRemakeOfferQuote, VideoRemakeEngine } from "./cast-swap.js"
+import type { FirstRemakeOfferQuote, VideoRemakeChoiceId, VideoRemakeEngine } from "./cast-swap.js"
 
 /**
  * Trends — ready-made Video Remake recipes. A trend is a short clip with slots
@@ -36,7 +36,7 @@ import type { FirstRemakeOfferQuote, VideoRemakeEngine } from "./cast-swap.js"
  *   sent at all on a trend with none), `preview_unavailable` (the trend offers no
  *   preview), `invalid_slot_mention` (a `{slot:<key>}` in `details` naming no
  *   slot), `prompt_too_long` (shorten `details`), `draft_unsupported`
- *   (`draft: true` on a trend whose `engine` has no draft: Nodaro Pulse, or a
+ *   (`draft: true` on a trend whose `engine` has no draft: Nodaro Pulse, Wave, Wave Prime or a
  *   Flash trend), `resolution_unsupported` (a `resolution` not in the trend's
  *   `resolutions`), `too_many_images` (a Nodaro Pulse trend's run would send more
  *   than 10 pictures: send fewer per slot). The slot errors carry the
@@ -118,10 +118,10 @@ export type TrendResolution = "480p" | "720p" | "1080p" | "4k"
 
 /**
  * The engine a trend runs on, by its public id ({@link VideoRemakeEngine}):
- * `"nodaro-prism"` (Nodaro Prism) or `"nodaro-pulse"` (Nodaro Pulse).
+ * Prism, Pulse, their Flash choices, Wave or Wave Prime.
  * The trend chooses it, never the person running it.
  */
-export type TrendEngine = VideoRemakeEngine
+export type TrendEngine = VideoRemakeEngine | VideoRemakeChoiceId
 
 /**
  * One of a trend's videos as a list or page shows it: the card's
@@ -277,7 +277,7 @@ export interface TrendDetail extends TrendCard {
   original?: TrendOriginal
   /** The engine every run of this trend uses. Absent (an older server) = `"nodaro-prism"`. */
   engine?: TrendEngine
-  /** Its name to show: "Nodaro Prism" or "Nodaro Pulse". Absent from an older server. */
+  /** The display name of the selected engine or choice. Absent from an older server. */
   engineName?: string
   /**
    * The resolutions a run may ask for, the default first. Offer exactly these.
@@ -287,7 +287,7 @@ export interface TrendDetail extends TrendCard {
    * `resolutions` for that engine choice). Without it: Nodaro Prism
    * `["480p", "720p", "1080p"]`, where 480p is plain unless the run asks for a
    * draft ({@link TrendRunRequest.draft}); Nodaro Pulse `["720p", "1080p"]`,
-   * no draft.
+   * no draft. Wave and Wave Prime make 480p, 720p or 1080p without drafts.
    */
   resolutions: TrendResolution[]
   /**
@@ -344,7 +344,7 @@ export interface TrendRunRequest {
    * `true` makes a draft: a 480p run whose same take Full Quality can finish at
    * 1080p (Nodaro Prism trends only, whatever {@link TrendDetail.resolutions}
    * lists; leave `resolution` out or send `"480p"`, else 400
-   * `validation_error`). Default `false`: a plain run. `true` on a Nodaro Pulse
+   * `validation_error`). Default `false`: a plain run. `true` on a Nodaro Pulse, Wave, Wave Prime
    * or Flash trend answers 400 `draft_unsupported`.
    */
   draft?: boolean
@@ -381,7 +381,7 @@ export interface TrendEstimate {
   holdCredits: number
   /** The engine the run was priced on: the trend's own. Absent from an older server. */
   engine?: TrendEngine
-  /** Its name to show: "Nodaro Prism" or "Nodaro Pulse". Absent from an older server. */
+  /** The display name of the selected engine or choice. Absent from an older server. */
   engineName?: string
   /**
    * The parts of the quote, by name, for display only: some are alternatives
@@ -482,7 +482,7 @@ export interface TrendRun {
   draft: boolean
   /** The engine the run was made on. Absent (an older server) = `"nodaro-prism"`. */
   engine?: TrendEngine
-  /** Its name to show: "Nodaro Prism" or "Nodaro Pulse". Absent from an older server. */
+  /** The display name of the selected engine or choice. Absent from an older server. */
   engineName?: string
   /** The result, once completed. */
   videoUrl: string | null

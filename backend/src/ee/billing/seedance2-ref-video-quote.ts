@@ -1,6 +1,6 @@
 import { editSourceVideoSecFor, VIDEO_REF_VIDEO_DURATION_LIMITS, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
-import { isAutoVideoDuration, seedanceDraftFinalizeBillableSec, seedanceDraftFinalizeCreditId } from "@nodaro/shared/model-catalog"
+import { isAutoVideoDuration, seedanceDraftFinalizeBillableSec, seedanceDraftFinalizeCreditId, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { refVideoCapFor } from "../../lib/ref-video-probe.js"
@@ -255,6 +255,8 @@ export interface PlannedSeedanceDraft {
  */
 export function plannedSeedanceDraftFinalizePlan(
   draft: PlannedSeedanceDraft,
+  /** The size the finish renders at (decided 2026-12-19); a Kling 4.5 Preview finish has one. */
+  resolution: SeedanceDraftFinalizeSize = "1080p",
 ): Pick<SeedanceDraftFinalizePlan, "creditId" | "hasRefVideo" | "outputSec" | "refVideoDurationsSec"> {
   const { provider } = draft
   if (provider === "kling-4-5-preview") {
@@ -266,7 +268,7 @@ export function plannedSeedanceDraftFinalizePlan(
   const unknown = Math.max(0, Math.min(draft.unknownClips, cap - known.length))
   if (known.length + unknown === 0) {
     const outputSec = seedanceDraftFinalizeBillableSec(seedanceDraftHeldOutputSec({ provider, duration: draft.duration, referenceTaskType: undefined, refVideoDurationsSec: [] }))
-    return { creditId: seedanceDraftFinalizeCreditId(outputSec, false), hasRefVideo: false, outputSec, refVideoDurationsSec: [] }
+    return { creditId: seedanceDraftFinalizeCreditId(outputSec, false, undefined, resolution), hasRefVideo: false, outputSec, refVideoDurationsSec: [] }
   }
   const withUnknownAt = (sec: number) => [...known, ...Array<number>(unknown).fill(sec)]
   // The draft's run, decided as its own quote decides it: a clip not produced
@@ -276,5 +278,5 @@ export function plannedSeedanceDraftFinalizePlan(
   const clips = withUnknownAt(Number.NaN)
   const held = seedanceDraftHeldOutputSec({ provider, duration: runDuration, referenceTaskType: priceArgs.referenceTaskType, refVideoDurationsSec: clips })
   const outputSec = seedanceDraftFinalizeBillableSec(held)
-  return { creditId: seedanceDraftFinalizeCreditId(outputSec, true), hasRefVideo: true, outputSec, refVideoDurationsSec: clips }
+  return { creditId: seedanceDraftFinalizeCreditId(outputSec, true, undefined, resolution), hasRefVideo: true, outputSec, refVideoDurationsSec: clips }
 }

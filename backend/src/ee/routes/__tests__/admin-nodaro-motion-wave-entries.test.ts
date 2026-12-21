@@ -389,7 +389,30 @@ describe.each(ROWS.filter((r): r is RefusesRow => r.wave === "refuses"))("$path 
   })
 })
 
-describe("prompt parts: Wave takes its Precise prompt only", () => {
+describe("Wave modes on a capable package", () => {
+  beforeEach(() => setPluginSupports({ castSwap: { ...CAST_SWAP_ALL, waveModes: true } as never }))
+
+  it.each([
+    ["motion", { promptStyle: "flexible" }],
+    ["style", "flex"],
+    ["precise-art-style", { opener: "edit" }],
+    ["style-only", { path: "flex" }],
+    ["shot-lock", { styleAlone: "on" }],
+  ] as const)("saves and reads Wave %s", async (path, entry) => {
+    const row = ROWS.find((r) => r.path.endsWith("/" + path))!
+    const res = await put(row, { ...row.others, "nodaro-wave": entry })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(row.read(h.rows.get(row.rowKey)?.value)?.["nodaro-wave"]).toEqual(entry)
+  })
+
+  it.each(["motion", "styleOnly"])("previews Wave %s prompts", async (style) => {
+    const res = await app.inject({ method: "POST", url: "/v1/admin/video-remake/prompt-parts/preview", headers: as, payload: { engine: "nodaro-wave", style } })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(h.promptCalls.at(-1)).toMatchObject({ engine: "happywan", style: "motion", ...(style === "styleOnly" ? { styleOnly: true } : {}) })
+  })
+})
+
+describe("prompt parts without waveModes: Wave takes its Precise prompt only", () => {
   const row = ROWS.find((r) => r.path.endsWith("/prompt-parts"))!
 
   it.each([

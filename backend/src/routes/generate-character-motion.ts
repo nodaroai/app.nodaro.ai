@@ -131,7 +131,7 @@ export function resolveFrontBodyAngleUrl(raw: unknown): string | null {
 export async function generateCharacterMotionRoutes(app: FastifyInstance) {
   app.post(
     "/v1/generate-character-motion",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => extractProvider(req.body, "kling"), { runModel: jobRunModel("generate-character-motion") }),
         // The lane last, and only for a request that will make the LLM call.

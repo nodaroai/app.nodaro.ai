@@ -261,6 +261,23 @@ describe("videoRemake resource", () => {
     expect([choice, flashOnly, bad, primeIsNoFlash, offered]).toHaveLength(5)
   })
 
+  it("posts Wave style-only parts unchanged for quotes and runs at both length limits", async () => {
+    for (const engine of ["nodaro-wave", "nodaro-wave-prime"] as const) {
+      for (const style of ["precise", "motion"] as const) {
+        const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ engine, totalCredits: 3, breakdown: {} })).mockReturnValueOnce(mockOk({ jobId: "wave" }, 202))
+        const client = make(fetchMock)
+        const run: VideoRemakeParams = {
+          videoUrl: params.videoUrl, roles: [], engine, style, portionStart: 1, portionSec: style === "motion" ? 45 : 2,
+          direction: style === "motion" ? { customStyle: "ink drawing" } : { style: "pop-art" },
+          resolution: "4k", quality: engine === "nodaro-wave-prime" ? "full" : "economy",
+        }
+        await client.videoRemake.estimate(run)
+        await client.videoRemake.run(run)
+        for (const call of fetchMock.mock.calls) expect(JSON.parse((call[1] as { body: string }).body)).toMatchObject(run)
+      }
+    }
+  })
+
   it("Nodaro Wave and Nodaro Wave Prime are posted and answered as they are, never read as another engine", async () => {
     for (const engine of ["nodaro-wave", "nodaro-wave-prime"] as const) {
       const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-w" }, 202)).mockReturnValueOnce(mockOk({ engine, totalCredits: 3, breakdown: {}, settlesLower: false }))

@@ -62,7 +62,7 @@ export async function faceSwapLengthStep(req: FastifyRequest, reply: FastifyRepl
 }
 
 export async function faceSwapRoutes(app: FastifyInstance) {
-  app.post("/v1/face-swap", {
+  app.post("/v1/face-swap", { config: { slowRoute: true },
     // The video's length is read inside the guard (`beforePricing`), after its model and node doors.
     preHandler: creditGuard(() => FACE_SWAP_CREDIT_ID, { beforePricing: faceSwapLengthStep }),
   }, async (req, reply) => {

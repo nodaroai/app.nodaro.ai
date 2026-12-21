@@ -7,6 +7,7 @@ walkthrough-style introduction, see the [SDK Quickstart](./sdk-quickstart.md).
 
 - [Subpath entries](#subpath-entries)
 - [`createClient(options)`](#createclientoptions)
+  - [Time limits](#time-limits)
 - [Auth providers](#auth-providers)
 - [Errors](#errors)
 - [Resources](#resources)
@@ -145,7 +146,7 @@ const client = createClient({
 | `baseUrl` | `string` | yes | Backend URL like `"https://nodaro.example.com"`. Use `""` for same-origin in browser apps. Trailing slash is stripped. |
 | `auth` | `Auth` | yes | Auth provider — `StaticTokenAuth`, `supabaseAuth(...)`, or `CallbackAuth`. |
 | `fetch` | `typeof fetch` | no | Custom fetch implementation. Default: `globalThis.fetch`. |
-| `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
+| `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`, or `95_000` for a route that may take longer than a minute (see [Time limits](#time-limits)); set, it holds every call. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
 | `uploadStallTimeoutMs` | `number` | no | An upload is cut when none of its bytes have been sent for this long. Default: `60_000`. See [Upload timing](#upload-timing). |
 | `uploadAnswerTimeoutMs` | `number` | no | How long the server has to answer once an upload's last byte is sent. Default: `300_000` (5 minutes; a large video may be remuxed, converted and thumbnailed first). Also the wait for `uploadLarge`'s final step. See [Upload timing](#upload-timing). |
 | `workspaceId` | `string` | no | The workspace every request acts in, sent as `X-Nodaro-Workspace`. See [`client.withWorkspace`](#clientwithworkspaceworkspaceid). Omit for the caller's personal space. |
@@ -159,6 +160,196 @@ The instance exposes 38 resource objects: `workflows`, `projects`, `jobs`,
 `trends`, `studio`, `community`, `templates`, `tutorials`, `organizations`, `workspaces`. It also exposes a low-level
 `request<T>(method, path, options)` method for endpoints not yet wrapped by a
 resource.
+
+### Time limits
+
+Every request is cut 60 s after it starts, except a
+request to one of the routes below, which may take longer than a minute to
+answer: those wait **95 s**. The limit follows the
+route, so it applies the same whichever way you reach it: a resource method,
+`nodes.run(type)` (the node's run route), or `client.request`.
+
+95 s is just under the time a proxy in front of a server commonly allows a
+request that has sent nothing yet (about 100 s): past it, the proxy answers
+with an error page instead of the server's answer, so the SDK gives its own
+timeout error first. A call that can take longer than that has a job form
+(for example `llm.structuredJob`) or should run inside a workflow.
+
+Which limit applies, first match wins:
+
+1. `timeoutMs` passed to the call (where the method takes it, or `client.request`).
+2. `timeoutMs` given to `createClient`: it holds every call, slow routes included.
+3. 95 s for a route listed below.
+4. 60 s.
+
+A request that carries a file keeps its own timing unless 1 or 2 applies (see
+[Upload timing](#upload-timing)).
+
+A self-hosted deployment with no such proxy in front of it can let slow calls
+wait longer with the client option:
+
+```ts
+const client = createClient({
+  baseUrl: "https://nodaro.internal.example.com",
+  auth: new StaticTokenAuth(process.env.NODARO_TOKEN!),
+  timeoutMs: 600_000, // every call, slow routes included, may take 10 minutes
+})
+```
+
+or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs: 600_000 })`.
+
+| Route | Default limit |
+|-------|---------------|
+| `POST /v1/3d-scene/edit` | 95 s |
+| `POST /v1/3d-scene/generate` | 95 s |
+| `POST /v1/3d-title/generate` | 95 s |
+| `POST /v1/add-captions` | 95 s |
+| `POST /v1/after-effects/generate` | 95 s |
+| `POST /v1/ai-avatar` | 95 s |
+| `POST /v1/ai-writer/generate` | 95 s |
+| `POST /v1/app/:slug/run` | 95 s |
+| `POST /v1/app/:slug/runs/:runId/resume` | 95 s |
+| `POST /v1/audio-isolation` | 95 s |
+| `POST /v1/audio-separation` | 95 s |
+| `POST /v1/characters/:id/approve-portrait` | 95 s |
+| `POST /v1/characters/:id/llm-caption` | 95 s |
+| `POST /v1/clip-pack` | 95 s |
+| `POST /v1/clip-pack/estimate` | 95 s |
+| `POST /v1/combine-videos` | 95 s |
+| `POST /v1/creatures/:id/approve-main-image` | 95 s |
+| `POST /v1/creatures/:id/llm-caption` | 95 s |
+| `POST /v1/credits/seedance-hd-estimate` | 95 s |
+| `POST /v1/credits/seedance-ref-estimate` | 95 s |
+| `POST /v1/describe-to-picker` | 95 s |
+| `POST /v1/dubbing` | 95 s |
+| `POST /v1/dubbing/:jobId/languages` | 95 s |
+| `POST /v1/edit-3d-scene` | 95 s |
+| `POST /v1/edit-image` | 95 s |
+| `POST /v1/episode-chapters` | 95 s |
+| `POST /v1/episode-chapters/estimate` | 95 s |
+| `POST /v1/episode-trailer` | 95 s |
+| `POST /v1/episode-trailer/estimate` | 95 s |
+| `POST /v1/extend-video` | 95 s |
+| `POST /v1/face-swap` | 95 s |
+| `POST /v1/generate-3d-scene` | 95 s |
+| `POST /v1/generate-character` | 95 s |
+| `POST /v1/generate-character-asset` | 95 s |
+| `POST /v1/generate-character-motion` | 95 s |
+| `POST /v1/generate-creature-asset` | 95 s |
+| `POST /v1/generate-object-asset` | 95 s |
+| `POST /v1/generate-video` | 95 s |
+| `POST /v1/image-critic` | 95 s |
+| `POST /v1/image-overlay/suggest-placement` | 95 s |
+| `POST /v1/image-to-image` | 95 s |
+| `POST /v1/image-to-text/describe` | 95 s |
+| `POST /v1/lip-sync` | 95 s |
+| `POST /v1/llm-chat/generate` | 95 s |
+| `POST /v1/llm-suggest-description` | 95 s |
+| `POST /v1/llm/structured` | 95 s |
+| `POST /v1/locations/:id/approve-main-image` | 95 s |
+| `POST /v1/locations/:id/llm-caption` | 95 s |
+| `POST /v1/loop-video` | 95 s |
+| `POST /v1/lottie-overlay/generate` | 95 s |
+| `POST /v1/mask-composite` | 95 s |
+| `POST /v1/media/process` | 95 s |
+| `POST /v1/meta-ads-scrape` | 95 s |
+| `POST /v1/meta-ads-scrape/advertisers` | 95 s |
+| `POST /v1/motion-graphics/generate` | 95 s |
+| `POST /v1/motion-transfer` | 95 s |
+| `POST /v1/objects/:id/approve-main-image` | 95 s |
+| `POST /v1/objects/:id/llm-caption` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/add_broll` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/anchor_scene_style` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/audit_images` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/audit_prompt` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/bridge_to_next_scene` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/fix_continuity` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/generate_motion` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/improve_prompt` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/optimize_for_model` | 95 s |
+| `POST /v1/pipelines/:id/entities/:sceneId/helpers/validate_match_cut` | 95 s |
+| `POST /v1/pipelines/:id/stages/:stage_name/chat` | 95 s |
+| `POST /v1/pitch-tempo` | 95 s |
+| `POST /v1/podcast-pack` | 95 s |
+| `POST /v1/podcast-pack/:id/start` | 95 s |
+| `POST /v1/podcast-pack/estimate` | 95 s |
+| `POST /v1/prompt-helper/wizard` | 95 s |
+| `POST /v1/qa-check` | 95 s |
+| `POST /v1/quote` | 95 s |
+| `POST /v1/reduce` | 95 s |
+| `POST /v1/save-to-storage` | 95 s |
+| `POST /v1/scene-graph/generate` | 95 s |
+| `POST /v1/social/publish` | 95 s |
+| `POST /v1/speaker-layout` | 95 s |
+| `POST /v1/speaker-layout/estimate` | 95 s |
+| `POST /v1/split-image` | 95 s |
+| `POST /v1/still-to-video` | 95 s |
+| `POST /v1/suno/style-boost` | 95 s |
+| `POST /v1/suno/voice/generate` | 95 s |
+| `POST /v1/suno/voice/validate` | 95 s |
+| `POST /v1/switchx` | 95 s |
+| `POST /v1/telegram-channel/fetch` | 95 s |
+| `POST /v1/text-to-dialogue` | 95 s |
+| `POST /v1/text-to-picker` | 95 s |
+| `POST /v1/text-to-video` | 95 s |
+| `POST /v1/tighten-episode` | 95 s |
+| `POST /v1/tighten-episode/estimate` | 95 s |
+| `POST /v1/transcribe` | 95 s |
+| `POST /v1/trends/:slug/estimate` | 95 s |
+| `POST /v1/trends/:slug/runs` | 95 s |
+| `POST /v1/trim-video` | 95 s |
+| `POST /v1/video-depth` | 95 s |
+| `POST /v1/video-mask` | 95 s |
+| `POST /v1/video-overlay` | 95 s |
+| `POST /v1/video-sfx` | 95 s |
+| `POST /v1/video-to-video` | 95 s |
+| `POST /v1/video-upscale` | 95 s |
+| `POST /v1/voice-changer` | 95 s |
+| `POST /v1/voice-clones/from-design` | 95 s |
+| `POST /v1/web-scrape` | 95 s |
+| `POST /v1/workflows/import` | 95 s |
+| `POST /v1/youtube-audio` | 95 s |
+| `POST /v1/video-remake` | 95 s |
+| `POST /v1/video-remake/estimate` | 95 s |
+| `POST /v1/video-remake/describe-style` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality/estimate` | 95 s |
+| `POST /v1/competitor-discover` | 95 s |
+| `GET /v1/studio/productions/:id/export-plan` | 95 s |
+| `POST /v1/studio/productions/:id/frame` | 95 s |
+| `POST /v1/studio/productions/:id/voice` | 95 s |
+| `POST /v1/recast` | 95 s |
+| `GET /v1/recast/:id` | 95 s |
+| `POST /v1/replace-audio` | 95 s |
+| `POST /v1/ugc/cards` | 95 s |
+| `POST /v1/edit-video-pro` | 95 s |
+| `POST /v1/video-analysis` | 95 s |
+| `POST /v1/video-audit` | 95 s |
+| `POST /v1/edit-plan` | 95 s |
+| `POST /v1/speaker-frames` | 95 s |
+
+On Nodaro Cloud, these routes served by the hosted platform wait the same 95 s:
+
+| Route | Default limit |
+|-------|---------------|
+| `POST /v1/video-remake` | 95 s |
+| `POST /v1/video-remake/estimate` | 95 s |
+| `POST /v1/video-remake/describe-style` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality/estimate` | 95 s |
+| `POST /v1/competitor-discover` | 95 s |
+| `GET /v1/studio/productions/:id/export-plan` | 95 s |
+| `POST /v1/studio/productions/:id/frame` | 95 s |
+| `POST /v1/studio/productions/:id/voice` | 95 s |
+| `POST /v1/recast` | 95 s |
+| `GET /v1/recast/:id` | 95 s |
+| `POST /v1/replace-audio` | 95 s |
+| `POST /v1/ugc/cards` | 95 s |
+| `POST /v1/edit-video-pro` | 95 s |
+| `POST /v1/video-analysis` | 95 s |
+| `POST /v1/video-audit` | 95 s |
+| `POST /v1/edit-plan` | 95 s |
+| `POST /v1/speaker-frames` | 95 s |
 
 ### `class NodaroClient`
 
@@ -601,7 +792,9 @@ It is an `InsufficientCreditsError`, so an existing
 ### `class StorageExceededError extends NodaroError`
 
 HTTP 413: what was sent does not fit. Every 413 is this class, whatever the
-route; `reason` says which kind it is.
+route, except `upload_exceeds_server_budget` (see
+[`UploadTooLargeForServerError`](#class-uploadtoolargeforservererror-extends-nodaroerror));
+`reason` says which kind it is.
 
 - `code = "storage_exceeded"`, `status = 413`
 - `limitBytes?: number`
@@ -611,6 +804,39 @@ route; `reason` says which kind it is.
   `payload_too_large`, `post_too_large`, `duration_exceeded`). `undefined` when
   the answer had no code.
 - **Constructor:** `new StorageExceededError(message?: string, limitBytes?: number, reason?: string)`
+
+### `class UploadsBusyError extends NodaroError`
+
+HTTP 503 `uploads_busy` from an upload (`uploads.upload`, and the upload routes
+the MCP tools hand out): the server is already holding as many uploads in
+memory as it allows. Nothing was stored or charged. **Retryable:** send the
+same file again after `retryAfterSec` seconds.
+
+- `code = "uploads_busy"`, `status = 503`
+- `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
+- **Constructor:** `new UploadsBusyError(message?: string, retryAfterSec?: number)`
+
+### `class TooManyUploadsInProgressError extends RateLimitedError`
+
+HTTP 429 `too_many_uploads_in_progress` from an upload: the account's own
+uploads in progress already fill its share of what the server holds in memory
+at once (others' uploads are not affected). **Retryable:** once one of them has
+finished, or after `retryAfterSec`. It is a `RateLimitedError`, so an existing
+429 handler catches it.
+
+- `code = "too_many_uploads_in_progress"`, `status = 429`
+- `retryAfterSec?: number`
+- **Constructor:** `new TooManyUploadsInProgressError(message?: string, retryAfterSec?: number)`
+
+### `class UploadTooLargeForServerError extends NodaroError`
+
+HTTP 413 `upload_exceeds_server_budget`: this one file is larger than the server
+takes in at once (a self-hosted install's `UPLOAD_BUFFER_BUDGET_MB`). Not
+retryable, and not a full storage (that is `StorageExceededError`): send a
+smaller file.
+
+- `code = "upload_exceeds_server_budget"`, `status = 413`
+- **Constructor:** `new UploadTooLargeForServerError(message?: string)`
 
 ### `class WorkflowConflictError extends NodaroError`
 
@@ -803,10 +1029,12 @@ policy.
   argument order as the other poll-loop errors.
 - `code = "job_held"`, `status = 0`, `jobId`
 
-### `throwFromResponse(status, body)`
+### `throwFromResponse(status, body, headers?)`
 
 Internal helper that maps `(status, JSON body)` to the right error class and
 throws it. Exported so custom transports can reuse it. Returns `never`.
+`headers` (optional, anything with `get(name)`, such as `Response.headers`) is
+read for `Retry-After` on the retryable upload refusals.
 
 ```ts
 import { throwFromResponse } from "@nodaro/sdk"
@@ -2000,9 +2228,10 @@ which is offered. A failure the provider billed is charged for that usage.
 structured<T>(input: LlmStructuredInput): Promise<{ jobId: string; output: T; usage: { inputTokens: number; outputTokens: number } }>
 ```
 
-`POST /v1/llm/structured`, synchronous — a call may run several minutes,
-longer than the client's default 60 s `timeoutMs`. Construct the client with
-a larger `timeoutMs` for it, or use `structuredJob`.
+`POST /v1/llm/structured`, synchronous — a call may run several minutes. It
+waits 95 s by default (see [Time limits](#time-limits)); for a longer call use
+`structuredJob`, or a larger `timeoutMs` on a deployment that lets a request
+wait that long.
 
 #### `structuredJob(input)`
 
@@ -2482,7 +2711,7 @@ Use it to edit a video, to restyle a video, and for motion transfer or motion
 control on a whole clip: it keeps the clip's motion, camera and timing and
 changes what you ask (the cast, a prop, the place, the look or the art style).
 Your own words alone (`prePrompt` / `postPrompt`) are a valid change, and an
-art style (`direction`) is taken by Nodaro Prism only. `client.recast`
+art style (`direction`) is available on Prism and supported Wave variants. `client.recast`
 recreates a whole video from zero instead.
 
 ```ts
@@ -2674,14 +2903,25 @@ job's output in its `engine`.
 
 **Nodaro Wave** (`"nodaro-wave"`) and its choice **Nodaro Wave Prime**
 (`"nodaro-wave-prime"`) are offered only where the deployment has switched
-them on: `styleChoice()` then answers `"nodaro-wave"` in `engines` (always
-`"precise"`: it runs Precise only) and Nodaro Wave Prime in `choices` with
-`offered: true`. Anywhere else a `run()`, `estimate()`, `planRoles()` or
-`intent()` naming either is refused `503 engine_unavailable`, before anything
-is held. Nodaro Wave remakes a clip of 2 to 45 seconds in one take, Precise
-only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; no draft, no
-Full Quality, no art style. Nodaro Wave Prime is a faster choice of it at its
-own price (`estimate()` shows it), with the same sizes and limits.
+them on. Check `styleChoice()` for Wave in `engines` and for Prime’s
+`offered` under `choices["nodaro-wave"]`. An unavailable engine returns
+`503 engine_unavailable` before any credits are held.
+
+Both variants remake a whole clip or a selected part of **2–45 seconds inclusive**
+in one take, with up to 30 pictures. Neither takes a draft. On deployments
+with Wave modes, both support Precise (`"precise"`) and Flex (`"motion"`).
+Use `direction.style` for a preset or `direction.customStyle` for your own
+description. Either can be the only change, with `roles: []`. Read
+`engines`, `styleOnly`, `preciseArtStyle`, `preciseArtStyleAlone` and
+`customStyle` under `"nodaro-wave"` for both variants. Older deployments
+offer Precise only, without art styles or a quality selector.
+
+Read `resolutions` and `quality` separately under `"nodaro-wave"` and
+`"nodaro-wave-prime"`. Offer a quality selector only for sizes in `quality`.
+480p is Full only. At 720p and 1080p, Full renders at the requested size
+and Economy enlarges 480p and 720p respectively. At 4K (`"4k"`), Economy
+enlarges 1080p on both variants. Only Prime can render native 4K Full.
+Check the estimate for the chosen variant, size and quality.
 
 **Choices** (`styleChoice().choices`, `VideoRemakeChoiceOption[]` per engine
 offered here): each `{ id, kind, name, offered, resolutions, maxImages?,
@@ -2862,7 +3102,7 @@ const offerPreciseArtStyleAlone = preciseArtStyleAlone?.["nodaro-prism"] === tru
 ```
 
 **Style only** (`direction`): a Motion run (`style: "motion"`) on Nodaro
-Prism may take an art style, `direction: { style: "<id>" }`, an id of
+Prism and supported Wave variants may take an art style, `direction: { style: "<id>" }`, an id of
 the `style` picker catalog. With an art style and nothing to swap (no role
 with images and no fixed reference) the run is still accepted: the art style
 is its change, and a `prePrompt` or `postPrompt` is still added. It restyles
@@ -2895,7 +3135,7 @@ await client.videoRemake.run({
 ```
 
 **An art style on a Precise run** (`direction`): where `styleChoice()`
-answers `preciseArtStyle` `true` for the engine (Nodaro Prism only), a
+answers `preciseArtStyle` `true` for the engine (Prism or either Wave variant), a
 Precise run (no `style`, or `style: "precise"`) also takes an art style,
 `direction: { style: "<id>" }`, from the same catalog and refused the same way
 (`400 unknown_art_style`, `400 art_style_not_supported`). It may be quoted and
@@ -2919,8 +3159,7 @@ Pulse takes none (`400 art_style_needs_prism`, on a Precise run as on a Motion
 one).
 
 **A custom style** (`direction: { customStyle }`, `describeStyle()`): where
-`styleChoice()` answers `customStyle` `true` for the engine (Nodaro Prism
-only), a direct run takes the style in your own words in place of a catalog
+`styleChoice()` answers `customStyle` `true` for the engine (Prism or either Wave variant), a direct run takes the style in your own words in place of a catalog
 art style: `direction: { customStyle: "<text>" }`. Describe the visual style
 only: the medium (drawn, 3D-rendered or filmed), line, colour, lighting and
 texture; not who or what is in the video. At most 600 characters, never blank.
@@ -3388,6 +3627,12 @@ const { jobId, existing } = await client.videoRemake.fullQuality(draftJobId)
 
 ### `client.trends`
 
+`TrendEngine` includes the Video Remake engines and their choices. For Wave
+trends, `get()`, `estimate()` and run records identify `nodaro-wave` or
+`nodaro-wave-prime`. Show `engineName` and offer the sizes in `resolutions`.
+Both accept 2–45 second sources and neither accepts a draft. The trend author
+selects the engine. A run request cannot override it.
+
 Trends: ready-made Video Remake recipes. A trend is a short clip with slots (the
 people, pets, products and place you can replace); fill its slots with your own
 pictures and run it. **Cloud edition only**: these routes 404 on self-hosted
@@ -3455,8 +3700,8 @@ interface TrendCard {
 interface TrendDetail extends TrendCard {
   version: number
   previewSec: 4 | null                   // 4 when a 4 s preview run is offered
-  engine?: "nodaro-prism" | "nodaro-pulse" // TrendEngine: the engine every run uses (the trend's choice); absent = nodaro-prism
-  engineName?: string                   // "Nodaro Prism" | "Nodaro Pulse"
+  engine?: TrendEngine // TrendEngine: the engine every run uses (the trend's choice); absent = nodaro-prism
+  engineName?: string                   // display name of the selected engine or choice
   resolutions: ("480p" | "720p" | "1080p" | "4k")[] // default first; with deliveredResolution, the sizes a run is delivered at here (e.g. ["720p", "1080p", "4k"], as styleChoice() lists them for the trend's engine choice); without it nodaro-prism ["480p", "720p", "1080p"] (480p plain; a draft only with draft: true), nodaro-pulse ["720p", "1080p"]
   deliveredResolution?: true             // resolutions are the sizes a run is delivered at, and a run's resolution names the size it comes back at; absent = read as listed, as before
   original?: TrendOriginal               // the clip every run starts from, to show; absent only on a version without a display copy; the first example on a trend that hides its original
@@ -3485,7 +3730,7 @@ interface TrendRunRequest {
   details?: string      // ≤ 1,000 characters; mention a slot as {slot:<key>}
   preview?: boolean     // 4 s run, when previewSec is 4
   resolution?: "480p" | "720p" | "1080p" | "4k" // one of the trend's resolutions, default its first; else 400 resolution_unsupported ("4k" without deliveredResolution: 400 validation_error)
-  draft?: boolean       // default false (480p is plain); true = a 480p draft Full Quality can finish at 1080p, nodaro-prism only, whatever resolutions lists (resolution left out or "480p"); nodaro-pulse or a Flash trend: true = 400 draft_unsupported
+  draft?: boolean       // default false (480p is plain); true = a 480p draft Full Quality can finish at 1080p, nodaro-prism only, whatever resolutions lists (resolution left out or "480p"); other engines and choices reject drafts with 400 draft_unsupported
   sessionId?: string    // accepted (and checked), not yet applied: trend runs are not filed into sessions yet
   projectId?: string    // accepted, but not used by the run today
   previewJobId?: string // a full run: the jobId of your own completed preview of this trend (uuid; any other job is ignored)
@@ -3495,8 +3740,8 @@ interface TrendRunRequest {
 interface TrendEstimate {
   expectedCredits: number            // what the run is expected to be charged
   holdCredits: number                // what is reserved when it starts
-  engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was priced on, the trend's own; absent from an older server
-  engineName?: string                // its name: "Nodaro Prism" or "Nodaro Pulse"; absent from an older server
+  engine?: TrendEngine // the engine it was priced on, the trend's own; absent from an older server
+  engineName?: string                // its display name; absent from an older server
   breakdown: Record<string, number>  // the parts of the quote, for display (some sit outside the totals: read the totals)
   privacyCredits?: number            // on some trends: charged only if the run needs a second attempt; in neither total
                                      // (0 when none can apply)
@@ -3512,8 +3757,8 @@ interface TrendRun {
   details?: string
   preview: boolean; draft: boolean
   resolution: string                 // the size it asked for; once completed, the size its video was delivered at (a smaller one when the size asked for could not be finished)
-  engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was made on; absent = nodaro-prism
-  engineName?: string                   // "Nodaro Prism" | "Nodaro Pulse"
+  engine?: TrendEngine // the engine it was made on; absent = nodaro-prism
+  engineName?: string                   // display name of the selected engine or choice
   videoUrl: string | null; posterUrl: string | null  // once completed
   creditsCharged: number | null      // once settled, every step of the run included
   creditsHeld?: number | null        // the run's hold, its steps' included
@@ -4421,7 +4666,8 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > becomes 480p; same price as a 480p run). Finalize the take you like with the
 > typed `run("video-upscale", { provider: "seedance-2-5-hd", sourceJobId })`
 > (`VideoUpscaleParams`, also on `runAndWait`) — the same take re-rendered at
-> 1080p, priced from the draft's length. A foreign, unfinished or non-draft
+> 1080p, or at 4K with `targetResolution: "4k"`, priced from the draft's length
+> and the size. A foreign, unfinished or non-draft
 > source is refused with a 4xx before anything is charged. See
 > [Seedance 2.5 HD (from draft)](./nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft).
 
@@ -8574,7 +8820,7 @@ stillToVideo(input: {
 
 Turn one still image + one audio track into an MP4
 (`POST /v1/still-to-video`) — locally rendered (FFmpeg), no AI model,
-**zero credits**. The output duration is the audio's duration; there is no
+priced by audio length and resolution. The output duration is the audio's duration; there is no
 duration field. `motion` (default `none`) animates the still at `intensity`
 1–10; `fit: "contain"` letterboxes with `padColor` instead of cropping.
 
@@ -8938,8 +9184,9 @@ process(input: {
 Cut or crop a stored file (`POST /v1/media/process`) — synchronous and free,
 the source-preparation sibling of the priced `trimVideo` node. `deleteSource:
 true` removes the source afterwards when it is yours and nothing else
-references it. The platform may take up to 300 s on a long file: `timeoutMs`
-waits longer than the client's default (60 s).
+references it. It waits 95 s by default (see [Time limits](#time-limits)); a
+long file may take the platform longer, so pass `timeoutMs` to wait longer on a
+deployment that allows it.
 
 #### `discard(input)`
 

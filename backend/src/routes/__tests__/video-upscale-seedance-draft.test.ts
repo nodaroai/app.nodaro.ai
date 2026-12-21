@@ -27,6 +27,8 @@ vi.mock("@/lib/seedance-draft-finalize.js", () => ({
   },
   seedanceDraftFinalizeBaseCredits: async () => 1900,
   seedanceDraftFinalizeBilledSec: resolver.billedSec,
+  // The lib's own reading (tested beside it): the Seedance finish's asked size.
+  seedanceFinalizeAskedResolution: (body: Record<string, unknown>) => (body.provider === "seedance-2-5-hd" ? body.targetResolution : undefined),
 }))
 vi.mock("@/lib/insert-job.js", () => ({
   insertJob: vi.fn().mockResolvedValue({ data: { id: "job-hd" }, error: null }),
@@ -174,6 +176,34 @@ describe("POST /v1/video-upscale — seedance-2-5-hd", () => {
     expect(vi.mocked(videoQueue.add)).toHaveBeenCalledWith("video-upscale", expect.objectContaining({ draftAudioMux: mux, draftVideoUrl: "https://r2/draft.mp4" }))
     const row = vi.mocked(insertJob).mock.calls[0]![1] as { input_data: Record<string, unknown> }
     expect(row.input_data.draftAudioMux).toEqual(mux)
+  })
+
+  it("a 4K finish (decided 2026-12-19): the resolver is asked 4K, the 4K id is held, the worker gets the size and the take's seconds", async () => {
+    resolver.result = { ...PLAN, creditId: "seedance-2-5-hd:4s:4k", resolution: "4k" }
+    const res = await post({ sourceJobId: PLAN.sourceJobId, targetResolution: "4k" })
+    expect(res.statusCode).toBe(200)
+    expect(resolver.calls[0]).toMatchObject({ resolution: "4k" })
+    expect(guardSeen).toEqual([{ id: "seedance-2-5-hd:4s:4k", computes: false }])
+    expect(vi.mocked(reserveCreditsForJob).mock.calls[0]![3]).toBe("seedance-2-5-hd:4s:4k")
+    expect(vi.mocked(videoQueue.add)).toHaveBeenCalledWith("video-upscale", expect.objectContaining({ targetResolution: "4k", draftOutputSec: 4 }))
+  })
+
+  it("a 1080p finish queues exactly what it did before the 4K finish", async () => {
+    for (const targetResolution of [undefined, "1080p", "720p"]) {
+      vi.mocked(videoQueue.add).mockClear()
+      const res = await post({ sourceJobId: PLAN.sourceJobId, ...(targetResolution ? { targetResolution } : {}) })
+      expect(res.statusCode).toBe(200)
+      const payload = vi.mocked(videoQueue.add).mock.calls[0]![1] as Record<string, unknown>
+      expect(payload).not.toHaveProperty("targetResolution")
+      expect(payload).not.toHaveProperty("draftOutputSec")
+      expect(payload).not.toHaveProperty("draftTakeSec")
+    }
+  })
+
+  it("the size asked is passed to the resolver only for the Seedance finish", async () => {
+    await post({ sourceJobId: PLAN.sourceJobId, targetResolution: "4k" })
+    await app.inject({ method: "POST", url: "/v1/video-upscale", payload: { provider: "kling-4-5-preview-hd", userId: "user-a", sourceJobId: PLAN.sourceJobId, targetResolution: "4k" } })
+    expect(resolver.calls.map((c) => c.resolution)).toEqual(["4k", undefined])
   })
 
   it("a reference-video draft is priced by the input + output override", async () => {

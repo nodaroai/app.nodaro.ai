@@ -11,12 +11,14 @@
  * the tool, and from the declared length), and a refusal at the reservation
  * gives the link back.
  */
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const db = vi.hoisted(() => ({
   assets: [] as Array<Record<string, unknown>>,
   puts: [] as string[],
+  /** The upload buffer budget's bytes in use when each object was stored. */
+  countedAtPut: [] as number[],
   redis: new Map<string, string>(),
   /** Bytes reserved against the person, and the quota. */
   used: 0,
@@ -50,6 +52,8 @@ vi.mock("../../lib/storage.js", () => ({
         throw new Error("storage unavailable")
       }
       db.puts.push(cmd.input.Key)
+      const budget = await import("../../lib/upload-buffer-budget.js")
+      db.countedAtPut.push(budget.uploadBufferBytesInUse())
     }),
   },
   withObjectAcl: <T>(x: T) => x,
@@ -191,6 +195,9 @@ import {
 } from "../../lib/token-upload-inflight.js"
 import { observeStructuredFailure } from "../../lib/http-errors.js"
 import { getSizeLimit, tokenUploadAccept, tokenUploadTypes } from "../../utils/file-validation.js"
+import { openUploadBufferHold, setUploadBufferBudgetForTests, uploadBufferBytesInUse, uploadBufferOpenHolds } from "../../lib/upload-buffer-budget.js"
+import { EventEmitter } from "node:events"
+import type { FastifyReply, FastifyRequest } from "fastify"
 
 const USER = "00000000-0000-4000-8000-0000000000aa"
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")
@@ -226,6 +233,7 @@ describe("MCP uploads become the person's Media files", () => {
   beforeEach(() => {
     db.assets.length = 0
     db.puts.length = 0
+    db.countedAtPut.length = 0
     db.redis.clear()
     db.used = 0
     db.quota = 1_000_000
@@ -566,10 +574,19 @@ describe("MCP uploads become the person's Media files", () => {
      * or when it cuts a connection). The server records each request's socket,
      * so the test reads how many bytes it actually took in.
      */
-    async function withServer(run: (port: number, sockets: Socket[]) => Promise<void>) {
+    async function withServer(run: (port: number, sockets: Socket[]) => Promise<void>, opts: { pauseBeforeBodyMs?: number; preHandlerAnswers?: number; pauseBeforeHandlerMs?: number } = {}) {
       const served = Fastify({ logger: false, routerOptions: { maxParamLength: 2048 } })
       const sockets: Socket[] = []
       served.addHook("onRequest", async (req) => { sockets.push(req.raw.socket) })
+      // A pause after the route's own onRequest (where the upload's hold opens) and before its body is read.
+      const pause = opts.pauseBeforeBodyMs
+      if (pause) served.addHook("preParsing", async () => { await new Promise((r) => setTimeout(r, pause)) })
+      // A global hook that answers in the route's place after the body is read (an auth refusal).
+      const answers = opts.preHandlerAnswers
+      if (answers) served.addHook("preHandler", async (_req, reply) => reply.status(answers).send({ error: { code: "refused", message: "refused" } }))
+      // A pause after the body is read whole and before the route's handler runs.
+      const beforeHandler = opts.pauseBeforeHandlerMs
+      if (beforeHandler) served.addHook("preHandler", async () => { await new Promise((r) => setTimeout(r, beforeHandler)) })
       await served.register(uploadProxyRoutes)
       await served.register(uploadHandoffRoutes)
       await served.listen({ port: 0, host: "127.0.0.1" })
@@ -970,6 +987,294 @@ describe("MCP uploads become the person's Media files", () => {
           expect(r.status).toBe(409)
         })
         expect(observeStructuredFailure).toHaveBeenCalledWith(expect.anything(), 409, { error: expect.objectContaining({ code: "upload_in_progress" }) })
+      }, scaledTimeout(20_000))
+    })
+
+    describe("the upload buffer budget (lib/upload-buffer-budget.ts)", () => {
+      const BUDGET = 4 * 1024 * 1024
+      const settled = () => new Promise((r) => setTimeout(r, 30))
+      const noHolds = () => db.locks.size === 0 && [...db.inflight.values()].every((set) => set.size === 0)
+      /** Uploads of `caller` holding `bytes` of the budget; `release()` ends them. */
+      function othersHold(bytes: number, caller = "someone-else") {
+        const res = Object.assign(new EventEmitter(), { destroyed: false, closed: false })
+        const req = { headers: {}, raw: Object.assign(new EventEmitter(), { destroyed: false }) } as unknown as FastifyRequest
+        const opened = openUploadBufferHold("other", caller, req, { raw: res } as unknown as FastifyReply)
+        if (!opened.ok || opened.hold.ensure(bytes)) throw new Error("could not hold")
+        return { release: () => res.emit("close") }
+      }
+      beforeEach(() => setUploadBufferBudgetForTests(BUDGET))
+      afterEach(() => {
+        setUploadBufferBudgetForTests(undefined)
+        expect(uploadBufferBytesInUse()).toBe(0)
+      })
+
+      it.each([
+        ["proxy", "PUT"],
+        ["upload page", "POST"],
+      ] as const)("%s: spent budget is 503 with Retry-After mid-body, read no further; the link stays unused and its in-flight place is given back", async (lane, method) => {
+        const minted = lane === "proxy" ? await preparePng() : await handoffLink()
+        const path = pathOf(lane === "proxy" ? (minted as { upload_url: string }).upload_url : (minted as { upload_page_url: string }).upload_page_url)
+        const boundary = "----budget"
+        // Two other people hold all but 1.25 MB (one person's share is half the budget).
+        const others = [othersHold(1.4 * 1024 * 1024, "x"), othersHold(BUDGET - 1.4 * 1024 * 1024 - 1.25 * 1024 * 1024, "y")]
+        await withServer(async (port, sockets) => {
+          const r = await rawSend(port, {
+            method, path,
+            headers: { "Content-Type": lane === "proxy" ? "image/png" : `multipart/form-data; boundary=${boundary}` },
+            ...(lane === "proxy" ? {} : { head: Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`) }),
+            total: 20 * 1024 * 1024, stopOnAnswer: false,
+          })
+          expect(r.status).toBe(503)
+          expect(r.headers).toContain("retry-after: 10")
+          expect(JSON.parse(r.body)).toEqual({ error: { code: "uploads_busy", message: "The server is handling many uploads. Try again in a moment." } })
+          expect(r.written).toBeLessThan(20 * 1024 * 1024)
+          expect(sockets[0]!.bytesRead).toBeLessThan(1024 * 1024 + 256 * 1024 + REFUSAL_DRAIN_BYTES + 512 * 1024)
+        })
+        await settled()
+        expect(noHolds()).toBe(true)
+        expect(db.redis.size).toBe(0)
+        expect(db.reserveCalls).toBe(0)
+        expect(db.puts).toEqual([])
+        for (const o of others) o.release()
+        // The same link uploads once there is room.
+        const retried = lane === "proxy"
+          ? await put(path)
+          : await app.inject({ method: "POST", url: path, ...multipart(PNG, "a.png", "image/png") })
+        expect(retried.statusCode).toBe(200)
+      }, scaledTimeout(20_000))
+
+      it.each([
+        ["proxy", "PUT"],
+        ["upload page", "POST"],
+      ] as const)("%s: the link's person past their share (other uploads of theirs running) gets 429; the link stays usable", async (lane, method) => {
+        const minted = lane === "proxy" ? await preparePng() : await handoffLink()
+        const path = pathOf(lane === "proxy" ? (minted as { upload_url: string }).upload_url : (minted as { upload_page_url: string }).upload_page_url)
+        const boundary = "----budget"
+        const theirs = othersHold(1.5 * 1024 * 1024, USER)
+        await withServer(async (port) => {
+          const r = await rawSend(port, {
+            method, path,
+            headers: { "Content-Type": lane === "proxy" ? "image/png" : `multipart/form-data; boundary=${boundary}` },
+            ...(lane === "proxy" ? {} : { head: Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`) }),
+            total: 20 * 1024 * 1024, stopOnAnswer: false,
+          })
+          expect(r.status).toBe(429)
+          expect(r.headers).toContain("retry-after: 10")
+          expect(JSON.parse(r.body)).toEqual({ error: { code: "too_many_uploads_in_progress", message: "You have too many uploads in progress. Wait for one to finish and try again." } })
+        })
+        await settled()
+        expect(noHolds()).toBe(true)
+        expect(db.redis.size).toBe(0)
+        theirs.release()
+        const retried = lane === "proxy"
+          ? await put(path)
+          : await app.inject({ method: "POST", url: path, ...multipart(PNG, "a.png", "image/png") })
+        expect(retried.statusCode).toBe(200)
+      }, scaledTimeout(20_000))
+
+      it.each([
+        ["proxy", "PUT", 0],
+        ["upload page", "POST", 0],
+        ["proxy", "PUT", 1_500],
+        ["upload page", "POST", 1_500],
+      ] as const)("%s: a request that closes after its hold is opened, before its body is read, gives the hold back (paused %d ms before the body)", async (lane, method, pauseMs) => {
+        const minted = lane === "proxy" ? await preparePng() : await handoffLink()
+        const path = pathOf(lane === "proxy" ? (minted as { upload_url: string }).upload_url : (minted as { upload_page_url: string }).upload_page_url)
+        const before = uploadBufferOpenHolds()
+        await withServer(async (port) => {
+          const socket = connect(port, "127.0.0.1")
+          socket.on("error", () => undefined)
+          await new Promise<void>((resolve) => socket.on("connect", () => resolve()))
+          const type = lane === "proxy" ? "image/png" : "multipart/form-data; boundary=----never"
+          socket.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: ${type}\r\nContent-Length: 1000000\r\n\r\n`)
+          const opened = Date.now()
+          while (uploadBufferOpenHolds() === before) {
+            if (Date.now() - opened > 3_000) throw new Error("the hold was never opened")
+            await new Promise((r) => setTimeout(r, 10))
+          }
+          socket.destroy()
+          // Paused: given back by the close itself, well before the request would read (or fail to read) its body.
+          // Not paused: given back when the route's failed read of the body ends its work.
+          const closed = Date.now()
+          while (uploadBufferOpenHolds() !== before) {
+            if (Date.now() - closed > (pauseMs ? 500 : 3_000)) throw new Error("the hold was not given back when the request closed")
+            await new Promise((r) => setTimeout(r, 10))
+          }
+          await new Promise((r) => setTimeout(r, pauseMs + 100))
+          expect(uploadBufferOpenHolds()).toBe(before)
+        }, { pauseBeforeBodyMs: pauseMs })
+        await settled()
+        expect(noHolds()).toBe(true)
+        expect(db.redis.size).toBe(0)
+      }, scaledTimeout(20_000))
+
+      it.each([
+        ["proxy", "PUT", 403],
+        ["proxy", "PUT", 401],
+        ["upload page", "POST", 403],
+        ["upload page", "POST", 401],
+      ] as const)("%s (%s): a hook that answers %i after the body was counted gives the hold and its bytes back", async (lane, method, status) => {
+        const minted = lane === "proxy" ? await preparePng() : await handoffLink()
+        const path = pathOf(lane === "proxy" ? (minted as { upload_url: string }).upload_url : (minted as { upload_page_url: string }).upload_page_url)
+        const before = uploadBufferOpenHolds()
+        const boundary = "----hook"
+        const body = 300 * 1024
+        await withServer(async (port) => {
+          const r = await rawSend(port, {
+            method, path,
+            headers: { "Content-Type": lane === "proxy" ? "image/png" : `multipart/form-data; boundary=${boundary}` },
+            ...(lane === "proxy" ? {} : { head: Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`) }),
+            contentLength: body, total: body, stopOnAnswer: false,
+          })
+          expect(r.status).toBe(status)
+        }, { preHandlerAnswers: status })
+        await settled()
+        expect(uploadBufferBytesInUse()).toBe(0)
+        expect(uploadBufferOpenHolds()).toBe(before)
+        expect(db.redis.size).toBe(0)
+      }, scaledTimeout(20_000))
+
+      it.each([
+        ["proxy", "PUT"],
+        ["upload page", "POST"],
+      ] as const)("%s: a request closed after its body was read whole and before the handler ran stores nothing and gives everything back", async (lane, method) => {
+        const minted = lane === "proxy" ? await preparePng() : await handoffLink()
+        const path = pathOf(lane === "proxy" ? (minted as { upload_url: string }).upload_url : (minted as { upload_page_url: string }).upload_page_url)
+        const before = uploadBufferOpenHolds()
+        const boundary = "----whole"
+        const file = Buffer.concat([PNG, Buffer.alloc(200 * 1024, 1)])
+        const body = lane === "proxy"
+          ? file
+          : Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`), file, Buffer.from(`\r\n--${boundary}--\r\n`)])
+        await withServer(async (port) => {
+          const socket = connect(port, "127.0.0.1")
+          socket.on("error", () => undefined)
+          await new Promise<void>((resolve) => socket.on("connect", () => resolve()))
+          const type = lane === "proxy" ? "image/png" : `multipart/form-data; boundary=${boundary}`
+          socket.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: ${type}\r\nContent-Length: ${body.length}\r\n\r\n`)
+          socket.write(body)
+          // The whole body is in (the proxy route counts it as it is parsed) while the handler is held back.
+          await new Promise((r) => setTimeout(r, 300))
+          socket.destroy()
+          // Past the pause: the handler has had its chance to run.
+          await new Promise((r) => setTimeout(r, 1_200))
+        }, { pauseBeforeHandlerMs: 600 })
+        await settled()
+        expect(uploadBufferBytesInUse()).toBe(0)
+        expect(uploadBufferOpenHolds()).toBe(before)
+        expect(noHolds()).toBe(true)
+        if (lane === "proxy") {
+          // Read eagerly, so the close is seen before the handler: nothing is processed or stored, the link stays unused.
+          expect(db.puts).toEqual([])
+          expect(db.reserveCalls).toBe(0)
+          expect(db.assets).toEqual([])
+          expect(db.redis.size).toBe(0)
+        } else {
+          // The page's form is read by the handler, so a close the server has not yet read is not seen before it:
+          // the whole file did arrive and is stored, but only while its bytes are counted (no uncounted window).
+          expect(db.countedAtPut.length).toBe(db.puts.length)
+          for (const counted of db.countedAtPut) expect(counted).toBeGreaterThanOrEqual(file.length)
+        }
+      }, scaledTimeout(20_000))
+
+      it("MCP uploads closed at random points (some with whole bodies) leave nothing counted and no hold open", async () => {
+        setUploadBufferBudgetForTests(1024 * 1024 * 1024)
+        db.quota = 10 * 1024 * 1024 * 1024
+        const before = uploadBufferOpenHolds()
+        const links = await Promise.all(Array.from({ length: 30 }, () => preparePng()))
+        const pages = await Promise.all(Array.from({ length: 30 }, () => handoffLink()))
+        const boundary = "----rand"
+        let seed = 11
+        const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+        await withServer(async (port) => {
+          const sockets = Array.from({ length: 60 }, (_, i) => {
+            const proxy = i % 2 === 0
+            const path = pathOf(proxy ? links[i >> 1]!.upload_url : pages[i >> 1]!.upload_page_url)
+            const file = Buffer.concat([PNG, Buffer.alloc(Math.floor(random() * 96 * 1024), 1)])
+            const body = proxy
+              ? file
+              : Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`), file, Buffer.from(`\r\n--${boundary}--\r\n`)])
+            const sent = random() < 0.4 ? body : body.subarray(0, Math.floor(random() * body.length))
+            const socket = connect(port, "127.0.0.1")
+            socket.on("error", () => undefined)
+            socket.on("connect", () => {
+              const type = proxy ? "image/png" : `multipart/form-data; boundary=${boundary}`
+              socket.write(`${proxy ? "PUT" : "POST"} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: ${type}\r\nContent-Length: ${body.length}\r\n\r\n`)
+              socket.write(sent)
+            })
+            setTimeout(() => socket.destroy(), Math.floor(random() * 400))
+            return socket
+          })
+          await new Promise((r) => setTimeout(r, 600))
+          for (const socket of sockets) socket.destroy()
+          const start = Date.now()
+          while (uploadBufferBytesInUse() !== 0 || uploadBufferOpenHolds() !== before) {
+            if (Date.now() - start > 10_000) throw new Error(`still counted: ${uploadBufferBytesInUse()} bytes, ${uploadBufferOpenHolds() - before} holds`)
+            await new Promise((r) => setTimeout(r, 20))
+          }
+        })
+        expect(db.countedAtPut.every((counted) => counted > 0)).toBe(true)
+      }, scaledTimeout(40_000))
+
+      it("200 MCP uploads (100 cut off mid-body, 100 answered by a hook) leave nothing counted and no hold open", async () => {
+        setUploadBufferBudgetForTests(1024 * 1024 * 1024)
+        db.quota = 10 * 1024 * 1024 * 1024
+        const before = uploadBufferOpenHolds()
+        const links = await Promise.all(Array.from({ length: 50 }, () => preparePng()))
+        const pages = await Promise.all(Array.from({ length: 50 }, () => handoffLink()))
+        const boundary = "----soak"
+        const head = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`)
+        for (const answers of [undefined, 403] as const) {
+          await withServer(async (port) => {
+            const sockets = Array.from({ length: 100 }, (_, i) => {
+              const proxy = i % 2 === 0
+              // One request per link (a link takes one upload at a time).
+              const path = pathOf(proxy ? links[i >> 1]!.upload_url : pages[i >> 1]!.upload_page_url)
+              const socket = connect(port, "127.0.0.1")
+              socket.on("error", () => undefined)
+              socket.on("connect", () => {
+                const type = proxy ? "image/png" : `multipart/form-data; boundary=${boundary}`
+                socket.write(`${proxy ? "PUT" : "POST"} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: ${type}\r\nContent-Length: 1000000\r\n\r\n`)
+                if (!proxy) socket.write(head)
+                socket.write(Buffer.alloc(48 * 1024 + (i % 4) * 8 * 1024, 1))
+              })
+              return socket
+            })
+            const opening = Date.now()
+            // One account may have MAX_INFLIGHT_TOKEN_UPLOADS uploads arriving at once; the rest are refused before any hold.
+            while (uploadBufferOpenHolds() - before < MAX_INFLIGHT_TOKEN_UPLOADS) {
+              if (Date.now() - opening > 10_000) {
+                for (const socket of sockets) socket.destroy()
+                throw new Error(`only ${uploadBufferOpenHolds() - before} holds open`)
+              }
+              await new Promise((r) => setTimeout(r, 20))
+            }
+            await new Promise((r) => setTimeout(r, 300))
+            for (const socket of sockets) socket.destroy()
+            const start = Date.now()
+            while (uploadBufferBytesInUse() !== 0 || uploadBufferOpenHolds() !== before) {
+              if (Date.now() - start > 10_000) throw new Error(`still counted: ${uploadBufferBytesInUse()} bytes, ${uploadBufferOpenHolds() - before} holds`)
+              await new Promise((r) => setTimeout(r, 20))
+            }
+          }, answers ? { preHandlerAnswers: answers } : {})
+        }
+        expect(uploadBufferBytesInUse()).toBe(0)
+        expect(uploadBufferOpenHolds()).toBe(before)
+      }, scaledTimeout(60_000))
+
+      it("proxy: a declared length over one upload's share of the budget is refused 413 before the body, without taking an in-flight place", async () => {
+        const minted = await preparePng()
+        db.quota = 100 * BUDGET
+        await withServer(async (port) => {
+          const r = await rawSend(port, { method: "PUT", path: pathOf(minted.upload_url), headers: { "Content-Type": "image/png" }, contentLength: BUDGET / 2 + 1, total: BUDGET / 2 + 1, stopOnAnswer: true })
+          expect(r.status).toBe(413)
+          expect(r.headers).not.toContain("retry-after")
+          expect(JSON.parse(r.body)).toMatchObject({ error: { code: "upload_exceeds_server_budget" } })
+        })
+        await settled()
+        expect(noHolds()).toBe(true)
+        expect(db.redis.size).toBe(0)
+        expect((await put(pathOf(minted.upload_url))).statusCode).toBe(200)
       }, scaledTimeout(20_000))
     })
   })

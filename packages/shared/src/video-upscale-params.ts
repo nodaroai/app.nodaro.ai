@@ -3,10 +3,11 @@
  *
  * The node stores one `targetResolution` for every provider, and the providers
  * take different sets: Topaz 720p / 1080p / 4K (a short side, its own list in
- * `topaz-video.ts`), Nodaro Video Upscale 1080p / 2K / 4K (an output box), the
- * VEO and Seedance HD upscales none. For a provider whose catalog entry
+ * `topaz-video.ts`), Nodaro Video Upscale 1080p / 2K / 4K (an output box),
+ * Seedance 2.5 HD 1080p / 4K (the size its draft is finished at, decided
+ * 2026-12-19), the VEO upscales none. For a provider whose catalog entry
  * declares its resolutions (`resolutions`, `defaultResolution`; today Nodaro
- * Video Upscale), this is the one coercion every lane applies — a node written
+ * Video Upscale and Seedance 2.5 HD), this is the one coercion every lane applies — a node written
  * straight into workflow JSON, a request to the API and an MCP call never pass
  * through the editor's menus: a value it does not take becomes its default. A
  * provider whose entry declares none (Topaz included) is left alone: its run

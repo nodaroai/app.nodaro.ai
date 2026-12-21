@@ -178,7 +178,7 @@ import {
   type FaceMaskingDepthModelSize,
   type FaceMaskingSource,
 } from "../../../lib/cast-swap-face-masking.js"
-import { castSwapEnginesOf } from "../../../lib/cast-swap-engines.js"
+import { castSwapEnginesOf, videoRemakeIdDeclared } from "../../../lib/cast-swap-engines.js"
 import {
   clipBodyNeedsEngine,
   engineTakesClipBodySheet,
@@ -199,6 +199,7 @@ import {
   CAST_SWAP_RESOLUTIONS_BY_ENGINE,
 } from "@nodaro/shared/models"
 import { castSwapImagesSent, promptRunsOf } from "@nodaro/render-rules"
+import { offeredUnderRule, type VideoRemakeOffer } from "../../../lib/video-remake-offer.js"
 import { engineOf, MAX_IMAGES_PER_SLOT, trendVersionDataSchema } from "./schemas.js"
 import { promptBudget, promptModesOf, TREND_DETAILS_MAX } from "./prompt-budget.js"
 import { withPromptsFor } from "./prompt-parts.js"
@@ -535,6 +536,7 @@ export function publishBlockers(
   required: readonly string[],
   promptPartProblems: readonly TrendPromptPartProblem[] = [],
   livePrismReferenceAudio?: unknown,
+  offer?: VideoRemakeOffer | null,
 ): PublishBlocker[] {
   const out: PublishBlocker[] = []
   if (!data.source) out.push({ code: "source_missing" })
@@ -633,6 +635,14 @@ export function publishBlockers(
     if (!row) {
       out.push({ code: "engine_unknown", env })
       continue
+    }
+    if (engineOf(data) === "happywan") {
+      const cs = row.supports.castSwap
+      if (cs?.waveTrends !== true) out.push({ code: "engine_unsupported", env, need: "waveTrends" })
+      for (const id of ["nodaro-wave", "nodaro-wave-prime"] as const) {
+        if (id === "nodaro-wave-prime" && data.engine !== id) continue
+        if (!offeredUnderRule(id, videoRemakeIdDeclared(cs, id), offer, env)) out.push({ code: "engine_unsupported", env, need: id })
+      }
     }
     // A depth mode an engine does not declare: it would strip `source` and mask faces (or refuse the run).
     if (source !== "faces" && !(row.supports.castSwap?.sourceModes ?? []).includes(source)) {

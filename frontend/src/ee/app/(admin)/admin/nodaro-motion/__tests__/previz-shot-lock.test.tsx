@@ -247,10 +247,11 @@ describe("Admin → Video Remake → Shot lock", () => {
   it("shotLockToSaved keeps the engines that are on; shotLockChanges names what a draft changes", () => {
     expect(shotLockToSaved(null)).toEqual({})
     expect(shotLockToSaved({ "nodaro-prism": "off", "nodaro-pulse": "on" })).toEqual({ "nodaro-pulse": "on" })
-    // Only Prism takes an art style (the server's list): Nodaro Wave, like Pulse, has its first switch alone.
-    expect(SHOT_LOCK_STYLE_ENGINES).toEqual(["nodaro-prism"])
-    expect(shotLockToSaved({ "nodaro-wave": { ordinary: "on", styleAlone: "on", styles: { anime: "on" } } })).toEqual({ "nodaro-wave": "on" })
-    expect(shotLockToSaved({ "nodaro-wave": { styleWithRoles: "on" } })).toEqual({})
+    // Preserve Wave style settings even when the controls are hidden on an older deployment.
+    expect(SHOT_LOCK_STYLE_ENGINES).toEqual(["nodaro-prism", "nodaro-wave"])
+    const wave = { "nodaro-wave": { ordinary: "on", styleAlone: "on", styles: { anime: "on" } } } as const
+    expect(shotLockToSaved(wave)).toEqual(wave)
+    expect(shotLockToSaved({ "nodaro-pulse": { styleWithRoles: "on" } })).toEqual({})
     expect(shotLockChanges({}, {})).toEqual({})
     expect(shotLockChanges({ "nodaro-prism": "on" }, { "nodaro-prism": "on" })).toEqual({})
     expect(shotLockChanges({ "nodaro-prism": "on" }, {})).toEqual({ "nodaro-prism": { ordinary: "on" } })

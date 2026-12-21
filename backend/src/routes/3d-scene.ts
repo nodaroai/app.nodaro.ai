@@ -402,7 +402,8 @@ export async function scene3DRoutes(app: FastifyInstance) {
   })
 
   const basicGenerateGuard = creditGuard((req) => resolveLlmCreditId(SCENE3D_LLM_FEATURE, req.body), { computeCredits: scene3DPrecheck, runModel: jobRunModel("generate-3d-scene") })
-  const generateOptions = { preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+  // A reference video is measured before the answer: slow routes (lib/slow-route.ts).
+  const generateOptions = { config: { slowRoute: true as const }, preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
     const engine = requestedScene3DEngine(req.body)
     if (engine !== undefined && engine !== "basic") return dispatchAdvancedScene3D("generate", req, reply)
     return basicGenerateGuard(req, reply)
@@ -533,7 +534,8 @@ export async function scene3DRoutes(app: FastifyInstance) {
   app.post("/v1/generate-3d-scene", generateOptions, generateHandler)
 
   const basicEditGuard = creditGuard((req) => scene3DEditCreditId(req.body), { computeCredits: scene3DPrecheck, runModel: jobRunModel("edit-3d-scene") })
-  const editOptions = { preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+  // A reference video is measured before the answer: slow routes (lib/slow-route.ts).
+  const editOptions = { config: { slowRoute: true as const }, preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
     const engine = requestedScene3DEngine(req.body)
     if (engine !== undefined && engine !== "basic") return dispatchAdvancedScene3D("edit", req, reply)
     return basicEditGuard(req, reply)

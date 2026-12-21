@@ -94,7 +94,17 @@ describe("GET /v1/admin/video-remake/defaults", () => {
     expect(refused.statusCode).toBe(400)
   })
 
-  it("names, per engine, the sizes where Quality offers both ways (what the Quality select offers): Nodaro Wave none, whatever its package declares", async () => {
+  it("reads waveModes at save time and offers Flex only while it is supported", async () => {
+    for (const waveModes of [false, true, false]) {
+      setPluginSupports({ castSwap: { waveModes } as never })
+      const res = await app.inject({ method: "GET", url: URL, headers: as })
+      expect(res.json().data.styles["nodaro-wave"]).toEqual(waveModes ? ["precise", "motion"] : ["precise"])
+      const save = await app.inject({ method: "PUT", url: URL, headers: as, payload: { defaults: { "nodaro-wave": { style: "motion" } } } })
+      expect(save.statusCode, save.body).toBe(waveModes ? 200 : 400)
+    }
+  })
+
+  it("names, per engine, the sizes where Quality offers both ways (what the Quality select offers): no Wave selector without waveModes", async () => {
     setPluginSupports({
       castSwap: {
         engines: ["nodaro-prism", "nodaro-pulse", "nodaro-wave"],

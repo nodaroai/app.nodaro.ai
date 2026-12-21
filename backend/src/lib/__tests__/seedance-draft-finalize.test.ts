@@ -59,6 +59,9 @@ import {
   seedanceDraftFinalizeQueuedBilledSec,
   seedanceDraftFinalizeStamp,
   seedanceDraftFinalizeReserveId,
+  seedanceDraftFinalizeQueuedResolution,
+  seedanceFinalizeAskedResolution,
+  seedanceDraftFinalizeBaseCredits,
 } from "../seedance-draft-finalize.js"
 import { seedanceDraftFinalizeRefBilledSec } from "../../ee/billing/seedance2-ref-video-credits.js"
 
@@ -305,6 +308,50 @@ describe("resolveSeedanceDraftFinalize — the draft's audio mux rides the plan"
     expect(stamp.ok && Object.keys(stamp.patch).sort()).toStrictEqual(
       ["draftHasRefVideo", "draftOutputSec", "draftRefVideoDurationsSec", "kieTaskId", "reservedCreditId", "sourceJobId"],
     )
+  })
+})
+
+describe("the finish's size (decided 2026-12-19)", () => {
+  it("a draft finished at 4K is priced at its 4K row and says so; at 1080p the plan is exactly as before", async () => {
+    db.rows = [draftRow()]
+    const at4k = await resolveSeedanceDraftFinalize({ userId: USER, sourceJobId: DRAFT_ID, resolution: "4k" })
+    expect(at4k).toEqual({
+      ok: true, sourceJobId: DRAFT_ID, draftTaskId: "task-draft", outputSec: 4, hasRefVideo: false, refVideoDurationsSec: [],
+      creditId: "seedance-2-5-hd:4s:4k", resolution: "4k",
+    })
+    for (const resolution of [undefined, "1080p", "720p", "2k"]) {
+      const r = await resolveSeedanceDraftFinalize({ userId: USER, sourceJobId: DRAFT_ID, resolution })
+      expect(r, String(resolution)).toEqual({ ok: true, sourceJobId: DRAFT_ID, draftTaskId: "task-draft", outputSec: 4, hasRefVideo: false, refVideoDurationsSec: [], creditId: "seedance-2-5-hd:4s" })
+    }
+  })
+
+  it("a 4K reference-video finish bills its input + output seconds at the 4K rate", async () => {
+    db.rows = [draftRow({}, { referenceVideoUrls: ["https://cdn.example/in.mp4"], refVideoDurationsSec: [4], duration: -1 })]
+    const r = await resolveSeedanceDraftFinalize({ userId: USER, taskId: "task-draft", resolution: "4K" })
+    expect(r).toMatchObject({ ok: true, creditId: "seedance-2-5-hd:4s:4k-ref", resolution: "4k" })
+    if (!r.ok) throw new Error("expected a plan")
+    expect(await seedanceDraftFinalizeBaseCredits(r)).toBe(3100)
+    expect(await seedanceDraftFinalizeBaseCredits({ ...r, creditId: "seedance-2-5-hd:4s-ref" })).toBe(1900)
+  })
+
+  it("the workflow stamp reserves the size the node asks for", async () => {
+    db.rows = [draftRow()]
+    const stamp = await seedanceDraftFinalizeStamp("video-upscale", { provider: "seedance-2-5-hd", kieTaskId: "task-draft", targetResolution: "4k" }, USER)
+    expect(stamp).toMatchObject({ ok: true, patch: { reservedCreditId: "seedance-2-5-hd:4s:4k" } })
+  })
+
+  it("the size asked is read only for the Seedance finish", () => {
+    expect(seedanceFinalizeAskedResolution({ provider: "seedance-2-5-hd", targetResolution: "4k" })).toBe("4k")
+    expect(seedanceFinalizeAskedResolution({ provider: "kling-4-5-preview-hd", targetResolution: "4k" })).toBeUndefined()
+    expect(seedanceFinalizeAskedResolution({ provider: "topaz", targetResolution: "4k" })).toBeUndefined()
+  })
+
+  it("a queued finish renders at the size it was held at: the reserved id first, else the route's size", () => {
+    expect(seedanceDraftFinalizeQueuedResolution({ provider: "seedance-2-5-hd", reservedCreditId: "seedance-2-5-hd:8s:4k" })).toBe("4k")
+    expect(seedanceDraftFinalizeQueuedResolution({ provider: "seedance-2-5-hd", reservedCreditId: "seedance-2-5-hd:8s", targetResolution: "4k" })).toBe("1080p")
+    expect(seedanceDraftFinalizeQueuedResolution({ provider: "seedance-2-5-hd", targetResolution: "4k" })).toBe("4k")
+    expect(seedanceDraftFinalizeQueuedResolution({ provider: "seedance-2-5-hd" })).toBe("1080p")
+    expect(seedanceDraftFinalizeQueuedResolution({ provider: "kling-4-5-preview-hd", targetResolution: "4k" })).toBe("1080p")
   })
 })
 

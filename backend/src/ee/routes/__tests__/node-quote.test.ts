@@ -40,6 +40,7 @@ vi.mock("../../../providers/video/ffmpeg-utils.js", async () => {
 const clipRead = vi.hoisted(() => ({ sec: 10, calls: 0 }))
 vi.mock("../../../lib/video-utility-probe.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../lib/video-utility-probe.js")>()),
+  probeSoundLengthSec: vi.fn(async () => 180),
   probeClipLengthSec: vi.fn(async () => { clipRead.calls++; return clipRead.sec }),
 }))
 
@@ -171,6 +172,7 @@ async function buildApp(): Promise<FastifyInstance> {
   // The app-wide hook (app.ts) a run route's body passes through: a retired video model runs as the model it became.
   const { registerRetiredVideoProviderHook } = await import("../../../middleware/retired-video-provider.js")
   registerRetiredVideoProviderHook(app)
+  await (await import("../../../routes/still-to-video.js")).stillToVideoRoutes(app)
   await textToVideoRoutes(app)
   await generateVideoRoutes(app)
   await videoToVideoRoutes(app)
@@ -206,6 +208,16 @@ async function quoteThenRun(type: string, params: Record<string, unknown>) {
 const CLIP = "https://cdn.example.com/clip.mp4"
 
 describe("POST /v1/quote equals what the run reserves on the same body", () => {
+  it("Still to Video measures the audio for both quote and reserve, ignoring client lengths", async () => {
+    storedRows.set("still-to-video:minute", 1)
+    const { quote, reserved } = await quoteThenRun("still-to-video", {
+      imageUrl: "https://cdn.example.com/image.png", audioUrl: "https://cdn.example.com/track.mp3",
+      resolution: "1080p", stillAudioSeconds: 1, duration: 1,
+    })
+    expect(quote.reserve).toBe(12)
+    expect(reserved).toBe(12)
+  })
+
   it("Seedance with a reference video", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("text-to-video", {
       prompt: "a fox runs through snow", provider: "seedance-2-5", resolution: "480p", duration: 5,
@@ -757,7 +769,7 @@ describe("POST /v1/quote refusals", () => {
     const res = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "generate-music", params: {} } })
     expect(res.statusCode).toBe(400)
     // The hand-written rows, then each node unit with a quote.ts.
-    expect(res.json().error).toMatchObject({ code: "quote_unsupported", supported: ["text-to-video", "generate-video", "video-to-video", "video-upscale", "edit-image", "ai-avatar", "cinematic-avatar", "switchx", "lip-sync", "extend-video", "long-image", "split-into-layers", "suno-speech"] })
+    expect(res.json().error).toMatchObject({ code: "quote_unsupported", supported: ["text-to-video", "generate-video", "video-to-video", "video-upscale", "edit-image", "ai-avatar", "cinematic-avatar", "still-to-video", "switchx", "lip-sync", "extend-video", "long-image", "split-into-layers", "suno-speech"] })
     await app.close()
   })
 

@@ -107,7 +107,7 @@ export async function voiceChangerComputeCredits(_body: unknown, req: FastifyReq
 }
 
 export async function voiceChangerRoutes(app: FastifyInstance) {
-  app.post("/v1/voice-changer", {
+  app.post("/v1/voice-changer", { config: { slowRoute: true },
     // The audio's length is read inside the guard (`beforePricing`), after its model and node doors.
     preHandler: creditGuard(() => VOICE_CHANGER_RATE_ID, {
       runModel: fixedRunModel(VOICE_CHANGER_MODEL_ID),

@@ -102,7 +102,7 @@ const PROMPTS: Record<Kind, (ctx: Record<string, unknown>) => PromptSpec> = {
 export async function llmSuggestDescriptionRoutes(app: FastifyInstance) {
   app.post(
     "/v1/llm-suggest-description",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard(() => CREDIT_IDENTIFIER, {
           runModel: fixedRunModel(SUGGEST_MODEL),

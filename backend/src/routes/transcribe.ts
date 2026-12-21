@@ -164,7 +164,7 @@ function transcribeCreditId(req: FastifyRequest, provider: string | undefined): 
 }
 
 export async function transcribeRoutes(app: FastifyInstance) {
-  app.post("/v1/transcribe", {
+  app.post("/v1/transcribe", { config: { slowRoute: true },
     // The engine id IS the credit identifier for every engine priced per
     // request (`elevenlabs-stt`, `whisper`, `incredibly-fast-whisper` in
     // STATIC_CREDIT_COSTS + model_pricing); Nemotron's is its per-minute id,

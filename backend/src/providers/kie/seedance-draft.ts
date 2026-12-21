@@ -1,5 +1,5 @@
 import { ALTERNATE_ROUTE_DRAFT_MESSAGE, ALTERNATE_ROUTE_REF_PREFIX } from "../../lib/alternate-route-request.js"
-import { SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION } from "@nodaro/shared/model-catalog"
+import { SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_MODELS, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { KieError, runKieTask, type ProgressCallback } from "./client.js"
@@ -7,16 +7,21 @@ import type { KieSendCheck } from "./content-check-fields.js"
 import { seedance25OutputFormat } from "./video.js"
 import { seedanceDraftFinalizeCostUsd } from "./seedance-cost.js"
 import { kieRecordedCost } from "./billed-cost.js"
+import { longRenderPollAttempts } from "./long-render.js"
+import { MAX_POLL_ATTEMPTS_VIDEO } from "./poll-delay.js"
 import type { ProviderCostBasis } from "../../lib/job-cost-basis.js"
 
 /**
  * Seedance 2.5 Draft finalize on KIE: a SEPARATE market task that re-renders a
  * draft (made with `input.draft: true` on `bytedance/seedance-2-5`) as the same
- * take at 1080p. Nothing creative is re-sent — the task names the draft and
- * nothing else; seed, prompt, references, duration and audio are the draft's.
+ * take at 1080p or 4K. Nothing creative is re-sent — the task names the draft
+ * and nothing else; seed, prompt, references, duration and audio are the draft's.
  *
- * Wire contract (paid probes, 2026-10-12):
- *  - only `1080p` is accepted;
+ * Wire contract (paid probes, 2026-10-12 and 2026-12-21):
+ *  - `resolution` takes `1080p` and `4k` (the 4K finish, decided 2026-12-19:
+ *    a 4 s draft's 4K finish rendered in 92 s, a 3840×2160 HEVC Main 10 file,
+ *    BT.709 SDR, about 50 Mb/s — kept as the original beside a browser-safe
+ *    preview, `lib/video-result-store.ts`);
  *  - `output_format` is REQUIRED in practice although the doc marks it optional
  *    (omitting it answers `500 "This field is required"`);
  *  - polls on the standard `/api/v1/jobs/recordInfo`.
@@ -27,10 +32,14 @@ export const SEEDANCE_DRAFT_FINALIZE_KIE_MODEL = "bytedance/seedance-2-5-draft"
 export const SEEDANCE_DRAFT_UNAVAILABLE_MESSAGE =
   "This Seedance draft can no longer be finalized — drafts are kept for about 7 days. Make a new draft and finalize it."
 
-export function buildSeedanceDraftFinalizeInput(draftTaskId: string, opts: { nsfwChecker?: boolean } = {}): Record<string, unknown> {
+export function buildSeedanceDraftFinalizeInput(
+  draftTaskId: string,
+  opts: { nsfwChecker?: boolean; resolution?: SeedanceDraftFinalizeSize } = {},
+): Record<string, unknown> {
   return {
     draft_task_id: draftTaskId,
-    resolution: SEEDANCE_DRAFT_FINALIZE_RESOLUTION,
+    // The size its finish renders at: 1080p unless 4K is asked (decided 2026-12-19).
+    resolution: opts.resolution ?? SEEDANCE_DRAFT_FINALIZE_RESOLUTION,
     output_format: seedance25OutputFormat(),
     // The draft's own filter choice: only sent when the draft asked for it, so
     // a finalize of any other draft is byte-identical.
@@ -59,7 +68,21 @@ export function isSeedanceDraftUnavailableError(err: unknown): boolean {
 const SEEDANCE_DRAFT_FINALIZE_SEND: KieSendCheck = { exempt: "renders a draft task of the job's own: no text, picture or video is sent" }
 
 /**
- * Run the finalize task for `draftTaskId` and return the 1080p clip. An expired
+ * How many times a finalize is polled: the standard wait at 1080p (a finish
+ * ran 44–58 s in the 1080p probes); at 4K, the wait a Seedance 2.5 render of
+ * the take's length at 4K gets (`SEEDANCE_2_5_RENDER_BUDGET`, models.ts) —
+ * the 4K finish of a 4 s draft rendered in 92 s (2026-12-21), well inside it,
+ * and a longer take is not measured. `renderSec`: the take's whole seconds,
+ * when known; unknown = the model's longest clip.
+ */
+export function seedanceDraftFinalizePollAttempts(resolution: SeedanceDraftFinalizeSize, renderSec?: number): number | undefined {
+  if (resolution !== "4k") return undefined
+  return longRenderPollAttempts(SEEDANCE_DRAFT_MODELS[0], { resolution, duration: renderSec !== undefined && renderSec > 0 ? renderSec : 0 }, MAX_POLL_ATTEMPTS_VIDEO)
+}
+
+/**
+ * Run the finalize task for `draftTaskId` and return the finished clip (1080p,
+ * or 4K when `resolution` is "4k"). An expired
  * or unknown draft fails DETERMINISTICALLY (no queue retry — the same id fails
  * the same way) with {@link SEEDANCE_DRAFT_UNAVAILABLE_MESSAGE}.
  *
@@ -76,6 +99,10 @@ export async function runSeedanceDraftFinalize(
     billing?: { billedSec: number; hasRefVideo: boolean }
     /** The node's filter choice, carried from the draft: the finalize must not drop it. */
     nsfwChecker?: boolean
+    /** The size it renders at; absent = 1080p (decided 2026-12-19). */
+    resolution?: SeedanceDraftFinalizeSize
+    /** The take's whole seconds, which a 4K finish's wait is sized on. */
+    renderSec?: number
   } = {},
 ): Promise<{ url: string; kieTaskId?: string; providerMs?: number; cost?: number; costBasis?: ProviderCostBasis }> {
   // A draft the alternate route made holds the route's own reference
@@ -84,17 +111,18 @@ export async function runSeedanceDraftFinalize(
   if (draftTaskId.startsWith(ALTERNATE_ROUTE_REF_PREFIX)) {
     throw new DeterministicJobError(ALTERNATE_ROUTE_DRAFT_MESSAGE)
   }
+  const resolution = opts.resolution ?? SEEDANCE_DRAFT_FINALIZE_RESOLUTION
   try {
     const r = await runKieTask(
       SEEDANCE_DRAFT_FINALIZE_KIE_MODEL,
-      buildSeedanceDraftFinalizeInput(draftTaskId, { nsfwChecker: opts.nsfwChecker }),
+      buildSeedanceDraftFinalizeInput(draftTaskId, { nsfwChecker: opts.nsfwChecker, ...(resolution !== SEEDANCE_DRAFT_FINALIZE_RESOLUTION ? { resolution } : {}) }),
       SEEDANCE_DRAFT_FINALIZE_SEND,
-      undefined,
+      seedanceDraftFinalizePollAttempts(resolution, opts.renderSec),
       opts.onProgress,
       {
         ...opts.reconcile,
         modelKey: SEEDANCE_DRAFT_FINALIZE_PROVIDER,
-        dimensions: { resolution: SEEDANCE_DRAFT_FINALIZE_RESOLUTION },
+        dimensions: { resolution },
       },
     )
     const url = r.resultJson.resultUrls?.[0] ?? r.resultJson.videoUrl
@@ -104,7 +132,7 @@ export async function runSeedanceDraftFinalize(
       kieTaskId: r.taskId,
       providerMs: r.providerMs,
       // The task's bill when its record states it, else the render's figure from its seconds.
-      ...(opts.billing ? kieRecordedCost(r.rawRecordInfo, seedanceDraftFinalizeCostUsd(opts.billing.billedSec, opts.billing.hasRefVideo), "formula") : {}),
+      ...(opts.billing ? kieRecordedCost(r.rawRecordInfo, seedanceDraftFinalizeCostUsd(opts.billing.billedSec, opts.billing.hasRefVideo, resolution), "formula") : {}),
     }
   } catch (err) {
     if (isSeedanceDraftUnavailableError(err)) {

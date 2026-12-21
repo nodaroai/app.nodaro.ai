@@ -189,6 +189,12 @@ describe("trends resource", () => {
     expect(Object.fromEntries(call(fetchMock, 1).url.searchParams)).toEqual({ locale: "he" })
   })
 
+  it("keeps the Wave Prime choice and delivered sizes", async () => {
+    const prime: TrendDetail = { ...detail, engine: "nodaro-wave-prime", engineName: "Nodaro Wave Prime", deliveredResolution: true, resolutions: ["480p", "720p", "1080p", "4k"] }
+    const fetchMock = vi.fn().mockReturnValue(mockOk({ data: prime }))
+    await expect(make(fetchMock).trends.get("dance-off")).resolves.toMatchObject(prime)
+  })
+
   it("get returns a Nodaro Pulse trend's engine, its name and its resolutions (no draft)", async () => {
     const lite: TrendDetail = { ...detail, engine: "nodaro-pulse", engineName: "Nodaro Pulse", resolutions: ["720p", "1080p"] }
     const fetchMock = vi.fn().mockReturnValue(mockOk({ data: lite }))

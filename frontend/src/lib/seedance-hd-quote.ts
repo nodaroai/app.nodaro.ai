@@ -17,6 +17,11 @@
  * - the draft EXISTS (the run only finalizes it): a key naming its task id,
  *   priced exactly by the same endpoint — the figure the node's pill shows.
  *
+ * Every one is priced at the size the finalize renders at (`quote.resolution`:
+ * 1080p, or 4K when a Seedance 2.5 HD node asks for it, decided 2026-12-19):
+ * the no-reference row is already sized (`seedance-2-5-hd:{N}s:4k`), and a 4K
+ * key carries its size; a 1080p id is what it was before 4K existed.
+ *
  * Undefined for any other node, and for a finalize with no draft wired: it is
  * priced as before.
  */
@@ -39,7 +44,7 @@ export function seedanceHdQuoteIdFor(
 ): string | undefined {
   const quote = seedanceFinalizeDraftQuote(node, nodes, edges, rerunIds)
   if (!quote) return undefined
-  if (quote.kind === "existing") return seedanceHdDraftKey(quote.taskId)
+  if (quote.kind === "existing") return seedanceHdDraftKey(quote.taskId, quote.resolution)
   if (!quote.hasRefVideo) return quote.creditId
   const draft = quote.draft as WorkflowNode
   const request = seedanceRefQuoteRequest(draft, nodes, edges, rerunIds) ?? unwiredVideoToVideoDraft(draft, nodes, edges)
@@ -52,7 +57,7 @@ export function seedanceHdQuoteIdFor(
     referenceTaskType: request.referenceTaskType,
     referenceVideoUrls: request.referenceVideoUrls,
     unknownReferenceVideos: request.unknownReferenceVideos,
-  })
+  }, quote.resolution)
 }
 
 /**

@@ -133,3 +133,38 @@ describe("a finalize of a draft that exists", () => {
     expect(isModelUnpriced(DRAFT_KEY)).toBe(lasting)
   })
 })
+
+/**
+ * A 4K finish (decided 2026-12-19) is asked at its size — `targetResolution:
+ * "4k"` beside the same draft — and cached apart from the 1080p one, which is
+ * asked exactly as before (no size sent).
+ */
+describe("a 4K finish", () => {
+  it("a planned draft's 4K key asks with the size beside the same planned draft; the 1080p key asks as before", async () => {
+    const key4k = seedanceHdQuoteKey(PLANNED, "4k")
+    await prefetchModelCreditCosts([KEY, key4k])
+    expect(api.hd).toHaveLength(2)
+    expect(api.hd).toEqual(expect.arrayContaining([{ plannedDraft: PLANNED }, { plannedDraft: PLANNED, targetResolution: "4k" }]))
+    expect(api.batch).toEqual([])
+    expect(getCachedModelCredits(key4k)).toBe(4324)
+  })
+
+  it("an existing draft's 4K key asks with the size, into its own entry; the 1080p entry is untouched", async () => {
+    const key4k = seedanceHdDraftKey("task-draft", "4k")
+    await prefetchModelCreditCosts([key4k])
+    expect(api.hd).toEqual([{ taskId: "task-draft", targetResolution: "4k" }])
+    expect(api.batch).toEqual([])
+    expect(getCachedModelCredits(key4k)).toBe(4324)
+    expect(queryClient.getQueryData(queryKeys.credits.seedanceHdDraft("task-draft", "4k"))).toEqual({ credits: 4324, minimum: false })
+    expect(getCachedModelCredits(DRAFT_KEY)).toBeUndefined()
+    expect(queryClient.getQueryData(queryKeys.credits.seedanceHdDraft("task-draft"))).toBeUndefined()
+  })
+
+  it("a refused 4K draft is remembered under its own key only", async () => {
+    api.refuse = "not_a_draft"
+    const key4k = seedanceHdDraftKey("task-draft", "4k")
+    await prefetchModelCreditCosts([key4k])
+    expect(isModelUnpriced(key4k)).toBe(true)
+    expect(isModelUnpriced(DRAFT_KEY)).toBe(false)
+  })
+})

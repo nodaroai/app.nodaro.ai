@@ -18,6 +18,7 @@ import {
   exhaustionKieFallback,
   exhaustionKieStreamFallback,
   serveIfDirectLatched,
+  streamWithDirectFirstFallback,
   streamWithExhaustionFallback,
   withExhaustionFallback,
 } from "./exhaustion-fallback.js"
@@ -363,12 +364,16 @@ async function streamOnLanes(
     // its `input_json_delta` fragments), so a structured stream no longer has
     // to go direct — only what KIE cannot honour does.
     if (claudeDirectFirst(model, req)) {
-      return streamWithExhaustionFallback(
+      // As llmComplete's direct-first branch: any direct failure before the
+      // first token is served from KIE (a platform refusal included), never
+      // after a token, nor once the caller's signal fired (its stop or its deadline).
+      return streamWithDirectFirstFallback(
         { modelId: model.id, primary: "direct-anthropic stream", fallback: "kie stream" },
         "anthropic",
         (cb) => streamAnthropicDirect(model, req, cb, signal),
         exhaustionKieStreamFallback(model, req, signal),
         onToken,
+        signal,
       )
     }
     // Fall back only if KIE fails BEFORE any token reached the caller — after

@@ -56,6 +56,8 @@ import type { SimpleNode } from "../../services/workflow-engine/types.js"
  */
 const NON_BAND_CREDIT_STRINGS: Readonly<Record<string, string>> = {
   "apply-edl": "per-minute",
+  // The entire audio track sets the render length, with no fixed upper price.
+  "still-to-video": "per-minute",
   // Priced per clip from the clip's own model and length at admission; there is no fixed band to state.
   "ugc-clip": "per-clip",
   "speaker-view": "per-minute",

@@ -1057,6 +1057,14 @@ describe("CreditsService", () => {
 
     // Decided 2026-11-18: Audio Isolation is quoted per started 10 seconds of
     // the audio its wire gives; with no length known, the 30-minute cap.
+    it("prorates the still render at the wired audio length before rounding", () => {
+      const audio = { id: "a", type: "upload-audio", data: { url: "https://m.test/voice.mp3", metadata: { durationSeconds: 25 } } }
+      const wire = [{ source: "a", target: "x", targetHandle: "audio" }]
+      const video = { id: "x", type: "still-to-video", data: { resolution: "4K" } }
+      expect(CreditsService.estimateWorkflowBaseCredits([video, audio], wire)).toBe(3)
+      expect(CreditsService.estimateWorkflowBaseCredits([video])).toBe(6)
+    })
+
     it("resolves audio-isolation per started 10 seconds of the wired audio, else the 30-minute cap", () => {
       const upload = (sec: number) => ({ id: "a", type: "upload-audio", data: { url: "https://m.test/voice.mp3", metadata: { durationSeconds: sec } } })
       const wire = [{ source: "a", target: "x", targetHandle: "audio" }]

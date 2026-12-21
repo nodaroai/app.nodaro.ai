@@ -1826,7 +1826,7 @@ export const VIDEO_UPSCALE_PROVIDERS = [
   "veo-1080p",
   "veo-4k",
   // Seedance 2.5 Draft finalize: re-renders a Seedance 2.5 DRAFT (by its task
-  // id) as the same take at 1080p. See seedance-draft.ts.
+  // id) as the same take at 1080p or 4K. See seedance-draft.ts.
   "kling-4-5-preview-hd",
   "seedance-2-5-hd",
   // Nodaro Video Upscale: any clip up to 60 s / 50 MB into a 1080p, 2K or 4K
@@ -3458,7 +3458,10 @@ function deriveGvpSupportedProviders(): VideoGenProvider[] {
         // router (see VIDEO_PROVIDERS_WITHOUT_DISPATCH).
         !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(m.id) &&
         // ...and the catalog does not leave it out of the pro set, with its reason (MAGI-2).
-        m.gvpExcluded === undefined,
+        m.gvpExcluded === undefined &&
+        // ...and it is not served only by a route: the pro engine sends its segments itself,
+        // with no route decision for them, so such a model could only fail there.
+        m.routeOnly !== true,
     )
     .map((m) => m.id as VideoGenProvider)
 

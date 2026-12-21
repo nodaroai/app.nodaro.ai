@@ -286,7 +286,7 @@ export {
 } from "./utility-wire-length"
 export { LENGTH_RECORDING_VIDEO_NODE_TYPES, lengthFollowingBoundSec, RECORDED_OUTPUT_LENGTH_NODE_TYPES, withoutRecordedVideoLength, type VideoRunRequest } from "./length-following-video"
 export { seedanceTaskTypeAsRun, wiredReferenceVideoSec, type SeedanceTaskTypeAsRun } from "./seedance-task-type-as-run"
-export { seedanceFinalizeDraftQuote, type SeedanceFinalizeDraftOptions, type SeedanceFinalizeDraftQuote } from "./seedance-draft-finalize-estimate"
+export { seedanceFinalizeDraftQuote, seedanceFinalizeResolutionOfNode, type SeedanceFinalizeDraftOptions, type SeedanceFinalizeDraftQuote } from "./seedance-draft-finalize-estimate"
 export { videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo } from "./video-overlay-pricing"
 export { AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, TAIL_RECIPE_WINDOWS, generatedVideoRenderedSec, generateVideoProClampedSec, generateVideoProLengthSec, isTailRecipeProvider, longestModelClipSec, referenceClipOutputSec, referenceClipWorstCaseSec, pixverseExtendSeconds, tailRecipeSeconds, videoProviderRenderedSec, type GeneratedVideoLengthOptions } from "./generated-video-length"
 export { AUDIO_LENGTH_RULES, CLIP_REMAKING_KEPT_LENGTH_TYPES, DYNAMIC_VIDEO_OUTPUT_TYPES, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, PASS_THROUGH_VIDEO_TYPES, SLIDESHOW_MAX_IMAGES, VIDEO_LENGTH_RULES, VIDEO_LENGTH_UNBOUNDED_REASONS, knownOutputLength, lengthRuleOf, longestCatalogVideoSec, longestClipOfVideoModels, motionTransferCeilingSec, seedanceEditChargedLength, usecaseLength, wireKindOf, type OutputLengthContext, type MeasuredFileReading, type OutputLengthNode, type OutputLengthRule, type OutputWireInput, type OutputWireKind, type OutputWireLength } from "./video-output-length"
@@ -1235,7 +1235,9 @@ export { REPLACE_AUDIO_CREDIT_IDS, REPLACE_AUDIO_LEVERS, REPLACE_AUDIO_MODES, RE
 // Generate 3D Scene's brief limit and the plan check's warning codes, shared by the server and the editor.
 export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "./scene3d-authoring"
 // The video models an alternate route may be chosen for, and the price ids their routed runs are priced on (the one list the server and the editor read).
-export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
+export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
+export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
+export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
   ROUTE_CHOICE_FIELD_SETTINGS,
@@ -1288,3 +1290,4 @@ export {
 export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobText, withCollectionReadText } from "./collection-read-output"
 // The MCP clients Nodaro names and how each is recognised (the one table the MCP Conversations list, its source filter and the editor's labels read).
 export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT_PRODUCTS, MCP_UNKNOWN_APP_CONNECTION_NAME, mcpClientProductById, mcpClientSource, type McpClientProduct, type McpClientSignals, type McpClientSource } from "./mcp-client-products"
+export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"

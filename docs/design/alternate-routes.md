@@ -945,3 +945,146 @@ the row alone.
 `reportImageRouteSettled` tells the route service what was charged and what it
 billed, for a job the route delivered, in either price mode. Nothing is read
 when no route service listens.
+
+## Models served only by a route
+
+Some models have no default provider at all: the platform has no request of its
+own for them, and only a deployment's route can run them. The catalog marks
+such a model `routeOnly: true` (video and image; decided 2026-12-21), and
+everything below follows from that one flag, read through one place
+(`isRouteOnlyModel`, `@nodaro/render-rules` `route-only.ts`). No other list of
+these ids exists. `backend/src/__tests__/route-only-catalog.test.ts` holds the
+flag both ways: a model marked `routeOnly` has no default provider's config and
+is declared by no default provider, and a text-or-image-to-video or
+text-or-image-to-image model that no default provider declares is marked
+`routeOnly` (or is a house model). A video model marked `routeOnly` has a row of
+its own in the platform's `ROUTE_ONLY_VIDEO_ROUTES` (`@nodaro/render-rules`
+`route-only-video-routes.ts`, keyed by id, as the listed routable models' rows
+are): the request an unset setting is asked at, and whether a run is billed on
+its reference videos' seconds, since there is no default request to mirror. The
+row's length must be the model's own `defaultDuration`, so an unset length is
+asked at the length it is priced at. The catalog check fails a video model
+without a row, a row for any other id, and a mode the route send does not carry
+yet (a video edit, an extend, an upscale) until its send is built. It also fails
+a model that offers a setting its route request has no field for (a seed
+without `noSeed`, a frame rate, HDR, web search, a set of several images)
+(`routeOnlyLeverCatalogIssues`, backend `lib/route-only-levers.ts`).
+
+**Where it is offered.** The model is a model here only where the
+deployment's route service is loaded and says it serves it
+(`servesRouteOnly(id)`, with the members a run needs: the send, the status
+read and the platform-priced admission; `lib/route-only-served.ts`). No routing
+setting has to be saved: the model has no other provider, so the route is its
+only one, on every environment where the service serves it. The house rule's
+judgment (`isModelDenied`, `lib/surface-deny.ts`) withholds it everywhere else,
+exactly as it withholds an unserved house model: hidden from every listing,
+menu and model list, and a saved workflow node that names it keeps the model
+but is refused before anything is held. Community and Business load no plugin,
+so nothing is served there. The orchestrator learns the served ids from its
+API with the house models' (`/v1/house-models/internal/served`). The editor
+withholds the model before the availability answer arrives, as it does a house
+model. An admin can still switch the model off (Admin → Models), which hides it
+like any other model. It never counts as a model restriction
+(`modelRestrictionConfigured` stays off).
+
+**What it is run on.** Its runs are held only on the steps its route send
+carries: text and image to video (and a voiced video, for a model that takes
+its dialogue track as reference audio), a picture and a picture from pictures.
+Every other step is refused before anything is held (`422
+route_cannot_take_request`, `reason: "step_not_offered"`): a lip sync, an
+extend, an edit, a Generate Video Pro or Edit Video Pro run, a character's,
+object's, creature's or location's picture, a hold no route admission sees (a
+metered hold, a step a pack covers), and a plugin's own picture render, which
+fails at once (`backend/src/lib/route-only-gate.ts`, asked by the run routes'
+credit guard, a workflow node's reservation, a pipeline stage's job and the
+internal reserve endpoint; the last two are holds no route admission sees, so
+they refuse such a model outright). The same gate is asked before anything
+runs, so a refusal comes as early as for a hidden choice: `POST /v1/quote`
+asks it of the run's own price id and job type, and the graph check
+(`backend/src/lib/route-choice-refusal.ts`, `nodeRouteOnlyRefusal`) asks it of
+each node as its hold will (the job its run is held under, its levers, its
+picture settings snapped as its payload snaps them, its mask), for every
+estimate (a listing's too: such a node never runs anywhere, so a publish
+whose saved settings make it is refused and a choice that makes it is left
+out), the orchestrator's pre-run check of every run (the graphs it nests and
+the components it runs included) and every app-run lane. The editor's menus
+offer such a model only on the nodes whose runs it carries
+(`routeOnlyOfferedOnNode`), and Generate Video Pro's model list leaves it out.
+
+**Its settings.** One table per kind (`backend/src/lib/route-only-levers.ts`)
+says what each setting a run may carry is, read by admission and by the send
+alike. A setting the model does not offer (another model's, left on a node
+switched from it: a Kling mode, a CFG scale, a fixed camera) is dropped, as a
+default request drops it, and the run goes ahead. A negative prompt is folded
+into the prompt as the default request folds it, on both sides. A setting the
+model offers that its route request has no field for is refused before the hold
+(`reason: "setting_not_offered"`, its answer naming the setting in `setting`);
+a key no rule knows fails the run at the send instead of being sent unjudged.
+
+**Its price.** A run is held exactly as any model's default run, at the
+model's own platform price; then the platform-priced admission above asks the
+route (`platformRoute`, `platformRouteImage`), and a route id stores the signed
+decision with `priceMode: "platform"`. The person is charged the platform's
+listed price, and the route's bill is recorded as a cost only. A deployment
+that saves an explicit route policy for the model (Admin → Video route) runs it
+at the route's own price instead, as for any routed model; a request that
+route-priced admission declines is refused before its hold (such a model never
+falls back), and a run the saved policy leaves to the platform-priced admission
+that the route does not take is refused after its hold, with the hold returned,
+since there is no default run to fall back to.
+
+**Its send.** The provider router hands every call that names such a model to
+the route-only provider (`providers/route-only`), by the flag, and never walks
+a provider chain for it. The video request is built straight from the call, with
+its settings judged by the table above, unset settings filled from the model's
+row with the length its price names, the voiced reading admission made (only
+the voiced-video lane's first send carries the dialogue track) and frames and
+references seated as admission asked the route about them (`video-request.ts`).
+The request then goes through the routed send exactly as a decided run's does
+(`takeAlternateRoute`, `takeImageRoute`). A later send of the same job (a voiced
+run's plain clip, a retry with a reworded prompt after a copyright refusal)
+asks the route again; a decline fails the run with its hold returned. A
+plugin's own video render (`tk.providers.textToVideo` / `imageToVideo`) is
+dispatched the same way.
+
+**No exit to a default provider.** Every point where a run of a routable model
+can reach its default provider is listed once, in `ROUTE_ONLY_EXITS`
+(`backend/src/lib/route-only-models.ts`), with how it is closed. Before the
+hold the model is refused (not offered here). After the hold, every way the run
+would otherwise stay on or return to a default provider fails it as a final
+failure with its credits returned:
+
+| Exit | Closed by |
+|---|---|
+| The platform-priced admission, video and image: no answer, a watch on a default run, a request it is never asked about | refused: the job fails and its hold is returned |
+| The orchestrator's pause after an admission it could not ask, video and image | never paused for such a model |
+| A route that answers non-exclusive | never falls back |
+| The provider chain | dispatched by the flag, never walked |
+| A plugin's render sent straight to the default video provider, or a plugin's picture render | the video render is dispatched by the flag; the picture render fails at once |
+| A setting no rule knows (one the model offers that the request cannot carry is refused before the hold) | the run fails before the route is asked |
+| A send the route did not take (no decision, no route service, a decision that steps aside, the legacy consult) | the run fails; nothing falls back |
+| The default request saved with the route's claim | never saved |
+| A routed run sent once more on the default provider | never retried there |
+| The recovery's resend, and the default-run gate | the gate is closed for such a model on every edition, asked of no service |
+| The image route's scope | the model is in it with no default provider's config |
+
+`backend/src/lib/__tests__/route-only-exits.test.ts` drives a test-only model
+through every listed exit against the real modules and fails when one reaches
+a default provider's send; a new exit does not compile without its driver.
+`route-only-refunds.test.ts` follows one exit per kind to the credits: the
+admission's own refusal and a failed send each release the reserved hold once,
+and nothing is charged.
+
+**What a route service owes for such a model.** A `true` from
+`servesRouteOnly(id)` obliges the service to answer the platform-priced
+admission for it with a route id whatever its saved routing says
+(`platformRoute` / `platformRouteImage`; a refusal ends the run, refunded),
+to want it at the platform's price (`platformRouteWanted` /
+`platformRouteImageWanted`), to take it exclusively, to start the request
+the platform built for it, and to take the same request again on a later send
+of the same job.
+
+**Concurrency.** Every job of such a model counts against one neutral name,
+`route-only-models` (`lib/concurrency-lanes/provider-of.ts`), whatever the
+job. Like any provider name, it has no ceiling until an admin sets one (Admin →
+Live usage → Settings).

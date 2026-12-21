@@ -1016,7 +1016,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `details` | string |  | The user's own words; mention a slot as {slot:&lt;key>}. At most 1000 characters. |
 | `preview` | boolean |  | true = a 4 s preview (when the trend's previewSec is 4). |
 | `resolution` | string |  | One of get_trend's resolutions (with its deliveredResolution, the size delivered); default its first. One of `480p`, `720p`, `1080p`, `4k`. |
-| `draft` | boolean |  | true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (a nodaro-pulse or Flash trend has none). Default false: plain. |
+| `draft` | boolean |  | true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (only nodaro-prism supports drafts). Default false: plain. |
 | `preview_job_id` | string |  | For a full run: the job id of the user's own preview of this trend; it may carry the preview's settings over. |
 
 ## `estimate_use_case`
@@ -3106,7 +3106,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `details` | string |  | The user's own words; mention a slot as {slot:&lt;key>}. At most 1000 characters. |
 | `preview` | boolean |  | true = a 4 s preview (when the trend's previewSec is 4). |
 | `resolution` | string |  | One of get_trend's resolutions (with its deliveredResolution, the size delivered); default its first. One of `480p`, `720p`, `1080p`, `4k`. |
-| `draft` | boolean |  | true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (a nodaro-pulse or Flash trend has none). Default false: plain. |
+| `draft` | boolean |  | true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (only nodaro-prism supports drafts). Default false: plain. |
 | `preview_job_id` | string |  | For a full run: the job id of the user's own preview of this trend; it may carry the preview's settings over. |
 | `session_id` | string |  | A generation session; accepted, not yet applied (runs are not filed into sessions yet). At least 1 character. |
 | `confirm` | boolean |  | true ONLY after the user accepted the quoted credits in this conversation. |
@@ -4135,7 +4135,7 @@ Needs `workflows:execute`.
 | `video_url` | string (URL) |  | Source video URL (required for topaz and nodaro-video-upscale). |
 | `video_asset_id` | string |  | Nodaro video job id (required for topaz and nodaro-video-upscale). |
 | `model` | string |  | Upscale model. Default topaz. One of `topaz`, `veo-1080p`, `veo-4k`, `kling-4-5-preview-hd`, `seedance-2-5-hd`, `nodaro-video-upscale`, `topaz-rhea`. |
-| `target_resolution` | string |  | topaz: 720p/1080p/4k (short side; 2k is refused); nodaro-video-upscale: transparent 720p/1080p/2k/4k, sharp 1080p/2k/4k (720p runs at 1080p). Default 1080p. One of `720p`, `1080p`, `2k`, `4k`. |
+| `target_resolution` | string |  | topaz: 720p/1080p/4k (short side; 2k is refused); nodaro-video-upscale: transparent 720p/1080p/2k/4k, sharp 1080p/2k/4k (720p runs at 1080p); seedance-2-5-hd: 1080p/4k (any other size runs at 1080p). Default 1080p. One of `720p`, `1080p`, `2k`, `4k`. |
 | `mode` | string |  | nodaro-video-upscale only: transparent (default) or sharp. One of `transparent`, `sharp`. |
 | `target_fps` | integer |  | topaz: output fps. Default: the source's. From 15 to 60. |
 | `upscale_factor` | string |  | Legacy; use target_resolution. One of `1`, `2`, `4`. |

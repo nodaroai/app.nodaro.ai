@@ -4,7 +4,7 @@ import { pollClipMeasure, type ClipMeasureAnswer, type MeasuredClipAnswer } from
 import { usecaseContinuePath, usecaseDescriptor, type SpeakerViewWireSettings, type UgcEstimateInput, type UgcEstimatePart, type UgcReuseClaim, type UseCaseNodeType } from "@nodaro/render-rules"
 import { createClient } from "@/lib/supabase"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
-import type { VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
+import type { SeedanceDraftFinalizeSize, VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
 import {
   DEFAULT_SUNO_MODEL,
   FLUX_LORA_CHARACTER_MODEL_ID,
@@ -3401,7 +3401,7 @@ export interface GenerateVideoOptions {
    *  reads it once and ignores it for every other model. */
   fps?: number | string
   /** Seedance Draft (draft-capable models only): a 480p draft the
-   *  `seedance-2-5-hd` Video Upscale can finalize as the same take at 1080p. */
+   *  `seedance-2-5-hd` Video Upscale can finalize as the same take at 1080p or 4K. */
   draft?: boolean
   /** Seedance 2.5: what the reference media is for (`reference` / `edit` /
    *  `extend`). Absent = Auto: nothing is sent and the model reads the prompt.
@@ -7072,7 +7072,8 @@ export async function motionTransferApi(
 export async function videoUpscaleApi(opts: {
   videoUrl?: string
   /** Topaz: the output resolution (the frame's short side); Nodaro Video
-   *  Upscale: the output box (1080p, 2k or 4k). */
+   *  Upscale: the output box (1080p, 2k or 4k); Seedance 2.5 HD: "4k" for a
+   *  4K finish (absent = 1080p, the request it always was). */
   targetResolution?: VideoUpscaleResolution
   /** Topaz: the output frame rate (15–60); absent = the source's own rate. */
   targetFps?: number
@@ -12009,19 +12010,27 @@ export type SeedancePlannedDraftRequest = Pick<
 >
 
 /**
- * Credits to finalize a Seedance 2.5 draft at 1080p (Video Upscale →
- * Seedance 2.5 HD). Name the draft (`taskId` — what the run sends — or
- * `sourceJobId`) for the exact price its run reserves; with none named, a
- * `plannedDraft` (a draft this run makes) for the finalize at the length that
- * draft's run reserves for; with neither, the lowest price any draft can
- * finalize for (`minimum: true`). A draft the run would refuse throws with the
- * run's own error code.
+ * Credits to finalize a Seedance 2.5 draft (Video Upscale → Seedance 2.5 HD)
+ * at 1080p, or at 4K with `targetResolution: "4k"` (decided 2026-12-19). Name
+ * the draft (`taskId` — what the run sends — or `sourceJobId`) for the exact
+ * price its run reserves; with none named, a `plannedDraft` (a draft this run
+ * makes) for the finalize at the length that draft's run reserves for; with
+ * neither, the lowest price any draft can finalize for (`minimum: true`). A
+ * draft the run would refuse throws with the run's own error code. The size is
+ * sent only at 4K, so a 1080p request is the one it always was.
  */
 export async function estimateSeedanceHdCredits(
-  draft: { readonly minimumProvider?: "kling-4-5-preview-hd"; readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
+  draft: {
+    readonly minimumProvider?: "kling-4-5-preview-hd"
+    readonly taskId?: string
+    readonly sourceJobId?: string
+    readonly plannedDraft?: SeedancePlannedDraftRequest
+    readonly targetResolution?: SeedanceDraftFinalizeSize
+  } = {},
 ): Promise<{ credits: number; minimum: boolean }> {
+  const { targetResolution, ...named } = draft
   const result = await apiJson<{ data: { credits: number; minimum: boolean } }>("/v1/credits/seedance-hd-estimate", {
-    body: { ...draft },
+    body: { ...named, ...(targetResolution === "4k" ? { targetResolution: "4k" } : {}) },
     label: "apiErr.estimateVideoCredits",
   })
   return result.data
@@ -12737,7 +12746,7 @@ export interface AdminTrendData {
   /** The source crop in the making or failed (hidden; written only by the crop routes, kept by a draft save). */
   sourceCrop?: { aspect: AdminTrendCropAspect; position: number; fromUrl: string; startedAt: string; by: string; error?: { code: string; message: string; at: string } }
   /** The video engine every run uses (hidden choice, public result). Absent = `"seedance-2-5"`. */
-  engine?: AdminTrendEngine
+  engine?: AdminTrendModel
   /** The trend runs on its engine's Flash choice (Nodaro Prism Flash, Nodaro Pulse Flash). Absent = the engine itself. */
   flash?: true
   /** Kling 4 only: how a run fits the clip to whole seconds (hidden). Absent = `"cut-end"`. */
@@ -12900,12 +12909,13 @@ export type CastSwapPulseReferenceAudioByResolution = Partial<Record<CastSwapPul
  * An engine by its INTERNAL id (admin only), the shared list's
  * (`CAST_SWAP_ENGINES`): Seedance 2.5 (Nodaro Prism: 480p draft, 720p, 1080p),
  * Kling 4 (Nodaro Pulse: 720p, 1080p; no draft) or `happywan` (Nodaro Wave:
- * 480p, 720p, 1080p; no draft). What a trend version stores, and the
- * `internal` of each engine an admin view lists. The trend editor offers
- * Nodaro Prism and Nodaro Pulse only. People see the public ids
+ * 480p, 720p, 1080p; no draft). The `internal` of each engine an admin view lists. People see the public ids
  * (`NodaroMotionEngine`).
  */
 export type AdminTrendEngine = import("@nodaro/shared/models").CastSwapEngine
+
+/** Trends distinguish Wave Prime from Wave even though both use the same engine defaults. */
+export type AdminTrendModel = AdminTrendEngine | "nodaro-wave" | "nodaro-wave-prime"
 
 /** Video Remake's public engine ids, as every user-facing response names them: the shared list's (`NODARO_MOTION_ENGINES`). */
 export type NodaroMotionEngine = import("@nodaro/shared/models").NodaroMotionEngine
@@ -13063,8 +13073,8 @@ export interface AdminTrendRun {
    * run before the choice); an older server answered the internal id or an
    * earlier public id.
    */
-  engine?: NodaroMotionEngine | NodaroMotionLegacyEngine | AdminTrendEngine
-  /** Its name, "Nodaro Prism" or "Nodaro Pulse" (absent from an older server). */
+  engine?: NodaroMotionEngine | NodaroMotionLegacyEngine | AdminTrendModel
+  /** The saved choice’s name, including Wave Prime (absent from an older server). */
   engineName?: string
   videoUrl: string | null
   posterUrl: string | null

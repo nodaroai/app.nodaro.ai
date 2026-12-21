@@ -76,7 +76,7 @@ function creditIdOf(req: FastifyRequest): string {
 }
 
 export async function audioSeparationRoutes(app: FastifyInstance) {
-  app.post("/v1/audio-separation", {
+  app.post("/v1/audio-separation", { config: { slowRoute: true },
     // Demucs (the catalog's `audio-separation`), or Seed Audio 1.5 when the body names it.
     preHandler: [measureSeedAudioPreHandler, creditGuard((req) => creditIdOf(req), {
       runModel: (req) => resolvedModelOfJob("audio-separation", rawBodyRecord(req)),

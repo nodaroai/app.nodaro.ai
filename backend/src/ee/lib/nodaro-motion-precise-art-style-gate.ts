@@ -15,6 +15,7 @@
  * step Off) need no engine: saving them can always take a change back.
  */
 import { engineTakesPreciseArtStyle } from "../../lib/nodaro-motion-precise-art-style.js"
+import { waveModesEnabled } from "../../lib/video-remake-wave.js"
 import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { TREND_PUBLISH_ENVIRONMENTS, type EngineEnvironment } from "./engine-environments.js"
 
@@ -40,7 +41,7 @@ export const WAVE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE = "Nodaro Wave takes no art
 export const PRECISE_ART_STYLE_REFUSED_FOR: EngineEntryRefusals = {
   "nodaro-prism": null,
   "nodaro-pulse": PULSE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE,
-  "nodaro-wave": WAVE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE,
+  get "nodaro-wave"() { return waveModesEnabled() ? null : WAVE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE },
 }
 
 /** The row's refusal while `noEnvironmentRunsPreciseArtStyle`. */

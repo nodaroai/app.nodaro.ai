@@ -8,7 +8,7 @@ import { LlmAdvancedModeUnavailableError, LlmPlatformExhaustedError } from "../l
 import { directLaneLatch } from "../llm-platform-exhaustion.js"
 import { anthropicDirectUsable, anthropicKeySet, kieKeySet } from "./anthropic-availability.js"
 import { callKie, streamKie } from "./kie-lane.js"
-import { serveFromFallback, type LaneFallbackCtx } from "./lane-fallback.js"
+import { laneFallbackAllowed, serveFromFallback, type LaneFallbackCtx } from "./lane-fallback.js"
 import { KIE_INLINE_DATA_URL_MAX_CHARS } from "../kie-inline-image.js"
 import type { LlmContentBlock, LlmRequest, LlmResponse } from "./types.js"
 
@@ -140,6 +140,41 @@ export async function streamWithExhaustionFallback(
     return await primary((chunk) => { emitted = true; onToken(chunk) })
   } catch (err) {
     if (emitted || !kie || !(err instanceof LlmPlatformExhaustedError)) throw err
+    return serveFromFallback(ctx, err, () => kie(onToken))
+  }
+}
+
+/**
+ * A direct-first stream's lanes: the direct lane, then KIE for ANY failure
+ * before the first token reached the caller — as the one-shot call's
+ * direct-first branch does (`withFallback` in router.ts), not only for a
+ * platform-account refusal ({@link streamWithExhaustionFallback}, a pinned
+ * call's rule). A latched direct lane is skipped ({@link serveIfDirectLatched}).
+ *
+ * Never re-asked on KIE:
+ *  - after a token reached the caller (the stream is tainted: a restart would
+ *    repeat what was already sent);
+ *  - once the caller's `signal` has fired, for any reason: a caller's stop
+ *    wants no answer, and a deadline that ran out leaves no time for one (a
+ *    second lane would start a call nobody waits for);
+ *  - a failure {@link laneFallbackAllowed} keeps (a cap stop, a refusal, a
+ *    stopped stream).
+ */
+export async function streamWithDirectFirstFallback(
+  ctx: LaneFallbackCtx,
+  provider: string,
+  primary: (onToken: (chunk: string) => void) => Promise<LlmResponse>,
+  kie: ((onToken: (chunk: string) => void) => Promise<LlmResponse>) | undefined,
+  onToken: (chunk: string) => void,
+  signal?: AbortSignal,
+): Promise<LlmResponse> {
+  const latched = serveIfDirectLatched(ctx, provider, kie && (() => kie(onToken)))
+  if (latched) return latched
+  let emitted = false
+  try {
+    return await primary((chunk) => { emitted = true; onToken(chunk) })
+  } catch (err) {
+    if (emitted || !kie || signal?.aborted === true || !laneFallbackAllowed(err)) throw err
     return serveFromFallback(ctx, err, () => kie(onToken))
   }
 }

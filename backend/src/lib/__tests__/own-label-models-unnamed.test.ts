@@ -30,8 +30,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const LIB = join(REPO, "backend/src/lib")
 const PROVIDERS = join(REPO, "backend/src/providers")
 
-/** Folders under the provider clients that hold shared code by medium, not a provider's client. */
-const NOT_A_PROVIDER = new Set(["__tests__", "audio", "image", "video", "script", "rss", "nodaro"])
+/**
+ * Folders under the provider clients that hold shared code by medium, not a provider's client;
+ * and `route-only`, the dispatch of the models served only by a route, which holds no upstream
+ * client (it hands every run to the deployment's route).
+ */
+const NOT_A_PROVIDER = new Set(["__tests__", "audio", "image", "video", "script", "rss", "nodaro", "route-only"])
 
 /** The provider names: one client folder each under `backend/src/providers/`. */
 const PROVIDER_NAMES: readonly string[] = readdirSync(PROVIDERS, { withFileTypes: true })

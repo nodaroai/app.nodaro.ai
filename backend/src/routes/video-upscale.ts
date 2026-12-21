@@ -6,8 +6,9 @@
  *   holds its output-gigapixel ceiling, charged the units Replicate reports)
  * - VEO 1080p (taskId-based, from completed VEO generation)
  * - VEO 4K (taskId-based, from completed VEO generation)
- * - Seedance 2.5 HD (from draft): the 1080p finalize of a Seedance 2.5 DRAFT —
- *   the same take re-rendered at 1080p (taskId- or sourceJobId-based)
+ * - Seedance 2.5 HD (from draft): the finalize of a Seedance 2.5 DRAFT — the
+ *   same take re-rendered at 1080p, or at 4K when `targetResolution` is "4k"
+ *   (decided 2026-12-19; taskId- or sourceJobId-based)
  * - Topaz Rhea (via fal): the clip scaled (1–4×) so its short side reaches
  *   720p / 1080p / 4K, at its own frame rate and length, as H.264. Priced per
  *   second of the clip by the target (measured before anything is held; the
@@ -21,6 +22,8 @@
  * - videoUrl: Source video to upscale — required for Topaz
  * - targetResolution: Topaz "720p" | "1080p" | "4k" (short side), default 1080p
  *   — any other value is a 400, for every provider but Nodaro Video Upscale;
+ *   Seedance 2.5 HD "1080p" (the default) | "4k", and a value it does not take
+ *   (720p) runs at its default, as it did before it took 4K;
  *   Nodaro Video Upscale "1080p" | "2k" | "4k" (an output box), default 1080p,
  *   and a value it does not take (720p) runs at its default
  *   (`nodaroVideoUpscaleModeTierOf`, from the catalog); in transparent mode
@@ -88,6 +91,7 @@ import {
   resolveSeedanceDraftFinalize,
   seedanceDraftFinalizeBaseCredits,
   seedanceDraftFinalizeBilledSec,
+  seedanceFinalizeAskedResolution,
 } from "../lib/seedance-draft-finalize.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 import { DEFERRABLE_UPSCALE_PROVIDERS, DEFER_SETTLEMENT_INPUT_KEY, DEFER_SETTLEMENT_RULE_INPUT_KEY, deferSettlementHonoured } from "../lib/deferred-child-request.js"
@@ -418,6 +422,8 @@ async function seedanceDraftFinalizePreHandler(req: FastifyRequest, reply: Fasti
     // Only a worker-side handler's own request may finalize a child job
     // (Cast Swap's Full Quality upscale of its edit child).
     allowChildSource: mayUseChildJobAsSource(req),
+    // The size its finish renders at: 4K when asked, else 1080p (decided 2026-12-19).
+    resolution: seedanceFinalizeAskedResolution(body),
   })
   if (!resolved.ok) {
     return reply.status(resolved.status).send({ error: { code: resolved.code, message: resolved.message } })
@@ -473,7 +479,7 @@ export const videoUpscalePricing: RoutePricing = {
 }
 
 export async function videoUpscaleRoutes(app: FastifyInstance) {
-  app.post("/v1/video-upscale", {
+  app.post("/v1/video-upscale", { config: { slowRoute: true },
     preHandler: [...videoUpscalePricing.prechecks, creditGuard(videoUpscalePricing.modelResolver, videoUpscalePricing.opts)],
   }, async (req, reply) => {
     const parsed = videoUpscaleBody.safeParse(req.body)
@@ -649,7 +655,10 @@ export async function videoUpscaleRoutes(app: FastifyInstance) {
       kieTaskId,
       ...(draft ? { sourceJobId: draft.sourceJobId, draftHasRefVideo: draft.hasRefVideo } : {}),
       ...(draftBilledSec !== undefined ? { draftBilledSec } : {}),
-      // The audio mux the draft got after rendering, re-applied to the 1080p
+      // A 4K finish (decided 2026-12-19): the size it was held at, and the take's
+      // seconds its long render waits by. A 1080p finish queues what it always did.
+      ...(draft?.resolution === "4k" ? { targetResolution: draft.resolution, draftOutputSec: draft.outputSec, ...(draft.takeSec !== undefined ? { draftTakeSec: draft.takeSec } : {}) } : {}),
+      // The audio mux the draft got after rendering, re-applied to the finished
       // render (read from the SOURCE job by the preHandler, never the body).
       ...(draft?.nsfwChecker ? { draftNsfwChecker: true } : {}),
       ...(draft?.audioMux ? { draftAudioMux: draft.audioMux } : {}),

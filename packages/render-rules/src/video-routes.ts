@@ -15,6 +15,8 @@
  * reaches the route).
  */
 import { canonicalVideoProvider } from "@nodaro/shared/models"
+import { ROUTE_ONLY_VIDEO_ENTRIES } from "./route-only"
+import { routeOnlyVideoRouteOf } from "./route-only-video-routes"
 
 /** The kind of run a routed price id prices. */
 export type RoutedPriceKind = "generate" | "draft-finalize" | "extend"
@@ -137,7 +139,8 @@ const MINIMAX_H3_ASKS: RouteRequestDefaults = { resolution: "2K", durationSec: 6
 /** A model whose default request names none of these levers (its own request body is built per model). */
 const NOTHING_ASKED: RouteRequestDefaults = { sound: false }
 
-const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> = {
+/** The models written out here: every routable model the platform also has a request of its own for. */
+const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>> = {
   "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
@@ -186,12 +189,50 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference"], stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
 }
 
+/**
+ * Every video model the catalog marks as served only by a route (`routeOnly`,
+ * route-only.ts; decided 2026-12-21) is routable by that flag alone, never
+ * written out above: its generation runs are priced at its own id; a seed is
+ * ignored where the catalog offers none (`noSeed`); only a stored decision ever
+ * routes it (the legacy consult never offers it, and with no decision it does
+ * not run at all, since it has no default request); and what its request asks
+ * when a setting is unset, and whether its runs are billed on reference
+ * videos' seconds, are the platform's own row for it
+ * (`ROUTE_ONLY_VIDEO_ROUTES`, route-only-video-routes.ts), read each time they
+ * are asked, since there is no default request to mirror. A model both listed
+ * above and marked is the catalog's: backend `__tests__/route-only-catalog.test.ts`
+ * fails such an entry.
+ */
+const ROUTE_ONLY_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>> = Object.fromEntries(
+  ROUTE_ONLY_VIDEO_ENTRIES.map((e): [string, RoutableVideoModel] => [
+    e.id,
+    {
+      priceHeads: { [e.id]: "generate" },
+      get routedBillsReferenceVideoSeconds() {
+        return routeOnlyVideoRouteOf(e.id)?.billsReferenceVideoSeconds === true
+      },
+      ...(e.noSeed === true ? { ignoresSeed: true as const } : {}),
+      policyOnly: true,
+      stopFinishesStartedRun: true,
+      get requestDefaults() {
+        const row = routeOnlyVideoRouteOf(e.id)
+        return row ? { ...row.requestDefaults } : NOTHING_ASKED
+      },
+    },
+  ]),
+)
+
+const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> = { ...LISTED_ROUTABLE_VIDEO_MODELS, ...ROUTE_ONLY_ROUTABLE_VIDEO_MODELS }
+
+/** The routable models written out in this file (not derived from the catalog's `routeOnly` flag). */
+export const LISTED_ROUTABLE_VIDEO_MODEL_IDS: readonly string[] = Object.freeze(Object.keys(LISTED_ROUTABLE_VIDEO_MODELS))
+
 /** What a request of `model` asks when it leaves a setting unset; nothing (no sound) for a model no route may take. */
 export function routeRequestDefaultsOf(model: unknown): RouteRequestDefaults {
   return (typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.requestDefaults) || NOTHING_ASKED
 }
 
-/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), HappyWan (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2, Grok Imagine Video 1.5 and Muse Video 2.0. */
+/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), HappyWan (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2, Grok Imagine Video 1.5, Muse Video 2.0, and every video model served only by a route. */
 export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze(Object.keys(ROUTABLE_VIDEO_MODEL_TABLE))
 
 const ROUTABLE: ReadonlySet<string> = new Set(ROUTABLE_VIDEO_MODELS)

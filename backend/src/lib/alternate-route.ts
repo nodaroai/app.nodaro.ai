@@ -79,6 +79,7 @@ import type { ProviderResult, ReconcileOpts } from "../providers/provider.interf
 import { hasCredits } from "./config.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
 import { isRouteSwitchableTaskType, routedOnlyByPolicy } from "@nodaro/render-rules"
+import { hasNoDefaultProvider } from "./route-only-models.js"
 import { randomUUID } from "node:crypto"
 import { getRuntimeEnv } from "./runtime-env.js"
 import { videoRouteRetryHere } from "./video-route-retry.js"
@@ -91,6 +92,7 @@ import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusal
 import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
 import { answeredTextsMayExist, jobRequestTextReplaced } from "./content-check-replaced.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
+import { seedanceDraftFinalizeResolutionOfCreditId } from "@nodaro/shared/model-catalog"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
 export const ALTERNATE_ROUTE_BUDGET_MS = 20 * 60_000
@@ -1401,6 +1403,8 @@ export type RoutedRetryAnswer =
 export async function retryRoutedRunOnDefault(ask: RoutedRetryAsk): Promise<RoutedRetryAnswer> {
   const { jobId } = ask
   if (!RETRY_KINDS.has(ask.kind) || !platformStampHere(ask.inputData, jobId)) return { retry: false }
+  // A model served only by a route is never sent to a default provider (lib/route-only-models.ts, `routed-retry-on-default`).
+  if (hasNoDefaultProvider(platformStampHere(ask.inputData, jobId)?.model)) return { retry: false }
   if (ask.by.where === "recovery" && !ROUTED_RECOVERY_DELIVERS_JOB_TYPES.has(ask.jobType ?? "")) return { retry: false }
   const row = await readJobQuiet(jobId)
   if (!row) return { retry: false }
@@ -1718,6 +1722,9 @@ function switchedOffFailure(jobId: string, stamp: VideoRouteStamp, why: string):
  * the default body's texts — and the run then ends as a routed run always did.
  */
 function savedDefaultOf(run: AlternateRouteRun, asked: PluginAlternateRouteRequest, sent: CheckedRouteSend<PluginAlternateRouteRequest>): SavedDefaultRequest | undefined {
+  // A model served only by a route has no default request to save: nothing can resend one
+  // (lib/route-only-models.ts, `saved-default-request`).
+  if (hasNoDefaultProvider(run.provider)) return undefined
   for (const [field, key] of Object.entries(ROUTE_TEXT_BODY_KEYS) as Array<[keyof typeof ROUTE_TEXT_BODY_KEYS, string]>) {
     if (asked[field] !== run.body[key]) return undefined
   }
@@ -1732,10 +1739,12 @@ function savedDefaultOf(run: AlternateRouteRun, asked: PluginAlternateRouteReque
 }
 
 /**
- * Finalizes (to 1080p) a Seedance draft the alternate route made, on that
- * route (`kind: "draft-finalize"` with the draft's own route reference), by
- * the job's signed decision. Same policy as every routed run: one retry of a
- * start that made nothing, never the default upstream, a failure refunded.
+ * Finalizes a Seedance draft the alternate route made, on that route
+ * (`kind: "draft-finalize"` with the draft's own route reference), by the
+ * job's signed decision, at the size its decision was priced at (1080p, or 4K
+ * for a `seedance-2-5-hd:<N>s:4k` id, decided 2026-12-19). Same policy as
+ * every routed run: one retry of a start that made nothing, never the default
+ * upstream, a failure refunded.
  */
 export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult> {
   const service = getPluginServices().alternateRoutes
@@ -1763,7 +1772,7 @@ export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult
     draftRouteTaskRef: stamp.draftRouteTaskRef,
     prompt: "",
     draft: false,
-    resolution: "1080p",
+    resolution: seedanceDraftFinalizeResolutionOfCreditId(stamp.priceId),
     referenceImageUrls: [],
     referenceVideoUrls: refUrls.length === (stamp.referenceVideoDurationsSec?.length ?? 0) ? refUrls : [],
     referenceAudioUrls: [],

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { anthropicClientFrom } from "../../test/anthropic-stream-double.js"
 import Fastify, { type FastifyInstance } from "fastify"
 
 vi.mock("@/lib/supabase.js", () => {
@@ -121,7 +122,7 @@ beforeEach(async () => {
   vi.mocked(supabase.from).mockReturnValue({ insert: mockInsert, update: mockUpdate } as never)
 
   const mockCreate = vi.fn().mockResolvedValue(MOCK_ANTHROPIC_RESPONSE)
-  vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+  vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
   vi.mocked(validateMotionGraphicsPlan).mockReturnValue({
     valid: true, plan: MOCK_MOTION_PLAN, errors: [], autoFixed: [],
@@ -198,7 +199,7 @@ describe("POST /v1/motion-graphics/generate", () => {
 
   it("returns 502 when Claude API throws", async () => {
     const mockCreate = vi.fn().mockRejectedValue(new Error("API error"))
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
     const res = await app.inject({ method: "POST", url: "/v1/motion-graphics/generate", payload: VALID_PAYLOAD })
     expect(res.statusCode).toBe(502)
@@ -211,7 +212,7 @@ describe("POST /v1/motion-graphics/generate", () => {
       content: [{ type: "text", text: "not json" }],
       usage: { input_tokens: 100, output_tokens: 200 },
     })
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
     const { extractJsonFromAIResponse } = await import("../../lib/json-utils.js")
     vi.mocked(extractJsonFromAIResponse).mockReturnValueOnce("not json")
 
@@ -280,11 +281,11 @@ describe("POST /v1/motion-graphics/generate — engine=lottie (async enqueue)", 
 
   it("does not call the LLM and does not write a completed job from the route", async () => {
     const mockCreate = vi.fn()
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
     await app.inject({ method: "POST", url: "/v1/motion-graphics/generate", payload: LOTTIE_PAYLOAD })
 
-    // llmComplete routes through the Anthropic client — never invoked on the
+    // The model call routes through the Anthropic client — never invoked on the
     // async lottie path (the worker handles the LLM call).
     expect(mockCreate).not.toHaveBeenCalled()
     expect(validateMotionGraphicsPlan).not.toHaveBeenCalled()
@@ -403,7 +404,7 @@ describe("POST /v1/motion-graphics/generate — elements, metered (D1, C3)", () 
       content: [{ type: "text", text: "not json" }],
       usage: { input_tokens: 100, output_tokens: 200 },
     })
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
     const { extractJsonFromAIResponse } = await import("../../lib/json-utils.js")
     vi.mocked(extractJsonFromAIResponse).mockReturnValueOnce("not json")
 
@@ -425,7 +426,7 @@ describe("POST /v1/motion-graphics/generate — elements, metered (D1, C3)", () 
 
   it("a call that billed nothing (the API threw) is refunded", async () => {
     const mockCreate = vi.fn().mockRejectedValue(new Error("API error"))
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
     const res = await app.inject({ method: "POST", url: "/v1/motion-graphics/generate", payload: VALID_PAYLOAD })
     expect(res.statusCode).toBe(502)
     expect(CreditsService.refundCredits).toHaveBeenCalledWith("usage-1")

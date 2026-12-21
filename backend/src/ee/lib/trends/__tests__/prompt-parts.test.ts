@@ -207,6 +207,21 @@ describe("the prompt budget and the publish check hold the 4 s preview's texts",
   const REQUIRED = ["staging", "production"]
   const tooLong = "t".repeat(promptBudget({}).trendPromptMax + 1)
 
+  it("publishes Wave only where every required environment supports and offers the selected variant", () => {
+    const cs = { ...ALL, engines: ["nodaro-wave"], choices: ["nodaro-wave-prime"], waveTrends: true }
+    const rows = REQUIRED.map((name) => env(name, cs))
+    const offer = { "nodaro-wave": { environments: REQUIRED }, "nodaro-wave-prime": { environments: ["staging"] } }
+    expect(publishBlockers(data({ engine: "nodaro-wave" }), rows, REQUIRED, [], undefined, offer)).toEqual([])
+    const prime = data({ engine: "nodaro-wave-prime" })
+    expect(publishBlockers(prime, rows, REQUIRED, [], undefined, offer)).toEqual([
+      { code: "engine_unsupported", env: "production", need: "nodaro-wave-prime" },
+    ])
+    const both = { ...offer, "nodaro-wave-prime": { environments: REQUIRED } }
+    expect(publishBlockers(prime, rows, REQUIRED, [], undefined, both)).toEqual([])
+    expect(publishBlockers(prime, [env("production", { ...cs, waveTrends: false })], ["production"], [], undefined, both))
+      .toEqual([{ code: "engine_unsupported", env: "production", need: "waveTrends" }])
+  })
+
   it("a valid draft with preview texts publishes", () => {
     expect(publishBlockers(data(), ENVS, REQUIRED)).toEqual([])
   })

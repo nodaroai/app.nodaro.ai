@@ -9,16 +9,17 @@
 import { describe, it, expect } from "vitest"
 import type { FastifyReply, FastifyRequest } from "fastify"
 import { refuseEditSourceVideosPreHandler, generateVideoPricing } from "../generate-video.js"
+import { withJobSubmissionContext } from "../../lib/job-submission-context.js"
 import { textToVideoPricing } from "../text-to-video.js"
 import { seedanceEditRunBody } from "../video-to-video.js"
 
-function run(body: Record<string, unknown>) {
+function run(body: Record<string, unknown>, request: Partial<FastifyRequest> = {}) {
   const sent: { status?: number; body?: unknown } = {}
   const reply = {
     status(code: number) { sent.status = code; return reply },
     send(payload: unknown) { sent.body = payload; return reply },
   } as unknown as FastifyReply
-  return refuseEditSourceVideosPreHandler({ body } as FastifyRequest, reply).then(() => sent)
+  return refuseEditSourceVideosPreHandler({ ...request, body } as FastifyRequest, reply).then(() => sent)
 }
 
 const CLIP = "https://cdn.example.com/source.mp4"
@@ -54,7 +55,18 @@ describe("refuseEditSourceVideosPreHandler", () => {
     expect((await run(alone)).status).toBeUndefined()
   })
 
-  // HappyWan Prime makes 4K clips but never edits at 4K (decided 2026-12-19).
+  it("admits native Prime 4K for a trusted worker child only and still requires one clip", async () => {
+    const request = { userId: "caller", method: "POST", url: "/v1/generate-video", authKind: "internal" as const }
+    const parentJobId = "12345678-1234-4321-8123-123456789abc"
+    const edit = { provider: "happywan-prime", referenceTaskType: "edit", referenceVideoUrls: [CLIP], resolution: "4k" }
+    expect((await run({ ...edit, parentJobId, trustedPluginCaller: true }, request)).status).toBe(400)
+    await withJobSubmissionContext({ ...request, parentJobId, trustedPluginCaller: true }, async () => {
+      expect((await run(edit, request)).status).toBeUndefined()
+      expect((await run({ ...edit, referenceVideoUrls: [CLIP, OTHER] }, request)).status).toBe(400)
+      expect((await run(edit, { ...request, userId: "other" })).status).toBe(400)
+    })
+  })
+
   it("refuses a HappyWan Prime edit at 4K in any 4K spelling, before anything is held; a 4K reference run passes", async () => {
     for (const resolution of ["4k", "4K", "2160p", "UHD"]) {
       const r = await run({ provider: "happywan-prime", referenceTaskType: "edit", referenceVideoUrls: [CLIP], resolution })

@@ -967,7 +967,7 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     Body: { message: string }
   }>(
     "/v1/pipelines/:id/stages/:stage_name/chat",
-    async (req, reply) => {
+    { config: { slowRoute: true } }, async (req, reply) => {
       if (!gateEdition(reply)) return
       if (!gateScope(req, reply, "pipelines:approve")) return
       const userId = gateAuth(req, reply)

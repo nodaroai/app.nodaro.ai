@@ -16,6 +16,7 @@ import {
 } from "@nodaro/shared/models"
 import { hasOwnPreviewPrompts as ruleHasOwn, klingEngineText, trendPromptBudget, withPromptsFor } from "@nodaro/render-rules"
 import {
+  clampPreview,
   describeBlocker,
   engineOfForm,
   FACE_MASKING_BOUNDS,
@@ -604,5 +605,18 @@ describe("Style the role pictures in the form", () => {
     expect(describeBlocker({ code: "engine_unsupported", env: "production", need: "styleRefs" })).toBe(
       "production: the Style the role pictures step not supported yet",
     )
+  })
+})
+
+describe("Wave source durations", () => {
+  it.each(["nodaro-wave", "nodaro-wave-prime"] as const)("accepts exactly 2–45 seconds on %s", (engine) => {
+    for (const durationSec of [1.99, 2, 45, 45.01]) {
+      const form = toForm(draft({ engine, source: { videoUrl: "https://cdn.test/src.mp4", durationSec }, previewStart: null }))
+      expect(formIssues(form).length === 0).toBe(durationSec >= 2 && durationSec <= 45)
+      expect(fromForm(form).engine).toBe(engine)
+      expect(formIssues({ ...form, engine: "seedance-2-5" })).toContain("Choose a source clip of 4–30 s for this model.")
+    }
+    expect(clampPreview(1, 2)).toBeNull()
+    expect(clampPreview(1, 4)).toBe(0)
   })
 })

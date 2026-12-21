@@ -407,7 +407,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
         refuseAdvancedModeBeforeLane,
         laneGuard(...syncRouteLane("/v1/llm-chat/generate")),
       ],
-      config: { requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
+      config: { slowRoute: true, requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
     },
     async (req, reply) => {
       // Keyless install with a live connection: the cloud runs the same

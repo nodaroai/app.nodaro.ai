@@ -46,6 +46,13 @@ export const STORAGE_FLOOR_BYTES_PER_SEC = DOWNLOAD_FLOOR_BYTES_PER_SEC
  *  body is never retried (the SDK cannot replay it). */
 export const STORAGE_MAX_ATTEMPTS = 3
 
+/**
+ * The longest the storage client waits between two attempts: its standard
+ * retry strategy's cap (`MAXIMUM_RETRY_DELAY` of the client's retry package,
+ * held to it by lib/__tests__/upload-buffer-budget.test.ts).
+ */
+export const STORAGE_RETRY_BACKOFF_MAX_MS = 20_000
+
 /** A link copy's fetch (`uploadToR2`): ONE total over the response and its
  *  body, which the upload streams from — every byte the copy stores arrives
  *  within it. A budget that counts a link copy reads it here

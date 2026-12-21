@@ -86,10 +86,10 @@ describe("POST /v1/upload — a face-track file up to the track-set cap", () => 
     expect(res.json().error.message).toMatch(/File too large/)
   }, 60_000)
 
-  it("refuses a track file over the track-set cap", async () => {
+  it("refuses a track file over the track-set cap, naming that cap", async () => {
     const res = await post(trackSet(SPEAKER_TRACKS_MAX_BYTES + 1024), { purpose: "speaker-tracks" })
     expect(res.statusCode).toBe(400)
-    expect(res.json().error.message).toMatch(/File too large/)
+    expect(res.json().error.message).toMatch(/File too large .* Maximum for data: 64/)
   }, 60_000)
 
   it("takes a small track file as before", async () => {

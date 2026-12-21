@@ -9,6 +9,8 @@ import { openApiRegistry } from "../../lib/openapi-registry.js"
 import { formatZodError, zodRefusalCode } from "../../lib/zod-error.js"
 import { deniedModelRejectionMessage } from "../../lib/surface-deny.js"
 import { routeNodeGate } from "../../lib/route-node-gate.js"
+import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
+import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 import { EMPTY_PRICE_NOTES, type PriceNotes } from "../../lib/price-notes.js"
 import { unitQuotableTypes, unitQuoteOf } from "../../lib/unit-quotes.js"
 import type { RoutePricing as RegisteredPricing } from "../../middleware/credit-guard.js"
@@ -22,6 +24,7 @@ import { videoUpscaleBody, videoUpscalePricing } from "../../routes/video-upscal
 import { editImageBody, editImagePricing } from "../../routes/edit-image.js"
 import { aiAvatarBody, aiAvatarPricing } from "../../routes/ai-avatar.js"
 import { cinematicAvatarBody, cinematicAvatarPricing } from "../../routes/cinematic-avatar.js"
+import { stillToVideoBody, stillToVideoPricing } from "../../routes/still-to-video.js"
 import { switchXBody, switchXPricing } from "../../routes/switchx.js"
 import { extendVideoBody, extendVideoPricing } from "../../routes/extend-video.js"
 import { lipSyncBody, lipSyncPricing } from "../../routes/lip-sync.js"
@@ -36,6 +39,18 @@ const ROUTED_QUOTE_JOB_TYPES: Readonly<Record<string, AlternateRouteJobType>> = 
   "lip-sync": "lip-sync",
   "video-to-video": "text-to-video",
   "extend-video": "extend-video",
+}
+
+/**
+ * The job type a run of `type` is held under: Generate Video's job row names
+ * its own (`voiced-video` for a voiced run, else `image-to-video`); every
+ * other quotable run's is its type (its job row's `job_type`, else the `type`
+ * its input records, `buildJobInputData`). What the hold's route-only gate
+ * reads (ee/lib/credit-guard-impl.ts).
+ */
+function heldJobTypeOf(type: string, voiced: boolean): string {
+  if (type !== "generate-video") return type
+  return voiced ? "voiced-video" : "image-to-video"
 }
 
 /** A node type a quote can price: its run route's OWN body schema and pricing chain. */
@@ -66,6 +81,7 @@ export const QUOTABLE_NODE_TYPES: Readonly<Record<string, QuotableNode>> = {
   // HeyGen's Cinematic Avatar: its exact (resolution, duration) hold.
   "cinematic-avatar": { schema: () => cinematicAvatarBody, pricing: cinematicAvatarPricing },
   // Beeble SwitchX: its frame-block tier, the clip's frames measured as the run measures them.
+  "still-to-video": { schema: () => stillToVideoBody, pricing: stillToVideoPricing },
   "switchx": { schema: () => switchXBody, pricing: switchXPricing },
   // Lip Sync: a model priced by its audio's length on the audio measured as the run measures it;
   // LatentSync's hold, charged what its run used, is the most it costs (`settles_to_actual`).
@@ -194,14 +210,14 @@ export function registerNodeQuote(app: FastifyInstance): void {
       200: { description: "The quote", content: { "application/json": { schema: z.object({ data: quoteResponse }) } } },
       400: { description: "Invalid body (the run route's own 400), or a node type that cannot be quoted" },
       403: { description: "A model or node this deployment does not offer the caller (the run's own 403), or an outside link this deployment does not import" },
-      422: { description: "`route_cannot_take_request`: a video request this deployment cannot run on the chosen model right now (the run's own refusal), with a `reason` (`draft_edit`, `reference_unreadable`, `size_or_length`, `other`) and a sentence that says why" },
+      422: { description: "`route_cannot_take_request`: a video request this deployment cannot run on the chosen model right now (the run's own refusal), with a `reason` (`draft_edit`, `reference_unreadable`, `size_or_length`, `choice_not_offered`, `setting_not_offered`, `step_not_offered`, `other`) and a sentence that says why" },
       503: { description: "`route_cannot_take_request` with `reason: \"unavailable\"`: the chosen video model cannot run at all right now" },
     },
   })
 
   app.post("/v1/quote", {
     // A quote may ffprobe the request's reference clips, or read an outside picture, and costs nothing.
-    config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+    config: { slowRoute: true, rateLimit: { max: 30, timeWindow: "1 minute" } },
   }, async (req, reply) => {
     if (!req.userId) {
       return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
@@ -282,12 +298,19 @@ export function registerNodeQuote(app: FastifyInstance): void {
     }
     try {
       const identifier = entry.pricing.modelResolver(req)
+      const runInput = videoRequestAsRun(req.body as Record<string, unknown>, req.videoNorm)
+      const voiced = type === "generate-video" && dispatchesVoicedVideo(runInput)
+      // A model served only by a route (lib/route-only-gate.ts): a run its route request cannot
+      // carry (a step the model is not run on, a setting the request has no field for) is refused
+      // here as the run's hold refuses it, under the job type its run is held under, before
+      // anything is priced.
+      const routeOnly = routeOnlyHoldRefusal({ priceId: identifier, jobType: heldJobTypeOf(type, voiced), input: runInput })
+      if (routeOnly && replyIfRouteRefused(reply, routeOnly, ROUTE)) return reply
       // A model the admin routed to the alternate route is quoted as its run
       // would be held: the route's quote for THIS request (its measured clips
       // included), never the listed row (ee/billing/video-route-admission.ts).
       // Loaded only for a quote of a type that can be routed (kept off this route's cold start).
-      const runInput = videoRequestAsRun(req.body as Record<string, unknown>, req.videoNorm)
-      const routedJobType = type === "generate-video" && dispatchesVoicedVideo(runInput) ? "voiced-video" : ROUTED_QUOTE_JOB_TYPES[type]
+      const routedJobType = voiced ? "voiced-video" : ROUTED_QUOTE_JOB_TYPES[type]
       const { quoteRoutedVideo, routedFinalizeCredits } = routedJobType || type === "video-upscale"
         ? await import("../billing/video-route-admission.js")
         : { quoteRoutedVideo: async () => null, routedFinalizeCredits: async () => null }

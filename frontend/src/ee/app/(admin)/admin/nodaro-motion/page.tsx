@@ -294,12 +294,12 @@ export default function AdminNodaroMotionPage() {
   const customStyle = useCustomStyleSection(held)
   const planRoles = usePlanRolesSection(held)
   const previz = usePrevizSection(held)
-  const shotLock = useShotLockSection(held)
+  const defaults = useDefaultsSection(held)
+  const shotLock = useShotLockSection(held, defaults.waveModes)
   const shotListFps = useShotListFpsSection(held)
   const flashOffer = useFlashOfferSection(held)
   const faceGrow = useFaceGrowSection(held)
   const preciseUpscale = usePreciseUpscaleSection(held)
-  const defaults = useDefaultsSection(held)
   const preciseStyleRoute = useSectionDraft(PRECISE_STYLE_ROUTE_SPEC, preciseStyleRouteQuery.data, (v) => v.preciseStyleRoute, savePreciseStyleRoute.mutateAsync, held)
   const promptParts = useSectionDraft(PROMPT_PARTS_SPEC, promptPartsQuery.data, (v) => v.promptParts, savePromptParts.mutateAsync, held)
   const wording = useSectionDraft(PROMPT_WORDING_SPEC, wordingQuery.data, (v) => v.promptWording, saveWording.mutateAsync, held)
@@ -655,7 +655,7 @@ export default function AdminNodaroMotionPage() {
                         )}
                       </div>
                     )}
-                    {engine.id === "nodaro-prism" && (
+                    {(engine.id === "nodaro-prism" || (engine.id === "nodaro-wave" && defaults.waveModes)) && (
                       <div className="mt-2 border-t pt-3">
                         {preciseArtStyleQuery.data ? (
                           <PreciseArtStyleColumn
@@ -717,7 +717,7 @@ export default function AdminNodaroMotionPage() {
                     ) : (
                       <p className="text-xs text-muted-foreground">Loading…</p>
                     )}
-                    {engine.id === "nodaro-prism" && (
+                    {(engine.id === "nodaro-prism" || (engine.id === "nodaro-wave" && defaults.waveModes)) && (
                       <div className="mt-2 border-t pt-3">
                         {styleOnlyQuery.data ? (
                           <StyleOnlyColumn
@@ -826,6 +826,7 @@ export default function AdminNodaroMotionPage() {
         </>
       )}
       <PromptPartsTabs
+        waveModes={defaults.waveModes}
         internalNames={INTERNAL_ENGINE_NAMES}
         draft={promptParts.draft}
         onDraft={promptParts.setDraft}

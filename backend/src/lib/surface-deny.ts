@@ -10,7 +10,7 @@ import {
   ONE_OFF_VOICE_CLONE_FEATURE,
 } from "./availability-override.js"
 import { isModelSwitchedOff, switchedOffModelIds } from "./model-switch.js"
-import { houseModelServed, houseRuleWithholdsAModel, isOwnLabelModel } from "./house-models-served.js"
+import { houseModelServed, houseRuleWithholdsAModel, isPluginOnlyModel } from "./house-models-served.js"
 import { nodaroTransparentAvailable } from "./nodaro-transparent-available.js"
 import { NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID } from "@nodaro/render-rules"
 import { isLlmModelNoLongerServed, llmNoLongerServedMessage } from "@nodaro/shared/llm-models"
@@ -320,11 +320,14 @@ export function isModelFactoryDenied(id: string): boolean {
  * True when `id` is a house model (a catalog entry marked `ownLabel`) this
  * install does not serve: no plugin supplies its upstream here (community,
  * business, a plugin build without it, or before the plugins have loaded).
- * Part of the code/edition layer: no profile, override or admin switch hands
- * it back, and it is false for every other model (lib/house-models.ts).
+ * The same for a model served only by a route (`routeOnly`, decided
+ * 2026-12-21) where no loaded route service says it serves it
+ * (lib/route-only-served.ts). Part of the code/edition layer: no profile,
+ * override or admin switch hands it back, and it is false for every other
+ * model (lib/house-models.ts).
  */
 export function isHouseModelUnserved(id: string): boolean {
-  return isOwnLabelModel(id) && !houseModelServed(id)
+  return isPluginOnlyModel(id) && !houseModelServed(id)
 }
 
 /** True when this deployment does not offer this model id. */
@@ -381,15 +384,16 @@ export function stringsNamedIn(body: unknown, depth = 0): string[] {
 }
 
 /**
- * True when a request body names a house model anywhere a string can stand
+ * True when a request body names a house model (or a model served only by a
+ * route: any model only a plugin serves) anywhere a string can stand
  * (a field, an item of a list, a field of a nested object, up to
  * {@link NAMES_HOUSE_MODEL_MAX_DEPTH} levels). Where an own-label id is
  * POSSIBLE for a request without a model restriction: no default model is a
- * house model (house-models-tables.test.ts holds every default), so a request
- * runs one only by naming it. Never throws.
+ * house model or a model served only by a route (house-models-tables.test.ts
+ * holds every default), so a request runs one only by naming it. Never throws.
  */
 export function namesHouseModel(body: unknown): boolean {
-  return bodyNames(body, isOwnLabelModel)
+  return bodyNames(body, isPluginOnlyModel)
 }
 
 /**
@@ -424,7 +428,8 @@ export function noLongerServedModelsOf(body: unknown, ids: () => readonly unknow
  * always was.
  *
  * A house model this install does not serve is NOT a restriction: it withholds
- * only itself. It is hidden from every listing and refused before any hold
+ * only itself, and so does a model served only by a route that no route here
+ * serves (decided 2026-12-21). It is hidden from every listing and refused before any hold
  * wherever it is named (`isModelDenied`), and where a request could run one
  * without naming it the narrow house-only judgment (`unservedHouseModelsOf`)
  * refuses it alone — every other model behaves exactly as on an install with

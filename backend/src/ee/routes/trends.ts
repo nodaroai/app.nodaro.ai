@@ -57,13 +57,13 @@ import { z } from "zod"
 import { LANGUAGES } from "@nodaro/shared/i18n"
 import {
   CAST_SWAP_RESOLUTIONS_BY_ENGINE,
-  VIDEO_REMAKE_FLASH_ENGINE_NAMES,
+  videoRemakeChoiceOf,
   castSwapEngineFrom,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
-  videoRemakeFlashEngineFrom,
+  videoRemakeChoiceFrom,
   type NodaroMotionEngine,
-  type VideoRemakeFlashEngine,
+  type VideoRemakeChoiceId,
 } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { requireScope } from "../../lib/scopes.js"
@@ -83,7 +83,7 @@ import {
   listPublished,
   setFavorite,
 } from "../lib/trends/store.js"
-import { engineOf, shownChips, trendChoiceId, trendChoiceName, trendRunRequestSchemaFor, type ChipKey } from "../lib/trends/schemas.js"
+import { shownChips, trendChoiceId, trendChoiceName, trendRunRequestSchemaFor, type ChipKey } from "../lib/trends/schemas.js"
 import { readTrendSizesHere, trendRunSizes, trendSizesKeepKey, type TrendRunSizes, type TrendSizesHere } from "../lib/trends/sizes.js"
 import { loadedEngineTakesRoleFace } from "../../lib/cast-swap-role-face.js"
 import { pickText } from "../lib/trends/localize.js"
@@ -91,7 +91,6 @@ import { emptyFillLookOf, emptyFillOf, type TrendEmptyFill } from "../lib/trends
 import { PUBLIC_READ_LIMIT, guestKeep, guestLocale, keptHit, sendPublicRead, sendUnkeptPublicRead } from "../lib/trends/public-read.js"
 import { watchTrendCatalogForEdge } from "../lib/trends/catalog-stamp.js"
 import { neutralBreakdown, privacyCreditsOf, withStepFolded } from "../../lib/nodaro-motion-quote.js"
-import { flashChoiceOf } from "../../lib/nodaro-motion-flash-offer.js"
 import { publishedTagUsage, readTagLabels, tagLabel, type TagLabels } from "../lib/trends/tags.js"
 import { TrendRunError, composeTrendRun, type ComposedTrendRun } from "../lib/trends/compose.js"
 import { listedExamples, shownOriginal, storedExampleRequest } from "../lib/trends/public-examples.js"
@@ -100,7 +99,7 @@ import {
   RUN_JOB_COLS,
   SLOT_KINDS,
   engineRequest,
-  engineSupports,
+  trendRunAvailable,
   followPreviewMasking,
   withoutUnsupportedFields,
   isRec,
@@ -195,10 +194,10 @@ export interface TrendDetail extends TrendCard {
   original?: TrendOriginal
   /**
    * The engine every run of this trend uses, by its public id (the person
-   * never chooses it): `"nodaro-prism"` or `"nodaro-pulse"`.
+   * never chooses it).
    */
-  engine: NodaroMotionEngine | VideoRemakeFlashEngine
-  /** Its name: "Nodaro Prism" or "Nodaro Pulse" ("Nodaro Prism Flash" / "Nodaro Pulse Flash" for a trend made on a Flash choice). */
+  engine: NodaroMotionEngine | VideoRemakeChoiceId
+  /** Display name of the selected engine or choice. */
   engineName: string
   /**
    * The resolutions a run of this trend may ask for, its default first:
@@ -553,7 +552,7 @@ async function prepareRun(req: FastifyRequest, reply: FastifyReply): Promise<{ c
     throw e
   }
 
-  if (!engineSupports(composed)) {
+  if (!(await trendRunAvailable(composed))) {
     err(reply, 503, "engine_unsupported", "Trends are not available on this platform version yet.")
     return null
   }
@@ -762,7 +761,7 @@ export async function trendRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/trends/:slug/estimate",
-    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: WRITE_LIMIT },
+    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: { ...WRITE_LIMIT, slowRoute: true } },
     async (req, reply) => {
       if (!req.userId) return err(reply, 401, "unauthorized", "Authentication required")
       try {
@@ -780,15 +779,13 @@ export async function trendRoutes(app: FastifyInstance) {
         const privacyCredits = privacyCreditsOf(quote)
         // The engine it priced: the engine's own answer when it names one, else the trend's (what the body sent).
         const priced = castSwapEngineFrom(quote.engine) ?? prepared.composed.needs.engine
-        // A Flash trend's quote names its choice (the engine answers it; the trend's own when it does not). An engine
-        // with no Flash choice has none to name (validation refuses such a trend, and it never runs).
-        const flash = videoRemakeFlashEngineFrom(quote.engine) ?? (prepared.composed.needs.flash ? flashChoiceOf(nodaroMotionEngineOf(prepared.composed.needs.engine)) : undefined)
+        const choice = videoRemakeChoiceFrom(quote.engine) ?? videoRemakeChoiceFrom(prepared.composed.body.engine)
         return {
           data: {
             expectedCredits: expected,
             holdCredits: quote.totalCredits,
-            engine: flash ?? nodaroMotionEngineOf(priced),
-            engineName: flash ? VIDEO_REMAKE_FLASH_ENGINE_NAMES[flash] : nodaroMotionEngineName(priced),
+            engine: choice ?? nodaroMotionEngineOf(priced),
+            engineName: choice ? videoRemakeChoiceOf(choice).name : nodaroMotionEngineName(priced),
             breakdown: withStepFolded(neutralBreakdown(quote.breakdown)),
             // A retry of a refused clip: charged only if it runs (not in the hold).
             ...(privacyCredits !== undefined ? { privacyCredits } : {}),
@@ -804,7 +801,7 @@ export async function trendRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/trends/:slug/runs",
-    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: WRITE_LIMIT },
+    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: { ...WRITE_LIMIT, slowRoute: true } },
     async (req, reply) => {
       if (!req.userId) return err(reply, 401, "unauthorized", "Authentication required")
       try {

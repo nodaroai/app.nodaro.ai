@@ -436,7 +436,7 @@ export const videoToVideoPricing: RoutePricing = {
 }
 
 export async function videoToVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/video-to-video", {
+  app.post("/v1/video-to-video", { config: { slowRoute: true },
     preHandler: [...videoToVideoPricing.prechecks, creditGuard(videoToVideoPricing.modelResolver, videoToVideoPricing.opts)],
   }, async (req, reply) => {
     // A Seedance edit's body was rewritten by the first pre-check; the

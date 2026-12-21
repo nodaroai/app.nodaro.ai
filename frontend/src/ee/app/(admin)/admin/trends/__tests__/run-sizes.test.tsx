@@ -45,6 +45,44 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("a test run's sizes", { timeout: scaledTimeout(20_000) }, () => {
+  it.each([
+    ["nodaro-wave", "Nodaro Wave", undefined, "480p"],
+    ["nodaro-wave-prime", "Nodaro Wave Prime", DELIVERED, "4k"],
+  ] as const)("reopens %s and tests the saved choice without Draft", async (engine, label, runSizes, resolution) => {
+    const user = userEvent.setup()
+    routes[`GET ${BASE}`] = () => ({ body: { data: detail({ runSizes }, { engine }) } })
+    renderEditor()
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(label)
+    expect(screen.queryByRole("switch", { name: "Draft" })).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: /Flash/ })).toBeNull()
+    expect(screen.queryByRole("group", { name: /reference audio/ })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: "Pulse audio" })).toBeNull()
+    const group = screen.getByRole("group", { name: "Resolution" })
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      runSizes ? ["720p", "1080p", "4K"] : ["480p", "720p", "1080p"],
+    )
+    if (runSizes) await user.click(within(group).getByRole("button", { name: "4K" }))
+    const body = await runTest(user)
+    expect(body.resolution).toBe(resolution)
+    expect(body).not.toHaveProperty("draft")
+  })
+
+  it("saves Prime after switching from Pulse Flash without its audio or length options", async () => {
+    const user = userEvent.setup()
+    routes[`GET ${BASE}`] = () => ({ body: { data: detail({}, { engine: "kling-4", flash: true, pulseAudio: "generated", klingLength: "cut-start" }) } })
+    routes[`PUT ${BASE}/draft`] = () => ({ body: { data: { version: 1, revision: "rev-2" } } })
+    renderEditor()
+    await user.click(await screen.findByRole("combobox", { name: "Model" }))
+    await user.click(screen.getByRole("option", { name: "Nodaro Wave Prime" }))
+    await user.click(screen.getByRole("button", { name: /save draft/i }))
+    await waitFor(() => expect(sentTo(`PUT ${BASE}/draft`)).toHaveLength(1))
+    const [{ data }] = sentTo(`PUT ${BASE}/draft`) as Array<{ data: Record<string, unknown> }>
+    expect(data.engine).toBe("nodaro-wave-prime")
+    for (const field of ["flash", "pulseAudio", "pulseReferenceAudio", "prismReferenceAudio", "klingLength"]) {
+      expect(data).not.toHaveProperty(field)
+    }
+  })
+
   it("without runSizes: the saved Prism draft's own sizes, a draft only at 480p, as before", async () => {
     routes[`GET ${BASE}`] = () => ({ body: { data: detail({}, { engine: "seedance-2-5" }) } })
     renderEditor()

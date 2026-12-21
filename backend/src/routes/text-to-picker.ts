@@ -166,6 +166,7 @@ export async function textToPickerRoutes(app: FastifyInstance) {
     // Same LLM call shape as describe-to-picker, so its defaults are applied
     // before the pre-check prices it — on this route's OWN credit rows.
     {
+      config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId(TEXT_TO_PICKER_CREDIT_FEATURE, withDescribeToPickerDefaults(req.body)), {
           runModel: llmRunModel(TEXT_TO_PICKER_CREDIT_FEATURE),

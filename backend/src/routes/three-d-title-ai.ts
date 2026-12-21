@@ -14,7 +14,7 @@ import { CreditsService } from "../ee/billing/credits.js"
 import { THREE_D_TITLE_SYSTEM_PROMPT } from "../prompts/three-d-title-system.js"
 import { validateThreeDTitlePlan } from "../lib/three-d-title-validator.js"
 import { extractJsonFromAIResponse } from "../lib/json-utils.js"
-import { llmComplete, type LlmRequest } from "../lib/llm-client.js"
+import { llmStream, type LlmRequest } from "../lib/llm-client.js"
 import { LlmSpend, reserveLlmCall, stampSyncLlmCallStart } from "../lib/llm-billing.js"
 import { finishMeteredSyncLlmJob, llmGuardPrecheck, spendLlmCall } from "../lib/meter-sync-llm.js"
 import { LLM_ROUTE_DEFAULTS, LLM_MODEL_IDS, LLM_REASONING_EFFORTS, buildLlmCreditIdentifier, resolveLlmCreditId, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
@@ -26,7 +26,8 @@ import { sendInternalError } from "../lib/http-errors.js"
 import { completedJobColumns } from "../lib/job-status.js"
 import { markJobFailed } from "../lib/job-failure.js"
 import { llmErrorCode, userFacingMessage } from "../lib/user-facing-error.js"
-import { extendSocketTimeout } from "../lib/llm-route-timeout.js"
+import { RouteDeadlineError, holdRouteForWork } from "../lib/llm-route-timeout.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { llmRunModel } from "../lib/run-model.js"
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
@@ -62,14 +63,18 @@ export async function threeDTitleAIRoutes(app: FastifyInstance) {
         // The lane last: the request waits for its slot before the handler reserves.
         laneGuard(...syncRouteLane("/v1/3d-title/generate")),
       ],
-      config: { requestTimeout: 60000 } as Record<string, unknown>,
+      // Waits on a model for up to its budget (holdRouteForWork below).
+      config: { slowRoute: true },
     },
     async (req, reply) => {
       // Keyless install with a live connection: the cloud runs the same
       // code, so forward the body and pass its answer straight back.
       if (await maybeProxyLlmRouteToCloud(req, reply, "/v1/3d-title/generate", "3d-title")) return
 
-      extendSocketTimeout(req, reply, 60000)
+      // One budget for the whole route (SYNC_ROUTE_DEADLINE_MS from arrival):
+      // it bounds the model call below AND sets the socket's idle timeout to
+      // outlast it, so the route always answers — its result, or 504 llm_timeout.
+      const budget = holdRouteForWork(req, reply)
 
       const parsed = generateBody.safeParse(req.body)
       if (!parsed.success) {
@@ -142,6 +147,8 @@ Title prompt: ${prompt}`
         messages: [{ role: "user", content: userMessage }],
         ...resolveLlmParams(parsed.data, LLM_ROUTE_DEFAULTS["3d-title"]),
         reasoningEffort: parsed.data.reasoningEffort,
+        // Each serving lane's own limit, inside the route's budget.
+        timeoutMs: budget.workMs,
       }
 
       // Reserve credits: metered (the call's 1-attempt hold), else the tier id as before.
@@ -164,7 +171,12 @@ Title prompt: ${prompt}`
       try {
         console.log(`[3d-title-ai] Generating for job ${job.id}, ${durationSeconds}s`)
 
-        const response = await spendLlmCall(reserve.metered ? spend : undefined, llmModel, request, () => llmComplete(request))
+        const response = await budget.within(() =>
+          // Streamed so the budget's signal stops the provider's work on every lane
+          // when it runs out (a TimeoutError: billed nothing, refunded); the text is
+          // read whole, as before.
+          spendLlmCall(reserve.metered ? spend : undefined, llmModel, request, () => withLiveStreamHeartbeat(job.id, () => llmStream(request, () => {}, budget.signal))),
+        )
 
         const rawText = response.text
 
@@ -228,14 +240,15 @@ Title prompt: ${prompt}`
           autoFixes: validation.autoFixed,
         })
       } catch (err) {
-        const message = userFacingMessage(err, "3D title plan generation failed")
+        const timedOut = err instanceof RouteDeadlineError
+        const message = timedOut ? err.message : userFacingMessage(err, "3D title plan generation failed")
         console.error(`[3d-title-ai] Error for job ${job.id}:`, message)
 
         if (reserve.metered) {
           // A billed failure is charged its usage (and says so); an unbilled one is refunded.
           const finished = await finishMeteredSyncLlmJob(job.id, reserve, spend, { status: "failed", errorMessage: message, outputData: { error: message } })
-          return reply.status(502).send({
-            error: { code: llmErrorCode(err), message: finished.errorMessage ?? message },
+          return reply.status(timedOut ? err.statusCode : 502).send({
+            error: { code: timedOut ? err.code : llmErrorCode(err), message: finished.errorMessage ?? message },
           })
         }
 
@@ -245,8 +258,8 @@ Title prompt: ${prompt}`
           await CreditsService.refundCredits(usageLogId)
         }
 
-        return reply.status(502).send({
-          error: { code: llmErrorCode(err), message },
+        return reply.status(timedOut ? err.statusCode : 502).send({
+          error: { code: timedOut ? err.code : llmErrorCode(err), message },
         })
       }
     },

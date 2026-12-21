@@ -1,7 +1,7 @@
 import { getRegisteredPickerCatalogs, type PickerCatalog } from "@nodaro/prompts/picker-catalogs"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { isModelFactoryDenied } from "../surface-deny.js"
-import { houseModelServed, isOwnLabelModel } from "../house-models-served.js"
+import { houseModelServed, isOwnLabelModel, isPluginOnlyModel } from "../house-models-served.js"
 import { pluginServicesLoaded } from "../private-plugins/services-registry.js"
 import { isSitePath, siteBaseProblem, sitePicturePathProblem } from "../site-picture-path.js"
 import { getRegisteredPresetPacks, type PackPreset } from "./app-presets.js"
@@ -23,7 +23,9 @@ import { getRegisteredPresetPacks, type PackPreset } from "./app-presets.js"
  *    could crash-loop a service. A preset naming one this process does not
  *    serve is a WARNING (`presetPackHouseModelWarnings`, logged by the overlay
  *    loader once the plugins have loaded), and the preset is refused when it
- *    runs, before any hold (`isModelDenied`).
+ *    runs, before any hold (`isModelDenied`). A model served only by a route
+ *    (`routeOnly`) is judged the same way: whether a route serves it is the
+ *    loaded route service's answer.
  *  - PICKER IDS: every id in a field that holds picker ids must be an option of
  *    the COMPOSED catalog that field reads, base catalogs plus every registered
  *    catalog pack — so a preset cannot bring back an option the deployment's
@@ -143,11 +145,12 @@ function modelProblems(preset: PackPreset): string[] {
 }
 
 /**
- * The house models registered presets name that this process does not serve,
- * one warning line each (the pack, the preset, the field, the model) — never
- * a boot refusal (see the module doc). Judged only once this process has
- * loaded the private plugins: before that, no house model reads as served.
- * Empty before then.
+ * The models only a plugin serves (a house model, `ownLabel`, or a model
+ * served only by a route, `routeOnly`) that registered presets name and this
+ * process does not serve, one warning line each (the pack, the preset, the
+ * field, the model) — never a boot refusal (see the module doc). Judged only
+ * once this process has loaded the private plugins: before that, no such
+ * model reads as served. Empty before then.
  */
 export function presetPackHouseModelWarnings(): string[] {
   if (!pluginServicesLoaded()) return []
@@ -156,9 +159,10 @@ export function presetPackHouseModelWarnings(): string[] {
     for (const preset of pack.presets) {
       for (const field of MODEL_FIELDS) {
         for (const id of picks(preset.data[field])) {
-          if (isOwnLabelModel(id) && !houseModelServed(id)) {
+          if (isPluginOnlyModel(id) && !houseModelServed(id)) {
+            const kind = isOwnLabelModel(id) ? "house model" : "route-only model"
             warnings.push(
-              `preset pack for "${pack.nodeType}": preset "${preset.id}" names house model "${id}" (data.${field}), ` +
+              `preset pack for "${pack.nodeType}": preset "${preset.id}" names ${kind} "${id}" (data.${field}), ` +
                 "which this process does not serve — the preset is refused when it runs",
             )
           }

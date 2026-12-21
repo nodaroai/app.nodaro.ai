@@ -148,7 +148,7 @@ export async function characterPortraitApprovalRoutes(app: FastifyInstance) {
       // 10 req/min/IP — gates the paid LLM caption (Claude Sonnet vision,
       // per call). Mirrors `location-main-image-approval.ts`. Without
       // this, a motivated attacker can burn /min in Anthropic credits.
-      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      config: { slowRoute: true, rateLimit: { max: 10, timeWindow: "1 minute" } },
     },
     async (req, reply) => {
     const characterId = requireAuthProviderAndId(req, reply)
@@ -281,7 +281,7 @@ export async function characterPortraitApprovalRoutes(app: FastifyInstance) {
         laneGuard("llm", { provider: () => llmProviderOf(PORTRAIT_CAPTION_MODEL) }),
       ],
       // 10 req/min/IP — gates the paid LLM caption. Mirrors location-llm-caption.
-      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      config: { slowRoute: true, rateLimit: { max: 10, timeWindow: "1 minute" } },
     },
     async (req, reply) => {
     const characterId = requireAuthProviderAndId(req, reply)

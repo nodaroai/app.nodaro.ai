@@ -49,8 +49,11 @@ the default provider unless the alternate route is chosen for it.
   anything is held. It is not sent to the default provider. The page lists,
   per model and service, how many requests the route took and why the
   others were refused.
-- **Follow-ups stay on their route.** A Seedance 2.5 draft is finalized to
-  1080p on the provider that made it.
+- **Follow-ups stay on their route.** A Seedance 2.5 draft is finalized on
+  the provider that made it, at 1080p or 4K. A draft the alternate route
+  made is finalized at 4K only where the route finishes its drafts at 4K;
+  elsewhere a 4K finish is refused before anything is held (a choice not
+  offered), never sent at 1080p or to the default provider.
 
 ## MAGI-2 on the alternate route
 

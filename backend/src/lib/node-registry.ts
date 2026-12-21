@@ -1981,7 +1981,7 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     { key: "speechVolume", type: "number" },
     { key: "duckAmount", type: "number" },
   ] } },
-  { type: "still-to-video", label: "Still to Video", category: "processing", description: "Turn one still image + one audio track into an MP4 with an optional motion effect (zoom / pan / Ken Burns). Local FFmpeg — no provider, no GPU, zero credits. The output duration is the audio's duration (no duration field).", outputType: "video", creditCost: 0, inputSchema: { fields: [
+  { type: "still-to-video", label: "Still to Video", category: "processing", description: "Turn one still image + one audio track into an MP4 with an optional motion effect (zoom / pan / Ken Burns). Priced by audio duration and resolution. The output duration is the audio's duration (no duration field).", outputType: "video", creditCost: "per-minute", inputSchema: { fields: [
     { key: "imageUrl", type: "image-url", required: true },
     { key: "audioUrl", type: "audio-url", required: true },
     { key: "motion", type: "select", options: ["none", "zoom-in", "zoom-out", "pan-left", "pan-right", "ken-burns"] },

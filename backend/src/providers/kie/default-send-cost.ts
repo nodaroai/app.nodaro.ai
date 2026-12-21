@@ -6,6 +6,7 @@ import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIM
 import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 import { museVideo2CostUsd } from "./muse-video-2.js"
+import { routeOnlyModelIds } from "@nodaro/render-rules"
 
 /**
  * What the default provider bills for ONE send of a routable video model, from
@@ -251,6 +252,9 @@ export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
   },
 }
 
+/** Why a model served only by a route has no entry: it has no default send. */
+export const NO_DEFAULT_SEND = "no default send: the model is served only by a route"
+
 /** The routable models with no entry above, and why: their sends are checked against the saved routing only. */
 export const NO_DEFAULT_SEND_COST: Readonly<Record<string, string>> = {
   "seedance-2": "no per-send cost function of its own yet (the job records the model entry's nominal figure)",
@@ -261,6 +265,9 @@ export const NO_DEFAULT_SEND_COST: Readonly<Record<string, string>> = {
   "kling-4-flash": "its cost depends on reference seconds the body alone does not settle; not wired yet",
   "gemini-omni-flash-1-2": "its cost follows a source clip's length the body does not carry; not wired yet",
   "grok-imagine-video-1.5": "no per-send cost function of its own yet",
+  // Every video model served only by a route (`routeOnly`, decided 2026-12-21), derived from the
+  // catalog's flag: it has no default send at all (lib/route-only-models.ts).
+  ...Object.fromEntries(routeOnlyModelIds("video").map((id) => [id, NO_DEFAULT_SEND])),
 }
 
 /** The default provider's cost of this send (USD), or null when it cannot be told (see {@link DefaultSendCost}). */

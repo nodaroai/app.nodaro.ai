@@ -155,7 +155,7 @@ export const switchXPricing: RoutePricing = {
 export async function switchXRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     "/v1/switchx",
-    {
+    { config: { slowRoute: true },
       // Order matters: the preflight records the frame count on the request so
       // the creditGuard's credit id can bucket the reserve by the ACTUAL frame
       // count. The probe MUST run first.

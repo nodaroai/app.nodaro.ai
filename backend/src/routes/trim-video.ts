@@ -56,7 +56,7 @@ export async function trimVideoRoutes(app: FastifyInstance) {
   const computeCredits = (_body: unknown, req: FastifyRequest) => videoUtilityMeasuredBaseCredits("trim-video", stashedVideoUtilityLength(req)?.units ?? 1)
   const guard = creditGuard(() => "trim-video", { computeCredits })
   const measuredGuard = creditGuard(() => "trim-video", { computeCredits, dedup: false })
-  app.post("/v1/trim-video", {
+  app.post("/v1/trim-video", { config: { slowRoute: true },
     preHandler: [
       // The balance at the one-unit floor first (and a repeat of the same request), before anything is fetched.
       guard,

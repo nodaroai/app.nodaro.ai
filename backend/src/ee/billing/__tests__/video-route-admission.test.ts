@@ -714,6 +714,51 @@ describe("admitRoutedVideo — a draft finalize follows its draft's route", () =
     h.draftSource = { input_data: {} }
     await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s" })).rejects.toEqual(refused("unavailable"))
   })
+
+  // The 4K finish (decided 2026-12-19): a route draft is finished on its route, at the size asked, or not at all.
+  const onlyFinishesAt1080p = () => setPluginServices({
+    alternateRoutes: {
+      accepts: (req) => (req.kind === "draft-finalize" ? (req.resolution === "1080p" ? { routeId: "finalize:1080p" } : null) : { routeId: "r1" }),
+      quotePlan: () => null,
+      start: async () => ({ taskRef: "t" }),
+      poll: async () => ({ state: "running" }),
+      prices: () => [],
+      quote: (req) => quote(req),
+    },
+  })
+
+  it("a 4K finish of a route draft the route does not finish at 4K is refused as a choice not offered, before any quote or hold", async () => {
+    onlyFinishesAt1080p()
+    h.job = { job_type: "video-upscale", parent_job_id: null, input_data: { taskId: "alt:route-task-1", sourceJobId: "draft-src", draftOutputSec: 9 } }
+    h.draftSource = { input_data: { __alternateRoute: { state: "running", at: 1, routeId: "rt:seedance-2-5:draft:480p:v" } } }
+    const err = await admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s:4k" }).catch((e: unknown) => e)
+    expect(err).toEqual(expect.objectContaining({ name: "RouteCannotTakeRequestError", reason: "choice_not_offered", status: 422, choice: { setting: "resolution", value: "4k" } }))
+    expect(quote).not.toHaveBeenCalled()
+    // The same draft at 1080p is still finished on the route.
+    h.job = { job_type: "video-upscale", parent_job_id: null, input_data: { taskId: "alt:route-task-1", sourceJobId: "draft-src", draftOutputSec: 9 } }
+    h.draftSource = { input_data: { __alternateRoute: { state: "running", at: 1, routeId: "rt:seedance-2-5:draft:480p:v" } } }
+    expect((await admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s" }))?.stamp).toMatchObject({ routeId: "finalize:1080p" })
+  })
+
+  it("its estimate is refused the same way; a 4K finish of a default draft is not the route's (null)", async () => {
+    onlyFinishesAt1080p()
+    const { routedFinalizeCredits } = await import("../video-route-admission.js")
+    h.draftSource = { input_data: { __alternateRoute: { state: "running", at: 1, routeId: "rt:seedance-2-5:draft:480p:v" } } }
+    await expect(routedFinalizeCredits({ draftTaskId: "alt:route-task-1", sourceJobId: "draft-src", outputSec: 9, refVideoDurationsSec: [], creditId: "seedance-2-5-hd:9s:4k" }))
+      .rejects.toEqual(expect.objectContaining({ reason: "choice_not_offered" }))
+    expect(await routedFinalizeCredits({ draftTaskId: "kie-task", sourceJobId: "draft-src", outputSec: 9, refVideoDurationsSec: [], creditId: "seedance-2-5-hd:9s:4k" })).toBeNull()
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    h.job = { job_type: "video-upscale", parent_job_id: null, input_data: { taskId: "kie-task-1", sourceJobId: "draft-src", draftOutputSec: 8 } }
+    expect(await admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:8s:4k" })).toBeNull()
+  })
+
+  it("a route that finishes its drafts at 4K is asked at 4K, and its decision names the 4K factor", async () => {
+    h.job = { job_type: "video-upscale", parent_job_id: null, input_data: { taskId: "alt:route-task-1", sourceJobId: "draft-src", draftOutputSec: 9 } }
+    h.draftSource = { input_data: { __alternateRoute: { state: "running", at: 1, routeId: "rt:seedance-2-5:draft:480p:v" } } }
+    const admitted = await admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s:4k" })
+    expect(quote.mock.calls[0]![0]).toMatchObject({ kind: "draft-finalize", resolution: "4k", outputSec: 9 })
+    expect(admitted?.stamp).toMatchObject({ priceId: "seedance-2-5-hd:9s:4k", factorKey: "seedance-2-5:4k:noref:draft-finalize" })
+  })
 })
 
 describe("settleRoutedJob (the one routed settlement)", () => {

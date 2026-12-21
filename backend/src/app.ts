@@ -80,6 +80,7 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
 import { loadPrivatePlugins } from "./lib/private-plugins/load.js"
 import { createRoutePricingRegistry } from "./lib/route-pricing-registry.js"
 import { installRequestTimeoutLog, requestTimeoutServerOptions } from "./lib/request-timeout.js"
+import { describeUploadBufferBudget, uploadBufferBudgetWarning } from "./lib/upload-buffer-budget.js"
 import { healthRoutes } from "./routes/health.js"
 import { projectRoutes } from "./routes/projects.js"
 import { generationSessionRoutes } from "./routes/generation-sessions.js"
@@ -619,6 +620,10 @@ export async function buildApp() {
   installLaneRequestScope(app)
   // One log line for each request cut by the request timeout above.
   installRequestTimeoutLog(app)
+  // The upload memory budget of this process, and where its size came from (lib/upload-buffer-budget.ts).
+  app.log.info(describeUploadBufferBudget())
+  const uploadBudgetWarning = uploadBufferBudgetWarning()
+  if (uploadBudgetWarning) app.log.warn(uploadBudgetWarning)
 
   // A refusal that escapes a route (a plugin route that lets a toolkit
   // refusal propagate, or the voice lock's own error) answers as itself:

@@ -42,6 +42,11 @@ describe("seedance-2-5 4K credit rows", () => {
 
   it("no other Seedance model gains a 4K row", () => {
     const fourK = Object.keys(STATIC_CREDIT_COSTS).filter((k) => k.startsWith("seedance") && /:4k(-ref)?$|:4k:/.test(k))
-    expect(fourK.every((k) => k.startsWith("seedance-2:") || k.startsWith("seedance-2-5:") || k === "seedance-2-5-extend:4k:per-2s"), fourK.join(",")).toBe(true)
+    // Seedance 2.5 HD's 4K finish of a draft (decided 2026-12-19) is the one other: each of its
+    // rows is the 4K generation row of the same length.
+    expect(fourK.every((k) => k.startsWith("seedance-2:") || k.startsWith("seedance-2-5:") || k.startsWith("seedance-2-5-hd:") || k === "seedance-2-5-extend:4k:per-2s"), fourK.join(",")).toBe(true)
+    for (const k of fourK.filter((id) => id.startsWith("seedance-2-5-hd:"))) {
+      expect(STATIC_CREDIT_COSTS[k], k).toBe(STATIC_CREDIT_COSTS[k.replace(/^seedance-2-5-hd:/, "seedance-2-5:")])
+    }
   })
 })

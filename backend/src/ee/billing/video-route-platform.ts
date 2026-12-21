@@ -30,6 +30,7 @@
  * same compare-and-set as a decision.
  */
 import { kling45NeedsRoute } from "../../lib/kling45-inputs.js"
+import { hasNoDefaultProvider } from "../../lib/route-only-models.js"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -159,12 +160,15 @@ export async function admitPlatformRoute(args: PlatformAsk): Promise<PlatformRou
   if (!platformRouteMayAsk(args.priceId) || !service) return null
   const parsed = routedPriceIdOf(args.priceId)!
   const held = args.heldCredits - Math.max(0, args.addonCredits ?? 0)
-  if (!(held > 0)) return null
+  // A model served only by a route has no default provider to take a run the route was not
+  // decided for: refused, failed and refunded (lib/route-only-models.ts, `platform-admission-no-route`).
+  const noDefault = hasNoDefaultProvider(parsed.model)
+  if (!(held > 0)) return noDefault ? refusePlatformRun(args, { model: parsed.model, service: "unknown" }) : null
   try {
     return await decidePlatformRoute(service, args, parsed, held)
   } catch (err) {
-    console.error(`[video-route] job ${args.jobId}: the platform-priced route was not decided; the run takes the default provider: ${err instanceof Error ? err.message : String(err)}`)
-    return null
+    console.error(`[video-route] job ${args.jobId}: the platform-priced route was not decided; ${noDefault ? "a model served only by a route is refused" : "the run takes the default provider"}: ${err instanceof Error ? err.message : String(err)}`)
+    return noDefault ? refusePlatformRun(args, { model: parsed.model, service: "unknown" }) : null
   }
 }
 
@@ -180,7 +184,14 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   // A replayed reservation of a watched run stays the default run it was.
   if (platformRunWatchOf(row.input_data, args.jobId)) return null
   const jobType = row.job_type ?? (typeof row.input_data?.type === "string" ? row.input_data.type : "")
-  if (!JOB_TYPES.has(jobType)) return null
+  // A model served only by a route: every way the run would stay on the default provider below
+  // refuses it instead (failed and refunded), since it has none (lib/route-only-models.ts,
+  // `platform-admission-no-route`). A job another path owns (another environment's decision, one
+  // already made, a job that moved on) is left to that path, as for every model.
+  const noDefault = hasNoDefaultProvider(parsed.model)
+  const noRoute = (svcName: string): Promise<PlatformRouteAdmission> | null =>
+    noDefault ? refusePlatformRun(args, { model: parsed.model, service: svcName }) : null
+  if (!JOB_TYPES.has(jobType)) return noRoute(jobType || "unknown")
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
   const svc = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
   const settings = await getVideoRouteSettings(args.priceId)
@@ -192,23 +203,27 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   // platform route is never asked for it (decided 2026-12-10).
   const taskType = routedRequestTaskType({ jobType, model: parsed.model, input })
   const switches = await routeTaskTypeSwitchesHere([parsed.model])
-  if (!routeTakesReferenceTaskType(parsed.model, taskType, switches)) return null
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc, taskType, switches) === "alternate") return null
+  if (!routeTakesReferenceTaskType(parsed.model, taskType, switches)) return noRoute(svc)
+  // A run the saved routing prices on the route is the route-priced admission's, made before the
+  // hold. One that reaches here undecided was declined there: a model served only by a route has
+  // nothing else to run it, so it is refused now rather than failed at its send.
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc, taskType, switches) === "alternate") return noRoute(svc)
   // A draft is taken at the platform's price only by a service that binds its full render to the
   // supplier that made it (`platformRouteDrafts`): a route draft can then always be rendered at the
   // platform's price, or is refused, never stranded. Any other service never gets a draft, as before.
-  if (input.draft === true && service.platformRouteDrafts !== true) return null
-  if (unsupportedSetting(jobType as AlternateRouteJobType, input, parsed.model)) return null
+  if (input.draft === true && service.platformRouteDrafts !== true) return noRoute(svc)
+  if (unsupportedSetting(jobType as AlternateRouteJobType, input, parsed.model)) return noRoute(svc)
   const measured = await measuredRouteRequest({ jobId: args.jobId, jobType: jobType as AlternateRouteJobType, parent, service: svc, input, parsed })
   // A reference clip this process could not read is never priced or sent on a guess.
-  if (measured.referenceUnreadable) return null
+  if (measured.referenceUnreadable) return noRoute(svc)
   const request: PluginAlternateRouteRequest = { ...adjustedRouteRequest(jobType as AlternateRouteJobType, input, measured.request), service: svc, kind: "generate" }
   const base = baseOfCharged(held, settings, args.priceId)
-  if (!(base > 0)) return null
+  if (!(base > 0)) return noRoute(svc)
 
   if (pastDeadline(args)) return lateDecision(args)
   const answer = askPlatformRoute(service, args.jobId, request, base, held, args.priceId)
-  if (parsed.model === "kling-4-5-preview" && kling45NeedsRoute(input) && (!answer || "watchKey" in answer)) {
+  // Only a run on the route can serve this request: no answer, or a watch on a default run, refuses it.
+  if ((noDefault || (parsed.model === "kling-4-5-preview" && kling45NeedsRoute(input))) && (!answer || "watchKey" in answer)) {
     return refusePlatformRun(args, { model: parsed.model, service: svc })
   }
   if (!answer) return null
@@ -246,7 +261,7 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
 
 /**
  * A draft's full render, held as a default finalize at its HD price (the
- * `seedance-2-5-hd` row). A draft the default provider made, or one the route
+ * `seedance-2-5-hd` row of its size). A draft the default provider made, or one the route
  * made at the route's own price (admission prices that one), is left as it is:
  * null. A draft the route made at the PLATFORM's price can only be rendered by
  * the supplier that made it: the route is asked at this price (the service binds
@@ -285,7 +300,7 @@ async function decidePlatformFinalize(
     quotedUsd: quote?.usd ?? 0,
     quotedSec: quote?.billedSeconds ?? 0,
     factor: 1,
-    factorKey: priceFactorKey({ model: parsed.model, resolution: "1080p", hasRefVideo: parsed.hasRefVideo, kind: "draft-finalize" }),
+    factorKey: priceFactorKey({ model: parsed.model, resolution: request.resolution, hasRefVideo: parsed.hasRefVideo, kind: "draft-finalize" }),
     outputSec: request.outputSec!,
     draftRouteTaskRef: request.draftRouteTaskRef!,
     ...(request.referenceVideoDurationsSec ? { referenceVideoDurationsSec: request.referenceVideoDurationsSec } : {}),
@@ -518,7 +533,9 @@ export async function admitPlatformRouteAnywhere(args: PlatformAsk): Promise<Rou
   // A draft's full render is asked too: the API decides whether its service takes drafts (`platformRouteMayAsk`).
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || !(args.heldCredits > 0)) return null
-  if (Date.now() < unservedUntil) return null
+  // A model served only by a route is always asked: a pause would leave its run with no decision,
+  // and the send then fails it (lib/route-only-models.ts, `orchestrator-admission-not-asked`).
+  if (Date.now() < unservedUntil && !hasNoDefaultProvider(parsed.model)) return null
   try {
     const port = process.env.BACKEND_PORT || process.env.PORT || "8000"
     const res = await loopbackFetch(

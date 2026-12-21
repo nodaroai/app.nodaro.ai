@@ -1,6 +1,6 @@
 /**
  * Admin → Video Remake → Custom style: whether this deployment offers a style
- * in the person's own words (Nodaro Prism only), and the admin's own
+ * in the person's own words (Prism and supported Wave variants), and the admin's own
  * instructions and model for the engine's two LLM steps (medium, describe).
  *
  * - The switch shows the resolved value and names the deployment's default;
@@ -131,7 +131,7 @@ describe("Admin → Video Remake → Custom style", { timeout: scaledTimeout(20_
     const toggle = await customSwitch()
     expect(toggle).toBeChecked()
     expect(toggle).toHaveAccessibleDescription(customStyleSwitchHint(true))
-    expect(customStyleSwitchHint(true)).toMatch(/own words, or from an image, instead of picking an art style\. Nodaro Prism only\. This deployment's default: on\.$/)
+    expect(customStyleSwitchHint(true)).toMatch(/own words, or from an image, instead of picking an art style\. Available on Prism and supported Wave variants\. This deployment's default: on\.$/)
     expect(toggle.closest("section")).toBeNull()
     expect(saveButton()).toBeDisabled()
   })

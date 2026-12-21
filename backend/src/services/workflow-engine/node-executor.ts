@@ -8,6 +8,7 @@ import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/du
 import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
 import { dubbingRunImportRequest, dubbingSourceRefusal } from "../../lib/dubbing-source.js"
 import { SYNC_ROUTE_LANE_RULES } from "../../lib/concurrency-lanes/sync-route-lanes.js"
 import type { LeafLane } from "../../lib/concurrency-lanes/leaf-lanes.js"
@@ -134,6 +135,8 @@ import { aiAvatarReserveId, stampAiAvatarAudioLength } from "../../lib/ai-avatar
 import { stampVideoDepthInput, videoDepthReserveId } from "../../lib/video-depth-input.js"
 import { motionTransferReserveId, motionTransferStampedBaseCredits, stampMotionTransferInput } from "../../lib/motion-transfer-input.js"
 import { stampVideoToVideoClipInput, videoToVideoReserveId, videoToVideoStampedBaseCredits } from "../../lib/video-to-video-clip-input.js"
+import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { stampStillVideo, stillVideoCharge } from "../../lib/still-video-price.js"
 import { audioIsolationReserveId, audioIsolationStampedBaseCredits, stampAudioIsolationInput } from "../../lib/audio-isolation-input.js"
 import { stampVoiceChangerInput, voiceChangerReserveId, voiceChangerStampedBaseCredits } from "../../lib/voice-changer-input.js"
 import { stampFaceSwapInput } from "../../lib/face-swap-input.js"
@@ -2889,7 +2892,7 @@ async function executeWorkerNode(
   // audio past 30 minutes or that cannot be read, and stamp the length and the
   // units it is held and charged — before input_data is written and before
   // anything is reserved. Every edition. A refusal leaves no jobs row.
-  const isolationRefusal = await stampAudioIsolationInput(jobName, payload)
+  const isolationRefusal = await stampStillVideo(jobName, payload) ?? await stampAudioIsolationInput(jobName, payload)
   if (isolationRefusal) {
     await supabase.from("jobs").delete().eq("id", jobId)
     const err = new Error(isolationRefusal.message) as Error & { errorCode?: string }
@@ -3333,6 +3336,7 @@ async function executeWorkerNode(
         // Video to Video on a clip-priced model: the row `stampVideoToVideoClipInput` chose above.
         videoToVideoReserveId(jobName, payload) ??
         // Audio Isolation: its per-10-second row, once `stampAudioIsolationInput` read the audio.
+        (jobName === "still-to-video" ? STILL_VIDEO_RATE : undefined) ??
         audioIsolationReserveId(jobName, payload) ??
         // Voice Changer: its per-10-second row, once `stampVoiceChangerInput` read the audio.
         voiceChangerReserveId(jobName, payload) ??
@@ -3346,6 +3350,17 @@ async function executeWorkerNode(
         nodaroVideoUpscaleReserveId(jobName, payload) ??
         videoOverlayReserveId(jobName, payload) ??
         modelIdentifier
+
+      // A model served only by a route (lib/route-only-gate.ts): a run its route request cannot
+      // carry (a step it is not run on, a setting the request has no field for, a hold no
+      // route's admission sees) is refused here, before anything is held.
+      const routeOnlyRefusal = routeOnlyHoldRefusal({
+        priceId: reserveModelIdentifier,
+        jobType: jobName,
+        input: payload as Record<string, unknown>,
+        ...(meteredHold ? { unseen: "metered" as const } : ctx.coveredBy ? { unseen: "covered" as const } : {}),
+      })
+      if (routeOnlyRefusal) throw routeOnlyRefusal
 
       // A routable video model the admin put on the alternate route: the route
       // is decided and stored on the job here, and the node is held at the
@@ -3368,6 +3383,7 @@ async function executeWorkerNode(
         meteredHold?.holdCredits ??
         routedHold ??
         routedImage?.holdCredits ??
+        (jobName === "still-to-video" ? await stillVideoCharge(payload.stillAudioSeconds, payload.resolution) : undefined) ??
         await applyEdlCreditOverride(jobName, payload) ??
         await speakerViewCreditOverride(jobName, payload) ??
         await speakerFramesCreditOverride(jobName, payload) ??

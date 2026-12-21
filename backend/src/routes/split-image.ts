@@ -50,7 +50,7 @@ function isBlockedUpstreamUrlError(error: unknown): boolean {
 }
 
 export async function splitImageRoutes(app: FastifyInstance) {
-  app.post("/v1/split-image", async (req, reply) => {
+  app.post("/v1/split-image", { config: { slowRoute: true } }, async (req, reply) => {
     const parsed = splitImageBody.safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({

@@ -1,5 +1,6 @@
 import { writerQuote } from "../billing/video-prompt-price.js"
-import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import { RouteCannotTakeRequestError, replyIfRouteRefused } from "../../lib/video-route-refusal.js"
+import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
 import { routedPriceIdOf } from "../billing/video-route-listing.js"
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
@@ -581,6 +582,9 @@ export async function creditsRoutes(app: FastifyInstance) {
       })
     }
     const { jobId, modelIdentifier, providerCostUsd = 0, displayCostUsd = 0 } = parsed.data
+    // A model served only by a route runs only where its route admission placed
+    // the run, which this hold never asks: refused before anything is held.
+    if (replyIfRouteRefused(reply, routeOnlyHoldRefusal({ priceId: modelIdentifier, jobType: undefined, input: undefined, unseen: "unadmitted" }), "credits-reserve")) return reply
 
     try {
       // P14/W4f: the caller forwards the validated workspace header — the

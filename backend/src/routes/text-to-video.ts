@@ -356,7 +356,7 @@ export const textToVideoPricing: RoutePricing = {
 }
 
 export async function textToVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/text-to-video", {
+  app.post("/v1/text-to-video", { config: { slowRoute: true },
     preHandler: [...textToVideoPricing.prechecks, creditGuard(textToVideoPricing.modelResolver, textToVideoPricing.opts)],
   }, handleTextToVideoRequest)
 }

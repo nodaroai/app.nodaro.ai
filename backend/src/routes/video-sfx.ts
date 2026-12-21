@@ -149,7 +149,7 @@ function probedCreditId(req: FastifyRequest): string {
 }
 
 export default async function videoSfxRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/v1/video-sfx", {
+  app.post("/v1/video-sfx", { config: { slowRoute: true },
     preHandler: [
       // A repeat of a keyed batch (versions ≥ 2) is answered from its jobs
       // before the probe and any check, or priced for the jobs it still pays

@@ -3,6 +3,8 @@ import { movedPagesSettingsProblem } from "./moved-pages-settings.js"
 import { assertionExchangeClientIdsProblem, mcpAllowedClientIdsProblem } from "./mcp-client-ids.js"
 import { z } from "zod"
 import { DEFAULT_HTTP_REQUEST_TIMEOUT_MS, MIN_HTTP_REQUEST_TIMEOUT_MS } from "./request-timeout.js"
+import { PROXY_ANSWER_DEADLINE_MS } from "./pre-charge-probe-bounds.js"
+import { LONG_CALL_BUDGET_MS } from "./long-call-budget.js"
 import { parseSiteCaptureEnabled } from "./site-capture-switch.js"
 import { parseHideProviderDetails } from "./provider-details.js"
 import {
@@ -468,6 +470,27 @@ export const envSchema = z.object({
       })
       .default(DEFAULT_HTTP_REQUEST_TIMEOUT_MS),
   ),
+  /**
+   * How long a synchronous composition route (after effects, Lottie overlay,
+   * motion graphics, video composer, 3D title) may take to answer, in ms,
+   * counted from when its handler starts (lib/llm-route-timeout.ts). Its model
+   * call is stopped before this and the route answers 504 `llm_timeout`,
+   * refunded. Default 90000: under the about 100 s a proxy in front of the
+   * server waits for an answer. An install with no such proxy may raise it,
+   * up to the long-call budget (`LONG_CALL_BUDGET_MS`, 600000) that a
+   * workflow's own calls get and its loopback outwaits: above it the API
+   * refuses to boot. Blank = unset.
+   */
+  SYNC_ROUTE_DEADLINE_MS: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v >= 10_000 && v <= LONG_CALL_BUDGET_MS, {
+        message: `a whole number of milliseconds from 10000 to ${LONG_CALL_BUDGET_MS} (the long-call budget a workflow's own calls get)`,
+      })
+      .default(PROXY_ANSWER_DEADLINE_MS),
+  ),
   HOST: z.string().default("0.0.0.0"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   EDITION: z.enum(["community", "business", "cloud"]).default("community"),
@@ -873,6 +896,25 @@ export const envSchema = z.object({
   UPLOAD_FASTSTART_MAX_FILE_REMUXES: z.preprocess(
     (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
     z.coerce.number().int().min(1).max(16).default(UPLOAD_FASTSTART_MAX_FILE_REMUXES_DEFAULT),
+  ),
+  /**
+   * The most upload bytes this process holds in memory at once, in MiB, across
+   * the buffered upload routes (lib/upload-buffer-budget.ts). Past it a new or
+   * still-arriving upload is answered 503 `uploads_busy` with Retry-After;
+   * past one caller's share of it, 429 `too_many_uploads_in_progress`.
+   * Unset or blank: derived from the machine's memory (an eighth of the
+   * container limit or total memory, at least 1536 and at most 8192). `0`
+   * turns it off; any other value below 64 or above 1048576 refuses to boot.
+   */
+  UPLOAD_BUFFER_BUDGET_MB: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v === 0 || (v >= 64 && v <= 1_048_576), {
+        message: "0 (off) or a whole number of MiB from 64 to 1048576",
+      })
+      .optional(),
   ),
   /** The preview stop rule (a run stops at a render set to Preview; nothing
    *  downstream runs until Render final). Rollout gate, decided 2026-10-05:

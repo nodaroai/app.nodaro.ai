@@ -116,7 +116,7 @@ import { seedance25CostUsd, seedance25FlashCostUsd } from "../../providers/kie/s
 import { kling4CostUsd } from "../../providers/kie/kling4-cost.js"
 import { happywanSendCostUsd, wan3SendCostUsd } from "../../providers/kie/default-send-cost.js"
 import { museVideo2CostUsd } from "../../providers/kie/muse-video-2.js"
-import { measureSeedanceDraftRenderSec, draftRenderOutputData, positiveSeconds, seedanceDraftFinalizeQueuedBilledSec } from "../../lib/seedance-draft-finalize.js"
+import { measureSeedanceDraftRenderSec, draftRenderOutputData, positiveSeconds, seedanceDraftFinalizeQueuedBilledSec, seedanceDraftFinalizeQueuedResolution } from "../../lib/seedance-draft-finalize.js"
 import { generateVideoAudioMergeRecipe, voiceTrackMuxRecipe, draftAudioMuxMergeArgs, draftAudioMuxOutputData, readDraftAudioMux, type DraftAudioMux } from "../../lib/seedance-draft-audio.js"
 import { applyDraftAudioMux, draftAudioWarningOutputData } from "../../lib/seedance-draft-audio-apply.js"
 import { addVoiceLineIfSilent, voicedVideoOf, voiceLineOutputData } from "../../lib/lip-sync-voice-line.js"
@@ -1808,12 +1808,18 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
           return routed.url
         }
         if (upscaleProvider === "kling-4-5-preview-hd") throw new DeterministicJobError("This draft requires its original route.")
+        // The size it was held at: 1080p, or 4K (decided 2026-12-19). A 4K finish
+        // waits as a 4K render of its take does, and is recorded as a long render
+        // so the reconcile never races the live poll; 1080p runs as it always did.
+        const finishResolution = seedanceDraftFinalizeQueuedResolution(job.data)
+        const renderSec = positiveSeconds((job.data as Record<string, unknown>).draftTakeSec) ?? positiveSeconds((job.data as Record<string, unknown>).draftOutputSec)
         await markVideoSendStarted(ctx.jobId)
         const result = await runSeedanceDraftFinalize(kieTaskId, {
           onProgress,
-          reconcile: { onTaskCreated: makeOnTaskCreated(ctx.jobId, "kie-seedance-draft") },
+          reconcile: { onTaskCreated: makeOnTaskCreated(ctx.jobId, finishResolution === "4k" ? "kie-long-video" : "kie-seedance-draft") },
           nsfwChecker: draftNsfwChecker === true,
           ...(billedSec !== undefined ? { billing: { billedSec, hasRefVideo: draftHasRefVideo === true } } : {}),
+          ...(finishResolution === "4k" ? { resolution: finishResolution, ...(renderSec !== undefined ? { renderSec } : {}) } : {}),
         })
         finalizeMeta = result
         return result.url
@@ -1855,17 +1861,18 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
   await setJobProgress(job, ctx.jobId, 50)
 
   // A Seedance draft finalize re-applies the draft's post-render audio mux
-  // (a merged audioUrl, a voiced lane's dialogue track) to the 1080p render, so
-  // the HD keeps the draft's sound. Every other upscale: unchanged.
+  // (a merged audioUrl, a voiced lane's dialogue track) to the finished render,
+  // so the HD keeps the draft's sound. Every other upscale: unchanged.
   const finalizeMux = isDraftFinalizeProvider(upscaleProvider) ? readDraftAudioMux(draftAudioMux) : undefined
   const muxed = finalizeMux
     ? await applyDraftAudioMux({ videoUrl: outputUrl, mux: finalizeMux, draftVideoUrl, jobId: ctx.jobId, userId: ctx.jobUserId, watermark: ctx.shouldWatermark })
     : undefined
   // Topaz delivers HEVC 10-bit: the file is kept as the original and its
   // browser-safe preview is encoded at the visually lossless CRF — the user
-  // paid for detail. Every other upscaler here delivers H.264, which is
-  // uploaded as delivered (the preview is made only for a file a browser may
-  // not play).
+  // paid for detail. A 4K Seedance finish is HEVC 10-bit too: kept as the
+  // original beside a browser-safe preview, as a 4K Seedance 2.5 generation is.
+  // Every other upscaler here delivers H.264, which is uploaded as delivered
+  // (the preview is made only for a file a browser may not play).
   const isTopaz = upscaleProvider === "topaz"
   const storedVideo = muxed?.stored ?? (isTopaz
     ? await uploadVideoMaybeWatermark(outputUrl, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark, { crf: COMBINE_DELIVERY_CRF })

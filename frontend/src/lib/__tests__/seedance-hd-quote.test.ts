@@ -7,7 +7,7 @@ import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { estimateRunCreditLines, runModelIds, wholeRunExecutable } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { seedanceHdQuoteIdFor } from "../seedance-hd-quote"
-import { isSeedanceHdQuoteKey, parseSeedanceHdQuoteKey, seedanceHdDraftKey, seedanceHdQuoteKey } from "../seedance-hd-quote-key"
+import { isSeedanceHdDraftKey, isSeedanceHdQuoteKey, parseSeedanceHdDraftKey, parseSeedanceHdQuoteKey, seedanceHdDraftKey, seedanceHdQuoteKey, seedanceHdQuoteKeySize } from "../seedance-hd-quote-key"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
 /**
@@ -182,5 +182,94 @@ describe("a draft with reference videos: the server's quote of the draft's own r
     const withProducer = nodes.map((n) => (n.id === "clip" ? producer : n))
     const id = seedanceHdQuoteIdFor(withProducer.find((n) => n.id === "hd")!, withProducer, fixture.edges, new Set(wholeRunExecutable(withProducer).map((n) => n.id)))!
     expect(parseSeedanceHdQuoteKey(id)).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
+  })
+})
+
+/**
+ * A finalize renders at 1080p or 4K (decided 2026-12-19). A 1080p id is
+ * exactly what it was before 4K existed; a 4K one is distinct, so the two sizes
+ * never share a price, and names its size for the server's estimate.
+ */
+describe("the finish's size", () => {
+  const PLANNED = { provider: "seedance-2-5", resolution: "480p", duration: 5, draft: true, referenceTaskType: "edit" as const, referenceVideoUrls: ["https://cdn.example/ref.mp4"] }
+  const TODAY = 'seedance-hd-quote:{"provider":"seedance-2-5","resolution":"480p","duration":5,"draft":true,"referenceTaskType":"edit","referenceVideoUrls":["https://cdn.example/ref.mp4"]}'
+
+  it("a 1080p key is exactly today's", () => {
+    expect(seedanceHdQuoteKey(PLANNED)).toBe(TODAY)
+    expect(seedanceHdQuoteKey(PLANNED, "1080p")).toBe(TODAY)
+    expect(seedanceHdQuoteKeySize(TODAY)).toBe("1080p")
+    expect(parseSeedanceHdQuoteKey(TODAY)).toStrictEqual(PLANNED)
+    expect(seedanceHdDraftKey("task-draft")).toBe("seedance-hd-draft:task-draft")
+    expect(seedanceHdDraftKey("task-draft", "1080p")).toBe("seedance-hd-draft:task-draft")
+    expect(parseSeedanceHdDraftKey("seedance-hd-draft:task-draft")).toEqual({ taskId: "task-draft", size: "1080p" })
+  })
+
+  it("a 4K key is distinct and round-trips: the same planned draft, and its size", () => {
+    const quote = seedanceHdQuoteKey(PLANNED, "4k")
+    expect(quote).not.toBe(TODAY)
+    expect(isSeedanceHdQuoteKey(quote)).toBe(true)
+    expect(parseSeedanceHdQuoteKey(quote)).toStrictEqual(PLANNED)
+    expect(seedanceHdQuoteKeySize(quote)).toBe("4k")
+    const draft = seedanceHdDraftKey("task-draft", "4k")
+    expect(draft).toBe("seedance-hd-draft-4k:task-draft")
+    expect(isSeedanceHdDraftKey(draft)).toBe(true)
+    expect(parseSeedanceHdDraftKey(draft)).toEqual({ taskId: "task-draft", size: "4k" })
+  })
+
+  it("a prefix alone, or any other id, is no key", () => {
+    for (const id of ["seedance-hd-draft:", "seedance-hd-draft-4k:", "seedance-2-5-hd:5s:4k", "seedance-hd-quote:not json"]) {
+      expect(isSeedanceHdDraftKey(id), id).toBe(false)
+      expect(parseSeedanceHdDraftKey(id), id).toBeUndefined()
+    }
+    expect(parseSeedanceHdQuoteKey("seedance-hd-quote:not json")).toBeUndefined()
+    expect(seedanceHdQuoteKeySize("seedance-2-5-hd:5s:4k")).toBe("1080p")
+  })
+
+  it("a finalize set to 4K (any case) is priced at its 4K id; any other size, or none, as before", () => {
+    const edges = [edge("gv", "hd", "video")]
+    for (const size of ["4k", "4K"]) {
+      expect(wholeRunId([draftGv({ duration: 5 }), finalize({ targetResolution: size })], edges), size).toBe("seedance-2-5-hd:5s:4k")
+    }
+    for (const size of [undefined, "1080p", "720p", "2k"]) {
+      expect(wholeRunId([draftGv({ duration: 5 }), finalize({ targetResolution: size })], edges), String(size)).toBe("seedance-2-5-hd:5s")
+    }
+  })
+
+  it("no draft priced, at 4K (any case): the 8-second 4K row, as the server's estimate holds it; any other size the bare row", () => {
+    for (const size of ["4k", "4K"]) {
+      expect(getModelIdentifier(finalize({ targetResolution: size }), [], [finalize({ targetResolution: size })]), size).toBe("seedance-2-5-hd:8s:4k")
+    }
+    for (const size of [undefined, "1080p", "720p", "2k"]) {
+      expect(getModelIdentifier(finalize({ targetResolution: size }), [], [finalize({ targetResolution: size })]), String(size)).toBe("seedance-2-5-hd")
+    }
+    // Another upscale provider's 4K is its own row, never this one.
+    expect(getModelIdentifier(node("hd", "video-upscale", { provider: "kling-4-5-preview-hd", targetResolution: "4k" }))).not.toBe("seedance-2-5-hd:8s:4k")
+    // A whole run whose draft key is not cached yet: that row, never the 1080p one.
+    const nodes = [draftGv({ duration: 5, generatedResults: [{ url: "https://cdn.example/draft.mp4" }], kieTaskId: "task-draft" }), finalize({ targetResolution: "4k" })]
+    const hd = nodes[1]!
+    const line = estimateRunCreditLines([hd], nodes, [edge("gv", "hd", "video")], (id) => (id === "seedance-2-5-hd:8s:4k" ? 5522 : id === "seedance-2-5-hd" ? 3476 : undefined)).find((l) => l.nodeId === "hd")!.credits
+    expect(line).toBe(5522)
+  })
+
+  it("a draft that exists, finished at 4K: its 4K key, priced apart from its 1080p one", () => {
+    const nodes = [draftGv({ duration: 5, generatedResults: [{ url: "https://cdn.example/draft.mp4" }], kieTaskId: "task-draft" }), finalize({ targetResolution: "4k" })]
+    const edges = [edge("gv", "hd", "video")]
+    const hd = nodes[1]!
+    const key = seedanceHdDraftKey("task-draft", "4k")
+    expect(seedanceHdQuoteIdFor(hd, nodes, edges, new Set(["hd"]))).toBe(key)
+    const line = (cachedCost: (id: string) => number | undefined) => estimateRunCreditLines([hd], nodes, edges, cachedCost).find((l) => l.nodeId === "hd")!.credits
+    expect(line((id) => (id === key ? 9100 : id === seedanceHdDraftKey("task-draft") ? 5214 : undefined))).toBe(9100)
+  })
+
+  it("a draft with reference videos, finished at 4K: the same request, keyed with its size", () => {
+    const nodes = [node("gv", "video-to-video", { provider: "seedance-2-5", prompt: "x", v2vResolution: "480p", draft: true, videoUrl: "https://cdn.example/source.mp4" }), finalize({ targetResolution: "4k" })]
+    const id = wholeRunId(nodes, [edge("gv", "hd", "video")])!
+    expect(seedanceHdQuoteKeySize(id)).toBe("4k")
+    expect(parseSeedanceHdQuoteKey(id)).toStrictEqual({
+      provider: "seedance-2-5", resolution: "480p", duration: VIDEO_DURATION_AUTO, draft: true, referenceVideoUrls: ["https://cdn.example/source.mp4"],
+    })
+    const at1080 = wholeRunId([nodes[0]!, finalize()], [edge("gv", "hd", "video")])!
+    expect(id).not.toBe(at1080)
+    expect(seedanceHdQuoteKeySize(at1080)).toBe("1080p")
   })
 })

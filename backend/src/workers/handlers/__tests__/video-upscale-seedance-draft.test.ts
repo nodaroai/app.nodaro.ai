@@ -24,6 +24,11 @@ vi.mock("../../../lib/seedance-draft-audio-apply.js", async (importOriginal) => 
   applyDraftAudioMux: mocks.apply,
 }))
 vi.mock("../../../lib/job-finalize.js", () => ({ finalizeJobWithMedia: mocks.finalizeJob }))
+// The reconcile kind a finalize's task is recorded under (the real one, watched).
+vi.mock("../../../lib/reconcile/persistence.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/reconcile/persistence.js")>()
+  return { ...actual, makeOnTaskCreated: vi.fn(actual.makeOnTaskCreated) }
+})
 // The Topaz branch, for the "unchanged" case below.
 vi.mock("@/providers/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/providers/index.js")>()),
@@ -46,6 +51,7 @@ vi.mock("../../shared.js", async (importOriginal) => {
 
 import { videoAIHandlers } from "../video-ai.js"
 import { seedanceDraftFinalizeCostUsd } from "../../../providers/kie/seedance-cost.js"
+import { makeOnTaskCreated } from "../../../lib/reconcile/persistence.js"
 
 const ctx = { jobId: "job-hd", jobUserId: "user-1", usageLogId: "log-1", shouldWatermark: true }
 const job = (data: Record<string, unknown>) => ({ name: "video-upscale", data: { jobId: "job-hd", provider: "seedance-2-5-hd", kieTaskId: "task-draft", ...data }, id: "b", updateProgress: vi.fn() })
@@ -80,7 +86,7 @@ describe("video-upscale seedance-2-5-hd — the draft's audio mux", () => {
   it("audio that could not be re-applied: the silent HD is delivered (job completes, charged) with a visible warning", async () => {
     mocks.apply.mockResolvedValueOnce({
       stored: { videoUrl: "https://r2.example/hd-silent.mp4" },
-      warning: { code: "draft_audio_not_reapplied", message: "The 1080p video was delivered without the draft's audio" },
+      warning: { code: "draft_audio_not_reapplied", message: "The finished video was delivered without the draft's audio" },
     })
     await videoAIHandlers["video-upscale"](job({ draftAudioMux: { kind: "voice-track", audioUrl: "https://r2/t.mp3" } }) as never, ctx as never)
     const arg = mocks.finalizeJob.mock.calls[0]![0] as { video: { videoUrl: string }; extraOutputData: Record<string, unknown> }
@@ -205,5 +211,48 @@ describe("video-upscale seedance-2-5-hd — the recorded provider cost", () => {
     expect(mocks.finalize).not.toHaveBeenCalled()
     expect(arg().meteredBaseCredits).toBe(120)
     expect(arg().result).toEqual({ url: "https://replicate.example/up.mp4", cost: 0.42, providerUsed: "topaz" })
+  })
+})
+
+/**
+ * The 4K finish (decided 2026-12-19): the size it was held at reaches the
+ * provider — from the id a workflow run reserved, else the route's queued
+ * `targetResolution` — with the take's seconds its long wait is sized on, and
+ * its task is recorded as a long render. A 1080p finish runs as it always did.
+ */
+describe("video-upscale seedance-2-5-hd — the finish's size", () => {
+  const kinds = () => vi.mocked(makeOnTaskCreated).mock.calls.map((c) => c[1])
+
+  it("a route's 4K finish: rendered at 4K, waited for by its take, recorded as a long render", async () => {
+    await videoAIHandlers["video-upscale"](job({ targetResolution: "4k", draftOutputSec: 8, draftBilledSec: 8, draftHasRefVideo: false }) as never, ctx as never)
+    expect(mocks.finalize).toHaveBeenCalledWith("task-draft", expect.objectContaining({ resolution: "4k", renderSec: 8, billing: { billedSec: 8, hasRefVideo: false } }))
+    expect(kinds()).toEqual(["kie-long-video"])
+  })
+
+  it("a take past its hold waits by the take's own seconds", async () => {
+    await videoAIHandlers["video-upscale"](job({ targetResolution: "4k", draftOutputSec: 8, draftTakeSec: 11 }) as never, ctx as never)
+    expect(mocks.finalize).toHaveBeenCalledWith("task-draft", expect.objectContaining({ resolution: "4k", renderSec: 11 }))
+  })
+
+  it("a workflow run reads the size from the id it reserved, never from a stale targetResolution", async () => {
+    await videoAIHandlers["video-upscale"](job({ reservedCreditId: "seedance-2-5-hd:8s:4k-ref", draftOutputSec: 8 }) as never, ctx as never)
+    expect(mocks.finalize).toHaveBeenCalledWith("task-draft", expect.objectContaining({ resolution: "4k", renderSec: 8 }))
+    mocks.finalize.mockClear()
+    vi.mocked(makeOnTaskCreated).mockClear()
+    // A node left at a Topaz 4K setting, reserved at 1080p: 1080p.
+    await videoAIHandlers["video-upscale"](job({ reservedCreditId: "seedance-2-5-hd:8s", targetResolution: "4k", draftOutputSec: 8 }) as never, ctx as never)
+    expect(mocks.finalize.mock.calls[0]![1]).not.toHaveProperty("resolution")
+    expect(kinds()).toEqual(["kie-seedance-draft"])
+  })
+
+  it("a 1080p finish (nothing named, or a size it does not take) sends no size and keeps its reconcile kind", async () => {
+    for (const data of [{}, { targetResolution: "1080p" }, { targetResolution: "720p" }]) {
+      mocks.finalize.mockClear()
+      vi.mocked(makeOnTaskCreated).mockClear()
+      await videoAIHandlers["video-upscale"](job({ draftOutputSec: 8, ...data }) as never, ctx as never)
+      expect(mocks.finalize.mock.calls[0]![1]).not.toHaveProperty("resolution")
+      expect(mocks.finalize.mock.calls[0]![1]).not.toHaveProperty("renderSec")
+      expect(kinds()).toEqual(["kie-seedance-draft"])
+    }
   })
 })

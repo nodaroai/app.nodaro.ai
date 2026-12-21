@@ -64,7 +64,7 @@ export {
 export async function llmStructuredRoutes(app: FastifyInstance) {
   app.post(
     "/v1/llm/structured",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("llm-structured", req.body), {
           runModel: llmRunModel("llm-structured"),

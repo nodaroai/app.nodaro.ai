@@ -82,19 +82,32 @@ export function seedance25FlashCostUsd(o: {
 
 /**
  * The 1080p HD finalize of a Seedance 2.5 draft (`bytedance/seedance-2-5-draft`):
- * its own per-second rate, in KIE credits — `plain` for a draft made without a
+ * its per-second rate, in KIE credits — `plain` for a draft made without a
  * reference video (billed on the draft's output seconds), `ref` for one made
- * with one (billed on input + output seconds). The figures the
- * `seedance-2-5-hd` credit rows (ee/billing/credits.ts) carry.
+ * with one (billed on input + output seconds): the 1080p generation rate. The
+ * figures the `seedance-2-5-hd` credit rows (ee/billing/credits.ts) carry.
  */
-export const SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC = { plain: 158, ref: 95 } as const
+export const SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC = SEEDANCE_25_KIE_CREDITS_PER_SEC["1080p"]
 
 /**
- * The USD KIE bills for a draft's finalize: the rate × the seconds the
- * finalize's charge bills (`billedSec`, computed where the finalize is priced).
- * Recorded as the finalize job's provider cost only.
+ * The finalize's per-second rate by the size it renders at (decided
+ * 2026-12-19): the generation's rate at that size. A 4K finish of a 4 s draft
+ * with no reference video consumed exactly 251 × 4 (paid probe, 2026-12-21);
+ * the 4K `ref` rate is the generation's, not measured on a finish.
  */
-export function seedanceDraftFinalizeCostUsd(billedSec: number, hasRefVideo: boolean): number {
-  const rate = hasRefVideo ? SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC.ref : SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC.plain
+export const SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC_BY_SIZE: Readonly<Record<"1080p" | "4k", { plain: number; ref: number }>> = {
+  "1080p": SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC,
+  "4k": SEEDANCE_25_KIE_CREDITS_PER_SEC["4k"],
+}
+
+/**
+ * The USD KIE bills for a draft's finalize: the rate of its size (1080p
+ * unless named) × the seconds the finalize's charge bills (`billedSec`,
+ * computed where the finalize is priced). Recorded as the finalize job's
+ * provider cost only.
+ */
+export function seedanceDraftFinalizeCostUsd(billedSec: number, hasRefVideo: boolean, resolution: "1080p" | "4k" = "1080p"): number {
+  const rates = SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC_BY_SIZE[resolution]
+  const rate = hasRefVideo ? rates.ref : rates.plain
   return rate * billedSec * KIE_CREDIT_USD
 }

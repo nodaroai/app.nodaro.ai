@@ -153,7 +153,9 @@ import { readTrendSizesHere, trendRunSizes } from "../lib/trends/sizes.js"
 import type { CastSwapStepsProblem } from "../../lib/cast-swap-steps.js"
 import { pickText } from "../lib/trends/localize.js"
 import { TrendRunError, composeTrendRun, type ComposedTrendRun } from "../lib/trends/compose.js"
-import { TREND_SOURCE_SECONDS, TrendMediaError, copyToTrendStorage, isTransientMediaFailure } from "../lib/trends/media.js"
+import { TREND_UPLOAD_SECONDS, TrendMediaError, copyToTrendStorage, isTransientMediaFailure } from "../lib/trends/media.js"
+import { videoRemakeOfferFrom } from "../../lib/cast-swap-engines.js"
+import { getAppSettings } from "../../lib/app-settings.js"
 import { publishBlockers, pulseReferenceAudioSet } from "../lib/trends/publish-check.js"
 import { warmTrendVersionVideos } from "../lib/trends/warm-videos.js"
 import { startWebCopies } from "../lib/trends/web-copy.js"
@@ -164,7 +166,7 @@ import {
   RUN_JOB_COLS,
   displaySlots,
   engineRequest,
-  engineSupports,
+  trendRunAvailable,
   followPreviewMasking,
   withoutUnsupportedFields,
   isRec,
@@ -790,7 +792,7 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
     try {
       if (!(await getTrendById(id))) return notFound(reply)
       const source = body.data.kind === "source"
-      const stored = await copyToTrendStorage(id, body.data.url, source ? "video" : "image", source ? { durationSec: TREND_SOURCE_SECONDS, display: true } : {})
+      const stored = await copyToTrendStorage(id, body.data.url, source ? "video" : "image", source ? { durationSec: TREND_UPLOAD_SECONDS, display: true } : {})
       return {
         data: {
           url: stored.url,
@@ -832,7 +834,7 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
         if (e instanceof TrendRunError) return trendRunError(reply, e)
         throw e
       }
-      if (!engineSupports(composed)) {
+      if (!(await trendRunAvailable(composed))) {
         return err(reply, 503, "engine_unsupported", "This environment's Cast Swap engine cannot run this trend yet.")
       }
 
@@ -1108,7 +1110,9 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
       // The engine prompt changes, checked by this environment's engine against the draft as it is now.
       const parts = await trendPromptPartProblems(app, req, draft)
       if (parts && "failure" in parts) return replyPromptPartsFailure(reply, parts.failure)
-      const reasons = publishBlockers(draft, environments, TREND_PUBLISH_ENVIRONMENTS, parts?.problems, liveAudio).map((r) =>
+      const settings = engineOf(draft) === "happywan" ? await getAppSettings() : null
+      const offer = videoRemakeOfferFrom(settings)
+      const reasons = publishBlockers(draft, environments, TREND_PUBLISH_ENVIRONMENTS, parts?.problems, liveAudio, offer).map((r) =>
         makeFailed && (r.code === "preview_clip_missing" || r.code === "preview_clip_out_of_date")
           ? { ...r, message: `${r.message ?? ""} Making it failed: ${makeFailed}`.trim() }
           : r,

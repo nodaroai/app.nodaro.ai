@@ -113,6 +113,7 @@ const NORMALIZED_WITHOUT_SOURCE: Record<string, string> = {
   "routes/generate-image-credit-id.ts:1": "the credit CHECK, which runs before the size is read — the ratio is not a pricing dimension on any model without a native auto (pinned in @nodaro/shared)",
   "routes/image-to-image-credit-id.ts:1": "the credit CHECK, which runs before the size is read — the ratio is not a pricing dimension on any model without a native auto (pinned in @nodaro/shared)",
   "lib/entity-credit-identifier.ts:1": "prices quality / resolution only; the entity worker clamps the ratio itself",
+  "lib/route-choice-refusal.ts:1": "the pre-run check of a model served only by a route reads only the settings its route request may refuse (quality, background, format, a set), never the ratio; the run's own build resolves the ratio with the photo's size",
 }
 
 /** Builds that run WITHOUT a source size — each one a decision. */

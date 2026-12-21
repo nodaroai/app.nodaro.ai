@@ -72,7 +72,7 @@ export async function objectLlmCaptionRoutes(app: FastifyInstance) {
         // The lane last: the request waits for its slot before the handler reserves.
         laneGuard("llm", { provider: () => llmProviderOf(OBJECT_CAPTION_MODEL) }),
       ],
-      config: {
+      config: { slowRoute: true,
         // 10 req/min/IP — `@fastify/rate-limit` must be registered globally.
         rateLimit: { max: 10, timeWindow: "1 minute" },
       },

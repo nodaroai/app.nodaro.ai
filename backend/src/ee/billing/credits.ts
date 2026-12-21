@@ -1,4 +1,5 @@
 import { writerQuote } from "./video-prompt-price.js"
+import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -198,7 +199,7 @@ import { FREE_TIER_RESTRICTIONS, TIER_STORAGE_LIMITS } from "./stripe-config.js"
 import { PIPELINE_ACCEPTED_SCRIPT_LLMS } from "@nodaro/shared/pipeline"
 import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shared/captions"
 import { getLlmModel, getLlmTier, defaultReasoningEffort, llmDefaultsFeature, LLM_FEATURE_DEFAULTS, buildLlmCreditIdentifier, llmPriceKey, motionGraphicsFeature, resolveVideoAnalysisModel, DEFAULT_VIDEO_ANALYSIS_MODEL, type LlmFeature } from "@nodaro/shared/llm-models"
-import { FLUX2_RES_MP, MODEL_CATALOG, type Flux2Model } from "@nodaro/shared/model-catalog"
+import { FLUX2_RES_MP, MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeCreditId, seedanceDraftFinalizeResolutionOf, type Flux2Model, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { renderVideoCreditId, scene3DRenderTierCredits } from "@nodaro/shared/scene3d"
 import { META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SCRAPE_ANALYSIS_FEATURE, scrapeAnalysisPriceParts, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode, COMPETITOR_SCAN_CREDIT_COSTS, SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
 import { countImageInputEdges, countRefModalityEdges, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
@@ -222,7 +223,7 @@ import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
 import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
 import { routeTaskTypeSwitchesForEveryModel } from "../../lib/video-route-task-type-switches.js"
-import { hiddenRouteChoiceGraphRefusal } from "../../lib/route-choice-refusal.js"
+import { hiddenRouteChoiceGraphRefusal, routeOnlyGraphRefusal } from "../../lib/route-choice-refusal.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
@@ -909,6 +910,86 @@ const GEMINI_OMNI_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
   "gemini-omni-flash-1-2-extend:4k:per-second": 125,
 }
 
+/**
+ * Seedance 2.5 at 4K, per second (4–30 s): no reference video, and the `-ref`
+ * rate of a run with one — added 2026-11-25 (KIE native 4K, released
+ * 2026-11-19), the generation ladder's conversion ceil(rate × seconds / 4) × 10
+ * of KIE's 251 / 155 cr/s. A const of its own so the 4K finish of a draft
+ * ({@link SEEDANCE_25_HD_4K_ROWS}) is priced from these very rows.
+ */
+const SEEDANCE_25_4K_ROWS: Readonly<Record<string, number>> = {
+  // 4K no video ref (/s) — added 2026-11-25 (KIE native 4K, released 2026-11-19)
+  "seedance-2-5:4s:4k":    2510,
+  "seedance-2-5:5s:4k":    3140,
+  "seedance-2-5:6s:4k":    3770,
+  "seedance-2-5:7s:4k":    4400,
+  "seedance-2-5:8s:4k":    5020,
+  "seedance-2-5:9s:4k":    5650,
+  "seedance-2-5:10s:4k":   6280,
+  "seedance-2-5:11s:4k":   6910,
+  "seedance-2-5:12s:4k":   7530,
+  "seedance-2-5:13s:4k":   8160,
+  "seedance-2-5:14s:4k":   8790,
+  "seedance-2-5:15s:4k":   9420,
+  "seedance-2-5:16s:4k":   10040,
+  "seedance-2-5:17s:4k":   10670,
+  "seedance-2-5:18s:4k":   11300,
+  "seedance-2-5:19s:4k":   11930,
+  "seedance-2-5:20s:4k":   12550,
+  "seedance-2-5:21s:4k":   13180,
+  "seedance-2-5:22s:4k":   13810,
+  "seedance-2-5:23s:4k":   14440,
+  "seedance-2-5:24s:4k":   15060,
+  "seedance-2-5:25s:4k":   15690,
+  "seedance-2-5:26s:4k":   16320,
+  "seedance-2-5:27s:4k":   16950,
+  "seedance-2-5:28s:4k":   17570,
+  "seedance-2-5:29s:4k":   18200,
+  "seedance-2-5:30s:4k":   18830,
+  // 4K with video ref (/s)
+  "seedance-2-5:4s:4k-ref":   1550,
+  "seedance-2-5:5s:4k-ref":   1940,
+  "seedance-2-5:6s:4k-ref":   2330,
+  "seedance-2-5:7s:4k-ref":   2720,
+  "seedance-2-5:8s:4k-ref":   3100,
+  "seedance-2-5:9s:4k-ref":   3490,
+  "seedance-2-5:10s:4k-ref":  3880,
+  "seedance-2-5:11s:4k-ref":  4270,
+  "seedance-2-5:12s:4k-ref":  4650,
+  "seedance-2-5:13s:4k-ref":  5040,
+  "seedance-2-5:14s:4k-ref":  5430,
+  "seedance-2-5:15s:4k-ref":  5820,
+  "seedance-2-5:16s:4k-ref":  6200,
+  "seedance-2-5:17s:4k-ref":  6590,
+  "seedance-2-5:18s:4k-ref":  6980,
+  "seedance-2-5:19s:4k-ref":  7370,
+  "seedance-2-5:20s:4k-ref":  7750,
+  "seedance-2-5:21s:4k-ref":  8140,
+  "seedance-2-5:22s:4k-ref":  8530,
+  "seedance-2-5:23s:4k-ref":  8920,
+  "seedance-2-5:24s:4k-ref":  9300,
+  "seedance-2-5:25s:4k-ref":  9690,
+  "seedance-2-5:26s:4k-ref":  10080,
+  "seedance-2-5:27s:4k-ref":  10470,
+  "seedance-2-5:28s:4k-ref":  10850,
+  "seedance-2-5:29s:4k-ref":  11240,
+  "seedance-2-5:30s:4k-ref":  11630,
+}
+
+/**
+ * Seedance 2.5 HD (from draft) at 4K (decided 2026-12-19): a draft's 4K finish
+ * costs what a 4K generation of the same length costs — each
+ * `seedance-2-5-hd:{N}s:4k[-ref]` row IS the generation's
+ * `seedance-2-5:{N}s:4k[-ref]` row, derived here so the two cannot drift. As
+ * at 1080p, a `-ref` row is the per-second rate of a draft made with a
+ * reference video, billed on input + output seconds
+ * (`seedanceDraftFinalizeRefBaseCredits`). Migration 980 seeds the same
+ * figures (static-costs-match-migrations.test.ts).
+ */
+const SEEDANCE_25_HD_4K_ROWS: Readonly<Record<string, number>> = Object.fromEntries(
+  Object.entries(SEEDANCE_25_4K_ROWS).map(([id, credits]) => [id.replace(/^seedance-2-5:/, `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:`), credits] as const),
+)
+
 export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC_CREDIT_COSTS", {
   // Credits = ceil(kieCredits / 4) at 0% markup.
   // Markup % is configurable in admin settings (app_settings.cost_markup_percent).
@@ -1488,62 +1569,9 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-5:28s:1080p-ref":  6650,
   "seedance-2-5:29s:1080p-ref":  6890,
   "seedance-2-5:30s:1080p-ref":  7130,
-  // 4K no video ref (/s) — added 2026-11-25 (KIE native 4K, released 2026-11-19)
-  "seedance-2-5:4s:4k":    2510,
-  "seedance-2-5:5s:4k":    3140,
-  "seedance-2-5:6s:4k":    3770,
-  "seedance-2-5:7s:4k":    4400,
-  "seedance-2-5:8s:4k":    5020,
-  "seedance-2-5:9s:4k":    5650,
-  "seedance-2-5:10s:4k":   6280,
-  "seedance-2-5:11s:4k":   6910,
-  "seedance-2-5:12s:4k":   7530,
-  "seedance-2-5:13s:4k":   8160,
-  "seedance-2-5:14s:4k":   8790,
-  "seedance-2-5:15s:4k":   9420,
-  "seedance-2-5:16s:4k":   10040,
-  "seedance-2-5:17s:4k":   10670,
-  "seedance-2-5:18s:4k":   11300,
-  "seedance-2-5:19s:4k":   11930,
-  "seedance-2-5:20s:4k":   12550,
-  "seedance-2-5:21s:4k":   13180,
-  "seedance-2-5:22s:4k":   13810,
-  "seedance-2-5:23s:4k":   14440,
-  "seedance-2-5:24s:4k":   15060,
-  "seedance-2-5:25s:4k":   15690,
-  "seedance-2-5:26s:4k":   16320,
-  "seedance-2-5:27s:4k":   16950,
-  "seedance-2-5:28s:4k":   17570,
-  "seedance-2-5:29s:4k":   18200,
-  "seedance-2-5:30s:4k":   18830,
-  // 4K with video ref (/s)
-  "seedance-2-5:4s:4k-ref":   1550,
-  "seedance-2-5:5s:4k-ref":   1940,
-  "seedance-2-5:6s:4k-ref":   2330,
-  "seedance-2-5:7s:4k-ref":   2720,
-  "seedance-2-5:8s:4k-ref":   3100,
-  "seedance-2-5:9s:4k-ref":   3490,
-  "seedance-2-5:10s:4k-ref":  3880,
-  "seedance-2-5:11s:4k-ref":  4270,
-  "seedance-2-5:12s:4k-ref":  4650,
-  "seedance-2-5:13s:4k-ref":  5040,
-  "seedance-2-5:14s:4k-ref":  5430,
-  "seedance-2-5:15s:4k-ref":  5820,
-  "seedance-2-5:16s:4k-ref":  6200,
-  "seedance-2-5:17s:4k-ref":  6590,
-  "seedance-2-5:18s:4k-ref":  6980,
-  "seedance-2-5:19s:4k-ref":  7370,
-  "seedance-2-5:20s:4k-ref":  7750,
-  "seedance-2-5:21s:4k-ref":  8140,
-  "seedance-2-5:22s:4k-ref":  8530,
-  "seedance-2-5:23s:4k-ref":  8920,
-  "seedance-2-5:24s:4k-ref":  9300,
-  "seedance-2-5:25s:4k-ref":  9690,
-  "seedance-2-5:26s:4k-ref":  10080,
-  "seedance-2-5:27s:4k-ref":  10470,
-  "seedance-2-5:28s:4k-ref":  10850,
-  "seedance-2-5:29s:4k-ref":  11240,
-  "seedance-2-5:30s:4k-ref":  11630,
+  // 4K (/s), no video ref and with one — added 2026-11-25: SEEDANCE_25_4K_ROWS
+  // (a const of its own, so the 4K finish of a draft is priced from it).
+  ...SEEDANCE_25_4K_ROWS,
   // ── Seedance 2.5 Flash — per-second billing, resolution × video-ref, 4-30s ──
   // KIE rates (kie.ai/model/bytedance/seedance-2-5-flash), KIE cr/s:
   //   480p 18.5 no-video-ref / 11.5 with-video-ref; 720p 41 / 25.5 (no 1080p).
@@ -1668,7 +1696,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-5-flash:28s:720p-ref": 1790,
   "seedance-2-5-flash:29s:720p-ref": 1850,
   "seedance-2-5-flash:30s:720p-ref": 1920,
-  // ── Seedance 2.5 HD (from draft) — the 1080p finalize of a Seedance 2.5 draft ──
+  // ── Seedance 2.5 HD (from draft) — the 1080p finalize of a Seedance 2.5 draft
+  // (its 4K finish follows these rows) ──
   // Per-second rows over the draft's OUTPUT length (4-30s), same conversion
   // as the generation ladder above: ceil(rate x seconds / 4) x 10. The `-ref`
   // twin is the rate of a draft that had a reference VIDEO; such a run bills
@@ -1732,6 +1761,9 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-5-hd:28s-ref": 6650,
   "seedance-2-5-hd:29s-ref": 6890,
   "seedance-2-5-hd:30s-ref": 7130,
+  // ── Seedance 2.5 HD (from draft) at 4K (decided 2026-12-19) — the 4K
+  // generation rows, derived: SEEDANCE_25_HD_4K_ROWS. ──
+  ...SEEDANCE_25_HD_4K_ROWS,
   // ── MiniMax Hailuo 3 — per-second billing at two resolution rates ──
   // KIE 36.5 cr/s @2K (default) and 22.5 cr/s @768P (lever added 2026-08-03);
   // Nodaro = ceil(rate × duration / 4) × 10 (same conversion as Seedance-2). One
@@ -3735,14 +3767,10 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // output (the base's length, `videoOverlayVideoUnits`), like Mask Composite.
   "video-overlay": 20,
   "video-overlay:video": 10,
-  // Still to Video — one still + one audio → MP4 via local ffmpeg (no
-  // provider cost). Deliberately ZERO credits: the free bridge from a still
-  // into the video pipeline. The 0-cost reservation path still creates a
-  // usage log; the guard still enforces storage/kill-switch/dedup.
-  "still-to-video": 0,
-  // Slideshow — N stills + one optional audio track → MP4 via local ffmpeg
-  // (no provider cost). Zero credits, same rationale and guard behavior as
-  // still-to-video.
+  // Still to Video: one minute at 720p. Scale the charged rate by length and resolution.
+  "still-to-video": 0, // legacy flat row for older workers
+  "still-to-video:minute": 1,
+  // Slideshow remains free.
   "slideshow": 0,
   "transcode-video": 10,
   "audio-isolation": 80,          // alias for elevenlabs-isolation
@@ -4850,16 +4878,23 @@ export interface ChargedPriceTable {
   readonly listedHiddenChoices?: RouteChoicesNow
   readonly seedanceDrafts?: {
     readonly stateTaskIdOf?: (nodeId: string) => string | undefined
+    /** By `existingDraftPriceKey` (the task id, and the finish's size). */
     readonly credits: ReadonlyMap<string, number>
   }
 }
 
 /**
- * The exact price of finalizing the Seedance draft with this provider task id,
- * as the finalize's own gate prices it for the run's user — undefined when the
- * gate refuses it or it cannot be priced (`existingDraftFinalizePricer`).
+ * The exact price of finalizing the Seedance draft with this provider task id
+ * at a size (1080p unless named, decided 2026-12-19), as the finalize's own
+ * gate prices it for the run's user — undefined when the gate refuses it or it
+ * cannot be priced (`existingDraftFinalizePricer`).
  */
-export type ExistingDraftFinalizePricer = (taskId: string) => Promise<number | undefined>
+export type ExistingDraftFinalizePricer = (taskId: string, resolution?: SeedanceDraftFinalizeSize) => Promise<number | undefined>
+
+/** The key an existing draft's finalize price is kept under: its task id, at 4K prefixed with the size. */
+export function existingDraftPriceKey(taskId: string, resolution: SeedanceDraftFinalizeSize): string {
+  return resolution === "4k" ? `4k:${taskId}` : taskId
+}
 
 /** What a run-set estimate is told about the Seedance drafts its run finalizes without making them. */
 export interface ExistingSeedanceDrafts {
@@ -7141,12 +7176,13 @@ async function withExistingSeedanceDrafts(
 ): Promise<ChargedPriceTable> {
   if (!existing || !edges) return prices
   const options = { stateTaskIdOf: existing.stateTaskIdOf }
-  const taskIds = new Set(nodes.flatMap((n) => {
+  // Each draft at each size it is finalized at (one node may finish it at 1080p, another at 4K).
+  const asked = new Map(nodes.flatMap((n) => {
     const quote = seedanceFinalizeDraftQuoteOf(n, nodes, edges, rerunIds, options)
-    return quote?.kind === "existing" ? [quote.taskId] : []
+    return quote?.kind === "existing" ? [[existingDraftPriceKey(quote.taskId, quote.resolution), quote] as const] : []
   }))
-  const priced = await Promise.all([...taskIds].map(async (taskId) => [taskId, await existing.priceOf(taskId)] as const))
-  const credits = new Map(priced.flatMap(([taskId, c]) => (c === undefined ? [] : [[taskId, c] as const])))
+  const priced = await Promise.all([...asked].map(async ([key, { taskId, resolution }]) => [key, await existing.priceOf(taskId, resolution)] as const))
+  const credits = new Map(priced.flatMap(([key, c]) => (c === undefined ? [] : [[key, c] as const])))
   return { ...prices, seedanceDrafts: { ...options, credits } }
 }
 
@@ -7548,6 +7584,13 @@ function estimateNodeCredits(
   // lookups below would otherwise price as a run of that model. The editor's
   // estimate already counts executable nodes only.
   if (PARAMETER_NODE_TYPES.has(node.type)) return 0
+  // A run of a model served only by a route that its route cannot carry (a step the model is not
+  // run on, a setting its route request has no field for; lib/route-only-gate.ts): refused here as
+  // its hold refuses it, before any pricing below reads the node — by every estimate, a listing's
+  // included (it never runs anywhere, so a publish whose saved settings make it is refused, and a
+  // choice that makes it is left out).
+  const routeOnly = routeOnlyGraphRefusal({ nodes, edges, judge: [node] })
+  if (routeOnly) throw routeOnly
   // Nodaro Video Upscale on a clip the graph KNOWS is past its 60-second
   // limit (an upload, a measured Library clip, a take's record): the run is
   // refused before anything is held (`video_too_long`), so no estimate prices
@@ -7644,6 +7687,10 @@ function estimateNodeCredits(
     if (credits !== undefined) return credits
   }
   const priced = withWiredSettings(node, nodes, edges)
+  if (node.type === "still-to-video") {
+    const seconds = audioIsolationWireSecOf(node, edges, (id) => wires.measuredSec(id, "audio-isolation"))
+    return stillVideoCredits(chargedCredits(prices, STILL_VIDEO_RATE) ?? 2, priced.data?.resolution, seconds ?? 60)
+  }
   // A scrape with AI analysis while metered pricing is on (B5): its fixed
   // scrape plus each requested item's analysis at the analysis model's
   // estimate, marked up once as a whole — what the route holds and then
@@ -9767,6 +9814,11 @@ export function getNodeModelIdentifier(
   // not take is refused by the run, priced here at 1080p's row); its units
   // (the clip's billed seconds): graphPricingUnits.
   if (nodeType === "video-upscale" && isTopazRheaVideoUpscaleNode(node)) return topazRheaCreditId(topazRheaTargetOf(data.targetResolution) ?? "1080p")
+  // Seedance 2.5 HD at 4K (decided 2026-12-19), where no draft prices it: the
+  // 8-second 4K row, as the bare provider row is the 8-second 1080p one.
+  if (nodeType === "video-upscale" && data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER && seedanceDraftFinalizeResolutionOf(data.targetResolution) === "4k") {
+    return seedanceDraftFinalizeCreditId(8, false, undefined, "4k")
+  }
 
   // Lip Sync on a model charged per second of its audio (OmniHuman 2.0): its
   // one-second row, which the estimate multiplies by the seconds
@@ -9795,6 +9847,7 @@ export function getNodeModelIdentifier(
   // Audio Isolation (decided 2026-11-18): its per-10-second row, which every
   // estimate multiplies by the units (graphPricingUnits). Above the `!provider`
   // bail: the node names no model.
+  if (nodeType === "still-to-video") return STILL_VIDEO_RATE
   if (nodeType === "audio-isolation") return AUDIO_ISOLATION_RATE_ID
 
   // Voice Changer (decided 2026-11-22): its per-10-second row, which every

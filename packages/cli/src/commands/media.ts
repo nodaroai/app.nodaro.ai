@@ -334,7 +334,7 @@ Examples:
 
   cmd
     .command("still-to-video")
-    .description("one still image + one audio track -> MP4 (local FFmpeg, zero credits; length = the audio's length)")
+    .description("one still image + one audio track -> MP4 (priced by audio length and resolution)")
     .requiredOption("--image <url>", "still image URL")
     .requiredOption("--audio <url>", "audio URL - sets the output length (no duration option by design)")
     .option("--motion <preset>", "none|zoom-in|zoom-out|pan-left|pan-right|ken-burns", "none")

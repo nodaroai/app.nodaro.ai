@@ -62,13 +62,24 @@ function escapeCell(s: string): string {
 export const UNRANKED_TIER = "—"
 
 /**
- * Does `e` take part in its kind's tier ranking? A model offered under the
- * deployment's own label (`ownLabel`) does not (decided 2026-11-11): it is
- * shown with {@link UNRANKED_TIER} and its price is left out of the cut
- * points, so adding one never moves another model's tier.
+ * True when `e` runs only through a private plugin of the deployment: a model
+ * offered under the deployment's own label (`ownLabel`), or one served only by
+ * a route (`routeOnly`, decided 2026-12-21). Neither is offered on every
+ * install, so neither is ranked nor said to be available everywhere.
  */
-export function isTierRanked(e: Pick<ModelCatalogEntry, "ownLabel">): boolean {
-  return e.ownLabel !== true
+function isPluginOnlyEntry(e: Pick<ModelCatalogEntry, "ownLabel" | "routeOnly">): boolean {
+  return e.ownLabel === true || e.routeOnly === true
+}
+
+/**
+ * Does `e` take part in its kind's tier ranking? A model offered under the
+ * deployment's own label (`ownLabel`) does not (decided 2026-11-11), nor one
+ * served only by a route (`routeOnly`, decided 2026-12-21): it is shown with
+ * {@link UNRANKED_TIER} and its price is left out of the cut points, so adding
+ * one never moves another model's tier.
+ */
+export function isTierRanked(e: Pick<ModelCatalogEntry, "ownLabel" | "routeOnly">): boolean {
+  return !isPluginOnlyEntry(e)
 }
 
 /** The price a run is charged for `credits` of the price row `identifier`. */
@@ -78,15 +89,16 @@ const asListed: ChargedCreditsOf = (_identifier, credits) => credits
 
 /**
  * Where a house model (a catalog entry offered under the deployment's own
- * label, `ownLabel`) is available, said from the catalog alone — this text is
- * generated without a plugin, so it never reads what an install serves
- * (docs/design/house-models.md).
+ * label, `ownLabel`) or a model served only by a route (`routeOnly`) is
+ * available, said from the catalog alone — this text is generated without a
+ * plugin, so it never reads what an install serves
+ * (docs/design/house-models.md, docs/design/alternate-routes.md).
  */
 export const OWN_LABEL_AVAILABILITY = "Offered on Nodaro Cloud; a self-hosted install lists it only where its deployment serves it."
 
-/** A catalog entry's "best for" cell: its description, and for a house model where it is offered. */
-export function modelGuideDescription(e: Pick<ModelCatalogEntry, "description" | "ownLabel">): string {
-  return e.ownLabel === true ? `${e.description} ${OWN_LABEL_AVAILABILITY}` : e.description
+/** A catalog entry's "best for" cell: its description, and for a model only a plugin serves where it is offered. */
+export function modelGuideDescription(e: Pick<ModelCatalogEntry, "description" | "ownLabel" | "routeOnly">): string {
+  return isPluginOnlyEntry(e) ? `${e.description} ${OWN_LABEL_AVAILABILITY}` : e.description
 }
 
 /**

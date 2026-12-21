@@ -154,7 +154,7 @@ export async function readImageSourceSize(req: FastifyRequest): Promise<void> {
 }
 
 export async function imageToImageRoutes(app: FastifyInstance) {
-  app.post("/v1/image-to-image", {
+  app.post("/v1/image-to-image", { config: { slowRoute: true },
     preHandler: [
       readImageSourceSize,
       creditGuard(resolveImageToImageCreditIdentifier, { runModel: resolveImageToImageRunModel }),

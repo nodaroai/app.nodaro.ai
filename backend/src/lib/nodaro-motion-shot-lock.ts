@@ -45,6 +45,7 @@
  * Written only by `PUT /v1/admin/video-remake/shot-lock` (ee/routes), through
  * `nodaro-motion-shot-lock-store.ts`. This module is pure (no database).
  */
+import { waveModesEnabled } from "./video-remake-wave.js"
 import { z } from "zod"
 import { NODARO_MOTION_ENGINES, type NodaroMotionEngine } from "@nodaro/shared/models"
 import { parseByEngine, withEarlierEngineKeys, type ByEngine, type ByEngineForPlugin } from "./nodaro-motion-engine-keys.js"
@@ -63,11 +64,11 @@ export type NodaroMotionShotLockRunType = (typeof NODARO_MOTION_SHOT_LOCK_RUN_TY
 export const NODARO_MOTION_SHOT_LOCK_CUSTOM_STYLE = "custom"
 
 /** The engines that take an art style: only they have the two art-style run types and the exceptions. */
-export const NODARO_MOTION_SHOT_LOCK_STYLE_ENGINES: readonly NodaroMotionEngine[] = ["nodaro-prism"]
+export const NODARO_MOTION_SHOT_LOCK_STYLE_ENGINES: readonly NodaroMotionEngine[] = ["nodaro-prism", "nodaro-wave"]
 
 /** Whether `engine` takes an art style (so its entry may say more than `ordinary`). */
 export function shotLockEngineTakesStyle(engine: NodaroMotionEngine): boolean {
-  return NODARO_MOTION_SHOT_LOCK_STYLE_ENGINES.includes(engine)
+  return NODARO_MOTION_SHOT_LOCK_STYLE_ENGINES.includes(engine) && (engine !== "nodaro-wave" || waveModesEnabled())
 }
 
 /** The most exceptions one engine's entry holds. */
@@ -124,7 +125,10 @@ const entrySchema: z.ZodType<NodaroMotionShotLockEntry> = z.union([valueSchema, 
  */
 export const nodaroMotionShotLockSchema: z.ZodType<NodaroMotionShotLock> = z.strictObject(
   Object.fromEntries(
-    NODARO_MOTION_ENGINES.map((engine) => [engine, (shotLockEngineTakesStyle(engine) ? entrySchema : z.union([valueSchema, ordinaryOnlySchema])).optional()]),
+    NODARO_MOTION_ENGINES.map((engine) => [engine, entrySchema.refine(
+      (entry) => typeof entry === "string" || shotLockEngineTakesStyle(engine) || ordinaryOnlySchema.safeParse(entry).success,
+      "This engine takes only the ordinary shot lock.",
+    ).optional()]),
   ),
 ) as unknown as z.ZodType<NodaroMotionShotLock>
 

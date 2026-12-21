@@ -47,7 +47,7 @@ export function shotLockChanges(next: NodaroMotionShotLock, stored: NodaroMotion
   return out
 }
 
-export function useShotLockSection(held: boolean): ShotLockSectionState {
+export function useShotLockSection(held: boolean, waveModes = false): ShotLockSectionState {
   const query = useNodaroMotionShotLock()
   const saveMutation = useSaveNodaroMotionShotLock()
   const section = useSectionDraft(SHOT_LOCK_SPEC, query.data, (v) => v.shotLock, saveMutation.mutateAsync, held)
@@ -66,6 +66,7 @@ export function useShotLockSection(held: boolean): ShotLockSectionState {
       <h2 className="mb-3 text-base font-semibold">{SHOT_LOCK_HEADING}</h2>
       {query.data ? (
         <ShotLockSection
+          waveModes={waveModes}
           view={query.data}
           value={section.draft}
           saveError={saveMutation.error}

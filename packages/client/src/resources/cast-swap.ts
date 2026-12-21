@@ -19,7 +19,7 @@ import type { NodaroClientCore } from "../core.js"
  * 480p (the default; plain unless `draft: true`), 720p or 1080p. Pulse renders
  * 720p (its default) or 1080p and makes a new take guided by the clip and
  * pictures; it has no draft, so no Full Quality: run it again at 1080p instead.
- * Wave renders 480p, 720p or 1080p, with no draft and no Full Quality.
+ * Wave and Prime deliver up to 4K where offered. Neither supports drafts.
  *
  * `faceMasking` is no longer read (deprecated: accepted and ignored).
  *
@@ -87,8 +87,9 @@ import type { NodaroClientCore } from "../core.js"
  * - `"nodaro-wave"` (Nodaro Wave): offered only where the deployment has
  *   switched it on ({@link VideoRemakeResource.styleChoice} answers it in
  *   `engines`); anywhere else a run or estimate naming it is refused 503
- *   `engine_unavailable`. Delivered at 480p, 720p or 1080p, never upscaled,
- *   never a draft and no Full Quality.
+ *   `engine_unavailable`. Both variants take 2–45 seconds inclusive in one take,
+ *   including a selected part. Check styleChoice() under nodaro-wave for
+ *   Flex and art styles, and each variant’s own id for sizes and quality.
  */
 export type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"
 
@@ -127,8 +128,8 @@ export type VideoRemakeChoiceKind = "flash" | "prime"
  * ({@link VideoRemakeFlashEngine}), or
  *
  * - `"nodaro-wave-prime"` (Nodaro Wave Prime, a Nodaro Wave run, kind
- *   `"prime"`): faster than Nodaro Wave, with Nodaro Wave's sizes and limits;
- *   no draft and no Full Quality. Offered only where the deployment has
+ *   `"prime"`): faster than Nodaro Wave, with native 4K Full where offered;
+ *   no draft. Offered only where the deployment has
  *   switched it on ({@link VideoRemakeStyleChoice.choices} lists it with
  *   `offered: true`); anywhere else a run or estimate naming it is refused 503
  *   `engine_unavailable`.
@@ -329,7 +330,7 @@ export interface VideoRemakeFaceMasking {
 /** The body of `POST /v1/video-remake` and `POST /v1/video-remake/estimate`. */
 export interface VideoRemakeParams {
   /**
-   * The source clip, 4–30 seconds. Where {@link VideoRemakeStyleChoice.shortClips}
+   * Wave and Prime accept 2–45 seconds inclusive. Other engines normally take 4–30 seconds. Where {@link VideoRemakeStyleChoice.shortClips}
    * is `true`, 2–30 seconds. With a part ({@link portionStart} and
    * {@link portionSec}) or a 4 s `preview`, where
    * {@link VideoRemakeStyleChoice.portion} is `true`, the source may be longer
@@ -356,7 +357,7 @@ export interface VideoRemakeParams {
    * trend's run keeps its trend's own slots. A role with no images
    * is skipped (that subject or place stays as in the video). At least one role
    * with images, a fixed reference, a `prePrompt` or `postPrompt`, or an art
-   * style (`direction`, Flex on Nodaro Prism) is required. With an art
+   * style (`direction`, where supported by the engine) is required. With an art
    * style and nothing to swap, a run restyles the whole clip (see `direction`).
    */
   roles: VideoRemakeRole[]
@@ -417,11 +418,11 @@ export interface VideoRemakeParams {
   /**
    * How the run follows the clip (see {@link VideoRemakeStyle}). If omitted,
    * the engine's deployment default applies (Flex for Prism, Precise for
-   * Pulse unless configured otherwise). The job records it in `input_data.style`.
+   * Pulse and Wave unless configured otherwise). The job records it in `input_data.style`.
    */
   style?: VideoRemakeStyle
   /**
-   * A direct run on Nodaro Prism: an art style that restyles the whole
+   * A direct run on Prism or a supported Wave variant: an art style that restyles the whole
    * video, as a `direction.style` id of the platform's `style` picker catalog
    * (the same ids an image's `direction.style` takes).
    * A Flex run (`style: "motion"`) takes one, and so does a Precise run where
@@ -562,8 +563,8 @@ export interface VideoRemakeMotionRouteDecision {
  *
  * - Nodaro Prism and Nodaro Pulse: `"720p"` (default), `"1080p"` or `"4k"`;
  * - Nodaro Prism Flash and Nodaro Pulse Flash: `"720p"` (default) or `"1080p"`;
- * - Nodaro Wave and Nodaro Wave Prime: `"480p"`, `"720p"` or `"1080p"`, each
- *   rendered at that size (never upscaled).
+ * - Wave and Prime deliver 480p Full, 720p and 1080p in Economy or Full,
+ *   and 4K Economy from 1080p. Only Prime offers native 4K Full.
  *
  * A deployment may offer fewer: {@link VideoRemakeStyleChoice.resolutions}
  * lists what each engine choice offers there, and a size it does not offer is
@@ -740,7 +741,7 @@ export interface VideoRemakeArtStyleDirection {
  * job records the text as sent in `input_data.direction.customStyle`.
  * {@link VideoRemakeResource.describeStyle} writes such a text from an image.
  *
- * Nodaro Prism only, on a direct run, and only where
+ * On direct Prism and Wave runs (including Prime) where
  * {@link VideoRemakeResource.styleChoice} answers `customStyle` true for the
  * engine. Refusals: {@link VideoRemakeCustomStyleRefusalCode}.
  */

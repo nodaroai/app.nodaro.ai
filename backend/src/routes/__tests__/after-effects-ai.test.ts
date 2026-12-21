@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { anthropicClientFrom } from "../../test/anthropic-stream-double.js"
 import Fastify, { type FastifyInstance } from "fastify"
 
 // Mocks
@@ -114,7 +115,7 @@ beforeEach(async () => {
 
   // Default anthropic mock
   const mockCreate = vi.fn().mockResolvedValue(MOCK_ANTHROPIC_RESPONSE)
-  vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+  vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
   // Default validator mock
   vi.mocked(validateAfterEffectsPlan).mockReturnValue({
@@ -215,7 +216,7 @@ describe("POST /v1/after-effects/generate", () => {
 
   it("returns 502 when Claude API throws", async () => {
     const mockCreate = vi.fn().mockRejectedValue(new Error("API rate limit exceeded"))
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
     const res = await app.inject({ method: "POST", url: "/v1/after-effects/generate", payload: VALID_PAYLOAD })
     expect(res.statusCode).toBe(502)
@@ -228,7 +229,7 @@ describe("POST /v1/after-effects/generate", () => {
       content: [{ type: "text", text: "not valid json at all" }],
       usage: { input_tokens: 100, output_tokens: 200 },
     })
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
     const { extractJsonFromAIResponse } = await import("../../lib/json-utils.js")
     vi.mocked(extractJsonFromAIResponse).mockReturnValueOnce("not valid json")
 
@@ -267,7 +268,7 @@ describe("POST /v1/after-effects/generate", () => {
       content: [{ type: "text", text: JSON.stringify(planWithMixedEffects) }],
       usage: { input_tokens: 100, output_tokens: 200 },
     })
-    vi.mocked(getAnthropicClient).mockReturnValue({ messages: { create: mockCreate } } as never)
+    vi.mocked(getAnthropicClient).mockReturnValue(anthropicClientFrom(mockCreate) as never)
 
     const res = await app.inject({ method: "POST", url: "/v1/after-effects/generate", payload: VALID_PAYLOAD })
     expect(res.statusCode).toBe(200)

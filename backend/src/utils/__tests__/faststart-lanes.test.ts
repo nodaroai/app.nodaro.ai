@@ -35,7 +35,7 @@ describe("faststart covers every lane that stores a user's video", () => {
   })
 
   it.each([
-    ["routes/upload.ts", "applyUploadPolicies({\n      kind: uploadKindFromMime(mimeTypeFinal),\n      lane: \"upload\""],
+    ["routes/upload.ts", "applyUploadPolicies({\n        kind: uploadKindFromMime(mimeTypeFinal),\n        lane: \"upload\""],
     ["routes/upload-proxy.ts", "applyUploadPolicies({"],
     ["routes/upload-handoff.ts", "applyUploadPolicies({"],
     ["lib/media-url-import.ts", "const postDecision = await applyUploadPolicies("],

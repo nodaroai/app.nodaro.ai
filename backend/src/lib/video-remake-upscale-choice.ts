@@ -82,25 +82,24 @@ function prismRowOffers(precise: unknown, size: VideoRemakeUpscaleSize, flash: b
  * How each engine's step is switched, read as its engine reads it (`flash`: the run is the engine's Flash
  * choice). Typed over every engine, so a new one states its own rather than read another's rows.
  */
-const STEP_SWITCH: { readonly [engine in NodaroMotionEngine]: (size: VideoRemakeUpscaleSize, precise: unknown, flash: boolean) => boolean } = {
+const STEP_SWITCH: { readonly [engine in NodaroMotionEngine]: (size: VideoRemakeUpscaleSize, precise: unknown, flash: boolean, waveModes: boolean) => boolean } = {
   // Its size's row; Nodaro Prism Flash its own `flash` row, else the size's.
   "nodaro-prism": (size, precise, flash) => prismRowOffers(precise, size, flash),
   // No row: on.
   "nodaro-pulse": () => true,
-  // No step: it delivers the sizes it makes.
-  "nodaro-wave": () => false,
+  "nodaro-wave": (_size, _precise, _flash, waveModes) => waveModes,
 }
 
 /**
  * The deployment's kill switch for one step up from the engine's `size` on `engine` (an engine or a Flash
  * choice), read exactly as the engine reads it: off everywhere while this deployment withholds Topaz; Nodaro
  * Pulse and Nodaro Pulse Flash have no row (on); Nodaro Prism reads the size's row, Nodaro Prism Flash its own
- * `flash` row, else the size's; Nodaro Wave has no step (`STEP_SWITCH`). `precise` is the value the engine is
+ * `flash` row, else the size's; Nodaro Wave requires waveModes (`STEP_SWITCH`). `precise` is the value the engine is
  * handed (`enginePreciseUpscale`), or null (no Prism-family step). The rule the delivered sizes
  * (lib/video-remake-delivered-resolution.ts) are built from.
  */
-export function upscaleStepOffered(engine: VideoRemakeUpscaleEngine, size: VideoRemakeUpscaleSize, precise: unknown): boolean {
+export function upscaleStepOffered(engine: VideoRemakeUpscaleEngine, size: VideoRemakeUpscaleSize, precise: unknown, waveModes = false): boolean {
   if (topazVideoDisabledHere()) return false
   const choice = videoRemakeChoiceFrom(engine)
-  return STEP_SWITCH[choice !== undefined ? nodaroMotionEngineOfChoice(choice) : (engine as NodaroMotionEngine)](size, precise, isFlashEngine(engine))
+  return STEP_SWITCH[choice !== undefined ? nodaroMotionEngineOfChoice(choice) : (engine as NodaroMotionEngine)](size, precise, isFlashEngine(engine), waveModes)
 }

@@ -520,7 +520,7 @@ export const extendVideoPricing: RoutePricing = {
 }
 
 export async function extendVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/extend-video", {
+  app.post("/v1/extend-video", { config: { slowRoute: true },
     preHandler: [...extendVideoPricing.prechecks, creditGuard(extendVideoPricing.modelResolver, extendVideoPricing.opts)],
   }, async (req, reply) => {
     // Validated in the preHandler; parsed again for its types.

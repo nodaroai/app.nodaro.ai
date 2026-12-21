@@ -41,10 +41,46 @@ describe("seedance-2-5-hd rows", () => {
       "utf8",
     )
     const seeded = new Map([...sql.matchAll(/\('(seedance-2-5-hd[^']*)',\s*(\d+),/g)].map((m) => [m[1]!, Number(m[2])]))
-    const staticIds = Object.keys(STATIC_CREDIT_COSTS).filter((k) => k === "seedance-2-5-hd" || k.startsWith("seedance-2-5-hd:"))
+    // The 1080p ladder (the 4K finish's rows are seeded by migration 980).
+    const staticIds = Object.keys(STATIC_CREDIT_COSTS).filter((k) => (k === "seedance-2-5-hd" || k.startsWith("seedance-2-5-hd:")) && !/:4k(-ref)?$/.test(k))
     expect(staticIds.length).toBe(1 + 27 * 2)
     for (const id of staticIds) expect(seeded.get(id), id).toBe(STATIC_CREDIT_COSTS[id])
     expect(seeded.size).toBe(staticIds.length)
+  })
+})
+
+describe("seedance-2-5-hd 4K finish rows (decided 2026-12-19)", () => {
+  it("one :4k row per output second, 4-30 s, plus a -ref twin, each equal to the 4K generation of that length", () => {
+    for (let n = 4; n <= 30; n++) {
+      expect(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${n}s:4k`], `${n}s:4k`).toBe(STATIC_CREDIT_COSTS[`seedance-2-5:${n}s:4k`])
+      expect(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${n}s:4k-ref`], `${n}s:4k-ref`).toBe(STATIC_CREDIT_COSTS[`seedance-2-5:${n}s:4k-ref`])
+    }
+    expect(Object.keys(STATIC_CREDIT_COSTS).filter((k) => /^seedance-2-5-hd:\d+s:4k(-ref)?$/.test(k))).toHaveLength(27 * 2)
+  })
+
+  it("the worked examples: 4 s 2510, 8 s 5020, 10 s 6280; a reference draft's rate × (reference + draft seconds)", () => {
+    expect(STATIC_CREDIT_COSTS["seedance-2-5-hd:4s:4k"]).toBe(2510)
+    expect(STATIC_CREDIT_COSTS["seedance-2-5-hd:8s:4k"]).toBe(5020)
+    expect(STATIC_CREDIT_COSTS["seedance-2-5-hd:10s:4k"]).toBe(6280)
+    expect(seedanceDraftFinalizeCreditId(4.04, false, undefined, "4k")).toBe("seedance-2-5-hd:4s:4k")
+    expect(seedanceDraftFinalizeCreditId(4.04, true, undefined, "4k")).toBe("seedance-2-5-hd:4s:4k-ref")
+    // 3100 per 8 s: a 4 s reference clip into a 4 s draft is 8 billed seconds.
+    expect(seedanceDraftFinalizeRefBaseCredits({ outputSec: 4, refVideoDurationsSec: [4], resolution: "4k" })).toBe(3100)
+    expect(seedanceDraftFinalizeRefBaseCredits({ outputSec: 10, refVideoDurationsSec: [10], resolution: "4k" })).toBe(7750)
+    // 1080p stays as it was.
+    expect(seedanceDraftFinalizeRefBaseCredits({ outputSec: 4, refVideoDurationsSec: [4] })).toBe(1900)
+  })
+
+  it("migration 980 seeds every 4K row at the STATIC value", () => {
+    const sql = readFileSync(
+      join(__dirname, "..", "..", "..", "..", "..", "supabase/migrations/980_seedance_2_5_hd_4k_pricing.sql"),
+      "utf8",
+    )
+    const seeded = new Map([...sql.matchAll(/\('(seedance-2-5-hd[^']*)',\s*(\d+),/g)].map((m) => [m[1]!, Number(m[2])]))
+    const staticIds = Object.keys(STATIC_CREDIT_COSTS).filter((k) => /^seedance-2-5-hd:\d+s:4k(-ref)?$/.test(k))
+    for (const id of staticIds) expect(seeded.get(id), id).toBe(STATIC_CREDIT_COSTS[id])
+    expect(seeded.size).toBe(staticIds.length)
+    expect(sql).toMatch(/ON CONFLICT \(model_identifier\) DO NOTHING/)
   })
 })
 

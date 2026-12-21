@@ -1,3 +1,4 @@
+import { STILL_VIDEO_RATE, stillVideoCredits } from "@nodaro/render-rules"
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
@@ -5,7 +6,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { resolveApplyEdlEstimateMinutes, speakerFramesEstimateBlocks } from "@/lib/apply-edl-estimate";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
 import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, type ProducerFanOut } from "@nodaro/render-rules";
-import { audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
+import { audioIsolationQuotedSec, audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
 import { audioSyncCreditId, audioSyncWiredSourceCount } from "@/lib/audio-sync";
@@ -655,6 +656,10 @@ export function estimateNodeCredits(
   }
   if (nodeType === "edit-video-pro" && node.data) {
     return estimateEditVideoProCredits(node.data as EditVideoProNodeData)
+  }
+  if (nodeType === "still-to-video") {
+    const sec = audioIsolationQuotedSec({ id: node.id ?? "" }, (nodes ?? []) as WorkflowNode[], (edges ?? []) as WorkflowEdge[], reruns)
+    return stillVideoCredits(getCachedCredits(STILL_VIDEO_RATE) ?? 2, node.data?.resolution, sec ?? 60)
   }
   if (nodeType === "motion-transfer" && node.data) {
     // The driving video's length as the graph gives it, else the most its

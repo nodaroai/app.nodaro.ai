@@ -44,7 +44,7 @@ const imageToTextBody = z.object({
 export async function imageToTextRoutes(app: FastifyInstance) {
   app.post(
     "/v1/image-to-text/describe",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("image-to-text", req.body), {
           runModel: llmRunModel("image-to-text"),

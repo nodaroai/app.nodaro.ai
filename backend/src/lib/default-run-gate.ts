@@ -31,7 +31,9 @@
  * render the model at (HappyWan Prime's 4K) — such a run was priced at the
  * default provider's price. Inert by construction: no credits (Community,
  * Business), a model no route may take, or no route service (or one without
- * the member) leaves the send exactly as it was. `__tests__/default-run-gate-sites.test.ts` holds every
+ * the member) leaves the send exactly as it was. A model served only by a
+ * route (`routeOnly`, decided 2026-12-21) is the exception: it has no default
+ * provider, so the gate is closed for it everywhere, without asking. `__tests__/default-run-gate-sites.test.ts` holds every
  * default send of a routable model to this gate.
  */
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
@@ -47,6 +49,7 @@ import { alternateRouteRequestOf, type AlternateRouteJobType } from "./alternate
 import { isRoutableVideoModel } from "./video-route-policy.js"
 import { routeTakesTaskTypeHere } from "./video-route-task-type-switches.js"
 import { routeTakesResolution } from "@nodaro/render-rules"
+import { hasNoDefaultProvider } from "./route-only-models.js"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 
 /** What the person reads when the send is stopped: nothing ran, and the credits are back. */
@@ -109,6 +112,9 @@ export async function defaultRunVerdict(send: DefaultRunSend): Promise<DefaultRu
 
 /** {@link defaultRunVerdict}, and whether the route service was asked (false: nothing asks, "allowed"). */
 async function askedVerdict(send: DefaultRunSend): Promise<{ readonly verdict: DefaultRunVerdict; readonly asked: boolean }> {
+  // A model served only by a route has no default provider: closed on every edition, asked of
+  // no service (lib/route-only-models.ts, `default-run-gate`).
+  if (hasNoDefaultProvider(send.provider)) return { verdict: "closed", asked: false }
   if (!isRoutableVideoModel(send.provider) || !hasCredits()) return { verdict: "allowed", asked: false }
   // A send whose reference task type the route does not take (HappyWan's edit, where this
   // environment's switch is off) runs on the default provider whatever the routing says (decided

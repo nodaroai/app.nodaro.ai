@@ -299,7 +299,7 @@ function buildVariantPrompt(
 export async function generateCharacterAssetRoutes(app: FastifyInstance) {
   // Quality/resolution-aware identifier via the shared resolver — the SAME
   // function the handler's DEBIT uses, so CHECK===DEBIT can't drift.
-  app.post("/v1/generate-character-asset", {
+  app.post("/v1/generate-character-asset", { config: { slowRoute: true },
     preHandler: [
       creditGuard((req) => resolveEntityImageCreditIdentifier(req.body), { runModel: providerRunModel(IMAGE_MODEL_ROLE_DEFAULTS.character) }),
       // The lane last, and only for a request that will make the LLM call.

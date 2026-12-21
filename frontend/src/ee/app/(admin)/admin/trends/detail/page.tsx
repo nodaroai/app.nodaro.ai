@@ -52,6 +52,8 @@ import {
   MAX_PRE_PROMPT,
   TREND_DETAILS_MAX,
   engineOfForm,
+  sourceLimits,
+  trendBaseEngine,
   formIssues,
   promptBudget,
   fromForm,
@@ -401,6 +403,7 @@ export default function AdminTrendEditorPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <Section title="1. Source clip" description="The clip the trend recasts. Shown to users beside the examples.">
             <SourceClipEditor
+              limits={sourceLimits(engineOfForm(form))}
               trendId={id}
               source={form.source}
               previewStart={form.previewStart}
@@ -547,7 +550,7 @@ export default function AdminTrendEditorPage() {
               pulseReferenceAudio={form.pulseReferenceAudio}
               flash={form.flash === true}
               onFlashChange={(on) => set({ flash: on ? true : undefined })}
-              onChange={(engine) => set({ engine })}
+              onChange={(engine) => set({ engine, flash: trendBaseEngine(engine) === "happywan" ? undefined : form.flash })}
               onKlingLengthChange={(klingLength) => set({ klingLength })}
               onPulseAudioChange={(pulseAudio) => set({ pulseAudio })}
               onPrismReferenceAudioChange={(prismReferenceAudio) => set({ prismReferenceAudio })}
@@ -630,7 +633,7 @@ export default function AdminTrendEditorPage() {
             <StepsEditor
               value={form.steps}
               envs={envs.data}
-              engine={form.engine ?? "seedance-2-5"}
+              engine={trendBaseEngine(engineOfForm(form))}
               source={preparation}
               scene={sceneOf(form.faceMasking)}
               // Nothing set removes the key: the draft is saved exactly as before the steps existed.
@@ -718,7 +721,7 @@ export default function AdminTrendEditorPage() {
               slots={server.draft.slots}
               hasPreview={server.draft.previewStart !== null}
               previewInput={previewClipStatus(server.draft)}
-              engine={server.draft.engine ?? "seedance-2-5"}
+              engine={trendBaseEngine(server.draft.engine ?? "seedance-2-5")}
               flash={server.draft.flash === true}
               {...(server.runSizes ? { runSizes: server.runSizes } : {})}
               dirty={dirty}

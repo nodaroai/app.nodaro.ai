@@ -88,6 +88,8 @@ import {
   pricedSentImages,
   IMAGE_MODEL_ROLE_DEFAULTS,
   isDraftFinalizeProvider,
+  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  seedanceDraftFinalizeResolutionOf,
   type SourceImageSize,
   MODEL_CATALOG,
   hasFeature,
@@ -6053,8 +6055,15 @@ function buildPayloadOf(
           // the legacy factor is read only when no resolution is set.
           // Another provider's target (Nodaro Video Upscale's 2k) is not
           // Topaz's: dropped like any value it does not take, so the run uses
-          // its own default (1080p) or a saved legacy factor.
-          ...(isTopazVideoResolution(data.targetResolution) ? { targetResolution: data.targetResolution } : {}),
+          // its own default (1080p) or a saved legacy factor. Seedance 2.5 HD
+          // reads its finish size from the same field (4K, else 1080p; decided
+          // 2026-12-19), by the rule every quote reads it with
+          // (`seedanceDraftFinalizeResolutionOf`: a mapped "4K" is 4K) and sent
+          // only at 4K: node-executor's stamp prices it
+          // (`seedanceFinalizeAskedResolution`) and the worker renders the size held.
+          ...(vuProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+            ? (seedanceDraftFinalizeResolutionOf(data.targetResolution) === "4k" ? { targetResolution: "4k" } : {})
+            : isTopazVideoResolution(data.targetResolution) ? { targetResolution: data.targetResolution } : {}),
           // A number, or a numeric string (a mapped value); "source"/absent = the source's rate — the one
           // reading both quotes price (`topazTargetFpsOf`).
           ...(topazTargetFpsOf(data.targetFps) !== undefined ? { targetFps: topazTargetFpsOf(data.targetFps) } : {}),
@@ -7954,7 +7963,7 @@ function buildPayloadOf(
       })
 
     case "slideshow": {
-      // Zero-credit local ffmpeg render. Images arrive ACCUMULATED (the
+      // Duration-priced local ffmpeg render. Images arrive ACCUMULATED (the
       // image-collage lane: multi-edge + list "all" expansion, wire order
       // preserved); the transition TYPE comes from a wired transition
       // parameter node (resolved to the xfade vocabulary — unwired = cut).

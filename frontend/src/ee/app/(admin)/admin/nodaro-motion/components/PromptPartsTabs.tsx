@@ -99,7 +99,7 @@ export function STYLE_ONLY_TAB_UNOFFERED(missing: readonly string[]): string {
 
 /**
  * Whether an engine takes an art style alone and a 3D previz clip, so has the Style only and 3D previz tabs: Prism
- * does; Pulse and Wave take neither. Typed over the engine list, so a new engine does not compile until it says.
+ * does. Wave can take style alone but never previz. Typed over the engine list, so a new engine does not compile until it says.
  */
 const TAKES_STYLE_ONLY_AND_PREVIZ: Readonly<Record<NodaroMotionEngine, boolean>> = {
   "nodaro-prism": true,
@@ -108,8 +108,8 @@ const TAKES_STYLE_ONLY_AND_PREVIZ: Readonly<Record<NodaroMotionEngine, boolean>>
 }
 
 /** The keys an engine's tabs show: an engine that takes no art style alone and no 3D previz clip has neither tab. */
-export function tabsOf(engine: NodaroMotionEngine, styles: readonly NodaroMotionPromptPartsKey[]): NodaroMotionPromptPartsKey[] {
-  return styles.filter((s) => (s !== "styleOnly" && s !== "previz") || TAKES_STYLE_ONLY_AND_PREVIZ[engine] === true)
+export function tabsOf(engine: NodaroMotionEngine, styles: readonly NodaroMotionPromptPartsKey[], waveModes = false): NodaroMotionPromptPartsKey[] {
+  return styles.filter((s) => (s !== "styleOnly" && s !== "previz") || TAKES_STYLE_ONLY_AND_PREVIZ[engine] === true || (engine === "nodaro-wave" && waveModes && s === "styleOnly"))
 }
 
 /** Whether a key is a run style (`precise`, `motion`), whose prompt may carry the shot lock. */
@@ -176,6 +176,7 @@ export function PromptPartsTabs({
   wordingDraft,
   onWordingDraft: setWordingDraft,
   shotLockUnsaved,
+  waveModes = false,
   held = false,
 }: {
   readonly internalNames: Readonly<Record<AdminTrendEngine, string>>
@@ -191,6 +192,7 @@ export function PromptPartsTabs({
    */
   readonly shotLockUnsaved?: NodaroMotionShotLockUnsaved
   /** A stored set is loaded: it saves whole, through Save all in its banner, never from here. */
+  readonly waveModes?: boolean
   readonly held?: boolean
 }) {
   const query = useNodaroMotionPromptParts()
@@ -277,7 +279,7 @@ export function PromptPartsTabs({
         </p>
       )}
       {data?.engines.map((engine) => {
-        const tabs = tabsOf(engine.id, data.styles)
+        const tabs = tabsOf(engine.id, data.styles, waveModes)
         return (
           <section key={engine.id} aria-labelledby={`prompt-${engine.id}`} className="rounded-lg border p-4">
             <h3 id={`prompt-${engine.id}`} className="mb-3 text-base font-semibold">

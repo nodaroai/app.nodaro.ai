@@ -159,6 +159,35 @@ describe("GET /v1/video-remake/style-choice with nothing listed", () => {
 })
 
 describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
+  it("offers Wave modes under one engine and only Prime's native 4K under its own choice", async () => {
+    const sizes = WAVE_CASTSWAP.deliveredResolutions["nodaro-prism"]
+    const prime = [...sizes.slice(0, -1), { size: "4k", from: "1080p", native: true }]
+    const cs = {
+      ...WAVE_CASTSWAP,
+      deliveredResolutions: { ...WAVE_CASTSWAP.deliveredResolutions, "nodaro-wave": sizes, "nodaro-wave-prime": prime },
+      qualityFull: { ...WAVE_CASTSWAP.qualityFull, "nodaro-wave": ["720p", "1080p"], "nodaro-wave-prime": ["720p", "1080p", "4k"] },
+    }
+    h.settings = { ...NO_ROWS, video_remake_offer: WAVE_HERE, video_remake_defaults: { "nodaro-wave": { style: "motion", quality: "full" } } }
+    for (const waveModes of [true, false]) {
+      setPluginSupports({ castSwap: { ...cs, waveModes } as never })
+      const body = JSON.parse((await inEnvironment("staging", answer)).body)
+      expect(body.engines["nodaro-wave"]).toBe(waveModes ? "user" : "precise")
+      expect(body.defaults["nodaro-wave"].style).toBe(waveModes ? "motion" : "precise")
+      for (const key of ["styleOnly", "preciseArtStyle", "preciseArtStyleAlone", "customStyle"]) {
+        expect(body[key]["nodaro-wave"]).toBe(waveModes)
+        expect(body[key]["nodaro-wave-prime"]).toBeUndefined()
+        expect(body[key]["nodaro-pulse"]).toBe(false)
+      }
+      for (const id of ["nodaro-wave", "nodaro-wave-prime"]) {
+        expect(body.resolutions[id]).toEqual(waveModes ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p", "1080p"])
+      }
+      expect(body.quality["nodaro-wave"]).toEqual(waveModes ? ["720p", "1080p"] : undefined)
+      expect(body.quality["nodaro-wave-prime"]).toEqual(waveModes ? ["720p", "1080p", "4k"] : undefined)
+      expect(body.quality["nodaro-prism"]).not.toContain("4k")
+      expect(body.choices["nodaro-wave"][0].resolutions).toEqual(body.resolutions["nodaro-wave-prime"])
+    }
+  })
+
   it("answers every map with Nodaro Wave where it is offered here, and lists its Prime choice", async () => {
     _resetPluginSupportsForTests()
     setPluginSupports({ castSwap: WAVE_CASTSWAP as never })

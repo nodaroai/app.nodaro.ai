@@ -1,4 +1,5 @@
 import { NODARO_MOTION_ENGINE_NAMES, NODARO_MOTION_ENGINES, type NodaroMotionEngine } from "@nodaro/shared/models"
+import { waveModesEnabled } from "./video-remake-wave.js"
 import { z } from "zod"
 import { parseByEngine, type EngineEntryRefusals } from "./nodaro-motion-engine-keys.js"
 import type { VideoRemakeResolutions } from "./video-remake-delivered-resolution.js"
@@ -15,7 +16,7 @@ export const VIDEO_REMAKE_DEFAULTS_KEY = "video_remake_defaults"
 export const ENGINE_RUNS_FLEX: { readonly [engine in NodaroMotionEngine]: boolean } = {
   "nodaro-prism": true,
   "nodaro-pulse": true,
-  "nodaro-wave": false,
+  get "nodaro-wave"() { return waveModesEnabled() },
 }
 
 /**
@@ -23,9 +24,12 @@ export const ENGINE_RUNS_FLEX: { readonly [engine in NodaroMotionEngine]: boolea
  * does. The Flex settings' and the forced style's refusals are built with it, so the fact lives in one place.
  */
 export function refusedWhereNoFlex(why: (engineName: string) => string): EngineEntryRefusals {
-  return Object.fromEntries(
-    NODARO_MOTION_ENGINES.map((engine) => [engine, ENGINE_RUNS_FLEX[engine] ? null : why(NODARO_MOTION_ENGINE_NAMES[engine])]),
-  ) as EngineEntryRefusals
+  const refusal = (engine: NodaroMotionEngine) => ENGINE_RUNS_FLEX[engine] ? null : why(NODARO_MOTION_ENGINE_NAMES[engine])
+  return {
+    get "nodaro-prism"() { return refusal("nodaro-prism") },
+    get "nodaro-pulse"() { return refusal("nodaro-pulse") },
+    get "nodaro-wave"() { return refusal("nodaro-wave") },
+  }
 }
 
 const STYLES = ["precise", "motion"] as const
@@ -60,7 +64,10 @@ export function videoRemakeDefaultStylesOf(engine: NodaroMotionEngine): readonly
 /** What the admin saves: an entry for any engine (each optional), with only a style the engine runs; nothing else. */
 export const videoRemakeDefaultsSchema = z.strictObject(
   Object.fromEntries(
-    NODARO_MOTION_ENGINES.map((engine) => [engine, entrySchemaOf(videoRemakeDefaultStylesOf(engine)).optional()]),
+    NODARO_MOTION_ENGINES.map((engine) => [engine, entrySchema.refine(
+      (entry) => entry.style !== "motion" || ENGINE_RUNS_FLEX[engine],
+      { path: ["style"], message: "This engine supports Precise only." },
+    ).optional()]),
   ) as {
     [engine in NodaroMotionEngine]: z.ZodOptional<typeof entrySchema>
   },

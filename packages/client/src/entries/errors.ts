@@ -19,6 +19,9 @@ export {
   CreditCapExceededError,
   CREDIT_CAP_CODES,
   StorageExceededError,
+  UploadsBusyError,
+  TooManyUploadsInProgressError,
+  UploadTooLargeForServerError,
   WorkflowConflictError,
   JobBlockedError,
   MediaTooLongError,
@@ -37,4 +40,4 @@ export {
   throwFromResponse,
 } from "../errors.js"
 
-export type { CreditCapCode, HeldFinalRun, ImportRefusalCode, ModelUnavailableCode, WorkflowConflictCode } from "../errors.js"
+export type { CreditCapCode, HeldFinalRun, ImportRefusalCode, ModelUnavailableCode, ResponseHeaders, WorkflowConflictCode } from "../errors.js"

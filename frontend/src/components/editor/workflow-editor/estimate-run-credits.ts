@@ -38,7 +38,8 @@ import { carriedEdges } from "./carried-edges"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
 import { seedanceHdQuoteIdFor } from "@/lib/seedance-hd-quote"
-import { audioIsolationQuote, lipSyncQuoteIsEstimate, motionTransferPriceIds, motionTransferQuote, nodaroVideoUpscaleRefusedSec, videoToVideoQuote, voiceChangerQuote } from "@/lib/video-utility-estimate"
+import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { audioIsolationQuotedSec, audioIsolationQuote, lipSyncQuoteIsEstimate, motionTransferPriceIds, motionTransferQuote, nodaroVideoUpscaleRefusedSec, videoToVideoQuote, voiceChangerQuote } from "@/lib/video-utility-estimate"
 import { NODARO_VIDEO_UPSCALE_MAX_SEC } from "@nodaro/shared/models"
 import { tx } from "@/lib/i18n"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText, wiredVideoFrames } from "@/lib/video-start-frame-only"
@@ -237,6 +238,7 @@ function isMeteredEstimate(
   }
   // An Audio Isolation whose audio's length the graph does not know is quoted at the 30-minute
   // cap: an estimate — the run reads the audio before it holds anything.
+  if (node.type === "still-to-video") return audioIsolationQuotedSec(node, allNodes, edges, rerunIds) === undefined
   if (node.type === "audio-isolation") return !audioIsolationQuote(node, allNodes, edges, rerunIds).lengthKnown
   // A Voice Changer whose audio's length the graph does not know is quoted at the 5-minute
   // cap: an estimate — the run reads the audio (a video's sound) before it holds anything.
@@ -297,7 +299,7 @@ export function runModelIds(
         // from the probed clips (`lib/seedance-ref-quote.ts`).
         // A Component holding a stored estimate flag: the mode probe, so the flag is read only while metered.
         const probe = componentStoredEstimate(v) ? [meteredModeProbeId()] : []
-        // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it.
+        // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it, at the finalize's size.
         // A Motion Transfer: its rate row, the whole-run quote of it and its floor row — both figures its floor rule compares.
         const motion = v.type === "motion-transfer" ? motionTransferPriceIds(v, allNodes, edges, rerunIds) : []
         return [id, hdrAddonCreditIdOf(v), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, unitQuoteIdFor(id, units), seedanceRefQuoteKeyFor(v, allNodes, edges, rerunIds), seedanceHdQuoteIdFor(v, allNodes, edges, rerunIds)]
@@ -371,9 +373,10 @@ function oneRunCost(
   const refQuote = refQuoteKey === undefined ? undefined : cachedCost(refQuoteKey)
   if (refQuote !== undefined) return refQuote * upperUnits(units)
   // A Seedance 2.5 HD finalize of a draft this run makes is charged by that
-  // draft: quoted at the length the draft's run reserves for — its
-  // `seedance-2-5-hd:{N}s` row, or (a draft with reference videos) the
-  // server's quote of it. Uncached → the row below, as before.
+  // draft: quoted at the length the draft's run reserves for and the size the
+  // finalize renders at — its `seedance-2-5-hd:{N}s` row (`…:4k` at 4K), or (a
+  // draft with reference videos) the server's quote of it, asked at that size.
+  // Uncached → the row below, as before.
   const hdQuoteId = seedanceHdQuoteIdFor(node, allNodes, edges, rerunIds)
   const hdQuote = hdQuoteId === undefined ? undefined : cachedCost(hdQuoteId)
   if (hdQuote !== undefined) return hdQuote * upperUnits(units)
@@ -400,6 +403,10 @@ function oneUnitCost(
   cachedCost: (modelId: string) => number | undefined,
 ): number {
   const cached = cachedCost(modelId)
+  if (modelId === STILL_VIDEO_RATE) {
+    const seconds = audioIsolationQuotedSec(node, allNodes, edges, rerunIds)
+    return stillVideoCredits(cached ?? 2, node.data.resolution, seconds ?? 60)
+  }
   if (cached !== undefined) return cached
   // A metered key the server refuses to price (a model with no rate, R49): the run would be refused,
   // so it is priced nowhere here — never at a NODE_CREDIT_COSTS row or the node's tier estimate.

@@ -102,8 +102,12 @@ function offeredOf(offer: VideoRemakeOffer | null | undefined, cs: CastSwapSuppo
  * offered as the package declares it, whatever the read.
  */
 export function videoRemakeOfferedIn(settings: AppSettings | null, cs: CastSwapSupports = getPluginSupports().castSwap): VideoRemakeOffered {
-  const offer = settings !== null && !settingsReadFailed(settings) ? settings.video_remake_offer : null
-  return offeredOf(offer, cs, namedRuntimeEnv())
+  return offeredOf(videoRemakeOfferFrom(settings), cs, namedRuntimeEnv())
+}
+
+/** A publisher checks the same settings against each target environment. */
+export function videoRemakeOfferFrom(settings: AppSettings | null): VideoRemakeOffer | null {
+  return settings !== null && !settingsReadFailed(settings) ? settings.video_remake_offer ?? null : null
 }
 
 /** The settings, for the readers: not read at all while the package declares no `listed` id, so nothing changes without one. Never rejects. */

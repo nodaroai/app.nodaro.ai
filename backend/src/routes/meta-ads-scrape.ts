@@ -82,7 +82,8 @@ export async function metaAdsScrapeRoutes(app: FastifyInstance) {
   // provider. A keyless install relays it exactly like the scrape. Literal
   // path on purpose: route-path-parity.test.ts greps for it.
   app.post("/v1/meta-ads-scrape/advertisers", {
-    config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    // A cache miss waits on an actor run of up to a minute, plus its start (lib/slow-route.ts).
+    config: { rateLimit: { max: 10, timeWindow: "1 minute" }, slowRoute: true },
   }, async (req, reply) => {
     const parsed = advertisersBody.safeParse(req.body)
     if (!parsed.success) {
@@ -131,7 +132,7 @@ export async function metaAdsScrapeRoutes(app: FastifyInstance) {
       // slot. A job-id-first request answers at once and takes none.
       laneGuard(...syncRouteLane("/v1/meta-ads-scrape")),
     ],
-    config: { requestTimeout: 600_000 } as Record<string, unknown>,
+    config: { slowRoute: true, requestTimeout: 600_000 } as Record<string, unknown>,
   }, async (req, reply) => {
     extendSocketTimeout(req, reply, 600_000)
     const startedAt = Date.now()

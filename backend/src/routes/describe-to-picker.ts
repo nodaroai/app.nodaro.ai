@@ -709,7 +709,7 @@ async function streamAnalysis(reply: FastifyReply, analysis: Analysis): Promise<
 export async function describeToPickerRoutes(app: FastifyInstance) {
   app.post(
     "/v1/describe-to-picker",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("describe-to-picker", withDescribeToPickerDefaults(req.body)), {
           runModel: llmRunModel("describe-to-picker"),

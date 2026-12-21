@@ -409,7 +409,7 @@ export interface TrendVersionData {
   name: LocalizedText
   description?: LocalizedText
   /**
-   * The clip the trend recasts (4–30 s); null while the draft has none. Its
+   * The clip the trend recasts (2–45 s for Wave, otherwise 4–30 s); null while the draft has none. Its
    * `videoUrl`, length and size are HIDDEN; `display` is its public copy,
    * made when it is uploaded (absent on a version saved before that; such a
    * draft cannot publish: `source_display_missing`).
@@ -483,7 +483,7 @@ export interface TrendVersionData {
    * choice): read it with `engineOf`. Kling 4 renders 720p (its default) and
    * 1080p, with no draft.
    */
-  engine?: CastSwapEngine
+  engine?: CastSwapEngine | "nodaro-wave" | "nodaro-wave-prime"
   /**
    * The trend runs on its engine's Flash choice (Nodaro Prism Flash, Nodaro Pulse Flash; decided 2026-11-22): the engine's run on
    * the faster, lower-cost model of the same family, at that model's own price. Absent = the engine itself. A run is

@@ -294,7 +294,7 @@ export function mediaProcessArgs(opts: {
 }
 
 export async function mediaProcessRoutes(app: FastifyInstance) {
-  app.post("/v1/media/process", async (req, reply) => {
+  app.post("/v1/media/process", { config: { slowRoute: true } }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({

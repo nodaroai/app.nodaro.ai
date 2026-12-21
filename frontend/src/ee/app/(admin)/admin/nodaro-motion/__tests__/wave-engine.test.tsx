@@ -8,7 +8,7 @@
  *   for an engine every package runs, and none when every package runs Wave.
  * - The "Offered in" section is on the page, apart from the page's Save.
  * - Run defaults offer each engine only what it runs: the styles the server names, and Economy and Full only where the
- *   server lists a size with both ways (never Wave; Pulse only where it has one). A saved Quality with no such size
+ *   server lists a size with both ways (older Wave packages have none). A saved Quality with no such size
  *   shows as unavailable and a save keeps it, as the Resolution select does for a size not offered.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -108,7 +108,7 @@ describe("Admin → Video Remake with Nodaro Wave", { timeout: scaledTimeout(20_
     expect(screen.getByRole("region", { name: OFFERED_IN_HEADING })).toBeInTheDocument()
   })
 
-  it("Run defaults offer each engine only the styles the server names: Wave Precise alone, never Flex", async () => {
+  it("Run defaults offer each engine only the styles the server names: older Wave packages offer Precise alone", async () => {
     renderWith(<AdminNodaroMotionPage />)
     const defaults = await screen.findByRole("region", { name: "Run defaults" })
     await within(defaults).findByRole("group", { name: "Nodaro Wave" })
@@ -122,7 +122,24 @@ describe("Admin → Video Remake with Nodaro Wave", { timeout: scaledTimeout(20_
   const qualityOf = (defaults: HTMLElement, name: string) => within(within(defaults).getByRole("group", { name })).getByRole("combobox", { name: "Quality" })
   const optionValues = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.getAttribute("value"))
 
-  it("Run defaults offer Economy and Full only to an engine the server lists a size for: never Wave, Pulse only where it has one", async () => {
+  it("shows Wave Flex, quality and style-only prompts independently of previz", async () => {
+    const view = defaultsView({ "nodaro-wave": ["720p", "1080p"] })
+    view.body.data.styles["nodaro-wave"].push("motion")
+    view.body.data.resolutions["nodaro-wave"].push("4k")
+    routes[DEFAULTS_GET] = () => view
+    routes["GET /v1/admin/video-remake/prompt-parts"] = () => ({ body: { data: { promptParts: null, updatedAt: null, engines: ENGINES, styles: ["precise", "motion", "styleOnly", "previz"] } } })
+    renderWith(<AdminNodaroMotionPage />)
+    const defaults = await screen.findByRole("region", { name: "Run defaults" })
+    const wave = await within(defaults).findByRole("group", { name: "Nodaro Wave" })
+    expect(optionValues(within(wave).getByRole("combobox", { name: "Style" }))).toEqual(["precise", "motion"])
+    expect(optionValues(qualityOf(defaults, "Nodaro Wave"))).toEqual(["", "economy", "full"])
+    expect(optionValues(within(wave).getByRole("combobox", { name: "Resolution" }))).toContain("4k")
+    const tabs = await screen.findByRole("tablist", { name: "Nodaro Wave styles" })
+    expect(within(tabs).getByText("Style only")).toBeInTheDocument()
+    expect(within(tabs).queryByText("3D previz")).toBeNull()
+  })
+
+  it("Run defaults offer Economy and Full only to an engine the server lists a size for: older Wave packages have none", async () => {
     routes[DEFAULTS_GET] = () => defaultsView({ "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["1080p"] })
     const first = renderWith(<AdminNodaroMotionPage />)
     let defaults = await screen.findByRole("region", { name: "Run defaults" })

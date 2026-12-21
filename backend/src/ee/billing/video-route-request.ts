@@ -1,10 +1,10 @@
 import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
 import { pixverseV7RoutedBody } from "../../providers/kie/routed-bodies.js"
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, isMuseVideo2Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { applyVideoNegativePrompt, isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, isMuseVideo2Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
-import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
+import { isRouteOnlyModel, routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
 import { buildMuseVideo2Request, museVideo2DurationSec } from "../../providers/kie/muse-video-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
@@ -78,6 +78,17 @@ export function routeTakesRequestTaskType(args: { jobType: string; model: string
 }
 
 /**
+ * Whether a job's request speaks dialogue in its characters' voices
+ * (`routeRequestVoiced` of its input). A model served only by a route
+ * (`routeOnly`) speaks it only on the voiced-video lane: on any other lane
+ * its send carries no dialogue track, so its request is not read as voiced
+ * (the same reading its send makes, providers/route-only).
+ */
+export function jobRequestVoiced(jobType: string, model: string, input: Readonly<Record<string, unknown>>): boolean {
+  return routeRequestVoiced(input) && (!isRouteOnlyModel(model) || jobType === "voiced-video")
+}
+
+/**
  * The request as it is known at admission, from the job's input (the request
  * body as the route stored it). Media URLs are the person's, before any
  * re-encoding; reference lengths are the measured ones when the route
@@ -102,7 +113,7 @@ export function admissionRouteRequest(args: {
   const referenceVideoUrls = strList(i.referenceVideoUrls)
     .concat(str(i.referenceVideoUrl) ? [str(i.referenceVideoUrl)!] : [])
     .concat(extend && source ? [source] : [])
-  const voiced = routeRequestVoiced(i)
+  const voiced = jobRequestVoiced(args.jobType, args.model, i)
   const taskType = routedRequestTaskType({ jobType: args.jobType, model: args.model, input: i })
   // The request's settings with every unset one filled by the ONE rule every
   // check before the run reads too (`routeRequestSettings`, @nodaro/render-rules):
@@ -124,7 +135,10 @@ export function admissionRouteRequest(args: {
     : tailExtendResolution(extend!, i.resolution)
   const generateAudio = asked.generateAudio
   const aspect = args.model === "kling-4-5-preview" && !i.aspectRatio && (i.imageUrl || i.startFrameUrl || drafting || generateAudio === false) ? "16:9" : asked.aspectRatio
-  const prompt = typeof i.prompt === "string" ? i.prompt : ""
+  // A model served only by a route is sent its negative prompt folded into the prompt, as the
+  // default request folds it (providers/route-only): asked the same way here.
+  const stated = typeof i.prompt === "string" ? i.prompt : ""
+  const prompt = isRouteOnlyModel(args.model) ? applyVideoNegativePrompt(stated, str(i.negativePrompt), args.model).prompt ?? "" : stated
   const firstFrame = str(i.startFrameUrl) ?? str(i.imageUrl) ?? str(i.sourceImageUrl) ?? (recipe?.startImage ? "https://frame.invalid/last.png" : undefined)
   return {
     jobId: args.jobId,

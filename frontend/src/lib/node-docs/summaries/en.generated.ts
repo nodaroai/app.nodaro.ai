@@ -23,7 +23,7 @@ export const NODE_DOCS_SUMMARIES: Readonly<Record<string, string>> = {
   "generate-video": "Make a video clip from a prompt, a start frame or references with Seedance, VEO, Kling, Wan and more, with sound, end frames and per-model credit rules.",
   "generate-video-pro": "Make one long AI video from a prompt or a script. Generate Video Pro splits it into model-sized segments, renders them in order and stitches one clip.",
   "suno-music-video": "Generate a music video for a song made with Suno. Connect a Suno music node, run Music Video, and get visuals made for that track, for 11 credits.",
-  "still-to-video": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion. No AI model runs, so it costs 0 credits.",
+  "still-to-video": "Turn one image and one audio track into an MP4, with an optional zoom, pan or Ken Burns motion.",
   "slideshow": "Turn 2 to 100 images and an optional audio track into an MP4 slideshow with motion and transitions. No AI model runs, so it costs 0 credits.",
   "generative-pipeline": "Turn a story prompt into a finished AI film. Story → Video writes the script, casts, plans shots, animates and edits, and stops for your approval.",
   "scene": "The Scene node holds one scene of a Story → Video film, with its shots, camera, keyframes and clip. Review it, refine the shots and approve it.",

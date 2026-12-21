@@ -1500,6 +1500,33 @@ describe("a Nodaro Prism trend at 480p", () => {
 
 // ── the trend's engine ─────────────────────────────────────────────────────
 
+describe("Wave trends", () => {
+  it.each(["nodaro-wave", "nodaro-wave-prime"] as const)("keeps %s on the page, quote and delivered run and checks the offer", async (id) => {
+    const gates = await import("../../../lib/cast-swap-engines.js")
+    const offered = vi.spyOn(gates, "videoRemakeIdOfferedHere").mockResolvedValue(false)
+    try {
+      mem.trends.push(trend("00000000-0000-4000-8000-0000000000a6", "wave", "published", 1, versionData({ engine: id })))
+      setPluginSupports({ castSwap: { ...CAST_SWAP_ALL, roleKinds: [...CAST_SWAP_ALL.roleKinds], resolutions: [...CAST_SWAP_ALL.resolutions],
+        engines: ["nodaro-wave"], choices: ["nodaro-wave-prime"], waveTrends: true, waveModes: true,
+        deliveredResolution: true, trendDeliveredResolution: true,
+        deliveredResolutions: { [id]: [{ size: "480p" }, { size: "720p" }, { size: "1080p" }, { size: "4k", from: "1080p" }] },
+      } })
+      const identity = { engine: id, engineName: id === "nodaro-wave" ? "Nodaro Wave" : "Nodaro Wave Prime" }
+      expect((await app.inject({ method: "GET", url: "/v1/trends/wave", headers: as() })).json().data).toMatchObject({ ...identity, deliveredResolution: true, resolutions: ["480p", "720p", "1080p", "4k"] })
+      const post = (path: string) => app.inject({ method: "POST", url: "/v1/trends/wave/" + path, headers: as(), payload: { ...RUN_BODY, resolution: "4k" } })
+      expect((await post("runs")).statusCode).toBe(503)
+      expect(engine.calls).toHaveLength(0)
+      expect(offered).toHaveBeenCalledWith(id)
+      offered.mockResolvedValue(true)
+      expect((await post("estimate")).json().data).toMatchObject(identity)
+      expect((await post("runs")).statusCode).toBe(202)
+      for (const c of engine.calls) expect(c.body).toMatchObject({ engine: id, draft: false, resolution: "4k", trendRun: { delivered: true } })
+    } finally {
+      offered.mockRestore()
+    }
+  })
+})
+
 describe("a Kling 4 trend", () => {
   const T_KLING = "00000000-0000-4000-8000-0000000000a5"
   const KLING_ENGINE = { ...CAST_SWAP_ALL, roleKinds: [...CAST_SWAP_ALL.roleKinds], resolutions: [...CAST_SWAP_ALL.resolutions], engines: ["seedance-2-5", "kling-4"] as Array<"seedance-2-5" | "kling-4" | "nodaro-prism" | "nodaro-pulse" | "motion-pro" | "motion-lite"> }

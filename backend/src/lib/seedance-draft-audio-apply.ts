@@ -6,9 +6,16 @@ import type { StoredVideo } from "./video-result-store.js"
 import { draftAudioMuxMergeArgs, type DraftAudioMux } from "./seedance-draft-audio.js"
 import { videoStreamSeconds } from "./seedance-draft-finalize.js"
 
-/** The ffmpeg half of `seedance-draft-audio.ts`: re-apply a draft's audio mux to its 1080p render. */
+/**
+ * The ffmpeg half of `seedance-draft-audio.ts`: re-apply a draft's audio mux to
+ * its finished render. The picture is copied as it is (`keepPicture`): a 4K
+ * finish is a 10-bit HEVC file, kept as the original beside a browser-safe
+ * preview, never re-encoded to 8-bit by the mux (the steps that finish a
+ * generation keep 10-bit, decided 2026-11-22). A 1080p finish is browser-safe
+ * H.264, copied as it always was.
+ */
 function mergeFor(videoUrl: string, mux: DraftAudioMux): Promise<string> {
-  return mergeVideoAudio(draftAudioMuxMergeArgs(videoUrl, mux))
+  return mergeVideoAudio({ ...draftAudioMuxMergeArgs(videoUrl, mux), keepPicture: true })
 }
 
 /**
@@ -29,7 +36,7 @@ type MuxOutcome =
   | { readonly kind: "length-mismatch" }
 
 /**
- * Copy the stored draft's audio onto the 1080p picture. Two outcomes deliver
+ * Copy the stored draft's audio onto the finished picture. Two outcomes deliver
  * the picture as rendered instead, and stay distinct: the clip has NO audio
  * stream (nothing to copy — a draft whose stored clip is silent had no audio
  * to keep), or its picture is not the take's length (the copy would truncate
@@ -39,13 +46,13 @@ type MuxOutcome =
 async function copyDraftAudio(videoUrl: string, draftVideoUrl: string): Promise<MuxOutcome> {
   const streams = await probeMediaStreams(draftVideoUrl)
   if (!streams.hasAudio) {
-    console.warn("[seedance-draft-audio] the stored draft has no audio stream; delivering the 1080p render as rendered")
+    console.warn("[seedance-draft-audio] the stored draft has no audio stream; delivering the finished render as rendered")
     return { kind: "no-audio" }
   }
   const [take, stored] = await Promise.all([videoStreamSeconds(videoUrl), videoStreamSeconds(draftVideoUrl)])
   if (!(Math.abs(take - stored) <= COPY_LENGTH_TOLERANCE_SEC)) {
     console.warn(
-      `[seedance-draft-audio] the stored draft's picture (${stored.toFixed(3)} s) is not the 1080p take's length (${take.toFixed(3)} s); delivering the 1080p render without its audio`,
+      `[seedance-draft-audio] the stored draft's picture (${stored.toFixed(3)} s) is not the finished take's length (${take.toFixed(3)} s); delivering the finished render without its audio`,
     )
     return { kind: "length-mismatch" }
   }
@@ -56,7 +63,7 @@ async function copyDraftAudio(videoUrl: string, draftVideoUrl: string): Promise<
 export const DRAFT_AUDIO_NOT_REAPPLIED = {
   code: "draft_audio_not_reapplied",
   message:
-    "The 1080p video was delivered without the draft's audio: it could not be re-applied. Add it back with a Merge Video & Audio node.",
+    "The finished video was delivered without the draft's audio: it could not be re-applied. Add it back with a Merge Video & Audio node.",
 } as const
 
 export interface DraftAudioMuxResult {
@@ -99,7 +106,7 @@ async function muxOnce(args: { videoUrl: string; mux: DraftAudioMux; draftVideoU
 }
 
 /**
- * Re-apply `mux` to the 1080p render at `videoUrl`, then watermark (when the
+ * Re-apply `mux` to the finished render at `videoUrl`, then watermark (when the
  * job is watermarked) and upload.
  *
  * - When the recipe's own audio source can no longer be read (a caller's
@@ -112,7 +119,7 @@ async function muxOnce(args: { videoUrl: string; mux: DraftAudioMux; draftVideoU
  *   out WITHOUT audio, with {@link DRAFT_AUDIO_NOT_REAPPLIED}.
  * - Otherwise a failure never discards the paid render (decided 2026-10-12):
  *   a transient one (network / storage) gets a short bounded retry, and then —
- *   or at once for a deterministic one — the 1080p picture is delivered
+ *   or at once for a deterministic one — the finished picture is delivered
  *   WITHOUT audio and the result carries {@link DRAFT_AUDIO_NOT_REAPPLIED}.
  */
 export async function applyDraftAudioMux(args: {

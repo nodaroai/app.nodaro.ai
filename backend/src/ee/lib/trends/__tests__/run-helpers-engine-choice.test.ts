@@ -67,9 +67,16 @@ describe("engineSupports — the trend's engine and its Flash choice", () => {
     expect(engineSupports(on("seedance-2-5", false))).toBe(true)
   })
 
-  it("never runs a stored trend on Nodaro Wave (trends do not run on it yet), Flash or not, even on an engine that runs Wave", () => {
+  it("requires explicit Wave Trends support and the Prime declaration", () => {
     supports(ALL)
     expect(engineSupports(on("happywan", false))).toBe(false)
+    supports({ ...ALL, waveTrends: true })
+    expect(engineSupports(on("happywan", false))).toBe(true)
     expect(engineSupports(on("happywan", true))).toBe(false)
+    const prime = on("happywan", false)
+    prime.body.engine = "nodaro-wave-prime"
+    expect(engineSupports(prime)).toBe(false)
+    supports({ ...ALL, waveTrends: true, choices: ["nodaro-wave-prime"] })
+    expect(engineSupports(prime)).toBe(true)
   })
 })

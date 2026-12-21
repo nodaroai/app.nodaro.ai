@@ -137,7 +137,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, topazTargetFpsOf, trimVideoRunFields } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields } from "@nodaro/render-rules";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
 import { videoOverlayIssueText } from "@/lib/video-overlay-i18n";
@@ -6681,17 +6681,21 @@ function executeNodeCore(
 
     // Seedance 2.5 HD re-renders a Seedance 2.5 DRAFT by its task id; the server
     // checks the draft (owner, model, draft flag, completed) and prices it by
-    // the draft's own length.
+    // the draft's own length, at the size it finishes at: 1080p, or 4K when the
+    // node asks for it (decided 2026-12-19). Only a 4K finish names its size,
+    // so a 1080p request is the one it always was; a Kling 4.5 Preview HD
+    // finish has one size and never sends one.
     if (isDraftFinalizeProvider(provider)) {
       const kieTaskId = resolveUpstreamKieTaskId(node.id, vuData as unknown as Record<string, unknown>);
       if (!kieTaskId) {
         toast.error(nodeRunError(vuData.label, provider === "kling-4-5-preview-hd" ? "vidcfg.klingPreviewDraftHelp" : "nodeRun.seedanceDraftFinalizeOnlyWorksOn"));
         return Promise.reject(new Error("No kieTaskId"));
       }
+      const fourK = seedanceFinalizeResolutionOfNode(vuData as unknown as Record<string, unknown>) === "4k";
       setUserPromptTemplate(undefined);
       return runProcessingNode(
         node.id,
-        () => videoUpscaleApi({ userId: ctx.userId, provider, kieTaskId }),
+        () => videoUpscaleApi(fourK ? { userId: ctx.userId, provider, kieTaskId, targetResolution: "4k" } : { userId: ctx.userId, provider, kieTaskId }),
         "generatedVideoUrl",
         "Upscale Video",
         ctx,

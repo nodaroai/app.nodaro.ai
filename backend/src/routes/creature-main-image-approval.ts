@@ -97,7 +97,7 @@ export async function creatureMainImageApprovalRoutes(app: FastifyInstance) {
     "/v1/creatures/:id/approve-main-image",
     {
       preHandler: requireAppScope("assets:write"),
-      config: {
+      config: { slowRoute: true,
         // 10 req/min/IP — `@fastify/rate-limit` must be registered globally.
         rateLimit: { max: 10, timeWindow: "1 minute" },
       },

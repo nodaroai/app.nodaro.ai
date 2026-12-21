@@ -18,6 +18,7 @@ import type {
   PluginAlternateRoutesService,
 } from "./private-plugins/types.js"
 import { getPluginServices } from "./private-plugins/services-registry.js"
+import { routeOnlyEntryOf, routeOnlyImageInput, routeOnlyImageSendSettings } from "./route-only-levers.js"
 
 /**
  * Whether a route service listens for image settlements
@@ -196,10 +197,17 @@ function settingsOf(s: { resolution?: unknown; aspectRatio?: unknown; quality?: 
 export function imageRouteRequestOfInput(
   jobId: string,
   jobType: string,
-  input: Readonly<Record<string, unknown>> | null | undefined,
+  stated: Readonly<Record<string, unknown>> | null | undefined,
   sendModel: (model: string, hasInputImages: boolean) => string = (m) => m,
 ): PluginAlternateImageRequest | null {
-  if (!isImageRouteJobType(jobType) || !input) return null
+  if (!isImageRouteJobType(jobType) || !stated) return null
+  // A model served only by a route: the settings it does not offer (another model's, left on the
+  // node) are dropped, as its send drops them (lib/route-only-levers.ts); with one it offers that
+  // the request cannot carry, or an input its lanes do not take yet, the request is not offered.
+  const routeOnly = routeOnlyEntryOf(stated.model) ?? routeOnlyEntryOf(stated.provider)
+  const judged = routeOnly ? routeOnlyImageInput(routeOnly, stated) : undefined
+  if (judged && judged.refused.length > 0) return null
+  const input = judged ? judged.input : stated
   if (UNCARRIED_INPUTS.some((k) => present(input[k]))) return null
   if (typeof input.imageSetCount === "number" && input.imageSetCount > 1) return null
   if (present(input.setHoldCreditId)) return null
@@ -273,7 +281,11 @@ export function imageRouteRequestOfSend(
   job: { jobId: string; jobType: string },
   send: ImageRouteSend,
 ): { request: PluginAlternateImageRequest } | { uncarried: string[] } {
-  const settings = send.settings ?? {}
+  // A model served only by a route: the settings it does not offer are dropped (lib/route-only-levers.ts).
+  const routeOnly = routeOnlyEntryOf(send.model)
+  const judged = routeOnly ? routeOnlyImageSendSettings(routeOnly, send.settings) : undefined
+  if (judged && judged.refused.length > 0) return { uncarried: judged.refused }
+  const settings = judged ? judged.settings : (send.settings ?? {})
   const uncarried = Object.keys(settings).filter((k) => !(k in CARRIED_SEND_KEYS) && present(settings[k]))
   if (uncarried.length > 0) return { uncarried }
   if (imageChargeSettledFromTask(send.model, settings.quality)) return { uncarried: ["quality"] }

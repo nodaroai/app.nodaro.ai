@@ -2,7 +2,7 @@
 
 import { isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import { isTopazVideoResolution, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
-import { nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
+import { nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { useT } from "@/lib/i18n"
 import { memo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -79,12 +79,14 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
   // reference video), so the server prices it: once a draft is wired, the
   // exact credits its run reserves (named by the same task id the run sends —
   // one request per draft); before that, or while the draft is refused, the
-  // lowest any draft costs, shown as "from N".
+  // lowest any draft costs, shown as "from N". Both at the size the finalize
+  // renders at: a Seedance 2.5 HD node at 4K is priced as a 4K finish.
   const draftTaskId = useWorkflowStore((s) =>
     isDraftHd ? resolveUpstreamKieTaskId(id, s.nodes.find((n) => n.id === id)?.data as Record<string, unknown> | undefined, s.nodes, s.edges) : undefined,
   )
-  const draftCredits = useSeedanceHdDraftCredits(draftTaskId, isDraftHd)
-  const minimumCredits = useSeedanceHdMinimumCredits(isDraftHd && draftCredits === undefined, upscaleProvider === "kling-4-5-preview-hd")
+  const finishSize = seedanceFinalizeResolutionOfNode(nodeData)
+  const draftCredits = useSeedanceHdDraftCredits(draftTaskId, isDraftHd, finishSize)
+  const minimumCredits = useSeedanceHdMinimumCredits(isDraftHd && draftCredits === undefined, upscaleProvider === "kling-4-5-preview-hd", finishSize)
   const creditsFrom = isDraftHd && draftCredits === undefined
   const credits = isDraftHd ? draftCredits ?? minimumCredits : isTopaz ? topazCredits : isNodaro ? nodaroCredits : veoCredits
   const creditsEstimate = isTopaz || isNodaro
@@ -215,7 +217,10 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
                   : upscaleProvider === "veo-4k"
                     ? t("node.veo4kUpscale")
                     : isDraftFinalizeProvider(upscaleProvider)
-                      ? upscaleProvider === "kling-4-5-preview-hd" ? t("node.klingPreviewHdUpscale") : t("node.seedanceHdUpscale")
+                      ? upscaleProvider === "kling-4-5-preview-hd"
+                        ? t("node.klingPreviewHdUpscale")
+                        // A 4K finish names its size; 1080p (the default) reads as it always did.
+                        : finishSize === "4k" ? t("node.seedanceHdUpscaleTo", { resolution: topazVideoResolutionLabel(finishSize) }) : t("node.seedanceHdUpscale")
                       : isNodaro
                         ? t("node.nodaroUpscaleTo", { resolution: topazVideoResolutionLabel(nodaroTier) })
                         : !isTopazVideoResolution(nodeData.targetResolution) && nodeData.upscaleFactor

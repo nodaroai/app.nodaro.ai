@@ -177,6 +177,47 @@ describe("POST /v1/credits/seedance-hd-estimate", () => {
     expect(res.json().data.credits).toBe(1425)
     expect(res.json().data.credits).toBeLessThan(STATIC_CREDIT_COSTS["seedance-2-5-hd:4s"]!)
   })
+
+  // The 4K finish (decided 2026-12-19).
+  it("a named draft at 4K: the resolver is asked 4K and its 4K row is quoted (4 s → 2510)", async () => {
+    resolver.result = { ...PLAN, creditId: "seedance-2-5-hd:4s:4k", resolution: "4k" }
+    const res = await post({ taskId: "task-draft", targetResolution: "4k" })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ data: { credits: 2510, minimum: false } })
+    expect(resolver.calls).toEqual([{ userId: "user-a", taskId: "task-draft", sourceJobId: undefined, allowChildSource: false, resolution: "4k" }])
+  })
+
+  it("1080p or 720p asks exactly what no size asks", async () => {
+    for (const targetResolution of ["1080p", "720p"]) {
+      resolver.calls = []
+      const res = await post({ taskId: "task-draft", targetResolution })
+      expect(res.json()).toEqual({ data: { credits: 1580, minimum: false } })
+      expect(resolver.calls).toEqual([{ userId: "user-a", taskId: "task-draft", sourceJobId: undefined, allowChildSource: false }])
+    }
+  })
+
+  it("a size the run does not take is a 400, as on the run", async () => {
+    const res = await post({ taskId: "task-draft", targetResolution: "2k" })
+    expect(res.statusCode).toBe(400)
+    expect(resolver.calls).toEqual([])
+  })
+
+  it("the 4K floor: the lowest 4K finish any draft can have, above the 1080p floor", async () => {
+    const res = await post({ targetResolution: "4k" })
+    const minRefSec = VIDEO_REF_VIDEO_DURATION_LIMITS[SEEDANCE_DRAFT_MODELS[0]]!.minSec
+    const candidates: number[] = []
+    for (let n = SEEDANCE_DRAFT_FINALIZE_MIN_SEC; n <= SEEDANCE_DRAFT_FINALIZE_MAX_SEC; n++) {
+      candidates.push(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${n}s:4k`]!)
+      candidates.push(seedanceDraftFinalizeRefBaseCredits({ outputSec: n, refVideoDurationsSec: [minRefSec], resolution: "4k" }))
+    }
+    expect(res.json()).toEqual({ data: { credits: Math.min(...candidates), minimum: true } })
+    expect(res.json().data.credits).toBeGreaterThan(1425)
+  })
+
+  it("a Kling 4.5 Preview floor has one size", async () => {
+    expect((await post({ minimumProvider: "kling-4-5-preview-hd", targetResolution: "4k" })).json())
+      .toEqual((await post({ minimumProvider: "kling-4-5-preview-hd" })).json())
+  })
 })
 
 /**
@@ -234,6 +275,13 @@ describe("POST /v1/credits/seedance-hd-estimate with a planned draft", () => {
     expect(res.json()).toEqual({ data: { credits: STATIC_CREDIT_COSTS["seedance-2-5-hd:5s"], minimum: false } })
     expect(STATIC_CREDIT_COSTS["seedance-2-5-hd:5s"]).toBe(1980)
     expect(resolver.calls).toEqual([])
+  })
+
+  it("a planned draft finished at 4K: its length's 4K row (5 s → the 5 s 4K generation's row)", async () => {
+    const res = await post({ plannedDraft: PLANNED, targetResolution: "4k" })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ data: { credits: STATIC_CREDIT_COSTS["seedance-2-5-hd:5s:4k"], minimum: false } })
+    expect(STATIC_CREDIT_COSTS["seedance-2-5-hd:5s:4k"]).toBe(STATIC_CREDIT_COSTS["seedance-2-5:5s:4k"])
   })
 
   it("an Auto draft with no reference video: the model's longest take, the 30 s row (11850)", async () => {

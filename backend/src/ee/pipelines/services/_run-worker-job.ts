@@ -5,6 +5,7 @@ import { sideHoldChargesFor, withSideCharge } from "../../../lib/job-step-charge
 import { freeVideoRequestForJob, isVideoModelId } from "../../billing/free-video-limits.js"
 import { deniedModelRejectionMessage, isModelDenied } from "../../../lib/surface-deny.js"
 import { isModelSwitchedOff } from "../../../lib/model-switch.js"
+import { routeOnlyHoldRefusal } from "../../../lib/route-only-gate.js"
 import { pollForAssetId, pollJobUntilComplete } from "./_poll.js"
 import { failWalletDeclinedHoldJob } from "./pipeline-hold-refusal.js"
 
@@ -116,6 +117,10 @@ export async function runPipelineWorkerJob(
   // job — an account that never paid cannot reach Kling, the director's
   // default, or a long / high-resolution clip through a pipeline either).
   await assertModelAdmitted(userId, jobName, modelIdentifier, inputData, billingContext, creditOverride)
+  // A model served only by a route runs only where its route admission placed
+  // the run, which a pipeline's hold never asks: refused before any row or hold.
+  const routeOnlyRefusal = routeOnlyHoldRefusal({ priceId: modelIdentifier, jobType: jobName, input: inputData, unseen: "unadmitted" })
+  if (routeOnlyRefusal) throw routeOnlyRefusal
   const { data: job, error: insertErr } = await insertInternalJob(
     `pipeline:${jobName}`,
     {

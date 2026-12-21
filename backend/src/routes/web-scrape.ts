@@ -23,7 +23,7 @@ export async function webScrapeRoutes(app: FastifyInstance) {
       // none, and an RSS feed is a plain fetch here, not provider work.
       laneGuard(...syncRouteLane("/v1/web-scrape")),
     ],
-    config: { requestTimeout: 600_000 } as Record<string, unknown>,
+    config: { slowRoute: true, requestTimeout: 600_000 } as Record<string, unknown>,
   }, async (req, reply) => {
     extendSocketTimeout(req, reply, 600_000)
 

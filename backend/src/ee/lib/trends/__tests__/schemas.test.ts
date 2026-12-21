@@ -8,7 +8,6 @@
  */
 import { describe, it, expect } from "vitest"
 import {
-  TREND_ENGINE_REFUSED,
   engineOf,
   hiddenChip,
   maxImagesOf,
@@ -197,6 +196,11 @@ describe("trendVersionDataSchema", () => {
     expect(trendVersionDataSchema.safeParse(ok).success).toBe(true)
     const tooMany = data({ slots, references: [{ images: [IMG, IMG], line: "a" }, { images: [IMG, IMG], line: "b" }] })
     expect(messages(trendVersionDataSchema.safeParse(tooMany))).toEqual(["At most 30 images."])
+    for (const engine of ["nodaro-wave", "nodaro-wave-prime"]) {
+      const exactly = data({ engine, slots, references: [{ images: [IMG, IMG, IMG], line: "logo" }] })
+      expect(trendVersionDataSchema.safeParse(exactly).success).toBe(true)
+      expect(messages(trendVersionDataSchema.safeParse({ ...tooMany, engine }))).toEqual(["At most 30 images."])
+    }
   })
 
   it("caps each kind: person 6, location 1, product 3, pet 3", () => {
@@ -543,24 +547,22 @@ describe("trendVersionDataSchema — engine", () => {
     expect(trendVersionDataSchema.safeParse(data({ engine: "" })).success).toBe(false)
   })
 
-  it("refuses Nodaro Wave and its choice, by every id, with a sentence of its own: trends do not run on it yet", () => {
-    for (const engine of ["nodaro-wave", "happywan", "nodaro-wave-prime"]) {
-      const r = trendVersionDataSchema.safeParse(data({ engine }))
-      expect(r.success, engine).toBe(false)
-      expect(r.error?.issues.map((i) => ({ path: i.path, message: i.message })), engine).toEqual([
-        { path: ["engine"], message: "Trends do not run on Nodaro Wave yet: pick Nodaro Prism or Nodaro Pulse." },
-      ])
+  it.each(["nodaro-wave", "nodaro-wave-prime"] as const)("round trips %s with its own clip range and no Flash", (engine) => {
+    const draft = (durationSec: number) => data({ engine, previewStart: null, source: { videoUrl: IMG, durationSec, width: 720, height: 1280 } })
+    for (const sec of [2, 45]) {
+      const stored = trendVersionDataSchema.parse(draft(sec))
+      expect(stored.engine).toBe(engine)
+      expect(engineOf(stored)).toBe("happywan")
+      expect(trendChoiceId(stored)).toBe(engine)
+      expect(trendChoiceName(stored)).toBe(engine === "nodaro-wave" ? "Nodaro Wave" : "Nodaro Wave Prime")
     }
-    // Any other id keeps the plain refusal.
-    expect(trendVersionDataSchema.safeParse(data({ engine: "kling-3" })).error?.issues[0]?.message).not.toMatch(/Nodaro Wave/)
-  })
-
-  it("states for every engine whether trends run on it", () => {
-    expect(TREND_ENGINE_REFUSED).toEqual({
-      "seedance-2-5": null,
-      "kling-4": null,
-      happywan: "Trends do not run on Nodaro Wave yet: pick Nodaro Prism or Nodaro Pulse.",
-    })
+    for (const sec of [1.99, 45.01]) expect(trendVersionDataSchema.safeParse(draft(sec)).success).toBe(false)
+    expect(trendVersionDataSchema.safeParse(data({ engine, flash: true })).success).toBe(false)
+    for (const scene of ["original", "description-and-original", "description", "none"] as const) {
+      const faceMasking = { mode: "always", source: "full-depth", scene } as const
+      expect(trendVersionDataSchema.safeParse(data({ engine, faceMasking })).success).toBe(!scene.includes("original"))
+    }
+    expect(trendVersionDataSchema.safeParse({ ...draft(2), previewStart: 0 }).success).toBe(false)
   })
 
   it("names a Flash trend by its engine's Flash choice, exactly as before", () => {

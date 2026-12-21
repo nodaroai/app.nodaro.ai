@@ -853,7 +853,7 @@ const client = createClient({
   baseUrl: "https://nodaro.example.com",
   auth: new StaticTokenAuth(process.env.NODARO_ACCESS_TOKEN!),
   fetch: customFetch,    // any fetch-compatible function
-  timeoutMs: 120_000,    // default is 60_000
+  timeoutMs: 120_000,    // default is 60_000 (95_000 for slow routes)
 })
 ```
 
@@ -864,6 +864,13 @@ const client = createClient({
 - **Telemetry** — wrap with OpenTelemetry / Datadog tracing
 
 `timeoutMs` aborts the request via `AbortController` after the given milliseconds.
+Without it, a request is cut after 60 s, except a call to a route that may take
+longer than a minute (a model writing, a media file measured, a page read),
+which waits 95 s: just under the time a proxy in front of a server commonly
+allows a silent request. Set `timeoutMs` to hold every call, those included,
+to one limit; a self-hosted deployment with no such proxy can raise it, for
+example `timeoutMs: 600_000`. See
+[Time limits](./sdk-reference.md#time-limits) for the routes.
 
 Uploads are timed differently by default: a request that carries a file is
 cut only when its bytes stop moving for `uploadStallTimeoutMs` (default

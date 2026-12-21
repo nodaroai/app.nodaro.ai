@@ -78,7 +78,7 @@ export async function audioIsolationComputeCredits(_body: unknown, req: FastifyR
 }
 
 export async function audioIsolationRoutes(app: FastifyInstance) {
-  app.post("/v1/audio-isolation", {
+  app.post("/v1/audio-isolation", { config: { slowRoute: true },
     // The audio's length is read inside the guard (`beforePricing`), after its model and node doors.
     preHandler: creditGuard(() => AUDIO_ISOLATION_RATE_ID, {
       runModel: fixedRunModel(AUDIO_ISOLATION_MODEL_ID),

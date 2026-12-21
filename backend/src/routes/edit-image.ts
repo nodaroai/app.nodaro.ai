@@ -327,7 +327,7 @@ export const editImagePricing: RoutePricing = {
 }
 
 export async function editImageRoutes(app: FastifyInstance) {
-  app.post("/v1/edit-image", {
+  app.post("/v1/edit-image", { config: { slowRoute: true },
     preHandler: [...editImagePricing.prechecks, creditGuard(editImagePricing.modelResolver, editImagePricing.opts)],
   }, async (req, reply) => {
     const parsed = editImageBody.safeParse(req.body)

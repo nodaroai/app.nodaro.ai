@@ -38,15 +38,15 @@ export function existingDraftsFor(userId: string | null | undefined): Pick<Workf
   if (!userId) return {}
   let pricer: Promise<ExistingDraftFinalizePricer> | undefined
   const asked = new Set<string>()
-  const priceOf: ExistingDraftFinalizePricer = async (taskId) => {
-    // Counted before any await, so the drafts priced are the first ones asked for.
+  const priceOf: ExistingDraftFinalizePricer = async (taskId, resolution) => {
+    // Counted before any await, so the drafts priced are the first ones asked for (a draft is one, at any size).
     if (!asked.has(taskId)) {
       if (asked.size >= EXISTING_DRAFTS_PRICED_PER_ESTIMATE) return undefined
       asked.add(taskId)
     }
     try {
       pricer ??= import("./seedance-draft-finalize-credits.js").then((m) => m.existingDraftFinalizePricer(userId))
-      return await (await pricer)(taskId)
+      return await (await pricer)(taskId, resolution)
     } catch (err) {
       console.warn("[seedance-draft-finalize] could not load the existing-draft pricer; the estimate quotes the finalize as before:", err)
       return undefined

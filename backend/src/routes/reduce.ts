@@ -102,7 +102,7 @@ function reduceCreditIdentifier(body: unknown): string {
 export async function reduceRoutes(app: FastifyInstance) {
   app.post(
     "/v1/reduce",
-    {
+    { config: { slowRoute: true },
       // dedup: false — the same upstream fan-in run may legitimately be invoked
       // multiple times in quick succession (loop iterations, retries) and we
       // never want two distinct runs to silently collapse into one.

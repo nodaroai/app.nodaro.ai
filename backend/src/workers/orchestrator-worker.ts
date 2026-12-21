@@ -1199,24 +1199,28 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
       // charged. Asked here of the run, every graph it nests and every
       // component it runs (read only when the rest prices clean), with the
       // run's overrides already merged (a model an override sets is the one it runs).
-      const unpricedLlm = await unpricedLlmRunPreflight(runNodes.map((n) => n.id), nodes, edges, nestedGraphs, () =>
-        componentRunGraphs(runNodes, edges, subWorkflowOwnerId(ctx)),
-      )
+      // The components the run runs, read once for every check below that needs them.
+      let componentGraphsRead: ReturnType<typeof componentRunGraphs> | undefined
+      const componentGraphs = () => (componentGraphsRead ??= componentRunGraphs(runNodes, edges, subWorkflowOwnerId(ctx)))
+      const unpricedLlm = await unpricedLlmRunPreflight(runNodes.map((n) => n.id), nodes, edges, nestedGraphs, componentGraphs)
       if (unpricedLlm) {
         console.warn(`[llm-unpriced-preflight] execution ${executionId} REFUSED — ${unpricedLlm}`)
         await failExecution(executionId, unpricedLlm)
         return
       }
-      // A choice a model is not offered right now (no path of its routing can serve it,
-      // lib/route-choices.ts), made by a node this run executes, by one of the graphs it nests or
-      // by a component it runs — each read as its admission will read it: its settings with the
-      // run's values merged, unset ones as admission fills them, and what is wired into it — is
-      // refused before any node runs or holds, with its node's own refusal. Never changed to
-      // another value. Inert where nothing is hidden (no component is read then).
+      // A run of a model served only by a route that its route cannot carry (a step it is not run
+      // on, a setting its route request has no field for; lib/route-only-gate.ts), or a choice a
+      // model is not offered right now (no path of its routing can serve it, lib/route-choices.ts),
+      // made by a node this run executes, by one of the graphs it nests or by a component it runs —
+      // each read as its hold and its admission will read it: its settings with the run's values
+      // merged, unset ones as admission fills them, and what is wired into it — is refused before
+      // any node runs or holds, with its node's own refusal. Never changed to another value. Inert
+      // where nothing is hidden and the catalog marks no model served only by a route (no
+      // component is read then).
       {
         const hiddenChoice = await hiddenRouteChoiceRunRefusal(
           [{ nodes, edges, judge: runNodes }, ...nestedGraphs.map((g) => ({ nodes: g.nodes, edges: g.edges }))],
-          () => componentRunGraphs(runNodes, edges, subWorkflowOwnerId(ctx)),
+          componentGraphs,
         )
         if (hiddenChoice) {
           console.warn(`[route-choices] execution ${executionId} REFUSED — ${hiddenChoice.internalWhy ?? hiddenChoice.reason} ("${hiddenChoice.priceId}")`)

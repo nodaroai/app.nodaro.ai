@@ -54,6 +54,7 @@ import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { markJobFailedDetailed } from "../../lib/job-failure.js"
 import { refundJobHoldsConfirmed } from "../../lib/credits-job-lifecycle.js"
 import { platformRouteWaitSec } from "../../lib/video-route-decision.js"
+import { hasNoDefaultProvider } from "../../lib/route-only-models.js"
 import {
   ROUTE_REFUSAL_MESSAGES,
   RouteCannotTakeRequestError,
@@ -381,23 +382,31 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
   // Asked before anything is read: a model the route never takes costs no read.
   if (!platformImageRouteWanted(args.priceId)) return null
   const service = getPluginServices().alternateRoutes!
+  // A model served only by a route has no default provider to run a job the route was not
+  // decided for: every way below the run would stay on the default provider refuses it instead,
+  // failed and refunded (lib/route-only-models.ts, `image-platform-admission-no-route`). A job
+  // another path owns (a decision already made, a job that moved on) is left to that path.
+  const pricedModel = pricedModelOf(args.priceId)
+  const noRoute = (): Promise<RouteCannotTakeRequestError | null> | null =>
+    hasNoDefaultProvider(pricedModel) ? refusePlatformImageRun(args, pricedModel, "unavailable") : null
   try {
     const job = await readJob(args.jobId, args.jobType)
-    if (!job || !isImageRouteJobType(job.jobType)) return null
+    if (!job) return null
+    if (!isImageRouteJobType(job.jobType)) return noRoute()
     // A replayed reservation keeps the decision already made; one priced on the route is admission's.
     if (carriesImageRouteStamp(job.input)) {
       const existing = imageRouteStampOf(job.input, args.jobId)
       return existing?.priceMode === "platform" ? existing : null
     }
     // A replayed reservation of a watched run stays the default run it was.
-    if (platformRunWatchOf(job.input, args.jobId)) return null
+    if (platformRunWatchOf(job.input, args.jobId)) return noRoute()
     const request = offeredRequest(args.jobId, job)
     // The model the send will name, asked again now that the job is read.
-    if (!request || !wantsModel(service, request.model)) return null
+    if (!request || !wantsModel(service, request.model)) return noRoute()
     const settings = await getAppSettings()
-    if (settingsReadFailed(settings)) return null
+    if (settingsReadFailed(settings)) return noRoute()
     const baseCredits = baseOfCharged(args.heldCredits, settings, args.priceId)
-    if (!(baseCredits > 0)) return null
+    if (!(baseCredits > 0)) return noRoute()
     if (pastDeadline(args.deadlineAt)) return lateDecision(args.jobId)
     const answer = platformAnswerOf(safely(args.jobId, "platformRouteImage", () => service.platformRouteImage!({
       request,
@@ -405,10 +414,12 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
       chargedCredits: args.heldCredits,
       priceId: args.priceId,
     })))
-    if (!answer) return null
+    if (!answer) return noRoute()
     // The asker stopped waiting while this was decided: nothing is written, the run is its default one.
     if (pastDeadline(args.deadlineAt)) return lateDecision(args.jobId)
     if ("refuse" in answer) return refusePlatformImageRun(args, request.model, answer.reason ?? "unavailable")
+    // Only a run on the route can serve a model served only by a route: a watch on a default run refuses it.
+    if ("watchKey" in answer && hasNoDefaultProvider(request.model)) return noRoute()
     if ("watchKey" in answer) return keepImageWatch(args.jobId, { kind: "image", model: request.model, key: answer.watchKey, baseCredits }, args.deadlineAt)
     const stamp = imageRouteStamp(args.jobId, {
       routeId: answer.routeId, model: request.model, priceMode: "platform", priceId: args.priceId,
@@ -421,8 +432,8 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
     console.warn(`[image-route] job ${args.jobId}: ${request.model} on route ${kept.routeId} at the platform's price (base ${kept.baseCredits} credits${kept.waitSec !== undefined ? `, waits up to ${kept.waitSec} s for room` : ""})`)
     return kept
   } catch (err) {
-    console.error(`[image-route] job ${args.jobId}: the platform-priced admission failed; the default provider runs it: ${err instanceof Error ? err.message : String(err)}`)
-    return null
+    console.error(`[image-route] job ${args.jobId}: the platform-priced admission failed; ${hasNoDefaultProvider(pricedModel) ? "a model served only by a route is refused" : "the default provider runs it"}: ${err instanceof Error ? err.message : String(err)}`)
+    return noRoute()
   }
 }
 
@@ -569,8 +580,9 @@ async function askApi<T>(
   body: Record<string, unknown>,
   jobId: string,
   refusalOf?: (answer: unknown) => RouteCannotTakeRequestError | null,
+  opts: { throughPause?: boolean } = {},
 ): Promise<T | RouteCannotTakeRequestError | null> {
-  if (Date.now() < (unservedUntil[door] ?? 0)) return null
+  if (!opts.throughPause && Date.now() < (unservedUntil[door] ?? 0)) return null
   try {
     const port = process.env.BACKEND_PORT || process.env.PORT || "8000"
     const res = await loopbackFetch(
@@ -630,12 +642,16 @@ export async function admitPlatformImageRouteAnywhere(args: { jobId: string; pri
     return isRouteCannotTakeRequestError(admitted) ? admitted : null
   }
   const model = pricedModelOf(args.priceId)
-  if (Date.now() < (unwantedUntil[model] ?? 0)) return null
+  // A model served only by a route is always asked: a pause would leave its run with no decision,
+  // and the send then fails it (lib/route-only-models.ts, `image-orchestrator-admission-not-asked`).
+  const noDefault = hasNoDefaultProvider(model)
+  if (!noDefault && Date.now() < (unwantedUntil[model] ?? 0)) return null
   const answer = await askApi<{ wanted?: unknown }>(
     "admit-platform",
     { jobId: args.jobId, priceId: args.priceId, heldCredits: args.heldCredits, jobType: args.jobType },
     args.jobId,
     (body) => routeRefusalFromBody(args.priceId, body),
+    { throughPause: noDefault },
   )
   if (isRouteCannotTakeRequestError(answer)) return answer
   if (answer?.wanted === false) unwantedUntil = { ...unwantedUntil, [model]: Date.now() + IMAGE_ROUTE_UNSERVED_TTL_MS }

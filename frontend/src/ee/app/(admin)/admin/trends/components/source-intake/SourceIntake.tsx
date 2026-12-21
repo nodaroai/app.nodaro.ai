@@ -3,13 +3,14 @@
 // clip then shows its range and shape (ClipEditStep) before it is stored.
 //
 // "Use this clip": when the admin changed anything, the platform cuts it first
-// (`processMedia`, free; no longer than 29.9 s, as its re-encode runs a few ms
+// (`processMedia`, free; with 0.1 s of headroom, as its re-encode runs a few ms
 // long), then the cut's address — or the clip's own, unchanged — goes to the
 // trend's store (`store`, which copies it into the trend's storage). Only once
 // the store has answered are this intake's own files thrown away: the cut, and
 // a link's download (`discardMedia`, best effort). An upload or a library
 // video is never thrown away. A failed store keeps both, for another try.
 
+import type { SourceLimits } from "./edit"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { MediaEditorParts } from "virtual:media-editor"
@@ -35,6 +36,7 @@ interface Cut {
 }
 
 interface Props {
+  readonly limits: SourceLimits
   readonly parts: MediaEditorParts
   readonly hasSource: boolean
   /** The trend's media store is busy (another clip being stored). */
@@ -43,7 +45,7 @@ interface Props {
   readonly store: (url: string) => Promise<boolean>
 }
 
-export function SourceIntake({ parts, hasSource, busy, store }: Props) {
+export function SourceIntake({ limits, parts, hasSource, busy, store }: Props) {
   const [candidate, setCandidate] = useState<Candidate | null>(null)
   const [uploading, setUploading] = useState(false)
   const [work, setWork] = useState<IntakeWork>(null)
@@ -103,7 +105,7 @@ export function SourceIntake({ parts, hasSource, busy, store }: Props) {
   const confirm = async (choice: EditChoice) => {
     const clip = candidate
     if (!clip || work) return
-    const request = choice ? cutRequest(clip.url, choice.edit, choice.sec) : null
+    const request = choice ? cutRequest(clip.url, choice.edit, choice.sec, limits) : null
     let url = clip.url
     if (request) {
       const key = JSON.stringify(request)
@@ -144,7 +146,7 @@ export function SourceIntake({ parts, hasSource, busy, store }: Props) {
   }
 
   if (candidate) {
-    return <ClipEditStep key={candidate.url} parts={parts} url={candidate.url} label={candidate.label} work={work} onConfirm={(c) => void confirm(c)} onCancel={cancel} />
+    return <ClipEditStep limits={limits} key={candidate.url} parts={parts} url={candidate.url} label={candidate.label} work={work} onConfirm={(c) => void confirm(c)} onCancel={cancel} />
   }
 
   const linkBusy = link.state.step === "probing" || link.state.step === "downloading" || link.state.step === "range"
@@ -158,7 +160,7 @@ export function SourceIntake({ parts, hasSource, busy, store }: Props) {
         onFiles={(files) => void fromFile(files[0]!)}
         onUrl={fromUrl}
       />
-      <LinkSource parts={parts} link={link} disabled={busy || uploading} />
+      <LinkSource limits={limits} parts={parts} link={link} disabled={busy || uploading} />
     </div>
   )
 }

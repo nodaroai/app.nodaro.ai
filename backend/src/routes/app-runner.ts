@@ -438,7 +438,7 @@ export async function appRunnerRoutes(app: FastifyInstance) {
 
   // --- Run the app (auth required, runner pays) ---
   // Spend-surface threading (D1 v2): captured at creation, rides the payload.
-  app.post("/v1/app/:slug/run", { preHandler: requireAppScope("workflows:execute") }, async (req, reply) => {
+  app.post("/v1/app/:slug/run", { config: { slowRoute: true }, preHandler: requireAppScope("workflows:execute") }, async (req, reply) => {
     if (!req.userId) {
       return reply.status(401).send({
         error: { code: "unauthorized", message: "Authentication required" },

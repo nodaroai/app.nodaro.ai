@@ -1,6 +1,6 @@
 /**
  * Still to Video — one still image + one audio track → MP4, local FFmpeg
- * only. No provider, no GPU, zero credits.
+ * only. The audio length and resolution determine the charge.
  *
  * The output duration IS the audio's duration: there is no duration option
  * anywhere in this pipeline. It's resolved here via ffprobe, converted to a
@@ -11,6 +11,7 @@
  * mapping, frame math) lives in still-segment.ts — shared with the future
  * slideshow node, which reuses it verbatim.
  */
+import { probeSoundLengthSec } from "../../lib/video-utility-probe.js"
 import { join } from "node:path"
 import {
   createWorkDir,
@@ -31,6 +32,7 @@ import {
 } from "./still-segment.js"
 
 export interface StillToVideoOptions {
+  readonly stillAudioSeconds?: number
   readonly imageUrl: string
   readonly audioUrl: string
   readonly motion: StillMotion
@@ -82,7 +84,12 @@ export async function stillToVideo(options: StillToVideoOptions): Promise<StillT
     await downloadFile(options.audioUrl, audioPath)
 
     // The audio sets the length — resolved via ffprobe, no duration field.
-    const durationSeconds = await probeMediaDuration(audioPath)
+    const durationSeconds = options.stillAudioSeconds === undefined
+      ? await probeMediaDuration(audioPath)
+      : await probeSoundLengthSec(audioPath, { sourceChecked: true })
+    if (options.stillAudioSeconds !== undefined && Math.abs(durationSeconds - options.stillAudioSeconds) > 1e-6) {
+      throw new Error("The audio length changed since pricing. Run again with the same file.")
+    }
     const frames = computeFrameCount(durationSeconds, options.fps)
     const source = await probeImageDimensions(imagePath)
     const { width, height } = computeTargetDimensions(options.resolution, options.aspectRatio)

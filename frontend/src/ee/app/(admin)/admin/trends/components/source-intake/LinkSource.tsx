@@ -7,6 +7,7 @@
 // progress shown, with Cancel. Failures are worded here (`LINK_FAILURES`). The
 // copy never names the sites the link may come from (see link-copy guard).
 
+import type { SourceLimits } from "./edit"
 import { useId, useState } from "react"
 import { Loader2, RotateCcw, Video, X } from "lucide-react"
 import type { MediaEditorParts } from "virtual:media-editor"
@@ -17,12 +18,13 @@ import { LINK_FAILURES, RETRYABLE, isVideoLink, type SourceLink } from "./link"
 import { YouTubeRange } from "./YouTubeRange"
 
 interface Props {
+  readonly limits: SourceLimits
   readonly parts: MediaEditorParts
   readonly link: SourceLink
   readonly disabled?: boolean
 }
 
-export function LinkSource({ parts, link, disabled }: Props) {
+export function LinkSource({ limits, parts, link, disabled }: Props) {
   const fieldId = useId()
   const statusId = useId()
   const [text, setText] = useState("")
@@ -139,6 +141,7 @@ export function LinkSource({ parts, link, disabled }: Props) {
 
       {state.step === "range" && (
         <YouTubeRange
+          limits={limits}
           key={state.youtubeId}
           parts={parts}
           youtubeId={state.youtubeId}

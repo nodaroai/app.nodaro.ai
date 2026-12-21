@@ -27,7 +27,10 @@
  *     twice the file's size (decided 2026-10-08);
  *   - at most UPLOAD_FASTSTART_MAX_FILE_REMUXES (default 2) imported recordings are
  *     remuxed at once per process, and the buffered upload lanes have a cap of
- *     their own; past a cap the file is stored as sent, with a warning.
+ *     their own; past a cap the file is stored as sent, with a warning;
+ *   - on the buffered lanes, room for the remuxed copy in the upload buffer
+ *     budget (lib/upload-buffer-budget.ts) is taken before the remux runs;
+ *     without it the file is stored as sent, with a warning, and ffmpeg never runs.
  *
  * Kill switch: `UPLOAD_FASTSTART_ENABLED=false` (default on, decided 2026-10-08)
  * turns the whole rewrite off at the two entry points below, so every lane
@@ -133,6 +136,22 @@ export interface FaststartOptions {
   readonly maxBudgetMs?: number
   /** Free bytes on the volume holding `dir` — injectable for tests. */
   readonly freeBytes?: (dir: string) => Promise<number>
+  /**
+   * The buffered lanes only: asked, BEFORE the remux runs, for room for the
+   * copy it will read back into memory beside the original, at the most the
+   * copy can be (the size band's top). Null keeps the file as sent (outcome
+   * `busy`) without running ffmpeg; a reservation is settled to the copy's
+   * real size when it is read back, or released when there is no copy.
+   */
+  readonly reserveCopy?: (maxBytes: number) => CopyReservation | null
+}
+
+/** Room taken for a remux's in-memory copy before the remux runs. */
+export interface CopyReservation {
+  /** The copy was read back: keep exactly `bytes` of the room. */
+  settle(bytes: number): void
+  /** No copy after all (the remux was skipped or failed): give all of it back. */
+  release(): void
 }
 
 export interface FaststartFileResult {
@@ -331,6 +350,14 @@ export async function faststartVideoBuffer(
   if (probe.layout !== "moov-last") return same("not-applicable", `layout ${probe.layout}`)
 
   if (bufferRemuxesInFlight >= MAX_CONCURRENT_BUFFER_REMUXES) return same("busy")
+  // Room for the copy is taken before any work, so a remux whose copy could not
+  // be kept never runs; taken and checked in one step, so two cannot share it.
+  const copyMaxBytes = Math.ceil(buffer.length * SIZE_BAND.max)
+  const copy = opts.reserveCopy ? opts.reserveCopy(copyMaxBytes) : undefined
+  if (copy === null) {
+    return same("busy", `the upload buffer budget has no room for the remuxed copy (up to ${copyMaxBytes} bytes, file ${buffer.length} bytes)`)
+  }
+  let copyKept = false
   bufferRemuxesInFlight++
   const workDir = join(tmpdir(), `faststart-${randomUUID()}`)
   try {
@@ -353,10 +380,14 @@ export async function faststartVideoBuffer(
     }
     const result = await remuxVideoFile(inPath, mime, opts, "buffer")
     if (result.outcome !== "remuxed") return same(result.outcome, result.reason)
-    return { buffer: await fs.readFile(result.path), outcome: "remuxed" }
+    const remuxed = await fs.readFile(result.path)
+    copy?.settle(remuxed.length)
+    copyKept = true
+    return { buffer: remuxed, outcome: "remuxed" }
   } catch (err) {
     return same("failed", (err as Error).message)
   } finally {
+    if (!copyKept) copy?.release()
     bufferRemuxesInFlight--
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => {})
   }

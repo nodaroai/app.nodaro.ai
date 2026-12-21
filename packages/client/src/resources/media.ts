@@ -464,7 +464,7 @@ export class MediaResource {
   /**
    * Turn one still image + one audio track into an MP4
    * (`POST /v1/still-to-video`) — locally rendered (FFmpeg), no AI model,
-   * zero credits. The output duration IS the audio's duration; there is no
+   * priced by audio length and resolution. The output duration IS the audio's duration; there is no
    * duration field. Optional `motion` animates the still (zoom / pan /
    * ken-burns) at `intensity` 1–10. `fit: "contain"` letterboxes with
    * `padColor` instead of cropping. Poll `jobs.get(jobId)`.
@@ -652,9 +652,10 @@ export class MediaResource {
    * free, the source-preparation sibling of the priced `trimVideo` node.
    * `trim` is `[startTime, endTime]` in seconds; `deleteSource: true` removes
    * the source object afterwards when it is yours and nothing else references
-   * it ("the cut replaces the original"). Answers the stored file. The
-   * platform may take up to 300 s on a long file: pass `timeoutMs` to wait
-   * longer than the client's default.
+   * it ("the cut replaces the original"). Answers the stored file. A slow
+   * route: it waits 95 s by default (see "Time limits" in the SDK reference);
+   * a long file may take the platform longer, so pass `timeoutMs` to wait
+   * longer on a deployment that allows it.
    */
   process(
     input: MediaProcessInput,

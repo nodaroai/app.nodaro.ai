@@ -37,7 +37,7 @@ export async function* readSseStream<T>(
     } catch {
       // Empty/non-JSON body — fall through with empty errBody
     }
-    throwFromResponse(res.status, errBody)
+    throwFromResponse(res.status, errBody, res.headers)
   }
   if (!res.body) {
     throw new NodaroError(`${opts.label ?? "event stream"} has no response body`, "empty_stream", res.status)

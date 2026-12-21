@@ -49,7 +49,7 @@ import { TrendsUnavailableError, versionsHidingOriginal } from "./store.js"
 import { publicExampleOf } from "./public-examples.js"
 import { engineTakesPromptStyle, engineTakesScene } from "./prompt-style.js"
 import { privacyOutcomeOf } from "../../../lib/nodaro-motion-quote.js"
-import { castSwapEnginesOf, withWireLengthKey } from "../../../lib/cast-swap-engines.js"
+import { castSwapEnginesOf, videoRemakeIdDeclared, videoRemakeIdOfferedHere, withWireLengthKey } from "../../../lib/cast-swap-engines.js"
 import { engineRunsFlashChoice } from "../../../lib/video-remake-flash.js"
 import { engineTakesRoleFace, engineTakesRoleFaceStoredMask } from "../../../lib/cast-swap-role-face.js"
 import { engineTakesPulseAudio } from "../../../lib/cast-swap-pulse-audio.js"
@@ -66,17 +66,16 @@ import {
   loadedEngineDeliversTrendResolution,
 } from "../../../lib/video-remake-delivered-resolution.js"
 import type { ComposedTrendRun, TrendRunDisplay, TrendRunDisplaySlot } from "./compose.js"
-import { TREND_ENGINE_REFUSED } from "./schemas.js"
 import { flashChoiceOf } from "../../../lib/nodaro-motion-flash-offer.js"
 import {
   CAST_SWAP_ENGINE_WHEN_OMITTED,
-  VIDEO_REMAKE_FLASH_ENGINE_NAMES,
+  videoRemakeChoiceOf,
   castSwapEngineOfRun,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
-  videoRemakeFlashEngineFrom,
+  videoRemakeChoiceFrom,
   type NodaroMotionEngine,
-  type VideoRemakeFlashEngine,
+  type VideoRemakeChoiceId,
 } from "@nodaro/shared/models"
 import type { CastSwapEngine, Choice, TrendSlotKind } from "./types.js"
 
@@ -104,14 +103,8 @@ export interface TrendRun {
   preview: boolean
   resolution: string
   draft: boolean
-  /**
-   * The engine the run was made on, by its public id: `"nodaro-prism"` (every
-   * run before the choice) or `"nodaro-pulse"`. A job stores any vocabulary
-   * (an engine that knows the public ids records those, the earlier ones up to
-   * 0.397.0), each read as the current public id. A Flash run: its choice's id.
-   */
-  engine: NodaroMotionEngine | VideoRemakeFlashEngine
-  /** Its name: "Nodaro Prism" or "Nodaro Pulse". */
+  /** Current public engine or choice id, including for jobs stored under a legacy alias. */
+  engine: NodaroMotionEngine | VideoRemakeChoiceId
   engineName: string
   videoUrl: string | null
   posterUrl: string | null
@@ -358,6 +351,7 @@ export function toTrendRun(
   const details = str(input.details)
   const fqRow = fq && mayHaveFullQuality(input) ? redactPrivateJobData(fq) : null
   const resolution = runResolutionOf(row.status, input, row.output_data)
+  const choice = videoRemakeChoiceFrom(input.engine)
   return {
     jobId: row.id,
     status: row.status,
@@ -372,9 +366,8 @@ export function toTrendRun(
     preview: input.preview === true,
     resolution,
     draft,
-    // A Flash run is named by its choice (its stored `engine`).
-    engine: videoRemakeFlashEngineFrom(input.engine) ?? nodaroMotionEngineOf(runEngineOf(input)),
-    engineName: videoRemakeFlashEngineFrom(input.engine) ? VIDEO_REMAKE_FLASH_ENGINE_NAMES[input.engine as VideoRemakeFlashEngine] : nodaroMotionEngineName(runEngineOf(input)),
+    engine: choice ?? nodaroMotionEngineOf(runEngineOf(input)),
+    engineName: choice ? videoRemakeChoiceOf(choice).name : nodaroMotionEngineName(runEngineOf(input)),
     videoUrl: row.status === "completed" ? videoUrl : null,
     posterUrl: row.status === "completed" ? posterUrl : null,
     // The run's charge: its own, and every step it ran (the reference
@@ -518,12 +511,20 @@ export async function toTrendRuns(
  * names the size delivered (`trendRun.delivered`, sizes.ts), an engine that reads trend runs that way (the engine
  * itself refuses a size it does not deliver).
  */
+export async function trendRunAvailable(composed: ComposedTrendRun): Promise<boolean> {
+  if (!engineSupports(composed)) return false
+  if (composed.needs.engine !== "happywan") return true
+  return videoRemakeIdOfferedHere(composed.body.engine === "nodaro-wave-prime" ? "nodaro-wave-prime" : "nodaro-wave")
+}
+
 export function engineSupports(composed: ComposedTrendRun): boolean {
   const cs = getPluginSupports().castSwap
   if (!cs || cs.trendRun !== true) return false
   if (unsupportedTrendMaskEffect(composed.body.faceMasking, cs)) return false
-  // An engine trends do not run on yet (Nodaro Wave): never, whatever the loaded engine declares.
-  if (TREND_ENGINE_REFUSED[composed.needs.engine] !== null) return false
+  if (composed.needs.engine === "happywan") {
+    if (cs.waveTrends !== true || composed.needs.flash) return false
+    if (composed.body.engine === "nodaro-wave-prime" && !videoRemakeIdDeclared(cs, composed.body.engine)) return false
+  }
   if (!castSwapEnginesOf(cs).includes(composed.needs.engine)) return false
   // A Flash trend: the engine must run its Flash choice (whether it is offered is the engine hook's to say: 409
   // flash_not_offered). An engine with no Flash choice has none to run.

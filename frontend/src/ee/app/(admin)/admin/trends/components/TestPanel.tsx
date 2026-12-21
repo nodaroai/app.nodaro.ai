@@ -46,7 +46,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
-import { CAST_SWAP_RESOLUTIONS_BY_ENGINE, castSwapEngineFrom, castSwapEngineHasDraft } from "@nodaro/shared/models"
+import { CAST_SWAP_RESOLUTIONS_BY_ENGINE, castSwapEngineFrom, castSwapEngineOfRun, castSwapEngineHasDraft } from "@nodaro/shared/models"
 import type {
   AdminTrendEngine,
   AdminTrendPromptMode,
@@ -515,6 +515,9 @@ function RunCard({
             {sizeLabel(run.resolution)}
             {run.draft ? " draft" : ""}
           </span>
+          {castSwapEngineOfRun(run.engine) === "happywan" && (
+            <span>{run.engineName ?? (run.engine === "nodaro-wave-prime" ? "Nodaro Wave Prime" : "Nodaro Wave")}</span>
+          )}
           {castSwapEngineFrom(run.engine) === "kling-4" && <span>{run.engineName ?? "Nodaro Pulse"} (Kling 4)</span>}
           {run.unchanged && (
             <Badge variant="secondary" title={run.unchanged.message}>

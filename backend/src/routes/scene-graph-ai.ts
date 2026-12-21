@@ -9,7 +9,7 @@ import { CreditsService } from "../ee/billing/credits.js"
 import { SCENE_GRAPH_SYSTEM_PROMPT } from "../prompts/scene-graph-system.js"
 import { validateSceneGraph } from "../lib/scene-graph-validator.js"
 import { extractJsonFromAIResponse } from "../lib/json-utils.js"
-import { llmComplete, type LlmRequest } from "../lib/llm-client.js"
+import { llmStream, type LlmRequest } from "../lib/llm-client.js"
 import { LlmSpend, reserveLlmCall, stampSyncLlmCallStart } from "../lib/llm-billing.js"
 import { finishMeteredSyncLlmJob, llmGuardPrecheck, spendLlmCall } from "../lib/meter-sync-llm.js"
 import { LLM_ROUTE_DEFAULTS, LLM_MODEL_IDS, LLM_REASONING_EFFORTS, buildLlmCreditIdentifier, resolveLlmCreditId, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
@@ -22,7 +22,8 @@ import { sendInternalError } from "../lib/http-errors.js"
 import { completedJobColumns } from "../lib/job-status.js"
 import { markJobFailed } from "../lib/job-failure.js"
 import { llmErrorCode, userFacingMessage } from "../lib/user-facing-error.js"
-import { extendSocketTimeout } from "../lib/llm-route-timeout.js"
+import { RouteDeadlineError, holdRouteForWork } from "../lib/llm-route-timeout.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { llmRunModel } from "../lib/run-model.js"
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
@@ -60,14 +61,18 @@ export async function sceneGraphAIRoutes(app: FastifyInstance) {
         // The lane last: the request waits for its slot before the handler reserves.
         laneGuard(...syncRouteLane("/v1/scene-graph/generate")),
       ],
-      config: { requestTimeout: 60000 } as Record<string, unknown>,
+      // Waits on a model for up to its budget (holdRouteForWork below).
+      config: { slowRoute: true },
     },
     async (req, reply) => {
       // Keyless install with a live connection: the cloud runs the same
       // code, so forward the body and pass its answer straight back.
       if (await maybeProxyLlmRouteToCloud(req, reply, "/v1/scene-graph/generate", "scene-graph-ai")) return
 
-      extendSocketTimeout(req, reply, 60000)
+      // One budget for the whole route (SYNC_ROUTE_DEADLINE_MS from arrival):
+      // it bounds the model call below AND sets the socket's idle timeout to
+      // outlast it, so the route always answers — its result, or 504 llm_timeout.
+      const budget = holdRouteForWork(req, reply)
 
       const parsed = generateBody.safeParse(req.body)
       if (!parsed.success) {
@@ -136,6 +141,8 @@ Composition style: ${prompt}`
         messages: [{ role: "user", content: userMessage }],
         ...resolveLlmParams(parsed.data, LLM_ROUTE_DEFAULTS["scene-graph-ai"]),
         reasoningEffort: parsed.data.reasoningEffort,
+        // Each serving lane's own limit, inside the route's budget.
+        timeoutMs: budget.workMs,
       }
 
       // Reserve credits: metered (the call's 1-attempt hold), else the tier id as before.
@@ -158,7 +165,12 @@ Composition style: ${prompt}`
       try {
         console.log(`[scene-graph-ai] Generating for job ${job.id}, ${assets.length} assets, ${durationSeconds}s`)
 
-        const response = await spendLlmCall(reserve.metered ? spend : undefined, llmModel, request, () => llmComplete(request))
+        const response = await budget.within(() =>
+          // Streamed so the budget's signal stops the provider's work on every lane
+          // when it runs out (a TimeoutError: billed nothing, refunded); the text is
+          // read whole, as before.
+          spendLlmCall(reserve.metered ? spend : undefined, llmModel, request, () => withLiveStreamHeartbeat(job.id, () => llmStream(request, () => {}, budget.signal))),
+        )
 
         const rawText = response.text
 
@@ -221,14 +233,15 @@ Composition style: ${prompt}`
           autoFixes: validation.autoFixed,
         })
       } catch (err) {
-        const message = userFacingMessage(err, "Scene graph generation failed")
+        const timedOut = err instanceof RouteDeadlineError
+        const message = timedOut ? err.message : userFacingMessage(err, "Scene graph generation failed")
         console.error(`[scene-graph-ai] Error for job ${job.id}:`, message)
 
         if (reserve.metered) {
           // A billed failure is charged its usage (and says so); an unbilled one is refunded.
           const finished = await finishMeteredSyncLlmJob(job.id, reserve, spend, { status: "failed", errorMessage: message, outputData: { error: message } })
-          return reply.status(502).send({
-            error: { code: llmErrorCode(err), message: finished.errorMessage ?? message },
+          return reply.status(timedOut ? err.statusCode : 502).send({
+            error: { code: timedOut ? err.code : llmErrorCode(err), message: finished.errorMessage ?? message },
           })
         }
 
@@ -238,8 +251,8 @@ Composition style: ${prompt}`
           await CreditsService.refundCredits(usageLogId)
         }
 
-        return reply.status(502).send({
-          error: { code: llmErrorCode(err), message },
+        return reply.status(timedOut ? err.statusCode : 502).send({
+          error: { code: timedOut ? err.code : llmErrorCode(err), message },
         })
       }
     },

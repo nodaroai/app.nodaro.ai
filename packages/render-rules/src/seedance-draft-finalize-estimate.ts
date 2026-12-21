@@ -1,17 +1,18 @@
 /**
  * The draft a Seedance 2.5 HD finalize (Video Upscale, provider
  * `seedance-2-5-hd`) will finalize, as a RUN estimate prices that finalize
- * (decided 2026-11-12). A finalize re-renders its draft at 1080p and is
- * charged by the draft: the take's own length — never more than the output its
- * draft's run reserved — plus its reference clips when it had any.
+ * (decided 2026-11-12). A finalize re-renders its draft at 1080p, or at 4K
+ * when the node asks for it (decided 2026-12-19, `resolution` below), and is
+ * charged by the draft at that size: the take's own length — never more than
+ * the output its draft's run reserved — plus its reference clips when it had any.
  *
  * - **The run makes the draft** (`kind: "planned"`): the finalize is quoted at
  *   the length the DRAFT's run reserves for — its hold, which is also the most
  *   the finalize bills for output, so the quote is a true ceiling:
  *   - a draft with no reference video: the length it is priced at
  *     (`pricedOutputDurationSec`: Auto = the model's longest clip), the
- *     finalize's `seedance-2-5-hd:{N}s` row (carried here, so both estimators
- *     quote the same row);
+ *     finalize's `seedance-2-5-hd:{N}s` row, `seedance-2-5-hd:{N}s:4k` at 4K
+ *     (carried here, so both estimators quote the same row);
  *   - a draft with reference video(s): the draft's reference-video hold, its
  *     clips counted as input seconds. That price is a per-second rate over
  *     input plus output, which only the server computes: the server's estimate
@@ -31,6 +32,9 @@ import {
   isSeedanceDraftCapable,
   seedanceDraftFinalizeCreditId,
   isDraftFinalizeProvider,
+  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  seedanceDraftFinalizeResolutionOf,
+  type SeedanceDraftFinalizeSize,
 } from "@nodaro/shared/model-catalog"
 import {
   applyDefaultVideoSelection,
@@ -51,14 +55,17 @@ import { bypassTeleports } from "./teleport-bypass"
 /** The generation nodes a Seedance 2.5 draft is made by (Video to Video: its Seedance 2.5 Edit lane). */
 const DRAFT_GENERATION_TYPES: ReadonlySet<string> = new Set(["generate-video", "image-to-video", "text-to-video", "video-to-video"])
 
-/** A finalize's draft, as a run estimate prices it. */
-export type SeedanceFinalizeDraftQuote =
+/**
+ * A finalize's draft, as a run estimate prices it, and the size the finalize
+ * renders at (`resolution`: 1080p unless a Seedance 2.5 HD node asks for 4K).
+ */
+export type SeedanceFinalizeDraftQuote = (
   | {
       readonly kind: "planned"
       /** The draft's node, with the draft model as its provider when it names several. */
       readonly draft: EstimateGraphNode
       readonly hasRefVideo: false
-      /** The finalize row for the draft's priced length: `seedance-2-5-hd:{N}s`. */
+      /** The finalize row for the draft's priced length at its size: `seedance-2-5-hd:{N}s[:4k]`. */
       readonly creditId: string
     }
   | {
@@ -72,6 +79,19 @@ export type SeedanceFinalizeDraftQuote =
       /** The draft's provider task id — what the run's finalize names. */
       readonly taskId: string
     }
+) & {
+  /** The size the finalize renders at. */
+  readonly resolution: SeedanceDraftFinalizeSize
+}
+
+/**
+ * The size a Video Upscale node's finalize renders at (decided 2026-12-19):
+ * a Seedance 2.5 HD node's `targetResolution` (4K, else the 1080p default);
+ * a Kling 4.5 Preview HD finish has one size.
+ */
+export function seedanceFinalizeResolutionOfNode(data: Readonly<Record<string, unknown>>): SeedanceDraftFinalizeSize {
+  return seedanceDraftFinalizeResolutionOf(data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? data.targetResolution : undefined)
+}
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined)
 
@@ -136,9 +156,10 @@ export function seedanceFinalizeDraftQuote(
   if (finalize.type !== "video-upscale") return undefined
   const fData = (withWiredSettings({ id: finalize.id, type: finalize.type, data: finalize.data }, nodes, rawEdges).data ?? {}) as Record<string, unknown>
   if (!isDraftFinalizeProvider(fData.provider)) return undefined
+  const resolution = seedanceFinalizeResolutionOfNode(fData)
   // A finalize that names its draft's task finalizes that take, whatever is wired.
   const named = str(fData.kieTaskId)
-  if (named) return { kind: "existing", taskId: named }
+  if (named) return { kind: "existing", taskId: named, resolution }
   const edges = bypassTeleports(nodes, rawEdges)
   // The video the finalize is wired to: the first generation upstream of it,
   // as the run takes its draft's task from the node that made the clip.
@@ -156,7 +177,7 @@ export function seedanceFinalizeDraftQuote(
     // model chosen), as the run itself takes it; the finalize's gate then
     // prices it, or refuses it when it is no draft.
     const taskId = options.stateTaskIdOf?.(origin.id) ?? str(stored.kieTaskId)
-    if (taskId) return { kind: "existing", taskId }
+    if (taskId) return { kind: "existing", taskId, resolution }
     // A result with no task to name: the run is refused, so it is priced as before.
     if (activeTake(stored, { anyUrl: true }) !== undefined) return undefined
   }
@@ -165,7 +186,7 @@ export function seedanceFinalizeDraftQuote(
   if (!provider) return undefined
   // The draft's node as its draft runs: with that model when it names several.
   const draft: EstimateGraphNode = provider === str(data.provider) ? origin : { ...origin, data: { ...stored, provider } }
-  if (draftSendsReferenceVideo(origin, edges)) return { kind: "planned", draft, hasRefVideo: true }
+  if (draftSendsReferenceVideo(origin, edges)) return { kind: "planned", draft, hasRefVideo: true, resolution }
   // No reference video: the draft's length as its run resolves it (a declared
   // Edit or Extend needs a reference video, so nothing moves it here) — the
   // hold of a draft without a reference video.
@@ -173,5 +194,5 @@ export function seedanceFinalizeDraftQuote(
     ? applyDefaultVideoSelection({ provider, duration: data.duration as number | string | undefined }).duration
     : (data.duration as number | string | undefined)
   const run = seedanceTaskTypeAsRun({ provider, duration: asked, data, referenceVideoSec: [] })
-  return { kind: "planned", draft, hasRefVideo: false, creditId: seedanceDraftFinalizeCreditId(pricedOutputDurationSec(provider, run.duration), false, provider) }
+  return { kind: "planned", draft, hasRefVideo: false, resolution, creditId: seedanceDraftFinalizeCreditId(pricedOutputDurationSec(provider, run.duration), false, provider, resolution) }
 }

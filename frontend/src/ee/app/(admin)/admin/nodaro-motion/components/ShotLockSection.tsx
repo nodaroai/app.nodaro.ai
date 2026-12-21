@@ -80,7 +80,7 @@ export const shotLockRunTypesMissing = (envs: readonly string[]) =>
 const SHOT_LOCK_TAKES_STYLE: Readonly<Record<NodaroMotionEngine, boolean>> = {
   "nodaro-prism": true,
   "nodaro-pulse": false,
-  "nodaro-wave": false,
+  "nodaro-wave": true,
 }
 /** The engines that take an art style, in the engines' order. */
 export const SHOT_LOCK_STYLE_ENGINES: readonly NodaroMotionEngine[] = NODARO_MOTION_ENGINES.filter((engine) => SHOT_LOCK_TAKES_STYLE[engine])
@@ -151,6 +151,7 @@ export function shotLockStyleLabel(id: string): string {
 }
 
 interface Props {
+  waveModes?: boolean
   /** The live setting (its GET), with the engines it lists. */
   readonly view: NodaroMotionShotLockView
   /** The draft: one entry per engine, in either shape. */
@@ -160,7 +161,7 @@ interface Props {
   readonly saveError: unknown
 }
 
-export function ShotLockSection({ view, value, onChange, saveError }: Props) {
+export function ShotLockSection({ waveModes, view, value, onChange, saveError }: Props) {
   const id = useId()
   const hintId = `${id}-hint`
   const offered = view.runTypes?.offered === true
@@ -175,7 +176,7 @@ export function ShotLockSection({ view, value, onChange, saveError }: Props) {
   }
   const setType = (engine: NodaroMotionEngine, type: ShotLockRunType, on: boolean) => {
     // Until an engine reads run types, the setting is the value of before them: the first two rows together.
-    if (!offered) return write(engine, on ? "on" : undefined)
+    if (!offered || (engine === "nodaro-wave" && !waveModes)) return write(engine, on ? "on" : undefined)
     write(engine, draftEntryOf({ ...shotLockResolved(value[engine], engine), [type]: on }))
   }
   const setStyle = (engine: NodaroMotionEngine, style: string, to: NodaroMotionShotLockValue | null) => {
@@ -193,7 +194,7 @@ export function ShotLockSection({ view, value, onChange, saveError }: Props) {
       </p>
       {view.engines.map((engine) => {
         const r = shotLockResolved(value[engine.id], engine.id)
-        const style = takesStyle(engine.id)
+        const style = takesStyle(engine.id) && (engine.id !== "nodaro-wave" || waveModes === true)
         const listed = Object.keys(r.styles)
         const addId = `${id}-${engine.id}-add`
         return (

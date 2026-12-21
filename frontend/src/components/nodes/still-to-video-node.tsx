@@ -1,5 +1,7 @@
 "use client"
 
+import { useModelCredits } from "@/hooks/use-model-credit-cost"
+import { STILL_VIDEO_RATE, stillVideoCredits } from "@nodaro/render-rules"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { memo, useState, useEffect, useMemo, useRef } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -36,7 +38,7 @@ const ACCEPTS_AUDIO = (t: string) => isValidStillToVideoConnection("audio", t)
 
 /** Canvas preview animation per motion preset (keyframes in globals.css) —
  *  the design's "live motion preview": the wired still moves the way the
- *  render will, before any credits-free render is even started. */
+ *  render will, before any render is even started. */
 const MOTION_PREVIEW_ANIMATION: Record<StillToVideoData["motion"], string | undefined> = {
   "none": undefined,
   "zoom-in": "stv-zoom-in 8s ease-in-out infinite alternate",
@@ -76,11 +78,6 @@ function pseudoWaveformHeights(seed: string, count = 240): number[] {
 function StillToVideoNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as StillToVideoData
-  // Zero credits by design (local FFmpeg, no provider) — a static 0, not the
-  // ee pricing hook: keeps this core file free of ee/ imports (check-ee-imports)
-  // and needs no credits query in Community. The badge matches the seeded
-  // model_pricing row (0) and STATIC_CREDIT_COSTS.
-  const credits = 0
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
   const videoAutoplay = useWorkflowStore((s) => s.videoAutoplay)
@@ -132,6 +129,8 @@ function StillToVideoNodeComponent({ id, data, selected }: NodeProps) {
   // no duration field — it shows the resolved length instead).
   const fps = nodeData.fps ?? 30
   const audioDuration = useProbedAudioDuration(upstreamAudioUrl)
+  const rate = useModelCredits(STILL_VIDEO_RATE, 2)
+  const credits = stillVideoCredits(rate, nodeData.resolution, audioDuration || 60)
   const totalFrames = audioDuration ? Math.ceil(audioDuration * fps) : undefined
   const waveformHeights = useMemo(
     () => (upstreamAudioUrl ? pseudoWaveformHeights(upstreamAudioUrl) : []),
@@ -183,11 +182,11 @@ function StillToVideoNodeComponent({ id, data, selected }: NodeProps) {
   return (
     <div className="relative group/node" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
       <EditableNodeLabel label={nodeData.label} icon={<ImagePlay className="w-3.5 h-3.5" />} onSave={(newLabel) => updateNodeData(id, { label: newLabel })} />
-      <BaseNode id={id} label={nodeData.label} icon={<ImagePlay className="h-4 w-4" />} category="processing" credits={credits} selected={selected} isRunning={status === "running"}
+      <BaseNode id={id} label={nodeData.label} icon={<ImagePlay className="h-4 w-4" />} category="processing" credits={credits} creditsEstimate={!audioDuration} selected={selected} isRunning={status === "running"}
         hideHeader
         {...videoNodeSizing(mediaAspectRatio ?? configuredAspect)}
         className={hasResult ? "!border-0 !shadow-none !bg-transparent" : undefined}
-        topToolbarContent={(<RunNodeButton nodeId={id} credits={credits} isRunning={status === "running"} onRun={(nid) => runSingleNode?.(nid)} />)}
+        topToolbarContent={(<RunNodeButton nodeId={id} credits={credits} creditsEstimate={!audioDuration} isRunning={status === "running"} onRun={(nid) => runSingleNode?.(nid)} />)}
         handles={[
           { id: "image", type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 56px)', left: '-29px' }, external: true },
           { id: "audio", type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 24px)', left: '-29px' }, external: true },

@@ -1,5 +1,5 @@
 // The video model every run of the trend uses: Seedance 2.5 (the default, and
-// every trend saved before the choice) or Kling 4. People running the trend
+// every trend saved before the choice), Kling 4, Wave or Wave Prime. People running the trend
 // never choose it; the trend's page offers the resolutions it renders, or,
 // where this environment's engine reads trend runs by the size delivered
 // (`deliveredSizes`), the sizes a run is delivered at (each made one size below
@@ -17,7 +17,7 @@
 // video model carries, per output resolution (the full audio, the default; the
 // voice only; or none). Shown, and saved, only while the model is Prism.
 //
-// Either engine may run as its Flash choice (decided 2026-11-22): Nodaro Prism Flash or
+// Prism and Pulse may run as Flash (decided 2026-11-22): Nodaro Prism Flash or
 // Nodaro Pulse Flash, the engine's run on the faster, lower-cost model of the same
 // family (no 1080p, no draft, no Full Quality). A run of such a trend is refused
 // while Admin, Video Remake does not offer that Flash choice.
@@ -36,19 +36,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type {
-  AdminTrendEngine,
+  AdminTrendModel,
   AdminTrendKlingLength,
   CastSwapPrismReferenceAudioByResolution,
   CastSwapPulseAudioId,
   CastSwapPulseReferenceAudioByResolution,
   TrendEngineEnvironment,
 } from "@/lib/api"
-import { engineOfForm } from "../model"
+import { engineOfForm, trendBaseEngine } from "../model"
 import { PulseAudioSelect } from "./PulseAudioSelect"
 import { PrismReferenceAudioSelect } from "./PrismReferenceAudioSelect"
 import { PulseReferenceAudioSelect } from "./PulseReferenceAudioSelect"
 
-const ENGINES: ReadonlyArray<{ value: AdminTrendEngine; label: string; hint: string; deliveredHint: string }> = [
+const ENGINES: ReadonlyArray<{ value: AdminTrendModel; label: string; hint: string; deliveredHint: string }> = [
   {
     value: "seedance-2-5",
     label: "Nodaro Prism (Seedance 2.5, default)",
@@ -63,6 +63,12 @@ const ENGINES: ReadonlyArray<{ value: AdminTrendEngine; label: string; hint: str
     deliveredHint:
       "Makes a new take guided by the clip and the pictures. Delivered at 720p (as it makes it), 1080p or 4K (made one size below and stepped up), with no draft and no Full Quality.",
   },
+  ...(["nodaro-wave", "nodaro-wave-prime"] as const).map((value) => ({
+    value,
+    label: value === "nodaro-wave" ? "Nodaro Wave" : "Nodaro Wave Prime",
+    hint: "Edits a 2–45 s clip in one take at 480p, 720p or 1080p. No draft.",
+    deliveredHint: "Edits a 2–45 s clip in one take. See Test for the available delivery sizes. No draft.",
+  })),
 ]
 
 const LENGTHS: ReadonlyArray<{ value: AdminTrendKlingLength; label: string }> = [
@@ -74,7 +80,7 @@ const DEFAULT_LENGTH: AdminTrendKlingLength = "cut-end"
 
 interface Props {
   /** As stored; undefined = the draft names none (Seedance 2.5). */
-  readonly value: AdminTrendEngine | undefined
+  readonly value: AdminTrendModel | undefined
   /** As stored; undefined = none set (cut the end). */
   readonly klingLength: AdminTrendKlingLength | undefined
   /** As stored; undefined = none set (the original audio). */
@@ -83,7 +89,7 @@ interface Props {
   readonly prismReferenceAudio: CastSwapPrismReferenceAudioByResolution | undefined
   /** Per output resolution, only those off the default of `pulseAudio`; undefined = none (each follows the Pulse audio). */
   readonly pulseReferenceAudio: CastSwapPulseReferenceAudioByResolution | undefined
-  readonly onChange: (next: AdminTrendEngine) => void
+  readonly onChange: (next: AdminTrendModel) => void
   /** Whether the trend runs on its engine's Flash choice (absent: not offered here, no control). */
   readonly flash?: boolean
   readonly onFlashChange?: (on: boolean) => void
@@ -116,7 +122,7 @@ export function EngineEditor({
   envsUnreadable,
   deliveredSizes,
 }: Props) {
-  const engine = engineOfForm({ engine: value })
+  const engine = value === "happywan" ? "nodaro-wave" : engineOfForm({ engine: value })
   const chosen = ENGINES.find((e) => e.value === engine)
   const hint = deliveredSizes ? chosen?.deliveredHint : chosen?.hint
   const id = useId()
@@ -132,7 +138,7 @@ export function EngineEditor({
           <label htmlFor={selectId} className="font-medium">
             Model
           </label>
-          <Select value={engine} onValueChange={(e) => onChange(e as AdminTrendEngine)}>
+          <Select value={engine} onValueChange={(e) => onChange(e as AdminTrendModel)}>
             <SelectTrigger id={selectId} className="h-9" aria-describedby={hintId}>
               <SelectValue />
             </SelectTrigger>
@@ -145,7 +151,7 @@ export function EngineEditor({
             </SelectContent>
           </Select>
         </div>
-        {onFlashChange && (
+        {onFlashChange && trendBaseEngine(engine) !== "happywan" && (
           <div className="flex items-center gap-2 text-sm sm:col-span-2">
             <input id={flashId} type="checkbox" className="h-4 w-4" checked={flash === true} onChange={(e) => onFlashChange(e.target.checked)} />
             <label htmlFor={flashId}>

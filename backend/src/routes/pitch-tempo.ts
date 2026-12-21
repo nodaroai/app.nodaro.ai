@@ -75,7 +75,7 @@ function probedSeconds(req: FastifyRequest): number | undefined {
 export async function pitchTempoRoutes(app: FastifyInstance) {
   app.post(
     "/v1/pitch-tempo",
-    { preHandler: [validateAndMeasure, creditGuard((req) => pitchTempoHeldIdOf(probedSeconds(req)))] },
+    { config: { slowRoute: true }, preHandler: [validateAndMeasure, creditGuard((req) => pitchTempoHeldIdOf(probedSeconds(req)))] },
     async (req, reply) => {
       const durationSec = probedSeconds(req)
       const parsed = PitchTempoBody.safeParse(withoutStash(req.body))

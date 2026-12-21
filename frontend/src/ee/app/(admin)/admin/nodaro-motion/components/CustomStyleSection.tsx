@@ -48,7 +48,7 @@ export const CUSTOM_STYLE_SWITCH_LABEL = "Custom style offered"
 
 /** The switch's hint: what it does, and this deployment's default. */
 export function customStyleSwitchHint(enabledByDefault: boolean): string {
-  return `People can describe a style in their own words, or from an image, instead of picking an art style. Nodaro Prism only. This deployment's default: ${enabledByDefault ? "on" : "off"}.`
+  return `People can describe a style in their own words, or from an image, instead of picking an art style. Available on Prism and supported Wave variants. This deployment's default: ${enabledByDefault ? "on" : "off"}.`
 }
 
 /** Said where this environment's engine takes no custom style. */

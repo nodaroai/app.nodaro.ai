@@ -58,7 +58,7 @@ const publishSchema = z.object({
 })
 
 export async function socialPublishRoutes(app: FastifyInstance) {
-  app.post("/v1/social/publish", {
+  app.post("/v1/social/publish", { config: { slowRoute: true },
     preHandler: creditGuard(() => "social-publish"),
   }, async (req, reply) => {
     const userId = req.userId

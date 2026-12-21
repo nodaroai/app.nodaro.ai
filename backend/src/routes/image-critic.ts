@@ -113,7 +113,7 @@ function extractJsonObject(raw: string): string {
 export async function imageCriticRoutes(app: FastifyInstance) {
   app.post(
     "/v1/image-critic",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("image-critic", req.body), {
           runModel: llmRunModel("image-critic"),

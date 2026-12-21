@@ -23,7 +23,7 @@ export const NODE_DOCS_SUMMARIES: Readonly<Record<string, string>> = {
   "generate-video": "Crea un clip de video desde un prompt, un fotograma inicial o referencias con Seedance, VEO, Kling, Wan y más, con sonido, fotograma final y créditos.",
   "generate-video-pro": "Crea un video largo con IA a partir de un prompt o un guion: Generar video Pro lo divide en segmentos, los renderiza en orden y los une en un clip.",
   "suno-music-video": "Genera un videoclip para una canción de Suno. Conecta un nodo de música de Suno, ejecuta Videoclip y obtén imágenes para esa pista. Cuesta 11 créditos.",
-  "still-to-video": "Convierte una imagen y una pista de audio en un MP4 con zoom, paneo o Ken Burns opcional. Sin modelo de IA, cuesta 0 créditos.",
+  "still-to-video": "Convierte una imagen y una pista de audio en un MP4 con zoom, paneo o Ken Burns opcional.",
   "slideshow": "Convierte de 2 a 100 imágenes y un audio opcional en una presentación en MP4 con movimiento y transiciones. Sin modelo de IA: cuesta 0 créditos.",
   "generative-pipeline": "Convierte una historia en una película con IA. Historia → video escribe el guion, elige el reparto, planifica, anima, edita y se detiene para que apruebes.",
   "scene": "El nodo Escena guarda una escena de una película de Historia → video, con sus tomas, cámara, fotogramas clave y clip. Revísala, afina las tomas y apruébala.",

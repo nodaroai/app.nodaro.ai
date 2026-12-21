@@ -191,6 +191,8 @@ import { styleRoutesForEngine } from "../nodaro-motion-precise-style-route-engin
 import { anyStepsSet, stepsForLoadedEngine, withEarlierStepsKeys } from "../nodaro-motion-steps.js"
 import { loadedEngineTakesSteps } from "../cast-swap-steps.js"
 import { KieVideoProvider } from "../../providers/kie/video.js"
+import { routeOnlyProvider } from "../../providers/route-only/index.js"
+import { hasNoDefaultProvider, routeOnlyFailure } from "../route-only-models.js"
 import { videoUpscale, editImage, generateImage } from "../../providers/router.js"
 import { assertExact2xAligned, fetchImageBuffer } from "./plate-gate.js"
 import { pollKieTask, isUpstreamKieFailure } from "../../providers/kie/client.js"
@@ -340,6 +342,17 @@ export function toProviderOptions(options: PluginVideoGenOptions | undefined, as
   }
 }
 
+/**
+ * The provider a plugin's video render is sent through: KIE's, or, for a
+ * model served only by a route (`routeOnly`, decided 2026-12-21), its own
+ * (providers/route-only), which hands the render to the route the run's
+ * signed decision names and never to a default provider
+ * (lib/route-only-models.ts, `plugin-render`).
+ */
+export function pluginVideoProviderFor(model: string): Pick<KieVideoProvider, "textToVideo" | "imageToVideo"> {
+  return hasNoDefaultProvider(model) ? routeOnlyProvider : new KieVideoProvider()
+}
+
 /** `tk.providers.textToVideo` — wraps `KieVideoProvider#textToVideo` (`providers/kie/video.ts:1059`). */
 async function pluginTextToVideo(
   prompt: string,
@@ -348,10 +361,11 @@ async function pluginTextToVideo(
   aspectRatio: string,
   options?: PluginVideoGenOptions,
 ): Promise<PluginVideoGenResult> {
-  const result = await new KieVideoProvider().textToVideo(
+  // A retired video model (RETIRED_VIDEO_PROVIDERS) runs as the model it became.
+  const sent = canonicalVideoProvider(model) as string
+  const result = await pluginVideoProviderFor(sent).textToVideo(
     prompt,
-    // A retired video model (RETIRED_VIDEO_PROVIDERS) runs as the model it became.
-    canonicalVideoProvider(model) as string,
+    sent,
     durationSec,
     aspectRatio,
     toProviderOptions(options),
@@ -381,7 +395,7 @@ async function pluginImageToVideo(
     prompt,
     options: toProviderOptions(options, aspectRatio),
   })
-  const result = await new KieVideoProvider().imageToVideo(
+  const result = await pluginVideoProviderFor(model).imageToVideo(
     shaped.imageUrl,
     shaped.prompt,
     model,
@@ -407,11 +421,13 @@ async function pluginImageToVideo(
  * lane providers don't populate it today, so engines checkpoint via
  * `onTaskCreated`).
  */
-async function pluginGenerateImage(
+export async function pluginGenerateImage(
   prompt: string,
   model: string,
   options?: PluginImageGenOptions,
 ): Promise<PluginImageGenResult> {
+  // A model served only by a route runs only on a job the route was decided for: never here.
+  if (hasNoDefaultProvider(model)) throw routeOnlyFailure(model, "plugin-render", "a plugin's image render has no route decision")
   const { aspectRatio, resolution, negativePrompt } = options ?? {}
   const extraParams: Record<string, unknown> = {
     ...(aspectRatio && { aspect_ratio: aspectRatio }),
@@ -2629,8 +2645,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         const refVideoDurationsSec = args.refVideoDurationsSec ?? []
         const hasRefVideo = refVideoDurationsSec.length > 0
         const outputSec = seedanceDraftFinalizeBillableSec(args.draftDurationSec)
+        // A plugin's finalize is the 1080p one (the 4K finish, decided 2026-12-19, is priced by its own ids).
         const creditId = seedanceDraftFinalizeCreditId(outputSec, hasRefVideo)
-        const ref = await seedanceDraftFinalizeBaseCredits({ hasRefVideo, outputSec, refVideoDurationsSec })
+        const ref = await seedanceDraftFinalizeBaseCredits({ hasRefVideo, outputSec, refVideoDurationsSec, creditId })
         if (ref !== undefined) return { creditId, baseCredits: ref }
         const { getModelCreditBaseCost } = await import("../../ee/billing/credits.js")
         return { creditId, baseCredits: (await getModelCreditBaseCost(creditId)).creditCost }

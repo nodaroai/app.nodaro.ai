@@ -4,7 +4,9 @@ import { servedHouseModelIds } from "../lib/house-models-served.js"
 /**
  * GET /v1/house-models/internal/served — the house models this deployment
  * serves (docs/design/house-models.md): the catalog's own-label ids the loaded
- * plugin lists in `ids()`, and nothing else.
+ * plugin lists in `ids()`, then the models served only by a route that the
+ * loaded route service serves (`routeOnly`, lib/route-only-served.ts; decided
+ * 2026-12-21), and nothing else.
  *
  * The door for the STANDALONE orchestrator: it builds and reserves workflow
  * runs but loads no plugin, so it asks this route (this process loaded the
