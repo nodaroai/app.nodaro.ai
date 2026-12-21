@@ -55,7 +55,7 @@ import {
   type VideoOverlayOutputAspect,
   type VideoOverlayPresetId,
 } from "@nodaro/shared/video"
-import type { DownloadVideoProgress, CaptionEntry, CaptionSegmentInput, SplitIntoLayersAspectRatio, SplitIntoLayersLayerCount, SplitIntoLayersModel, SplitIntoLayersResolution, SplitIntoLayersSize } from "@nodaro/sdk/media"
+import type { DownloadVideoProgress, CaptionEntry, CaptionSegmentInput, SplitIntoLayersLayerCount, SplitIntoLayersModel, SplitIntoLayersResolution, SplitIntoLayersSize } from "@nodaro/sdk/media"
 
 interface GlobalOpts extends OutputOpts {
   profile?: string
@@ -72,7 +72,6 @@ const SPLIT_LAYERS_MAX_LAYERS = { min: 1, max: 99, default: 9 } as const
 const SPLIT_LAYERS_PROMPT_MAX = 2000
 const SPLIT_LAYERS_MODELS = ["seedream-5.5", "nano-banana-3"] as const satisfies readonly SplitIntoLayersModel[]
 const SPLIT_LAYERS_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const satisfies readonly SplitIntoLayersResolution[]
-const SPLIT_LAYERS_ASPECT_RATIOS = ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"] as const satisfies readonly SplitIntoLayersAspectRatio[]
 /** Nano Banana 3's layer count (the background included) and its layer descriptions: 3 to 6, each up to 500 characters. */
 const SPLIT_LAYERS_NB3_LAYERS = { min: 3, max: 6 } as const
 const SPLIT_LAYERS_LAYER_PROMPT_MAX = 500
@@ -1160,9 +1159,8 @@ image, passed through unchanged): \`nodaro jobs get <jobId>\`. Use the mask for 
   cmd
     .command("split-layers <imageUrl>")
     .description("split one image into a base picture and separate layers — each element on its own transparent PNG, with its name, stacking order and the box it sits in on the base")
-    .option("--model <model>", `${SPLIT_LAYERS_MODELS.join(" | ")} (default seedream-5.5); nano-banana-3 takes --resolution, --aspect-ratio, --num-layers and --layer-prompt instead of --max-layers and --size, and is charged per image returned`)
+    .option("--model <model>", `${SPLIT_LAYERS_MODELS.join(" | ")} (default seedream-5.5); nano-banana-3 takes --resolution, --num-layers and --layer-prompt instead of --max-layers and --size, and is charged per image returned`)
     .option("--resolution <res>", `nano-banana-3 only: ${SPLIT_LAYERS_RESOLUTIONS.join(" | ")} (default 1K)`)
-    .option("--aspect-ratio <ratio>", `nano-banana-3 only: ${SPLIT_LAYERS_ASPECT_RATIOS.join(" | ")} (default auto)`)
     .option("--num-layers <n>", `nano-banana-3 only: how many layers, the background included, ${SPLIT_LAYERS_NB3_LAYERS.min}–${SPLIT_LAYERS_NB3_LAYERS.max}, or auto (default: the model decides)`)
     .option("--layer-prompt <text>", `nano-banana-3 only, repeatable: one description per layer, the background's first; ${SPLIT_LAYERS_NB3_LAYERS.min}–${SPLIT_LAYERS_NB3_LAYERS.max} of them, up to ${SPLIT_LAYERS_LAYER_PROMPT_MAX} characters each`, (v: string, prev: string[] | undefined) => [...(prev ?? []), v])
     .option("--max-layers <n>", `the most layers to make, ${SPLIT_LAYERS_MAX_LAYERS.min}–${SPLIT_LAYERS_MAX_LAYERS.max} (default ${SPLIT_LAYERS_MAX_LAYERS.default}); more elements than that merge into fewer layers`, (v) => Number(v))
@@ -1180,16 +1178,16 @@ Examples:
   $ nodaro media split-layers https://x/poster.png --max-layers 4 --size 2K --prompt "the title, the car, the sky" --watch --json
   $ nodaro media split-layers https://x/poster.png --session <sessionId> --idempotency-key poster-1-layers
   $ nodaro media split-layers https://x/poster.png --model nano-banana-3 --resolution 2K --watch
-  $ nodaro media split-layers https://x/shop.png --model nano-banana-3 --aspect-ratio 4:3 --layer-prompt "the street behind the window" --layer-prompt "the baker" --layer-prompt "the tray of croissants" --watch
+  $ nodaro media split-layers https://x/shop.png --model nano-banana-3 --layer-prompt "the street behind the window" --layer-prompt "the baker" --layer-prompt "the tray of croissants" --watch
 
 The finished job's output carries \`imageUrl\` (the base picture), \`layers\` (each
 layer's transparent PNG, bottom to top) and \`layerData\` (per layer: name,
 zIndex, the file's own width/height, \`box\` — where it sits on the base, in
 the base's pixels — and \`baseUrl\`, the base it was cut from). A layer is
 cropped to its element: scale it to its box to put it back in place. A run holds the price of --max-layers + 1 images and is
-charged only for the images it returns. With nano-banana-3 every layer covers the whole picture, and a run holds
---num-layers images (else one per --layer-prompt, else 10).`)
-    .action(async (imageUrl: string, opts: { model?: string; resolution?: string; aspectRatio?: string; numLayers?: string; layerPrompt?: string[]; maxLayers?: number; size?: string; prompt?: string; session?: string; idempotencyKey?: string } & WatchOpts) => {
+charged only for the images it returns. With nano-banana-3 every layer covers the whole picture, at the
+picture's own shape, and a run holds --num-layers images (else one per --layer-prompt, else 10).`)
+    .action(async (imageUrl: string, opts: { model?: string; resolution?: string; numLayers?: string; layerPrompt?: string[]; maxLayers?: number; size?: string; prompt?: string; session?: string; idempotencyKey?: string } & WatchOpts) => {
       try {
         if (opts.model !== undefined && !(SPLIT_LAYERS_MODELS as readonly string[]).includes(opts.model)) {
           warn(`--model must be one of ${SPLIT_LAYERS_MODELS.join(", ")} (got "${opts.model}")`)
@@ -1197,10 +1195,6 @@ charged only for the images it returns. With nano-banana-3 every layer covers th
         }
         if (opts.resolution !== undefined && !(SPLIT_LAYERS_RESOLUTIONS as readonly string[]).includes(opts.resolution)) {
           warn(`--resolution must be one of ${SPLIT_LAYERS_RESOLUTIONS.join(", ")} (got "${opts.resolution}")`)
-          process.exit(1)
-        }
-        if (opts.aspectRatio !== undefined && !(SPLIT_LAYERS_ASPECT_RATIOS as readonly string[]).includes(opts.aspectRatio)) {
-          warn(`--aspect-ratio must be one of ${SPLIT_LAYERS_ASPECT_RATIOS.join(", ")} (got "${opts.aspectRatio}")`)
           process.exit(1)
         }
         const numLayers = opts.numLayers !== undefined ? parseNumLayers(opts.numLayers) : undefined
@@ -1230,7 +1224,6 @@ charged only for the images it returns. With nano-banana-3 every layer covers th
           imageUrl,
           ...(opts.model !== undefined ? { provider: opts.model as SplitIntoLayersModel } : {}),
           ...(opts.resolution !== undefined ? { resolution: opts.resolution as SplitIntoLayersResolution } : {}),
-          ...(opts.aspectRatio !== undefined ? { aspectRatio: opts.aspectRatio as SplitIntoLayersAspectRatio } : {}),
           ...(numLayers !== undefined ? { numLayers } : {}),
           ...(opts.layerPrompt ? { layerPrompts: opts.layerPrompt } : {}),
           ...(opts.maxLayers !== undefined ? { maxLayers: opts.maxLayers } : {}),

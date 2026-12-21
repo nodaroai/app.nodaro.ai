@@ -3399,7 +3399,6 @@ Needs `workflows:execute`.
 | `prompt` | string |  | What to separate. At most 2000 characters. |
 | `model` | string |  | Default seedream-5.5. One of `seedream-5.5`, `nano-banana-3`. |
 | `resolution` | string |  | nano-banana-3 only. Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
-| `aspect_ratio` | string |  | nano-banana-3 only. Default auto. One of `auto`, `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`. |
 | `num_layers` | integer or string |  | nano-banana-3 only: layers with the background. Default auto. Also takes `auto`. From 3 to 6. |
 | `layer_prompts` | string[] |  | nano-banana-3 only: one per layer, background first; num_layers auto or their count. From 3 to 6 items. |
 

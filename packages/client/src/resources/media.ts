@@ -415,9 +415,9 @@ export class MediaResource {
    * that merge into fewer layers, none is dropped; `size` is each image's
    * pixel budget (`1K` default, `auto` keeps the picture's own size between 1K
    * and 2K); `prompt` names what to separate. With `provider: "nano-banana-3"`,
-   * `resolution`, `aspectRatio`, `numLayers` (3–6, the background included) and
+   * `resolution`, `numLayers` (3–6, the background included) and
    * `layerPrompts` (one description per layer, the background's first) take
-   * their place. A run holds the price of the most images it may return
+   * their place (every image keeps the picture's own shape). A run holds the price of the most images it may return
    * (`maxLayers` + 1, the base included; Nano Banana 3: `numLayers`, else the
    * number of `layerPrompts`, else 10) and is charged only for the images it
    * returns: ask that price first with
@@ -809,8 +809,6 @@ export type SplitIntoLayersSize = "1K" | "1.5K" | "2K" | "auto"
 export type SplitIntoLayersModel = "seedream-5.5" | "nano-banana-3"
 /** Nano Banana 3's resolution, for every image it returns. */
 export type SplitIntoLayersResolution = "1K" | "2K" | "4K" | "8K"
-/** Nano Banana 3's aspect ratio, for every image it returns; `auto` (the default) usually keeps the input picture's. */
-export type SplitIntoLayersAspectRatio = "auto" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" | "1:4" | "4:1" | "1:8" | "8:1"
 /** Nano Banana 3's layer count: the total, the background included (4 = the background and 3 element layers), or `auto` (the default: the model decides). */
 export type SplitIntoLayersLayerCount = 3 | 4 | 5 | 6 | "auto"
 
@@ -883,16 +881,14 @@ export interface SplitIntoLayersInput extends GenerationSessionParams {
   imageUrl: string
   /**
    * The model, default `seedream-5.5`. `nano-banana-3` takes `resolution`,
-   * `aspectRatio`, `numLayers` and `layerPrompts` instead of `maxLayers` and
-   * `size` (each layer covers the whole picture) and is charged per image
+   * `numLayers` and `layerPrompts` instead of `maxLayers` and `size` (each
+   * layer covers the whole picture, at the picture's own shape) and is charged per image
    * returned, held for `numLayers`, else the number of `layerPrompts`, else 10
    * (the model then decides the layer count).
    */
   provider?: SplitIntoLayersModel
   /** Nano Banana 3 only: `1K` (default), `2K`, `4K` or `8K`. */
   resolution?: SplitIntoLayersResolution
-  /** Nano Banana 3 only: every image's aspect ratio. Default `auto`, never sent. */
-  aspectRatio?: SplitIntoLayersAspectRatio
   /**
    * Nano Banana 3 only: how many layers, the background included (3–6), or
    * `auto` (default). With `layerPrompts`, `auto` or their number (anything

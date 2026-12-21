@@ -28,7 +28,7 @@ describe("split-into-layers payload", () => {
     expect(r.payload).toMatchObject({ imageUrl: "https://own.png", maxLayers: 5, size: "2K", prompt: "the logo" })
   })
 
-  it("Nano Banana 3: the layer controls set, holding one image per layer asked for", () => {
+  it("Nano Banana 3: the layer controls set, holding one image per layer asked for; a saved aspect ratio is not sent (decided 2026-12-21)", () => {
     const r = payload(kitOf({ imageUrl: "https://own.png", provider: "nano-banana-3", resolution: "8K", aspectRatio: "9:16", numLayers: "auto", layerPrompts: ["the sky", "the tree", "the bird", "the cat"] }))
     expect(r.modelIdentifier).toBe("nano-banana-3-layers:8K:x4")
     expect(r.payload).toEqual({
@@ -36,12 +36,17 @@ describe("split-into-layers payload", () => {
       imageUrl: "https://own.png",
       provider: "nano-banana-3",
       resolution: "8K",
-      aspectRatio: "9:16",
       numLayers: 4,
       layerPrompts: ["the sky", "the tree", "the bird", "the cat"],
       model: "nano-banana-3-layer-decomposition",
       usageLogId: "ul-1",
     })
+  })
+
+  it("Nano Banana 3 with only an aspect ratio saved: the request with nothing set, at the same hold", () => {
+    const r = payload(kitOf({ imageUrl: "https://own.png", provider: "nano-banana-3", aspectRatio: "16:9" }))
+    expect(r.modelIdentifier).toBe("nano-banana-3-layers:1K:x10")
+    expect(r.payload).toEqual({ jobId: "job-1", imageUrl: "https://own.png", provider: "nano-banana-3", resolution: "1K", model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1" })
   })
 
   it("Nano Banana 3 with nothing set: the request it always sent, holding 10 images", () => {

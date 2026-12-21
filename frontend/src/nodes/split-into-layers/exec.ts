@@ -22,7 +22,7 @@ export const executor: UnitExecutor = {
       return Promise.reject(new Error("No image"))
     }
     // Seedream 5.5: Max layers and the size; Nano Banana 3: `provider` and the resolution, with its
-    // aspect ratio, layer count and layer descriptions when set (never on a Seedream node).
+    // layer count and layer descriptions when set (never on a Seedream node). Never an aspect ratio.
     const request = { imageUrl, ...layerSplitRunSettings(d) }
     return kit.runProcessingNode(() => splitIntoLayersApi(request, kit.userId), "generatedImageUrl", definition.label)
   },

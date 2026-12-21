@@ -9,7 +9,6 @@ import { z } from "zod"
 import {
   LAYER_SPLIT_MAX_LAYERS,
   LAYER_SPLIT_MODELS,
-  LAYER_SPLIT_NB3_ASPECT_RATIOS,
   LAYER_SPLIT_NB3_LAYERS,
   LAYER_SPLIT_NB3_RESOLUTIONS,
   LAYER_SPLIT_PROMPT_MAX,
@@ -42,9 +41,13 @@ function declaredSizes(): [string, ...string[]] {
 }
 
 // One image, the model (`provider`: Seedream 5.5 by default, or Nano Banana
-// 3), how many layers at most and the size (Seedream), the resolution, aspect
-// ratio, layer count and layer descriptions (Nano Banana 3, each ignored on a
-// Seedream run) and an optional "what to separate" description. The caller is req.userId (auth), never the body.
+// 3), how many layers at most and the size (Seedream), the resolution, layer
+// count and layer descriptions (Nano Banana 3, each ignored on a Seedream run)
+// and an optional "what to separate" description. The caller is req.userId (auth), never the body.
+// No `aspectRatio` (decided 2026-12-21: with one, Nano Banana 3 returned the
+// background alone): a body that still carries one, any value, is accepted and
+// the key is dropped by the parse (an undeclared key), so it is never held,
+// stored on the job or sent.
 // The size enum is the node's declared one (its app field). Max layers keeps
 // the node's own 1-99 here on purpose: the 1-20 slider is the app's. The layer
 // descriptions' count and lengths are judged by `layerSplitNb3Problem` (in
@@ -56,7 +59,6 @@ function buildBody() {
     imageUrl: safeUrlSchema,
     provider: z.enum(LAYER_SPLIT_MODELS).optional(),
     resolution: z.enum(LAYER_SPLIT_NB3_RESOLUTIONS).optional(),
-    aspectRatio: z.enum(LAYER_SPLIT_NB3_ASPECT_RATIOS).optional(),
     numLayers: z.union([z.number().int().min(LAYER_SPLIT_NB3_LAYERS.min).max(LAYER_SPLIT_NB3_LAYERS.max), z.literal("auto")]).optional(),
     layerPrompts: z.array(z.string()).optional(),
     maxLayers: z.number().int().min(LAYER_SPLIT_MAX_LAYERS.min).max(LAYER_SPLIT_MAX_LAYERS.max).optional(),

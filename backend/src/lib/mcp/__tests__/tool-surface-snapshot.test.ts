@@ -129,6 +129,13 @@ const MUSE_VIDEO_2_EXTEND_MODEL_BYTES = 162
 // Measured on the whole list after the Seedance 2.5 HD size joined `video_upscale`:
 // 591_315 B, against the 590_595 B budget without these extras: 720 B.
 const NANO_BANANA_3_EXTRAS_BYTES = 720
+
+// LOWERED 2026-12-21 by Split into Layers on Nano Banana 3 losing its aspect ratio (with one,
+// the model returned the background alone): `split_into_layers` no longer lists `aspect_ratio`,
+// and its description says the base is usually a JPEG on nano-banana-3. No tool was added or
+// removed, so the fixture does NOT move. Measured on every recorded list (tool-list-wire.json):
+// 150 B less.
+const SPLIT_LAYERS_NO_RATIO_BYTES = -150
 //
 // RAISED 2026-09-11 by ONE argument: `reference_video_captions` on
 // `generate_video`. The route (`/v1/text-to-video`) and the SDK have taken
@@ -2201,6 +2208,7 @@ export const TOOL_WIRE_BUDGET = {
     MUSE_VIDEO_2_MODEL_BYTES +
     MUSE_VIDEO_2_EXTEND_MODEL_BYTES +
     NANO_BANANA_3_EXTRAS_BYTES +
+    SPLIT_LAYERS_NO_RATIO_BYTES +
     VIDEO_REFERENCE_CAPTIONS_BYTES +
     SUNO_V6_FAMILY_BYTES +
     SCENE3D_ADVISORY_REVIEW_BYTES +

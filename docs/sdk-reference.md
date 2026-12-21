@@ -8675,7 +8675,6 @@ splitIntoLayers(
     imageUrl: string
     provider?: "seedream-5.5" | "nano-banana-3"  // default "seedream-5.5"
     resolution?: "1K" | "2K" | "4K" | "8K"   // nano-banana-3 only, default "1K"
-    aspectRatio?: "auto" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" | "1:4" | "4:1" | "1:8" | "8:1"  // nano-banana-3 only, default "auto"
     numLayers?: 3 | 4 | 5 | 6 | "auto"       // nano-banana-3 only: the background included, default "auto"
     layerPrompts?: string[]                  // nano-banana-3 only: 3–6, one per layer, the background's first
     maxLayers?: number                       // seedream-5.5 only: 1–99, default 9
@@ -8704,9 +8703,9 @@ name, description, stacking order and the box it sits in on the base.
   `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000) to point at a region. Left empty,
   the main elements are found automatically.
 - `provider: "nano-banana-3"` splits with Nano Banana 3: `resolution` sets the
-  size of every image it returns and `aspectRatio` its shape (`auto`, the
-  default, usually keeps the picture's own), and `maxLayers` and `size` do not
-  apply. `numLayers` (3–6) asks for that many layers, the background included;
+  size of every image it returns, each at the picture's own shape (it takes no
+  aspect ratio; the server ignores an `aspectRatio` still sent), and
+  `maxLayers` and `size` do not apply. `numLayers` (3–6) asks for that many layers, the background included;
   `layerPrompts` (3–6 strings of 1–500 characters) describes each layer, the
   background's first, and asks for one layer per description; with both,
   `numLayers` is `"auto"` or their number. With neither, the model decides how

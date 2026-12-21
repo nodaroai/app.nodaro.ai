@@ -25,9 +25,10 @@ export const LAYER_STORE_ATTEMPTS = 3
 /**
  * A run's settings as its job carries them, unread: `provider` (absent on a
  * Seedream run), `maxLayers` and `size` (Seedream) or `resolution`,
- * `aspectRatio`, `numLayers` and `layerPrompts` (Nano Banana 3, each absent
- * when not set), off the worker's queue payload or off `jobs.input_data` (the
- * route and the workflow payload write them, normalized). `deliverLayerSplit`
+ * `numLayers` and `layerPrompts` (Nano Banana 3, each absent when not set),
+ * off the worker's queue payload or off `jobs.input_data` (the route and the
+ * workflow payload write them, normalized). An `aspectRatio` a job queued
+ * before 2026-12-21 carries is not picked: it is never sent. `deliverLayerSplit`
  * reads them — one reading for both callers — so the settle reads the images
  * held from the same layer count the hold was named from.
  */
@@ -36,7 +37,6 @@ export type LayerSplitSettings = {
   readonly maxLayers: unknown
   readonly size: unknown
   readonly resolution?: unknown
-  readonly aspectRatio?: unknown
   readonly numLayers?: unknown
   readonly layerPrompts?: unknown
 }
@@ -48,7 +48,6 @@ export function layerSplitSettingsOf(source: Readonly<Record<string, unknown>>):
     size: source.size,
     ...(source.provider !== undefined ? { provider: source.provider } : {}),
     ...(source.resolution !== undefined ? { resolution: source.resolution } : {}),
-    ...(source.aspectRatio !== undefined ? { aspectRatio: source.aspectRatio } : {}),
     ...(source.numLayers !== undefined ? { numLayers: source.numLayers } : {}),
     ...(source.layerPrompts !== undefined ? { layerPrompts: source.layerPrompts } : {}),
   }

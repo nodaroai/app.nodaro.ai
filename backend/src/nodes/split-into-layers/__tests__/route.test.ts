@@ -175,16 +175,35 @@ describe("POST /v1/split-into-layers", () => {
     expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x10", "nano-banana-3-layers:2K:x10", "nano-banana-3-layers:4K:x10", "nano-banana-3-layers:8K:x10", "nano-banana-3-layers:1K:x10"])
   })
 
-  it("Nano Banana 3 with a layer count: holds that many images (the background included) and sends it, with the aspect ratio", async () => {
+  it("Nano Banana 3 with a layer count: holds that many images (the background included) and sends it", async () => {
     const app = await makeApp()
-    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", aspectRatio: "16:9", numLayers: 4 } })
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4 } })
     expect(res.statusCode).toBe(200)
     expect(m.resolved).toEqual(["nano-banana-3-layers:2K:x4"])
     expect(m.reserveIds).toEqual(["nano-banana-3-layers:2K:x4"])
     expect(m.queueAdd).toHaveBeenCalledWith("split-into-layers", {
-      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", aspectRatio: "16:9", numLayers: 4, model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
+      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4, model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
     })
-    expect(m.insertJob.mock.calls[0]![1].input_data).toEqual(expect.objectContaining({ aspectRatio: "16:9", numLayers: 4 }))
+    expect(m.insertJob.mock.calls[0]![1].input_data).toEqual(expect.objectContaining({ numLayers: 4 }))
+  })
+
+  // With a ratio set, the model returned the background alone (decided
+  // 2026-12-21: never sent). A request that still carries one, any value, runs
+  // as if it had none: same hold, and neither the job nor its queue entry has it.
+  it.each([
+    ["a ratio the model takes", "16:9"],
+    ["a ratio it never took", "7:5"],
+    ["auto", "auto"],
+    ["a value that is not text", 3],
+  ])("Nano Banana 3 with %s in aspectRatio: accepted and ignored, held and queued as without it", async (_name, aspectRatio) => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", aspectRatio, numLayers: 4 } })
+    expect(res.statusCode).toBe(200)
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:2K:x4"])
+    expect(m.queueAdd).toHaveBeenCalledWith("split-into-layers", {
+      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4, model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
+    })
+    expect(m.insertJob.mock.calls[0]![1].input_data).not.toHaveProperty("aspectRatio")
   })
 
   it("Nano Banana 3 with layer descriptions and Layers on auto: holds one image per description and sends their number as the count", async () => {
@@ -200,7 +219,7 @@ describe("POST /v1/split-into-layers", () => {
 
   it("Nano Banana 3 with the layer controls on auto sends the request it always did, holding 10 images", async () => {
     const app = await makeApp()
-    await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", aspectRatio: "auto", numLayers: "auto" } })
+    await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: "auto" } })
     expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x10"])
     expect(m.queueAdd.mock.calls[0]![1]).toEqual({ jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "1K", model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1" })
   })
@@ -248,7 +267,6 @@ describe("POST /v1/split-into-layers", () => {
     ["an unknown model", { imageUrl: IMAGE, provider: "nano-banana-2" }],
     ["an unknown resolution", { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "3K" }],
     ["a Nano Banana 3 description over 2,000 characters", { imageUrl: IMAGE, provider: "nano-banana-3", prompt: "x".repeat(2001) }],
-    ["an unknown aspect ratio", { imageUrl: IMAGE, provider: "nano-banana-3", aspectRatio: "7:5" }],
     ["a layer count of 2", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 2 }],
     ["a layer count of 7", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 7 }],
     ["a layer count of 3.5", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 3.5 }],

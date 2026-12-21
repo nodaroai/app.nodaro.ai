@@ -21,9 +21,9 @@ describe("splitIntoLayersApi", () => {
     expect(m.apiJson).toHaveBeenLastCalledWith(...call({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "2K", prompt: "the logo" }))
   })
 
-  it("Nano Banana 3: POSTs the aspect ratio, the layer count and the layer descriptions as the route's fields", async () => {
-    await splitIntoLayersApi({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "1K", aspectRatio: "9:16", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] })
-    expect(m.apiJson).toHaveBeenLastCalledWith(...call({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "1K", aspectRatio: "9:16", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] }))
+  it("Nano Banana 3: POSTs the layer count and the layer descriptions as the route's fields", async () => {
+    await splitIntoLayersApi({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "1K", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] })
+    expect(m.apiJson).toHaveBeenLastCalledWith(...call({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "1K", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] }))
   })
 
   it("leaves out an empty description (the main elements are found without one) and the user when there is none", async () => {

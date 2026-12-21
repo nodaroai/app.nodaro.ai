@@ -34,7 +34,7 @@ interface SplitIntoLayersJob {
 /** Nano Banana 3 takes a PNG or JPEG of at most 50 MB: anything else is converted first. */
 const NB3_INPUT = { acceptedFormats: new Set(["png", "jpeg"]), maxBytes: 50 * 1024 * 1024 } as const
 
-/** The provider call of a run's model, with the image it is sent. Nano Banana 3's aspect ratio, layer count and layer descriptions go only when set. */
+/** The provider call of a run's model, with the image it is sent. Nano Banana 3's layer count and layer descriptions go only when set; an aspect ratio never (a job queued with one included). */
 async function decompose(settings: LayerSplitSettings, imageUrl: string, prompt: string | undefined, reconcile: Parameters<typeof runLayerDecomposition>[1]): Promise<LayerDecompositionResult> {
   // Nano Banana 3's controls as the route and the workflow payload send them
   // (layerSplitRunSettings): the count is the one set, else the number of
@@ -45,7 +45,6 @@ async function decompose(settings: LayerSplitSettings, imageUrl: string, prompt:
       imageUrl,
       resolution: run.resolution,
       ...(prompt ? { prompt } : {}),
-      ...(run.aspectRatio ? { aspectRatio: run.aspectRatio } : {}),
       ...(run.numLayers !== undefined ? { numLayers: run.numLayers } : {}),
       ...(run.layerPrompts ? { layerPrompts: run.layerPrompts } : {}),
     }, reconcile)

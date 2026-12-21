@@ -1,8 +1,8 @@
 // Split into Layers' panel: the model (Seedream 5.5 by default, or Nano
 // Banana 3), Max layers held to 1–99 and the four sizes in order (Seedream),
-// the four resolutions, the aspect ratio, the layer count and the layer
-// descriptions (Nano Banana 3), the description with its live counter, and
-// the hold line (credits on only).
+// the four resolutions, the layer count and the layer descriptions (Nano
+// Banana 3; no aspect ratio, decided 2026-12-21), the description with its
+// live counter, and the hold line (credits on only).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { layerSplitHoldCreditId } from "@nodaro/render-rules"
@@ -120,8 +120,9 @@ describe("split-into-layers config panel", () => {
     const onUpdate = renderPanel({ provider: "nano-banana-3", resolution: "4K" })
     expect(screen.queryByRole("spinbutton")).toBeNull()
     const selects = screen.getAllByRole("combobox") as HTMLSelectElement[]
-    // The model, the resolution, the aspect ratio and the layer count.
-    expect(selects).toHaveLength(4)
+    // The model, the resolution and the layer count: no aspect ratio (decided 2026-12-21).
+    expect(selects).toHaveLength(3)
+    expect(screen.queryByLabelText("Aspect ratio")).toBeNull()
     expect([...selects[1]!.options].map((o) => o.value)).toEqual(["1K", "2K", "4K", "8K"])
     expect(selects[1]!.value).toBe("4K")
     fireEvent.change(selects[1]!, { target: { value: "8K" } })
@@ -133,19 +134,9 @@ describe("split-into-layers config panel", () => {
     expect(screen.getByText(t("splitIntoLayers.promptHintNb3"))).toBeTruthy()
   })
 
-  it("Nano Banana 3's aspect ratio: Auto first, then the fourteen ratios; picking one writes it", () => {
-    const onUpdate = renderPanel({ provider: "nano-banana-3" })
-    const select = screen.getAllByRole("combobox")[2] as HTMLSelectElement
-    expect([...select.options].map((o) => o.value)).toEqual(["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"])
-    expect(select.options[0]!.textContent).toBe(t("splitIntoLayers.aspectRatioAuto"))
-    expect(select.value).toBe("auto")
-    fireEvent.change(select, { target: { value: "16:9" } })
-    expect(onUpdate).toHaveBeenLastCalledWith({ aspectRatio: "16:9" })
-  })
-
   it("Nano Banana 3's layer count: Auto, 3 to 6; the hold follows it (the background included)", () => {
     const onUpdate = renderPanel({ provider: "nano-banana-3", resolution: "2K", numLayers: 4 })
-    const select = screen.getAllByRole("combobox")[3] as HTMLSelectElement
+    const select = screen.getAllByRole("combobox")[2] as HTMLSelectElement
     expect([...select.options].map((o) => o.value)).toEqual(["auto", "3", "4", "5", "6"])
     expect(select.value).toBe("4")
     fireEvent.change(select, { target: { value: "auto" } })
@@ -171,7 +162,7 @@ describe("split-into-layers config panel", () => {
     expect((screen.getByLabelText(t("splitIntoLayers.layerPromptBackground")) as HTMLTextAreaElement).value).toBe("the room")
     expect((screen.getByLabelText(t("splitIntoLayers.layerN", { n: 3 })) as HTMLTextAreaElement).maxLength).toBe(500)
     // With descriptions the count offers Auto and their number only.
-    expect([...(screen.getAllByRole("combobox")[3] as HTMLSelectElement).options].map((o) => o.value)).toEqual(["auto", "4"])
+    expect([...(screen.getAllByRole("combobox")[2] as HTMLSelectElement).options].map((o) => o.value)).toEqual(["auto", "4"])
     fireEvent.change(screen.getByLabelText(t("splitIntoLayers.layerN", { n: 1 })), { target: { value: "the floor lamp" } })
     expect(onRows).toHaveBeenLastCalledWith({ layerPrompts: ["the room", "the floor lamp", "the chair", "the cat"], numLayers: 4 })
     fireEvent.click(screen.getByRole("button", { name: t("splitIntoLayers.layerPromptsAdd") }))
@@ -204,7 +195,7 @@ describe("split-into-layers config panel", () => {
     // A stored count that is not the descriptions' is shown as it is (never an
     // empty select), beside their number, and kept: picking theirs fixes the pair.
     const onMismatch = renderPanel({ provider: "nano-banana-3", numLayers: 5, layerPrompts: ["a", "b", "c", "d"] })
-    const count = screen.getAllByRole("combobox")[3] as HTMLSelectElement
+    const count = screen.getAllByRole("combobox")[2] as HTMLSelectElement
     expect([...count.options].map((o) => o.value)).toEqual(["auto", "4", "5"])
     expect(count.value).toBe("5")
     expect(screen.getByRole("alert").textContent).toBe(t("splitIntoLayers.problemCountMismatch", { layers: 5, count: 4 }))
@@ -222,14 +213,18 @@ describe("split-into-layers config panel", () => {
     expect(screen.queryByText(t("splitIntoLayers.layerPrompts"))).toBeNull()
   })
 
-  it("fail-safe: on Seedream the aspect ratio and layer count are cleared (typed descriptions kept); on Nano Banana 3 a stored value snaps to the one a run sends", () => {
+  it("fail-safe: on Seedream the layer count is cleared (typed descriptions kept); on Nano Banana 3 a stored count snaps to the one a run sends; a saved aspect ratio is cleared on both", () => {
     const seedream = renderPanel({ aspectRatio: "16:9", numLayers: 4, layerPrompts: ["a", "b", "c"] })
     expect(seedream).toHaveBeenCalledWith({ aspectRatio: undefined, numLayers: undefined })
     cleanup()
-    const stale = renderPanel({ provider: "nano-banana-3", aspectRatio: "7:3" as never, numLayers: 9 })
-    expect(stale).toHaveBeenCalledWith({ aspectRatio: "auto", numLayers: 6 })
+    const stale = renderPanel({ provider: "nano-banana-3", aspectRatio: "7:3", numLayers: 9 })
+    expect(stale).toHaveBeenCalledWith({ aspectRatio: undefined, numLayers: 6 })
     cleanup()
-    const valid = renderPanel({ provider: "nano-banana-3", aspectRatio: "16:9", numLayers: 4 })
+    // A node saved with a ratio while Nano Banana 3 offered one (decided 2026-12-21: it no longer does).
+    const saved = renderPanel({ provider: "nano-banana-3", aspectRatio: "16:9", numLayers: 4 })
+    expect(saved).toHaveBeenCalledWith({ aspectRatio: undefined })
+    cleanup()
+    const valid = renderPanel({ provider: "nano-banana-3", numLayers: 4 })
     expect(valid).not.toHaveBeenCalled()
     cleanup()
     const untouched = renderPanel()

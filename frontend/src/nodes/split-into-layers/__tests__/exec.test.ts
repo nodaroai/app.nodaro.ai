@@ -63,14 +63,19 @@ describe("split-into-layers executor", () => {
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K" }, "user-1")
   })
 
-  it("Nano Banana 3: sends the aspect ratio, the layer count and the layer descriptions when set (the count their number on Auto), nothing on Auto", async () => {
-    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", aspectRatio: "3:2", numLayers: "auto", layerPrompts: ["the room", " the lamp ", "the chair"] }), kit())
+  it("Nano Banana 3: sends the layer count and the layer descriptions when set (the count their number on Auto), nothing on Auto", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", numLayers: "auto", layerPrompts: ["the room", " the lamp ", "the chair"] }), kit())
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith(
-      { imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K", aspectRatio: "3:2", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] },
+      { imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] },
       "user-1",
     )
-    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", aspectRatio: "auto", numLayers: "auto", layerPrompts: [] }), kit())
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", numLayers: "auto", layerPrompts: [] }), kit())
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K" }, "user-1")
+  })
+
+  it("Nano Banana 3: a node saved with an aspect ratio runs without it (decided 2026-12-21: never sent)", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", aspectRatio: "3:2", numLayers: 4 }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K", numLayers: 4 }, "user-1")
   })
 
   it("a Seedream node never carries Nano Banana 3's layer controls into a run", async () => {

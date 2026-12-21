@@ -128,10 +128,10 @@ describe("split-into-layers on Nano Banana 3", () => {
     expect(m.base).toHaveBeenCalledWith("nano-banana-3-layers:1K:x4")
   })
 
-  it("sends the aspect ratio, the layer count and the layer descriptions the job carries, and settles never above the count", async () => {
+  it("sends the layer count and the layer descriptions the job carries, never an aspect ratio, and settles never above the count", async () => {
     const layerPrompts = ["the street", "the baker", "the croissants", "the sign"]
     await worker(job({ ...NB3, aspectRatio: "4:3", numLayers: 4, layerPrompts }), ctx as never)
-    expect(m.nb3.mock.calls[0]![0]).toEqual({ imageUrl: "https://in.webp", resolution: "2K", aspectRatio: "4:3", numLayers: 4, layerPrompts })
+    expect(m.nb3.mock.calls[0]![0]).toEqual({ imageUrl: "https://in.webp", resolution: "2K", numLayers: 4, layerPrompts })
     // 3 layers returned (4 images): the count asked for.
     expect(await settle(3)).toBe(88)
     expect(m.base).toHaveBeenCalledWith("nano-banana-3-layers:2K:x4")

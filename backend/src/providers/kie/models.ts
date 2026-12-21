@@ -3418,10 +3418,11 @@ export const LAYER_DECOMPOSITION_MODEL_KEY = "seedream-5-5-layer-decomposition"
 /**
  * Nano Banana 3's layer decomposition (Split into Layers' second model): one
  * image in, a background with the elements removed and one full-canvas
- * transparent PNG per layer out. It takes an aspect ratio (auto or 14 ratios),
- * a layer count (3 to 6 with the background, or auto: the model decides) and
- * layer descriptions (3 to 6, the background's first), each sent only when set
- * (decided 2026-12-19). Sent directly by nb3-layer-decomposition.ts, like the
+ * transparent PNG per layer out. It takes a layer count (3 to 6 with the
+ * background, or auto: the model decides) and layer descriptions (3 to 6, the
+ * background's first), each sent only when set (decided 2026-12-19). Its
+ * `aspect_ratio` is never sent: with it set, the task returned the background
+ * alone and no layers (decided 2026-12-21). Sent directly by nb3-layer-decomposition.ts, like the
  * Seedream one. It takes no content-filter parameter. KIE bills each returned
  * image at the resolution sent, at Nano Banana 3's per-image figure
  * (`NANO_BANANA_KIE_CREDITS`).

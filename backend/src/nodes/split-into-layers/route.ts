@@ -30,7 +30,7 @@ export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     const { userId: _bodyUserId, ...input } = parsed.data
     // Seedream: Max layers and the size; Nano Banana 3: `provider` and the resolution, with
-    // its aspect ratio, layer count and layer descriptions when set (judged by the precheck).
+    // its layer count and layer descriptions when set (judged by the precheck); never an aspect ratio.
     const run = { imageUrl: input.imageUrl, ...layerSplitRunSettings(input) }
     // The id the guard checked, from the same resolver (CHECK === DEBIT, and what a quote answers).
     const creditId = quote.pricing.modelResolver(req)

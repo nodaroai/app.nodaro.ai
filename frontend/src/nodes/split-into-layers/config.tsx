@@ -1,7 +1,6 @@
 import {
   LAYER_SPLIT_MAX_LAYERS,
   LAYER_SPLIT_MODELS,
-  LAYER_SPLIT_NB3_ASPECT_RATIOS,
   LAYER_SPLIT_NB3_LAYERS,
   LAYER_SPLIT_NB3_LAYER_PROMPTS,
   LAYER_SPLIT_NB3_RESOLUTIONS,
@@ -9,7 +8,6 @@ import {
   LAYER_SPLIT_SIZES,
   layerSplitMaxLayers,
   layerSplitModel,
-  layerSplitNb3AspectRatio,
   layerSplitNb3ImagesHeld,
   layerSplitNb3LayerPrompts,
   layerSplitNb3NumLayers,
@@ -75,9 +73,11 @@ function nb3ProblemText(t: Translate, problem: LayerSplitNb3Problem): string {
 }
 
 /**
- * Nano Banana 3's layer controls (decided 2026-12-19): the aspect ratio, the
- * layer count (the background included, or Auto) and a description per layer
- * (3 to 6, the background's first). With descriptions, the layer count offers
+ * Nano Banana 3's layer controls (decided 2026-12-19): the layer count (the
+ * background included, or Auto) and a description per layer (3 to 6, the
+ * background's first). No aspect ratio (decided 2026-12-21): with one, the
+ * model returned the background alone, so the layers keep the picture's own
+ * shape. With descriptions, the layer count offers
  * only Auto and their number, and adding or removing one moves a set count
  * with it, so the two never disagree; a hand-written pair that does is shown
  * as it is (the stored count joins the options) and named below them, as the
@@ -85,7 +85,6 @@ function nb3ProblemText(t: Translate, problem: LayerSplitNb3Problem): string {
  */
 function Nb3LayerControls({ data, onUpdate }: { readonly data: SplitIntoLayersData; readonly onUpdate: (patch: Record<string, unknown>) => void }) {
   const t = useT()
-  const aspectRatio = layerSplitNb3AspectRatio(data.aspectRatio)
   const numLayers = layerSplitNb3NumLayers(data.numLayers)
   const prompts = layerSplitNb3LayerPrompts(data.layerPrompts)
   // The rows as typed (untrimmed), so typing a space is not undone.
@@ -103,19 +102,6 @@ function Nb3LayerControls({ data, onUpdate }: { readonly data: SplitIntoLayersDa
   const setRows = (next: string[]) => onUpdate({ layerPrompts: next, ...(numLayers !== "auto" ? { numLayers: next.length } : {}) })
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <Label>{t("splitIntoLayers.aspectRatio")}</Label>
-        <Select value={aspectRatio} onValueChange={(v) => onUpdate({ aspectRatio: layerSplitNb3AspectRatio(v) })}>
-          <SelectTrigger aria-label={t("splitIntoLayers.aspectRatio")}><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {LAYER_SPLIT_NB3_ASPECT_RATIOS.map((r) => (
-              <SelectItem key={r} value={r}>{r === "auto" ? t("splitIntoLayers.aspectRatioAuto") : r}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-[11px] text-muted-foreground leading-snug">{t("splitIntoLayers.aspectRatioHint")}</p>
-      </div>
-
       <div className="flex flex-col gap-1.5">
         <Label>{t("splitIntoLayers.numLayers")}</Label>
         <Select value={String(numLayers)} onValueChange={(v) => onUpdate({ numLayers: layerSplitNb3NumLayers(v) })}>
@@ -182,16 +168,18 @@ function Nb3LayerControls({ data, onUpdate }: { readonly data: SplitIntoLayersDa
 
 /**
  * Split into Layers' settings: the model, then Seedream 5.5's Max layers and
- * size or Nano Banana 3's resolution, aspect ratio, layer count and layer
- * descriptions, and an optional description of what to separate; below them,
+ * size or Nano Banana 3's resolution, layer count and layer descriptions, and
+ * an optional description of what to separate; below them,
  * what a run holds. Each model shows only its own levers, and each value is
  * read through the render-rules helpers the route and the server payload use,
  * so a stale or hand-written value shows as the value a run sends and the other
  * model's values are never sent (`layerSplitRunSettings` drops Nano Banana 3's
- * on a Seedream node). Nano Banana 3's two layer dropdowns also follow root
+ * on a Seedream node). Nano Banana 3's layer count also follows root
  * CLAUDE.md Provider Enum Sync 12b (decided 2026-12-19): a stored value is
  * snapped to the one a run sends, and cleared when the node moves to a model
- * without the lever. Typed layer descriptions are kept across a switch.
+ * without the lever. An aspect ratio a node was saved with (no model has that
+ * lever any more, decided 2026-12-21) is cleared on either model; a run never
+ * reads it. Typed layer descriptions are kept across a switch.
  */
 export function ConfigPanel({ data, onUpdate }: ConfigProps<SplitIntoLayersData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
@@ -204,15 +192,13 @@ export function ConfigPanel({ data, onUpdate }: ConfigProps<SplitIntoLayersData>
   const hold = useHoldCredits(data)
   // Nano Banana 3's hold: its layer count, else its number of layer descriptions, else 10.
   const nb3Images = layerSplitNb3ImagesHeld(data)
-  // Fail-safe (Provider Enum Sync 12b): the aspect ratio and the layer count are
-  // Nano Banana 3's levers only. On it, a stored value snaps to the one a run
-  // sends; on Seedream, both are cleared.
+  // Fail-safe (Provider Enum Sync 12b): the layer count is Nano Banana 3's
+  // lever only. On it, a stored value snaps to the one a run sends; on
+  // Seedream, it is cleared. A stored aspect ratio is cleared on either model:
+  // neither takes one now (decided 2026-12-21).
   useEffect(() => {
     const patch: Record<string, unknown> = {}
-    if (data.aspectRatio !== undefined) {
-      const next = nb3 ? layerSplitNb3AspectRatio(data.aspectRatio) : undefined
-      if (next !== data.aspectRatio) patch.aspectRatio = next
-    }
+    if (data.aspectRatio !== undefined) patch.aspectRatio = undefined
     if (data.numLayers !== undefined) {
       const next = nb3 ? layerSplitNb3NumLayers(data.numLayers) : undefined
       if (next !== data.numLayers) patch.numLayers = next

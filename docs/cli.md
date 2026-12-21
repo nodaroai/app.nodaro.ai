@@ -550,7 +550,7 @@ nodaro media generate-mask <imageUrl> <prompt> [--threshold <n>] [--watch] [--po
                                                          # mask image (white = the subject). --threshold 0-1 (default 0.3; lower selects more). The job's
                                                          # output carries maskUrl (the mask) and imageUrl (the source, passed through) — feed both to an
                                                          # inpainting edit. Price: GET /v1/credits/model-cost?model=generate-mask. See docs/nodes/ai-image/generate-mask.md.
-nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--resolution 1K|2K|4K|8K] [--aspect-ratio auto|1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9|1:4|4:1|1:8|8:1] [--num-layers auto|3-6] [--layer-prompt <text>]... [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
+nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--resolution 1K|2K|4K|8K] [--num-layers auto|3-6] [--layer-prompt <text>]... [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
                                                          # splits one image into a base picture and separate layers, each element on its own
                                                          # transparent PNG. --max-layers (default 9) caps the layers: more elements merge into fewer
                                                          # layers, none is dropped. --size is each image's pixel budget (1K, the default, is about one
@@ -566,11 +566,11 @@ nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--res
                                                          # generation sessions; --idempotency-key (8+ characters) makes a retry answer the job the
                                                          # first request started instead of starting a second one.
                                                          # --model nano-banana-3 (default seedream-5.5) takes --resolution (each image's size, default 1K),
-                                                         # --aspect-ratio (default auto), --num-layers (3-6, the background included; default auto: the
-                                                         # model decides) and --layer-prompt (repeat it 3-6 times, one per layer, the background first, up
-                                                         # to 500 characters each; --num-layers is then auto or their number) instead of --max-layers and
-                                                         # --size. Each layer covers the whole picture; a run is charged per image returned, held for
-                                                         # --num-layers images, else one per --layer-prompt, else 10.
+                                                         # --num-layers (3-6, the background included; default auto: the model decides) and
+                                                         # --layer-prompt (repeat it 3-6 times, one per layer, the background first, up to 500 characters
+                                                         # each; --num-layers is then auto or their number) instead of --max-layers and --size. Each layer
+                                                         # covers the whole picture, at the picture's own shape; a run is charged per image returned, held
+                                                         # for --num-layers images, else one per --layer-prompt, else 10.
 nodaro media video-overlay <videoUrl> [layerUrls...] [--at <start[-end]>...] [--preset card|corner-badge|full-frame] [--corner top-left|top-right|bottom-left|bottom-right] [--layers-file <path>] [--aspect 16:9|9:16|1:1|4:5] [--base-fit cover|contain] [--background-color <hex>] [--layout video-bottom|video-top|stack-whole|stack-filled|pip] [--base-box <json>] [--watch] [--poll-interval <ms>] [--json]
                                                          # 1-20 timed image or video layers over a video in one local FFmpeg render (no AI). Positional
                                                          # URLs are IMAGE layers: one --at per URL, in order ("3" = from 3 s to the end, "1.2-2.6");

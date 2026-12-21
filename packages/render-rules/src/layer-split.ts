@@ -11,11 +11,14 @@
  * it really returned.
  *
  * Two models (the node's `provider`): Seedream 5.5, the default, with a size
- * and Max layers; and Nano Banana 3, with a resolution, an aspect ratio, a
- * layer count (the background included) and a description per layer. With its
- * layer count on auto and no descriptions, Nano Banana 3 decides how many
- * layers it returns (held for LAYER_SPLIT_NB3_HOLD_IMAGES images); with either
- * set, a run holds that many images (decided 2026-12-19).
+ * and Max layers; and Nano Banana 3, with a resolution, a layer count (the
+ * background included) and a description per layer. With its layer count on
+ * auto and no descriptions, Nano Banana 3 decides how many layers it returns
+ * (held for LAYER_SPLIT_NB3_HOLD_IMAGES images); with either set, a run holds
+ * that many images (decided 2026-12-19). It takes no aspect ratio: with one
+ * sent, the model returned the background alone and no layers, so the layers
+ * keep the picture's own shape and a ratio saved on a node or sent by a caller
+ * is never read (decided 2026-12-21).
  */
 
 /** The sizes a run may ask for: a pixel budget per image (each layer is cropped to its element at about that many pixels), or `auto` — the picture's own size, between 1K and 2K. */
@@ -97,7 +100,7 @@ export function layerSplitPrompt(v: unknown): string | undefined {
 /**
  * The models a run may split with (the node data's `provider`). Seedream 5.5 is the default and takes the
  * size and Max layers above; Nano Banana 3 takes a resolution instead, and its
- * own aspect ratio, layer count and layer descriptions (below).
+ * own layer count and layer descriptions (below).
  */
 export const LAYER_SPLIT_MODELS = ["seedream-5.5", "nano-banana-3"] as const
 export type LayerSplitModel = (typeof LAYER_SPLIT_MODELS)[number]
@@ -150,21 +153,12 @@ export function layerSplitNb3CreditIds(): string[] {
 }
 
 // =============================================================================
-// NANO BANANA 3'S LAYER CONTROLS — aspect ratio, layer count, a description per
-// layer (decided 2026-12-19). Each is sent only when set, so a run that sets
-// none sends the request it always did.
+// NANO BANANA 3'S LAYER CONTROLS — layer count, a description per layer
+// (decided 2026-12-19). Each is sent only when set, so a run that sets none
+// sends the request it always did. No aspect ratio (decided 2026-12-21): with
+// one, the model returned the background alone; `aspectRatio` in a node's data
+// or a request is never read.
 // =============================================================================
-
-/** The aspect ratios Nano Banana 3 makes every image at; `auto` (the default, never sent) usually follows the input picture. */
-export const LAYER_SPLIT_NB3_ASPECT_RATIOS = ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"] as const
-export type LayerSplitNb3AspectRatio = (typeof LAYER_SPLIT_NB3_ASPECT_RATIOS)[number]
-export const LAYER_SPLIT_NB3_DEFAULT_ASPECT_RATIO: LayerSplitNb3AspectRatio = "auto"
-
-/** The aspect ratio a node's data asks Nano Banana 3 for: one of LAYER_SPLIT_NB3_ASPECT_RATIOS, else `auto`. */
-export function layerSplitNb3AspectRatio(v: unknown): LayerSplitNb3AspectRatio {
-  const s = typeof v === "string" ? v.trim().toLowerCase() : ""
-  return LAYER_SPLIT_NB3_ASPECT_RATIOS.find((r) => r === s) ?? LAYER_SPLIT_NB3_DEFAULT_ASPECT_RATIO
-}
 
 /**
  * The layer counts a Nano Banana 3 run may ask for. The count is the TOTAL,
@@ -310,13 +304,11 @@ export function layerSplitSettledCreditId(type: string, data: Readonly<Record<st
     : layerSplitCreditId(type, layerSplitTier(data?.size), n)
 }
 
-/** A Nano Banana 3 run's settings as the route and the workflow payload send them (beside its image). A type, not an interface, so it reads as a plain record. */
+/** A Nano Banana 3 run's settings as the route and the workflow payload send them (beside its image). A type, not an interface, so it reads as a plain record. Never an aspect ratio (decided 2026-12-21). */
 export type LayerSplitNb3RunSettings = {
   readonly provider: "nano-banana-3"
   readonly resolution: LayerSplitNb3Resolution
   readonly prompt?: string
-  /** Only when it is not `auto`. */
-  readonly aspectRatio?: Exclude<LayerSplitNb3AspectRatio, "auto">
   /** The layer count sent: the one set, else the number of layer descriptions (when 3 to 6); absent = auto. */
   readonly numLayers?: number
   /** Only when there are any. */
@@ -331,15 +323,17 @@ export type LayerSplitRunSettings =
 /**
  * The settings a run of `data` sends, normalized: Seedream's Max layers and
  * size (no `provider`: a Seedream run's job reads as it always did), or Nano
- * Banana 3's `provider` and resolution, with its aspect ratio, layer count and
- * layer descriptions only when set. With descriptions and the count on auto,
- * the count sent is their number, so the model returns exactly the layers they
- * describe and the hold is theirs. The prompt only when there is one.
+ * Banana 3's `provider` and resolution, with its layer count and layer
+ * descriptions only when set. With descriptions and the count on auto, the
+ * count sent is their number, so the model returns exactly the layers they
+ * describe and the hold is theirs. The prompt only when there is one. An
+ * `aspectRatio` in `data` (a node saved with one, a caller that still sends
+ * one, a job queued with one) is not read, so it is never sent (decided
+ * 2026-12-21).
  */
 export function layerSplitRunSettings(data: Readonly<Record<string, unknown>> | null | undefined): LayerSplitRunSettings {
   const prompt = layerSplitPrompt(data?.prompt)
   if (layerSplitModel(data?.provider) === "nano-banana-3") {
-    const aspectRatio = layerSplitNb3AspectRatio(data?.aspectRatio)
     const layerPrompts = layerSplitNb3LayerPrompts(data?.layerPrompts)
     const setCount = layerSplitNb3NumLayers(data?.numLayers)
     const promptCount = layerPrompts && layerPrompts.length >= LAYER_SPLIT_NB3_LAYERS.min && layerPrompts.length <= LAYER_SPLIT_NB3_LAYERS.max ? layerPrompts.length : undefined
@@ -348,7 +342,6 @@ export function layerSplitRunSettings(data: Readonly<Record<string, unknown>> | 
       provider: "nano-banana-3",
       resolution: layerSplitNb3Resolution(data?.resolution),
       ...(prompt ? { prompt } : {}),
-      ...(aspectRatio !== "auto" ? { aspectRatio } : {}),
       ...(numLayers !== undefined ? { numLayers } : {}),
       ...(layerPrompts ? { layerPrompts } : {}),
     }

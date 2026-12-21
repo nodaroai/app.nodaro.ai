@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest"
 import {
   LAYER_SPLIT_NB3_HOLD_IMAGES,
   layerSplitCreditIds,
-  layerSplitNb3AspectRatio,
   layerSplitNb3CreditIds,
   layerSplitNb3ImagesHeld,
   layerSplitNb3NumLayers,
@@ -155,14 +154,17 @@ describe("split-into-layers price — Nano Banana 3's layer count and layer desc
     expect(layerSplitNb3ImagesHeld({ numLayers: 99 })).toBe(6)
   })
 
-  it("the aspect ratio is one Nano Banana 3 takes, else auto; it never changes the price", () => {
-    expect(["16:9", "8:1", "AUTO", "7:5", undefined].map(layerSplitNb3AspectRatio)).toEqual(["16:9", "8:1", "auto", "auto", "auto"])
+  it("an aspect ratio saved on a node or sent by a caller never changes the price", () => {
     expect(id({ aspectRatio: "1:8", numLayers: 3 })).toBe(id({ numLayers: 3 }))
+    expect(id({ aspectRatio: "16:9", resolution: "4K" })).toBe(id({ resolution: "4K" }))
   })
 
   it("the run's settings send each control only when set: nothing set sends what it always did", () => {
-    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "auto", numLayers: "auto", layerPrompts: [] })).toEqual({ provider: "nano-banana-3", resolution: "1K" })
-    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "4:5", numLayers: 3 })).toEqual({ provider: "nano-banana-3", resolution: "1K", aspectRatio: "4:5", numLayers: 3 })
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", numLayers: "auto", layerPrompts: [] })).toEqual({ provider: "nano-banana-3", resolution: "1K" })
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", numLayers: 3 })).toEqual({ provider: "nano-banana-3", resolution: "1K", numLayers: 3 })
+    // An aspect ratio is never sent (decided 2026-12-21: with one, the model returned the background alone).
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "4:5", numLayers: 3 })).toEqual({ provider: "nano-banana-3", resolution: "1K", numLayers: 3 })
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "16:9" })).toEqual({ provider: "nano-banana-3", resolution: "1K" })
     // Seedream never carries them.
     expect(layerSplitRunSettings({ maxLayers: 4, aspectRatio: "4:5", numLayers: 3, layerPrompts: ["a", "b", "c"] })).toEqual({ maxLayers: 4, size: "1K" })
   })

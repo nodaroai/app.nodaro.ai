@@ -48,12 +48,10 @@ export type SplitIntoLayersData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  /** The model: "seedream-5.5" (default) or "nano-banana-3". Nano Banana 3 takes `resolution`, `aspectRatio`, `numLayers` and `layerPrompts` instead of `size` and Max layers; with `numLayers` on "auto" and no `layerPrompts`, it decides how many layers it returns. */
+  /** The model: "seedream-5.5" (default) or "nano-banana-3". Nano Banana 3 takes `resolution`, `numLayers` and `layerPrompts` instead of `size` and Max layers (no aspect ratio: its layers keep the picture's own shape); with `numLayers` on "auto" and no `layerPrompts`, it decides how many layers it returns. */
   provider?: "seedream-5.5" | "nano-banana-3"
   /** Nano Banana 3 only: "1K" (default), "2K", "4K" or "8K", for every output image. */
   resolution?: "1K" | "2K" | "4K" | "8K"
-  /** Nano Banana 3 only: every output image's aspect ratio. "auto" (default) usually keeps the input picture's. */
-  aspectRatio?: "auto" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" | "1:4" | "4:1" | "1:8" | "8:1"
   /** Nano Banana 3 only: how many layers it returns, the background included (3–6; 4 = the background and 3 elements), or "auto" (default: the model decides). With `layerPrompts`, "auto" or their number. A run is held and charged for at most this many images. */
   numLayers?: number | "auto"
   /** Nano Banana 3 only: one description per layer, 3–6 of them, each 1–500 characters: the background's first, then one for each element layer. Sets the layer count when `numLayers` is "auto". */
