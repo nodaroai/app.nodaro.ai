@@ -10234,8 +10234,8 @@ Upload a file of **any size**, choosing the lane by size:
   also be at most 10 GiB (`NodaroError` 422 `media_too_large`, before anything
   is sent). A file far larger than its stated length allows is refused too
   (422 `media_bitrate_implausible`). Each part is cut at exactly `partSize`,
-  because storage refuses a part of any other length. An account may have 3
-  large uploads open at once and start 20 an hour; past either, the SDK throws
+  because storage refuses a part of any other length. An account may have 12
+  large uploads open at once and start 60 an hour; past either, the SDK throws
   `RateLimitedError` (`code` `too_many_open_uploads` or `rate_limited`). The
   file is stored exactly as sent.
 

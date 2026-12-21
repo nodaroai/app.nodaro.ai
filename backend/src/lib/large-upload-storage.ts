@@ -111,11 +111,26 @@ export function largeUploadPartLength(sizeBytes: number, partSize: number, partN
  * more than it declared. A browser sets Content-Length from the body itself,
  * so a PUT of exactly that slice matches the signature; no other header is
  * signed but `host`.
+ *
+ * `only`: sign just these part numbers (fresh URLs for the parts a resumed
+ * upload still has to send), in the order given; numbers outside the upload
+ * are dropped. `expiresInSec`: how long they stay valid (at most
+ * {@link LARGE_UPLOAD_PART_URL_TTL_SEC}, at least 1 s).
  */
-export async function presignLargeUploadParts(key: string, uploadId: string, sizeBytes: number, partSize: number): Promise<string[]> {
+export async function presignLargeUploadParts(
+  key: string,
+  uploadId: string,
+  sizeBytes: number,
+  partSize: number,
+  only?: readonly number[],
+  expiresInSec: number = LARGE_UPLOAD_PART_URL_TTL_SEC,
+): Promise<string[]> {
   assertLargeUploadLaneOpen()
   const client = signingClient()
-  const numbers = Array.from({ length: largeUploadPartCount(sizeBytes, partSize) }, (_, i) => i + 1)
+  const count = largeUploadPartCount(sizeBytes, partSize)
+  const numbers = only
+    ? only.filter((n) => Number.isInteger(n) && n >= 1 && n <= count)
+    : Array.from({ length: count }, (_, i) => i + 1)
   return Promise.all(
     numbers.map((PartNumber) =>
       getSignedUrl(
@@ -127,7 +142,7 @@ export async function presignLargeUploadParts(key: string, uploadId: string, siz
           PartNumber,
           ContentLength: largeUploadPartLength(sizeBytes, partSize, PartNumber),
         }),
-        { expiresIn: LARGE_UPLOAD_PART_URL_TTL_SEC, signableHeaders: new Set(["content-length"]) },
+        { expiresIn: Math.max(1, Math.min(LARGE_UPLOAD_PART_URL_TTL_SEC, Math.floor(expiresInSec))), signableHeaders: new Set(["content-length"]) },
       ),
     ),
   )
@@ -178,6 +193,20 @@ export async function completeLargeUpload(key: string, uploadId: string, parts: 
 export async function largeUploadObjectSize(key: string): Promise<number | undefined> {
   const res = await s3.send(new HeadObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key }))
   return res.ContentLength
+}
+
+/**
+ * Up to `length` bytes of the finished object from `start` (a ranged read
+ * through the storage client; fewer at the object's end). The lane reads a
+ * few header bytes with it to learn where an MP4/MOV keeps its index.
+ */
+export async function readLargeUploadRange(key: string, start: number, length: number): Promise<Buffer> {
+  const res = await s3.send(
+    new GetObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key, Range: `bytes=${start}-${start + length - 1}` }),
+  )
+  const body = res.Body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined
+  if (!body?.transformToByteArray) return Buffer.alloc(0)
+  return Buffer.from(await body.transformToByteArray())
 }
 
 /** A short-lived presigned GET of the finished object, for the server's own probe and thumbnail. */

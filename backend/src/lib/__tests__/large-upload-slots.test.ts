@@ -1,4 +1,4 @@
-// The large-upload slots: at most 3 open uploads and 20 starts an hour per
+// The large-upload slots: at most 12 open uploads and 60 starts an hour per
 // account. The contract runs on a JS twin of the Lua here, and on a REAL Redis
 // with the real Lua whenever one is reachable (FFMPEG_LEDGER_TEST_REDIS_URL,
 // else localhost:6379 — never REDIS_URL); skipped, not failed, when none is.
@@ -45,15 +45,15 @@ function contract(make: () => SlotsClient, user: () => string) {
   const T0 = 1_800_000_000_000
   const HOUR = 60 * 60 * 1000
 
-  it("takes up to 3 open uploads, refuses the 4th, and a released one frees its slot", async () => {
+  it("takes up to 12 open uploads, refuses the 13th, and a released one frees its slot", async () => {
     const c = make()
     const u = user()
-    for (let i = 0; i < MAX_OPEN_LARGE_UPLOADS; i++) {
+    for (let i = 0; i < 12; i++) {
       expect(await claimLargeUploadSlot(u, `k${i}`, T0 + HOUR, T0, c)).toBe("taken")
     }
-    expect(await claimLargeUploadSlot(u, "k3", T0 + HOUR, T0, c)).toBe("too_many_open")
+    expect(await claimLargeUploadSlot(u, "extra", T0 + HOUR, T0, c)).toBe("too_many_open")
     await releaseLargeUploadSlot(u, "k1", c)
-    expect(await claimLargeUploadSlot(u, "k3", T0 + HOUR, T0, c)).toBe("taken")
+    expect(await claimLargeUploadSlot(u, "extra", T0 + HOUR, T0, c)).toBe("taken")
   })
 
   it("an expired upload frees its slot on its own", async () => {
@@ -71,10 +71,10 @@ function contract(make: () => SlotsClient, user: () => string) {
     expect(await claimLargeUploadSlot(b, "k0", T0 + HOUR, T0, c)).toBe("taken")
   })
 
-  it("allows 20 starts an hour, released or not, then refuses until the next hour", async () => {
+  it("allows 60 starts an hour, released or not, then refuses until the next hour", async () => {
     const c = make()
     const u = user()
-    for (let i = 0; i < MAX_LARGE_UPLOAD_STARTS_PER_HOUR; i++) {
+    for (let i = 0; i < 60; i++) {
       expect(await claimLargeUploadSlot(u, `k${i}`, T0 + HOUR, T0, c)).toBe("taken")
       await releaseLargeUploadSlot(u, `k${i}`, c)
     }
@@ -91,6 +91,11 @@ describe("large-upload slots — JS twin", () => {
     const c = twin()
     c.down = true
     await expect(claimLargeUploadSlot("u", "k", 2, 1, c)).rejects.toThrow("redis down")
+  })
+
+  it("the limits are 12 open uploads and 60 starts an hour", () => {
+    expect(MAX_OPEN_LARGE_UPLOADS).toBe(12)
+    expect(MAX_LARGE_UPLOAD_STARTS_PER_HOUR).toBe(60)
   })
 
   it("keys: one open set per account, one start counter per account and hour", () => {

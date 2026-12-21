@@ -130,7 +130,7 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "lib/character-lora.ts :: key": `${NOT_A_JOB} (a character's LoRA training zip)`,
   "ee/lib/editor-agent/frames-store.ts :: key":
     `${NOT_A_JOB} (a frame an agent asked of the person's open editor tab, \`editor-frames-tmp/<sessionId>/<commandId>/<name>-<nonce>.jpg\`: made for an editor session, never a job; the daily sweep of that folder removes it after a day)`,
-  "lib/large-upload-storage.ts :: key": `${UPLOAD} (the large-upload lane's multipart object, \`uploads/<kind>s/<uuid>.<ext>\`)`,
+  "lib/large-upload-storage.ts :: key": `${UPLOAD} (the large-upload lane's multipart object, \`uploads/<kind>/<userId>/<uuid>.<ext>\`)`,
   "lib/media-import.ts :: r2Key": UPLOAD,
   "lib/media-import.ts :: thumbKey": UPLOAD,
   "lib/media-portability.ts :: r2Key": UPLOAD,
@@ -143,7 +143,6 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "providers/audio/youtube-extractor.ts :: `yt-extract-${outputId}`":
     `${NOT_A_JOB} (a transcription's source audio extracted from a video link, read by the transcription and never its output; Extract YouTube Audio's own result is stored at its job's slot, \`audios/<jobId>.mp3\`)`,
   "providers/video/edl-timeline.ts :: key": "the render's own resumable chunk checkpoints, deleted by the render itself",
-  "routes/large-upload.ts :: thumbKey": `${UPLOAD} (the large-upload lane's poster, beside its video)`,
   "routes/media-process.ts :: r2Key": UPLOAD,
   "routes/media-process.ts :: thumbKey": UPLOAD,
   "routes/split-image.ts :: key": `${NOT_A_JOB} (a character sheet split into images)`,
@@ -176,7 +175,8 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "lib/private-plugins/scene3d-upload-grants.ts :: key":
     `${NOT_A_JOB} (a presigned PUT into the private scene bucket, keyed by user + revision, with its own reservation record)`,
   // The upload funnel's one write (lib/upload-media.ts `putUploadObject`): the
-  // file of POST /v1/upload, the proxy PUT and the handoff POST, and their thumbnails.
+  // file of POST /v1/upload, the proxy PUT and the handoff POST, and their
+  // thumbnails, and the large-upload lane's poster.
   "lib/upload-media.ts :: key": UPLOAD,
 }
 

@@ -136,12 +136,12 @@ export async function findUploadedMedia(userId: string, assetId: string): Promis
   return { id: row.id, sizeBytes: Number(row.size_bytes ?? 0) }
 }
 
-export interface RecordUploadedMediaInput {
+/** What every Media record an upload lane writes is made from. */
+interface RecordMediaBase {
   userId: string
   /** The Media id to record the file under — one an upload link announced before the bytes arrived. Omitted: the database's own. */
   assetId?: string
   category: FileCategory
-  buffer: Buffer
   mime: string
   r2Key: string
   publicUrl: string
@@ -149,12 +149,31 @@ export interface RecordUploadedMediaInput {
   filename: string
   /** The file's own name as it arrived, kept in the metadata. */
   originalFilename: string
+  /** Which surface uploaded it (migration 285 `assets.source` / `source_detail`). */
+  sourceColumns: { source: string; source_detail: string | null }
+}
+
+/** A lane that holds the file's bytes: the thumbnail and metadata are made from them here. */
+export interface RecordUploadedMediaInput extends RecordMediaBase {
+  buffer: Buffer
   /** Where the thumbnail goes: `<thumbStem>_thumb.<ext>` beside the file. */
   thumbStem: string
   /** The file's extension, for an image thumbnail's key. */
   ext: string
-  /** Which surface uploaded it (migration 285 `assets.source` / `source_detail`). */
-  sourceColumns: { source: string; source_detail: string | null }
+}
+
+/**
+ * A lane that never held the bytes (the large-upload lane: the file went
+ * straight to storage): its size, metadata and poster were read from the
+ * stored object, and are recorded as given.
+ */
+export interface RecordStoredMediaInput extends RecordMediaBase {
+  stored: {
+    readonly sizeBytes: number
+    readonly metadata: FileMetadata | null
+    readonly thumbnailUrl: string | null
+    readonly thumbnailKey: string | null
+  }
 }
 
 export interface RecordedUploadedMedia {
@@ -172,11 +191,35 @@ export interface RecordedUploadedMedia {
 const UNIQUE_VIOLATION = "23505"
 
 /**
- * Thumbnail and metadata (best-effort), then the `assets` row that makes the
- * stored file one of the person's Media files. The storage was reserved by
- * the caller (`reserveUploadStorage`) — nothing is counted here.
+ * The `assets` row an upload lane writes (exported for the tests that hold
+ * every lane to it): the name sanitized, the lane's source columns, the
+ * thumbnail and the original name in the metadata.
  */
-export async function recordUploadedMedia(input: RecordUploadedMediaInput): Promise<RecordedUploadedMedia> {
+export function uploadedMediaRow(
+  input: RecordMediaBase,
+  file: { sizeBytes: number; metadata: FileMetadata | null; thumbnailUrl: string | null },
+): Record<string, unknown> {
+  return {
+    ...(input.assetId ? { id: input.assetId } : {}),
+    user_id: input.userId,
+    type: input.category,
+    filename: sanitizeUploadFilename(input.filename) || "upload",
+    mime_type: input.mime,
+    size_bytes: file.sizeBytes,
+    r2_key: input.r2Key,
+    r2_url: input.publicUrl,
+    upload_source: "manual_upload",
+    ...input.sourceColumns,
+    metadata: {
+      ...(file.metadata ?? {}),
+      thumbnail_url: file.thumbnailUrl,
+      original_filename: sanitizeUploadFilename(input.originalFilename) || null,
+    },
+  }
+}
+
+/** Thumbnail and metadata from the bytes (best-effort: a failure logs and records none). */
+async function readUploadedBytes(input: RecordUploadedMediaInput): Promise<Pick<RecordedUploadedMedia, "thumbnailUrl" | "thumbnailKey" | "metadata">> {
   const { category, buffer } = input
   let thumbnailUrl: string | null = null
   let thumbnailKey: string | null = null
@@ -203,26 +246,25 @@ export async function recordUploadedMedia(input: RecordUploadedMediaInput): Prom
     // Log but don't fail the upload - metadata/thumbnail are nice-to-have
     console.error(`[upload] Metadata extraction failed for ${category}:`, err)
   }
+  return { thumbnailUrl, thumbnailKey, metadata }
+}
+
+/**
+ * Thumbnail and metadata (best-effort; given as read from the stored object
+ * on a lane that never held the bytes), then the `assets` row that makes the
+ * stored file one of the person's Media files. The storage was reserved by
+ * the caller (`reserveUploadStorage`) — nothing is counted here.
+ */
+export async function recordUploadedMedia(input: RecordUploadedMediaInput | RecordStoredMediaInput): Promise<RecordedUploadedMedia> {
+  const read = "stored" in input
+    ? { thumbnailUrl: input.stored.thumbnailUrl, thumbnailKey: input.stored.thumbnailKey, metadata: input.stored.metadata }
+    : await readUploadedBytes(input)
+  const { thumbnailUrl, thumbnailKey, metadata } = read
+  const sizeBytes = "stored" in input ? input.stored.sizeBytes : input.buffer.length
 
   const { data: asset, error: insertError } = await supabase
     .from("assets")
-    .insert({
-      ...(input.assetId ? { id: input.assetId } : {}),
-      user_id: input.userId,
-      type: category,
-      filename: sanitizeUploadFilename(input.filename) || "upload",
-      mime_type: input.mime,
-      size_bytes: buffer.length,
-      r2_key: input.r2Key,
-      r2_url: input.publicUrl,
-      upload_source: "manual_upload",
-      ...input.sourceColumns,
-      metadata: {
-        ...(metadata ?? {}),
-        thumbnail_url: thumbnailUrl,
-        original_filename: sanitizeUploadFilename(input.originalFilename) || null,
-      },
-    })
+    .insert(uploadedMediaRow(input, { sizeBytes, metadata, thumbnailUrl }))
     .select("id")
     .single()
 
@@ -237,4 +279,48 @@ export async function recordUploadedMedia(input: RecordUploadedMediaInput): Prom
     return { assetId: null, duplicate: false, thumbnailUrl, thumbnailKey, metadata }
   }
   return { assetId: (asset as { id: string }).id, duplicate: false, thumbnailUrl, thumbnailKey, metadata }
+}
+
+/** The person's Media file recorded for the object at `r2Key`, if any (the large-upload lane's take-over of a record a build before fixed ids wrote). */
+export async function findUploadedMediaByKey(userId: string, r2Key: string): Promise<{ id: string; sizeBytes: number } | null> {
+  const { data, error } = await supabase
+    .from("assets")
+    // restricted-read: a lookup by key for the uploader's own interrupted upload, answering only the id and size
+    .select("id, size_bytes")
+    .eq("r2_key", r2Key)
+    .eq("user_id", userId)
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new Error(`Failed to read the upload's Media record: ${error.message}`)
+  if (!data) return null
+  const row = data as { id: string; size_bytes: number | string | null }
+  return { id: row.id, sizeBytes: Number(row.size_bytes ?? 0) }
+}
+
+/**
+ * Put a thumbnail made after the record was written (the large-upload lane's
+ * poster, when it missed its time) onto the record: `metadata.thumbnail_url`,
+ * merged into what the row holds now. `gone` only when the read found no
+ * such row of the person's; `unknown` when the read or the write failed (the
+ * write may still have landed).
+ */
+export async function setRecordedMediaThumbnail(userId: string, assetId: string, thumbnailUrl: string): Promise<"set" | "gone" | "unknown"> {
+  const { data, error } = await supabase
+    .from("assets")
+    // restricted-read: the uploader's own row by id, read only to merge one metadata key
+    // companions-read: the metadata is written back to the same row whole (companions kept as stored), never answered
+    .select("metadata")
+    .eq("id", assetId)
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (error) return "unknown"
+  if (!data) return "gone"
+  const metadata = ((data as { metadata: Record<string, unknown> | null }).metadata ?? {})
+  const { error: updateError } = await supabase
+    .from("assets")
+    .update({ metadata: { ...metadata, thumbnail_url: thumbnailUrl } })
+    .eq("id", assetId)
+    .eq("user_id", userId)
+  // A failed write may still have landed: the poster's fate is unknown, never "gone".
+  return updateError ? "unknown" : "set"
 }

@@ -360,8 +360,8 @@ const SERVER_MADE_KEYS: Readonly<Record<string, string>> = {
   "backend/src/ee/routes/admin.ts": "the app expunge deletes collectAppR2Keys' answer, which asks key-ownership itself",
   "backend/src/lib/upload-token-media.ts":
     "on record failure deletes only the fresh object named by the signed upload token and its generated thumbnail, after checking that no Media record exists",
-  "backend/src/routes/large-upload.ts":
-    "deletes only the object its own upload made: the key comes from the signed upload token minted at /start (a fresh random key), never from a row",
+  "backend/src/lib/large-upload-complete.ts":
+    "deletes only the object its own upload made and its poster beside it: the key comes from the signed upload token minted at /start (a fresh random key), never from a row; a failed record deletes them only after checking that no Media record exists",
   "backend/src/lib/job-policy-outputs.ts": "deletes only keys in the blocked job's own key family (isOwnedObjectKey)",
   "backend/src/ee/lib/trends/run-delete.ts":
     "deletes only keys in the deleted run's own jobs' key family (ownedJobOutputKeys → isOwnedObjectKey), none a library row still names; the run's library rows go through permanentlyDeleteAsset, which asks key-ownership",

@@ -645,10 +645,14 @@ things must be configured on the bucket, outside the app:
 2. **Required: a lifecycle rule that aborts incomplete multipart uploads after
    1 day.** A browser that goes away mid-upload leaves parts in the bucket, and
    nothing in the app removes them: an upload's slot frees itself when its
-   token expires (7 hours), but its parts stay. They never count against
-   anyone's storage, because the quota is reserved only when an upload
-   completes. They do occupy the bucket, at most 3 open uploads of up to
-   10 GiB per account at a time. On R2: **Settings → Object lifecycle rules →
+   token expires (7 hours), but its parts stay. What the rule has to clean is
+   exactly the parts of uploads that were never completed or aborted (a closed
+   tab, a lost connection, a client that stopped), and of an abort that did not
+   reach the store. A completed upload leaves no parts, an abort drops them,
+   and a completion that is refused deletes the joined file itself. They never
+   count against anyone's storage, because the quota is reserved only when an
+   upload completes. They do occupy the bucket, at most 12 open uploads of up
+   to 10 GiB per account at a time (and 60 starts an hour). On R2: **Settings → Object lifecycle rules →
    Abort incomplete multipart uploads**, after 1 day. MinIO removes stale
    incomplete uploads by itself (its `api` setting `stale_uploads_expiry`,
    24 hours by default); check that it is at most 1 day. On any other store,

@@ -2207,7 +2207,8 @@ All errors share the same shape:
 | 422 | `share_not_allowed` | — | `POST /v1/workflows/:id/view-link` (or its `/export`) on a workflow in a workspace (`reason: "workspace"`) or on a deployment that does not allow public work (`reason: "sharing_disabled"`). No link was made. See [§ 4i](#4i-a-workflows-view-link). |
 | 413 | `export_too_large` | — | `POST /v1/workflows/:id/view-link/export`: the workflow's copy would be over 8 MB. Nothing was saved. See [§ 4i](#4i-a-workflows-view-link). |
 | 422 | `media_bitrate_implausible` | — | The file is far larger than its stated length allows (over 2,500 Mbit/s on average for video, 50 Mbit/s for audio, the first 16 MiB not counted). See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
-| 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 3 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
+| 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 12 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
+| 500 | `upload_failed` | — | `POST /v1/uploads/large/complete`: the file could not be finished after its parts were joined. The stored file was removed and nothing was counted; upload it again. A repeated complete answers the same. |
 | 422 | `upload_blocked` | — | An upload policy registered by this deployment refused the upload before it was stored (every byte-carrying ingestion lane: `POST /v1/upload*`, the proxy PUT and the handoff POST). `message` is the deployment's own reason — show it as-is. Nothing was written. Only occurs on deployments that register an upload policy. |
 | 429 | `rate_limited` | — | You've exceeded the per-minute bucket. Back off. |
 | 500 | `internal_error` | — | Server bug or downstream dependency failure. Retry with backoff. When a request is answered this way because a job or a run could not be queued to start, that job or run is failed at once — a job with its credits refunded (the jobs of a batch are refunded and removed: an [image batch](#4g-several-images-in-one-call-count-models), or the candidates or versions of `/v1/generate-character`, `/v1/generate-creature`, `/v1/generate-location`, `/v1/generate-object` and `/v1/video-sfx`) — and its `Idempotency-Key` is freed, so a retry with the same key starts a new job or run. A batch whose jobs only partly started names the running ones in `error.startedJobIds`: follow those, and send the same request with the same key again, which returns them and starts only the rest. In the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job or run (if it then fails, send the request again with a new key), or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new one. The use-case runs (`POST /v1/tighten-episode`, `/v1/episode-chapters`, `/v1/episode-trailer`, `/v1/clip-pack`, `/v1/speaker-layout`, and their `/continue`) do the same: the run's job is failed with its fee refunded and its key freed, so a retry with the same key starts a new run. Only when it is not known whether the queue took the run (the rare unconfirmed case) is the request answered `202` like a started run, with the key kept, so the retry answers that run and never starts a second one beside it. Routes served by the Nodaro Cloud plugin, such as [Video Remake](#13f-video-remake-cloud-edition) and the trend runs that start it, answer a repeated key as their own sections say. |
@@ -5409,9 +5410,9 @@ server. Media imported this way is limited mainly by **length**: at most
    - `413 storage_limit_exceeded`: the file would not fit. Same body as
      `POST /v1/upload`.
    - `422 media_too_large`: the file is over 10 GiB.
-   - `429 too_many_open_uploads`: you already have 3 uploads open. An upload
+   - `429 too_many_open_uploads`: you already have 12 uploads open. An upload
      stays open until it is completed or aborted, or its token expires.
-   - `429 rate_limited`: more than 20 starts in the current hour.
+   - `429 rate_limited`: more than 60 starts in the current hour.
    - `503 large_upload_busy`: the server cannot count open uploads right now.
      Try again in a moment.
 2. Send part *i* — bytes `[(i-1)·partSize, i·partSize)` of the file (the last
@@ -5424,12 +5425,37 @@ server. Media imported this way is limited mainly by **length**: at most
    in parallel and in any order, and a failed part can be sent again to the
    same URL. The part URLs stay valid for 6 hours, the token for 7. `partSize`
    is max(16 MiB, ⌈`sizeBytes` / 9,000⌉), so a 10 GiB file is 640 parts.
+
+   To learn which parts storage already holds — to resume an interrupted
+   upload without sending everything again — `POST /v1/uploads/large/parts`
+   with `{ token }`. For an open upload it answers
+   `{ data: { state: "open", partSize, partCount, receivedBytes, received, missing } }`:
+   `received` lists `{ partNumber, sizeBytes }` for each part held at its
+   right size, and `missing` lists `{ partNumber, sizeBytes, url }` for each
+   part still to send, with a fresh part URL signed the same way as at start.
+   It is valid for 6 hours, or for what is left of the upload's token (7 hours
+   from start) when that is less: never past the token. A part held at the wrong size is listed as missing; sending
+   it again replaces it. Once complete has been called it answers
+   `{ data: { state: "completing" } }` while the file is being finished,
+   `{ data: { state: "completed", upload } }` (`upload` is complete's `data`)
+   after, or the refusal that ended the upload. An upload storage no longer
+   holds (aborted, or expired) answers `400 upload_not_found`; a closed lane
+   `409 large_upload_unavailable`. Only the account that started the upload
+   may ask (`403` otherwise).
 3. `POST /v1/uploads/large/complete` with `{ token }` joins the parts, checks
    that the stored size equals `sizeBytes`, and reads the file's length. It
    answers the same `data` as `POST /v1/upload` (`url`, `thumbnailUrl`,
    `assetId`, `category`, `filename`, `mimeType`, `sizeBytes`, `metadata`,
-   `r2Key`), and only now is the file counted against your storage. Refusals
-   (each removes the stored file, and nothing is counted):
+   `r2Key`), and only now is the file counted against your storage. The file
+   becomes one of your Media files, recorded like a file sent to
+   `POST /v1/upload`: `assetId` is fixed when the upload starts, and the name
+   is kept without control characters (empty becomes `upload`); `filename`
+   in the answer is that kept name. The file and its poster are stored in a
+   folder of your own account (`r2Key` is
+   `uploads/<video|audio>/<your account id>/<assetId>.<ext>`), so every
+   place that takes a file of yours, such as adding media to the editor or
+   saving an app's project, takes it. Refusals (each removes the stored file,
+   and nothing is counted):
    - `422 media_too_long`: over 30 minutes.
    - `422 media_unreadable`: its length cannot be read, so it would not play in
      the editor either.
@@ -5437,6 +5463,35 @@ server. Media imported this way is limited mainly by **length**: at most
      length allows, as with a short duration written into a big file's header.
    - `400 size_mismatch`.
    - `413 storage_limit_exceeded`: storage filled up meanwhile.
+   - `500 media_record_failed`: the Media record could not be written; the
+     storage counted for it is given back. This is the one refusal that may
+     keep the stored file: unless the server can confirm that no record names
+     the file, it keeps the file (and what was counted for it) rather than
+     risk deleting one a record names.
+   - `500 upload_failed`: the file could not be finished after its parts were
+     joined.
+
+   Audio is taken the same way as video, at any size up to 10 GiB, and up to
+   30 minutes; a longer audio file is refused with `media_too_long` and a
+   message that says audio.
+
+   **Timing.** Complete answers once the file is recorded. Joining the
+   parts, checking the size and reading the length are given 45 seconds,
+   and the video's poster (its first frame) at most 20 seconds more, so the
+   answer normally comes well within the 100 seconds after which a proxy in
+   front of the server may give up on a silent request. A poster that takes
+   longer is made after the answer: `thumbnailUrl` is then `null`, and the
+   poster is added to the Media file's `metadata.thumbnail_url` (and to the
+   answer of a repeated complete) once it is ready. When joining or reading
+   the length itself takes longer than its 45 seconds, nothing is refused:
+   the work goes on, and the poster is left to after the answer. If your
+   client lost the answer (for example a proxy cut the request), call
+   complete again with the same token: it answers `409 upload_completing`
+   (with `Retry-After: 3`) while the work runs, then the first result. If the
+   server finishing it stopped (a restart), its hold on the upload lapses
+   within 3 minutes and a repeated complete takes the work over from where it
+   stood: parts already joined are not joined again, storage already counted
+   is not counted again, and a file already recorded is answered as it is.
 
    For the bitrate check, the average bitrate is size ÷ length, with the first
    16 MiB of the file not counted (headers, cover art). It may be at most
@@ -5448,13 +5503,18 @@ server. Media imported this way is limited mainly by **length**: at most
 
    `400 upload_incomplete` means parts are missing: send them and complete
    again. Calling complete twice is safe. A repeat answers the first call's
-   result, or `409 upload_completing` while the first is still running, and
-   never stores or counts the file twice. A completed or refused upload frees
-   its open-upload slot; `upload_incomplete` keeps it.
+   result — the file, or the refusal that ended the upload — or
+   `409 upload_completing` while the first is still running, and never stores
+   or counts the file twice. A completed or refused upload frees its
+   open-upload slot; `upload_incomplete` keeps it.
 4. To give up, `POST /v1/uploads/large/abort` with `{ token }`. It is
-   best-effort, answers `{ data: { aborted } }`, and frees the slot. An upload
-   that is neither completed nor aborted frees its slot when its token expires,
-   and its parts are removed by the storage's expiry rule one day later.
+   best-effort, answers `{ data: { aborted } }`, and frees the slot; storage
+   drops the parts it holds. Once complete has been called, abort changes
+   nothing: it answers `{ data: { aborted: false, state } }` with `state`
+   `completing`, `completed` or `refused`, and the file being recorded is kept.
+   An upload that is neither completed nor aborted frees its slot when its
+   token expires, and its parts are removed by the storage's expiry rule one
+   day later.
 
 The token belongs to the account that started the upload (another account's
 answers `403`). A deployment that checks the bytes of every upload (an upload

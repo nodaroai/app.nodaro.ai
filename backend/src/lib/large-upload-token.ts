@@ -25,9 +25,17 @@ export interface LargeUploadTokenPayload {
   readonly mimeType: string
   readonly filename: string
   readonly category: "video" | "audio"
+  /**
+   * The Media id the file is recorded under, minted at start (the uuid in its
+   * key). Absent from a token signed before it was added: /complete then
+   * mints one.
+   */
+  readonly assetId?: string
   /** Expiry, epoch milliseconds. */
   readonly exp: number
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function hmac(data: string): string {
   return createHmac("sha256", LARGE_UPLOAD_SIGNING_KEY).update(data).digest("base64url")
@@ -51,7 +59,8 @@ function isPayload(value: unknown): value is LargeUploadTokenPayload {
     typeof p.mimeType === "string" &&
     typeof p.filename === "string" &&
     (p.category === "video" || p.category === "audio") &&
-    typeof p.exp === "number"
+    typeof p.exp === "number" &&
+    (p.assetId === undefined || (typeof p.assetId === "string" && UUID_RE.test(p.assetId)))
   )
 }
 
