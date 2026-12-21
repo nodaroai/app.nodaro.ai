@@ -389,6 +389,11 @@ describe("GPT Image 2.6's output formats", () => {
 })
 
 describe("imageFormatFailSafe", () => {
+  it("a stored `jpg` is written as `jpeg` where the model writes a JPEG, as every run reads it; cleared where it does not", () => {
+    expect(imageFormatFailSafe("nano-banana-3", { outputFormat: "jpg" })).toEqual({ outputFormat: "jpeg" })
+    expect(imageFormatFailSafe("gpt-image-2-6-flare", { outputFormat: "jpg", background: "transparent" })).toEqual({ outputFormat: "jpeg", background: "auto" })
+    expect(imageFormatFailSafe("gpt-image-2-5-flare", { outputFormat: "jpg" })).toEqual({ outputFormat: undefined })
+  })
   it("leaves a valid node alone and never writes a lever the node does not hold", () => {
     expect(imageFormatFailSafe("gpt-image-2-6-flare", {})).toEqual({})
     expect(imageFormatFailSafe("gpt-image-2-6-flare", { outputFormat: "gif" })).toEqual({})

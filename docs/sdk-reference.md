@@ -4617,6 +4617,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   priced by its output's size and refuses an output past 67,108,864 pixels or
 >   16,384 pixels on a side with a `400 image_too_large` before anything is
 >   charged — see [Upscale Image → Nodaro Image Upscale](./nodes/ai-image/upscale-image.md#nodaro-image-upscale).
+>   `nano-banana-3-upscale` takes no factor: `targetResolution` (`"2K"` by
+>   default, `"4K"`, `"8K"`) is its target size and its price — see
+>   [Upscale Image → Nano Banana 3 Upscale](./nodes/ai-image/upscale-image.md#nano-banana-3-upscale).
 > - `split-image` is free and synchronous: it creates no job, so `runAndWait`
 >   does not apply (it would throw — the answer has no `jobId`). `run` answers
 >   `SplitImageResult` — `{ images: { name, url }[] }`, one PNG per tile, in
@@ -4641,14 +4644,16 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   into the prompt. `strength` and `guidanceScale` are typed there too. A mask
 >   cannot be used with a GIF or an SVG (`400`).
 > - The file written: `GenerateImageParams` and `ImageToImageParams` type
->   `outputFormat` (`ImageOutputFormat`: `"png"` by default, `"jpeg"`,
+>   `outputFormat` (`ImageOutputFormatRequest`: `"png"` by default, `"jpeg"`,
 >   `"webp"`, `"gif"`, `"svg"`, on the models whose `ModelSummary.outputFormats`
->   list it, GPT Image 2.6 Flare and Sunburst), `gifFrames` (2–16) and
+>   list it, GPT Image 2.6 Flare and Sunburst; or `"auto"`, Nano Banana 3's
+>   default, where the model picks the file: a JPEG, or a PNG when the
+>   background is transparent), `gifFrames` (2–16) and
 >   `gifFrameDurationMs` (20–2000, steps of 10) for a GIF, and `svgLevel`
 >   (`ImageSvgLevel`: `"standard"`, `"detailed"`, `"max"`) for an SVG. A GIF is
 >   square, 512×512 a frame: its `aspectRatio` and `resolution` are ignored and
->   said in `adjustments`; a transparent background is kept only in PNG and
->   WebP. The finished job's output names the file's type (`imageMimeType`) and,
+>   said in `adjustments`; a transparent background is kept only in PNG, WebP
+>   and `"auto"`. The finished job's output names the file's type (`imageMimeType`) and,
 >   for a GIF or an SVG, a PNG still (`thumbnailUrl`).
 >
 > ```ts
@@ -8670,6 +8675,9 @@ splitIntoLayers(
     imageUrl: string
     provider?: "seedream-5.5" | "nano-banana-3"  // default "seedream-5.5"
     resolution?: "1K" | "2K" | "4K" | "8K"   // nano-banana-3 only, default "1K"
+    aspectRatio?: "auto" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" | "1:4" | "4:1" | "1:8" | "8:1"  // nano-banana-3 only, default "auto"
+    numLayers?: 3 | 4 | 5 | 6 | "auto"       // nano-banana-3 only: the background included, default "auto"
+    layerPrompts?: string[]                  // nano-banana-3 only: 3–6, one per layer, the background's first
     maxLayers?: number                       // seedream-5.5 only: 1–99, default 9
     size?: "1K" | "1.5K" | "2K" | "auto"     // seedream-5.5 only: default "1K"
     prompt?: string                          // what to separate, up to 2,000 characters
@@ -8696,10 +8704,18 @@ name, description, stacking order and the box it sits in on the base.
   `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000) to point at a region. Left empty,
   the main elements are found automatically.
 - `provider: "nano-banana-3"` splits with Nano Banana 3: `resolution` sets the
-  size of every image it returns, `maxLayers` and `size` do not apply, and the
-  model decides how many layers to make. `imageUrl` is the background with the
-  elements removed, and every layer covers the whole picture with its element in
-  place (its `box` is the whole picture; no `name` or `description`).
+  size of every image it returns and `aspectRatio` its shape (`auto`, the
+  default, usually keeps the picture's own), and `maxLayers` and `size` do not
+  apply. `numLayers` (3–6) asks for that many layers, the background included;
+  `layerPrompts` (3–6 strings of 1–500 characters) describes each layer, the
+  background's first, and asks for one layer per description; with both,
+  `numLayers` is `"auto"` or their number. With neither, the model decides how
+  many layers to make. `imageUrl` is the background with the elements removed,
+  and every layer covers the whole picture with its element in place (its `box`
+  is the whole picture; no `name` or `description`).
+- Layer descriptions that are too few or too many, blank, longer than 500
+  characters or a `numLayers` that is not their number are a
+  `400 validation_error`, before any credits are held.
 - A malformed body is a `400 validation_error` before any credits are held.
 - `sessionId` and `origin` work as on every job-creating route (a session that
   is not yours is a `404`, before anything is created or charged).
@@ -8716,8 +8732,11 @@ one that returns 3 layers at 1K is charged 44 credits<!-- credits: split-into-la
 at 1K holds 64 credits<!-- credits: split-into-layers:1k:6 -->. A run that finds no
 element completes with the base picture only (`layers` empty) and is charged the
 one-image price. A Nano Banana 3 run is charged per image it returns: it holds
-10 images at its resolution (220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K) and is charged for
-the images it returns, never more than the hold (4 images at 1K: 88 credits<!-- credits: nano-banana-3-layers:1K:x4 -->).
+`numLayers` images at its resolution, else one per `layerPrompts` item, else 10
+(220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K; 66 credits<!-- credits: nano-banana-3-layers:1K:x3 --> with `numLayers: 3`), and is
+charged for the images it returns, never more than the hold (4 images at 1K: 88 credits<!-- credits: nano-banana-3-layers:1K:x4 -->).
+With `numLayers` or `layerPrompts`, a model that returns more delivers only the
+images held for (the background and the first layers); with neither, every image.
 `client.nodes.quote("split-into-layers", input)` states a run's hold before it
 starts, and starts nothing.
 

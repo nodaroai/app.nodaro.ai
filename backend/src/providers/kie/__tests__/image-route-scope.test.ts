@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { KIE_IMAGE_MODELS } from "../models.js"
-import { imageModelFixedUncarried, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable } from "../image-route-scope.js"
+import { imageModelFixedUncarried, imageRouteFormatSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable } from "../image-route-scope.js"
 import { CARRIED_SEND_KEYS } from "../../../lib/image-route-request.js"
 
 /**
@@ -65,5 +65,26 @@ describe("imageRouteSizeSendable", () => {
     expect(imageRoutePriceIdSizeSendable("seedream-5-5-i2i:1.5K:3ref")).toBe(true)
     expect(imageRoutePriceIdSizeSendable("seedream-5-5")).toBe(true)
     expect(imageRoutePriceIdSizeSendable("nano-banana-pro:2k")).toBe(true)
+  })
+})
+
+/**
+ * A file a model writes on its default provider only is never offered to a
+ * route: Nano Banana 3's PNG and WebP (decided 2026-12-19), since the
+ * alternate route writes a JPEG and takes no format. Its own default (auto,
+ * carried as no format) and JPEG are offered as before.
+ */
+describe("imageRouteFormatSendable", () => {
+  it("Nano Banana 3 asking for PNG or WebP is never offered, in any case; no format, auto and JPEG are", () => {
+    for (const format of ["png", "PNG", " webp "]) expect(imageRouteFormatSendable("nano-banana-3", format), format).toBe(false)
+    for (const format of [undefined, "", "auto", "jpeg"]) expect(imageRouteFormatSendable("nano-banana-3", format), String(format)).toBe(true)
+  })
+
+  it("only Nano Banana 3 keeps a format off the route; every other model's formats are as before", () => {
+    const declaring = Object.entries(KIE_IMAGE_MODELS as Readonly<Record<string, { routeExcludedOutputFormats?: readonly string[] }>>)
+      .filter(([, c]) => (c.routeExcludedOutputFormats ?? []).length > 0)
+      .map(([id]) => id)
+    expect(declaring).toEqual(["nano-banana-3"])
+    for (const format of ["png", "jpeg", "webp", "gif"]) expect(imageRouteFormatSendable("gpt-image-2-6-flare", format), format).toBe(true)
   })
 })

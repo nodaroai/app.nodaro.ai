@@ -747,9 +747,9 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `image_url` | string (URL) |  | Source image URL (all providers except the task-chained grok ops). |
 | `image_asset_id` | string |  | Nodaro image job id. |
-| `model` | string |  | Edit operation. Default recraft-upscale. One of `recraft-upscale`, `topaz-image-upscale`, `nodaro-image-upscale`, `recraft-remove-bg`, `nano-banana-edit`, `grok-2-edit`, `grok-2-segment`. |
+| `model` | string |  | Edit operation. Default recraft-upscale. One of `recraft-upscale`, `topaz-image-upscale`, `nodaro-image-upscale`, `nano-banana-3-upscale`, `recraft-remove-bg`, `nano-banana-edit`, `grok-2-edit`, `grok-2-segment`. |
 | `upscale_factor` | string |  | Upscale factor: 1, 2 or 4 for topaz-image-upscale; 1, 2, 4 or 8 for nodaro-image-upscale. Default 2. One of `1`, `2`, `4`, `8`. |
-| `target_resolution` | string |  | Deprecated for topaz-image-upscale — maps to an upscale factor (2K→2, 4K→4, 8K→4). Prefer upscale_factor. One of `2K`, `4K`, `8K`. |
+| `target_resolution` | string |  | nano-banana-3-upscale's target size (2K default). Deprecated for topaz-image-upscale — maps to a factor (2K→2, 4K→4, 8K→4); prefer upscale_factor. One of `2K`, `4K`, `8K`. |
 | `prompt` | string |  | Edit prompt (required for nano-banana-edit and grok-2-edit). At most 2000 characters. |
 | `task_id` | string |  | Task id of a prior grok-2 generation, its output providerTaskId (grok-2-edit / grok-2-segment). |
 | `kie_task_id` | string |  | Use task_id. |
@@ -1297,7 +1297,7 @@ Needs `workflows:execute`.
 | `resolution` | string |  | Resolution: 1K / 1.5K / 2K / 3K / 4K / 8K (3K: Seedream 5.5; 8K: Kling Image 4.0). Falls back to nearest supported value. |
 | `quality` | string |  | Quality by model (list_models). Auto bills real cost, up to Max. |
 | `background` | string |  | Models that list it. Transparent: 1K on GPT Image. One of `auto`, `opaque`, `transparent`. |
-| `output_format` | string |  | png, jpeg, webp, gif (animated, square) or svg; see outputFormats. |
+| `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
 | `svg_level` | string |  | standard, detailed or max. |
@@ -2055,7 +2055,7 @@ Needs `workflows:execute`.
 | `negative_prompt` | string |  | At most 5000 characters. |
 | `seed` | integer |  | At least 0. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i; others ignore it. Not with GIF or SVG. |
-| `output_format` | string |  | png, jpeg, webp, gif (animated, square) or svg; see outputFormats. |
+| `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
 | `svg_level` | string |  | standard, detailed or max. |
@@ -2577,7 +2577,7 @@ Needs `workflows:execute`.
 | `resolution` | string |  | Resolution: falls back to nearest supported. |
 | `quality` | string |  | Quality by model (list_models). Auto bills real cost, up to Max. |
 | `background` | string |  | Models that list it. Transparent: 1K on GPT Image. One of `auto`, `opaque`, `transparent`. |
-| `output_format` | string |  | png, jpeg, webp, gif (animated, square) or svg; see outputFormats. |
+| `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
 | `svg_level` | string |  | standard, detailed or max. |
@@ -3399,6 +3399,9 @@ Needs `workflows:execute`.
 | `prompt` | string |  | What to separate. At most 2000 characters. |
 | `model` | string |  | Default seedream-5.5. One of `seedream-5.5`, `nano-banana-3`. |
 | `resolution` | string |  | nano-banana-3 only. Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
+| `aspect_ratio` | string |  | nano-banana-3 only. Default auto. One of `auto`, `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`. |
+| `num_layers` | integer or string |  | nano-banana-3 only: layers with the background. Default auto. Also takes `auto`. From 3 to 6. |
+| `layer_prompts` | string[] |  | nano-banana-3 only: one per layer, background first; num_layers auto or their count. From 3 to 6 items. |
 
 ## `split_media`
 

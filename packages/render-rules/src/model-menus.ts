@@ -111,6 +111,7 @@ export const UPSCALE_IMAGE_MODELS = [
   { value: "recraft-upscale", label: "Recraft Upscale", description: "Fast, high-quality upscaling" },
   { value: "topaz-image-upscale", label: "Topaz Upscale", description: "Premium AI upscaling with a 1x / 2x / 4x factor" },
   { value: "nodaro-image-upscale", label: "Nodaro Image Upscale", description: "Upscale up to 8x, lettering kept exactly as written" },
+  { value: "nano-banana-3-upscale", label: "Nano Banana 3 Upscale", description: "Upscale to 2K, 4K or 8K, composition and aspect ratio kept" },
 ]
 
 export const VIDEO_I2V_MODELS = [

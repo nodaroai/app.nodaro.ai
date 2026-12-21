@@ -101,6 +101,11 @@ export {
   type TopazUpscaleResolution,
 } from "../topaz-upscale.js"
 export {
+  NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION,
+  NANO_BANANA_3_UPSCALE_MODEL_ID,
+  NANO_BANANA_3_UPSCALE_RESOLUTIONS,
+  nanoBanana3UpscaleResolution,
+  type NanoBanana3UpscaleResolution,
   NODARO_IMAGE_UPSCALE_MODEL_ID,
   NODARO_IMAGE_UPSCALE_FACTORS,
   NODARO_IMAGE_UPSCALE_DEFAULT_FACTOR,

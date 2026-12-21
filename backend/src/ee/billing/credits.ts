@@ -1139,6 +1139,12 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "nodaro-image-upscale:4K": 10,        // up to 16,777,216 px (4096²)
   "nodaro-image-upscale:8K": 30,        // up to 67,108,864 px (8192²)
   "nodaro-image-upscale": 30,           // the hold
+  // Nano Banana 3 Upscale — by its target size (`targetResolution`, 2K by
+  // default), the same as Nano Banana 3's own rows at those sizes (decided
+  // 2026-12-19). Written to model_pricing by migration 981.
+  "nano-banana-3-upscale": 22,          // 2K default
+  "nano-banana-3-upscale:4K": 31,
+  "nano-banana-3-upscale:8K": 61,
   // Grok Imagine 2 task-chained ops (prior grok-2 task_id, not an image URL)
   "grok-2-edit": 10,
   "grok-2-i2i": 10, // segment(free) + edit chain — same provider cost as t2i              // prompt/region edit ($0.02)

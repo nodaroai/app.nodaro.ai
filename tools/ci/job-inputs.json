@@ -1306,6 +1306,7 @@
         "backend/src/providers/kie/grok-video-15.ts",
         "backend/src/providers/kie/image-cost.ts",
         "backend/src/providers/kie/image-edit-sibling.ts",
+        "backend/src/providers/kie/image-input-limits.ts",
         "backend/src/providers/kie/image-mentions.ts",
         "backend/src/providers/kie/image-route-scope.ts",
         "backend/src/providers/kie/image.ts",

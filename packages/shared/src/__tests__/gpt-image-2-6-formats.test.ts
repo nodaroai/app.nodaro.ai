@@ -21,7 +21,8 @@ describe("which models write which files", () => {
 
   it("a menu offers a format only on a model that writes more than one", () => {
     const formats = outputFormatOptionsByKind("image")
-    expect(Object.keys(formats).sort()).toEqual(["flux-3-klein", "flux-3-klein-i2i", "gpt-image-2-6-economy", "gpt-image-2-6-flare", "gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst", "gpt-image-2-6-sunburst-i2i", "minimax-h3-image", "minimax-h3-image-i2i", "seedream-5-5", "seedream-5-5-i2i"])
+    expect(Object.keys(formats).sort()).toEqual(["flux-3-klein", "flux-3-klein-i2i", "gpt-image-2-6-economy", "gpt-image-2-6-flare", "gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst", "gpt-image-2-6-sunburst-i2i", "minimax-h3-image", "minimax-h3-image-i2i", "nano-banana-3", "seedream-5-5", "seedream-5-5-i2i"])
+    expect(formats["nano-banana-3"]!.map((o) => o.value)).toEqual(["auto", "png", "jpeg", "webp"])
     expect(formats[FLARE]!.map((o) => o.value)).toEqual(["png", "jpeg", "webp", "gif", "svg"])
     expect(formats["minimax-h3-image"]!.map((o) => o.value)).toEqual(["png", "jpeg"])
     expect(formats["minimax-h3-image-i2i"]!.map((o) => o.value)).toEqual(["png", "jpeg"])

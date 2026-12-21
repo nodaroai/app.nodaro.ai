@@ -835,6 +835,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
         "  • `recraft-upscale` (default) — high-quality upscale, no prompt needed.\n" +
         "  • `topaz-image-upscale` — Topaz AI upscale (1×/2×/4×).\n" +
         "  • `nodaro-image-upscale` — Nodaro Image Upscale (1×/2×/4×/8×): keeps lettering exactly as written; priced by the output's size; refused past 67,108,864 pixels or 16,384 on a side.\n" +
+        "  • `nano-banana-3-upscale` — Nano Banana 3 Upscale to target_resolution 2K (default), 4K or 8K, priced by it; keeps composition and aspect ratio; writes a JPEG.\n" +
         "  • `recraft-remove-bg` — remove background, returns PNG with transparency.\n" +
         "  • `nano-banana-edit` — AI-guided edit with a prompt (inpainting/outpainting).\n" +
         "  • `grok-2-segment` — FREE named segment-mask map of a prior grok-2 generation (task_id required). Result masks land as the job's images; segment {index,name} pairs land in the job's output `segments` (read via get_job).\n" +
@@ -842,9 +843,9 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
       inputSchema: {
         image_url: z.string().url().optional().describe("Source image URL (all providers except the task-chained grok ops)."),
         image_asset_id: z.string().optional().describe("Nodaro image job id."),
-        model: z.enum(["recraft-upscale", "topaz-image-upscale", "nodaro-image-upscale", "recraft-remove-bg", "nano-banana-edit", "grok-2-edit", "grok-2-segment"]).optional().describe("Edit operation. Default recraft-upscale."),
+        model: z.enum(["recraft-upscale", "topaz-image-upscale", "nodaro-image-upscale", "nano-banana-3-upscale", "recraft-remove-bg", "nano-banana-edit", "grok-2-edit", "grok-2-segment"]).optional().describe("Edit operation. Default recraft-upscale."),
         upscale_factor: z.enum(UPSCALE_FACTORS).optional().describe("Upscale factor: 1, 2 or 4 for topaz-image-upscale; 1, 2, 4 or 8 for nodaro-image-upscale. Default 2."),
-        target_resolution: z.enum(["2K", "4K", "8K"]).optional().describe("Deprecated for topaz-image-upscale — maps to an upscale factor (2K→2, 4K→4, 8K→4). Prefer upscale_factor."),
+        target_resolution: z.enum(["2K", "4K", "8K"]).optional().describe("nano-banana-3-upscale's target size (2K default). Deprecated for topaz-image-upscale — maps to a factor (2K→2, 4K→4, 8K→4); prefer upscale_factor."),
         prompt: z.string().max(2000).optional().describe("Edit prompt (required for nano-banana-edit and grok-2-edit)."),
         task_id: z.string().optional().describe("Task id of a prior grok-2 generation, its output providerTaskId (grok-2-edit / grok-2-segment)."),
         kie_task_id: z.string().optional().describe("Use task_id."),

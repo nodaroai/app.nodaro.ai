@@ -1,5 +1,5 @@
 /**
- * GPT Image 2.6's output formats on the wire: what each format sends of the
+ * GPT Image 2.6's and Nano Banana 3's output formats on the wire: what each format sends of the
  * KIE schema (`inputFieldsByFormat` in models.ts, `applyOutputFormat` in
  * image.ts). The schemas are `additionalProperties: false`, so a field sent to
  * a format that does not take it is a refused task.
@@ -46,7 +46,7 @@ beforeEach(() => {
 
 /** The `input` sent for one call through the worker's own param builder. */
 async function sent(model: string, refs: string[] | undefined, levers: Parameters<typeof outputFormatParams>[0], extra: Record<string, unknown> = {}) {
-  await provider.generateImage("a waving flag", refs, model, { aspect_ratio: "16:9", resolution: "2K", quality: "high", ...extra, ...outputFormatParams(levers) })
+  await provider.generateImage("a waving flag", refs, model, { aspect_ratio: "16:9", resolution: "2K", quality: "high", ...extra, ...outputFormatParams(levers, model) })
   const [modelId, input] = mocks.mockRunKieTask.mock.calls[0]!
   return { modelId: modelId as string, input: input as Record<string, unknown>, keys: Object.keys(input as object).sort() }
 }
@@ -126,12 +126,13 @@ describe("another model is untouched by the format levers", () => {
     expect(input).toEqual({ prompt: "x", output_format: "jpg" })
   })
 
-  it("only the six 2.6 configs, MiniMax H3 Image's two, Seedream 5.5's two and FLUX 3 Klein's two declare per-format fields", () => {
+  it("only the six 2.6 configs, MiniMax H3 Image's two, Nano Banana 3, Seedream 5.5's two and FLUX 3 Klein's two declare per-format fields", () => {
     const declaring = Object.entries(KIE_IMAGE_MODELS).filter(([, c]) => c.inputFieldsByFormat).map(([id]) => id).sort()
     expect(declaring).toEqual([
       "flux-3-klein", "flux-3-klein-i2i",
       "gpt-image-2-6-economy", "gpt-image-2-6-economy-i2i", "gpt-image-2-6-flare", "gpt-image-2-6-flare-i2i",
       "gpt-image-2-6-sunburst", "gpt-image-2-6-sunburst-i2i", "minimax-h3-image", "minimax-h3-image-i2i",
+      "nano-banana-3",
       "seedream-5-5", "seedream-5-5-i2i",
     ])
   })
@@ -166,5 +167,49 @@ describe("the worker's format params", () => {
     expect(outputFormatParams({ outputFormat: "gif", gifFrames: 9, gifFrameDurationMs: 200, svgLevel: "max" })).toEqual({ output_format: "gif", frame_count: 9, frame_duration_ms: 200 })
     expect(outputFormatParams({ outputFormat: "svg", gifFrames: 9, svgLevel: "max" })).toEqual({ output_format: "svg", svg_level: "max" })
     expect(outputFormatParams({ outputFormat: "jpeg", gifFrames: 9 })).toEqual({ output_format: "jpeg" })
+  })
+})
+
+describe("Nano Banana 3 formats on the wire (decided 2026-12-19)", () => {
+  const NB3_KEYS = ["aspect_ratio", "background", "prompt", "resolution"]
+
+  it("no format and auto send none: the request every run sent before the setting existed", async () => {
+    const none = await sent("nano-banana-3", undefined, {}, { background: "transparent" })
+    expect(none.keys).toEqual(NB3_KEYS)
+    vi.clearAllMocks()
+    mocks.mockRunKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://r"] } })
+    const auto = await sent("nano-banana-3", undefined, { outputFormat: "auto" }, { background: "transparent" })
+    expect(auto.keys).toEqual(NB3_KEYS)
+  })
+
+  it("PNG, JPEG and WebP are sent as named, PNG included (auto is its default, not PNG)", async () => {
+    for (const outputFormat of ["png", "jpeg", "webp"]) {
+      vi.clearAllMocks()
+      mocks.mockRunKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://r"] } })
+      const { input, keys } = await sent("nano-banana-3", undefined, { outputFormat }, { background: "opaque" })
+      expect(keys, outputFormat).toEqual([...NB3_KEYS, "output_format"].sort())
+      expect(input.output_format).toBe(outputFormat)
+    }
+  })
+
+  it("an edit sends the format beside its images", async () => {
+    const { input, keys } = await sent("nano-banana-3", ["https://a.png"], { outputFormat: "webp" })
+    expect(keys).toEqual(["aspect_ratio", "image_input", "output_format", "prompt", "resolution"])
+    expect(input.output_format).toBe("webp")
+  })
+
+  it("a format it does not write (a GIF) is not sent", async () => {
+    const { keys } = await sent("nano-banana-3", undefined, { outputFormat: "gif", gifFrames: 9 })
+    expect(keys).toEqual(["aspect_ratio", "prompt", "resolution"])
+  })
+})
+
+describe("the worker's format params", () => {
+  it("the model's own default sends nothing: PNG on most models, auto on Nano Banana 3", () => {
+    expect(outputFormatParams({ outputFormat: "png" }, "gpt-image-2-6-flare")).toEqual({})
+    expect(outputFormatParams({ outputFormat: "png" }, undefined)).toEqual({})
+    expect(outputFormatParams({ outputFormat: "auto" }, "nano-banana-3")).toEqual({})
+    expect(outputFormatParams({ outputFormat: "png" }, "nano-banana-3")).toEqual({ output_format: "png" })
+    expect(outputFormatParams({ outputFormat: "jpeg" }, "nano-banana-3")).toEqual({ output_format: "jpeg" })
   })
 })

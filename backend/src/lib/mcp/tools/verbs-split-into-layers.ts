@@ -13,8 +13,11 @@ import {
   LAYER_SPLIT_DEFAULT_SIZE,
   LAYER_SPLIT_MAX_LAYERS,
   LAYER_SPLIT_MODELS,
+  LAYER_SPLIT_NB3_ASPECT_RATIOS,
   LAYER_SPLIT_NB3_DEFAULT_RESOLUTION,
   LAYER_SPLIT_NB3_HOLD_IMAGES,
+  LAYER_SPLIT_NB3_LAYERS,
+  LAYER_SPLIT_NB3_LAYER_PROMPTS,
   LAYER_SPLIT_NB3_RESOLUTIONS,
   LAYER_SPLIT_PROMPT_MAX,
   LAYER_SPLIT_SIZES,
@@ -47,7 +50,7 @@ export function splitIntoLayersDescription(nodeType: string): string {
     "`width`/`height` are the layer file's own pixels — a layer is cropped to its element, so scale it to its `box` to put it back. No element found: the base only. " +
     `Price (default run, ${layers.default} layers at ${LAYER_SPLIT_DEFAULT_SIZE}): ${creditHint(nodeType)}. ` +
     "A run holds the price of max_layers + 1 images at its size (2K and auto above 1K and 1.5K) and is charged only for the images it returns. " +
-    `\`model\` nano-banana-3 (default seedream-5.5, all above): \`resolution\` replaces max_layers and size; it picks the layer count, every layer is full-canvas (\`box\` the whole picture, no name), charged per image returned, at most ${LAYER_SPLIT_NB3_HOLD_IMAGES}.`
+    `\`model\` nano-banana-3 (default seedream-5.5, all above): \`resolution\` replaces max_layers and size; \`num_layers\` or \`layer_prompts\` fix the layer count, else it picks; every layer is full-canvas (\`box\` the whole picture, no name), charged per image returned, at most that count (else ${LAYER_SPLIT_NB3_HOLD_IMAGES}).`
   )
 }
 
@@ -67,6 +70,17 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         prompt: z.string().max(LAYER_SPLIT_PROMPT_MAX).optional().describe("What to separate."),
         model: z.enum(LAYER_SPLIT_MODELS).optional().describe("Default seedream-5.5."),
         resolution: z.enum(LAYER_SPLIT_NB3_RESOLUTIONS).optional().describe(`nano-banana-3 only. Default ${LAYER_SPLIT_NB3_DEFAULT_RESOLUTION}.`),
+        aspect_ratio: z.enum(LAYER_SPLIT_NB3_ASPECT_RATIOS).optional().describe("nano-banana-3 only. Default auto."),
+        num_layers: z
+          .union([z.number().int().min(LAYER_SPLIT_NB3_LAYERS.min).max(LAYER_SPLIT_NB3_LAYERS.max), z.literal("auto")])
+          .optional()
+          .describe("nano-banana-3 only: layers with the background. Default auto."),
+        layer_prompts: z
+          .array(z.string().min(1).max(LAYER_SPLIT_NB3_LAYER_PROMPTS.maxChars))
+          .min(LAYER_SPLIT_NB3_LAYER_PROMPTS.min)
+          .max(LAYER_SPLIT_NB3_LAYER_PROMPTS.max)
+          .optional()
+          .describe("nano-banana-3 only: one per layer, background first; num_layers auto or their count."),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -90,6 +104,9 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         ...(args.size ? { size: args.size } : {}),
         ...(args.model ? { provider: args.model } : {}),
         ...(args.resolution ? { resolution: args.resolution } : {}),
+        ...(args.aspect_ratio ? { aspectRatio: args.aspect_ratio } : {}),
+        ...(args.num_layers !== undefined ? { numLayers: args.num_layers } : {}),
+        ...(args.layer_prompts ? { layerPrompts: args.layer_prompts } : {}),
         ...(prompt ? { prompt } : {}),
         mcp_client: session.clientName,
         userId: session.userId,

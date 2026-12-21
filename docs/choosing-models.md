@@ -100,6 +100,7 @@ Text-to-image, image-to-image, editing, upscaling, and background removal. For e
 | Nano Banana 3 | Google | Premium | 22<!-- credits: nano-banana-3 --> | t2i, i2i | Google's newest Nano Banana for generation and editing — up to 14 references, a transparent or opaque background, and output up to 8K. |
 | Seedream 5.5 (I2I) | Bytedance | Premium | 22<!-- credits: seedream-5-5-i2i --> | i2i | Seedream 5.5 edits - change what you ask, round after round, and the rest of the picture stays as it was. Up to 10 input images, priced per image; a transparent background, PNG or JPEG, at 1K, 1.5K, 2K (the default) or 3K. |
 | Wan 2.7 | Alibaba | Premium | 22<!-- credits: wan-2.7 --> | t2i | Wan 2.7 text-to-image — 1K/2K/4K, up to 9 optional style/character reference images. |
+| Nano Banana 3 Upscale | Google | Premium | 25<!-- credits: nano-banana-3-upscale --> | upscale | Upscales one PNG or JPEG to 2K, 4K or 8K while keeping its composition and aspect ratio. No prompt. Priced by the target size. |
 | Flux 2 Pro (Safety Tolerance) | Black Forest Labs | Premium | 26<!-- credits: flux-2-pro --> | t2i, i2i | BFL Flux 2 Pro flagship via Replicate. Accepts up to 4 reference images. |
 | Flux Kontext Max | Black Forest Labs | Premium | 28<!-- credits: flux-kontext-max --> | t2i, edit | Premium Kontext — highest fidelity context-aware edits. |
 | Topaz Image Upscale | Topaz | Premium | 28<!-- credits: topaz-image-upscale --> | upscale | High-quality image upscale at 1x (enhance only), 2x or 4x. Best for production-ready output. |

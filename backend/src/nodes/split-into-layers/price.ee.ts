@@ -12,8 +12,11 @@
 //
 // Nano Banana 3 (the node's second model) is priced per image returned:
 // `nano-banana-3-layers:<resolution>` is ONE image and `…:x<N>` is N times it.
-// A run holds `:x10` (LAYER_SPLIT_NB3_HOLD_IMAGES) and settles on the images it
-// stored, never above the hold. To reprice: change a resolution's ten rows
+// A run holds `:x<N>`: N is its layer count (3 to 6, the background included)
+// when one is set, else its number of layer descriptions, else 10
+// (LAYER_SPLIT_NB3_HOLD_IMAGES, the model deciding the count) — decided
+// 2026-12-19, every row already priced. It settles on the images it stored,
+// never above the hold. To reprice: change a resolution's ten rows
 // here (each N × the one-image row; price.test.ts holds them to it), the seed
 // in a new migration (`seed_model_price`), and the docs page's figures.
 import { layerSplitHoldCreditId } from "@nodaro/render-rules"

@@ -161,6 +161,35 @@ describe("media split-layers command", () => {
     expect(mocks.splitIntoLayers).not.toHaveBeenCalled()
   })
 
+  it("sends Nano Banana 3's --aspect-ratio, --num-layers and each --layer-prompt in order", async () => {
+    mocks.splitIntoLayers.mockResolvedValueOnce({ jobId: "j-layers" })
+    await runCmd("media", "split-layers", "https://x/shop.png", "--model", "nano-banana-3", "--aspect-ratio", "4:3", "--num-layers", "3", "--layer-prompt", "the street", "--layer-prompt", "the baker", "--layer-prompt", "the croissants", "--json")
+    expect(mocks.splitIntoLayers).toHaveBeenCalledWith({
+      imageUrl: "https://x/shop.png",
+      provider: "nano-banana-3",
+      aspectRatio: "4:3",
+      numLayers: 3,
+      layerPrompts: ["the street", "the baker", "the croissants"],
+    }, {})
+    mocks.splitIntoLayers.mockResolvedValueOnce({ jobId: "j-layers" })
+    await runCmd("media", "split-layers", "https://x/shop.png", "--model", "nano-banana-3", "--num-layers", "auto", "--json")
+    expect(mocks.splitIntoLayers).toHaveBeenLastCalledWith({ imageUrl: "https://x/shop.png", provider: "nano-banana-3", numLayers: "auto" }, {})
+  })
+
+  it.each([
+    ["an --aspect-ratio the API does not take", ["--aspect-ratio", "7:5"], "--aspect-ratio"],
+    ["--num-layers 2", ["--num-layers", "2"], "--num-layers"],
+    ["--num-layers 7", ["--num-layers", "7"], "--num-layers"],
+    ["two --layer-prompt", ["--layer-prompt", "a", "--layer-prompt", "b"], "--layer-prompt"],
+    ["a blank --layer-prompt", ["--layer-prompt", "a", "--layer-prompt", " ", "--layer-prompt", "c"], "--layer-prompt 2 is empty"],
+    ["a --layer-prompt past 500 characters", ["--layer-prompt", "a", "--layer-prompt", "b", "--layer-prompt", "x".repeat(501)], "--layer-prompt 3"],
+    ["--num-layers that is not the number of --layer-prompt", ["--num-layers", "4", "--layer-prompt", "a", "--layer-prompt", "b", "--layer-prompt", "c"], "--num-layers must be auto or 3"],
+  ])("refuses %s before calling the API", async (_name, flags, message) => {
+    await expect(runCmd("media", "split-layers", "https://x/shop.png", "--model", "nano-banana-3", ...flags)).rejects.toThrow("process.exit(1)")
+    expect(vi.mocked(warn)).toHaveBeenCalledWith(expect.stringContaining(message))
+    expect(mocks.splitIntoLayers).not.toHaveBeenCalled()
+  })
+
   it("--watch polls the job to its end", async () => {
     mocks.splitIntoLayers.mockResolvedValueOnce({ jobId: "j-layers" })
     mocks.jobsGet.mockResolvedValueOnce({
@@ -982,7 +1011,7 @@ describe("docs/cli.md covers the media command surface", () => {
     const line = synopsisOf("split-layers") ?? ""
     const sub = mediaCommand().commands.find((c) => c.name() === "split-layers")
     const flags = (sub?.options ?? []).map((o) => o.long).filter((f): f is string => !!f && f !== "--profile")
-    expect(flags).toEqual(expect.arrayContaining(["--max-layers", "--size", "--prompt", "--session", "--idempotency-key"]))
+    expect(flags).toEqual(expect.arrayContaining(["--max-layers", "--size", "--prompt", "--aspect-ratio", "--num-layers", "--layer-prompt", "--session", "--idempotency-key"]))
     for (const flag of flags) expect(line).toContain(`[${flag}`)
     expect(line).toContain("--size 1K|1.5K|2K|auto")
   })

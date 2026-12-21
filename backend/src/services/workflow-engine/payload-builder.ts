@@ -146,6 +146,8 @@ import {
   pixverseExtendQuality,
   resolveTopazUpscale,
   resolveUpscaleFactor,
+  NANO_BANANA_3_UPSCALE_MODEL_ID,
+  nanoBanana3UpscaleResolution,
   resolveNormalizedImageGen,
   imageFormatInputOf,
   sunoMashupCreditId,
@@ -4015,17 +4017,23 @@ function buildPayloadOf(
       const topaz = provider === "topaz-image-upscale"
         ? resolveTopazUpscale({ upscaleFactor: data.upscaleFactor as string | undefined, targetResolution })
         : undefined
+      // Nano Banana 3 Upscale: its target size as its run renders it (2K when
+      // none is named), priced and sent alike, as the route does.
+      const sentTargetResolution = provider === NANO_BANANA_3_UPSCALE_MODEL_ID
+        ? nanoBanana3UpscaleResolution(targetResolution)
+        : targetResolution
       return {
         jobName: "edit-image",
         queueName: "video-generation",
-        modelIdentifier: buildCreditModelIdentifier(provider, undefined, undefined, undefined, topaz ? topaz.creditTier : targetResolution),
+        modelIdentifier: buildCreditModelIdentifier(provider, undefined, undefined, undefined, topaz ? topaz.creditTier : sentTargetResolution),
         payload: {
           jobId,
           imageUrl: resolvedInputs.imageUrl,
           provider,
-          // As the edit-image case above: Recraft's own value as given, never an 8.
+          // As the edit-image case above: Recraft's own value as given, never an 8
+          // (none on Nano Banana 3 Upscale, whose lever is its size).
           upscaleFactor: resolveUpscaleFactor(provider, { upscaleFactor: data.upscaleFactor, targetResolution }),
-          targetResolution,
+          targetResolution: sentTargetResolution,
           usageLogId,
         },
       }

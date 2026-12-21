@@ -70,7 +70,7 @@ export function routedContentCheckBlock(err: unknown): ContentCheckBlockedError 
  * and an answered text goes back into the same object, in a copy.
  */
 export interface SendCheckFields {
-  /** Free text: a string. */
+  /** Free text: a string, or a list of strings (each item its own text, answered back into its own place). */
   readonly texts?: readonly string[]
   /** An input picture: an address, or a list of them. */
   readonly images?: readonly string[]
@@ -121,6 +121,8 @@ interface TextSlot {
   readonly key: string
   /** For a `list[].field` key: the list's key, the object's index and the field. */
   readonly nested?: { readonly list: string; readonly index: number; readonly field: string }
+  /** For a key whose value is a list of strings: the item's index in it. */
+  readonly index?: number
 }
 
 const isUrl = (v: unknown): v is string => typeof v === "string" && /^https?:\/\//i.test(v.trim())
@@ -145,6 +147,15 @@ export function sendCheckItems(input: Readonly<Record<string, unknown>>, fields:
   const slots: TextSlot[] = []
   for (const key of fields.texts ?? []) {
     for (const { value: text, nested } of readKey(input, key)) {
+      // A list of strings (Nano Banana 3's `layer_prompts`): one text per item.
+      if (!nested && Array.isArray(text)) {
+        text.forEach((item, index) => {
+          if (typeof item !== "string" || item.trim() === "") return
+          items.push({ kind: "text", role: key, text: item })
+          slots.push({ key, index })
+        })
+        continue
+      }
       if (typeof text !== "string" || text.trim() === "") continue
       items.push({ kind: "text", role: key, text })
       slots.push(nested ? { key, nested } : { key })
@@ -173,6 +184,14 @@ export function withSlotTexts<T extends Record<string, unknown>>(input: T, slots
   slots.forEach((slot, i) => {
     const text = texts[i]
     if (typeof text !== "string") return
+    if (slot.index !== undefined) {
+      const list = sent[slot.key]
+      if (!Array.isArray(list) || list[slot.index] === text) return
+      const copy = [...list]
+      copy[slot.index] = text
+      sent = { ...sent, [slot.key]: copy }
+      return
+    }
     if (!slot.nested) {
       if (text !== sent[slot.key]) sent = { ...sent, [slot.key]: text }
       return

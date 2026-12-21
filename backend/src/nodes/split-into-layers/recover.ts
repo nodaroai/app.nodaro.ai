@@ -7,7 +7,7 @@
 // stall re-pick, lib/reconcile/kie.ts) calls it with the same inputs, read
 // back from the job's saved task and `input_data`, so a recovered job is
 // delivered and charged exactly as the worker would have delivered it.
-import { LAYER_SPLIT_MAX_IMAGES, layerSplitModel, layerSplitNb3Resolution, layerSplitRunImagesHeld, layerSplitSettledCreditId } from "@nodaro/render-rules"
+import { layerSplitModel, layerSplitNb3Resolution, layerSplitRunImagesDelivered, layerSplitSettledCreditId } from "@nodaro/render-rules"
 import { creditIdBaseCredits } from "../../lib/credit-id-base.js"
 import { finalizeJobWithMedia, type FinalizeClaimant, type FinalizeOutcome } from "../../lib/job-finalize.js"
 import { isPostProcessingError } from "../../lib/post-processing-error.js"
@@ -24,16 +24,21 @@ export const LAYER_STORE_ATTEMPTS = 3
 
 /**
  * A run's settings as its job carries them, unread: `provider` (absent on a
- * Seedream run), `maxLayers` and `size` (Seedream) or `resolution` (Nano
- * Banana 3), off the worker's queue payload or off `jobs.input_data` (the
+ * Seedream run), `maxLayers` and `size` (Seedream) or `resolution`,
+ * `aspectRatio`, `numLayers` and `layerPrompts` (Nano Banana 3, each absent
+ * when not set), off the worker's queue payload or off `jobs.input_data` (the
  * route and the workflow payload write them, normalized). `deliverLayerSplit`
- * reads them — one reading for both callers.
+ * reads them — one reading for both callers — so the settle reads the images
+ * held from the same layer count the hold was named from.
  */
 export type LayerSplitSettings = {
   readonly provider?: unknown
   readonly maxLayers: unknown
   readonly size: unknown
   readonly resolution?: unknown
+  readonly aspectRatio?: unknown
+  readonly numLayers?: unknown
+  readonly layerPrompts?: unknown
 }
 
 /** The settings a job carries, picked off its payload or its `input_data`. */
@@ -43,6 +48,9 @@ export function layerSplitSettingsOf(source: Readonly<Record<string, unknown>>):
     size: source.size,
     ...(source.provider !== undefined ? { provider: source.provider } : {}),
     ...(source.resolution !== undefined ? { resolution: source.resolution } : {}),
+    ...(source.aspectRatio !== undefined ? { aspectRatio: source.aspectRatio } : {}),
+    ...(source.numLayers !== undefined ? { numLayers: source.numLayers } : {}),
+    ...(source.layerPrompts !== undefined ? { layerPrompts: source.layerPrompts } : {}),
   }
 }
 
@@ -130,12 +138,15 @@ async function baseStoreRefundable(finalize: Promise<FinalizeOutcome>): Promise<
 export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<FinalizeOutcome> {
   const settings = d.settings
   const nb3 = isNb3LayerSplit(settings)
-  // Seedream: the layers returned, never more than were asked for (more
-  // cannot be charged anyway: the hold caps the commit). Nano Banana 3 decides
-  // its own count: every layer is delivered (up to the node's 99), and the
-  // charge stops at its hold. A run that found no element completes with its
-  // base alone, at the one-image row.
-  const layers = d.result.layers.slice(0, (nb3 ? LAYER_SPLIT_MAX_IMAGES : layerSplitRunImagesHeld(settings)) - 1)
+  // The layers returned, never more than the run was held for (decided
+  // 2026-12-21: layerSplitRunImagesDelivered) — Seedream's Max layers, or the
+  // layers a Nano Banana 3 run names (its layer count, else its number of layer
+  // descriptions), the first ones in the model's order; extras are neither
+  // delivered nor charged. When Nano Banana 3 decides the count itself, every
+  // layer it returns is delivered (up to the node's 99) and the charge stops at
+  // its hold of 10. A run that found no element completes with its base alone,
+  // at the one-image row.
+  const layers = d.result.layers.slice(0, layerSplitRunImagesDelivered(settings) - 1)
   // Recorded only (jobs.provider_cost): the task's own bill, else (Nano Banana
   // 3, billed per image returned) its per-image figure for every image returned.
   const recorded = kieRecoveredCostUsd(d.result.kieCredits)

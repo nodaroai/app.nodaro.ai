@@ -2,15 +2,21 @@
  * Nano Banana 3 layer decomposition on KIE's market lane (Split into Layers'
  * second model): one image in, a background and its layers out.
  *
- *   input = { image_url, resolution?, prompt? }
+ *   input = { image_url, resolution?, prompt?, aspect_ratio?, num_layers?, layer_prompts? }
  *   poll  → JSON.parse(resultJson) = { resultUrls: [...] }
  *
  * `image_url` is one public PNG or JPEG of at most 50 MB (the worker converts
  * anything else first). `prompt` (at most 2,000 characters) names the elements
  * to separate; without it every element gets its own layer. `resolution`
- * (1K, 2K, 4K or 8K; KIE's default 1K) applies to every output image. There is
- * no aspect ratio, background or layer-count parameter: the model decides how
- * many layers it returns.
+ * (1K, 2K, 4K or 8K; KIE's default 1K) applies to every output image, and
+ * `aspect_ratio` (KIE's default `auto`, which usually follows the input) to
+ * every output image too. `num_layers` (3 to 6, or `auto`, the default) is the
+ * TOTAL count, the background included; `layer_prompts` (3 to 6 items of 1 to
+ * 500 characters) describes each layer, the background first; with both,
+ * `num_layers` is `auto` or the number of items. Each of the three is sent only
+ * when set (`auto` is never sent), so a run that sets none sends the request
+ * it always did; with neither a count nor descriptions, the model decides how
+ * many layers it returns (decided 2026-12-19).
  *
  * `resultUrls[0]` is the background with the elements removed (usually a JPEG;
  * the store keys every image by its own bytes, never its extension), then one
@@ -22,6 +28,7 @@
  * KIE bills every returned image at the resolution sent (image-cost.ts
  * `nb3LayersCostUsd`).
  */
+import { LAYER_SPLIT_NB3_LAYER_PROMPTS } from "@nodaro/render-rules"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { probeImageDisplaySize } from "../../lib/image-source-size.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -38,19 +45,34 @@ export interface Nb3LayerDecompositionRequest {
   readonly resolution: "1K" | "2K" | "4K" | "8K"
   /** Which elements to separate; absent = every element on its own layer. */
   readonly prompt?: string
+  /** Every output image's aspect ratio; absent (or `auto`) = the model's default, `auto`. */
+  readonly aspectRatio?: string
+  /** The total layer count, the background included (3 to 6); absent = auto, the model decides. */
+  readonly numLayers?: number
+  /** One description per layer, the background's first (3 to 6); absent = none. */
+  readonly layerPrompts?: readonly string[]
 }
 
-/** The request body's `input` (pure): the prompt only when there is one. */
+/** The request body's `input` (pure): the prompt, the aspect ratio, the layer count and the layer descriptions only when set. */
 export function nb3LayerDecompositionInput(req: Nb3LayerDecompositionRequest): Record<string, unknown> {
   return {
     image_url: req.imageUrl,
     resolution: req.resolution,
     ...(req.prompt ? { prompt: req.prompt } : {}),
+    ...(req.aspectRatio && req.aspectRatio !== "auto" ? { aspect_ratio: req.aspectRatio } : {}),
+    ...(req.numLayers !== undefined ? { num_layers: req.numLayers } : {}),
+    ...(req.layerPrompts && req.layerPrompts.length > 0 ? { layer_prompts: [...req.layerPrompts] } : {}),
   }
 }
 
-/** What a decomposition sends: the picture it splits, and its prompt (the content check's request hook). */
-const NB3_LAYER_DECOMPOSITION_SEND: KieSendCheck = { check: { texts: ["prompt"], images: ["image_url"] } }
+/**
+ * What a decomposition sends: the picture it splits, its prompt and its layer
+ * descriptions, a list of strings, one text per item of at most 500
+ * characters (the content check's request hook).
+ */
+const NB3_LAYER_DECOMPOSITION_SEND: KieSendCheck = {
+  check: { texts: ["prompt", "layer_prompts"], images: ["image_url"], maxChars: { layer_prompts: LAYER_SPLIT_NB3_LAYER_PROMPTS.maxChars } },
+}
 
 /** Decompose one image and poll the task to its end. Every failure is the client's sanitized error (refunded by the worker's failure path). */
 export async function runNb3LayerDecomposition(req: Nb3LayerDecompositionRequest, reconcileOpts?: ReconcileOpts): Promise<LayerDecompositionResult> {

@@ -123,6 +123,7 @@
  "nano-banana-2-1": "character creature face generate-image location modify-image object reference-board",
  "nano-banana-2-lite": "character creature face generate-image location modify-image object reference-board",
  "nano-banana-3": "character creature face generate-image location modify-image object reference-board",
+ "nano-banana-3-upscale": "upscale-image",
  "nano-banana-edit": "modify-image",
  "nano-banana-pro": "character creature face generate-image location modify-image object reference-board",
  "nemotron-3-5-transcribe": "transcribe",

@@ -304,6 +304,16 @@ describe("fields in a list (`list[].field`)", () => {
     expect(input).toEqual(frozen)
     expect(withSlotTexts(input, slots, ["a hall", "first line", "third line"])).toBe(input)
   })
+
+  it("a list of strings is one text per item, each answered back into its place", () => {
+    const list = { prompt: "split", layer_prompts: ["the room", " ", "the lamp"] }
+    const { items, slots } = sendCheckItems(list, { texts: ["prompt", "layer_prompts"] })
+    expect(items.map((i) => i.kind === "text" && i.text)).toEqual(["split", "the room", "the lamp"])
+    const sent = withSlotTexts(list, slots, ["split", "the room", "the desk lamp"])
+    expect(sent).toEqual({ prompt: "split", layer_prompts: ["the room", " ", "the desk lamp"] })
+    expect(list.layer_prompts).toEqual(["the room", " ", "the lamp"])
+    expect(withSlotTexts(list, slots, ["split", "the room", "the lamp"])).toBe(list)
+  })
 })
 
 describe("a declared limit on a text", () => {

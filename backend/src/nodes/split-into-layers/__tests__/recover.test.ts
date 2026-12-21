@@ -306,6 +306,17 @@ describe("split-into-layers: the reconcile finishes the job from its saved task"
     expect(lane.refund).not.toHaveBeenCalled()
   })
 
+  it("a Nano Banana 3 job with a layer count is recovered capped at that count, read off its input_data as the hold was", async () => {
+    const nb3Input = buildJobInputData({ imageUrl: "https://r2/in.png", provider: "nano-banana-3", resolution: "2K", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] }, descriptor.type)
+    db.state.inputData = nb3Input
+    // The model returned one layer more than asked for: only the 3 images held are delivered (the background and the first 2 layers), charged the hold.
+    kie.poll.mockResolvedValue({ ...RECORD, resultJson: JSON.stringify({ resultUrls: ["https://kie/bg.jpg", "https://kie/a.png", "https://kie/b.png", "https://kie/c.png"] }), rawRecordInfo: { code: 200, data: {} } })
+    await reconcileKieJob({ ...savedRow(), input_data: nb3Input })
+    expect(completedFields().output_data.layers).toHaveLength(2)
+    expect(lane.base).toHaveBeenCalledWith("nano-banana-3-layers:2K:x3")
+    expect(committedCredits()).toBe(66)
+  })
+
   it("the delivery is one function: the unit's one finalize call is in it, and the worker and the recovery both call it", () => {
     const src = (f: string) => readFileSync(join(__dirname, "..", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
     const files = ["worker.ts", "recover.ts", "route.ts", "payload.ts"]

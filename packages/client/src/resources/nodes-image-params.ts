@@ -11,7 +11,7 @@ import type {
   ImageAspectRatio,
   ImageBackground,
   ImageEditProvider,
-  ImageOutputFormat,
+  ImageOutputFormatRequest,
   ImageSvgLevel,
   ImageEditTargetResolution,
   ImageQuality,
@@ -64,10 +64,12 @@ export interface ImageToImageParams extends GenerationSessionParams {
    * The file the run writes, on the models that list `outputFormats`:
    * `png` (the default), `jpeg`, `webp`, `gif` (an animation of square frames,
    * 512 pixels a side: the ratio and size do not apply) or `svg` (a vector
-   * drawing). A transparent background is kept only in `png` and `webp`. A GIF
-   * or an SVG takes no mask. What changed is said in `adjustments`.
+   * drawing), or `auto` (Nano Banana 3's default: the model writes a JPEG, or a
+   * PNG when the background is transparent). A transparent background is kept
+   * only in `png`, `webp` and `auto`. A GIF or an SVG takes no mask. What
+   * changed is said in `adjustments`.
    */
-  outputFormat?: ImageOutputFormat
+  outputFormat?: ImageOutputFormatRequest
   /** A GIF's frames, 2–16 (9 by default); read only with `outputFormat: "gif"`. */
   gifFrames?: number
   /** How long each GIF frame shows, in ms: 20–2000 in steps of 10 (200 by default); read only with `outputFormat: "gif"`. */
@@ -131,9 +133,15 @@ export interface EditImageCommonParams extends GenerationSessionParams {
    * The upscale factor. `topaz-image-upscale`: 1, 2 or 4, and it wins over
    * `targetResolution`. `nodaro-image-upscale`: 1, 2, 4 or 8 (default 2; 1 enhances
    * at the same size) — a factor the model does not take is a `400 validation_error`.
+   * `nano-banana-3-upscale` takes none (its lever is `targetResolution`).
    */
   upscaleFactor?: UpscaleFactor
-  /** The upscalers' output tier. On `topaz-image-upscale` it maps to a factor (2K → 2, 4K and 8K → 4) when `upscaleFactor` is absent. `nodaro-image-upscale` ignores it: its price follows the output's size. */
+  /**
+   * The upscalers' output tier. On `nano-banana-3-upscale` it is the target
+   * size (2K by default) and its price. On `topaz-image-upscale` it maps to a
+   * factor (2K → 2, 4K and 8K → 4) when `upscaleFactor` is absent.
+   * `nodaro-image-upscale` ignores it: its price follows the output's size.
+   */
   targetResolution?: ImageEditTargetResolution
   /** Corrected per model; dropped for the models that take none (the upscalers, background removal, the Grok task ops). */
   aspectRatio?: ImageAspectRatio

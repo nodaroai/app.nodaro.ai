@@ -50,6 +50,8 @@ import {
   IMAGE_QUALITY_OPTIONS,
   defaultQualityFor,
   writesGif,
+  imageFormatFailSafe,
+  type ImageFormatNodeLevers,
   REFERENCE_BOARD_PROVIDER_OPTIONS,
   VIDEO_GEN_MODELS,
   GVP_PROVIDERS,
@@ -501,6 +503,22 @@ const lipSyncProviderControl = (): QuickConfigControl => ({
 const upscaleImageProviderControl = (): QuickConfigControl => ({
   ...providerControl(UPSCALE_IMAGE_MODELS),
   write: (value, data) => ({ provider: value, ...(data ? upscaleFactorSnapPatch(value, data) : undefined) }),
+})
+
+/** An image model dropdown on a node that writes a file format (Generate Image,
+ *  Modify Image). The user's choice also writes the config panel's format
+ *  fail-safe for the new model (`imageFormatFailSafe`, Provider Enum Sync 12b):
+ *  a format it does not write is cleared, a GIF's / an SVG's levers move into
+ *  its range, a transparent background becomes auto with a format that cannot
+ *  keep it. A format the new model also writes is kept, as the panel keeps it
+ *  (decided 2026-12-19). The fail-safe snap calls `write` without data and so
+ *  writes the provider alone. */
+const imageFormatProviderControl = (
+  list: ReadonlyArray<{ readonly value: string | number; readonly label: string }>,
+  runsAs?: string,
+): QuickConfigControl => ({
+  ...providerControl(list, runsAs),
+  write: (value, data) => ({ provider: value, ...(data ? imageFormatFailSafe(value, data as ImageFormatNodeLevers) : undefined) }),
 })
 
 /** Text-to-speech model dropdown. The user's choice also clears the voice
@@ -1102,12 +1120,10 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
   // ── Generate Image (bespoke toolbar — model / aspect / resolution) ──
   "generate-image": [
     {
-      field: "provider",
-      ariaLabel: tx("field.model"),
-      icon: Sparkles,
+      // The format the new model does not write is cleared with the choice.
+      ...imageFormatProviderControl(IMAGE_GEN_MODELS),
       // Clearing `providers` on change collapses multi-provider mode to single.
       additionalClear: ["providers"],
-      options: toOptions(IMAGE_GEN_MODELS),
     },
     {
       field: "aspectRatio",
@@ -1448,7 +1464,7 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
   ],
   // `edit-image` / `image-to-image` are legacy types folded into `modify-image`
   // (not creatable, never mounted) — no quick-config entry; guard test enforces.
-  "modify-image": [providerControl(MODIFY_IMAGE_MODELS, IMAGE_MODEL_ROLE_DEFAULTS.edit)],
+  "modify-image": [imageFormatProviderControl(MODIFY_IMAGE_MODELS, IMAGE_MODEL_ROLE_DEFAULTS.edit)],
   "upscale-image": [upscaleImageProviderControl()],
   "video-to-video": [providerControl(VIDEO_V2V_MODELS, DEFAULT_VIDEO_TO_VIDEO_PROVIDER), v2vResolutionControl(), seedanceDraftControl("v2vResolution", DEFAULT_VIDEO_TO_VIDEO_PROVIDER)],
   // SwitchX (Beeble) — mirrors Generate Video's strip: mode · keyframe (select-only)

@@ -37,7 +37,7 @@ const REFERENCE_CONVERSION_CONCURRENCY = 4
 
 // Models that need output_format forced to "png" (legacy Nano Banana family).
 // Nano Banana 2 and 2.1 use their own output_format from extraParams (jpg default), and Nano Banana 3
-// has none (its field list drops it), so they are NOT included.
+// sends the request's own format (its `inputFieldsByFormat`), so they are NOT included.
 const FORCE_PNG_OUTPUT_PROVIDERS = new Set([
   "nano-banana", "nano-banana-pro", "nano-banana-edit",
 ])
@@ -274,6 +274,27 @@ function inputImageSideCap(modelConfig: KieModelConfig, maskHeld: boolean): numb
 }
 
 /**
+ * What the model's API takes an input picture file at, for
+ * `ensureImageForProvider`: its byte cap (`maxInputImageBytes`, else the
+ * chokepoint's 10 MB), the limits it refuses outside (`inputImageLimits`), and
+ * that declaration's shortest side as the input step's `minDimension`, which
+ * enlarges a smaller picture to it (decided 2026-11-22). Nothing for a model
+ * that declares neither.
+ */
+export function inputImageFileRules(modelConfig: KieModelConfig): {
+  maxBytes?: number
+  inputLimits?: KieModelConfig["inputImageLimits"]
+  minDimension?: number
+} {
+  const limits = modelConfig.inputImageLimits
+  return {
+    ...(modelConfig.maxInputImageBytes !== undefined ? { maxBytes: modelConfig.maxInputImageBytes } : {}),
+    ...(limits ? { inputLimits: limits } : {}),
+    ...(limits?.minSide !== undefined ? { minDimension: limits.minSide } : {}),
+  }
+}
+
+/**
  * Keeps a request inside a strict schema: removes every key a model with an
  * explicit field list does not take, and every input image past the most it
  * accepts. The source is first, so what goes is the last references; the price
@@ -293,19 +314,25 @@ function keepDeclaredInputFields(modelConfig: KieModelConfig, input: Record<stri
   }
 }
 
-/** The keys this request may carry: the list for its output format (no format is PNG), else the model's one list. */
+/**
+ * The keys this request may carry: the list for its output format, else the
+ * list of the format it writes when none is sent (`auto` where the model lists
+ * it, Nano Banana 3; else PNG), else the model's one list.
+ */
 function declaredInputFields(modelConfig: KieModelConfig, input: Record<string, unknown>): readonly string[] | undefined {
   const byFormat = modelConfig.inputFieldsByFormat
   if (!byFormat) return modelConfig.inputFields
-  const format = typeof input.output_format === "string" ? input.output_format : "png"
-  return byFormat[format] ?? byFormat.png ?? modelConfig.inputFields
+  const format = typeof input.output_format === "string" ? input.output_format : undefined
+  return (format !== undefined ? byFormat[format] : undefined) ?? byFormat.auto ?? byFormat.png ?? modelConfig.inputFields
 }
 
 /**
  * A model that writes several formats (`inputFieldsByFormat`, GPT Image 2.6)
  * gets its GIF and SVG levers in its own schema's shape. Mutates `input`:
- *  - PNG, or a format this model does not write, sends no `output_format`, so
- *    the request is exactly what it was before formats existed;
+ *  - its default format (the one whose field list has no `output_format`:
+ *    PNG, or Nano Banana 3's `auto`), or a format this model does not write,
+ *    sends no `output_format`, so the request is exactly what it was before
+ *    formats existed;
  *  - a GIF sends its frame `size` where the schema has one (512x512, a
  *    prompt's GIF; an edit's schema has none), and its frame count as a string
  *    where the schema wants one (Economy);
@@ -319,9 +346,10 @@ export function applyOutputFormat(modelConfig: KieModelConfig, input: Record<str
   delete input.svg_level
   if (!byFormat) return
   const format = typeof input.output_format === "string" ? input.output_format : undefined
-  if (format === undefined || format === "png" || !byFormat[format]) {
-    if (format !== undefined && format !== "png") {
-      console.warn(`[KIE.ai] ${modelConfig.model} does not write ${format}: sending a PNG request`)
+  const fields = format !== undefined ? byFormat[format] : undefined
+  if (format === undefined || !fields?.includes("output_format")) {
+    if (format !== undefined && !fields) {
+      console.warn(`[KIE.ai] ${modelConfig.model} does not write ${format}: sending a request with no format`)
     }
     delete input.output_format
     return
@@ -490,6 +518,7 @@ export class KieImageProvider
           preferLossless: true,
           preserveGeometry: callerMask,
           maxDimension: inputImageSideCap(modelConfig, callerMask),
+          ...inputImageFileRules(modelConfig),
         })
       // Kling Image 4.0 prepares a few at a time: each conversion decodes the
       // whole picture, and its request may carry up to 40 (10 subjects of 4
@@ -995,8 +1024,10 @@ export class KieImageProvider
       ...extraParams,
     }
 
-    // Nano Banana family supports output_format parameter
-    if (provider.startsWith("nano-banana") && provider !== "nano-banana-2" && provider !== "nano-banana-2-1" && provider !== "nano-banana-3") {
+    // The legacy Nano Banana edits are sent a PNG request; every other model
+    // (Nano Banana 2, 2.1 and 3, and Nano Banana 3 Upscale among them) keeps
+    // its own format setting.
+    if (FORCE_PNG_OUTPUT_PROVIDERS.has(provider)) {
       input.output_format = "png"
     }
 
@@ -1033,6 +1064,10 @@ export class KieImageProvider
           // it — that would edit the wrong region and look like a model bug.
           preserveGeometry: typeof input.mask_url === "string" && input.mask_url.length > 0,
           maxDimension: inputImageSideCap(modelConfig, typeof input.mask_url === "string" && input.mask_url.length > 0),
+          // The model's own byte cap and the limits its API takes a picture at
+          // (Nano Banana 3 Upscale: 50 MB; the longest side, pixels and shape
+          // refused outside, the shortest side enlarged to; decided 2026-12-19).
+          ...inputImageFileRules(modelConfig),
         })
 
     // Same resolution-key rule as generateImage (models.ts `resolutionParam`).

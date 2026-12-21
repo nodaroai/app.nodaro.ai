@@ -662,8 +662,9 @@ export interface ModelCatalogEntryFields {
    */
   backgroundOnlyAtTransparentResolution?: true
   /**
-   * The files this image model can write (`png`, `jpeg`, `webp`, `gif`, `svg`),
-   * the first being what it writes when none is named. Absent: a single format,
+   * The files this image model can write (`png`, `jpeg`, `webp`, `gif`, `svg`,
+   * or `auto`, the model's own pick), the first being what it writes when none
+   * is named (`defaultOutputFormatOf`). Absent: a single format,
    * not a setting, and a value sent is dropped. With `gif` the aspect ratio and
    * size do not apply (a GIF is square, `IMAGE_GIF_FRAME_SIZE` a frame), and a
    * transparent background is only kept with `png` and `webp`
@@ -1067,6 +1068,10 @@ const SEEDREAM_5_5_I2I_RATIOS = ["auto", ...SEEDREAM_RATIOS] as const
 // moves it to auto with JPEG), and PNG (its default) or JPEG.
 const SEEDREAM_5_5_BACKGROUNDS = ["auto", "opaque", "transparent"] as const
 const SEEDREAM_5_5_FORMATS = ["png", "jpeg"] as const
+// Nano Banana 3's files (docs.kie.ai/market/google/nano-banana-3 `output_format`):
+// `auto`, its own default, first (IMAGE_OUTPUT_FORMAT_AUTO), then PNG, JPEG and
+// WebP (its `jpg` is the same file as `jpeg`).
+const NANO_BANANA_3_FORMATS = ["auto", "png", "jpeg", "webp"] as const
 // FLUX 3 Klein (docs.kie.ai/market/flux3/klein-text-to-image + klein-edit-image):
 // both endpoints list the same nine ratios, 1:1 first (the text-to-image
 // default). The edit adds "auto", its own default (the first image's shape),
@@ -1233,6 +1238,11 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
     defaultResolution: "1K",
     backgrounds: NANO_BANANA_3_BACKGROUNDS,
+    // Auto first: a run that names no format sends none, and the model writes
+    // a JPEG, or a PNG when the background is transparent, as every run did
+    // before the setting existed (decided 2026-12-19). PNG, JPEG and WebP are
+    // sent as named; WebP keeps a transparent background. No extra charge.
+    outputFormats: NANO_BANANA_3_FORMATS,
     // Its one image_input list takes 14 images in all, a source or base image
     // counted: a 15th is refused before the hold on every kind of run, never
     // sent to fail at the provider.
@@ -2719,6 +2729,28 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "nodaro-image-upscale:4K", credits: 10, note: "output up to 16,777,216 pixels (4096 × 4096)" },
       { identifier: "nodaro-image-upscale:8K", credits: 30, note: "output up to 67,108,864 pixels (8192 × 8192)" },
       { identifier: "nodaro-image-upscale", credits: 30, note: "held when the image's size cannot be read before the run; the output's tier is charged" },
+    ],
+  },
+  "nano-banana-3-upscale": {
+    id: "nano-banana-3-upscale",
+    kind: "image",
+    modes: ["upscale"] as const,
+    family: "Google",
+    maker: "google",
+    label: "Nano Banana 3 Upscale",
+    series: "Nano Banana",
+    description: "Upscales one PNG or JPEG to 2K, 4K or 8K while keeping its composition and aspect ratio. No prompt. Priced by the target size.",
+    useCases: ["upscale", "high-res", "utility"],
+    features: ["reference-image"],
+    // Its one lever is the target size, sent as the provider's `resolution`
+    // (docs.kie.ai/market/google/nano-banana-3-upscale): the Upscale Image
+    // node's `targetResolution`, 2K by default (`nanoBanana3UpscaleResolution`).
+    resolutions: ["2K", "4K", "8K"],
+    // The same prices as Nano Banana 3's own rows at these sizes (decided 2026-12-19).
+    pricing: [
+      { identifier: "nano-banana-3-upscale", credits: 22, note: "2K default" },
+      { identifier: "nano-banana-3-upscale:4K", credits: 31, note: "4K" },
+      { identifier: "nano-banana-3-upscale:8K", credits: 61, note: "8K" },
     ],
   },
 }
@@ -6270,8 +6302,23 @@ export const IMAGE_GIF_FRAME_SIZE = 512
 /** The output formats that take no inpainting mask: the image routes refuse a mask with them (a 400). */
 export const MASKLESS_OUTPUT_FORMATS: readonly string[] = ["gif", "svg"]
 
-/** The output formats that keep a transparent background; with any other a transparent one becomes `auto`. */
-export const TRANSPARENT_OUTPUT_FORMATS: readonly string[] = ["png", "webp"]
+/**
+ * The output formats that keep a transparent background; with any other a
+ * transparent one becomes `auto`. `auto` (Nano Banana 3's default) keeps it:
+ * the model then writes a PNG.
+ */
+export const TRANSPARENT_OUTPUT_FORMATS: readonly string[] = ["png", "webp", "auto"]
+
+/**
+ * The format a model writes when a request names none: its catalog
+ * `outputFormats` first, PNG for a model with no such list or an id the
+ * catalog does not hold. A request naming this format is sent with no format
+ * at all, so it is exactly the request of one naming none. Pure.
+ */
+export function defaultOutputFormatOf(modelId: string | undefined): string {
+  const entry = modelId !== undefined && Object.prototype.hasOwnProperty.call(MODEL_CATALOG, modelId) ? MODEL_CATALOG[modelId] : undefined
+  return entry?.outputFormats?.[0] ?? "png"
+}
 
 /** One correction `normalizeModelInput` made, for disclosure to the user. */
 export interface ModelInputAdjustment {
@@ -7161,7 +7208,8 @@ interface NormalizedFormatLevers {
  * default when the file is written and it is not named (so what is sent and
  * priced is what is recorded), and is left out for any other file, a value
  * the canvas keeps on a node for when GIF is chosen again. No format named is
- * the model's own (PNG), and nothing is set.
+ * the model's own (`defaultOutputFormatOf`: PNG, or Nano Banana 3's auto), and
+ * nothing is set.
  */
 function normalizeOutputFormat(
   m: ModelCatalogEntry,
@@ -7703,6 +7751,7 @@ export function backgroundOptionsByKind(kind: ModelKind): Record<string, Labeled
 
 /** How an output format is named in a menu. */
 export const IMAGE_OUTPUT_FORMAT_LABELS: Readonly<Record<string, string>> = {
+  auto: "Auto",
   png: "PNG",
   jpeg: "JPEG",
   webp: "WebP",

@@ -617,6 +617,7 @@ const MODEL_DESCRIPTIONS_DE: Record<string, string> = {
   "Lightweight and fast, balancing quality and speed for effortless creation.": "Leicht und schnell, mit ausgewogener Qualität und Geschwindigkeit für müheloses Erstellen.",
   "Premium AI upscaling with a 1x / 2x / 4x factor": "Premium-KI-Hochskalierung mit Faktor 1x / 2x / 4x",
   "Upscale up to 8x, lettering kept exactly as written": "Hochskalierung bis 8x, Schrift bleibt exakt erhalten",
+  "Upscale to 2K, 4K or 8K, composition and aspect ratio kept": "Hochskalierung auf 2K, 4K oder 8K, Bildaufbau und Seitenverhältnis bleiben erhalten",
   "Alibaba Wan 3.0, 2–30s, 480p/720p/1080p, native audio, image/video/audio refs": "Alibaba Wan 3.0, 2–30 s, 480p/720p/1080p, natives Audio, Bild-/Video-/Audio-Referenzen",
   "Avatar-inference dubbing on a video. Dynamic duration, premium.": "Synchronisation per Avatar-Inferenz auf einem Video. Dynamische Dauer, Premium.",
   "BFL FLUX Fill Pro via Replicate — dedicated masked inpainting (white = edit area)": "BFL FLUX Fill Pro via Replicate – spezielles Inpainting mit Maske (weiß = Bearbeitungsbereich)",

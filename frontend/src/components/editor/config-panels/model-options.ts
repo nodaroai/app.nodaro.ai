@@ -120,6 +120,7 @@ export const IMAGE_EDIT_MODELS = [
   { value: "topaz-image-upscale", label: "Topaz Upscale", desc: "Advanced upscaling with configurable factor" },
   // An own-label model: its name is the catalog's, the one every surface shows, read when it is shown.
   { value: "nodaro-image-upscale", get label() { return catalogModelLabel("nodaro-image-upscale") }, desc: "Upscale up to 8x, lettering kept exactly as written" },
+  { value: "nano-banana-3-upscale", label: "Nano Banana 3 Upscale", desc: "Upscale to 2K, 4K or 8K, composition and aspect ratio kept" },
 ] as const
 
 export const V2V_DURATION_OPTIONS = [
@@ -617,6 +618,12 @@ export function imageFormatFailSafe(provider: string | undefined, data: Readonly
   const updates: Partial<ImageFormatNodeLevers> = {}
   const options = provider ? IMAGE_OUTPUT_FORMAT_OPTIONS[provider] : undefined
   let format = data.outputFormat
+  // `jpg` (an imported, template or agent-written node) is the file every run
+  // reads as `jpeg`: written under that name, never cleared for its spelling.
+  if (format === "jpg" && options?.some((o) => o.value === "jpeg")) {
+    updates.outputFormat = "jpeg"
+    format = "jpeg"
+  }
   if (format !== undefined && !options?.some((o) => o.value === format)) {
     updates.outputFormat = undefined
     format = undefined

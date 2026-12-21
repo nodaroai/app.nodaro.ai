@@ -63,3 +63,17 @@ describe("a GIF or an SVG from a workflow node", () => {
     }
   })
 })
+
+describe("`jpg` from a workflow node (an agent, a template, an import) is read as `jpeg`, as the routes read it", () => {
+  it.each([
+    ["generate-image", "nano-banana-3", {}],
+    ["generate-image", "gpt-image-2-6-flare", {}],
+    ["modify-image", "nano-banana-3", { imageUrl: SRC }],
+    ["modify-image", "gpt-image-2-6-flare-i2i", { imageUrl: SRC }],
+  ] as const)("%s on %s: the payload sends `jpeg`, priced as the same node asking `jpeg`", (type, provider, inputs) => {
+    const jpg = buildPayload(node(type, { prompt: "a cup", provider, outputFormat: "jpg" }), "j", inputs, "u")
+    const jpeg = buildPayload(node(type, { prompt: "a cup", provider, outputFormat: "jpeg" }), "j", inputs, "u")
+    expect(jpg.payload.outputFormat).toBe("jpeg")
+    expect(jpg.modelIdentifier).toBe(jpeg.modelIdentifier)
+  })
+})

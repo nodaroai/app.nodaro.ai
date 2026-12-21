@@ -16,8 +16,8 @@ Generate Image is the primary text-to-image node. It accepts a text prompt (with
 | Aspect Ratio | select | `"16:9"` | Provider-specific ratio sets (see table below), plus **Auto (match the photo)** on every model. With a photo wired in (the inpaint / refine base when set, else the first reference image), Auto keeps that photo's shape — on models without a native auto, and on GPT Image 2.6 (whose own auto renders a portrait square), the supported shape closest to it; on GPT Image 2, whose run moves to its edit model, the closest of the fifteen shapes that model renders at the size asked (see [Image to Image](./image-to-image.md)). With no photo wired, Auto gives the model's default shape: its own auto where it has one, else its first listed ratio. A node with no ratio set (one written by an agent, an import or a template) is Auto, on the panel and in the run. |
 | Resolution | select | varies | Available for nano-banana-pro, nano-banana-2, nano-banana-2-1, flux, flux-flex, gpt-image-2 and the GPT Image 2.5 and 2.6 models: 1K, 2K, 4K; minimax-h3-image: 1K, 2K (its default) or 4K, the same price at 1K and 2K; seedream-5-flash: 1K, 2K (same price at either); seedream-5-5: 1K, 1.5K, 2K or 3K (2K by default; 1K and 1.5K cost the same; see [Seedream 5.5](#seedream-55) for 3K); flux-3-klein: 1K, 2K or 4K, 1K by default, priced by size; nano-banana-3: 1K (its default), 2K, 4K or 8K, priced by size; kling-image-4: 2K (its default), 4K or 8K, no 1K, priced by size (8K is offered by these two models only: on any other model an 8K request runs, and is charged, at the largest size the model renders, and says so; on Seedream 5.5 that is 2K, since 3K is used only when you pick it). GPT Image 2.5 renders 27:16, 16:27, 9:8 and 8:9 at 1K only: at those ratios the panel offers 1K, and a 2K or 4K request runs, and is charged, at 1K and says so. GPT Image 2 renders every ratio it offers, `auto` and 1:1 included, at 1K, 2K and 4K, and is charged at the size asked. |
 | Quality | select | varies | Available for gpt-image (medium/high), GPT Image 2.6 Flare and Sunburst (auto, low, medium, high, extra high, max; medium by default; at auto the model picks the level and the run costs what it really used, at most the max price), seedream/seedream-5-lite (basic 2K / high 4K), and seedream-5-pro (basic 1K / high 2K) |
-| Background | select | Auto | Available for GPT Image 2.5 and 2.6, Seedream 5.5 and Nano Banana 3: auto, opaque or transparent. Nano Banana 3 renders a transparent background at every size, as a PNG. On GPT Image a transparent background renders at 1K: at a larger size the node moves to 1K and says so. Seedream 5.5 renders one at every size, in PNG. On GPT Image 2.5 the setting only applies at 1K; at a larger size the image uses the model's own background. A transparent background is kept only in PNG and WebP: with GIF or JPEG it becomes auto, and an SVG takes no background setting (see [Formats](#formats-png-jpeg-webp-gif-and-svg)). |
-| Format | select | PNG | GPT Image 2.6 Flare and Sunburst: PNG, JPEG, WebP, GIF (animated) or SVG (vector). See [Formats](#formats-png-jpeg-webp-gif-and-svg). MiniMax H3 Image: PNG or JPEG, the same price. Seedream 5.5: PNG or JPEG, the same price; a transparent background is kept in PNG and becomes auto in JPEG. FLUX 3 Klein: PNG or JPEG, the same price. |
+| Background | select | Auto | Available for GPT Image 2.5 and 2.6, Seedream 5.5 and Nano Banana 3: auto, opaque or transparent. Nano Banana 3 renders a transparent background at every size, as a PNG (or a WebP when you pick it). On GPT Image a transparent background renders at 1K: at a larger size the node moves to 1K and says so. Seedream 5.5 renders one at every size, in PNG. On GPT Image 2.5 the setting only applies at 1K; at a larger size the image uses the model's own background. A transparent background is kept only in PNG and WebP: with GIF or JPEG it becomes auto, and an SVG takes no background setting (see [Formats](#formats-png-jpeg-webp-gif-and-svg)). |
+| Format | select | PNG (Nano Banana 3: Auto) | GPT Image 2.6 Flare and Sunburst: PNG, JPEG, WebP, GIF (animated) or SVG (vector). See [Formats](#formats-png-jpeg-webp-gif-and-svg). MiniMax H3 Image: PNG or JPEG, the same price. Seedream 5.5: PNG or JPEG, the same price; a transparent background is kept in PNG and becomes auto in JPEG. FLUX 3 Klein: PNG or JPEG, the same price. Nano Banana 3: Auto (its default), PNG, JPEG or WebP, the same price; see [Nano Banana 3's format](#nano-banana-3s-format). |
 | Set | switch + count | off | Kling Image 4.0 only: one run makes a coherent **set of 2 to 10 images** (the same subject across the set), each a result of the node. The run is held for the images asked and charged for the images returned. Hidden, and cleared, on every other model; not with a mask. See [Kling Image 4.0](#kling-image-40). |
 | GIF frames | number | 9 | With Format GIF: 2 to 16 frames. The price is set by the band the count falls in (2–8, 9–12, 13–16). |
 | GIF speed | number | 200 | With Format GIF: how long each frame shows, 20 to 2000 ms in steps of 10. Does not change the price. |
@@ -338,6 +338,21 @@ With reference images (or a base image), a GIF or an SVG adds the same amount
 per image as a PNG does. At quality **auto** the price shown is the most the run
 can cost (the max price of that format), and you are charged what it really used.
 Sunburst costs the same as Flare in every format.
+
+#### Nano Banana 3's format
+
+Nano Banana 3's **Format** is **Auto** by default: the model picks the file, a
+JPEG, or a PNG when the background is transparent. That is what every Nano
+Banana 3 run delivered before the setting existed, and a node or request that
+names no format still gets it. **PNG**, **JPEG** and **WebP** are written as
+named. A node switched to Nano Banana 3 from another model (in its panel or
+on its strip) keeps a PNG, JPEG or WebP it was set to; a GIF or an SVG is
+cleared to Auto. Every format costs the same: the prices above. A transparent background
+is kept with Auto, PNG and WebP; with JPEG it becomes auto. A run that asks for
+PNG or WebP always runs on the default image provider. On the API and the SDK
+the value is `outputFormat: "auto" | "png" | "jpeg" | "webp"`, and the API also
+takes `jpg`, read as `jpeg`; in MCP, `output_format` (`jpg` is read as `jpeg`
+there too).
 
 **Masks.** A GIF or an SVG cannot be inpainted: a request with a mask and either
 format is refused before anything is charged. Choose PNG, JPEG or WebP to edit a

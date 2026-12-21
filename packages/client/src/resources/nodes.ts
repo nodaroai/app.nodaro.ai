@@ -23,7 +23,7 @@ import {
   NODARO_MOTION_ENGINES,
   videoRemakeChoiceFrom,
   type ImageBackground,
-  type ImageOutputFormat,
+  type ImageOutputFormatRequest,
   type ImageSvgLevel,
   type TtsOutputFormat,
   type TtsReplicaRequest,
@@ -378,10 +378,12 @@ export interface GenerateImageParams extends StructuredReferenceParams, Generati
    * The file the run writes, on the models that list `outputFormats`:
    * `png` (the default), `jpeg`, `webp`, `gif` (an animation of square frames,
    * 512 pixels a side: the ratio and size do not apply) or `svg` (a vector
-   * drawing). A transparent background is kept only in `png` and `webp`. A GIF
-   * or an SVG takes no mask. What changed is said in `adjustments`.
+   * drawing), or `auto` (Nano Banana 3's default: the model writes a JPEG, or a
+   * PNG when the background is transparent). A transparent background is kept
+   * only in `png`, `webp` and `auto`. A GIF or an SVG takes no mask. What
+   * changed is said in `adjustments`.
    */
-  outputFormat?: ImageOutputFormat
+  outputFormat?: ImageOutputFormatRequest
   /** A GIF's frames, 2–16 (9 by default); read only with `outputFormat: "gif"`. */
   gifFrames?: number
   /** How long each GIF frame shows, in ms: 20–2000 in steps of 10 (200 by default); read only with `outputFormat: "gif"`. */
@@ -1163,7 +1165,8 @@ export class NodesResource {
    * `edit-image`; any other quotable node type takes its run body as-is —
    * `"split-into-layers"` takes the body `client.media.splitIntoLayers` takes
    * (`SplitIntoLayersInput`), and its `reserve` is the hold: `maxLayers` + 1
-   * images at the size's price.
+   * images at the size's price (Nano Banana 3: `numLayers`, else the number of
+   * `layerPrompts`, else 10 images at the resolution's price).
    *
    * @param type    Node type slug, as for {@link run}.
    * @param params  The run body.

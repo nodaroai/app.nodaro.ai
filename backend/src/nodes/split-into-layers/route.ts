@@ -13,8 +13,10 @@ import { quote, splitIntoLayersBody } from "./quote.js"
 import { layerSplitProviderModelKey } from "./recover.js"
 
 // POST /v1/split-into-layers: queue a video-queue job (worker.ts). The run holds
-// the row for the most images it may return (its Max layers plus the base) at its
-// size's tier, and settles on the images it really returned (worker.ts). Its
+// the row for the most images it may return (its Max layers plus the base at its
+// size's tier; Nano Banana 3: its layer count, else its number of layer
+// descriptions, else 10, at its resolution), and settles on the images it really
+// returned (worker.ts). Its
 // preHandlers are the pricing chain quote.ts declares, the one POST /v1/quote runs.
 // `sessionId` / `origin` in the body are read by the job funnel (insertJob).
 export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
@@ -27,7 +29,8 @@ export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
     const userId = req.userId
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     const { userId: _bodyUserId, ...input } = parsed.data
-    // Seedream: Max layers and the size; Nano Banana 3: `provider` and the resolution.
+    // Seedream: Max layers and the size; Nano Banana 3: `provider` and the resolution, with
+    // its aspect ratio, layer count and layer descriptions when set (judged by the precheck).
     const run = { imageUrl: input.imageUrl, ...layerSplitRunSettings(input) }
     // The id the guard checked, from the same resolver (CHECK === DEBIT, and what a quote answers).
     const creditId = quote.pricing.modelResolver(req)

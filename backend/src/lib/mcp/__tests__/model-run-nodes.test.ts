@@ -210,6 +210,7 @@ describe("totality: every surface of the lane that lists models applies the node
 })
 
 /** How many models each kind lists, before (nothing restricted) and on the small offer. */
-const UNRESTRICTED_BY_KIND = { image: 64, video: 93, audio: 39 }
+// 65 image models: Nano Banana 3 Upscale joined (an Upscale Image model, so not on the small offer).
+const UNRESTRICTED_BY_KIND = { image: 65, video: 93, audio: 39 }
 const SMALL_OFFER_BY_KIND = { image: 53, video: 52, audio: 9 }
 const IMAGE_AND_VIDEO_BY_KIND = { image: 53, video: 52 }

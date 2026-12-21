@@ -1,7 +1,7 @@
 ---
 node_type: split-into-layers
-generated_at: 2026-12-10T13:17:50.830Z
-generated_from: c447be16fc
+generated_at: 2026-12-21T11:01:43.088Z
+generated_from: 72e7933b38
 ---
 
 # Split into Layers
@@ -20,6 +20,9 @@ generated_from: c447be16fc
 **Optional data fields:**
 - `provider?: "seedream-5.5" | "nano-banana-3"`
 - `resolution?: "1K" | "2K" | "4K" | "8K"`
+- `aspectRatio?: "auto" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" | "1:4" | "4:1" | "1:8" | "8:1"`
+- `numLayers?: number | "auto"`
+- `layerPrompts?: string[]`
 - `maxLayers?: number`
 - `size?: "1K" | "1.5K" | "2K" | "auto"`
 - `prompt?: string`
@@ -62,6 +65,9 @@ generated_from: c447be16fc
 - `prompt`
 - `model`
 - `resolution`
+- `aspect_ratio`
+- `num_layers`
+- `layer_prompts`
 <!-- AUTO-GEN:END mcp-call -->
 
 ## Common gotchas

@@ -123,7 +123,8 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `nano-banana` | `nano-banana-pro` | [nano-banana](https://docs.kie.ai/market/google/nano-banana.md) |
 | `nano-banana-pro` | `nano-banana-pro` | [nano-banana-pro](https://docs.kie.ai/market/google/pro-image-to-image.md) |
 | `nano-banana-2-1` | `nano-banana-2-1` | [nanobanana-2-1](https://docs.kie.ai/market/google/nanobanana-2-1.md) |
-| `nano-banana-3` | `nano-banana-3` | [nano-banana-3](https://docs.kie.ai/market/google/nano-banana-3.md) — one id for t2i and edit; `image_input` up to 14; `resolution` 1K/2K/4K/8K; `background` auto/opaque/transparent (transparent writes a PNG); no seed, no `output_format` (held to its `inputFields`) |
+| `nano-banana-3` | `nano-banana-3` | [nano-banana-3](https://docs.kie.ai/market/google/nano-banana-3.md) — one id for t2i and edit; `image_input` up to 14; `resolution` 1K/2K/4K/8K; `background` auto/opaque/transparent; `output_format` auto (its default, sent as nothing: a JPEG, or a PNG when transparent) / png / jpeg / webp, by format (`inputFieldsByFormat`; PNG and WebP are never offered to the alternate route, `routeExcludedOutputFormats`); no seed |
+| `nano-banana-3-upscale` | `nano-banana-3-upscale` | [nano-banana-3-upscale](https://docs.kie.ai/market/google/nano-banana-3-upscale.md) — the Upscale Image node; `image_url` (one PNG/JPEG, ≤50 MB) and `resolution` 2K/4K/8K from the node's `targetResolution` (2K default), nothing else (held to its `inputFields`; its `output_format` is not sent, so KIE's `auto` writes a JPEG); billed by the target size (`NANO_BANANA_KIE_CREDITS`) |
 | `nano-banana-2-lite` | `nano-banana-2-lite` | [nano-banana-2-lite](https://docs.kie.ai/market/google/nano-banana-2-lite.md) |
 | `nano-banana-edit` | `google/nano-banana-edit` | [nano-banana-edit](https://docs.kie.ai/market/google/nano-banana-edit.md) |
 | `flux` | `flux-2/pro-text-to-image` | [flux-2 pro t2i](https://docs.kie.ai/market/flux2/pro-text-to-image.md) |
@@ -1542,7 +1543,8 @@ Not all models use `aspect_ratio` — getting this wrong causes silent failures 
 
 | Models | Param | Values |
 |--------|-------|--------|
-| Nano Banana family | `output_format` | `"png"`, `"jpeg"` (hardcoded `"png"`) |
+| Nano Banana family (legacy edits) | `output_format` | `"png"`, `"jpeg"` (hardcoded `"png"`) |
+| Nano Banana 3 (T2I + edit) | `output_format` | `"auto"` (its default, sent as nothing: a JPEG, or a PNG with a transparent background), `"png"`, `"jpeg"`, `"webp"` — the catalog's `outputFormats`; the worker sends nothing only for a model's own default (`defaultOutputFormatOf`), so its PNG is sent; a transparent background with JPEG is moved to `auto` before the run is priced |
 | Qwen | `output_format` | `"png"`, `"jpeg"` |
 | MiniMax H3 Image (T2I + edit) | `output_format` | `"png"` (KIE's default: nothing is sent), `"jpeg"` (catalog `outputFormats`, `inputFieldsByFormat`) |
 | Seedream 5.5 (T2I + I2I) | `output_format` | `"png"` (default, sent as nothing), `"jpeg"` — the catalog's `outputFormats`; a transparent background with JPEG is moved to `auto` before the run is priced |

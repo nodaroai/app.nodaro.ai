@@ -1,5 +1,17 @@
 import { describe, it, expect } from "vitest"
-import { LAYER_SPLIT_NB3_HOLD_IMAGES, layerSplitCreditIds, layerSplitNb3CreditIds, layerSplitSettledCreditId } from "@nodaro/render-rules"
+import {
+  LAYER_SPLIT_NB3_HOLD_IMAGES,
+  layerSplitCreditIds,
+  layerSplitNb3AspectRatio,
+  layerSplitNb3CreditIds,
+  layerSplitNb3ImagesHeld,
+  layerSplitNb3NumLayers,
+  layerSplitNb3Problem,
+  layerSplitRunImagesDelivered,
+  layerSplitRunImagesHeld,
+  layerSplitRunSettings,
+  layerSplitSettledCreditId,
+} from "@nodaro/render-rules"
 import { price } from "../price.ee.js"
 
 /**
@@ -90,5 +102,83 @@ describe("split-into-layers price — Nano Banana 3 (per image returned)", () =>
     expect(row(settled(1))).toBe(31)
     // Seedream's settle never moves above its own hold either.
     expect(layerSplitSettledCreditId("split-into-layers", { maxLayers: 3 }, 9)).toBe("split-into-layers:1k:4")
+  })
+})
+
+describe("split-into-layers price — Nano Banana 3's layer count and layer descriptions (decided 2026-12-19)", () => {
+  const id = (data: Record<string, unknown>) => price.creditId!({ provider: "nano-banana-3", ...data })
+  const row = (key: string) => price.staticCosts[key as keyof typeof price.staticCosts]
+
+  it("a layer count holds that many images, the background included", () => {
+    expect(id({ numLayers: 3 })).toBe("nano-banana-3-layers:1K:x3")
+    expect(id({ numLayers: 6, resolution: "4K" })).toBe("nano-banana-3-layers:4K:x6")
+    // Every row a count names is priced.
+    for (let n = 3; n <= 6; n++) expect(row(id({ numLayers: n, resolution: "2K" }))).toBe(22 * n)
+  })
+
+  it("layer descriptions with Layers on auto hold one image per description", () => {
+    expect(id({ numLayers: "auto", layerPrompts: ["bg", "a", "b", "c", "d"] })).toBe("nano-banana-3-layers:1K:x5")
+    expect(id({ layerPrompts: ["bg", "a", "b"], resolution: "8K" })).toBe("nano-banana-3-layers:8K:x3")
+  })
+
+  it("auto with no descriptions (or an empty list) holds 10 images, as before", () => {
+    expect(id({ numLayers: "auto" })).toBe("nano-banana-3-layers:1K:x10")
+    expect(id({ layerPrompts: [] })).toBe("nano-banana-3-layers:1K:x10")
+    expect(id({ aspectRatio: "16:9" })).toBe("nano-banana-3-layers:1K:x10")
+  })
+
+  it("the hold, the images held and the settle read the same count, from the node's data or from the run's own settings", () => {
+    const data = { provider: "nano-banana-3", resolution: "2K", layerPrompts: ["bg", "a", "b", "c"] }
+    const run = layerSplitRunSettings(data)
+    expect(run).toEqual({ provider: "nano-banana-3", resolution: "2K", numLayers: 4, layerPrompts: ["bg", "a", "b", "c"] })
+    expect(layerSplitRunImagesHeld(data)).toBe(4)
+    expect(layerSplitRunImagesHeld(run)).toBe(4)
+    expect(price.creditId!(run)).toBe("nano-banana-3-layers:2K:x4")
+    // Settles on the images stored, never above the count asked for.
+    expect(layerSplitSettledCreditId("split-into-layers", run, 3)).toBe("nano-banana-3-layers:2K:x3")
+    expect(layerSplitSettledCreditId("split-into-layers", run, 7)).toBe("nano-banana-3-layers:2K:x4")
+    expect(layerSplitSettledCreditId("split-into-layers", { provider: "nano-banana-3", numLayers: 5 }, 9)).toBe("nano-banana-3-layers:1K:x5")
+  })
+
+  it("the most images a run delivers: what it was held for, except when Nano Banana 3 decides the count (every image, charged at most 10)", () => {
+    expect(layerSplitRunImagesDelivered({ maxLayers: 5 })).toBe(6)
+    expect(layerSplitRunImagesDelivered({ provider: "nano-banana-3", numLayers: 4 })).toBe(4)
+    expect(layerSplitRunImagesDelivered({ provider: "nano-banana-3", layerPrompts: ["bg", "a", "b"] })).toBe(3)
+    expect(layerSplitRunImagesDelivered({ provider: "nano-banana-3", numLayers: "auto", layerPrompts: ["bg", "a", "b", "c", "d"] })).toBe(5)
+    expect(layerSplitRunImagesDelivered({ provider: "nano-banana-3" })).toBe(100)
+    expect(layerSplitRunImagesDelivered({ provider: "nano-banana-3", numLayers: "auto", layerPrompts: [] })).toBe(100)
+    expect(layerSplitRunImagesHeld({ provider: "nano-banana-3" })).toBe(10)
+  })
+
+  it("a layer count is a whole number from 3 to 6 (a fraction rounds down, out of range moves to the nearer end), else auto", () => {
+    expect([2, 3, 4.9, 6, 7, "5", "auto", "", undefined, null, "many"].map(layerSplitNb3NumLayers)).toEqual([3, 3, 4, 6, 6, 5, "auto", "auto", "auto", "auto", "auto"])
+    expect(layerSplitNb3ImagesHeld({ numLayers: 99 })).toBe(6)
+  })
+
+  it("the aspect ratio is one Nano Banana 3 takes, else auto; it never changes the price", () => {
+    expect(["16:9", "8:1", "AUTO", "7:5", undefined].map(layerSplitNb3AspectRatio)).toEqual(["16:9", "8:1", "auto", "auto", "auto"])
+    expect(id({ aspectRatio: "1:8", numLayers: 3 })).toBe(id({ numLayers: 3 }))
+  })
+
+  it("the run's settings send each control only when set: nothing set sends what it always did", () => {
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "auto", numLayers: "auto", layerPrompts: [] })).toEqual({ provider: "nano-banana-3", resolution: "1K" })
+    expect(layerSplitRunSettings({ provider: "nano-banana-3", aspectRatio: "4:5", numLayers: 3 })).toEqual({ provider: "nano-banana-3", resolution: "1K", aspectRatio: "4:5", numLayers: 3 })
+    // Seedream never carries them.
+    expect(layerSplitRunSettings({ maxLayers: 4, aspectRatio: "4:5", numLayers: 3, layerPrompts: ["a", "b", "c"] })).toEqual({ maxLayers: 4, size: "1K" })
+  })
+
+  it("the refusals: 3 to 6 descriptions, none blank or over 500 characters, and a count that is auto or theirs", () => {
+    const nb3 = (data: Record<string, unknown>) => layerSplitNb3Problem({ provider: "nano-banana-3", ...data })
+    expect(nb3({})).toBeNull()
+    expect(nb3({ layerPrompts: [] })).toBeNull()
+    expect(nb3({ layerPrompts: ["bg", "a", "b"], numLayers: 3 })).toBeNull()
+    expect(nb3({ layerPrompts: ["bg", "a", "x".repeat(500)] })).toBeNull()
+    expect(nb3({ layerPrompts: ["bg", "a"] })).toEqual({ code: "prompt-count", count: 2 })
+    expect(nb3({ layerPrompts: ["1", "2", "3", "4", "5", "6", "7"] })).toEqual({ code: "prompt-count", count: 7 })
+    expect(nb3({ layerPrompts: ["bg", " ", "b"] })).toEqual({ code: "prompt-blank", index: 1 })
+    expect(nb3({ layerPrompts: ["bg", "a", "x".repeat(501)] })).toEqual({ code: "prompt-too-long", index: 2 })
+    expect(nb3({ layerPrompts: ["bg", "a", "b"], numLayers: 6 })).toEqual({ code: "count-mismatch", numLayers: 6, count: 3 })
+    // A Seedream run carries none of them, so has none of their problems.
+    expect(layerSplitNb3Problem({ layerPrompts: ["bg"] })).toBeNull()
   })
 })

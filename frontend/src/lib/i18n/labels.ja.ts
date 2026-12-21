@@ -620,6 +620,7 @@ const MODEL_DESCRIPTIONS_JA: Record<string, string> = {
   "Lightweight and fast, balancing quality and speed for effortless creation.": "軽量かつ高速。品質と速度を両立し、手軽に制作。",
   "Premium AI upscaling with a 1x / 2x / 4x factor": "1x / 2x / 4x 倍率のプレミアム AI アップスケール",
   "Upscale up to 8x, lettering kept exactly as written": "最大 8x のアップスケール。文字は書かれたとおりに保持",
+  "Upscale to 2K, 4K or 8K, composition and aspect ratio kept": "2K、4K、8K へのアップスケール。構図とアスペクト比を保持",
   "Alibaba Wan 3.0, 2–30s, 480p/720p/1080p, native audio, image/video/audio refs": "Alibaba Wan 3.0、2〜30 秒、480p/720p/1080p、ネイティブオーディオ、画像／動画／オーディオのリファレンス",
   "Avatar-inference dubbing on a video. Dynamic duration, premium.": "アバター推論による動画の吹き替え。長さは可変、プレミアム。",
   "BFL FLUX Fill Pro via Replicate — dedicated masked inpainting (white = edit area)": "BFL FLUX Fill Pro（Replicate 経由）：マスク専用のインペインティング（白が編集領域）",

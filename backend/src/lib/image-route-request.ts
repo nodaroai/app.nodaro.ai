@@ -12,7 +12,7 @@
  * setting the neutral shape cannot carry, so a route is never asked to run
  * something other than what the person asked for.
  */
-import { isGptImage26AutoRun } from "@nodaro/shared/model-catalog"
+import { defaultOutputFormatOf, isGptImage26AutoRun } from "@nodaro/shared/model-catalog"
 import type {
   PluginAlternateImageRequest,
   PluginAlternateRoutesService,
@@ -163,13 +163,14 @@ function urls(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((u): u is string => typeof u === "string" && u.length > 0) : []
 }
 
-/** The settings both builders carry, written once. */
-function settingsOf(s: { resolution?: unknown; aspectRatio?: unknown; quality?: unknown; outputFormat?: unknown; background?: unknown; maskUrl?: unknown }): Partial<PluginAlternateImageRequest> {
+/** The settings both builders carry, written once, for a job sent as `model`. */
+function settingsOf(model: string, s: { resolution?: unknown; aspectRatio?: unknown; quality?: unknown; outputFormat?: unknown; background?: unknown; maskUrl?: unknown }): Partial<PluginAlternateImageRequest> {
   const resolution = str(s.resolution)
   const aspectRatio = str(s.aspectRatio)
   const quality = str(s.quality)
-  // PNG is every model's default: the handlers send no format for it.
-  const outputFormat = str(s.outputFormat) === "png" ? undefined : str(s.outputFormat)
+  // The model's own default (PNG, or Nano Banana 3's auto) is carried as no
+  // format: the handlers send none for it (`defaultOutputFormatOf`).
+  const outputFormat = str(s.outputFormat) === defaultOutputFormatOf(model) ? undefined : str(s.outputFormat)
   const background = str(s.background)
   const maskUrl = str(s.maskUrl)
   return {
@@ -233,7 +234,7 @@ export function imageRouteRequestOfInput(
   if (!model) return null
   const sentModel = sendModel(model, images.length > 0)
   if (imageChargeSettledFromTask(model, input.quality) || imageChargeSettledFromTask(sentModel, input.quality)) return null
-  const settings = settingsOf({ ...input, ...(jobType === "edit-image" ? { aspectRatio: undefined } : {}) })
+  const settings = settingsOf(sentModel, { ...input, ...(jobType === "edit-image" ? { aspectRatio: undefined } : {}) })
   return {
     jobId,
     jobType,
@@ -298,7 +299,7 @@ export function imageRouteRequestOfSend(
       model: send.model,
       prompt: send.prompt,
       inputImageUrls: [...send.inputImageUrls],
-      ...settingsOf(mapped),
+      ...settingsOf(send.model, mapped),
     },
   }
 }

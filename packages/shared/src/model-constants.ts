@@ -93,6 +93,23 @@ export type ImageBackground = typeof IMAGE_BACKGROUND_VALUES[number]
 export const IMAGE_OUTPUT_FORMAT_VALUES = ["png", "jpeg", "webp", "gif", "svg"] as const
 export type ImageOutputFormat = typeof IMAGE_OUTPUT_FORMAT_VALUES[number]
 
+/**
+ * The output format that leaves the file to the model: Nano Banana 3 writes a
+ * JPEG, or a PNG when its background is transparent. Only a model whose
+ * catalog `outputFormats` lists it takes it, and there it is the default (its
+ * `outputFormats` first), so a request naming no format runs as it always did
+ * (decided 2026-12-19). Not a file format: what is stored is what the bytes are.
+ */
+export const IMAGE_OUTPUT_FORMAT_AUTO = "auto"
+
+/**
+ * The `outputFormat` a request may name on the two image routes, the SDK and
+ * MCP: a file format ({@link IMAGE_OUTPUT_FORMAT_VALUES}) or
+ * {@link IMAGE_OUTPUT_FORMAT_AUTO}. The catalog snap gates each per model.
+ */
+export const IMAGE_OUTPUT_FORMAT_REQUEST_VALUES = [IMAGE_OUTPUT_FORMAT_AUTO, ...IMAGE_OUTPUT_FORMAT_VALUES] as const
+export type ImageOutputFormatRequest = typeof IMAGE_OUTPUT_FORMAT_REQUEST_VALUES[number]
+
 /** The `svgLevel` vocabulary: how much detail an SVG is drawn with, Standard to Max. */
 export const IMAGE_SVG_LEVEL_VALUES = ["standard", "detailed", "max"] as const
 export type ImageSvgLevel = typeof IMAGE_SVG_LEVEL_VALUES[number]
@@ -743,6 +760,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "recraft-upscale",
   "topaz-image-upscale",
   "nodaro-image-upscale",
+  "nano-banana-3-upscale",
   // Wan 2.7 — accepts up to 9 optional ref images via input_urls (pure T2I when omitted)
   "wan-2.7",
   // Replicate "Open" (uncensored) image models
@@ -850,6 +868,7 @@ export const REF_IMAGE_MAX_LIMITS: Record<string, number> = {
   "recraft-upscale": 1,
   "topaz-image-upscale": 1,
   "nodaro-image-upscale": 1,
+  "nano-banana-3-upscale": 1,
   // Replicate Open models — Klein takes an optional single ref; Kontext Multi
   // (multi-image-kontext-pro) is a two-image combiner (input_image_1/2 only);
   // Flux 2 Pro up to 4; Max up to 8.
@@ -1021,6 +1040,8 @@ export const VARIABLE_PRICING_MODELS: Record<string, "quality" | "resolution" | 
   "kling-image-4": "resolution",
   "kling-image-4-i2i": "resolution",
   "topaz-image-upscale": "resolution",
+  // Priced by its target size (`targetResolution`: 2K, 4K or 8K).
+  "nano-banana-3-upscale": "resolution",
   "ideogram-edit": "rendering-speed",
   "ideogram-remix": "rendering-speed",
   "ideogram-v3": "rendering-speed",
@@ -1178,6 +1199,8 @@ export const IMAGE_EDIT_PROVIDERS = [
   "topaz-image-upscale",
   // Nodaro Image Upscale: 1x to 8x, priced by the output's size.
   "nodaro-image-upscale",
+  // Nano Banana 3 Upscale: one picture to a target size of 2K, 4K or 8K, no prompt.
+  "nano-banana-3-upscale",
   // Grok Imagine 2 task-chained ops — a prior grok-2 generation's task_id (NOT
   // an image URL); see the edit-image route for the taskId-vs-imageUrl
   // branching. grok-2-edit: prompt edit of a prior grok-2 generation,
@@ -1218,6 +1241,7 @@ export const UPSCALE_IMAGE_PROVIDERS = [
   "recraft-upscale",
   "topaz-image-upscale",
   "nodaro-image-upscale",
+  "nano-banana-3-upscale",
 ] as const
 export type UpscaleImageProvider = typeof UPSCALE_IMAGE_PROVIDERS[number]
 

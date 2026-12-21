@@ -39,7 +39,8 @@ import { longImageLength, longImageResolution, type LongImageMode } from "@nodar
  * the size sent and, on an edit, by each input image sent; FLUX 3 Klein by the
  * size sent alone, the same on both endpoints; Kling Image 4.0 by the size sent
  * and each input item sent (an image or a named subject), per image returned.
- * Nano Banana 2.1 and Nano Banana 3 bill by the size sent alone.
+ * Nano Banana 2.1 and Nano Banana 3 bill by the size sent alone, and Nano
+ * Banana 3 Upscale by the target size sent.
  */
 
 const GPT_IMAGE_2_PROVIDERS: ReadonlySet<string> = new Set(["gpt-image-2", "gpt-image-2-i2i"])
@@ -69,8 +70,9 @@ export function kieImageCostUsd(
   if (isSeedream55(provider)) return seedream55CostUsd(provider, resolution, inputImages)
   // FLUX 3 Klein: the size sent (KIE's default 1K when none is), never the images.
   if (isFlux3Klein(provider)) return (FLUX_3_KLEIN_KIE_HUNDREDTHS[flux3KleinResolution(resolution)] / 100) * KIE_CREDIT_USD
-  // Nano Banana 2.1 and 3: the size sent (their entries' 1K when none is, or
-  // one their table does not name), never the images.
+  // Nano Banana 2.1 and 3, and Nano Banana 3 Upscale: the size sent (their
+  // entries' default size when none is, or one their table does not name:
+  // 1K, the upscale's 2K), never the images.
   if (Object.hasOwn(NANO_BANANA_KIE_CREDITS, provider)) {
     const byResolution = NANO_BANANA_KIE_CREDITS[provider as keyof typeof NANO_BANANA_KIE_CREDITS]
     const size = typeof resolution === "string" ? resolution.trim().toUpperCase() : "1K"
