@@ -897,6 +897,25 @@ export const envSchema = z.object({
     (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
     z.coerce.number().int().min(1).max(16).default(UPLOAD_FASTSTART_MAX_FILE_REMUXES_DEFAULT),
   ),
+  /**
+   * The most upload bytes this process holds in memory at once, in MiB, across
+   * the buffered upload routes (lib/upload-buffer-budget.ts). Past it a new or
+   * still-arriving upload is answered 503 `uploads_busy` with Retry-After;
+   * past one caller's share of it, 429 `too_many_uploads_in_progress`.
+   * Unset or blank: derived from the machine's memory (an eighth of the
+   * container limit or total memory, at least 1536 and at most 8192). `0`
+   * turns it off; any other value below 64 or above 1048576 refuses to boot.
+   */
+  UPLOAD_BUFFER_BUDGET_MB: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .int()
+      .refine((v) => v === 0 || (v >= 64 && v <= 1_048_576), {
+        message: "0 (off) or a whole number of MiB from 64 to 1048576",
+      })
+      .optional(),
+  ),
   /** The preview stop rule (a run stops at a render set to Preview; nothing
    *  downstream runs until Render final). Rollout gate, decided 2026-10-05:
    *  on in staging, off in production until Render final ships. Off = every

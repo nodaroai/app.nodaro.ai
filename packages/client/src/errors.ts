@@ -219,6 +219,62 @@ export class StorageExceededError extends NodaroError {
 }
 
 /**
+ * HTTP 503 `uploads_busy`: the server is already holding as many uploads in
+ * memory as it allows. Nothing was stored or charged, and an MCP upload link
+ * stays usable. Retryable: send the same file again after `retryAfterSec`
+ * (the answer's `Retry-After`, in seconds, when it sent one).
+ */
+export class UploadsBusyError extends NodaroError {
+  constructor(
+    message = "The server is handling many uploads. Try again in a moment.",
+    public readonly retryAfterSec?: number,
+  ) {
+    super(message, "uploads_busy", 503)
+    this.name = "UploadsBusyError"
+  }
+}
+
+/**
+ * HTTP 429 `too_many_uploads_in_progress`: this account's own uploads in
+ * progress already fill its share of what the server holds in memory.
+ * Retryable once one of them has finished, or after `retryAfterSec`. A
+ * {@link RateLimitedError}, so code that already handles 429s handles it.
+ */
+export class TooManyUploadsInProgressError extends RateLimitedError {
+  constructor(
+    message = "You have too many uploads in progress. Wait for one to finish and try again.",
+    public readonly retryAfterSec?: number,
+  ) {
+    super(message, "too_many_uploads_in_progress")
+    this.name = "TooManyUploadsInProgressError"
+  }
+}
+
+/**
+ * HTTP 413 `upload_exceeds_server_budget`: this one file is larger than the
+ * server takes in at once. Not retryable, and not about the account's storage
+ * (that is {@link StorageExceededError}): send a smaller file.
+ */
+export class UploadTooLargeForServerError extends NodaroError {
+  constructor(message = "This file is too large for this server to accept.") {
+    super(message, "upload_exceeds_server_budget", 413)
+    this.name = "UploadTooLargeForServerError"
+  }
+}
+
+/** A `Retry-After` given in seconds, or undefined (absent, an HTTP date, or not a number). */
+function retryAfterSeconds(headers: ResponseHeaders | undefined): number | undefined {
+  const raw = headers?.get("retry-after")
+  if (raw === null || raw === undefined || !/^\d+$/.test(raw.trim())) return undefined
+  return Number(raw.trim())
+}
+
+/** What the error mapping reads of a response's headers (`Response.headers` is one). */
+export interface ResponseHeaders {
+  get(name: string): string | null
+}
+
+/**
  * Optimistic-concurrency rejection (HTTP 409 `workflow_conflict`): the workflow
  * was written by another tab/device after the state carried in
  * `expectedUpdatedAt`/`expectedVersion` was read. `currentRecord` — when the
@@ -701,9 +757,9 @@ function envelopeDetails(envelope: ApiErrorEnvelope): Record<string, unknown> {
   return out
 }
 
-export function throwFromResponse(status: number, body: ApiErrorBody): never {
+export function throwFromResponse(status: number, body: ApiErrorBody, headers?: ResponseHeaders): never {
   try {
-    selectError(status, body)
+    selectError(status, body, headers)
   } catch (err) {
     // Every class carries the envelope's other fields, whichever was chosen.
     if (err instanceof NodaroError) {
@@ -714,7 +770,7 @@ export function throwFromResponse(status: number, body: ApiErrorBody): never {
   }
 }
 
-function selectError(status: number, body: ApiErrorBody): never {
+function selectError(status: number, body: ApiErrorBody, headers?: ResponseHeaders): never {
   // A body that is not an object (an empty answer, `null`, a bare string) still
   // throws by its status.
   const parsed: ApiErrorBody = body && typeof body === "object" ? body : {}
@@ -781,7 +837,11 @@ function selectError(status: number, body: ApiErrorBody): never {
   // message at the top level, not under `error`; `readErrorBody` keeps it so
   // callers can tell "no such route" from "no such resource".
   if (status === 404) throw new NotFoundError(read.message, read.code)
+  if (status === 429 && read.code === "too_many_uploads_in_progress") {
+    throw new TooManyUploadsInProgressError(read.message, retryAfterSeconds(headers))
+  }
   if (status === 429) throw new RateLimitedError(read.message, read.code)
+  if (status === 503 && read.code === "uploads_busy") throw new UploadsBusyError(read.message, retryAfterSeconds(headers))
   if (status === 402) {
     // The credit guard puts `required` / `balance` (an allowance: `remaining`)
     // beside the envelope; an envelope that carries them (`required` /
@@ -794,6 +854,7 @@ function selectError(status: number, body: ApiErrorBody): never {
     }
     throw new InsufficientCreditsError(read.message, required, available, read.code ?? "insufficient_credits")
   }
+  if (status === 413 && read.code === "upload_exceeds_server_budget") throw new UploadTooLargeForServerError(read.message)
   if (status === 413) throw new StorageExceededError(read.message, envelope.limitBytes, read.code)
   throw new NodaroError(message, code, status)
 }

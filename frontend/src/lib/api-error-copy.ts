@@ -113,6 +113,12 @@ const REASON_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
   free_video_limit: "apiErr.reason.freeVideoLimit",
   insufficient_app_credits: "apiErr.reason.insufficientCredits",
   storage_limit_exceeded: "apiErr.reason.storageFull",
+  // An upload refused because the server holds as many uploads in memory as it allows: send it again shortly.
+  uploads_busy: "apiErr.reason.uploadsBusy",
+  // The same refusal when it is this account's own uploads that fill its share.
+  too_many_uploads_in_progress: "apiErr.reason.tooManyUploadsInProgress",
+  // One upload larger than this server takes in at once: the server's own text names its setting, this one does not.
+  upload_exceeds_server_budget: "apiErr.reason.uploadTooLargeForServer",
   subscription_required: "apiErr.reason.subscriptionRequired",
   // Competitors (the cloud plugin's routes). `invalid_account` stays out: its
   // message names the accounts that could not be read.

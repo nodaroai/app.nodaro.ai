@@ -26,6 +26,7 @@
 // configuration, no provider rows in live usage, no provider on a user's
 // entries, no providers view of the history (asked for, it is a view that does
 // not exist), and the ceiling route is not registered (404).
+import { uploadBufferSnapshot } from "../../lib/upload-buffer-budget.js"
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { config, hasCredits } from "../../lib/config.js"
@@ -343,7 +344,9 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
     if (req.authKind !== "jwt") return reply.status(403).send(IN_APP_ONLY)
     try {
       const report = await live.live({ hiddenUserId: hiddenPayerFor(req) })
-      return providerDetailsHidden() ? liveWithoutProviders(report) : report
+      // The upload memory this answering process holds (lib/upload-buffer-budget.ts): per replica.
+      const shown = providerDetailsHidden() ? liveWithoutProviders(report) : report
+      return { ...shown, uploadBuffer: uploadBufferSnapshot() }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to read live lane usage")
     }

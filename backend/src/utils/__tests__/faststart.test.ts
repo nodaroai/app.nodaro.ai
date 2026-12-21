@@ -244,6 +244,36 @@ describe.skipIf(!ffmpegAvailable)("faststart (real ffmpeg)", () => {
     expect((await fs.readdir(dir)).filter((n) => n.startsWith("faststart-"))).toEqual(leftovers)
   })
 
+  it("takes room for the copy in the upload buffer budget BEFORE the remux: refused, ffmpeg never runs and the file is kept as sent", async () => {
+    const asked: number[] = []
+    const refused = await faststartVideoBuffer(moovLastMp4, "video/mp4", { reserveCopy: (bytes) => { asked.push(bytes); return null } })
+    expect(refused.outcome).toBe("busy")
+    expect(refused.buffer).toBe(moovLastMp4)
+    expect(asked).toEqual([Math.ceil(moovLastMp4.length * 1.1)])
+    expect(runFfmpegCancellable).not.toHaveBeenCalled()
+  })
+
+  it("keeps exactly the copy's size of the room it took when the copy is read back", async () => {
+    const settled: number[] = []
+    let released = 0
+    const granted = await faststartVideoBuffer(moovLastMp4, "video/mp4", {
+      reserveCopy: () => ({ settle: (bytes) => settled.push(bytes), release: () => { released++ } }),
+    })
+    expect(granted.outcome).toBe("remuxed")
+    expect(settled).toEqual([granted.buffer.length])
+    expect(released).toBe(0)
+  })
+
+  it("gives the room back when there is no copy after all (the remux failed)", async () => {
+    launcher.override = async () => { throw new Error("ffmpeg died") }
+    let released = 0
+    const failed = await faststartVideoBuffer(moovLastMp4, "video/mp4", {
+      reserveCopy: () => ({ settle: () => { throw new Error("no copy to settle") }, release: () => { released++ } }),
+    })
+    expect(failed.outcome).toBe("failed")
+    expect(released).toBe(1)
+  })
+
   it("skips when there is not room for the second copy, without launching ffmpeg", async () => {
     const result = await faststartVideoBuffer(moovLastMp4, "video/mp4", { freeBytes: async () => 1024 })
     expect(result.outcome).toBe("no-disk")

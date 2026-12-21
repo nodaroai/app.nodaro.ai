@@ -792,7 +792,9 @@ It is an `InsufficientCreditsError`, so an existing
 ### `class StorageExceededError extends NodaroError`
 
 HTTP 413: what was sent does not fit. Every 413 is this class, whatever the
-route; `reason` says which kind it is.
+route, except `upload_exceeds_server_budget` (see
+[`UploadTooLargeForServerError`](#class-uploadtoolargeforservererror-extends-nodaroerror));
+`reason` says which kind it is.
 
 - `code = "storage_exceeded"`, `status = 413`
 - `limitBytes?: number`
@@ -802,6 +804,39 @@ route; `reason` says which kind it is.
   `payload_too_large`, `post_too_large`, `duration_exceeded`). `undefined` when
   the answer had no code.
 - **Constructor:** `new StorageExceededError(message?: string, limitBytes?: number, reason?: string)`
+
+### `class UploadsBusyError extends NodaroError`
+
+HTTP 503 `uploads_busy` from an upload (`uploads.upload`, and the upload routes
+the MCP tools hand out): the server is already holding as many uploads in
+memory as it allows. Nothing was stored or charged. **Retryable:** send the
+same file again after `retryAfterSec` seconds.
+
+- `code = "uploads_busy"`, `status = 503`
+- `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
+- **Constructor:** `new UploadsBusyError(message?: string, retryAfterSec?: number)`
+
+### `class TooManyUploadsInProgressError extends RateLimitedError`
+
+HTTP 429 `too_many_uploads_in_progress` from an upload: the account's own
+uploads in progress already fill its share of what the server holds in memory
+at once (others' uploads are not affected). **Retryable:** once one of them has
+finished, or after `retryAfterSec`. It is a `RateLimitedError`, so an existing
+429 handler catches it.
+
+- `code = "too_many_uploads_in_progress"`, `status = 429`
+- `retryAfterSec?: number`
+- **Constructor:** `new TooManyUploadsInProgressError(message?: string, retryAfterSec?: number)`
+
+### `class UploadTooLargeForServerError extends NodaroError`
+
+HTTP 413 `upload_exceeds_server_budget`: this one file is larger than the server
+takes in at once (a self-hosted install's `UPLOAD_BUFFER_BUDGET_MB`). Not
+retryable, and not a full storage (that is `StorageExceededError`): send a
+smaller file.
+
+- `code = "upload_exceeds_server_budget"`, `status = 413`
+- **Constructor:** `new UploadTooLargeForServerError(message?: string)`
 
 ### `class WorkflowConflictError extends NodaroError`
 
@@ -994,10 +1029,12 @@ policy.
   argument order as the other poll-loop errors.
 - `code = "job_held"`, `status = 0`, `jobId`
 
-### `throwFromResponse(status, body)`
+### `throwFromResponse(status, body, headers?)`
 
 Internal helper that maps `(status, JSON body)` to the right error class and
 throws it. Exported so custom transports can reuse it. Returns `never`.
+`headers` (optional, anything with `get(name)`, such as `Response.headers`) is
+read for `Retry-After` on the retryable upload refusals.
 
 ```ts
 import { throwFromResponse } from "@nodaro/sdk"

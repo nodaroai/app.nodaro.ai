@@ -27,6 +27,15 @@ import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.j
 import { storageRefusalBeforeBytes, type StorageLimitBody } from "../lib/upload-media.js"
 import { storeTokenUpload } from "../lib/upload-token-media.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
+import {
+  openUploadBufferHold,
+  refuseOverUploadBudget,
+  uploadBufferHoldOf,
+  type UploadBudgetRefusal,
+  type UploadBufferHold,
+  withUploadHold,
+  reserveRemuxCopy,
+} from "../lib/upload-buffer-budget.js"
 import { holdUntilAnswered, takeInflightUpload, uploadLinkId } from "../lib/token-upload-inflight.js"
 import type { ServerResponse } from "node:http"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
@@ -286,14 +295,17 @@ async function refuseProxyBeforeBody(
 
 /** The error the proxy lane's byte counter stops a body with: past its kind's limit. */
 const FILE_TOO_LARGE = "UPLOAD_FILE_TOO_LARGE"
+/** The error it stops a body with when the upload buffer budget has no room for more. */
+const OVER_UPLOAD_BUDGET = "UPLOAD_OVER_BUFFER_BUDGET"
 
 /**
  * A pass-through that stops the body once more than `limit` bytes have come:
  * a body sent with no declared length is held to its link's kind's limit as it
- * arrives, never read up to the lane's largest. Carries the count Fastify
- * reads for its own body limit (`receivedEncodedLength`).
+ * arrives, never read up to the lane's largest. Every chunk also grows the
+ * upload's hold on the buffer budget, and the body is stopped when that has no
+ * room. Carries the count Fastify reads for its own body limit (`receivedEncodedLength`).
  */
-function countedBody(payload: NodeJS.ReadableStream, limit: number): Transform {
+function countedBody(payload: NodeJS.ReadableStream, limit: number, hold: UploadBufferHold): Transform {
   let seen = 0
   let stopped = false
   const counter: Transform & { receivedEncodedLength?: number } = new Transform({
@@ -305,6 +317,12 @@ function countedBody(payload: NodeJS.ReadableStream, limit: number): Transform {
       if (seen > limit) {
         stopped = true
         cb(Object.assign(new Error("request body over the upload's limit"), { code: FILE_TOO_LARGE, statusCode: 413 }))
+        return
+      }
+      const overBudget = hold.ensure(seen)
+      if (overBudget) {
+        stopped = true
+        cb(Object.assign(new Error("no room in the upload buffer budget"), { code: OVER_UPLOAD_BUDGET, statusCode: overBudget.status, overBudget }))
         return
       }
       cb(null, chunk)
@@ -349,17 +367,31 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
         if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
         if (busy) return refuseUploadRequest(req, reply, busy.status, busy.body)
+        // The upload's share of the process's upload memory
+        // (lib/upload-buffer-budget.ts); a refusal leaves the link unused,
+        // and its in-flight place is given back when the answer closes.
+        const payload = verifyUploadToken(req.params.token)
+        if (!payload) return
+        const budget = openUploadBufferHold("upload-proxy", payload.userId, req, reply)
+        if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
       },
       // The body is counted as it arrives and stopped past the link's kind's
-      // limit (a body with no declared length included).
+      // limit (a body with no declared length included), or when the upload
+      // buffer budget has no room for more.
       preParsing: async (req, _reply, body) => {
         const payload = verifyUploadToken(req.params.token)
         if (!payload) return body
-        return countedBody(body, tokenUploadLimit(proxyTokenKind(payload)))
+        // Counted here, but owned by the handler only once it starts
+        // (`withUploadHold`): a hook that answers before it (an auth refusal)
+        // or a body that is cut off gives the hold back when the response closes.
+        return countedBody(body, tokenUploadLimit(proxyTokenKind(payload)), uploadBufferHoldOf(req.raw))
       },
       // A body stopped there, or over the lane's own limit, is answered as the
       // lane's other size refusal; everything else as before.
-      errorHandler: (err: FastifyError, req, reply) => {
+      errorHandler: (err: FastifyError & { overBudget?: UploadBudgetRefusal }, req, reply) => {
+        // Whatever the error, the route's work with the bytes is over.
+        uploadBufferHoldOf(req.raw).end()
+        if (err.code === OVER_UPLOAD_BUDGET && err.overBudget) return refuseOverUploadBudget(req, reply, err.overBudget)
         if (err.code === FILE_TOO_LARGE || err.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
           const payload = verifyUploadToken((req.params as { token: string }).token)
           const rule = payload ? ` ${tokenUploadRuleSentence(proxyTokenKind(payload))}` : ""
@@ -371,108 +403,109 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
         throw err
       },
     },
-    async (req, reply) => {
-      const payload = verifyUploadToken(req.params.token)
-      if (!payload || (payload.purpose && payload.purpose !== "proxy")) {
-        return reply.status(403).send({
-          error: { code: "invalid_token", message: "Token invalid or expired." },
-        })
-      }
-      const kind = proxyTokenKind(payload)
-      const type = checkTokenUploadType(kind, payload.mime)
-      if (!type.ok) return reply.status(type.status).send(tokenUploadRefusalBody(type))
-
-      const body = req.body
-      if (!body || (typeof body !== "object" && typeof body !== "string")) {
-        return reply.status(400).send({
-          error: { code: "empty_body", message: "Request body is empty." },
-        })
-      }
-
-      let buffer: Buffer
-      if (Buffer.isBuffer(body)) buffer = body
-      else if (typeof body === "string") buffer = Buffer.from(body, "binary")
-      else if (body instanceof Uint8Array) buffer = Buffer.from(body)
-      else
-        return reply.status(400).send({
-          error: { code: "invalid_body", message: "Unable to read request body as binary." },
-        })
-
-      if (buffer.length === 0) {
-        return reply.status(400).send({
-          error: { code: "empty_body", message: "Empty body." },
-        })
-      }
-
-      // The limit on the bytes themselves (a body sent with no declared length
-      // is bounded only by the lane's largest limit while it is read). Checked
-      // before the claim, so the link stays usable for a file that fits.
-      const tooLarge = checkTokenUploadSize(kind, buffer.length)
-      if (tooLarge) return reply.status(tooLarge.status).send(tokenUploadRefusalBody(tooLarge))
-
-      // Single-use: reject a replayed token (claimed before the R2 write so a
-      // concurrent second PUT can't also write the key).
-      if (!(await claimUploadToken(payload))) {
-        return reply.status(409).send({
-          error: { code: "token_already_used", message: "This upload token has already been used." },
-        })
-      }
-
-      // MP4/MOV with the index at the END is rewritten with it in front (a
-      // stream copy, before the first write — see utils/faststart.ts); any
-      // failure stores the file exactly as sent.
-      if (uploadKindFromMime(type.mime) === "video") {
-        const faststart = await faststartVideoBuffer(buffer, type.mime)
-        noteFaststartOutcome("upload-proxy", faststart.outcome, faststart.reason)
-        buffer = faststart.buffer
-      }
-
-      // HEIC/HEIF/AVIF render in few browsers and aren't accepted by
-      // downstream image providers — converted (JPEG, or PNG when it has
-      // transparency) exactly like the handoff lane. The key was minted with
-      // the token and the caller already holds its URL, so it stays; the
-      // object is served as the converted type.
-      let storedMime = type.mime
-      if (isHeifFamilyMime(type.mime)) {
-        try {
-          const stored = await transcodeHeifForStorage(buffer)
-          buffer = stored.buffer
-          storedMime = stored.mime
-        } catch (err) {
-          return reply.status(400).send({
-            error: {
-              code: "heic_decode_failed",
-              message: `Failed to decode ${payload.mime}: ${(err as Error).message}`,
-            },
+    async (req, reply) => withUploadHold(uploadBufferHoldOf(req.raw), reply, async () => {
+        const payload = verifyUploadToken(req.params.token)
+        if (!payload || (payload.purpose && payload.purpose !== "proxy")) {
+          return reply.status(403).send({
+            error: { code: "invalid_token", message: "Token invalid or expired." },
           })
         }
-      }
+        const kind = proxyTokenKind(payload)
+        const type = checkTokenUploadType(kind, payload.mime)
+        if (!type.ok) return reply.status(type.status).send(tokenUploadRefusalBody(type))
 
-      // B4d: deployment upload policy — the proxy lane's bytes are in hand
-      // here; police before the R2 write. The uploader rides the signed token.
-      const uploadDecision = await applyUploadPolicies({
-        kind: uploadKindFromMime(type.mime),
-        lane: "upload-proxy",
-        mime: storedMime,
-        sizeBytes: buffer.length,
-        userId: payload.userId,
-        buffer,
-      })
-      if (!uploadDecision.allow) {
-        return reply.status(422).send(uploadBlockedBody(uploadDecision))
-      }
+        const body = req.body
+        if (!body || (typeof body !== "object" && typeof body !== "string")) {
+          return reply.status(400).send({
+            error: { code: "empty_body", message: "Request body is empty." },
+          })
+        }
 
-      // The file becomes one of the person's Media files: storage reserved
-      // (a full storage gives the token back), stored, recorded under the
-      // Media id the link announced (lib/upload-token-media.ts).
-      const outcome = await storeTokenUpload({
-        payload,
-        buffer,
-        mime: storedMime,
-        releaseClaim: () => releaseUploadToken(payload),
-        log: req.log,
-      })
-      return reply.status(outcome.status).send(outcome.body)
-    },
+        let buffer: Buffer
+        if (Buffer.isBuffer(body)) buffer = body
+        else if (typeof body === "string") buffer = Buffer.from(body, "binary")
+        else if (body instanceof Uint8Array) buffer = Buffer.from(body)
+        else
+          return reply.status(400).send({
+            error: { code: "invalid_body", message: "Unable to read request body as binary." },
+          })
+
+        if (buffer.length === 0) {
+          return reply.status(400).send({
+            error: { code: "empty_body", message: "Empty body." },
+          })
+        }
+
+        // The limit on the bytes themselves (a body sent with no declared length
+        // is bounded only by the lane's largest limit while it is read). Checked
+        // before the claim, so the link stays usable for a file that fits.
+        const tooLarge = checkTokenUploadSize(kind, buffer.length)
+        if (tooLarge) return reply.status(tooLarge.status).send(tokenUploadRefusalBody(tooLarge))
+
+        // Single-use: reject a replayed token (claimed before the R2 write so a
+        // concurrent second PUT can't also write the key).
+        if (!(await claimUploadToken(payload))) {
+          return reply.status(409).send({
+            error: { code: "token_already_used", message: "This upload token has already been used." },
+          })
+        }
+
+        // MP4/MOV with the index at the END is rewritten with it in front (a
+        // stream copy, before the first write — see utils/faststart.ts); any
+        // failure stores the file exactly as sent.
+        if (uploadKindFromMime(type.mime) === "video") {
+          const hold = uploadBufferHoldOf(req.raw)
+          const faststart = await faststartVideoBuffer(buffer, type.mime, { reserveCopy: reserveRemuxCopy(hold) })
+          noteFaststartOutcome("upload-proxy", faststart.outcome, faststart.reason)
+          buffer = faststart.buffer
+        }
+
+        // HEIC/HEIF/AVIF render in few browsers and aren't accepted by
+        // downstream image providers — converted (JPEG, or PNG when it has
+        // transparency) exactly like the handoff lane. The key was minted with
+        // the token and the caller already holds its URL, so it stays; the
+        // object is served as the converted type.
+        let storedMime = type.mime
+        if (isHeifFamilyMime(type.mime)) {
+          try {
+            const stored = await transcodeHeifForStorage(buffer)
+            buffer = stored.buffer
+            storedMime = stored.mime
+          } catch (err) {
+            return reply.status(400).send({
+              error: {
+                code: "heic_decode_failed",
+                message: `Failed to decode ${payload.mime}: ${(err as Error).message}`,
+              },
+            })
+          }
+        }
+
+        // B4d: deployment upload policy — the proxy lane's bytes are in hand
+        // here; police before the R2 write. The uploader rides the signed token.
+        const uploadDecision = await applyUploadPolicies({
+          kind: uploadKindFromMime(type.mime),
+          lane: "upload-proxy",
+          mime: storedMime,
+          sizeBytes: buffer.length,
+          userId: payload.userId,
+          buffer,
+        })
+        if (!uploadDecision.allow) {
+          return reply.status(422).send(uploadBlockedBody(uploadDecision))
+        }
+
+        // The file becomes one of the person's Media files: storage reserved
+        // (a full storage gives the token back), stored, recorded under the
+        // Media id the link announced (lib/upload-token-media.ts).
+        const outcome = await storeTokenUpload({
+          payload,
+          buffer,
+          mime: storedMime,
+          releaseClaim: () => releaseUploadToken(payload),
+          log: req.log,
+        })
+        return reply.status(outcome.status).send(outcome.body)
+    }),
   )
 }

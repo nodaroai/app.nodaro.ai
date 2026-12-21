@@ -14,8 +14,9 @@ import {
 } from "../utils/file-validation.js"
 import { SPEAKER_TRACKS_MAX_BYTES } from "@nodaro/shared/edl"
 import { SPEAKER_TRACKS_UPLOAD_PURPOSE, speakerTrackUploadLimit } from "../lib/speaker-track-upload.js"
-import { readFilePartWithin } from "../lib/upload-part-read.js"
+import { isUploadAborted, readFilePartWithin } from "../lib/upload-part-read.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
+import { openUploadBufferHold, refuseOverUploadBudget, withUploadHold, reserveRemuxCopy } from "../lib/upload-buffer-budget.js"
 import { putUploadObject, recordUploadedMedia, reserveUploadStorage } from "../lib/upload-media.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
@@ -70,6 +71,19 @@ function uploadReadLimit(resolvedMime: string, purpose: string | undefined): num
   return limit < MAX_FILE_SIZE ? limit : undefined
 }
 
+/** A read whose connection closed before the file arrived: there is no one to answer. */
+const ABORTED = Symbol("aborted")
+
+/**
+ * The read's failure when the sender went away mid-file becomes "nothing to
+ * answer" (the route hijacks its reply and returns quietly, so no error is
+ * logged or counted for a client that left); any other failure is thrown as before.
+ */
+function droppedWhenAborted(err: unknown): typeof ABORTED {
+  if (isUploadAborted(err)) return ABORTED
+  throw err
+}
+
 // ============================================================
 // Routes
 // ============================================================
@@ -95,183 +109,192 @@ export async function uploadRoutes(app: FastifyInstance) {
   // ===========================================================
 
   app.post("/v1/upload", async (req, reply) => {
-    const data = await req.file()
-    if (!data) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: "No file provided" },
+    // Use authenticated userId from JWT; reject unauthenticated uploads
+    // before any byte of the body is read.
+    const userId = req.userId ?? null
+    if (!userId) {
+      return refuseUploadRequest(req, reply, 401, {
+        error: { code: "unauthorized", message: "Authentication required for uploads" },
       })
     }
+    // The upload's share of the process's upload memory, counted as the
+    // file arrives (lib/upload-buffer-budget.ts) and given back when this
+    // route's work with it is over.
+    const budget = openUploadBufferHold("upload", userId, req, reply)
+    if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
+    const hold = budget.hold
+    return withUploadHold(hold, reply, async () => {
+      const data = await req.file()
+      if (!data) {
+        return reply.status(400).send({
+          error: { code: "validation_error", message: "No file provided" },
+        })
+      }
 
-    // Step 0: Validate MIME type BEFORE buffering the entire file.
-    // The filename rides along: a browser that hands us
-    // `application/octet-stream` (no registry entry) or a vendor alias like
-    // `audio/vnd.dlna.adts` (Windows' spelling for a plain .aac) is resolved
-    // against it — see `resolveUploadMime`.
-    const mimeType = data.mimetype
-    const earlyValidation = validateFile(mimeType, 0, data.filename) // size=0 skips size check
-    if (!earlyValidation.valid && earlyValidation.error?.includes("Unsupported file type")) {
-      // Consume and discard the stream to prevent connection hang
-      data.file.resume()
-      return reply.status(400).send({
-        error: { code: "validation_error", message: earlyValidation.error },
-      })
-    }
+      // Step 0: Validate MIME type BEFORE buffering the entire file.
+      // The filename rides along: a browser that hands us
+      // `application/octet-stream` (no registry entry) or a vendor alias like
+      // `audio/vnd.dlna.adts` (Windows' spelling for a plain .aac) is resolved
+      // against it — see `resolveUploadMime`.
+      const mimeType = data.mimetype
+      const earlyValidation = validateFile(mimeType, 0, data.filename) // size=0 skips size check
+      if (!earlyValidation.valid && earlyValidation.error?.includes("Unsupported file type")) {
+        // The file's bytes are dropped, and the rest of the form read only
+        // within a small allowance (lib/upload-refusal.ts).
+        data.file.resume()
+        return refuseUploadRequest(req, reply, 400, {
+          error: { code: "validation_error", message: earlyValidation.error },
+        })
+      }
 
-    const originalFilename = data.filename
-    // The CANONICAL type — everything downstream (transcode branch, stored
-    // object Content-Type, extension, asset row, upload policy) reads this,
-    // never the raw `mimeType` the client declared.
-    const resolvedMime = resolveUploadMime(mimeType, originalFilename)
-    let mimeTypeFinal = resolvedMime
+      const originalFilename = data.filename
+      // The CANONICAL type — everything downstream (transcode branch, stored
+      // object Content-Type, extension, asset row, upload policy) reads this,
+      // never the raw `mimeType` the client declared.
+      const resolvedMime = resolveUploadMime(mimeType, originalFilename)
+      let mimeTypeFinal = resolvedMime
 
-    // Parse optional fields from multipart form
-    const fields = data.fields as Record<string, { value?: string } | undefined>
+      // Parse optional fields from multipart form
+      const fields = data.fields as Record<string, { value?: string } | undefined>
 
-    // The file is read up to the most its kind can take (known from its type,
-    // before any byte is buffered), never up to the form's 500 MB cap: past it
-    // the refusal Step 1 would give is answered at once (lib/upload-part-read.ts).
-    const readLimit = uploadReadLimit(resolvedMime, fields?.purpose?.value)
-    let buffer: Buffer
-    if (readLimit === undefined) {
-      buffer = await data.toBuffer()
-    } else {
-      const read = await readFilePartWithin(data.file, readLimit)
+      // The file is read up to the most its kind can take (known from its type,
+      // before any byte is buffered), never up to the form's 500 MB cap: past it
+      // the refusal Step 1 would give is answered at once (lib/upload-part-read.ts).
+      const readLimit = uploadReadLimit(resolvedMime, fields?.purpose?.value)
+      const read = await readFilePartWithin(data.file, readLimit ?? MAX_FILE_SIZE, { budget: hold, request: req.raw }).catch(droppedWhenAborted)
+      if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
-        const tooLarge = validateFile(mimeType, read.bytesRead, originalFilename)
+        if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
+        // Past the form's own 500 MB cap: the form parser's error, as before.
+        if (readLimit === undefined) throw new app.multipartErrors.RequestFileTooLargeError()
+        const tooLarge = validateFile(mimeType, read.bytesRead, originalFilename, { maxBytes: readLimit })
         return refuseUploadRequest(req, reply, 400, {
           error: { code: "validation_error", message: tooLarge.error },
         })
       }
-      buffer = read.buffer
-    }
-    // Use authenticated userId from JWT; reject unauthenticated uploads
-    const userId = req.userId ?? null
-    if (!userId) {
-      return reply.status(401).send({
-        error: { code: "unauthorized", message: "Authentication required for uploads" },
-      })
-    }
-    const projectId = fields?.projectId?.value ?? null
-    const filenameOverride = fields?.filename?.value ?? null
+      let buffer = read.buffer
+      const projectId = fields?.projectId?.value ?? null
+      const filenameOverride = fields?.filename?.value ?? null
 
-    // Step 1: Validate MIME type and size (full validation with actual size).
-    // A face-track file a connected self-host re-hosts takes the track-set cap
-    // instead of the data category's 50 MB (decided 2026-10-10: this file type only).
-    const resolvedCategory = detectCategory(resolvedMime)
-    const maxBytes = resolvedCategory
-      ? speakerTrackUploadLimit({ purpose: fields?.purpose?.value, mime: resolvedMime, buffer, categoryLimit: getSizeLimit(resolvedCategory) })
-      : undefined
-    const validation = validateFile(mimeType, buffer.length, originalFilename, maxBytes !== undefined ? { maxBytes } : {})
-    if (!validation.valid) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: validation.error },
-      })
-    }
-
-    if (resolvedMime === "audio/midi" && (!/\.midi?$/i.test(originalFilename) || !validSunoMidi(buffer))) {
-      return reply.status(400).send({ error: { code: "validation_error", message: "Upload a valid .mid or .midi file up to 256 KB." } })
-    }
-
-    const category = validation.category as FileCategory
-
-    // HEIC/HEIF/AVIF render in few browsers and no KIE image lane accepts
-    // them; transcode once (JPEG, or PNG when it has transparency) so
-    // thumbnails work everywhere and providers get a file they take.
-    if (isHeifFamilyMime(resolvedMime)) {
-      try {
-        const stored = await transcodeHeifForStorage(buffer)
-        buffer = stored.buffer
-        mimeTypeFinal = stored.mime
-      } catch (err) {
+      // Step 1: Validate MIME type and size (full validation with actual size).
+      // A face-track file a connected self-host re-hosts takes the track-set cap
+      // instead of the data category's 50 MB (decided 2026-10-10: this file type only).
+      const resolvedCategory = detectCategory(resolvedMime)
+      const maxBytes = resolvedCategory
+        ? speakerTrackUploadLimit({ purpose: fields?.purpose?.value, mime: resolvedMime, buffer, categoryLimit: getSizeLimit(resolvedCategory) })
+        : undefined
+      const validation = validateFile(mimeType, buffer.length, originalFilename, maxBytes !== undefined ? { maxBytes } : {})
+      if (!validation.valid) {
         return reply.status(400).send({
-          error: { code: "validation_error", message: `Failed to decode ${resolvedMime} image: ${(err as Error).message}` },
+          error: { code: "validation_error", message: validation.error },
         })
       }
-    }
 
-    // MP4/MOV with the index at the END (an OBS or phone recording) is
-    // rewritten with it in front, so the first seek into the stored file does
-    // not fetch its tail first. A stream copy, done BEFORE the first write
-    // (never a replace of a stored, immutably-cached key); any failure stores
-    // the file exactly as sent. See utils/faststart.ts.
-    if (category === "video") {
-      const faststart = await faststartVideoBuffer(buffer, mimeTypeFinal)
-      noteFaststartOutcome("upload", faststart.outcome, faststart.reason)
-      buffer = faststart.buffer
-    }
+      if (resolvedMime === "audio/midi" && (!/\.midi?$/i.test(originalFilename) || !validSunoMidi(buffer))) {
+        return reply.status(400).send({ error: { code: "validation_error", message: "Upload a valid .mid or .midi file up to 256 KB." } })
+      }
 
-    // B4d: deployment upload policy — the server-authoritative gate, on the
-    // FINAL bytes (post-transcode, post-faststart), before any quota reserve
-    // or storage write. No policy registered = allow (mainline byte-identical).
-    const uploadDecision = await applyUploadPolicies({
-      kind: uploadKindFromMime(mimeTypeFinal),
-      lane: "upload",
-      mime: mimeTypeFinal,
-      sizeBytes: buffer.length,
-      userId,
-      filename: filenameOverride ?? originalFilename,
-      buffer,
-    })
-    if (!uploadDecision.allow) {
-      return reply.status(422).send(uploadBlockedBody(uploadDecision))
-    }
+      const category = validation.category as FileCategory
 
-    // Step 2: Atomically reserve storage quota (cloud edition). The atomic
-    // reserve-if-within-limit RPC (FOR UPDATE check+increment in one statement)
-    // closes the concurrent-upload oversubscription race that the previous
-    // check-then-increment left open — N parallel uploads can no longer each pass
-    // a stale snapshot and then all increment past the limit. The funnel every
-    // upload lane shares (lib/upload-media.ts).
-    const storageRefusal = await reserveUploadStorage(userId, buffer.length)
-    if (storageRefusal) return reply.status(413).send(storageRefusal)
+      // HEIC/HEIF/AVIF render in few browsers and no KIE image lane accepts
+      // them; transcode once (JPEG, or PNG when it has transparency) so
+      // thumbnails work everywhere and providers get a file they take.
+      if (isHeifFamilyMime(resolvedMime)) {
+        try {
+          const stored = await transcodeHeifForStorage(buffer)
+          buffer = stored.buffer
+          mimeTypeFinal = stored.mime
+        } catch (err) {
+          return reply.status(400).send({
+            error: { code: "validation_error", message: `Failed to decode ${resolvedMime} image: ${(err as Error).message}` },
+          })
+        }
+      }
 
-    // Step 3: Upload original file to R2. If this throws after we reserved quota
-    // in Step 2, release the reservation so a failed upload doesn't leak quota.
-    const ext = getExtensionFromMime(mimeTypeFinal)
-    const fileId = randomUUID()
-    const r2Key = `uploads/${category}s/${fileId}.${ext}`
-    let publicUrl: string
-    try {
-      publicUrl = await putUploadObject(buffer, r2Key, mimeTypeFinal)
-    } catch (err) {
-      await refundStorage(userId, buffer.length)
-      throw err
-    }
+      // MP4/MOV with the index at the END (an OBS or phone recording) is
+      // rewritten with it in front, so the first seek into the stored file does
+      // not fetch its tail first. A stream copy, done BEFORE the first write
+      // (never a replace of a stored, immutably-cached key); any failure stores
+      // the file exactly as sent. See utils/faststart.ts.
+      if (category === "video") {
+        const faststart = await faststartVideoBuffer(buffer, mimeTypeFinal, { reserveCopy: reserveRemuxCopy(hold) })
+        noteFaststartOutcome("upload", faststart.outcome, faststart.reason)
+        buffer = faststart.buffer
+      }
 
-    // Steps 4-5: thumbnail & metadata, then the asset record that makes the
-    // file a Media file. Storage usage was already reserved atomically in
-    // Step 2 — no post-hoc increment (that was the oversubscription race).
-    const displayFilename = filenameOverride ?? originalFilename
-    const { assetId, thumbnailUrl, metadata } = await recordUploadedMedia({
-      userId,
-      category,
-      buffer,
-      mime: mimeTypeFinal,
-      r2Key,
-      publicUrl,
-      filename: displayFilename,
-      originalFilename,
-      thumbStem: `uploads/${category}s/${fileId}`,
-      ext,
-      // Which surface uploaded this (migration 285). The same derivation
-      // jobs use, so a library filtered to "extension" catches BOTH the
-      // media an extension generated and the media it uploaded.
-      sourceColumns: assetSourceColumns(req),
-    })
-
-    return {
-      data: {
-        url: publicUrl,
-        thumbnailUrl,
-        assetId,
-        category,
-        filename: filenameOverride ?? originalFilename,
-        mimeType: mimeTypeFinal,
+      // B4d: deployment upload policy — the server-authoritative gate, on the
+      // FINAL bytes (post-transcode, post-faststart), before any quota reserve
+      // or storage write. No policy registered = allow (mainline byte-identical).
+      const uploadDecision = await applyUploadPolicies({
+        kind: uploadKindFromMime(mimeTypeFinal),
+        lane: "upload",
+        mime: mimeTypeFinal,
         sizeBytes: buffer.length,
-        metadata,
+        userId,
+        filename: filenameOverride ?? originalFilename,
+        buffer,
+      })
+      if (!uploadDecision.allow) {
+        return reply.status(422).send(uploadBlockedBody(uploadDecision))
+      }
+
+      // Step 2: Atomically reserve storage quota (cloud edition). The atomic
+      // reserve-if-within-limit RPC (FOR UPDATE check+increment in one statement)
+      // closes the concurrent-upload oversubscription race that the previous
+      // check-then-increment left open — N parallel uploads can no longer each pass
+      // a stale snapshot and then all increment past the limit. The funnel every
+      // upload lane shares (lib/upload-media.ts).
+      const storageRefusal = await reserveUploadStorage(userId, buffer.length)
+      if (storageRefusal) return reply.status(413).send(storageRefusal)
+
+      // Step 3: Upload original file to R2. If this throws after we reserved quota
+      // in Step 2, release the reservation so a failed upload doesn't leak quota.
+      const ext = getExtensionFromMime(mimeTypeFinal)
+      const fileId = randomUUID()
+      const r2Key = `uploads/${category}s/${fileId}.${ext}`
+      let publicUrl: string
+      try {
+        publicUrl = await putUploadObject(buffer, r2Key, mimeTypeFinal)
+      } catch (err) {
+        await refundStorage(userId, buffer.length)
+        throw err
+      }
+
+      // Steps 4-5: thumbnail & metadata, then the asset record that makes the
+      // file a Media file. Storage usage was already reserved atomically in
+      // Step 2 — no post-hoc increment (that was the oversubscription race).
+      const displayFilename = filenameOverride ?? originalFilename
+      const { assetId, thumbnailUrl, metadata } = await recordUploadedMedia({
+        userId,
+        category,
+        buffer,
+        mime: mimeTypeFinal,
         r2Key,
-      },
-    }
+        publicUrl,
+        filename: displayFilename,
+        originalFilename,
+        thumbStem: `uploads/${category}s/${fileId}`,
+        ext,
+        // Which surface uploaded this (migration 285). The same derivation
+        // jobs use, so a library filtered to "extension" catches BOTH the
+        // media an extension generated and the media it uploaded.
+        sourceColumns: assetSourceColumns(req),
+      })
+
+      return {
+        data: {
+          url: publicUrl,
+          thumbnailUrl,
+          assetId,
+          category,
+          filename: filenameOverride ?? originalFilename,
+          mimeType: mimeTypeFinal,
+          sizeBytes: buffer.length,
+          metadata,
+          r2Key,
+        },
+      }
+    })
   })
 
   // ===========================================================
@@ -279,103 +302,121 @@ export async function uploadRoutes(app: FastifyInstance) {
   // ===========================================================
 
   app.post("/v1/upload/audio", async (req, reply) => {
-    const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
-    if (!file) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: "No file provided" },
+    const budget = openUploadBufferHold("upload-audio", req.userId ?? "anonymous", req, reply)
+    if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
+    return withUploadHold(budget.hold, reply, async () => {
+      const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
+      if (!file) {
+        return reply.status(400).send({
+          error: { code: "validation_error", message: "No file provided" },
+        })
+      }
+
+      // Same resolution as /v1/upload — a vendor alias or a generic
+      // `application/octet-stream` is not a different file.
+      const audioMime = resolveUploadMime(file.mimetype, file.filename)
+      if (!ALLOWED_AUDIO_TYPES.has(audioMime)) {
+        file.file.resume()
+        return refuseUploadRequest(req, reply, 400, {
+          error: { code: "validation_error", message: `Unsupported audio type: ${file.mimetype}. Accepted: mp3, wav, m4a, aac` },
+        })
+      }
+
+      // Read up to this route's limit, never the form's 500 MB cap.
+      const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
+      if (read === ABORTED) return reply.hijack()
+      if (!read.ok) {
+        if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
+        return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+      }
+      const buffer = read.buffer
+
+      // B4d: deployment upload policy (see /v1/upload).
+      const uploadDecision = await applyUploadPolicies({
+        kind: "audio",
+        lane: "upload-audio",
+        mime: audioMime,
+        sizeBytes: buffer.length,
+        userId: req.userId,
+        filename: file.filename,
+        buffer,
       })
-    }
+      if (!uploadDecision.allow) {
+        return reply.status(422).send(uploadBlockedBody(uploadDecision))
+      }
 
-    // Same resolution as /v1/upload — a vendor alias or a generic
-    // `application/octet-stream` is not a different file.
-    const audioMime = resolveUploadMime(file.mimetype, file.filename)
-    if (!ALLOWED_AUDIO_TYPES.has(audioMime)) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: `Unsupported audio type: ${file.mimetype}. Accepted: mp3, wav, m4a, aac` },
-      })
-    }
+      const ext = file.filename.split(".").pop() ?? "mp3"
+      const key = `uploads/${randomUUID()}.${ext}`
 
-    // Read up to this route's limit, never the form's 500 MB cap.
-    const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE)
-    if (!read.ok) return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
-    const buffer = read.buffer
+      const publicUrl = await putUploadObject(buffer, key, audioMime)
 
-    // B4d: deployment upload policy (see /v1/upload).
-    const uploadDecision = await applyUploadPolicies({
-      kind: "audio",
-      lane: "upload-audio",
-      mime: audioMime,
-      sizeBytes: buffer.length,
-      userId: req.userId,
-      filename: file.filename,
-      buffer,
+      return { url: publicUrl }
     })
-    if (!uploadDecision.allow) {
-      return reply.status(422).send(uploadBlockedBody(uploadDecision))
-    }
-
-    const ext = file.filename.split(".").pop() ?? "mp3"
-    const key = `uploads/${randomUUID()}.${ext}`
-
-    const publicUrl = await putUploadObject(buffer, key, audioMime)
-
-    return { url: publicUrl }
   })
 
   app.post("/v1/upload/image", async (req, reply) => {
-    const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
-    if (!file) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: "No file provided" },
-      })
-    }
-
-    const imageMime = resolveUploadMime(file.mimetype, file.filename)
-    if (!ALLOWED_IMAGE_TYPES.has(imageMime)) {
-      return reply.status(400).send({
-        error: { code: "validation_error", message: `Unsupported image type: ${file.mimetype}. Accepted: png, jpeg, webp, avif, heic, heif` },
-      })
-    }
-
-    // Read up to this route's limit, never the form's 500 MB cap.
-    const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE)
-    if (!read.ok) return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
-    let buffer = read.buffer
-    let mime = imageMime
-
-    if (isHeifFamilyMime(mime)) {
-      try {
-        const stored = await transcodeHeifForStorage(buffer)
-        buffer = stored.buffer
-        mime = stored.mime
-      } catch (err) {
+    const budget = openUploadBufferHold("upload-image", req.userId ?? "anonymous", req, reply)
+    if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
+    return withUploadHold(budget.hold, reply, async () => {
+      const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
+      if (!file) {
         return reply.status(400).send({
-          error: { code: "validation_error", message: `Failed to decode ${file.mimetype} image: ${(err as Error).message}` },
+          error: { code: "validation_error", message: "No file provided" },
         })
       }
-    }
 
-    // B4d: deployment upload policy on the FINAL bytes (post-transcode).
-    const uploadDecision = await applyUploadPolicies({
-      kind: "image",
-      lane: "upload-image",
-      mime,
-      sizeBytes: buffer.length,
-      userId: req.userId,
-      filename: file.filename,
-      buffer,
+      const imageMime = resolveUploadMime(file.mimetype, file.filename)
+      if (!ALLOWED_IMAGE_TYPES.has(imageMime)) {
+        file.file.resume()
+        return refuseUploadRequest(req, reply, 400, {
+          error: { code: "validation_error", message: `Unsupported image type: ${file.mimetype}. Accepted: png, jpeg, webp, avif, heic, heif` },
+        })
+      }
+
+      // Read up to this route's limit, never the form's 500 MB cap.
+      const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
+      if (read === ABORTED) return reply.hijack()
+      if (!read.ok) {
+        if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
+        return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+      }
+      let buffer = read.buffer
+      let mime = imageMime
+
+      if (isHeifFamilyMime(mime)) {
+        try {
+          const stored = await transcodeHeifForStorage(buffer)
+          buffer = stored.buffer
+          mime = stored.mime
+        } catch (err) {
+          return reply.status(400).send({
+            error: { code: "validation_error", message: `Failed to decode ${file.mimetype} image: ${(err as Error).message}` },
+          })
+        }
+      }
+
+      // B4d: deployment upload policy on the FINAL bytes (post-transcode).
+      const uploadDecision = await applyUploadPolicies({
+        kind: "image",
+        lane: "upload-image",
+        mime,
+        sizeBytes: buffer.length,
+        userId: req.userId,
+        filename: file.filename,
+        buffer,
+      })
+      if (!uploadDecision.allow) {
+        return reply.status(422).send(uploadBlockedBody(uploadDecision))
+      }
+
+      const MIME_TO_EXT: Record<string, string> = { "image/png": "png", "image/webp": "webp", "image/avif": "avif" }
+      const ext = MIME_TO_EXT[mime] ?? "jpg"
+      const key = `uploads/${randomUUID()}.${ext}`
+
+      const publicUrl = await putUploadObject(buffer, key, mime)
+
+      return { url: publicUrl }
     })
-    if (!uploadDecision.allow) {
-      return reply.status(422).send(uploadBlockedBody(uploadDecision))
-    }
-
-    const MIME_TO_EXT: Record<string, string> = { "image/png": "png", "image/webp": "webp", "image/avif": "avif" }
-    const ext = MIME_TO_EXT[mime] ?? "jpg"
-    const key = `uploads/${randomUUID()}.${ext}`
-
-    const publicUrl = await putUploadObject(buffer, key, mime)
-
-    return { url: publicUrl }
   })
 
   // ===========================================================

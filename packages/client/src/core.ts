@@ -350,7 +350,7 @@ export class NodaroClientCore {
         } catch {
           // Empty/non-JSON body — fall through with empty errBody
         }
-        throwFromResponse(res.status, errBody)
+        throwFromResponse(res.status, errBody, res.headers)
       }
 
       return await read(res)

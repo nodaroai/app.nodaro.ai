@@ -41,6 +41,8 @@ import {
 } from "./upload-proxy.js"
 import { storeTokenUpload } from "../lib/upload-token-media.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
+import { readFilePartWithin } from "../lib/upload-part-read.js"
+import { openUploadBufferHold, refuseOverUploadBudget, uploadBufferHoldOf, withUploadHold, reserveRemuxCopy } from "../lib/upload-buffer-budget.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
 import {
@@ -270,11 +272,6 @@ async function refuseHandoffBeforeBody(
   return null
 }
 
-/** Did reading the multipart file stop at its size limit? (`@fastify/multipart`'s error.) */
-function isFileTooLargeError(err: unknown): boolean {
-  return (err as { code?: string } | null)?.code === "FST_REQ_FILE_TOO_LARGE"
-}
-
 export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart, {
     limits: { ...FORM_LIMITS, fileSize: MAX_HANDOFF_BYTES },
@@ -314,156 +311,161 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
         if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
         if (busy) return refuseUploadRequest(req, reply, busy.status, busy.body)
+        // The upload's share of the process's upload memory
+        // (lib/upload-buffer-budget.ts); a refusal leaves the link unused,
+        // and its in-flight place is given back when the answer closes.
+        const payload = verifyUploadToken(req.params.token)
+        if (!payload) return
+        const budget = openUploadBufferHold("upload-handoff", payload.userId, req, reply)
+        if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
       },
     },
-    async (req, reply) => {
-      const payload = verifyUploadToken(req.params.token)
-      if (!payload || payload.purpose !== "handoff" || !payload.kind) {
-        return reply.status(403).send({
-          error: { code: "invalid_token", message: "Link expired or invalid." },
-        })
-      }
-      const kind = payload.kind
-      // The file is read up to its kind's limit, never the lane's largest.
-      let data: Awaited<ReturnType<typeof req.file>>
-      try {
-        data = await req.file({ limits: { ...FORM_LIMITS, fileSize: tokenUploadLimit(kind) } })
-      } catch (err) {
-        const code = (err as { code?: string } | null)?.code ?? ""
-        if (!FORM_LIMIT_ERRORS.has(code)) throw err
-        return refuseUploadRequest(req, reply, 400, {
-          error: { code: "invalid_form", message: "The upload form takes one file and nothing else." },
-        })
-      }
-      if (!data) {
-        return reply.status(400).send({
-          error: { code: "no_file", message: "No file in form." },
-        })
-      }
-
-      // The type the web upload would take for this kind (plus the extra
-      // containers), from the form's type and the file's name — before any
-      // byte is buffered and before the claim, so a refused file leaves the
-      // link usable.
-      const type = checkTokenUploadType(kind, data.mimetype, data.filename)
-      if (!type.ok) {
-        // The file's bytes are dropped, and the rest of the form read only
-        // within a small allowance (lib/upload-refusal.ts).
-        data.file.resume()
-        return refuseUploadRequest(req, reply, type.status, tokenUploadRefusalBody(type))
-      }
-
-      let buffer: Buffer
-      try {
-        // The file stream says `limit` the moment the file passes its kind's
-        // limit, but the parser would go on reading (and dropping) the rest of
-        // the file until the form ends: the refusal is answered at that moment
-        // instead, and what is still arriving is read only within the
-        // refusal's allowance (lib/upload-refusal.ts).
-        const reading = data.toBuffer()
-        reading.catch(() => undefined)
-        const overLimit = new Promise<never>((_, reject) => {
-          data.file.once("limit", () => reject(Object.assign(new Error("file too large"), { code: "FST_REQ_FILE_TOO_LARGE" })))
-        })
-        buffer = await Promise.race([reading, overLimit])
-      } catch (err) {
-        if (isFileTooLargeError(err)) {
-          return refuseUploadRequest(req, reply, 413, {
-            error: { code: "file_too_large", message: `File too large. ${tokenUploadRuleSentence(kind)}` },
+    async (req, reply) => withUploadHold(uploadBufferHoldOf(req.raw), reply, async () => {
+        const payload = verifyUploadToken(req.params.token)
+        if (!payload || payload.purpose !== "handoff" || !payload.kind) {
+          return reply.status(403).send({
+            error: { code: "invalid_token", message: "Link expired or invalid." },
           })
         }
-        return reply.status(400).send({
-          error: { code: "read_failed", message: (err as Error).message },
-        })
-      }
-      if (buffer.length === 0) {
-        return reply.status(400).send({
-          error: { code: "empty_body", message: "Empty file." },
-        })
-      }
-
-      // HEIC/HEIF/AVIF render in few browsers and aren't accepted by
-      // downstream image providers. Convert (JPEG, or PNG when it has
-      // transparency) before storing — the public URL is already known to
-      // Claude (its key was minted at token-mint time), so we keep the same R2
-      // key and just serve the converted type.
-      let finalBuffer = buffer
-      let finalMime = type.mime
-      if (kind === "image" && isHeifFamilyMime(type.mime)) {
+        const kind = payload.kind
+        // The file is read up to its kind's limit, never the lane's largest.
+        let data: Awaited<ReturnType<typeof req.file>>
         try {
-          const stored = await transcodeHeifForStorage(buffer)
-          finalBuffer = stored.buffer
-          finalMime = stored.mime
+          data = await req.file({ limits: { ...FORM_LIMITS, fileSize: tokenUploadLimit(kind) } })
+        } catch (err) {
+          const code = (err as { code?: string } | null)?.code ?? ""
+          if (!FORM_LIMIT_ERRORS.has(code)) throw err
+          return refuseUploadRequest(req, reply, 400, {
+            error: { code: "invalid_form", message: "The upload form takes one file and nothing else." },
+          })
+        }
+        if (!data) {
+          return reply.status(400).send({
+            error: { code: "no_file", message: "No file in form." },
+          })
+        }
+
+        // The type the web upload would take for this kind (plus the extra
+        // containers), from the form's type and the file's name — before any
+        // byte is buffered and before the claim, so a refused file leaves the
+        // link usable.
+        const type = checkTokenUploadType(kind, data.mimetype, data.filename)
+        if (!type.ok) {
+          // The file's bytes are dropped, and the rest of the form read only
+          // within a small allowance (lib/upload-refusal.ts).
+          data.file.resume()
+          return refuseUploadRequest(req, reply, type.status, tokenUploadRefusalBody(type))
+        }
+
+        const hold = uploadBufferHoldOf(req.raw)
+        let buffer: Buffer
+        try {
+          // The read settles the moment the file passes its kind's limit (or the
+          // upload buffer budget has no room for more), instead of the parser
+          // reading and dropping the rest of the file until the form ends: the
+          // refusal is answered at that moment, and what is still arriving is
+          // read only within the refusal's allowance (lib/upload-refusal.ts).
+          const read = await readFilePartWithin(data.file, tokenUploadLimit(kind), { budget: hold, request: req.raw })
+          if (!read.ok) {
+            if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
+            return refuseUploadRequest(req, reply, 413, {
+              error: { code: "file_too_large", message: `File too large. ${tokenUploadRuleSentence(kind)}` },
+            })
+          }
+          buffer = read.buffer
         } catch (err) {
           return reply.status(400).send({
-            error: {
-              code: "heic_decode_failed",
-              message: `Failed to decode ${type.mime}: ${(err as Error).message}`,
-            },
+            error: { code: "read_failed", message: (err as Error).message },
           })
         }
-      }
+        if (buffer.length === 0) {
+          return reply.status(400).send({
+            error: { code: "empty_body", message: "Empty file." },
+          })
+        }
 
-      // MP4/MOV with the index at the END is rewritten with it in front (a
-      // stream copy, before the first write — see utils/faststart.ts); any
-      // failure stores the file exactly as sent. The key is fixed at token-mint
-      // time and the length is read from the final buffer, so nothing changes
-      // for the caller.
-      if (kind === "video") {
-        // A link that was already used is turned away BEFORE the remux: the claim below
-        // comes after the policy check (a deny must leave the link reusable), so without
-        // this peek every replay of a spent link would still box-walk, write, remux and
-        // read back up to 500 MB, and fill the global remux slots a genuine upload needs.
-        // Read-only — the atomic claim stays where it is, and two simultaneous first
-        // posts on one fresh link can still both remux (only one then stores).
-        if (await isUploadTokenClaimed(payload)) {
+        // HEIC/HEIF/AVIF render in few browsers and aren't accepted by
+        // downstream image providers. Convert (JPEG, or PNG when it has
+        // transparency) before storing — the public URL is already known to
+        // Claude (its key was minted at token-mint time), so we keep the same R2
+        // key and just serve the converted type.
+        let finalBuffer = buffer
+        let finalMime = type.mime
+        if (kind === "image" && isHeifFamilyMime(type.mime)) {
+          try {
+            const stored = await transcodeHeifForStorage(buffer)
+            finalBuffer = stored.buffer
+            finalMime = stored.mime
+          } catch (err) {
+            return reply.status(400).send({
+              error: {
+                code: "heic_decode_failed",
+                message: `Failed to decode ${type.mime}: ${(err as Error).message}`,
+              },
+            })
+          }
+        }
+
+        // MP4/MOV with the index at the END is rewritten with it in front (a
+        // stream copy, before the first write — see utils/faststart.ts); any
+        // failure stores the file exactly as sent. The key is fixed at token-mint
+        // time and the length is read from the final buffer, so nothing changes
+        // for the caller.
+        if (kind === "video") {
+          // A link that was already used is turned away BEFORE the remux: the claim below
+          // comes after the policy check (a deny must leave the link reusable), so without
+          // this peek every replay of a spent link would still box-walk, write, remux and
+          // read back up to 500 MB, and fill the global remux slots a genuine upload needs.
+          // Read-only — the atomic claim stays where it is, and two simultaneous first
+          // posts on one fresh link can still both remux (only one then stores).
+          if (await isUploadTokenClaimed(payload)) {
+            return reply.status(409).send({
+              error: { code: "token_already_used", message: "This upload link has already been used." },
+            })
+          }
+          const faststart = await faststartVideoBuffer(finalBuffer, finalMime, { reserveCopy: reserveRemuxCopy(hold) })
+          noteFaststartOutcome("upload-handoff", faststart.outcome, faststart.reason)
+          finalBuffer = faststart.buffer
+        }
+
+        // B4d: deployment upload policy on the FINAL bytes (post-transcode),
+        // before the token is burned — a policy deny leaves the link reusable
+        // with an acceptable file. The uploader rides the signed token.
+        const uploadDecision = await applyUploadPolicies({
+          kind: uploadKindFromMime(finalMime),
+          lane: "upload-handoff",
+          mime: finalMime,
+          sizeBytes: finalBuffer.length,
+          userId: payload.userId,
+          filename: data.filename,
+          buffer: finalBuffer,
+        })
+        if (!uploadDecision.allow) {
+          return reply.status(422).send(uploadBlockedBody(uploadDecision))
+        }
+
+        // Single-use: claim AFTER validation (so a wrong-kind/decode failure
+        // doesn't burn the token) but before the R2 write. A replayed link 409s;
+        // a full storage gives the claim back below.
+        if (!(await claimUploadToken(payload))) {
           return reply.status(409).send({
             error: { code: "token_already_used", message: "This upload link has already been used." },
           })
         }
-        const faststart = await faststartVideoBuffer(finalBuffer, finalMime)
-        noteFaststartOutcome("upload-handoff", faststart.outcome, faststart.reason)
-        finalBuffer = faststart.buffer
-      }
 
-      // B4d: deployment upload policy on the FINAL bytes (post-transcode),
-      // before the token is burned — a policy deny leaves the link reusable
-      // with an acceptable file. The uploader rides the signed token.
-      const uploadDecision = await applyUploadPolicies({
-        kind: uploadKindFromMime(finalMime),
-        lane: "upload-handoff",
-        mime: finalMime,
-        sizeBytes: finalBuffer.length,
-        userId: payload.userId,
-        filename: data.filename,
-        buffer: finalBuffer,
-      })
-      if (!uploadDecision.allow) {
-        return reply.status(422).send(uploadBlockedBody(uploadDecision))
-      }
-
-      // Single-use: claim AFTER validation (so a wrong-kind/decode failure
-      // doesn't burn the token) but before the R2 write. A replayed link 409s;
-      // a full storage gives the claim back below.
-      if (!(await claimUploadToken(payload))) {
-        return reply.status(409).send({
-          error: { code: "token_already_used", message: "This upload link has already been used." },
+        // The file becomes one of the person's Media files: storage reserved
+        // (a full storage gives the link back), stored, recorded under the
+        // Media id the link announced (lib/upload-token-media.ts). The answer
+        // carries that id as `asset_id` — the widget announces it to the chat.
+        const outcome = await storeTokenUpload({
+          payload,
+          buffer: finalBuffer,
+          mime: finalMime,
+          filename: data.filename,
+          releaseClaim: () => releaseUploadToken(payload),
+          log: req.log,
         })
-      }
-
-      // The file becomes one of the person's Media files: storage reserved
-      // (a full storage gives the link back), stored, recorded under the
-      // Media id the link announced (lib/upload-token-media.ts). The answer
-      // carries that id as `asset_id` — the widget announces it to the chat.
-      const outcome = await storeTokenUpload({
-        payload,
-        buffer: finalBuffer,
-        mime: finalMime,
-        filename: data.filename,
-        releaseClaim: () => releaseUploadToken(payload),
-        log: req.log,
-      })
-      return reply.status(outcome.status).send(outcome.body)
-    },
+        return reply.status(outcome.status).send(outcome.body)
+    }),
   )
 }

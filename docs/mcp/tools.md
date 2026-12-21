@@ -4106,6 +4106,15 @@ generation.
     (the widget sends up to 10 together).
   - `503 upload_unavailable`: the server cannot count uploads in progress just
     then; try again.
+  - `503 uploads_busy` (with `Retry-After`): the server is already holding as
+    many uploads in memory as it allows; it can come while the file is still
+    being sent. Send it again after that many seconds, on the same link.
+  - `429 too_many_uploads_in_progress` (with `Retry-After`): the user's own
+    uploads in progress already fill their share of it; send it again after
+    that many seconds, or once one of them has finished.
+  - `413 upload_exceeds_server_budget`: the file is larger than one user may
+    upload at once on this install (`UPLOAD_BUFFER_BUDGET_MB`); a retry
+    cannot help.
   - `415 unsupported_content_type` (the `curl` PUT): a `Content-Type` that is
     not a media type or `application/octet-stream`.
   - `400 invalid_form` (the upload page and widgets): a field or another part
