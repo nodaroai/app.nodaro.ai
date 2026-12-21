@@ -34,8 +34,8 @@
  * (`uploadAnswerTimeoutMs`), which outranks the slow-route list.
  *
  * Upload policy: while any is registered the lane is closed (409
- * `large_upload_unavailable`); a file within 500 MB goes through `POST
- * /v1/upload` there — see `lib/large-upload-storage.ts`.
+ * `large_upload_unavailable`); a file within the direct upload limit
+ * (`GET /v1/uploads/limits`) goes through `POST /v1/upload` there — see `lib/large-upload-storage.ts`.
  *
  * Auth: an ordinary authenticated route, like `POST /v1/upload` (JWT, personal
  * key, connected app — with no scope beyond what `/v1/upload` asks). A personal
@@ -65,23 +65,21 @@ import {
   listLargeUploadParts,
   presignLargeUploadParts,
   LARGE_UPLOAD_PART_URL_TTL_SEC,
+  isLargeUploadKind,
+  LARGE_UPLOAD_MAX_BYTES,
 } from "../lib/large-upload-storage.js"
 import { signLargeUploadToken, verifyLargeUploadToken, type LargeUploadTokenPayload } from "../lib/large-upload-token.js"
 import { largeUploadObjectKey } from "../lib/large-upload-keys.js"
 import { COMPLETE_BUDGETS, runLargeUploadCompletion, type CompleteBudgets } from "../lib/large-upload-complete.js"
 import { claimCompletion, peekCompletion, type Claim, type ClaimTiming } from "../lib/large-upload-claim.js"
-import { MEDIA_IMPORT_MAX_BYTES, MEDIA_TOO_LARGE_MESSAGE } from "../lib/media-import-length.js"
+import { MEDIA_TOO_LARGE_MESSAGE } from "../lib/media-import-length.js"
 import { checkStorageQuota, detectCategory, getExtensionFromMime, resolveUploadMime } from "../utils/file-validation.js"
 
 /** The token outlives the part URLs by an hour, so a finished upload can still be completed. */
 const TOKEN_TTL_MS = (LARGE_UPLOAD_PART_URL_TTL_SEC + 60 * 60) * 1000
 
-/**
- * The biggest file the lane takes: the editor's import ceiling
- * (`MEDIA_IMPORT_MAX_BYTES`, 10 GiB), the same the direct-file link lane holds.
- * At most 640 parts of 16 MiB.
- */
-export const LARGE_UPLOAD_MAX_BYTES = MEDIA_IMPORT_MAX_BYTES
+/** The biggest file the lane takes (lib/large-upload-storage.ts). */
+export { LARGE_UPLOAD_MAX_BYTES }
 
 const startBody = z.object({
   filename: z.string().trim().min(1).max(255),
@@ -168,7 +166,7 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
 
     const mimeType = resolveUploadMime(parsed.data.mimeType, filename)
     const category = detectCategory(mimeType)
-    if (category !== "video" && category !== "audio") {
+    if (!isLargeUploadKind(category)) {
       return reply.status(400).send({
         error: { code: "validation_error", message: "Large uploads take video and audio files only. Upload other files with POST /v1/upload." },
       })

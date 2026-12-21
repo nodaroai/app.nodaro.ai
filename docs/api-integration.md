@@ -5282,10 +5282,13 @@ text placeholders. This option does not upload images.
 `audio`) stores a file on the instance's media host and returns its URL.
 Accepted audio formats include MP3, WAV, M4A/AAC, OGG, WebM and FLAC
 (`audio/flac` / `audio/x-flac`); size caps are enforced per media type
-(50 MB for audio and for JSON). One exception: a Speaker Frames face-track
+(image 25 MB, audio and JSON 50 MB, video 500 MB, PDF 25 MB), each lowered to
+the deployment's direct upload limit when it sets one (`UPLOAD_DIRECT_MAX_MB`,
+see [deployment](deployment.md)): read the figures that apply with
+`GET /v1/uploads/limits` below. One exception: a Speaker Frames face-track
 file — JSON whose multipart `purpose` field, sent before `file`, is
 `speaker-tracks`, and whose content is a face-track set — is taken up to
-64 MiB, the size a track file may be; a connected self-hosted install sends
+64 MiB, the size a track file may be (lowered the same way); a connected self-hosted install sends
 its track files this way when it relays a Speaker View render. The SDK wraps this as `client.uploads`; MCP clients use
 `prepare_audio_upload` / `request_audio_upload` and friends.
 
@@ -5364,8 +5367,10 @@ storage limit (the Community edition) nothing is refused.
 These two routes take the same types and sizes as `POST /v1/upload`, per the
 kind the link was made for, plus Matroska video (`video/x-matroska`, `.mkv`):
 an image of up to 25 MB, an audio file of up to 50 MB, a video of up to
-500 MB (the types are listed under
-[MCP upload tools](mcp/tools.md#upload-tools)). A type no upload takes, SVG
+500 MB, each lowered to the deployment's direct upload limit when it sets one
+(`GET /v1/uploads/limits`; the tools' descriptions, the page and the widget
+state the figure that applies). The types are listed under
+[MCP upload tools](mcp/tools.md#upload-tools). A type no upload takes, SVG
 included, is refused with `400 unsupported_type`, another kind's file with
 `400 wrong_kind`, and a file over its kind's limit with `413 file_too_large` —
 from the declared length before the body is read, or on the bytes otherwise.
@@ -5395,10 +5400,59 @@ kept this way follows the same retention rules as any other upload: on a free
 plan it is removed after 60 days, and deleting it from Media deletes the file,
 even when an earlier generation used it as an input.
 
+#### Upload limits
+
+`GET /v1/uploads/limits` tells a client what this deployment's uploads take,
+so it can check a file before sending a byte and choose how to send it,
+without numbers of its own. Any signed-in caller; the answer is the same for
+everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`).
+
+```json
+{
+  "data": {
+    "direct": {
+      "image":    { "maxBytes": 26214400,  "mimeTypes": ["image/png", "image/jpeg", "…"] },
+      "audio":    { "maxBytes": 52428800,  "mimeTypes": ["audio/mpeg", "…"] },
+      "video":    { "maxBytes": 524288000, "mimeTypes": ["video/mp4", "video/webm", "video/quicktime", "video/x-msvideo"] },
+      "document": { "maxBytes": 26214400,  "mimeTypes": ["application/pdf"] }
+    },
+    "large": {
+      "available": true,
+      "kinds": ["video", "audio"],
+      "maxBytes": 10737418240,
+      "maxDurationSeconds": 1800
+    }
+  }
+}
+```
+
+- `direct.<kind>.maxBytes`: the largest file of that kind `POST /v1/upload`
+  takes in one request: the kind's own limit (above), or the deployment's
+  direct upload limit when that is lower (`UPLOAD_DIRECT_MAX_MB`, set where a
+  proxy in front of the server refuses large request bodies). The figures
+  above are the defaults. The MCP upload links take the same sizes. A file over
+  it is refused with `400 validation_error` ("File too large (…). Maximum for
+  video: … MB"); where the limit is below 500 MB, before the file is read when
+  the request declares its length. (A video over 500 MB is answered by the form
+  parser, `413`, as before.)
+- `direct.<kind>.mimeTypes`: the canonical types `POST /v1/upload` takes as
+  that kind. The server also takes their common aliases (`image/jpg`, a type
+  with codec parameters) and resolves a generic or missing type from the file
+  name's extension, so check a file's size against this answer and leave its
+  type to the server.
+- `large`: the lane below. `available` is false where it is closed (a
+  deployment that checks the bytes of every upload). `maxBytes` and
+  `maxDurationSeconds` are the largest and the longest file it takes.
+
+New fields may be added at any level, and new kinds under `direct`; the
+fields above keep their meaning. `401` without a credential.
+
 #### Large uploads straight to storage
 
-`POST /v1/upload` holds the whole file on the server and takes at most 500 MB.
-For a long video or audio file there is a second lane, where the bytes go from
+`POST /v1/upload` holds the whole file on the server and takes at most the
+deployment's direct limit for the file's kind (`GET /v1/uploads/limits`; for
+video 500 MB unless the deployment lowers it). The direct limit does not apply
+to this lane. For a long video or audio file there is a second lane, where the bytes go from
 the client **straight to object storage in parts** and never through the API
 server. Media imported this way is limited mainly by **length**: at most
 **30 minutes**. A file may also be at most **10 GB** (10 GiB).
@@ -5519,7 +5573,8 @@ server. Media imported this way is limited mainly by **length**: at most
 The token belongs to the account that started the upload (another account's
 answers `403`). A deployment that checks the bytes of every upload (an upload
 policy) cannot see this lane's bytes, so there `start` answers
-`409 large_upload_unavailable` — there, a file within 500 MB goes through
+`409 large_upload_unavailable` (`GET /v1/uploads/limits` answers
+`large.available: false`) — there, a file within the direct limit goes through
 `POST /v1/upload`, and a bigger one cannot be uploaded. A file sent this way is
 stored exactly as sent (no faststart rewrite, no HEIC conversion), so use this
 lane only for what `POST /v1/upload` cannot take. The SDK's

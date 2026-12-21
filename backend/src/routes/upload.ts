@@ -9,10 +9,9 @@ import {
   getExtensionFromMime,
   resolveUploadMime,
   detectCategory,
-  getSizeLimit,
   type FileCategory,
 } from "../utils/file-validation.js"
-import { SPEAKER_TRACKS_MAX_BYTES } from "@nodaro/shared/edl"
+import { declaredFileOverLimit, directUploadLimit, legacyDirectUploadLimit, speakerTracksDirectUploadLimit } from "../lib/upload-limits.js"
 import { SPEAKER_TRACKS_UPLOAD_PURPOSE, speakerTrackUploadLimit } from "../lib/speaker-track-upload.js"
 import { isUploadAborted, readFilePartWithin } from "../lib/upload-part-read.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
@@ -45,28 +44,36 @@ const ALLOWED_IMAGE_TYPES = new Set([
   "image/heif",
 ])
 
-// New endpoint supports up to 500 MB (for video), legacy stays at 50 MB
-const LEGACY_MAX_FILE_SIZE = 50 * 1024 * 1024
+// The form's own cap: the largest kind's limit (video, 500 MB). Each file is
+// read only up to its kind's direct limit (lib/upload-limits.ts), which the
+// deployment's UPLOAD_DIRECT_MAX_MB may lower; the older image and audio
+// routes take 50 MB, lowered the same way.
 const MAX_FILE_SIZE = 500 * 1024 * 1024
-const LEGACY_TOO_LARGE_BODY = { error: { code: "validation_error", message: "File too large. Maximum: 50 MB" } } as const
+
+/** The older routes' refusal of a file over their limit ("File too large. Maximum: 50 MB"). */
+function legacyTooLargeBody(limit: number) {
+  return { error: { code: "validation_error", message: `File too large. Maximum: ${Math.round(limit / (1024 * 1024))} MB` } } as const
+}
 
 // ============================================================
 // Helpers
 // ============================================================
 
 /**
- * The most of a `/v1/upload` file worth reading: its category's limit, or the
- * face-track cap for a JSON file that names that purpose (whether it IS a
- * face-track set is only known from its bytes). Undefined when the form's own
- * cap is no larger (video), or the type has no category: read as before.
+ * The most of a `/v1/upload` file worth reading: its category's direct limit
+ * (lib/upload-limits.ts, lowered by UPLOAD_DIRECT_MAX_MB), or the face-track
+ * cap for a JSON file that names that purpose (whether it IS a face-track set
+ * is only known from its bytes), lowered the same way. Undefined when the
+ * form's own cap is no larger (video at 500 MB), or the type has no category:
+ * read as before.
  */
 function uploadReadLimit(resolvedMime: string, purpose: string | undefined): number | undefined {
   const category = detectCategory(resolvedMime)
   if (!category) return undefined
-  const categoryLimit = getSizeLimit(category)
+  const categoryLimit = directUploadLimit(category)
   const limit =
     purpose === SPEAKER_TRACKS_UPLOAD_PURPOSE && resolvedMime === "application/json"
-      ? Math.max(categoryLimit, SPEAKER_TRACKS_MAX_BYTES)
+      ? Math.max(categoryLimit, speakerTracksDirectUploadLimit())
       : categoryLimit
   return limit < MAX_FILE_SIZE ? limit : undefined
 }
@@ -161,6 +168,16 @@ export async function uploadRoutes(app: FastifyInstance) {
       // before any byte is buffered), never up to the form's 500 MB cap: past it
       // the refusal Step 1 would give is answered at once (lib/upload-part-read.ts).
       const readLimit = uploadReadLimit(resolvedMime, fields?.purpose?.value)
+      // A declared length that shows the file over its limit is refused before
+      // any of the file is read, with the same answer the read would give.
+      const declaredOver = readLimit === undefined ? null : declaredFileOverLimit(req.headers["content-length"], readLimit)
+      if (declaredOver !== null) {
+        data.file.resume()
+        const tooLarge = validateFile(mimeType, declaredOver, originalFilename, { maxBytes: readLimit })
+        return refuseUploadRequest(req, reply, 400, {
+          error: { code: "validation_error", message: tooLarge.error },
+        })
+      }
       const read = await readFilePartWithin(data.file, readLimit ?? MAX_FILE_SIZE, { budget: hold, request: req.raw }).catch(droppedWhenAborted)
       if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
@@ -181,9 +198,11 @@ export async function uploadRoutes(app: FastifyInstance) {
       // instead of the data category's 50 MB (decided 2026-10-10: this file type only).
       const resolvedCategory = detectCategory(resolvedMime)
       const maxBytes = resolvedCategory
-        ? speakerTrackUploadLimit({ purpose: fields?.purpose?.value, mime: resolvedMime, buffer, categoryLimit: getSizeLimit(resolvedCategory) })
+        ? speakerTrackUploadLimit({ purpose: fields?.purpose?.value, mime: resolvedMime, buffer, categoryLimit: directUploadLimit(resolvedCategory) })
         : undefined
-      const validation = validateFile(mimeType, buffer.length, originalFilename, maxBytes !== undefined ? { maxBytes } : {})
+      const validation = validateFile(mimeType, buffer.length, originalFilename, {
+        maxBytes: maxBytes ?? (resolvedCategory ? directUploadLimit(resolvedCategory) : undefined),
+      })
       if (!validation.valid) {
         return reply.status(400).send({
           error: { code: "validation_error", message: validation.error },
@@ -305,7 +324,8 @@ export async function uploadRoutes(app: FastifyInstance) {
     const budget = openUploadBufferHold("upload-audio", req.userId ?? "anonymous", req, reply)
     if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
     return withUploadHold(budget.hold, reply, async () => {
-      const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
+      const limit = legacyDirectUploadLimit()
+      const file = await req.file({ limits: { fileSize: limit } })
       if (!file) {
         return reply.status(400).send({
           error: { code: "validation_error", message: "No file provided" },
@@ -322,12 +342,18 @@ export async function uploadRoutes(app: FastifyInstance) {
         })
       }
 
+      // A declared length over this route's limit is refused before the file is read.
+      if (declaredFileOverLimit(req.headers["content-length"], limit) !== null) {
+        file.file.resume()
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+      }
+
       // Read up to this route's limit, never the form's 500 MB cap.
-      const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
+      const read = await readFilePartWithin(file.file, limit, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
       if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
         if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
-        return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
       }
       const buffer = read.buffer
 
@@ -358,7 +384,8 @@ export async function uploadRoutes(app: FastifyInstance) {
     const budget = openUploadBufferHold("upload-image", req.userId ?? "anonymous", req, reply)
     if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
     return withUploadHold(budget.hold, reply, async () => {
-      const file = await req.file({ limits: { fileSize: LEGACY_MAX_FILE_SIZE } })
+      const limit = legacyDirectUploadLimit()
+      const file = await req.file({ limits: { fileSize: limit } })
       if (!file) {
         return reply.status(400).send({
           error: { code: "validation_error", message: "No file provided" },
@@ -373,12 +400,18 @@ export async function uploadRoutes(app: FastifyInstance) {
         })
       }
 
+      // A declared length over this route's limit is refused before the file is read.
+      if (declaredFileOverLimit(req.headers["content-length"], limit) !== null) {
+        file.file.resume()
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+      }
+
       // Read up to this route's limit, never the form's 500 MB cap.
-      const read = await readFilePartWithin(file.file, LEGACY_MAX_FILE_SIZE, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
+      const read = await readFilePartWithin(file.file, limit, { budget: budget.hold, request: req.raw }).catch(droppedWhenAborted)
       if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
         if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
-        return refuseUploadRequest(req, reply, 400, LEGACY_TOO_LARGE_BODY)
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
       }
       let buffer = read.buffer
       let mime = imageMime

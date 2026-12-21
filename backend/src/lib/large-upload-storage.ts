@@ -14,6 +14,7 @@ import { config } from "./config.js"
 import { s3, storageClientOptions, withObjectAcl } from "./storage.js"
 import { boundedStorageClientConfig } from "./storage-timeouts.js"
 import { hasUploadPolicies } from "./upload-policy.js"
+import { MEDIA_IMPORT_MAX_BYTES, MEDIA_IMPORT_MAX_SEC } from "./media-import-length.js"
 
 /**
  * The large-upload lane's storage side (decided 2026-11-17): a browser sends a
@@ -65,6 +66,30 @@ export class LargeUploadUnavailableError extends Error {
     super("Large uploads are not available on this deployment. Upload the file with POST /v1/upload instead.")
     this.name = "LargeUploadUnavailableError"
   }
+}
+
+/**
+ * The biggest file the lane takes: the editor's import ceiling
+ * (`MEDIA_IMPORT_MAX_BYTES`, 10 GiB), the same the direct-file link lane holds.
+ * At most 640 parts of 16 MiB.
+ */
+export const LARGE_UPLOAD_MAX_BYTES = MEDIA_IMPORT_MAX_BYTES
+
+/** The longest file the lane takes: the import length rule (`MEDIA_IMPORT_MAX_SEC`), checked when it completes. */
+export const LARGE_UPLOAD_MAX_DURATION_SEC = MEDIA_IMPORT_MAX_SEC
+
+/** The kinds of file the lane takes. */
+export const LARGE_UPLOAD_KINDS = ["video", "audio"] as const
+export type LargeUploadKind = (typeof LARGE_UPLOAD_KINDS)[number]
+
+/** Whether a file of `category` may take the lane. */
+export function isLargeUploadKind(category: string | null | undefined): category is LargeUploadKind {
+  return LARGE_UPLOAD_KINDS.some((kind) => kind === category)
+}
+
+/** Whether the lane is open on this deployment: closed while any upload policy is registered (as {@link assertLargeUploadLaneOpen} refuses). */
+export function largeUploadLaneOpen(): boolean {
+  return !hasUploadPolicies()
 }
 
 /** Refuse when any upload policy is registered: its check could never see this lane's bytes. */

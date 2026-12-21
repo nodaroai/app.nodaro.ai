@@ -21,7 +21,8 @@
  * already had.
  *
  * Token TTL: 1 hour. Types and sizes: the web upload's, per kind (image 25 MB,
- * audio 50 MB, video 500 MB — `tokenUploadTypes` / `tokenUploadLimit` in
+ * audio 50 MB, video 500 MB, each lowered by the deployment's
+ * `UPLOAD_DIRECT_MAX_MB` — `tokenUploadTypes` / `tokenUploadLimit` in
  * utils/file-validation.ts): the page and the widget check them before
  * sending, and this route checks the form's declared length before reading it
  * and the file's type and bytes as it arrives. Token IS the auth — the user

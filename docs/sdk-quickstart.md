@@ -705,7 +705,8 @@ by. See [SDK Reference → client.trends](./sdk-reference.md#clienttrends).
 
 ### Upload a file with a progress bar and Cancel
 
-`client.uploads.upload(file)` stores a file (up to 500 MB) and returns its
+`client.uploads.upload(file)` stores a file (up to the server's direct upload limit for its kind: a video up
+to 500 MB unless the deployment lowers it, see `GET /v1/uploads/limits`) and returns its
 public URL. Pass `onProgress` to follow the bytes as they go up and `signal` to
 cancel:
 

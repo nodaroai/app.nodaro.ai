@@ -13,7 +13,8 @@
  * attacker can't mint or replay without the server secret.
  *
  * Token TTL: 1 hour. Types and sizes: the web upload's, per kind (image 25 MB,
- * audio 50 MB, video 500 MB — `tokenUploadTypes` / `tokenUploadLimit` in
+ * audio 50 MB, video 500 MB, each lowered by the deployment's
+ * `UPLOAD_DIRECT_MAX_MB` — `tokenUploadTypes` / `tokenUploadLimit` in
  * utils/file-validation.ts), checked from the token and the declared length
  * before the body is read, and on the bytes themselves after.
  */

@@ -4081,11 +4081,16 @@ generation.
 - **Types and sizes.** An upload takes the same files as the web upload,
   per kind, plus Matroska video:
 
-  | Kind | Types | Largest file |
+  | Kind | Types | Largest file (default) |
   |------|-------|--------------|
   | Image | PNG, JPEG, WebP, GIF, AVIF, HEIC, HEIF | 25 MB |
   | Audio | MP3, WAV, M4A (MP4 audio), AAC, OGG, WebM audio, FLAC | 50 MB |
   | Video | MP4, WebM, MOV, AVI, MKV | 500 MB |
+
+  A deployment may lower these to its direct upload limit (`UPLOAD_DIRECT_MAX_MB`,
+  set where a proxy in front of the server refuses large request bodies); each
+  tool's description, the upload page and the widget state the figure that
+  applies on that server, and `GET /v1/uploads/limits` answers it.
 
   `prepare_*_upload` takes these types as its `mime_type`. The upload page and
   the widgets offer only these types in their file pickers and check the size

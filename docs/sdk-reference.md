@@ -10088,7 +10088,9 @@ upload(
 ): Promise<UploadResult>
 ```
 
-Upload one file (`POST /v1/upload`, multipart, up to 500 MB). The SDK's
+Upload one file (`POST /v1/upload`, multipart, up to the server's direct upload
+limit for its kind: a video up to 500 MB unless the deployment lowers it, see
+`GET /v1/uploads/limits`). The SDK's
 `request` method detects the `FormData` body and lets the runtime set the
 multipart boundary. Returns the persisted asset's public URL and storage
 metadata. Throws `StorageExceededError` (413) over the storage cap.
