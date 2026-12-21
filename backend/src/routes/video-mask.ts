@@ -126,7 +126,7 @@ const stashedCreditId = (req: FastifyRequest | undefined): string =>
   (req ? requestMeasure<VideoMaskMeasure>(req, MEASURE)?.creditId : undefined) ?? "video-mask"
 
 export async function videoMaskRoutes(app: FastifyInstance) {
-  app.post("/v1/video-mask", {
+  app.post("/v1/video-mask", { config: { slowRoute: true },
     preHandler: [measureVideoMaskPreHandler, creditGuard((req) => stashedCreditId(req))],
   }, async (req, reply) => {
     const raw = (req.body ?? {}) as Record<string, unknown>

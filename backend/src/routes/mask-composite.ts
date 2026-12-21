@@ -151,7 +151,7 @@ const stashedUnits = (req: FastifyRequest): number => {
 }
 
 export async function maskCompositeRoutes(app: FastifyInstance) {
-  app.post("/v1/mask-composite", {
+  app.post("/v1/mask-composite", { config: { slowRoute: true },
     preHandler: [
       faceGrowChildOnly,
       measureLeadPreHandler,

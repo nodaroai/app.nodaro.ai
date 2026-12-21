@@ -1045,7 +1045,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   // ── Style Boost (Synchronous — inline call, no worker) ──
   app.post(
     "/v1/suno/style-boost",
-    {
+    { config: { slowRoute: true },
       // The lane last: the style boost calls the provider in the request, so it
       // waits for its slot before the handler reserves.
       preHandler: [creditGuard(() => "suno-style-boost"), laneGuard(...syncRouteLane("/v1/suno/style-boost"))],
@@ -1282,7 +1282,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   // subsequent polls / regenerate / generate calls can verify the caller owns
   // the returned taskId.
   // Its provider call runs in the request: it waits for a provider slot first.
-  app.post("/v1/suno/voice/validate", { preHandler: laneGuard("provider", { provider: () => "kie" }) }, async (req, reply) => {
+  app.post("/v1/suno/voice/validate", { config: { slowRoute: true }, preHandler: laneGuard("provider", { provider: () => "kie" }) }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({
@@ -1418,7 +1418,7 @@ export async function sunoRoutes(app: FastifyInstance) {
     "/v1/suno/voice/generate",
     {
       // Pass 3 — rate-limit so a stolen JWT can't burn 20cr×N quickly.
-      config: { rateLimit: { max: 5, timeWindow: "1m" } },
+      config: { slowRoute: true, rateLimit: { max: 5, timeWindow: "1m" } },
       // The lane last: the request waits for its provider slot before the
       // handler reserves; the provider call runs in the request.
       preHandler: [creditGuard(() => SUNO_VOICE_CREATE_CREDIT_ID), laneGuard("provider", { provider: () => "kie" })],

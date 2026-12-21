@@ -25,6 +25,7 @@ import {
   UploadClock,
 } from "./upload-transport.js"
 import { throwFromResponse } from "./errors.js"
+import { DEFAULT_TIMEOUT_MS, routeTimeLimitMs } from "./route-time-limits.js"
 import { TOKEN_REJECTED_WAIT_MS, type Auth } from "./auth.js"
 import type { DeveloperAppKind, DeveloperAppScope } from "./resources/developer-apps.js"
 import { WORKSPACE_HEADER, type MeOrganizations } from "@nodaro/shared/organizations"
@@ -72,8 +73,11 @@ export interface ClientOptions {
   /** Optional fetch override (for tests or custom transports). */
   fetch?: typeof fetch
   /**
-   * Default request timeout in ms, counted from the start of the request.
-   * Default 60s.
+   * Request timeout in ms, counted from the start of the request, for every
+   * call. Default 60s, except for the calls whose server-side work may take
+   * longer: those wait their own limit (see the SDK reference's "Time
+   * limits"). Set it to hold every call, those included, to one limit. A
+   * `timeoutMs` passed to a single call wins over both.
    *
    * A request that carries a file (`uploads.upload`, `uploads.uploadLarge`,
    * `uploads.uploadJson` and every other multipart call) is not held to it by
@@ -240,7 +244,7 @@ export class NodaroClientCore {
     this.baseUrl = opts.baseUrl.replace(/\/$/, "")  // strip trailing slash
     this.auth = opts.auth
     this.fetchOverride = opts.fetch
-    this.timeoutMs = opts.timeoutMs ?? 60_000
+    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.timeoutMsExplicit = opts.timeoutMs !== undefined
     this.uploadStallTimeoutMs = opts.uploadStallTimeoutMs ?? DEFAULT_UPLOAD_STALL_TIMEOUT_MS
     this.uploadAnswerTimeoutMs = opts.uploadAnswerTimeoutMs ?? DEFAULT_UPLOAD_ANSWER_TIMEOUT_MS
@@ -287,7 +291,12 @@ export class NodaroClientCore {
     if (token) headers["Authorization"] = `Bearer ${token}`
 
     const ac = new AbortController()
-    const timeoutMs = options.timeoutMs ?? this.timeoutMs
+    // A limit given for this call, then one given to the client, then the
+    // route's own (route-time-limits.ts), then the default. Only the first
+    // two are explicit: they alone take a file-carrying request off its
+    // upload timing.
+    const timeoutMs = options.timeoutMs
+      ?? (this.timeoutMsExplicit ? this.timeoutMs : routeTimeLimitMs(method, path) ?? this.timeoutMs)
     const explicitTimeout = options.timeoutMs !== undefined || this.timeoutMsExplicit
     const carriesUpload = isFormData || (options.upload === true && options.body !== undefined)
     const clock = carriesUpload && !explicitTimeout

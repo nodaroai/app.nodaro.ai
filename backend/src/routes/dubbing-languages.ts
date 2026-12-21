@@ -226,7 +226,7 @@ async function submitProjectLanguage(req: FastifyRequest, reply: FastifyReply, p
 
 export async function dubbingLanguageRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/dubbing/:jobId/languages", {
-    config: ADD_LIMIT,
+    config: { ...ADD_LIMIT, slowRoute: true },
     preHandler: [
       requireAppScope("assets:write"),
       refuseDubbingUnderVoiceLock,

@@ -473,7 +473,7 @@ export const videoUpscalePricing: RoutePricing = {
 }
 
 export async function videoUpscaleRoutes(app: FastifyInstance) {
-  app.post("/v1/video-upscale", {
+  app.post("/v1/video-upscale", { config: { slowRoute: true },
     preHandler: [...videoUpscalePricing.prechecks, creditGuard(videoUpscalePricing.modelResolver, videoUpscalePricing.opts)],
   }, async (req, reply) => {
     const parsed = videoUpscaleBody.safeParse(req.body)

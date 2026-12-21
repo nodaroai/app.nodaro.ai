@@ -156,7 +156,7 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
   // was charged. Every door (the deployment's switch, its deny of Voice Design,
   // its voice lock, the account's plan, the job's owner, the account's limits)
   // is lib/saved-voices.ts.
-  app.post("/v1/voice-clones/from-design", { preHandler: requireAppScope("assets:write"), config: SAVE_LIMIT }, async (req, reply) => {
+  app.post("/v1/voice-clones/from-design", { preHandler: requireAppScope("assets:write"), config: { ...SAVE_LIMIT, slowRoute: true } }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({

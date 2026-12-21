@@ -23,6 +23,10 @@ import { baz } from "../lib/baz"
 
 ---
 
+## Slow routes — `config: { slowRoute: true }`
+
+A route that does work inside the request before it answers (a model call, a media probe or download, ffmpeg, a provider call, a slot wait) and can take longer than a minute declares `config: { slowRoute: true }` (`lib/slow-route.ts`), and its `"METHOD /v1/path/:param"` goes in the SDK's `SLOW_ROUTES` (`packages/client/src/route-time-limits.ts`), which waits 95 s for it instead of 60 s. `src/__tests__/sdk-slow-routes.test.ts` boots the app and fails a marked route missing from the SDK list (and the reverse), and a route file that calls such work (`llmComplete`, `laneGuard`, `probe*`, `runFfmpeg*`, `safeFetch`, `measure*`, …) with no marked route and no reasoned entry in its `FAST_DESPITE_SLOW_CALLS`. A route that only queues a job is fast: never mark it. Work that can outlast ~95 s cannot answer through the proxy in front of production; give it a job form instead.
+
 ## Error Responses — Sanitized `internal_error` 500s (CRITICAL)
 
 **Never echo a raw error message to the client in a 500 body.** Raw Supabase/provider error messages leak schema details (table/column/constraint/RPC names, type hints). A global `onSend` net (`lib/http-errors.ts`, registered in `app.ts`) rewrites the body of ANY `internal_error` 500 to a generic `"Internal server error"` on the wire — logging the original message + route path server-side — UNLESS the route produced it via the helper. So a route that forgets to sanitize **cannot** leak, and new routes are covered by default.

@@ -289,7 +289,7 @@ async function failMetered(jobId: string, reserve: MeteredReserve, spend: LlmSpe
 export async function promptHelperRoutes(app: FastifyInstance) {
   app.post(
     "/v1/prompt-helper/wizard",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("prompt-helper", req.body), { computeCredits: promptHelperPrecheck, runModel: llmRunModel("prompt-helper") }),
         // The lane last: the request waits for its slot before the handler reserves.

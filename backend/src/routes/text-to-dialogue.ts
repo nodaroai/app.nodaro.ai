@@ -97,7 +97,7 @@ const textToDialogueBody = z.object({
 })
 
 export async function textToDialogueRoutes(app: FastifyInstance) {
-  app.post("/v1/text-to-dialogue", {
+  app.post("/v1/text-to-dialogue", { config: { slowRoute: true },
     // Runs before Zod on the raw body: an unknown id prices the default here and
     // is refused by the schema right after — never priced as another lane's row.
     // `denyResolvedModel`: that same resolved id is what the surface deny reads, so a

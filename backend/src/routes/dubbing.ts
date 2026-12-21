@@ -348,7 +348,7 @@ export async function submitDubbing(
 }
 
 export async function dubbingRoutes(app: FastifyInstance) {
-  app.post("/v1/dubbing", {
+  app.post("/v1/dubbing", { config: { slowRoute: true },
     preHandler: [
       refuseDubbingUnderVoiceLock,
       probeDubbingDurationPreHandler,

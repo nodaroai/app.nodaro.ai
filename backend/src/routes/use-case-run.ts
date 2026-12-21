@@ -178,7 +178,8 @@ function registerUseCase(app: FastifyInstance, type: UseCaseNodeType): void {
   const d = usecaseDescriptor(type)
   const FEE_ID = usecaseFeeCreditId(type)
 
-  app.post(`${d.route}/estimate`, async (req, reply) => {
+  // Both measure every input (prepareUseCase) before they answer: slow routes (lib/slow-route.ts).
+  app.post(`${d.route}/estimate`, { config: { slowRoute: true } }, async (req, reply) => {
     const p = await prepared(type, req, reply, { run: false })
     if (!p) return
     const durationSec = usecaseClockSec(p.prep.sources) ?? null
@@ -196,7 +197,7 @@ function registerUseCase(app: FastifyInstance, type: UseCaseNodeType): void {
 
   // A tool a podcast pack paid for (lib/use-case/pack-cover.ts) owes no fee: its guard checks 0.
   const coveredFee = async (_body: unknown, req: FastifyRequest) => ((await usecaseRunCover(req, type)).kind === "covered" ? 0 : undefined)
-  app.post(d.route, { preHandler: [adoptForwardedPayer, usecaseKeyedRetry(type), creditGuard(() => FEE_ID, { computeCredits: coveredFee })] }, async (req, reply) => {
+  app.post(d.route, { config: { slowRoute: true }, preHandler: [adoptForwardedPayer, usecaseKeyedRetry(type), creditGuard(() => FEE_ID, { computeCredits: coveredFee })] }, async (req, reply) => {
     const p = await prepared(type, req, reply, { run: true })
     if (!p) return
     const { userId, body, prep } = p

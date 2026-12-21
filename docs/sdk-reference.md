@@ -7,6 +7,7 @@ walkthrough-style introduction, see the [SDK Quickstart](./sdk-quickstart.md).
 
 - [Subpath entries](#subpath-entries)
 - [`createClient(options)`](#createclientoptions)
+  - [Time limits](#time-limits)
 - [Auth providers](#auth-providers)
 - [Errors](#errors)
 - [Resources](#resources)
@@ -145,7 +146,7 @@ const client = createClient({
 | `baseUrl` | `string` | yes | Backend URL like `"https://nodaro.example.com"`. Use `""` for same-origin in browser apps. Trailing slash is stripped. |
 | `auth` | `Auth` | yes | Auth provider — `StaticTokenAuth`, `supabaseAuth(...)`, or `CallbackAuth`. |
 | `fetch` | `typeof fetch` | no | Custom fetch implementation. Default: `globalThis.fetch`. |
-| `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
+| `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`, or `95_000` for a route that may take longer than a minute (see [Time limits](#time-limits)); set, it holds every call. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
 | `uploadStallTimeoutMs` | `number` | no | An upload is cut when none of its bytes have been sent for this long. Default: `60_000`. See [Upload timing](#upload-timing). |
 | `uploadAnswerTimeoutMs` | `number` | no | How long the server has to answer once an upload's last byte is sent. Default: `300_000` (5 minutes; a large video may be remuxed, converted and thumbnailed first). Also the wait for `uploadLarge`'s final step. See [Upload timing](#upload-timing). |
 | `workspaceId` | `string` | no | The workspace every request acts in, sent as `X-Nodaro-Workspace`. See [`client.withWorkspace`](#clientwithworkspaceworkspaceid). Omit for the caller's personal space. |
@@ -159,6 +160,165 @@ The instance exposes 38 resource objects: `workflows`, `projects`, `jobs`,
 `trends`, `studio`, `community`, `templates`, `tutorials`, `organizations`, `workspaces`. It also exposes a low-level
 `request<T>(method, path, options)` method for endpoints not yet wrapped by a
 resource.
+
+### Time limits
+
+Every request is cut 60 s after it starts, except a
+request to one of the routes below, which may take longer than a minute to
+answer: those wait **95 s**. The limit follows the
+route, so it applies the same whichever way you reach it: a resource method,
+`nodes.run(type)` (the node's run route), or `client.request`.
+
+95 s is just under the time a proxy in front of a server commonly allows a
+request that has sent nothing yet (about 100 s): past it, the proxy answers
+with an error page instead of the server's answer, so the SDK gives its own
+timeout error first. A call that can take longer than that has a job form
+(for example `llm.structuredJob`) or should run inside a workflow.
+
+Which limit applies, first match wins:
+
+1. `timeoutMs` passed to the call (where the method takes it, or `client.request`).
+2. `timeoutMs` given to `createClient`: it holds every call, slow routes included.
+3. 95 s for a route listed below.
+4. 60 s.
+
+A request that carries a file keeps its own timing unless 1 or 2 applies (see
+[Upload timing](#upload-timing)).
+
+A self-hosted deployment with no such proxy in front of it can let slow calls
+wait longer with the client option:
+
+```ts
+const client = createClient({
+  baseUrl: "https://nodaro.internal.example.com",
+  auth: new StaticTokenAuth(process.env.NODARO_TOKEN!),
+  timeoutMs: 600_000, // every call, slow routes included, may take 10 minutes
+})
+```
+
+or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs: 600_000 })`.
+
+| Route | Default limit |
+|-------|---------------|
+| `POST /v1/3d-scene/edit` | 95 s |
+| `POST /v1/3d-scene/generate` | 95 s |
+| `POST /v1/3d-title/generate` | 95 s |
+| `POST /v1/add-captions` | 95 s |
+| `POST /v1/after-effects/generate` | 95 s |
+| `POST /v1/ai-avatar` | 95 s |
+| `POST /v1/ai-writer/generate` | 95 s |
+| `POST /v1/app/:slug/run` | 95 s |
+| `POST /v1/app/:slug/runs/:runId/resume` | 95 s |
+| `POST /v1/audio-isolation` | 95 s |
+| `POST /v1/audio-separation` | 95 s |
+| `POST /v1/characters/:id/approve-portrait` | 95 s |
+| `POST /v1/characters/:id/llm-caption` | 95 s |
+| `POST /v1/clip-pack` | 95 s |
+| `POST /v1/clip-pack/estimate` | 95 s |
+| `POST /v1/combine-videos` | 95 s |
+| `POST /v1/creatures/:id/approve-main-image` | 95 s |
+| `POST /v1/creatures/:id/llm-caption` | 95 s |
+| `POST /v1/credits/seedance-hd-estimate` | 95 s |
+| `POST /v1/credits/seedance-ref-estimate` | 95 s |
+| `POST /v1/describe-to-picker` | 95 s |
+| `POST /v1/dubbing` | 95 s |
+| `POST /v1/dubbing/:jobId/languages` | 95 s |
+| `POST /v1/edit-3d-scene` | 95 s |
+| `POST /v1/edit-image` | 95 s |
+| `POST /v1/episode-chapters` | 95 s |
+| `POST /v1/episode-chapters/estimate` | 95 s |
+| `POST /v1/episode-trailer` | 95 s |
+| `POST /v1/episode-trailer/estimate` | 95 s |
+| `POST /v1/extend-video` | 95 s |
+| `POST /v1/face-swap` | 95 s |
+| `POST /v1/generate-3d-scene` | 95 s |
+| `POST /v1/generate-character` | 95 s |
+| `POST /v1/generate-character-asset` | 95 s |
+| `POST /v1/generate-character-motion` | 95 s |
+| `POST /v1/generate-creature-asset` | 95 s |
+| `POST /v1/generate-object-asset` | 95 s |
+| `POST /v1/generate-video` | 95 s |
+| `POST /v1/image-critic` | 95 s |
+| `POST /v1/image-overlay/suggest-placement` | 95 s |
+| `POST /v1/image-to-image` | 95 s |
+| `POST /v1/image-to-text/describe` | 95 s |
+| `POST /v1/lip-sync` | 95 s |
+| `POST /v1/llm-chat/generate` | 95 s |
+| `POST /v1/llm-suggest-description` | 95 s |
+| `POST /v1/llm/structured` | 95 s |
+| `POST /v1/locations/:id/approve-main-image` | 95 s |
+| `POST /v1/locations/:id/llm-caption` | 95 s |
+| `POST /v1/loop-video` | 95 s |
+| `POST /v1/lottie-overlay/generate` | 95 s |
+| `POST /v1/mask-composite` | 95 s |
+| `POST /v1/media/process` | 95 s |
+| `POST /v1/meta-ads-scrape` | 95 s |
+| `POST /v1/motion-graphics/generate` | 95 s |
+| `POST /v1/motion-transfer` | 95 s |
+| `POST /v1/objects/:id/approve-main-image` | 95 s |
+| `POST /v1/objects/:id/llm-caption` | 95 s |
+| `POST /v1/pipelines/:id/stages/:stage_name/chat` | 95 s |
+| `POST /v1/pitch-tempo` | 95 s |
+| `POST /v1/podcast-pack` | 95 s |
+| `POST /v1/podcast-pack/:id/start` | 95 s |
+| `POST /v1/podcast-pack/estimate` | 95 s |
+| `POST /v1/prompt-helper/wizard` | 95 s |
+| `POST /v1/qa-check` | 95 s |
+| `POST /v1/quote` | 95 s |
+| `POST /v1/reduce` | 95 s |
+| `POST /v1/save-to-storage` | 95 s |
+| `POST /v1/scene-graph/generate` | 95 s |
+| `POST /v1/social/publish` | 95 s |
+| `POST /v1/speaker-layout` | 95 s |
+| `POST /v1/speaker-layout/estimate` | 95 s |
+| `POST /v1/split-image` | 95 s |
+| `POST /v1/suno/style-boost` | 95 s |
+| `POST /v1/suno/voice/generate` | 95 s |
+| `POST /v1/suno/voice/validate` | 95 s |
+| `POST /v1/switchx` | 95 s |
+| `POST /v1/telegram-channel/fetch` | 95 s |
+| `POST /v1/text-to-dialogue` | 95 s |
+| `POST /v1/text-to-picker` | 95 s |
+| `POST /v1/text-to-video` | 95 s |
+| `POST /v1/tighten-episode` | 95 s |
+| `POST /v1/tighten-episode/estimate` | 95 s |
+| `POST /v1/transcribe` | 95 s |
+| `POST /v1/trends/:slug/estimate` | 95 s |
+| `POST /v1/trends/:slug/runs` | 95 s |
+| `POST /v1/trim-video` | 95 s |
+| `POST /v1/video-depth` | 95 s |
+| `POST /v1/video-mask` | 95 s |
+| `POST /v1/video-overlay` | 95 s |
+| `POST /v1/video-sfx` | 95 s |
+| `POST /v1/video-to-video` | 95 s |
+| `POST /v1/video-upscale` | 95 s |
+| `POST /v1/voice-changer` | 95 s |
+| `POST /v1/voice-clones/from-design` | 95 s |
+| `POST /v1/web-scrape` | 95 s |
+| `POST /v1/workflows/import` | 95 s |
+
+On Nodaro Cloud, these routes served by the hosted platform wait the same 95 s:
+
+| Route | Default limit |
+|-------|---------------|
+| `POST /v1/video-remake` | 95 s |
+| `POST /v1/video-remake/estimate` | 95 s |
+| `POST /v1/video-remake/describe-style` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality` | 95 s |
+| `POST /v1/video-remake/:jobId/full-quality/estimate` | 95 s |
+| `POST /v1/competitor-discover` | 95 s |
+| `GET /v1/studio/productions/:id/export-plan` | 95 s |
+| `POST /v1/studio/productions/:id/frame` | 95 s |
+| `POST /v1/studio/productions/:id/voice` | 95 s |
+| `POST /v1/recast` | 95 s |
+| `GET /v1/recast/:id` | 95 s |
+| `POST /v1/replace-audio` | 95 s |
+| `POST /v1/ugc/cards` | 95 s |
+| `POST /v1/edit-video-pro` | 95 s |
+| `POST /v1/video-analysis` | 95 s |
+| `POST /v1/video-audit` | 95 s |
+| `POST /v1/edit-plan` | 95 s |
+| `POST /v1/speaker-frames` | 95 s |
 
 ### `class NodaroClient`
 
@@ -2000,9 +2160,10 @@ which is offered. A failure the provider billed is charged for that usage.
 structured<T>(input: LlmStructuredInput): Promise<{ jobId: string; output: T; usage: { inputTokens: number; outputTokens: number } }>
 ```
 
-`POST /v1/llm/structured`, synchronous — a call may run several minutes,
-longer than the client's default 60 s `timeoutMs`. Construct the client with
-a larger `timeoutMs` for it, or use `structuredJob`.
+`POST /v1/llm/structured`, synchronous — a call may run several minutes. It
+waits 95 s by default (see [Time limits](#time-limits)); for a longer call use
+`structuredJob`, or a larger `timeoutMs` on a deployment that lets a request
+wait that long.
 
 #### `structuredJob(input)`
 
@@ -8938,8 +9099,9 @@ process(input: {
 Cut or crop a stored file (`POST /v1/media/process`) — synchronous and free,
 the source-preparation sibling of the priced `trimVideo` node. `deleteSource:
 true` removes the source afterwards when it is yours and nothing else
-references it. The platform may take up to 300 s on a long file: `timeoutMs`
-waits longer than the client's default (60 s).
+references it. It waits 95 s by default (see [Time limits](#time-limits)); a
+long file may take the platform longer, so pass `timeoutMs` to wait longer on a
+deployment that allows it.
 
 #### `discard(input)`
 

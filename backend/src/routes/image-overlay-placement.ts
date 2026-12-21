@@ -70,7 +70,7 @@ const suggestRateLimit = rateLimiter({ windowMs: 60_000, max: 20, keyPrefix: "im
 export async function imageOverlayPlacementRoutes(app: FastifyInstance) {
   app.post(
     "/v1/image-overlay/suggest-placement",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         suggestRateLimit,
         creditGuard((req) => resolveLlmCreditId("image-to-text", req.body), {

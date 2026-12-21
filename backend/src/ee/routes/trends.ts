@@ -762,7 +762,7 @@ export async function trendRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/trends/:slug/estimate",
-    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: WRITE_LIMIT },
+    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: { ...WRITE_LIMIT, slowRoute: true } },
     async (req, reply) => {
       if (!req.userId) return err(reply, 401, "unauthorized", "Authentication required")
       try {
@@ -804,7 +804,7 @@ export async function trendRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/trends/:slug/runs",
-    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: WRITE_LIMIT },
+    { preHandler: [requireAppScope("workflows:execute"), runsNodaroMotion], config: { ...WRITE_LIMIT, slowRoute: true } },
     async (req, reply) => {
       if (!req.userId) return err(reply, 401, "unauthorized", "Authentication required")
       try {

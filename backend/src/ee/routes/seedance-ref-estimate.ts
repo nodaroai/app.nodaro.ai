@@ -119,7 +119,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   // sees the registration the frontend's estimateSeedanceRefCredits calls.
   app.post("/v1/credits/seedance-ref-estimate", {
     // Every request may ffprobe up to MAX_CLIPS remote files and costs nothing.
-    config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
+    config: { slowRoute: true, rateLimit: { max: 60, timeWindow: "1 minute" } },
   }, async (req, reply) => {
     if (!req.userId) {
       return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })

@@ -143,7 +143,7 @@ export async function aiWriterRoutes(app: FastifyInstance) {
         creditGuard((req) => resolveLlmCreditId("ai-writer", req.body), { computeCredits: aiWriterPrecheck, runModel: llmRunModel("ai-writer") }),
         laneGuard(...syncRouteLane("/v1/ai-writer/generate")),
       ],
-      config: { requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
+      config: { slowRoute: true, requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
     },
     async (req, reply) => {
       // Keyless install with a live connection: the cloud runs the same

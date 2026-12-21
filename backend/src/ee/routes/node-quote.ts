@@ -201,7 +201,7 @@ export function registerNodeQuote(app: FastifyInstance): void {
 
   app.post("/v1/quote", {
     // A quote may ffprobe the request's reference clips, or read an outside picture, and costs nothing.
-    config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+    config: { slowRoute: true, rateLimit: { max: 30, timeWindow: "1 minute" } },
   }, async (req, reply) => {
     if (!req.userId) {
       return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })

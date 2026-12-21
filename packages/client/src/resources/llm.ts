@@ -106,10 +106,11 @@ export class LlmResource {
   }
 
   /**
-   * Synchronous forced-schema completion (`POST /v1/llm/structured`). A call
-   * can run several minutes — longer than the client's default 60 s
-   * `timeoutMs`; construct the client with a larger `timeoutMs` for this
-   * call, or use {@link LlmResource.structuredJob}.
+   * Synchronous forced-schema completion (`POST /v1/llm/structured`). A
+   * slow route: it waits 95 s by default (see "Time limits" in the SDK
+   * reference), but a call can run several minutes. For a long one use
+   * {@link LlmResource.structuredJob}, or a larger `timeoutMs` on a
+   * deployment that lets a request wait that long.
    */
   structured<T = unknown>(input: LlmStructuredInput): Promise<LlmStructuredResult<T>> {
     return this.client.request<LlmStructuredResult<T>>("POST", "/v1/llm/structured", { body: input })

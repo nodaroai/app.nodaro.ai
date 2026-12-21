@@ -73,7 +73,7 @@ async function stopPackRuns(jobIds: readonly string[], userId: string, req: Fast
 }
 
 export async function podcastPackRoutes(app: FastifyInstance) {
-  app.post("/v1/podcast-pack/estimate", async (req, reply) => {
+  app.post("/v1/podcast-pack/estimate", { config: { slowRoute: true } }, async (req, reply) => {
     const parsed = packBodyOf(req)
     if (!parsed.ok) return send(reply, parsed)
     if (!req.userId) return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
@@ -87,7 +87,7 @@ export async function podcastPackRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/podcast-pack",
-    { preHandler: [adoptForwardedPayer, creditGuard(() => PODCAST_PACK_RATE_ID, { computeCredits: packBaseCredits })] },
+    { config: { slowRoute: true }, preHandler: [adoptForwardedPayer, creditGuard(() => PODCAST_PACK_RATE_ID, { computeCredits: packBaseCredits })] },
     async (req, reply) => {
       const parsed = packBodyOf(req)
       if (!parsed.ok) return send(reply, parsed)
@@ -206,7 +206,7 @@ export async function podcastPackRoutes(app: FastifyInstance) {
    * that failed re-runs through its own continue). Only a pack done starting its tools, never one
    * held for review.
    */
-  app.post<{ Params: { id: string } }>("/v1/podcast-pack/:id/start", async (req, reply) => {
+  app.post<{ Params: { id: string } }>("/v1/podcast-pack/:id/start", { config: { slowRoute: true } }, async (req, reply) => {
     const userId = req.userId
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     const parsedTool = startToolBody.safeParse(req.body)

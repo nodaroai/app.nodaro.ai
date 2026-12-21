@@ -137,7 +137,7 @@ export async function motionTransferComputeCredits(_body: unknown, req: FastifyR
 }
 
 export async function motionTransferRoutes(app: FastifyInstance) {
-  app.post("/v1/motion-transfer", {
+  app.post("/v1/motion-transfer", { config: { slowRoute: true },
     // The driving video is measured inside the guard (`beforePricing`), after its model and node doors.
     preHandler: creditGuard(motionTransferCreditId, {
       runModel: jobRunModel("motion-transfer"),

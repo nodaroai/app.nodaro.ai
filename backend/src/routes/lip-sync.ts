@@ -401,7 +401,7 @@ export async function lipSyncRoutes(app: FastifyInstance) {
     // measure their audio only (`lipSyncRateLimitSkips`). Checked at preValidation: the body
     // is parsed by then (the model is in it), and it runs before every
     // preHandler — before the audio is downloaded (in the guard).
-    config: {
+    config: { slowRoute: true,
       rateLimit: {
         max: LIP_SYNC_RATE_MODEL_REQUESTS_PER_MINUTE,
         timeWindow: "1 minute",

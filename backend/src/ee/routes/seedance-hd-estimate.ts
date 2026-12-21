@@ -142,7 +142,7 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
 
   // The path is written out (not ROUTE) so route-path-parity's static scan
   // sees the registration the frontend's estimateSeedanceHdCredits calls.
-  app.post("/v1/credits/seedance-hd-estimate", { config: PLANNED_DRAFT_LIMIT }, async (req, reply) => {
+  app.post("/v1/credits/seedance-hd-estimate", { config: { ...PLANNED_DRAFT_LIMIT, slowRoute: true } }, async (req, reply) => {
     if (!req.userId) {
       return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     }

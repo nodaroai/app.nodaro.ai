@@ -1264,7 +1264,7 @@ export const generateVideoPricing: RoutePricing = {
 }
 
 export async function generateVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/generate-video", {
+  app.post("/v1/generate-video", { config: { slowRoute: true },
     preHandler: [...generateVideoPricing.prechecks, creditGuard(generateVideoPricing.modelResolver, generateVideoPricing.opts)],
   }, async (req, reply) => {
     // Image inputs on their original files, never a CDN display rendition (lib/cdn-original-url.ts).

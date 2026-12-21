@@ -163,7 +163,7 @@ function characterBatchAnswer(jobIds: readonly string[]): Record<string, unknown
 export async function generateCharacterRoutes(app: FastifyInstance) {
   app.post(
     "/v1/generate-character",
-    {
+    { config: { slowRoute: true },
       // Multi-candidate batch: credits scale linearly with `count` (1–10).
       // Without this, the preHandler greenlights users who can afford ONE job
       // even when count=10 — Phase 2 then either rejects mid-batch (orphan rows

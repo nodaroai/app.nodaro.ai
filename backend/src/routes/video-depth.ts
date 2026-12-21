@@ -102,7 +102,7 @@ function leversFor(d: VideoDepthBody): Partial<Pick<VideoDepthBody, "colormap" |
 }
 
 export async function videoDepthRoutes(app: FastifyInstance) {
-  app.post("/v1/video-depth", {
+  app.post("/v1/video-depth", { config: { slowRoute: true },
     preHandler: [
       probePreHandler,
       // Priced from the measured length's own row (`<provider>:<n>s`); the

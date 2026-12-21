@@ -35,7 +35,7 @@ export async function loopVideoRoutes(app: FastifyInstance) {
   const computeCredits = (_body: unknown, req: FastifyRequest) => videoUtilityMeasuredBaseCredits("loop-video", stashedVideoUtilityLength(req)?.units ?? 1)
   const guard = creditGuard(() => "loop-video", { computeCredits })
   const measuredGuard = creditGuard(() => "loop-video", { computeCredits, dedup: false })
-  app.post("/v1/loop-video", {
+  app.post("/v1/loop-video", { config: { slowRoute: true },
     preHandler: [
       // The balance at the one-unit floor first (and a repeat of the same request), before anything is fetched.
       guard,

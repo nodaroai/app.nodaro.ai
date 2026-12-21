@@ -72,7 +72,7 @@ export async function locationMainImageApprovalRoutes(app: FastifyInstance) {
     "/v1/locations/:id/approve-main-image",
     {
       preHandler: requireAppScope("assets:write"),
-      config: {
+      config: { slowRoute: true,
         // 10 req/min/IP — `@fastify/rate-limit` must be registered globally.
         // Mirrors `oauth-register.ts` pattern.
         rateLimit: { max: 10, timeWindow: "1 minute" },

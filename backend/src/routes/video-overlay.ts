@@ -193,7 +193,7 @@ const creditIdOf = (req: FastifyRequest): string => videoOverlayCreditId(unitsOf
 export async function videoOverlayRoutes(app: FastifyInstance) {
   app.post(
     "/v1/video-overlay",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         videoOverlayRateLimit,
         measureBasePreHandler,

@@ -348,7 +348,7 @@ function addCaptionsCreditIdOf(req: FastifyRequest, body: unknown): string {
 }
 
 export async function addCaptionsRoutes(app: FastifyInstance) {
-  app.post("/v1/add-captions", {
+  app.post("/v1/add-captions", { config: { slowRoute: true },
     preHandler: [
       decideCaptionEngineFirst,
       measureNemotronCaptionsFirst,

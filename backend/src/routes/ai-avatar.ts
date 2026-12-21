@@ -199,7 +199,7 @@ export const aiAvatarPricing: RoutePricing = {
 export async function aiAvatarRoutes(app: FastifyInstance) {
   app.post(
     "/v1/ai-avatar",
-    {
+    { config: { slowRoute: true },
       // Order matters: the probe records the audio's length on the request so
       // the creditGuard's credit id can bucket the reserve by the ACTUAL audio
       // duration. The probe MUST run first.

@@ -51,7 +51,7 @@ const SYSTEM_PROMPTS: Record<string, string> = {
 export async function qaCheckRoutes(app: FastifyInstance) {
   app.post(
     "/v1/qa-check",
-    {
+    { config: { slowRoute: true },
       preHandler: [
         creditGuard((req) => resolveLlmCreditId("qa-check", req.body), {
           runModel: llmRunModel("qa-check"),

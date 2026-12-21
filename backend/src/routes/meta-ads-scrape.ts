@@ -131,7 +131,7 @@ export async function metaAdsScrapeRoutes(app: FastifyInstance) {
       // slot. A job-id-first request answers at once and takes none.
       laneGuard(...syncRouteLane("/v1/meta-ads-scrape")),
     ],
-    config: { requestTimeout: 600_000 } as Record<string, unknown>,
+    config: { slowRoute: true, requestTimeout: 600_000 } as Record<string, unknown>,
   }, async (req, reply) => {
     extendSocketTimeout(req, reply, 600_000)
     const startedAt = Date.now()

@@ -78,7 +78,7 @@ async function fetchFreshPosts(channel: string, since: number, limit: number): P
 }
 
 export async function telegramChannelRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/v1/telegram-channel/fetch", {
+  app.post("/v1/telegram-channel/fetch", { config: { slowRoute: true },
     // Priced as `telegram-channel-feed` everywhere it is DESCRIBED — STATIC_CREDIT_COSTS,
     // the model_pricing row, NODE_DEFINITIONS, the paid badge, the public docs.
     preHandler: creditGuard(() => "telegram-channel-feed"),

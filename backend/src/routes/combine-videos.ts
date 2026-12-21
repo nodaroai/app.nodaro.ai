@@ -88,7 +88,7 @@ export async function combineVideosRoutes(app: FastifyInstance) {
   const computeCredits = (_body: unknown, req: FastifyRequest) => videoUtilityMeasuredBaseCredits("combine-videos", stashedVideoUtilityLength(req)?.units ?? 1)
   const guard = creditGuard(() => "combine-videos", { computeCredits })
   const measuredGuard = creditGuard(() => "combine-videos", { computeCredits, dedup: false })
-  app.post("/v1/combine-videos", {
+  app.post("/v1/combine-videos", { config: { slowRoute: true },
     preHandler: [
       // The balance at the one-unit floor first (and a repeat of the same request), before anything is fetched.
       guard,

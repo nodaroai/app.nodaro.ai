@@ -104,7 +104,7 @@ function buildVariantPrompt(
 }
 
 export async function generateObjectAssetRoutes(app: FastifyInstance) {
-  app.post("/v1/generate-object-asset", {
+  app.post("/v1/generate-object-asset", { config: { slowRoute: true },
     preHandler: [
       creditGuard((req) => plainEntityCheckIdentifier(req.body, IMAGE_MODEL_ROLE_DEFAULTS.general), { runModel: providerRunModel(IMAGE_MODEL_ROLE_DEFAULTS.general) }),
       // The lane last, and only for a request that will make the LLM call.
