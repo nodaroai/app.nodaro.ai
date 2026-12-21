@@ -11,6 +11,7 @@ import { NODARO_MOTION_PROMPT_PARTS_KEY, parseNodaroMotionPromptParts, type Noda
 import { NODARO_MOTION_MOTION_KEY, parseNodaroMotionMotion, type NodaroMotionMotion } from "./nodaro-motion-motion.js"
 import { NODARO_MOTION_STYLE_KEY, parseNodaroMotionStyle, type NodaroMotionStyle } from "./nodaro-motion-style.js"
 import { VIDEO_REMAKE_DEFAULTS_KEY, parseVideoRemakeDefaults, type VideoRemakeDefaults } from "./video-remake-defaults.js"
+import { VIDEO_REMAKE_FORM_START_KEY, parseVideoRemakeFormStart, type VideoRemakeFormStart } from "./video-remake-form-start.js"
 import { VIDEO_REMAKE_OFFER_KEY, parseVideoRemakeOffer, type VideoRemakeOffer } from "./video-remake-offer.js"
 import { NODARO_MOTION_PROMPT_WORDING_KEY, parseNodaroMotionPromptWording, type NodaroMotionPromptWording } from "./nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_KEY, parseNodaroMotionStyleOnly, type NodaroMotionStyleOnly } from "./nodaro-motion-style-only.js"
@@ -165,6 +166,7 @@ export interface AppSettings {
    */
   nodaro_motion_style: NodaroMotionStyle | null
   video_remake_defaults?: VideoRemakeDefaults | null
+  video_remake_form_start?: VideoRemakeFormStart | null
   /**
    * Where Video Remake offers its `listed` engines and choices
    * (video-remake-offer.ts): per id, the environments that offer it. Read only
@@ -502,6 +504,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === VIDEO_REMAKE_DEFAULTS_KEY) {
       settings.video_remake_defaults = parseVideoRemakeDefaults(row.value)
+      continue
+    }
+    if (row.key === VIDEO_REMAKE_FORM_START_KEY) {
+      settings.video_remake_form_start = parseVideoRemakeFormStart(row.value)
       continue
     }
     if (row.key === VIDEO_REMAKE_OFFER_KEY) {

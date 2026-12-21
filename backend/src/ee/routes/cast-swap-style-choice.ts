@@ -240,6 +240,7 @@ import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
 import { engineLongClips, engineTakesPortion, engineTakesShortClips } from "../../lib/video-remake-portion.js"
 import { engineMotionRoute, type VideoRemakeMotionRouteLive } from "../../lib/video-remake-motion-route.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../../lib/video-remake-quality.js"
+import { BASE_FORM_START, type VideoRemakeFormStart } from "../../lib/video-remake-form-start.js"
 import { ENGINE_RUNS_FLEX, offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../../lib/video-remake-defaults.js"
 import {
   deliveredResolutionsOffered,
@@ -379,10 +380,19 @@ function answer(
   /** Whether a typed motion change is priced its own way here (`castSwap.motionRoute`); null: the engine does not say, and neither does the answer. */
   motionRoute: VideoRemakeMotionRouteLive | null,
   defaults?: VideoRemakeDefaults,
+  formStart?: VideoRemakeFormStart,
 ) {
   const here = offered.engines
+  const styles = onlyOffered(withEngineStyleFacts(engines), here)
+  // Never name an unavailable engine. Older clients continue to read only run defaults.
+  const forced = formStart && styles[formStart.engine]
+  const start = formStart && here.includes(formStart.engine) ? {
+    engine: formStart.engine,
+    style: forced === "flex" ? "motion" : forced === "precise" ? "precise" : formStart.style,
+  } : undefined
   return {
-    engines: withPreviousEngineIds(onlyOffered(withEngineStyleFacts(engines), here)),
+    engines: withPreviousEngineIds(styles),
+    ...(start ? { formStart: start } : {}),
     styleOnly: withPreviousEngineIds(onlyOffered(maps.styleOnly, here)),
     preciseArtStyle: withPreviousEngineIds(onlyOffered(maps.preciseArtStyle, here)),
     preciseArtStyleAlone: withPreviousEngineIds(onlyOffered(maps.preciseArtStyleAlone, here)),
@@ -462,6 +472,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       clipLength,
       motionRoute,
       offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality, offered.engines),
+      settings.video_remake_form_start ?? BASE_FORM_START,
     ),
   )
 }

@@ -14272,10 +14272,16 @@ export type VideoRemakeDefaults = Partial<Record<NodaroMotionEngine, {
   resolution?: VideoRemakeDefaultResolution
 }>>
 
+export interface VideoRemakeFormStart {
+  engine: NodaroMotionEngine
+  style: "precise" | "motion"
+}
+
 export interface VideoRemakeDefaultsView {
+  formStart?: VideoRemakeFormStart
   defaults: VideoRemakeDefaults
   engines: { id: NodaroMotionEngine; name: string }[]
-  /** The styles each engine's default may take (a save of another is refused): Nodaro Wave Precise only. */
+  /** The styles accepted by the running engine package. */
   styles: Partial<Record<NodaroMotionEngine, ("precise" | "motion")[]>>
   resolutions: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
   quality: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
@@ -14283,6 +14289,13 @@ export interface VideoRemakeDefaultsView {
 
 export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsView> {
   return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.loadNodaroMotion")).data
+}
+
+export async function saveVideoRemakeFormStart(formStart: VideoRemakeFormStart): Promise<VideoRemakeFormStart> {
+  return (await apiRequest<{ data: { formStart: VideoRemakeFormStart } }>("/v1/admin/video-remake/form-start", "apiErr.saveNodaroMotion", {
+    method: "PUT",
+    body: { formStart },
+  })).data.formStart
 }
 
 export async function saveVideoRemakeDefaults(defaults: VideoRemakeDefaults): Promise<VideoRemakeDefaultsView> {

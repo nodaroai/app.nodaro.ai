@@ -159,6 +159,24 @@ describe("GET /v1/video-remake/style-choice with nothing listed", () => {
 })
 
 describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
+  it("honors the saved form choice, forced styles and deployment availability without changing run defaults", async () => {
+    setPluginSupports({ castSwap: { ...WAVE_CASTSWAP, waveModes: true } as never })
+    const read = async () => JSON.parse((await inEnvironment("staging", answer)).body)
+    const formStart = { engine: "nodaro-pulse", style: "motion" }
+    h.settings = { ...NO_ROWS, video_remake_form_start: formStart }
+    const pulse = await read()
+    expect(pulse.formStart).toEqual(formStart)
+    expect(pulse.defaults["nodaro-pulse"].style).toBe("precise")
+    h.settings = { ...h.settings, nodaro_motion_style: { "nodaro-pulse": "precise" } }
+    expect((await read()).formStart.style).toBe("precise")
+    h.settings = { ...h.settings, video_remake_form_start: { engine: "nodaro-wave", style: "motion" } }
+    expect((await read()).formStart).toBeUndefined()
+    h.settings = { ...h.settings, video_remake_offer: WAVE_HERE }
+    expect((await read()).formStart.style).toBe("motion")
+    setPluginSupports({ castSwap: WAVE_CASTSWAP as never })
+    expect((await read()).formStart.style).toBe("precise")
+  })
+
   it("offers Wave modes under one engine and only Prime's native 4K under its own choice", async () => {
     const sizes = WAVE_CASTSWAP.deliveredResolutions["nodaro-prism"]
     const prime = [...sizes.slice(0, -1), { size: "4k", from: "1080p", native: true }]
@@ -172,6 +190,7 @@ describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
       setPluginSupports({ castSwap: { ...cs, waveModes } as never })
       const body = JSON.parse((await inEnvironment("staging", answer)).body)
       expect(body.engines["nodaro-wave"]).toBe(waveModes ? "user" : "precise")
+      expect(body.formStart).toEqual({ engine: "nodaro-wave", style: "precise" })
       expect(body.defaults["nodaro-wave"].style).toBe(waveModes ? "motion" : "precise")
       for (const key of ["styleOnly", "preciseArtStyle", "preciseArtStyleAlone", "customStyle"]) {
         expect(body[key]["nodaro-wave"]).toBe(waveModes)

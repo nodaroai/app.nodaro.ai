@@ -7306,12 +7306,22 @@ SDK's `estimate()` answers the current id). Each
 engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
+**New browser forms.** Admin → Video Remake → New Video Remake forms sets
+the starting engine and style. Save these separately with **Save form defaults**
+(`PUT /v1/admin/video-remake/form-start`). Where the engine is offered,
+`GET /v1/video-remake/style-choice` includes an optional `formStart` such as
+`{"engine":"nodaro-wave","style":"precise"}`. New forms start on Wave in
+Precise by default and fall back to Prism when Wave is unavailable. A forced
+style still applies. An explicit engine link, a saved draft or a reused run
+keeps its selection. This browser setting has no effect on API, SDK or MCP
+requests, prices or which engines are offered.
+
 **Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
 quality, and resolution for Prism and Pulse (and Nodaro Wave, where it is
 offered). `GET /v1/video-remake/style-choice`
 returns them in `defaults` by engine ID. Direct runs and estimates, including
-SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
-(`"motion"`); Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
+SDK and MCP calls, use these defaults for omitted fields. With no saved run defaults, Prism starts in Flex
+(`"motion"`) and Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
 where both Quality modes are offered. Pass a field explicitly to choose a
 different value, subject to the existing forced-style rules.
 
