@@ -19,7 +19,7 @@
  * and Business) every function here leaves what it is given as it is.
  */
 import { canonicalVideoProvider, explicitFourKOf, SEEDANCE_VIDEO_EDIT_TASK_TYPE, videoToVideoProviderOf } from "@nodaro/shared/models"
-import { getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_RESOLUTION } from "@nodaro/shared/model-catalog"
+import { getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_RESOLUTION, seedanceDraftFinalizeResolutionOf, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { uiAspectRatioFill, uiDurationFill, uiResolutionFill } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER } from "./node-default-models"
@@ -488,7 +488,8 @@ function plannedClipLengths(data: Readonly<Record<string, unknown>>): number[] |
  *  - Generate Video Pro: the mode its first clip makes, and each clip length its
  *    plan states (none while the planner decides them);
  *  - Video to Video, Extend Video, Lip Sync: the mode its run makes;
- *  - a Video Upscale finalizing a draft: the size the finalize renders at;
+ *  - a Video Upscale finalizing a draft: the size the finalize renders at
+ *    (1080p, or 4K when its `targetResolution` asks for it);
  *  - anything else: nothing.
  * Without `wiring` the inputs and a generation node's mode are left to the run's admission.
  */
@@ -504,7 +505,8 @@ export function nodeRouteChoiceAsk(
   if (nodeType !== undefined && ROUTE_CHOICE_SETTING_NODE_TYPES.has(nodeType)) {
     return routeChoiceAskOf({ model, lane, wiring, referenceTaskType: d.referenceTaskType, draft: d.draft, voiced: routeRequestVoiced(d), settings: nodeRouteRequestSettings(model, d) })
   }
-  if (nodeType === "video-upscale") return { resolution: SEEDANCE_DRAFT_FINALIZE_RESOLUTION }
+  // The size its finish renders at: 1080p, or a Seedance 2.5 finish at 4K when the node asks for it (decided 2026-12-19).
+  if (nodeType === "video-upscale") return { resolution: d.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? seedanceDraftFinalizeResolutionOf(d.targetResolution) : SEEDANCE_DRAFT_FINALIZE_RESOLUTION }
   if (nodeType === "generate-video-pro") {
     const mode = wiring ? routeChoiceMode(lane, wiring) : undefined
     const lengths = plannedClipLengths(d)
@@ -538,9 +540,12 @@ export function routeDraftOffered(hidden: RouteHiddenChoices | null | undefined)
   return !DRAFT_RESOLUTIONS.some((size) => isRouteChoiceHidden(hidden, "resolution", size))
 }
 
-/** The hidden choice a draft's finalize makes (the size it renders at), or null. */
-export function finalizeHiddenRouteChoice(hidden: RouteHiddenChoices | null | undefined): HiddenRouteChoice | null {
-  return isRouteChoiceHidden(hidden, "resolution", SEEDANCE_DRAFT_FINALIZE_RESOLUTION) ? { setting: "resolution", value: SEEDANCE_DRAFT_FINALIZE_RESOLUTION } : null
+/** The hidden choice a draft's finalize makes (the size it renders at: 1080p unless named), or null. */
+export function finalizeHiddenRouteChoice(
+  hidden: RouteHiddenChoices | null | undefined,
+  resolution: SeedanceDraftFinalizeSize = SEEDANCE_DRAFT_FINALIZE_RESOLUTION,
+): HiddenRouteChoice | null {
+  return isRouteChoiceHidden(hidden, "resolution", resolution) ? { setting: "resolution", value: resolution } : null
 }
 
 /** A node in a graph, as the wiring reads it. */

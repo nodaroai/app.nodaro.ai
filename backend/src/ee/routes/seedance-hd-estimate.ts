@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { isSeedanceDraftCapable, SEEDANCE_DRAFT_MODELS } from "@nodaro/shared/model-catalog"
+import { isSeedanceDraftCapable, SEEDANCE_DRAFT_MODELS, seedanceDraftFinalizeResolutionOf, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
+import { TOPAZ_VIDEO_RESOLUTIONS } from "@nodaro/shared/models"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
+import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 import { rateLimitAddressKey } from "../../lib/client-address.js"
 import { probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { resolveSeedanceDraftFinalize } from "../../lib/seedance-draft-finalize.js"
@@ -26,6 +28,14 @@ const namedDraftBody = z.object({
   sourceJobId: z.string().min(1).max(64).optional(),
   /** The draft's provider task id — what a workflow edge carries. */
   taskId: z.string().min(1).max(256).optional(),
+  /**
+   * The size the Seedance 2.5 finish renders at (decided 2026-12-19): "1080p"
+   * (the default) or "4k" — the Video Upscale request's `targetResolution`,
+   * taking the values that request takes ("720p" runs at 1080p there, and is
+   * quoted at 1080p here). Not read for a Kling 4.5 Preview finish
+   * (`minimumProvider`), which has one size.
+   */
+  targetResolution: z.enum(TOPAZ_VIDEO_RESOLUTIONS).optional(),
 })
 
 /**
@@ -78,7 +88,7 @@ const PLANNED_DRAFT_LIMIT = {
  * Runs the draft's own clip gate first: a clip its run would refuse is refused
  * here with the same `400 video_too_long`.
  */
-async function plannedDraftQuote(planned: PlannedDraftBody): Promise<{ ok: true; credits: number } | { ok: false; status: 400; code: string; message: string }> {
+async function plannedDraftQuote(planned: PlannedDraftBody, finishResolution: SeedanceDraftFinalizeSize): Promise<{ ok: true; credits: number } | { ok: false; status: 400; code: string; message: string }> {
   const { provider } = planned
   if (!isSeedanceDraftCapable(provider)) {
     return { ok: false, status: 400, code: "validation_error", message: `Seedance 2.5 HD finalizes a draft made by ${SEEDANCE_DRAFT_MODELS.join(", ")}; plannedDraft.provider "${provider}" makes none.` }
@@ -103,7 +113,7 @@ async function plannedDraftQuote(planned: PlannedDraftBody): Promise<{ ok: true;
     referenceTaskType: planned.referenceTaskType,
     durationsSec,
     unknownClips: planned.unknownReferenceVideos ?? 0,
-  })
+  }, finishResolution)
   return { ok: true, credits: await seedanceDraftFinalizeChargedCredits(plan) }
 }
 
@@ -127,7 +137,7 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
-      "Credits to finalize a Seedance 2.5 draft at 1080p (Video Upscale, provider seedance-2-5-hd), without creating a job. " +
+      "Credits to finalize a Seedance 2.5 draft at 1080p, or at 4K with targetResolution \"4k\" (Video Upscale, provider seedance-2-5-hd), without creating a job. " +
       "Name the draft by sourceJobId or taskId for its exact price. With none named, send plannedDraft (the request of a draft not made yet: " +
       "its provider, resolution, duration, referenceTaskType, referenceVideoUrls and unknownReferenceVideos) for the finalize of that draft at the length its run reserves for; " +
       "send neither for the lowest price any draft can finalize for (minimum: true).",
@@ -151,6 +161,8 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
       return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     }
     const { sourceJobId, taskId } = parsed.data
+    // The finish's size; a Kling 4.5 Preview finish has one.
+    const finishResolution: SeedanceDraftFinalizeSize = parsed.data.minimumProvider ? "1080p" : seedanceDraftFinalizeResolutionOf(parsed.data.targetResolution)
 
     try {
       if (!sourceJobId && !taskId) {
@@ -159,13 +171,13 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
           if (!planned.success) {
             return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(planned.error) } })
           }
-          const quote = await plannedDraftQuote(planned.data)
+          const quote = await plannedDraftQuote(planned.data, finishResolution)
           if (!quote.ok) return reply.status(quote.status).send({ error: { code: quote.code, message: quote.message } })
           return { data: { credits: quote.credits, minimum: false } }
         }
-        return { data: { credits: await seedanceDraftFinalizeMinimumCredits(parsed.data.minimumProvider), minimum: true } }
+        return { data: { credits: await seedanceDraftFinalizeMinimumCredits(parsed.data.minimumProvider, finishResolution), minimum: true } }
       }
-      const resolved = await resolveSeedanceDraftFinalize({ userId: req.userId, taskId, sourceJobId, allowChildSource: mayUseChildJobAsSource(req) })
+      const resolved = await resolveSeedanceDraftFinalize({ userId: req.userId, taskId, sourceJobId, allowChildSource: mayUseChildJobAsSource(req), ...(finishResolution === "4k" ? { resolution: finishResolution } : {}) })
       if (!resolved.ok) {
         return reply.status(resolved.status).send({ error: { code: resolved.code, message: resolved.message } })
       }
@@ -174,6 +186,8 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
       return { data: { credits: routed ?? (await seedanceDraftFinalizeChargedCredits(resolved)), minimum: false } }
     } catch (err) {
       if (handlePriceNotConfigured(err, reply, ROUTE)) return reply
+      // A draft its route cannot finish (at this size, or here at all): the run's own refusal, never a 500.
+      if (replyIfRouteRefused(reply, err, ROUTE)) return reply
       return sendInternalError(reply, req, err, "Failed to estimate the finalize credits")
     }
   })

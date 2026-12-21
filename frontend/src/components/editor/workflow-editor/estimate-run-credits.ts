@@ -299,7 +299,7 @@ export function runModelIds(
         // from the probed clips (`lib/seedance-ref-quote.ts`).
         // A Component holding a stored estimate flag: the mode probe, so the flag is read only while metered.
         const probe = componentStoredEstimate(v) ? [meteredModeProbeId()] : []
-        // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it.
+        // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it, at the finalize's size.
         // A Motion Transfer: its rate row, the whole-run quote of it and its floor row — both figures its floor rule compares.
         const motion = v.type === "motion-transfer" ? motionTransferPriceIds(v, allNodes, edges, rerunIds) : []
         return [id, hdrAddonCreditIdOf(v), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, unitQuoteIdFor(id, units), seedanceRefQuoteKeyFor(v, allNodes, edges, rerunIds), seedanceHdQuoteIdFor(v, allNodes, edges, rerunIds)]
@@ -373,9 +373,10 @@ function oneRunCost(
   const refQuote = refQuoteKey === undefined ? undefined : cachedCost(refQuoteKey)
   if (refQuote !== undefined) return refQuote * upperUnits(units)
   // A Seedance 2.5 HD finalize of a draft this run makes is charged by that
-  // draft: quoted at the length the draft's run reserves for — its
-  // `seedance-2-5-hd:{N}s` row, or (a draft with reference videos) the
-  // server's quote of it. Uncached → the row below, as before.
+  // draft: quoted at the length the draft's run reserves for and the size the
+  // finalize renders at — its `seedance-2-5-hd:{N}s` row (`…:4k` at 4K), or (a
+  // draft with reference videos) the server's quote of it, asked at that size.
+  // Uncached → the row below, as before.
   const hdQuoteId = seedanceHdQuoteIdFor(node, allNodes, edges, rerunIds)
   const hdQuote = hdQuoteId === undefined ? undefined : cachedCost(hdQuoteId)
   if (hdQuote !== undefined) return hdQuote * upperUnits(units)

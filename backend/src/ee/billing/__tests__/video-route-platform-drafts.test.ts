@@ -190,6 +190,16 @@ describe("the full render of a draft the route made at the platform's price", ()
     }
   })
 
+  it("at 4K (decided 2026-12-19), where the route finishes its drafts at 1080p only: refused as a choice not offered before the hold, never held at the default 4K row", async () => {
+    accepts.mockImplementation((req) => ((req as { resolution?: string }).resolution === "1080p" ? { routeId: FINAL_ROUTE } : null))
+    const refusal = expect.objectContaining({ name: "RouteCannotTakeRequestError", reason: "choice_not_offered", choice: { setting: "resolution", value: "4k" } })
+    await expect(admitRoutedVideo({ jobId: FINAL_JOB, priceId: "seedance-2-5-hd:5s:4k" })).rejects.toEqual(refusal)
+    await expect(routedFinalizeCredits({ draftTaskId: "alt:draft-ref-1", sourceJobId: DRAFT_JOB, outputSec: 5, refVideoDurationsSec: [], creditId: "seedance-2-5-hd:5s:4k" })).rejects.toEqual(refusal)
+    expect(h.updates).toEqual([])
+    // Its 1080p finish is as before.
+    expect(await admitRoutedVideo({ jobId: FINAL_JOB, priceId: HD_PRICE })).toBeNull()
+  })
+
   it("follows its draft whatever the policy says now (a model routed at the route's price)", async () => {
     h.settings = { ...h.settings, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "seedance-2-5": { route: "alternate" } } } }
     platformRoute.mockImplementation(() => ({ routeId: FINAL_ROUTE }))

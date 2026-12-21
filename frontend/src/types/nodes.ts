@@ -196,7 +196,7 @@ export interface GeneratedResult {
   // reads off its source's job, and so what its quote reads off this row.
   readonly recordedResolution?: string
   // A Seedance 2.5 DRAFT (480p) — the tile shows a "Draft" badge; finalize it
-  // with Upscale Video → Seedance 2.5 HD (from draft) for the same take at 1080p.
+  // with Upscale Video → Seedance 2.5 HD (from draft) for the same take at 1080p or 4K.
   readonly draft?: boolean
   // A render's (Apply EDL) identity, stamped by its worker and carried by every
   // lane that lands the take (lib/run-result-identity.ts): the quality it was
@@ -3132,7 +3132,9 @@ export type VideoUpscaleData = {
   /** The output resolution, from the provider's own set: Topaz 720p / 1080p / 4k
    *  (the frame's SHORT side, default 1080p); Nodaro Video Upscale 1080p / 2k /
    *  4k (an output box, default 1080p; a value it does not take is read as its
-   *  default, `normalizeVideoUpscaleResolution`). */
+   *  default, `normalizeVideoUpscaleResolution`); Seedance 2.5 HD 1080p / 4k
+   *  (the size its draft is finished at, default 1080p; any value but 4k runs
+   *  at 1080p, `seedanceDraftFinalizeResolutionOf`). */
   targetResolution?: VideoUpscaleResolution
   /** Nodaro Video Upscale only: "transparent" (keeps the original colours and
    *  look; 720p / 1080p / 2k / 4k) or "sharp" (adds crisp detail; 1080p / 2k /

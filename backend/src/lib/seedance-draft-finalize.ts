@@ -2,8 +2,12 @@ import {
   isDraftFinalizeProvider,
   isSeedanceDraftCapable,
   isAutoVideoDuration,
+  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
   seedanceDraftFinalizeBillableSec,
   seedanceDraftFinalizeCreditId,
+  seedanceDraftFinalizeResolutionOf,
+  seedanceDraftFinalizeResolutionOfCreditId,
+  type SeedanceDraftFinalizeSize,
 } from "@nodaro/shared/model-catalog"
 import { supabase } from "./supabase.js"
 import { ALTERNATE_ROUTE_DRAFT_MESSAGE, ALTERNATE_ROUTE_PROVIDER_KIND, ALTERNATE_ROUTE_REF_PREFIX, alternateRouteTaskRefOf } from "./alternate-route-request.js"
@@ -14,8 +18,8 @@ import { draftAudioMuxForSource, type DraftAudioMux } from "./seedance-draft-aud
 import { probeVideoStreamDurationSource } from "../providers/video/ffmpeg-utils.js"
 
 /**
- * Seedance 2.5 Draft → 1080p finalize: which draft a request points at, whether
- * it may be finalized, and what the finalize costs.
+ * Seedance 2.5 Draft → its finalize at 1080p or 4K: which draft a request
+ * points at, whether it may be finalized, and what the finalize costs.
  *
  * ONE rule for both places a finalize starts — the `/v1/video-upscale` route
  * (a preHandler, before the credit guard) and the workflow run (node-executor,
@@ -45,17 +49,20 @@ export interface SeedanceDraftFinalizePlan {
    *  the output its draft's run reserved (decided 2026-11-12). */
   readonly outputSec: number
   /** The draft's take in whole seconds, when it is past its draft's hold — what the
-   *  provider renders and bills for the 1080p take (`outputSec` is then the hold).
+   *  provider renders and bills for the finished take (`outputSec` is then the hold).
    *  Absent when the take is within the hold. */
   readonly takeSec?: number
   readonly hasRefVideo: boolean
   /** The draft's reservation probe of its reference clips (only when hasRefVideo). */
   readonly refVideoDurationsSec: readonly unknown[]
-  /** The id the finalize reserves under (`seedance-2-5-hd:{N}s[-ref]`). */
+  /** The id the finalize reserves under (`seedance-2-5-hd:{N}s[-ref]`, `seedance-2-5-hd:{N}s:4k[-ref]` at 4K). */
   readonly creditId: string
+  /** The size the finalize renders at when it is not the 1080p default: "4k"
+   *  (decided 2026-12-19). Absent = 1080p, as every plan before it. */
+  readonly resolution?: Exclude<SeedanceDraftFinalizeSize, "1080p">
   /** The draft's own filter choice: its node turned the filter on, so the finalize keeps it on. */
   readonly nsfwChecker?: boolean
-  /** The audio mux the draft got after rendering, re-applied to the 1080p
+  /** The audio mux the draft got after rendering, re-applied to the finished
    *  render (`seedance-draft-audio.ts`); undefined = none. */
   readonly audioMux?: DraftAudioMux
   /** The stored draft clip (the audio-copy fallback's source). */
@@ -111,6 +118,13 @@ export async function resolveSeedanceDraftFinalize(args: {
    * every other caller a child reads exactly as a draft that does not exist.
    */
   allowChildSource?: boolean
+  /**
+   * The size asked for (the request's `targetResolution`): a Seedance 2.5
+   * finish renders at 4K when it asks for 4K, else at 1080p
+   * (`seedanceDraftFinalizeResolutionOf`). A Kling 4.5 Preview draft's finish
+   * has one size, and does not read it.
+   */
+  resolution?: unknown
 }): Promise<SeedanceDraftFinalizeResolution> {
   const { userId, taskId, sourceJobId, allowChildSource = false } = args
   const wantsKling = args.finalizeProvider === "kling-4-5-preview-hd"
@@ -217,6 +231,7 @@ export async function resolveSeedanceDraftFinalize(args: {
   // Never more output than the draft's run reserved: a take past that hold is billed at it.
   const heldSec = await draftHeldBillableSec(completed)
   const outputSec = heldSec === undefined ? takeSec : Math.min(takeSec, heldSec)
+  const resolution = seedanceDraftFinalizeResolutionOf(args.resolution)
 
   return {
     ok: true,
@@ -226,7 +241,8 @@ export async function resolveSeedanceDraftFinalize(args: {
     ...(outputSec < takeSec ? { takeSec } : {}),
     hasRefVideo,
     refVideoDurationsSec,
-    creditId: seedanceDraftFinalizeCreditId(outputSec, hasRefVideo),
+    creditId: seedanceDraftFinalizeCreditId(outputSec, hasRefVideo, undefined, resolution),
+    ...(resolution === "4k" ? { resolution } : {}),
     ...(input.nsfwChecker === true ? { nsfwChecker: true } : {}),
     ...withAudioMux(input, completed.output_data ?? {}),
   }
@@ -343,21 +359,23 @@ async function draftOutputSeconds(row: DraftJobRow): Promise<number | undefined>
 /**
  * BASE credits overriding the seeded row for a finalize whose draft had a
  * reference video (input + output seconds); undefined otherwise — the
- * `seedance-2-5-hd:{N}s` row then prices it as is. Core shim over the ee
- * helper (dynamic import), so community/business never load billing code.
+ * `seedance-2-5-hd:{N}s[:4k]` row then prices it as is. Its size is read from
+ * the id it reserves under (`creditId`), the one record of it. Core shim over
+ * the ee helper (dynamic import), so community/business never load billing code.
  */
 export async function seedanceDraftFinalizeBaseCredits(
-  plan: Pick<SeedanceDraftFinalizePlan, "hasRefVideo" | "outputSec" | "refVideoDurationsSec">,
+  plan: Pick<SeedanceDraftFinalizePlan, "hasRefVideo" | "outputSec" | "refVideoDurationsSec" | "creditId">,
 ): Promise<number | undefined> {
   if (!hasCredits() || !plan.hasRefVideo) return undefined
   const { seedanceDraftFinalizeRefBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
-  return seedanceDraftFinalizeRefBaseCredits({ outputSec: plan.outputSec, refVideoDurationsSec: plan.refVideoDurationsSec })
+  const resolution = seedanceDraftFinalizeResolutionOfCreditId(plan.creditId)
+  return seedanceDraftFinalizeRefBaseCredits({ outputSec: plan.outputSec, refVideoDurationsSec: plan.refVideoDurationsSec, ...(resolution === "4k" ? { resolution } : {}) })
 }
 
 /**
  * The seconds a finalize's charge bills — the draft's output seconds, or for a
  * draft made with a reference video input + output (the ee rule) — so the
- * 1080p render records what the provider bills for them as its provider cost.
+ * finished render records what the provider bills for them as its provider cost.
  * The route sends them on the queue only (`draftBilledSec`); for a workflow run
  * the worker derives them from the draft's fields the stamp already carries
  * (`draftOutputSec`, `draftHasRefVideo`, `draftRefVideoDurationsSec`), so the
@@ -433,6 +451,7 @@ export async function seedanceDraftFinalizeStamp(
     finalizeProvider: typeof payload.provider === "string" ? payload.provider : undefined,
     taskId: typeof payload.kieTaskId === "string" ? payload.kieTaskId : undefined,
     sourceJobId: typeof payload.sourceJobId === "string" ? payload.sourceJobId : undefined,
+    resolution: seedanceFinalizeAskedResolution(payload),
   })
   if (!resolved.ok) return { ok: false, refusal: { code: resolved.code, message: resolved.message } }
   return {
@@ -470,5 +489,28 @@ export async function seedanceDraftFinalizeStampedBaseCredits(
     hasRefVideo: true,
     outputSec: Number(payload.draftOutputSec),
     refVideoDurationsSec: Array.isArray(payload.draftRefVideoDurationsSec) ? payload.draftRefVideoDurationsSec : [],
+    creditId: typeof payload.reservedCreditId === "string" ? payload.reservedCreditId : "",
   })
+}
+
+/**
+ * The size a finalize request asks for: its `targetResolution` when it names
+ * the Seedance 2.5 finish (a Kling 4.5 Preview finish has one size). Read by
+ * the route and the workflow run alike, before the draft is resolved.
+ */
+export function seedanceFinalizeAskedResolution(body: Readonly<Record<string, unknown>>): unknown {
+  return body.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? body.targetResolution : undefined
+}
+
+/**
+ * The size a queued finalize renders at (decided 2026-12-19): the size of the
+ * id it was held under (`reservedCreditId`, a workflow run's stamp), else the
+ * `targetResolution` the route queued for it — the route queues "4k" only
+ * for a finish it held at 4K. Every finalize queued before the 4K finish
+ * names neither and renders at 1080p, as it was held.
+ */
+export function seedanceDraftFinalizeQueuedResolution(payload: Readonly<Record<string, unknown>>): SeedanceDraftFinalizeSize {
+  if (payload.provider !== SEEDANCE_DRAFT_FINALIZE_PROVIDER) return "1080p"
+  if (typeof payload.reservedCreditId === "string") return seedanceDraftFinalizeResolutionOfCreditId(payload.reservedCreditId)
+  return seedanceDraftFinalizeResolutionOf(payload.targetResolution)
 }

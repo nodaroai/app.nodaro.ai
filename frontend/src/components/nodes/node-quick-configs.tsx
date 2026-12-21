@@ -95,6 +95,7 @@ import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf } from "@no
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { isTopazVideoUpscaleProvider, nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode } from "@/lib/video-utility-estimate"
 import { upscaleFactorSnapPatch } from "@/lib/upscale-factor-snap"
+import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
 import { SUNO_SEPARATE_TYPE_LABEL_KEYS } from "@/lib/suno-separate-labels"
 import {
   imageResolutionFor8K,
@@ -102,6 +103,7 @@ import {
   SEEDANCE_DRAFT_RESOLUTION,
   IMAGE_MODEL_ROLE_DEFAULTS,
   videoUpscaleResolutionsFor,
+  normalizeVideoUpscaleResolution,
   getModel,
   videoDurationsAt,
   videoAspectRatioThatRenders,
@@ -700,9 +702,15 @@ const voiceDesignModelControl = (): QuickConfigControl => ({
     { value: "eleven_ttv_v3", label: "ElevenLabs v3" },
   ],
 })
-/** video-upscale provider — mirrors video-configs.tsx `VideoUpscaleConfig` (VEO rows' prices there). */
+/** video-upscale provider — mirrors video-configs.tsx `VideoUpscaleConfig` (VEO rows' prices there).
+ *  A person's move into Seedance 2.5 HD also starts its finish at 1080p
+ *  (`videoUpscaleProviderSwitchPatch`, what the config panel's dropdown
+ *  writes), so a size left from another provider never becomes a 4K finish
+ *  unseen. The fail-safe snap calls `write` without data and so writes the
+ *  provider alone. */
 const videoUpscaleProviderControl = (): QuickConfigControl => ({
   field: "provider", ariaLabel: tx("field.provider"), icon: Sparkles,
+  write: (value, data) => ({ provider: value, ...(data ? videoUpscaleProviderSwitchPatch(value, data) : undefined) }),
   options: (_data) => withFreeVideoLocks([
     { value: "topaz", label: "Topaz" },
     { value: "veo-1080p", label: "VEO 1080p" },
@@ -720,13 +728,16 @@ const extendVideoProviderControl = (): QuickConfigControl => ({
   options: (_data) => withFreeVideoLocks(toOptions(EXTEND_VIDEO_MODELS), (v, limits) => lockedVideoModel(limits, v, EXTEND_VIDEO_ROW_LOCK)),
 })
 /** video-upscale target resolution — Topaz's lever (the shared
- *  `TOPAZ_VIDEO_RESOLUTIONS`, as `VideoUpscaleConfig` lists it) and Nodaro
- *  Video Upscale's (its catalog entry's 1080p / 2K / 4K): `[]` on every other
- *  provider, so the strip hides it and clears the stale value. A stale Topaz
- *  value snaps to the first option, as every control does; a Nodaro Video
- *  Upscale one to its default tier (`nodaroVideoUpscaleTierOf`, the catalog's).
- *  Choosing one clears the old 1×/2×/4× factor, which the run reads only
- *  without it. */
+ *  `TOPAZ_VIDEO_RESOLUTIONS`, as `VideoUpscaleConfig` lists it) and that of
+ *  every provider whose catalog entry declares its sizes
+ *  (`videoUpscaleResolutionsFor`: Nodaro Video Upscale's 1080p / 2K / 4K,
+ *  Seedance 2.5 HD's 1080p / 4K finish): `[]` on every other provider, so the
+ *  strip hides it and clears the stale value. A stale Topaz value snaps to the
+ *  first option, as every control does; a Nodaro Video Upscale one to its
+ *  default tier (`nodaroVideoUpscaleTierOf`, the catalog's); any other one as
+ *  the config panel snaps it (`normalizeVideoUpscaleResolution`: Topaz's 720p
+ *  is Seedance 2.5 HD's 1080p). Choosing one clears the old 1×/2×/4× factor,
+ *  which the run reads only without it. */
 const videoUpscaleResolutionControl = (): QuickConfigControl => ({
   field: "targetResolution", ariaLabel: tx("field.resolution"), icon: Maximize2,
   defaultValue: TOPAZ_VIDEO_DEFAULT_RESOLUTION,
@@ -734,14 +745,20 @@ const videoUpscaleResolutionControl = (): QuickConfigControl => ({
   options: (data) =>
     isTopazVideoUpscaleProvider(data.provider)
       ? TOPAZ_VIDEO_RESOLUTIONS.map((r) => ({ value: r, label: TOPAZ_VIDEO_RESOLUTION_LABELS[r] }))
-      : data.provider === NODARO_VIDEO_UPSCALE_PROVIDER
-        // The tiers its mode takes (transparent adds 720p).
-        ? videoUpscaleResolutionsFor(NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleShownMode(data.mode))
-          .map((r) => ({ value: r, label: (VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r }))
-        : [],
+      // The sizes its catalog entry declares (Nodaro Video Upscale's follow its
+      // mode: transparent adds 720p); none for a single-size upscale.
+      : videoUpscaleResolutionsFor(typeof data.provider === "string" ? data.provider : undefined, data.provider === NODARO_VIDEO_UPSCALE_PROVIDER ? nodaroVideoUpscaleShownMode(data.mode) : undefined)
+        .map((r) => ({ value: r, label: (VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r })),
   // A value that is no option falls back to the first option (Topaz's rule);
-  // Nodaro Video Upscale's to its mode's tier for it (sharp's 720p → 1080p).
-  snap: (value, data) => (data.provider === NODARO_VIDEO_UPSCALE_PROVIDER ? nodaroVideoUpscaleModeTierOf(nodaroVideoUpscaleShownMode(data.mode), value) : ""),
+  // Nodaro Video Upscale's to its mode's tier for it (sharp's 720p → 1080p);
+  // any other provider's to what its catalog makes of it (its default, or the
+  // canonical spelling: "4K" → "4k").
+  snap: (value, data) =>
+    data.provider === NODARO_VIDEO_UPSCALE_PROVIDER
+      ? nodaroVideoUpscaleModeTierOf(nodaroVideoUpscaleShownMode(data.mode), value)
+      : isTopazVideoUpscaleProvider(data.provider)
+        ? ""
+        : normalizeVideoUpscaleResolution(typeof data.provider === "string" ? data.provider : undefined, value).targetResolution ?? "",
 })
 /** Nodaro Video Upscale's mode: transparent (the default) or sharp. Hidden, and
  *  cleared, on every other provider, which has no such lever. Where this

@@ -26,7 +26,7 @@ import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-fra
 import { admissionRouteRequest, isRoutableExtendProvider, jobRequestVoiced, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
+import { isAutoVideoDuration, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
 import { explicitFourKOf, isMagi2Provider, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
@@ -495,7 +495,7 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
   if (resolved.draftPriceMode === "platform") return null
   const { request, draftRef, service: svc } = resolved
   const service = getPluginServices().alternateRoutes!
-  const factorKey = priceFactorKey({ model: ask.parsed.model, resolution: "1080p", hasRefVideo: ask.parsed.hasRefVideo, kind: "draft-finalize" })
+  const factorKey = priceFactorKey({ model: ask.parsed.model, resolution: request.resolution, hasRefVideo: ask.parsed.hasRefVideo, kind: "draft-finalize" })
   let quote: RoutedQuote
   try {
     quote = routedQuote({ service, request, priceId: ask.priceId, factorKey, factors: settings.video_route_price_factors, settings })
@@ -528,9 +528,12 @@ export async function draftFinalizeRouteRequest(ask: RoutedFinalizeAsk): Promise
 } | null> {
   const draftRef = alternateRouteTaskRefOf(ask.draftTaskId)
   if (!draftRef) return null
-  // A finalize renders at 1080p: where its model is not offered that size right now
-  // (lib/route-choices.ts), it is refused by name before anything is read or held.
-  const finalizeChoice = finalizeHiddenRouteChoice((await routeChoicesNow()).hiddenFor(ask.parsed.model))
+  // The size the finish renders at, as its price id names it: 1080p, or 4K
+  // (`seedance-2-5-hd:<N>s:4k`, decided 2026-12-19).
+  const size = seedanceDraftFinalizeResolutionOf(ask.parsed.resolution)
+  // Where its model is not offered that size right now (lib/route-choices.ts),
+  // it is refused by name before anything is read or held.
+  const finalizeChoice = finalizeHiddenRouteChoice((await routeChoicesNow()).hiddenFor(ask.parsed.model), size)
   if (finalizeChoice) throw hiddenChoiceRefusal(ask.priceId, finalizeChoice)
   const service = getPluginServices().alternateRoutes
   // trash-read: the draft names its route whatever became of it since.
@@ -560,12 +563,22 @@ export async function draftFinalizeRouteRequest(ask: RoutedFinalizeAsk): Promise
     draftRouteId: sourceRouteId,
     prompt: "",
     draft: false,
-    resolution: "1080p",
+    resolution: size,
     referenceImageUrls: [],
     referenceVideoUrls: draftRefs?.referenceVideoUrls ?? [],
     referenceAudioUrls: [],
     outputSec,
     ...(draftRefs ? { referenceVideoDurationsSec: draftRefs.referenceVideoDurationsSec } : {}),
+  }
+  // A size the route does not finish its drafts at (its 4K, until it serves
+  // one): refused as a choice not offered, before anything is held, whatever
+  // price the draft was made at — never sent at another size, never to the
+  // default provider, which cannot render the route's draft. Told apart from a
+  // route that takes no finish at all (the same request at 1080p refused too),
+  // which keeps its own refusal below and in the platform-priced path.
+  if (size !== SEEDANCE_DRAFT_FINALIZE_RESOLUTION && !service.accepts(request) && service.accepts({ ...request, resolution: SEEDANCE_DRAFT_FINALIZE_RESOLUTION })) {
+    console.warn(`[video-route] job ${ask.jobId}: the route does not finish its drafts at ${size}: refused before any hold`)
+    throw hiddenChoiceRefusal(ask.priceId, { setting: "resolution", value: size })
   }
   return { request, draftRef, service: svc, draftPriceMode: draftStamp?.priceMode === "platform" ? "platform" : "route" }
 }

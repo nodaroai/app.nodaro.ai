@@ -38,7 +38,7 @@ export const DRAFT_AUDIO_NOT_REAPPLIED = "draft_audio_not_reapplied"
 
 /**
  * Warning on a Seedance 2.5 HD (from draft) result whose draft audio could not
- * be re-applied: the 1080p video was delivered silent. Read from the result's
+ * be re-applied: the finished video (1080p or 4K) was delivered silent. Read from the result's
  * job (`output_data.warningCode`), so workflow runs show it too. Localised by
  * code; the backend's English `warningMessage` is the fallback for other codes.
  * Mount it only where a result can carry it (a node set to Seedance 2.5 HD) —

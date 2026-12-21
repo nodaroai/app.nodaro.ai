@@ -4,7 +4,7 @@ import { pollClipMeasure, type ClipMeasureAnswer, type MeasuredClipAnswer } from
 import { usecaseContinuePath, usecaseDescriptor, type SpeakerViewWireSettings, type UgcEstimateInput, type UgcEstimatePart, type UgcReuseClaim, type UseCaseNodeType } from "@nodaro/render-rules"
 import { createClient } from "@/lib/supabase"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
-import type { VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
+import type { SeedanceDraftFinalizeSize, VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
 import {
   DEFAULT_SUNO_MODEL,
   FLUX_LORA_CHARACTER_MODEL_ID,
@@ -3401,7 +3401,7 @@ export interface GenerateVideoOptions {
    *  reads it once and ignores it for every other model. */
   fps?: number | string
   /** Seedance Draft (draft-capable models only): a 480p draft the
-   *  `seedance-2-5-hd` Video Upscale can finalize as the same take at 1080p. */
+   *  `seedance-2-5-hd` Video Upscale can finalize as the same take at 1080p or 4K. */
   draft?: boolean
   /** Seedance 2.5: what the reference media is for (`reference` / `edit` /
    *  `extend`). Absent = Auto: nothing is sent and the model reads the prompt.
@@ -7072,7 +7072,8 @@ export async function motionTransferApi(
 export async function videoUpscaleApi(opts: {
   videoUrl?: string
   /** Topaz: the output resolution (the frame's short side); Nodaro Video
-   *  Upscale: the output box (1080p, 2k or 4k). */
+   *  Upscale: the output box (1080p, 2k or 4k); Seedance 2.5 HD: "4k" for a
+   *  4K finish (absent = 1080p, the request it always was). */
   targetResolution?: VideoUpscaleResolution
   /** Topaz: the output frame rate (15–60); absent = the source's own rate. */
   targetFps?: number
@@ -12009,19 +12010,27 @@ export type SeedancePlannedDraftRequest = Pick<
 >
 
 /**
- * Credits to finalize a Seedance 2.5 draft at 1080p (Video Upscale →
- * Seedance 2.5 HD). Name the draft (`taskId` — what the run sends — or
- * `sourceJobId`) for the exact price its run reserves; with none named, a
- * `plannedDraft` (a draft this run makes) for the finalize at the length that
- * draft's run reserves for; with neither, the lowest price any draft can
- * finalize for (`minimum: true`). A draft the run would refuse throws with the
- * run's own error code.
+ * Credits to finalize a Seedance 2.5 draft (Video Upscale → Seedance 2.5 HD)
+ * at 1080p, or at 4K with `targetResolution: "4k"` (decided 2026-12-19). Name
+ * the draft (`taskId` — what the run sends — or `sourceJobId`) for the exact
+ * price its run reserves; with none named, a `plannedDraft` (a draft this run
+ * makes) for the finalize at the length that draft's run reserves for; with
+ * neither, the lowest price any draft can finalize for (`minimum: true`). A
+ * draft the run would refuse throws with the run's own error code. The size is
+ * sent only at 4K, so a 1080p request is the one it always was.
  */
 export async function estimateSeedanceHdCredits(
-  draft: { readonly minimumProvider?: "kling-4-5-preview-hd"; readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
+  draft: {
+    readonly minimumProvider?: "kling-4-5-preview-hd"
+    readonly taskId?: string
+    readonly sourceJobId?: string
+    readonly plannedDraft?: SeedancePlannedDraftRequest
+    readonly targetResolution?: SeedanceDraftFinalizeSize
+  } = {},
 ): Promise<{ credits: number; minimum: boolean }> {
+  const { targetResolution, ...named } = draft
   const result = await apiJson<{ data: { credits: number; minimum: boolean } }>("/v1/credits/seedance-hd-estimate", {
-    body: { ...draft },
+    body: { ...named, ...(targetResolution === "4k" ? { targetResolution: "4k" } : {}) },
     label: "apiErr.estimateVideoCredits",
   })
   return result.data

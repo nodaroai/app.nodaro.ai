@@ -228,7 +228,8 @@ export function normalizeNodeModelParams<T extends NodeLike>(
  * A Video Upscale node: its `targetResolution` held to what its provider takes,
  * only for a provider whose catalog entry declares its resolutions
  * (`normalizeVideoUpscaleResolution`; today Nodaro Video Upscale's, by its
- * mode: transparent 720p / 1080p / 2K / 4K, sharp 1080p / 2K / 4K). Every other provider's node — Topaz's, VEO's, Seedance HD's — is
+ * mode: transparent 720p / 1080p / 2K / 4K, sharp 1080p / 2K / 4K, and Seedance
+ * 2.5 HD's 1080p / 4K). Every other provider's node — Topaz's, VEO's — is
  * returned as it came: its run reads the field by its own rules. Only that one
  * key is rewritten, and only when it holds a value some Video Upscale provider
  * takes (`VIDEO_UPSCALE_RESOLUTIONS`, spelled any way); an unset value and any

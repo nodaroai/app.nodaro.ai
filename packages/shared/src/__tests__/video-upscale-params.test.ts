@@ -14,11 +14,13 @@ import { TOPAZ_VIDEO_RESOLUTIONS } from "../topaz-video.js"
  * exactly as it came: its run reads the field by its own rules.
  */
 describe("Video Upscale target resolution per provider", () => {
-  it("only Nodaro Video Upscale's catalog entry declares resolutions; the route's enum covers every provider's", () => {
+  it("only Nodaro Video Upscale's and Seedance 2.5 HD's catalog entries declare resolutions; the route's enum covers every provider's", () => {
     expect(videoUpscaleResolutionsFor("nodaro-video-upscale", "sharp")).toEqual([...NODARO_VIDEO_UPSCALE_TIERS])
     // Transparent (the default) also takes 720p.
     expect(videoUpscaleResolutionsFor("nodaro-video-upscale")).toEqual(["720p", ...NODARO_VIDEO_UPSCALE_TIERS])
-    for (const p of ["topaz", undefined, "veo-1080p", "veo-4k", "seedance-2-5-hd"]) {
+    // A draft's finish: 1080p or 4K (decided 2026-12-19).
+    expect(videoUpscaleResolutionsFor("seedance-2-5-hd")).toEqual(["1080p", "4k"])
+    for (const p of ["topaz", undefined, "veo-1080p", "veo-4k"]) {
       expect(videoUpscaleResolutionsFor(p), String(p)).toEqual([])
     }
     expect(MODEL_CATALOG["topaz-video"]).not.toHaveProperty("resolutions")
@@ -33,6 +35,19 @@ describe("Video Upscale target resolution per provider", () => {
     expect(normalizeVideoUpscaleResolution("nodaro-video-upscale", "720p", "sharp").adjustment?.reason).toMatch(/Nodaro Video Upscale/)
     expect(normalizeVideoUpscaleResolution("nodaro-video-upscale", "720p").targetResolution).toBe("720p")
     expect(normalizeVideoUpscaleResolution("nodaro-video-upscale", "2K")).toEqual({ targetResolution: "2k" })
+  })
+
+  it("a Seedance 2.5 HD finish keeps 4K and runs any other size at its 1080p default", () => {
+    expect(normalizeVideoUpscaleResolution("seedance-2-5-hd", "4K")).toEqual({ targetResolution: "4k" })
+    expect(normalizeVideoUpscaleResolution("seedance-2-5-hd", "720p").targetResolution).toBe("1080p")
+    expect(normalizeVideoUpscaleResolution("seedance-2-5-hd", undefined)).toEqual({ targetResolution: undefined })
+    const { nodes, adjustments } = normalizeNodeModelParams([
+      { id: "s", type: "video-upscale", data: { provider: "seedance-2-5-hd", targetResolution: "720p" } },
+      { id: "t", type: "video-upscale", data: { provider: "seedance-2-5-hd", targetResolution: "4k" } },
+    ])
+    expect(nodes[0]!.data).toEqual({ provider: "seedance-2-5-hd", targetResolution: "1080p" })
+    expect((nodes[1]!.data as { targetResolution?: string }).targetResolution).toBe("4k")
+    expect(adjustments.map((a) => [a.nodeId, a.from, a.to])).toEqual([["s", "720p", "1080p"]])
   })
 
   it("leaves every other provider's value, and an unset value, as it came", () => {

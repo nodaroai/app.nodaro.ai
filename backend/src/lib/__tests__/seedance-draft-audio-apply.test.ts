@@ -48,6 +48,11 @@ describe("applyDraftAudioMux failure handling", () => {
     expect(await applyDraftAudioMux({ ...base, mux: voice })).toEqual({ stored: { videoUrl: "https://r2/hd-audio.mp4" } })
   })
 
+  it("the picture is copied as rendered, never re-encoded: a 4K finish keeps its 10-bit picture (decided 2026-12-19)", async () => {
+    await applyDraftAudioMux({ ...base, mux: voice })
+    expect(m.merge.mock.calls.map((c) => (c[0] as { keepPicture?: boolean }).keepPicture)).toEqual([true])
+  })
+
   it("deterministic failure (and the copy fallback too): no retry, silent HD + warning", async () => {
     m.merge.mockRejectedValue(new Error("ffmpeg exited with code 1: Invalid data found when processing input"))
     const r = await applyDraftAudioMux({ ...base, mux: voice, draftVideoUrl: "https://r2/draft.mp4" })
@@ -113,6 +118,7 @@ describe("copying the stored draft's audio: only onto a take of the same length"
       videoUrl: "https://kie/hd.mp4",
       audioTracks: [{ url: "https://r2/draft.mp4", startTime: 0, volume: 100, sourceType: "video" }],
       keepOriginalAudio: false,
+      keepPicture: true,
     }]])
     // Both remote probes are read through the probe guard (the guarded stream-length probe).
     expect(m.dur).toHaveBeenCalledWith("https://kie/hd.mp4")

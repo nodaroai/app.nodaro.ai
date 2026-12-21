@@ -133,6 +133,53 @@ describe("Seedance 2.5 HD price on the node", () => {
   })
 })
 
+/**
+ * A 4K finish (decided 2026-12-19) is priced at 4K — the draft's exact price,
+ * or the minimum, asked with `targetResolution: "4k"` — and its label names
+ * the size. 1080p (or no size) asks exactly as before and reads as before.
+ */
+describe("Seedance 2.5 HD at 4K", () => {
+  const estimateBySize = async (draft?: { taskId?: string; targetResolution?: string }) => {
+    const fourK = draft?.targetResolution === "4k"
+    return draft?.taskId ? { credits: fourK ? 7600 : 1900, minimum: false } : { credits: fourK ? 5700 : 1425, minimum: true }
+  }
+
+  it("no draft wired: 'from N' at the 4K minimum, and the label names 4K", async () => {
+    api.estimate.mockImplementation(estimateBySize)
+    renderNode({ provider: "seedance-2-5-hd", targetResolution: "4k" })
+    await waitFor(() => expect(screen.getByTestId("run").dataset.credits).toBe("5700"))
+    expect(screen.getByTestId("run").dataset.from).toBe("true")
+    expect(api.estimate).toHaveBeenCalledWith({ targetResolution: "4k" })
+    expect(screen.getByText("Seedance 2.5 HD from draft at 4K")).toBeTruthy()
+  })
+
+  it("a draft wired: its exact 4K price, asked with the size", async () => {
+    store.nodes = [{ id: "gv", type: "generate-video", data: { provider: "seedance-2-5", draft: true, kieTaskId: "task-draft" } }]
+    store.edges = [{ source: "gv", target: "up" }]
+    api.estimate.mockImplementation(estimateBySize)
+    renderNode({ provider: "seedance-2-5-hd", targetResolution: "4k" })
+    await waitFor(() => expect(screen.getByTestId("run").dataset.credits).toBe("7600"))
+    expect(api.estimate).toHaveBeenCalledWith({ taskId: "task-draft", targetResolution: "4k" })
+    expect(api.estimate).not.toHaveBeenCalledWith({ taskId: "task-draft" })
+  })
+
+  it("at 1080p (or a size it does not take) it asks and reads as before", async () => {
+    api.estimate.mockImplementation(estimateBySize)
+    renderNode({ provider: "seedance-2-5-hd", targetResolution: "1080p" })
+    await waitFor(() => expect(screen.getByTestId("run").dataset.credits).toBe("1425"))
+    expect(api.estimate.mock.calls[0]![0]).toBeUndefined()
+    expect(screen.getByText("Seedance 2.5 HD from draft")).toBeTruthy()
+  })
+
+  it("Kling 4.5 Preview HD has one size: its minimum is asked as before, whatever the node holds", async () => {
+    api.estimate.mockImplementation(async (draft?: { minimumProvider?: string }) => ({ credits: draft?.minimumProvider ? 800 : 1425, minimum: true }))
+    renderNode({ provider: "kling-4-5-preview-hd", targetResolution: "4k" })
+    await waitFor(() => expect(screen.getByTestId("run").dataset.credits).toBe("800"))
+    expect(api.estimate).toHaveBeenCalledWith({ minimumProvider: "kling-4-5-preview-hd" })
+    expect(screen.getByText("Kling 4.5 Preview HD from draft")).toBeTruthy()
+  })
+})
+
 describe("result job lookups", () => {
   it("a Topaz upscale result makes no job lookup and no estimate", async () => {
     renderNode({ provider: "topaz", generatedResults: [RESULT], activeResultIndex: 0, executionStatus: "completed" })

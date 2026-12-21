@@ -37,10 +37,12 @@ vi.mock("@/components/ui/select", async (importOriginal) => {
   }
 })
 vi.mock("@/hooks/use-free-video-limits", () => ({ useFreeVideoLimits: () => null }))
+// The Seedance 2.5 HD row's "from N": what it is asked for (no price shows without billing).
+const minimumCredits = vi.hoisted(() => vi.fn((..._args: unknown[]): number | undefined => undefined))
 vi.mock("@/ee/hooks/use-model-credits", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   prefetchModelCredits: vi.fn(),
-  useSeedanceHdMinimumCredits: () => undefined,
+  useSeedanceHdMinimumCredits: minimumCredits,
 }))
 vi.mock("@/components/editor/node-docs/compare-models-link", () => ({ CompareModelsLink: () => null }))
 // Whether the deployment serves Nodaro Video Upscale, as the fetched availability answers it.
@@ -139,6 +141,103 @@ describe("VideoUpscaleConfig — other providers", () => {
     expect(screen.queryByLabelText("Resolution")).toBeNull()
     expect(screen.queryByLabelText("FPS")).toBeNull()
     expect(onUpdate).toHaveBeenCalledWith({ targetResolution: undefined, targetFps: undefined, upscaleFactor: undefined })
+  })
+})
+
+/**
+ * Seedance 2.5 HD finishes its draft at 1080p (the default) or 4K (decided
+ * 2026-12-19), chosen with the node's `targetResolution`. The menu lists the
+ * catalog's two sizes. A person's move into it starts the finish at 1080p, so
+ * a size left from another provider never becomes a 4K finish unseen; a node
+ * written at 4K (an agent, an import, the API) is honoured as built. The
+ * fail-safe snaps a size it cannot take through the catalog
+ * (`normalizeVideoUpscaleResolution`): 720p becomes 1080p, an unset size stays
+ * unset.
+ */
+describe("VideoUpscaleConfig — Seedance 2.5 HD (from draft)", () => {
+  const hd = (overrides: Partial<VideoUpscaleData> = {}) => data({ provider: "seedance-2-5-hd", targetResolution: undefined, ...overrides })
+
+  it("shows the size select with 1080p and 4K, and no frame rate; unset shows 1080p", () => {
+    const onUpdate = vi.fn()
+    render(<VideoUpscaleConfig data={hd()} onUpdate={onUpdate} {...EXTRA} />)
+    expect(screen.getByLabelText("Resolution").textContent).toBe("1080p")
+    expect(screen.getByRole("button", { name: "1080p" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "4K" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "720p" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "2K" })).toBeNull()
+    expect(screen.queryByLabelText("FPS")).toBeNull()
+    expect(screen.getByText(/at 1080p or 4K, frame for frame.*4K costs more/)).toBeTruthy()
+    // An unset size is left unset: nothing written on open.
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  it("choosing 4K stores it; a node at 4K shows 4K", () => {
+    const onUpdate = vi.fn()
+    const { unmount } = render(<VideoUpscaleConfig data={hd()} onUpdate={onUpdate} {...EXTRA} />)
+    fireEvent.click(screen.getByRole("button", { name: "4K" }))
+    expect(onUpdate).toHaveBeenLastCalledWith({ targetResolution: "4k" })
+    unmount()
+    render(<VideoUpscaleConfig data={hd({ targetResolution: "4k" })} onUpdate={vi.fn()} {...EXTRA} />)
+    expect(screen.getByLabelText("Resolution").textContent).toBe("4k")
+  })
+
+  it("fail-safe: Topaz's 720p becomes 1080p, and the frame rate and factor it lacks are cleared", () => {
+    const onUpdate = vi.fn()
+    render(<VideoUpscaleConfig data={hd({ targetResolution: "720p", targetFps: 30, upscaleFactor: "2" })} onUpdate={onUpdate} {...EXTRA} />)
+    expect(onUpdate).toHaveBeenCalledWith({ targetResolution: "1080p", targetFps: undefined, upscaleFactor: undefined })
+  })
+
+  it("moving a node into it starts the finish at 1080p, whatever size the other provider left", () => {
+    for (const from of [data({ targetResolution: "4k" }), data({ provider: "nodaro-video-upscale", targetResolution: "4k" }), data({ provider: undefined, targetResolution: "4k" }), data({ provider: "veo-4k", targetResolution: undefined })]) {
+      const onUpdate = vi.fn()
+      const { unmount } = render(<VideoUpscaleConfig data={from} onUpdate={onUpdate} {...EXTRA} />)
+      onUpdate.mockClear()
+      fireEvent.click(screen.getByRole("button", { name: "Seedance 2.5 HD (from draft)" }))
+      expect(onUpdate, String(from.provider)).toHaveBeenLastCalledWith({ provider: "seedance-2-5-hd", targetResolution: "1080p" })
+      unmount()
+    }
+  })
+
+  it("picking it again on a node that finishes on it keeps its size; moving to another provider writes the provider alone", () => {
+    const again = vi.fn()
+    const { unmount } = render(<VideoUpscaleConfig data={hd({ targetResolution: "4k" })} onUpdate={again} {...EXTRA} />)
+    fireEvent.click(screen.getByRole("button", { name: "Seedance 2.5 HD (from draft)" }))
+    expect(again).toHaveBeenLastCalledWith({ provider: "seedance-2-5-hd" })
+    unmount()
+    const away = vi.fn()
+    render(<VideoUpscaleConfig data={data({ targetResolution: "4k" })} onUpdate={away} {...EXTRA} />)
+    fireEvent.click(screen.getByRole("button", { name: "VEO 4K" }))
+    expect(away).toHaveBeenLastCalledWith({ provider: "veo-4k" })
+  })
+
+  it("its \"from N\" is asked at the size the node finishes at, as the node's price pill is", () => {
+    for (const [d, size] of [[hd({ targetResolution: "4k" }), "4k"], [hd({ targetResolution: "4K" as never }), "4k"], [hd(), "1080p"], [hd({ targetResolution: "1080p" }), "1080p"], [data({ targetResolution: "4k" }), "1080p"]] as const) {
+      minimumCredits.mockClear()
+      const { unmount } = render(<VideoUpscaleConfig data={d} onUpdate={vi.fn()} {...EXTRA} />)
+      expect(minimumCredits, `${d.provider} ${String(d.targetResolution)}`).toHaveBeenLastCalledWith(true, false, size)
+      unmount()
+    }
+  })
+
+  it("fail-safe: a node written at 4K (an agent, an import, the API) is honoured, a 2K becomes 1080p, and an upper-case 4K is spelled as stored", () => {
+    const kept = vi.fn()
+    const { unmount } = render(<VideoUpscaleConfig data={hd({ targetResolution: "4k" })} onUpdate={kept} {...EXTRA} />)
+    expect(kept).not.toHaveBeenCalled()
+    unmount()
+    const twoK = vi.fn()
+    const second = render(<VideoUpscaleConfig data={hd({ targetResolution: "2k" })} onUpdate={twoK} {...EXTRA} />)
+    expect(twoK).toHaveBeenCalledWith({ targetResolution: "1080p" })
+    second.unmount()
+    const upper = vi.fn()
+    render(<VideoUpscaleConfig data={hd({ targetResolution: "4K" as never })} onUpdate={upper} {...EXTRA} />)
+    expect(upper).toHaveBeenCalledWith({ targetResolution: "4k" })
+  })
+
+  it("Kling 4.5 Preview HD has one size: no select, and a stale size is cleared as before", () => {
+    const onUpdate = vi.fn()
+    render(<VideoUpscaleConfig data={data({ provider: "kling-4-5-preview-hd", targetResolution: "4k" })} onUpdate={onUpdate} {...EXTRA} />)
+    expect(screen.queryByLabelText("Resolution")).toBeNull()
+    expect(onUpdate).toHaveBeenCalledWith({ targetResolution: undefined })
   })
 })
 

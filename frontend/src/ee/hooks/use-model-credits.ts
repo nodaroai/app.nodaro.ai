@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { queryClient } from "@/lib/query-client"
 import { hasCredits } from "@/lib/edition"
 import { supportsExtendRender, resolveGvpAnchorWire, isSeedance2Provider } from "@nodaro/shared/models"
+import type { SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { estimateSeedanceHdCredits, estimateVideoProCredits, type VideoProEstimateInput } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { GenerateVideoProNodeData } from "@/types/nodes"
@@ -44,17 +45,18 @@ export function getCachedVideoProCredits(data:GenerateVideoProNodeData, hasOpeni
 }
 
 /**
- * Seedance 2.5 HD (from draft): the credits a finalize of `draftTaskId` will
- * reserve, from the server (the run's own gate and pricing), fetched ONCE per
- * draft — the key is the task id the run sends, so every node wired to the
- * same draft shares one request. `undefined` while loading, when the draft is
- * refused (not a draft, not finished, …), or with no draft wired.
+ * Seedance 2.5 HD (from draft): the credits a finalize of `draftTaskId` at
+ * `size` (1080p unless 4K) will reserve, from the server (the run's own gate
+ * and pricing), fetched ONCE per draft and size — the key is the task id the
+ * run sends, so every node wired to the same draft at the same size shares one
+ * request. `undefined` while loading, when the draft is refused (not a draft,
+ * not finished, …), or with no draft wired.
  */
-export function useSeedanceHdDraftCredits(draftTaskId: string | undefined, enabled: boolean): number | undefined {
+export function useSeedanceHdDraftCredits(draftTaskId: string | undefined, enabled: boolean, size?: SeedanceDraftFinalizeSize): number | undefined {
   const readOnly = useReadOnlyCanvas()
   // The query a run estimate that only finalizes this draft reads too (`seedanceHdDraftQuery`).
   const { data } = useQuery({
-    ...seedanceHdDraftQuery(draftTaskId ?? ""),
+    ...seedanceHdDraftQuery(draftTaskId ?? "", size),
     enabled: !readOnly && enabled && hasCredits() && !!draftTaskId,
     gcTime: 30 * 60_000,
   })
@@ -63,14 +65,19 @@ export function useSeedanceHdDraftCredits(draftTaskId: string | undefined, enabl
 
 /**
  * The lowest price any Seedance 2.5 draft can finalize for — the "from N"
- * quoted before a draft is wired. Server-computed: it depends on admin-edited
- * rows and the markup, which only the server knows.
+ * quoted before a draft is wired — at `size` (1080p unless 4K; a Kling 4.5
+ * Preview HD finish has one size, so `size` is not read for it).
+ * Server-computed: it depends on admin-edited rows and the markup, which only
+ * the server knows.
  */
-export function useSeedanceHdMinimumCredits(enabled: boolean = true, kling = false): number | undefined {
+export function useSeedanceHdMinimumCredits(enabled: boolean = true, kling = false, size?: SeedanceDraftFinalizeSize): number | undefined {
   const readOnly = useReadOnlyCanvas()
+  const fourK = !kling && size === "4k"
   const { data } = useQuery({
-    queryKey: kling ? [...queryKeys.credits.seedanceHdMinimum(), "kling-4-5-preview-hd"] : queryKeys.credits.seedanceHdMinimum(),
-    queryFn: () => kling ? estimateSeedanceHdCredits({ minimumProvider: "kling-4-5-preview-hd" }) : estimateSeedanceHdCredits(),
+    queryKey: kling ? [...queryKeys.credits.seedanceHdMinimum(), "kling-4-5-preview-hd"] : queryKeys.credits.seedanceHdMinimum(fourK ? "4k" : undefined),
+    queryFn: () => kling
+      ? estimateSeedanceHdCredits({ minimumProvider: "kling-4-5-preview-hd" })
+      : fourK ? estimateSeedanceHdCredits({ targetResolution: "4k" }) : estimateSeedanceHdCredits(),
     enabled: !readOnly && enabled && hasCredits(),
     staleTime: Infinity,
     gcTime: 30 * 60_000,

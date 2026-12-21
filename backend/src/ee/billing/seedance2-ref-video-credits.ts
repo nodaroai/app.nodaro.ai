@@ -1,4 +1,4 @@
-import { MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_MODELS, VIDEO_DURATION_AUTO, isAutoVideoDuration } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_MODELS, VIDEO_DURATION_AUTO, isAutoVideoDuration, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import {
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   VIDEO_REF_RATE_PROVIDERS,
@@ -785,8 +785,8 @@ export async function seedance2AutoDurationMeasure(args: { outputUrl: string }):
 }
 
 /**
- * BASE credits for the 1080p FINALIZE of a Seedance 2.5 draft that was made
- * with a reference VIDEO (`seedance-2-5-hd:{N}s-ref`).
+ * BASE credits for the FINALIZE of a Seedance 2.5 draft that was made with a
+ * reference VIDEO (`seedance-2-5-hd:{N}s-ref`, `seedance-2-5-hd:{N}s:4k-ref` at 4K).
  *
  * Same rule as the generation reference lane: the provider bills
  * `unit × (input + output)` seconds, and the seeded `-ref` row only encodes the
@@ -805,7 +805,8 @@ export async function seedance2AutoDurationMeasure(args: { outputUrl: string }):
  * Throws `PriceNotConfiguredError` when the 8 s `-ref` row is missing.
  */
 export function seedanceDraftFinalizeRefBaseCredits(args: SeedanceDraftFinalizeRefArgs): number {
-  const identifier = `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:8s-ref`
+  // The 8 s `-ref` row of the finish's size: `:8s-ref` at 1080p, `:8s:4k-ref` at 4K (decided 2026-12-19).
+  const identifier = `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:8s${args.resolution === "4k" ? ":4k" : ""}-ref`
   const composite8s = STATIC_CREDIT_COSTS[identifier]
   if (composite8s === undefined) throw new PriceNotConfiguredError(identifier)
   return Math.ceil((composite8s / 8) * seedanceDraftFinalizeRefBilledSec(args))
@@ -817,6 +818,8 @@ export interface SeedanceDraftFinalizeRefArgs {
   outputSec: number
   /** The draft's own reservation probe of its reference clips (`refVideoDurationsSec`). */
   refVideoDurationsSec: readonly unknown[]
+  /** The size the finish renders at; absent = 1080p. */
+  resolution?: SeedanceDraftFinalizeSize
 }
 
 /**

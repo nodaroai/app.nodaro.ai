@@ -314,6 +314,24 @@ describe("payload-builder-media-required.test.ts", () => {
         expect(built.modelIdentifier).toBe("seedance-2-5-hd")
       })
 
+      it("Seedance 2.5 HD sends its finish size only at 4K, read in any case (a mapped \"4K\" is 4K)", () => {
+        const sent = (targetResolution: unknown) => {
+          const n = node("video-upscale", { provider: "seedance-2-5-hd", ...(targetResolution !== undefined ? { targetResolution } : {}) })
+          return buildPayload(n, JOB, { kieTaskId: "task-draft" } as unknown as ResolvedInputs, undefined, ctx(n)).payload as Record<string, unknown>
+        }
+        for (const size of ["4k", "4K", " 4k "]) expect(sent(size).targetResolution, size).toBe("4k")
+        for (const size of [undefined, "1080p", "720p", "2k", "8k"]) {
+          expect("targetResolution" in sent(size), String(size)).toBe(false)
+        }
+        // Topaz still sends exactly what it takes, and nothing else.
+        const topaz = (targetResolution: string) => {
+          const n = node("video-upscale", { provider: "topaz", targetResolution })
+          return buildPayload(n, JOB, { videoUrl: v }, undefined, ctx(n)).payload as Record<string, unknown>
+        }
+        expect(topaz("4k").targetResolution).toBe("4k")
+        expect("targetResolution" in topaz("4K")).toBe(false)
+      })
+
       it("Topaz keeps taking a plain video URL", () => {
         const n = node("video-upscale", { provider: "topaz", upscaleFactor: "2" })
         const built = buildPayload(n, JOB, { videoUrl: v }, undefined, ctx(n))

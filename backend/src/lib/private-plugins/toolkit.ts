@@ -2645,8 +2645,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         const refVideoDurationsSec = args.refVideoDurationsSec ?? []
         const hasRefVideo = refVideoDurationsSec.length > 0
         const outputSec = seedanceDraftFinalizeBillableSec(args.draftDurationSec)
+        // A plugin's finalize is the 1080p one (the 4K finish, decided 2026-12-19, is priced by its own ids).
         const creditId = seedanceDraftFinalizeCreditId(outputSec, hasRefVideo)
-        const ref = await seedanceDraftFinalizeBaseCredits({ hasRefVideo, outputSec, refVideoDurationsSec })
+        const ref = await seedanceDraftFinalizeBaseCredits({ hasRefVideo, outputSec, refVideoDurationsSec, creditId })
         if (ref !== undefined) return { creditId, baseCredits: ref }
         const { getModelCreditBaseCost } = await import("../../ee/billing/credits.js")
         return { creditId, baseCredits: (await getModelCreditBaseCost(creditId)).creditCost }

@@ -1,12 +1,12 @@
 /**
  * Seedance 2.5 Draft mode — the single source of truth for which models offer a
- * draft, what a draft renders at, and how its 1080p finalize is priced.
+ * draft, what a draft renders at, and how its finalize is priced.
  *
  * A DRAFT is an ordinary Seedance 2.5 run with the provider's draft flag set: it
  * renders at 480p only and costs exactly what a normal 480p run of the same
  * shape costs. The FINALIZE ("Seedance 2.5 HD (from draft)", a Video Upscale
  * provider) re-renders that same take — same seed, prompt, references and
- * timing — at 1080p, frame for frame, at the draft's own length. Nothing
+ * timing — at 1080p or 4K, frame for frame, at the draft's own length. Nothing
  * creative is re-sent: the finalize names the draft's provider task and nothing
  * else.
  *
@@ -35,8 +35,35 @@ export function isDraftFinalizeProvider(id: unknown): id is typeof SEEDANCE_DRAF
   return id === SEEDANCE_DRAFT_FINALIZE_PROVIDER || id === KLING_DRAFT_FINALIZE_PROVIDER
 }
 
-/** The only resolution a finalize renders at. */
+/** The size a finalize renders at when none is chosen. */
 export const SEEDANCE_DRAFT_FINALIZE_RESOLUTION = "1080p"
+
+/**
+ * The sizes a Seedance 2.5 finalize renders at (decided 2026-12-19): 1080p
+ * (the default) or 4K, chosen with the Video Upscale node's
+ * `targetResolution`.
+ */
+export const SEEDANCE_DRAFT_FINALIZE_RESOLUTIONS = [SEEDANCE_DRAFT_FINALIZE_RESOLUTION, "4k"] as const
+export type SeedanceDraftFinalizeSize = typeof SEEDANCE_DRAFT_FINALIZE_RESOLUTIONS[number]
+
+/**
+ * The size a Seedance 2.5 finalize renders at for a `targetResolution`: 4K
+ * when it asks for 4K (any case), else 1080p. A size the finalize does not
+ * render (720p, 2K) and no size at all run at the default, as before the 4K
+ * finish existed, so a request that names no size sends what it always sent.
+ */
+export function seedanceDraftFinalizeResolutionOf(targetResolution: unknown): SeedanceDraftFinalizeSize {
+  return typeof targetResolution === "string" && targetResolution.trim().toLowerCase() === "4k" ? "4k" : SEEDANCE_DRAFT_FINALIZE_RESOLUTION
+}
+
+/**
+ * The size a finalize's credit id prices ({@link seedanceDraftFinalizeCreditId}):
+ * 4K for a `:4k` id, else 1080p. The reserved id is the one record of the size
+ * a run was held at, so the run and its route read the size from it.
+ */
+export function seedanceDraftFinalizeResolutionOfCreditId(creditId: unknown): SeedanceDraftFinalizeSize {
+  return typeof creditId === "string" && /:4k(?:-ref)?$/.test(creditId) ? "4k" : SEEDANCE_DRAFT_FINALIZE_RESOLUTION
+}
 
 /** Shortest / longest output the finalize price ladder is seeded for. */
 export const SEEDANCE_DRAFT_FINALIZE_MIN_SEC = 4
@@ -64,9 +91,20 @@ export function seedanceDraftFinalizeBillableSec(measuredSec: number): number {
  * reservation computes from the 8 s `-ref` row (see the backend's
  * `seedanceDraftFinalizeRefBaseCredits`). Reference IMAGES do not change the
  * rate — only a reference video does.
+ *
+ * A 4K finish (`resolution` "4k", decided 2026-12-19) has its own rows, named
+ * as the 4K generation ladder names them: `seedance-2-5-hd:{N}s:4k` and its
+ * `-ref` twin `seedance-2-5-hd:{N}s:4k-ref`. 1080p keeps its ids as they were.
+ * A Kling 4.5 Preview draft's finish has one size; `resolution` is not read.
  */
-export function seedanceDraftFinalizeCreditId(durationSec: number, hasRefVideo: boolean, model?: string): string {
+export function seedanceDraftFinalizeCreditId(
+  durationSec: number,
+  hasRefVideo: boolean,
+  model?: string,
+  resolution?: SeedanceDraftFinalizeSize,
+): string {
   if (model === "kling-4-5-preview") return `${KLING_DRAFT_FINALIZE_PROVIDER}:${Math.min(45, Math.max(4, Math.ceil(durationSec - CONTAINER_OVERHANG_SEC)))}s`
   const n = seedanceDraftFinalizeBillableSec(durationSec)
-  return `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:${n}s${hasRefVideo ? "-ref" : ""}`
+  const size = resolution === "4k" ? ":4k" : ""
+  return `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:${n}s${size}${hasRefVideo ? "-ref" : ""}`
 }

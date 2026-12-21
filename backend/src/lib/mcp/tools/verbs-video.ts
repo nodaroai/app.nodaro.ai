@@ -29,7 +29,7 @@ import {
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
-import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeResolutionOf, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
 import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES, videoNamedFrameProblem } from "@nodaro/shared/models"
 import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isModelWithdrawn, modelWithdrawnMessage, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
@@ -3102,7 +3102,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Video Upscale",
       description:
-        "Upscale with Topaz AI, Nodaro Video Upscale or VEO, or finalize a Kling or Seedance draft at 1080p. " +
+        "Upscale with Topaz AI, Nodaro Video Upscale or VEO, or finalize a Kling draft at 1080p or a Seedance draft at 1080p or 4K. " +
         "Returns a job_id with the enhanced video.\n\n" +
         "**Models**:\n" +
         "  • `topaz` (default) — Topaz upscale to target_resolution at target_fps. Metered: charged the actual cost, at most the quote.\n" +
@@ -3111,13 +3111,13 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "  • `veo-4k` — VEO upscale to 4K (requires task_id from the original VEO generation).\n" +
         "  • `kling-4-5-preview-hd` — finalize a Kling 4.5 Preview draft once within seven days at 1080p.\n" +
         "  • `seedance-2-5-hd` — finalize a Seedance 2.5 DRAFT (a generate_video / animate_image / modify_video run with draft: true): " +
-        "the same take re-rendered at 1080p, at the draft's own length. Pass source_job_id (the draft's job id) or task_id (its providerTaskId). " +
-        "Priced from the draft's length (see list_models); drafts are kept about 7 days.",
+        "the same take re-rendered at 1080p (default) or, with target_resolution 4k, at 4K, at the draft's own length. Pass source_job_id (the draft's job id) or task_id (its providerTaskId). " +
+        "Priced from the draft's length and the size (see list_models); drafts are kept about 7 days.",
       inputSchema: {
         video_url: z.string().url().optional().describe("Source video URL (required for topaz and nodaro-video-upscale)."),
         video_asset_id: z.string().optional().describe("Nodaro video job id (required for topaz and nodaro-video-upscale)."),
         model: z.enum(VIDEO_UPSCALE_PROVIDERS).optional().describe("Upscale model. Default topaz."),
-        target_resolution: z.enum(VIDEO_UPSCALE_RESOLUTIONS).optional().describe("topaz: 720p/1080p/4k (short side; 2k is refused); nodaro-video-upscale: transparent 720p/1080p/2k/4k, sharp 1080p/2k/4k (720p runs at 1080p). Default 1080p."),
+        target_resolution: z.enum(VIDEO_UPSCALE_RESOLUTIONS).optional().describe("topaz: 720p/1080p/4k (short side; 2k is refused); nodaro-video-upscale: transparent 720p/1080p/2k/4k, sharp 1080p/2k/4k (720p runs at 1080p); seedance-2-5-hd: 1080p/4k (any other size runs at 1080p). Default 1080p."),
         mode: z.enum(NODARO_VIDEO_UPSCALE_MODES).optional().describe("nodaro-video-upscale only: transparent (default) or sharp."),
         target_fps: z.number().int().min(TOPAZ_VIDEO_FPS_MIN).max(TOPAZ_VIDEO_FPS_MAX).optional().describe("topaz: output fps. Default: the source's."),
         upscale_factor: z.enum(["1", "2", "4"]).optional().describe("Legacy; use target_resolution."),
@@ -3145,14 +3145,17 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         if (!taskId && !args.source_job_id) {
           return { content: [{ type: "text" as const, text: "To finalize a matching draft, pass source_job_id (the draft's job id) or task_id (its providerTaskId)." }], isError: true }
         }
+        // A Seedance 2.5 finish at 4K (decided 2026-12-19); any other size runs at its 1080p default, sent as before.
+        const finishResolution = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? seedanceDraftFinalizeResolutionOf(args.target_resolution) : "1080p"
         const draftPayload: Record<string, unknown> = {
           provider,
           ...(taskId ? { taskId } : {}),
           ...(args.source_job_id ? { sourceJobId: args.source_job_id } : {}),
+          ...(finishResolution === "4k" ? { targetResolution: finishResolution } : {}),
           mcp_client: session.clientName,
           userId: session.userId,
         }
-        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: provider === "kling-4-5-preview-hd" ? "Kling 4.5 Preview draft finalize" : "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: "(1080p from draft)", model: provider } })
+        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: provider === "kling-4-5-preview-hd" ? "Kling 4.5 Preview draft finalize" : "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: finishResolution === "4k" ? "(4K from draft)" : "(1080p from draft)", model: provider } })
       }
 
       const videoUrl =

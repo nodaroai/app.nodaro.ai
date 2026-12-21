@@ -4650,7 +4650,8 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > becomes 480p; same price as a 480p run). Finalize the take you like with the
 > typed `run("video-upscale", { provider: "seedance-2-5-hd", sourceJobId })`
 > (`VideoUpscaleParams`, also on `runAndWait`) — the same take re-rendered at
-> 1080p, priced from the draft's length. A foreign, unfinished or non-draft
+> 1080p, or at 4K with `targetResolution: "4k"`, priced from the draft's length
+> and the size. A foreign, unfinished or non-draft
 > source is refused with a 4xx before anything is charged. See
 > [Seedance 2.5 HD (from draft)](./nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft).
 

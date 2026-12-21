@@ -92,6 +92,7 @@ import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusal
 import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
 import { answeredTextsMayExist, jobRequestTextReplaced } from "./content-check-replaced.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
+import { seedanceDraftFinalizeResolutionOfCreditId } from "@nodaro/shared/model-catalog"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
 export const ALTERNATE_ROUTE_BUDGET_MS = 20 * 60_000
@@ -1738,10 +1739,12 @@ function savedDefaultOf(run: AlternateRouteRun, asked: PluginAlternateRouteReque
 }
 
 /**
- * Finalizes (to 1080p) a Seedance draft the alternate route made, on that
- * route (`kind: "draft-finalize"` with the draft's own route reference), by
- * the job's signed decision. Same policy as every routed run: one retry of a
- * start that made nothing, never the default upstream, a failure refunded.
+ * Finalizes a Seedance draft the alternate route made, on that route
+ * (`kind: "draft-finalize"` with the draft's own route reference), by the
+ * job's signed decision, at the size its decision was priced at (1080p, or 4K
+ * for a `seedance-2-5-hd:<N>s:4k` id, decided 2026-12-19). Same policy as
+ * every routed run: one retry of a start that made nothing, never the default
+ * upstream, a failure refunded.
  */
 export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult> {
   const service = getPluginServices().alternateRoutes
@@ -1769,7 +1772,7 @@ export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult
     draftRouteTaskRef: stamp.draftRouteTaskRef,
     prompt: "",
     draft: false,
-    resolution: "1080p",
+    resolution: seedanceDraftFinalizeResolutionOfCreditId(stamp.priceId),
     referenceImageUrls: [],
     referenceVideoUrls: refUrls.length === (stamp.referenceVideoDurationsSec?.length ?? 0) ? refUrls : [],
     referenceAudioUrls: [],

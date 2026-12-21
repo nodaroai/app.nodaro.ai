@@ -46,6 +46,7 @@ import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_M
 import { isMenuRowWithheld } from "./model-options"
 import {
   SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  seedanceDraftFinalizeResolutionOf,
   modelTakesSeed,
   isAutoVideoDuration,
   hasFeature,
@@ -64,7 +65,8 @@ import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
 import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider } from "@nodaro/shared/models"
-import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
+import { gvpAnchorChoicesFor, seedanceFinalizeResolutionOfNode } from "@nodaro/render-rules"
+import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
 import { characterMentionSlug, characterMentionableAssetArrays, entityImageUrl, locationMentionSlug, resolveEffectiveSourceType } from "@nodaro/shared/entities"
@@ -2433,12 +2435,22 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
   // The draft finalize is priced by the DRAFT (its length, its reference
   // video), so no row is its price. The dropdown quotes the lowest price any
   // draft can finalize for, from the server (it follows admin-edited rows and
-  // the markup), as "from N" (decided 2026-10-12); the node's Run button shows
-  // the exact price once a draft is wired (/v1/credits/seedance-hd-estimate).
-  const seedanceHdMinimum = useSeedanceHdMinimumCredits()
+  // the markup), as "from N" (decided 2026-10-12), at the size the node's
+  // finish is set to, as its price pill does (decided 2026-12-21): 4K on a
+  // Seedance 2.5 HD node set to 4K, else 1080p (a node moved into it starts at
+  // 1080p). The node's Run button shows the exact price once a draft is wired
+  // (/v1/credits/seedance-hd-estimate).
+  const seedanceHdMinimum = useSeedanceHdMinimumCredits(true, false, seedanceFinalizeResolutionOfNode(data as unknown as Record<string, unknown>))
   const provider = data.provider || "topaz"
   const isTopaz = provider === "topaz"
   const isNodaro = provider === NODARO_VIDEO_UPSCALE_PROVIDER
+  // The sizes the provider's catalog entry declares (Nodaro Video Upscale's
+  // tiers, Seedance 2.5 HD's 1080p / 4K finish); none for Topaz (its own list)
+  // and the single-size upscales.
+  const declaresSizes = videoUpscaleResolutionsFor(provider).length > 0
+  // Seedance 2.5 HD: the size its draft is finished at (decided 2026-12-19) —
+  // what its run renders at, the 1080p default unless the node asks for 4K.
+  const isSeedanceHd = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
   // Nodaro Video Upscale is offered only where this deployment serves it (the
   // fetched availability, which the server answers from the house-model seam);
   // a node that already holds it keeps it listed (its run refuses it there).
@@ -2461,20 +2473,22 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
   const fpsChoices: readonly number[] = fps === undefined || (TOPAZ_VIDEO_FPS_CHOICES as readonly number[]).includes(fps)
     ? TOPAZ_VIDEO_FPS_CHOICES
     : [...TOPAZ_VIDEO_FPS_CHOICES, fps].sort((a, b) => a - b)
-  // Fail-safe (CLAUDE.md step 12b): the target is Topaz's and Nodaro Video
-  // Upscale's lever — cleared on any other provider; on Topaz a value it cannot
-  // take is cleared (the run then uses its default) and a frame rate out of
-  // range is clamped; on Nodaro Video Upscale a value it cannot take snaps to
-  // its default (the catalog's, `normalizeVideoUpscaleResolution`), and the
-  // frame rate and the old factor, levers it does not have, are cleared. An
-  // unset value is left unset.
+  // Fail-safe (CLAUDE.md step 12b): the target is the lever of Topaz and of
+  // every provider whose catalog entry declares its sizes (Nodaro Video
+  // Upscale, Seedance 2.5 HD) — cleared on any other provider; on Topaz a
+  // value it cannot take is cleared (the run then uses its default) and a frame
+  // rate out of range is clamped; on a provider that declares its sizes a value
+  // it cannot take snaps to its default (the catalog's,
+  // `normalizeVideoUpscaleResolution`: Topaz's 720p is Seedance 2.5 HD's
+  // 1080p, its 4K is kept), and the frame rate and the old factor, levers it
+  // does not have, are cleared. An unset value is left unset.
   // Nodaro Video Upscale's tiers follow its mode: sharp does not take 720p, so a
   // 720p left from transparent snaps to the default when the mode turns sharp
   // (`normalizeVideoUpscaleResolution` with the mode). Its `mode` is cleared on
   // any other provider, which has no such lever.
   useEffect(() => {
     const updates: Partial<VideoUpscaleData> = {}
-    if (isNodaro) {
+    if (declaresSizes) {
       const snapped = normalizeVideoUpscaleResolution(provider, data.targetResolution, data.mode).targetResolution
       if (data.targetResolution !== undefined && snapped !== data.targetResolution) updates.targetResolution = snapped as VideoUpscaleData["targetResolution"]
       if (data.targetFps !== undefined) updates.targetFps = undefined
@@ -2495,7 +2509,9 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
       <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Select
           value={provider}
-          onValueChange={(v) => onUpdate({ provider: v as VideoUpscaleData["provider"] })}
+          // Moving into Seedance 2.5 HD starts its finish at 1080p: a size left
+          // from another provider never becomes a 4K finish unseen (`videoUpscaleProviderSwitchPatch`).
+          onValueChange={(v) => onUpdate({ provider: v as VideoUpscaleData["provider"], ...videoUpscaleProviderSwitchPatch(v, data) })}
         >
           <SelectTrigger aria-label={t("field.provider")}><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -2563,6 +2579,23 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
             <SelectContent>
               {/* The tiers its mode takes, from the catalog (`videoUpscaleResolutionsFor`). */}
               {videoUpscaleResolutionsFor(provider, nodaroMode).map((r) => (
+                <SelectItem key={r} value={r}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </MappableField>
+      )}
+
+      {isSeedanceHd && (
+        <MappableField field="targetResolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+          <Select
+            value={seedanceDraftFinalizeResolutionOf(data.targetResolution)}
+            onValueChange={(v) => onUpdate({ targetResolution: v as VideoUpscaleData["targetResolution"] })}
+          >
+            <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {/* The sizes its draft is finished at, from the catalog (`videoUpscaleResolutionsFor`). */}
+              {videoUpscaleResolutionsFor(provider).map((r) => (
                 <SelectItem key={r} value={r}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</SelectItem>
               ))}
             </SelectContent>

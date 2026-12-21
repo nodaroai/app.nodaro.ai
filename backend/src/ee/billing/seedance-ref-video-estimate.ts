@@ -1,7 +1,7 @@
 import { seedanceFinalizeDraftQuote, type SeedanceFinalizeDraftOptions } from "@nodaro/render-rules"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
 import { plannedSeedanceDraftFinalizePlan, seedance2RefVideoQuote } from "./seedance2-ref-video-quote.js"
-import { PriceNotConfiguredError } from "./credits.js"
+import { existingDraftPriceKey, PriceNotConfiguredError } from "./credits.js"
 import { seedanceDraftFinalizeRefBaseCredits } from "./seedance2-ref-video-credits.js"
 import { seedanceRefVideoEstimateInput } from "./seedance-ref-video-estimate-input.js"
 
@@ -97,7 +97,7 @@ export function seedanceDraftFinalizeEstimateCredits(
 ): number | undefined {
   const quote = seedanceFinalizeDraftQuoteOf(node, nodes, edges, rerunIds, { stateTaskIdOf: prices.seedanceDrafts?.stateTaskIdOf })
   if (!quote) return undefined
-  if (quote.kind === "existing") return prices.seedanceDrafts?.credits.get(quote.taskId)
+  if (quote.kind === "existing") return prices.seedanceDrafts?.credits.get(existingDraftPriceKey(quote.taskId, quote.resolution))
   if (!quote.hasRefVideo) {
     const base = prices.base(quote.creditId)
     return base === undefined ? undefined : prices.charge(quote.creditId, base)
@@ -111,14 +111,14 @@ export function seedanceDraftFinalizeEstimateCredits(
     referenceTaskType: draft.referenceTaskType,
     durationsSec: draft.durationsSec,
     unknownClips: draft.unknownClips,
-  })
+  }, quote.resolution)
   // A routed model's HD row is the route's whole-run price: listed as it is, never the per-second formula.
   if (prices.routes?.(plan.creditId)) {
     const base = prices.base(plan.creditId)
     if (base === undefined) throw new PriceNotConfiguredError(plan.creditId)
     return prices.charge(plan.creditId, base)
   }
-  return prices.charge(plan.creditId, seedanceDraftFinalizeRefBaseCredits(plan))
+  return prices.charge(plan.creditId, seedanceDraftFinalizeRefBaseCredits({ ...plan, ...(quote.resolution === "4k" ? { resolution: quote.resolution } : {}) }))
 }
 
 /** {@link seedanceFinalizeDraftQuote} on an estimate's graph (nodes and edges without an id or a source left out). */

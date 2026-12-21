@@ -577,7 +577,8 @@ export interface GenerateVideoParams extends VideoGenerationOptions, StructuredR
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
-   *  frame, at 1080p. Drafts are kept about 7 days. */
+   *  frame, at 1080p (or at 4K with `targetResolution: "4k"`). Drafts are kept
+   *  about 7 days. */
   draft?: boolean
   /**
    * Seedance 2.5 (`seedance-2-5` only; every other model ignores it): what the
@@ -657,7 +658,8 @@ export interface TextToVideoParams extends VideoGenerationOptions, StructuredRef
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
-   *  frame, at 1080p. Drafts are kept about 7 days. */
+   *  frame, at 1080p (or at 4K with `targetResolution: "4k"`). Drafts are kept
+   *  about 7 days. */
   draft?: boolean
   /** Seedance 2.5 (`seedance-2-5` only; ignored elsewhere): what the reference
    *  media is for — `"auto"` (default: the model decides from the prompt),
@@ -695,11 +697,14 @@ export interface TextToVideoParams extends VideoGenerationOptions, StructuredRef
  * - `veo-1080p` / `veo-4k`: re-render a VEO generation by its `taskId`.
  * - `kling-4-5-preview-hd`: render your draft at 1080p once within seven days.
  * - `seedance-2-5-hd`: finalize a Seedance 2.5 DRAFT (a `draft: true` run) —
- *   the same take re-rendered at 1080p at the draft's own length. Name the
- *   draft by `sourceJobId` (its job id) or `taskId` (its providerTaskId). The
- *   price comes from the draft (its length, and whether it used a reference
- *   video), never from this body. A foreign, unfinished or non-draft source is
- *   refused with a 4xx before anything is charged.
+ *   the same take re-rendered at 1080p (the default) or, with
+ *   `targetResolution: "4k"`, at 4K, at the draft's own length (any other
+ *   size runs at 1080p). Name the draft by `sourceJobId` (its job id) or
+ *   `taskId` (its providerTaskId). The price comes from the draft (its length,
+ *   and whether it used a reference video) and the size. A foreign, unfinished
+ *   or non-draft source is refused with a 4xx before anything is charged, and
+ *   so is a 4K finish the server cannot render for that draft
+ *   (`422 route_cannot_take_request`).
  * - `nodaro-video-upscale`: upscale any `videoUrl` of up to 60 s and 50 MB,
  *   keeping its shape, frame rate, length and sound, in one of two `mode`s:
  *   `"transparent"` (the DEFAULT when no mode is sent) keeps the clip's
@@ -732,7 +737,8 @@ export interface VideoUpscaleParams extends GenerationSessionParams {
   provider?: "topaz" | "topaz-rhea" | "veo-1080p" | "veo-4k" | "kling-4-5-preview-hd" | "seedance-2-5-hd" | "nodaro-video-upscale"
   videoUrl?: string
   /** topaz, topaz-rhea: the frame's short side (720p / 1080p / 4k; "2k" is a 400);
-   *  nodaro-video-upscale: transparent 720p / 1080p / 2k / 4k, sharp 1080p / 2k / 4k. Default "1080p". */
+   *  nodaro-video-upscale: transparent 720p / 1080p / 2k / 4k, sharp 1080p / 2k / 4k;
+   *  seedance-2-5-hd: 1080p / 4k (720p runs at 1080p). Default "1080p". */
   targetResolution?: "720p" | "1080p" | "2k" | "4k"
   /** nodaro-video-upscale only (a 400 with any other provider): "transparent" (default) or "sharp". */
   mode?: "transparent" | "sharp"

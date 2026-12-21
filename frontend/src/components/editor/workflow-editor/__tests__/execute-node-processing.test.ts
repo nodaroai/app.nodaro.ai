@@ -677,6 +677,41 @@ describe("video-upscale", () => {
     expect(sent.targetFps).toBeUndefined()
   })
 
+  // Seedance 2.5 HD finishes its draft at 1080p or 4K (decided 2026-12-19):
+  // only a 4K finish names its size, so every other request is the one it
+  // always was; Kling 4.5 Preview HD has one size and never sends one.
+  it("Seedance 2.5 HD at 4K (any case) sends targetResolution 4k with the draft's task", async () => {
+    for (const size of ["4k", "4K"]) {
+      mockVideoUpscaleApi.mockClear()
+      mockPollJobWithNodeUpdate.mockClear()
+      mockResolveNodeInputs.mockReturnValue({})
+      mockVideoUpscaleApi.mockResolvedValue({ jobId: "j1" })
+      mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
+      await executeNode(makeNode("video-upscale", { provider: "seedance-2-5-hd", kieTaskId: "task-draft", targetResolution: size }), makeCtx())
+      await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+      expect(mockVideoUpscaleApi.mock.calls[0][0], size).toEqual({ userId: "u1", provider: "seedance-2-5-hd", kieTaskId: "task-draft", targetResolution: "4k" })
+    }
+  })
+
+  it("Seedance 2.5 HD at 1080p, with no size or a size it does not take, and Kling 4.5 Preview HD at any size send no size", async () => {
+    const cases: Array<Record<string, unknown>> = [
+      { provider: "seedance-2-5-hd" },
+      { provider: "seedance-2-5-hd", targetResolution: "1080p" },
+      { provider: "seedance-2-5-hd", targetResolution: "720p" },
+      { provider: "kling-4-5-preview-hd", targetResolution: "4k" },
+    ]
+    for (const data of cases) {
+      mockVideoUpscaleApi.mockClear()
+      mockPollJobWithNodeUpdate.mockClear()
+      mockResolveNodeInputs.mockReturnValue({})
+      mockVideoUpscaleApi.mockResolvedValue({ jobId: "j1" })
+      mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
+      await executeNode(makeNode("video-upscale", { kieTaskId: "task-draft", ...data }), makeCtx())
+      await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+      expect(mockVideoUpscaleApi.mock.calls[0][0], JSON.stringify(data)).toEqual({ userId: "u1", provider: data.provider, kieTaskId: "task-draft" })
+    }
+  })
+
   it("a saved node with only the old factor still sends it (the server maps it over the source)", async () => {
     mockResolveNodeInputs.mockReturnValue({
       videoUrl: "http://low-res.mp4",

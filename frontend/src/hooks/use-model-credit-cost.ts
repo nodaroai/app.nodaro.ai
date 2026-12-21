@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { getModelCreditCost, fetchBatchModelCreditCosts, estimateSeedanceHdCredits, estimateSeedanceRefCredits } from "@/lib/api"
 import { isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
-import { isSeedanceHdDraftKey, isSeedanceHdQuoteKey, parseSeedanceHdDraftKey, parseSeedanceHdQuoteKey } from "@/lib/seedance-hd-quote-key"
+import { isSeedanceHdDraftKey, isSeedanceHdQuoteKey, parseSeedanceHdDraftKey, parseSeedanceHdQuoteKey, seedanceHdQuoteKeySize } from "@/lib/seedance-hd-quote-key"
+import type { SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { hasCredits } from "@/lib/edition"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 import { queryClient } from "@/lib/query-client"
@@ -131,7 +132,8 @@ function seedanceRefQuoteQuery(quoteKey: string) {
 /**
  * The one query a Seedance 2.5 HD finalize of a draft not made yet is fetched
  * through (`seedance-hd-quote-key.ts`): the server prices the finalize of the
- * planned draft at the length its run reserves for.
+ * planned draft at the length its run reserves for, at the size the key names
+ * (4K asked as such; a 1080p key asks what it always asked).
  */
 function seedanceHdQuoteQuery(quoteKey: string) {
   return {
@@ -139,7 +141,8 @@ function seedanceHdQuoteQuery(quoteKey: string) {
     queryFn: async (): Promise<number> => {
       const plannedDraft = parseSeedanceHdQuoteKey(quoteKey)
       if (!plannedDraft) throw new Error("not a Seedance 2.5 HD quote key")
-      return (await estimateSeedanceHdCredits({ plannedDraft })).credits
+      const size = seedanceHdQuoteKeySize(quoteKey)
+      return (await estimateSeedanceHdCredits(size === "4k" ? { plannedDraft, targetResolution: size } : { plannedDraft })).credits
     },
     // A key names the draft's clips by URL: a new clip is a new key.
     staleTime: Infinity,
@@ -149,14 +152,16 @@ function seedanceHdQuoteQuery(quoteKey: string) {
 
 /**
  * The one query the exact finalize price of an existing Seedance draft is
- * fetched through, by its provider task id: the Seedance 2.5 HD node's pill
+ * fetched through, by its provider task id and the size it is finished at
+ * (1080p unless 4K is asked): the Seedance 2.5 HD node's pill
  * (`useSeedanceHdDraftCredits`) and a run estimate that only finalizes that
- * draft (`seedanceHdDraftKey`) read the same answer, fetched once per draft.
+ * draft (`seedanceHdDraftKey`) read the same answer, fetched once per draft
+ * and size.
  */
-export function seedanceHdDraftQuery(draftTaskId: string) {
+export function seedanceHdDraftQuery(draftTaskId: string, size?: SeedanceDraftFinalizeSize) {
   return {
-    queryKey: queryKeys.credits.seedanceHdDraft(draftTaskId),
-    queryFn: () => estimateSeedanceHdCredits({ taskId: draftTaskId }),
+    queryKey: queryKeys.credits.seedanceHdDraft(draftTaskId, size),
+    queryFn: () => estimateSeedanceHdCredits(size === "4k" ? { taskId: draftTaskId, targetResolution: size } : { taskId: draftTaskId }),
     staleTime: Infinity,
     // A refusal is the draft's state (not ready, not a draft) — asking again
     // will not change it; a new draft is a new key.
@@ -295,9 +300,9 @@ export function getCachedModelCredits(model: string): number | undefined {
   if (isSeedanceRefQuoteKey(model)) return queryClient.getQueryData<SeedanceRefQuote>(queryKeys.credits.seedanceRef(model))?.credits
   // A Seedance 2.5 HD finalize of a draft not made yet: the server's price of it.
   if (isSeedanceHdQuoteKey(model)) return queryClient.getQueryData<number>(queryKeys.credits.seedanceHdPlan(model))
-  // …and of a draft that exists: its exact price, the pill's own answer.
-  const draftTaskId = parseSeedanceHdDraftKey(model)
-  if (draftTaskId !== undefined) return queryClient.getQueryData<{ credits: number }>(queryKeys.credits.seedanceHdDraft(draftTaskId))?.credits
+  // …and of a draft that exists: its exact price at its size, the pill's own answer.
+  const draft = parseSeedanceHdDraftKey(model)
+  if (draft !== undefined) return queryClient.getQueryData<{ credits: number }>(queryKeys.credits.seedanceHdDraft(draft.taskId, draft.size))?.credits
   return queryClient.getQueryData<number>(queryKeys.credits.modelCost(model))
 }
 
@@ -334,7 +339,10 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
   const quoted = Promise.allSettled([
     ...quotes.map((key) => queryClient.fetchQuery(seedanceRefQuoteQuery(key)).then(answered(key), failed(key, () => true))),
     ...hdQuotes.map((key) => queryClient.fetchQuery(seedanceHdQuoteQuery(key)).then(answered(key), failed(key, lastingCode(HD_PLAN_LASTING_REFUSALS)))),
-    ...hdDrafts.map((key) => queryClient.fetchQuery(seedanceHdDraftQuery(parseSeedanceHdDraftKey(key)!)).then(answered(key), failed(key, lastingCode(HD_DRAFT_LASTING_REFUSALS)))),
+    ...hdDrafts.map((key) => {
+      const { taskId, size } = parseSeedanceHdDraftKey(key)!
+      return queryClient.fetchQuery(seedanceHdDraftQuery(taskId, size)).then(answered(key), failed(key, lastingCode(HD_DRAFT_LASTING_REFUSALS)))
+    }),
   ])
   const uncached = models.filter((m) => !isQuoteKey(m) && queryClient.getQueryData(queryKeys.credits.modelCost(m)) === undefined && !unpricedModelIds.has(m))
   if (uncached.length === 0) {

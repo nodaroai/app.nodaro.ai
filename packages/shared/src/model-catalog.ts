@@ -4666,9 +4666,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     pricing: [{ identifier: "veo-4k", credits: 380 }],
   },
   // Seedance 2.5 Draft finalize (seedance-draft.ts): re-renders a Seedance 2.5
-  // DRAFT as the same take at 1080p. Priced per output second of the draft; a
-  // draft made with a reference VIDEO bills its `-ref` rate on input + output
-  // seconds. Only works on a completed Seedance 2.5 draft.
+  // DRAFT as the same take at 1080p (the default) or 4K (decided 2026-12-19),
+  // the size chosen with `targetResolution`. Priced per output second of the
+  // draft at its size; a draft made with a reference VIDEO bills its `-ref`
+  // rate on input + output seconds. A 4K finish costs what a 4K Seedance 2.5
+  // generation of the same length costs. Only works on a completed Seedance
+  // 2.5 draft.
   "seedance-2-5-hd": {
     id: "seedance-2-5-hd",
     kind: "video",
@@ -4677,14 +4680,20 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "bytedance",
     label: "Seedance 2.5 HD (from draft)",
     series: "Seedance",
-    description: "Finalize a Seedance 2.5 draft: the same take, frame for frame, re-rendered at 1080p.",
+    description: "Finalize a Seedance 2.5 draft: the same take, frame for frame, re-rendered at 1080p or 4K.",
     useCases: ["upscale", "high-res"],
+    resolutions: ["1080p", "4k"],
+    defaultResolution: "1080p",
     pricing: [
-      { identifier: "seedance-2-5-hd", credits: 3160, note: "default 8s — see :Ns variants for exact" },
-      { identifier: "seedance-2-5-hd:4s", credits: 1580, note: "4s draft" },
-      { identifier: "seedance-2-5-hd:8s", credits: 3160, note: "8s draft" },
-      { identifier: "seedance-2-5-hd:30s", credits: 11850, note: "30s draft (max)" },
-      { identifier: "seedance-2-5-hd:8s-ref", credits: 1900, note: "per-second rate of a draft made with a reference video; billed on input + output seconds" },
+      { identifier: "seedance-2-5-hd", credits: 3160, note: "default 8s at 1080p — see :Ns variants for exact" },
+      { identifier: "seedance-2-5-hd:4s", credits: 1580, note: "4s draft at 1080p" },
+      { identifier: "seedance-2-5-hd:8s", credits: 3160, note: "8s draft at 1080p" },
+      { identifier: "seedance-2-5-hd:30s", credits: 11850, note: "30s draft at 1080p (max)" },
+      { identifier: "seedance-2-5-hd:8s-ref", credits: 1900, note: "per-second rate of a draft made with a reference video, at 1080p; billed on input + output seconds" },
+      { identifier: "seedance-2-5-hd:4s:4k", credits: 2510, note: "4s draft at 4K" },
+      { identifier: "seedance-2-5-hd:8s:4k", credits: 5020, note: "8s draft at 4K" },
+      { identifier: "seedance-2-5-hd:30s:4k", credits: 18830, note: "30s draft at 4K (max)" },
+      { identifier: "seedance-2-5-hd:8s:4k-ref", credits: 3100, note: "per-second rate of a draft made with a reference video, at 4K; billed on input + output seconds" },
     ],
   },
   "topaz-video": {

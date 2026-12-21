@@ -40,7 +40,7 @@ const ONE_K_FIRST = [...FLUX_3_KLEIN, ...NANO_BANANA_2, ...GPT_IMAGE_2]
 describe("the declared default size", () => {
   it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5, and by video models only", () => {
     const declaring = Object.values(MODEL_CATALOG).filter((m) => m.defaultResolution).map((m) => m.id).sort()
-    expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "kling-4-5-preview", "longcat-avatar-1-6", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "muse-video-2", "nodaro-video-upscale", "pixverse-v6-max", "pixverse-v7", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
+    expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "kling-4-5-preview", "longcat-avatar-1-6", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "muse-video-2", "nodaro-video-upscale", "pixverse-v6-max", "pixverse-v7", "seedance-2-5-hd", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
     for (const id of ONE_K_FIRST) {
       expect(MODEL_CATALOG[id]!.defaultResolution, id).toBe("1K")
       expect(MODEL_CATALOG[id]!.resolutions?.[0], id).toBe("1K")
@@ -74,6 +74,11 @@ describe("the declared default size", () => {
     // take is coerced to (normalizeVideoUpscaleResolution).
     expect(MODEL_CATALOG["nodaro-video-upscale"]!.kind).toBe("video")
     expect(MODEL_CATALOG["nodaro-video-upscale"]!.defaultResolution).toBe("1080p")
+    // Seedance 2.5 HD's 1080p finish, its first size (decided 2026-12-19): the
+    // size a request naming none, or any size but 4K, finishes at.
+    expect(MODEL_CATALOG["seedance-2-5-hd"]!.kind).toBe("video")
+    expect(MODEL_CATALOG["seedance-2-5-hd"]!.resolutions?.[0]).toBe("1080p")
+    expect(MODEL_CATALOG["seedance-2-5-hd"]!.defaultResolution).toBe("1080p")
   })
 
   it("is 2K on MiniMax H3 Image, Seedream 5.5 and Kling Image 4.0, 1K on FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and nothing on every other image model with a size menu", () => {

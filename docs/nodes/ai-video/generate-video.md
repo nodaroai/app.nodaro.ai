@@ -1289,11 +1289,11 @@ automatic-length run from the start. The formula and a worked example are under
 ### Seedance 2.5 Draft mode
 
 On **Seedance 2.5** (`seedance-2-5`) the node has a **Draft** switch. A draft is a
-480p render of your shot that you can later **finalize at 1080p as the same take** —
+480p render of your shot that you can later **finalize at 1080p or 4K as the same take** —
 same seed, prompt, references, timing and audio setting, frame for frame — with a
 Video Upscale node set to **Seedance 2.5 HD (from draft)**
 ([details and pricing](../processing-video/video-upscale.md#seedance-25-hd-from-draft)).
-Use it to iterate cheaply on a shot and only pay for 1080p once you like the take.
+Use it to iterate cheaply on a shot and only pay for 1080p (or 4K) once you like the take.
 
 - **Draft renders at 480p only.** With Draft on, the Resolution field is locked to
   480p; a request or workflow that sends Draft with another resolution is priced
@@ -1308,6 +1308,10 @@ Use it to iterate cheaply on a shot and only pay for 1080p once you like the tak
   than one direct 1080p run (216<!-- credits: seedance-2-5:4s:480p --> + 1738<!-- credits: seedance-2-5-hd:4s --> = 1954<!-- credits: seedance-2-5:4s:480p + seedance-2-5-hd:4s --> vs 1164<!-- credits: seedance-2-5:4s:1080p --> at 4 s), but cheaper as soon
   as a direct 1080p would need **two or more tries** (2 × 216 + 1738 = 2170<!-- credits: 2*seedance-2-5:4s:480p + seedance-2-5-hd:4s --> vs
   2 × 1164 = 2328<!-- credits: 2*seedance-2-5:4s:1080p -->).
+- **Finalizing at 4K** costs what a direct 4K run of the same length costs — for a 4 s
+  draft without a reference video, **2761**<!-- credits: seedance-2-5-hd:4s:4k --> credits, the price of a 4 s 4K run
+  (**2761**<!-- credits: seedance-2-5:4s:4k -->). Pick 4K in the Video Upscale node's Resolution
+  ([details](../processing-video/video-upscale.md#seedance-25-hd-from-draft)).
 - **A run that makes the draft and finalizes it** is estimated at the length the draft's run
   reserves for (Duration Auto: 30 s). A finalize is never charged for more output than its
   draft reserved, so the estimate is never below the charge; the finalize is then charged by

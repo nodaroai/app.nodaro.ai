@@ -34,9 +34,9 @@ export function defaultChargedForListedId(
   const sec = parsed.seconds
   if (sec === undefined) return null
   try {
-    // A draft that had a reference video as long as itself: its 1080p finalize, held as the finalize holds it.
+    // A draft that had a reference video as long as itself: its finalize at the id's size, held as the finalize holds it.
     if (parsed.kind === "draft-finalize") {
-      return prices.charge(id, seedanceDraftFinalizeRefBaseCredits({ outputSec: sec, refVideoDurationsSec: [sec] }))
+      return prices.charge(id, seedanceDraftFinalizeRefBaseCredits({ outputSec: sec, refVideoDurationsSec: [sec], ...(parsed.resolution === "4k" ? { resolution: "4k" as const } : {}) }))
     }
     // A generation of `sec` seconds with one reference video of `sec` seconds, quoted as its reservation holds it.
     if (parsed.kind === "generate") {

@@ -261,7 +261,7 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
 
 /**
  * A draft's full render, held as a default finalize at its HD price (the
- * `seedance-2-5-hd` row). A draft the default provider made, or one the route
+ * `seedance-2-5-hd` row of its size). A draft the default provider made, or one the route
  * made at the route's own price (admission prices that one), is left as it is:
  * null. A draft the route made at the PLATFORM's price can only be rendered by
  * the supplier that made it: the route is asked at this price (the service binds
@@ -300,7 +300,7 @@ async function decidePlatformFinalize(
     quotedUsd: quote?.usd ?? 0,
     quotedSec: quote?.billedSeconds ?? 0,
     factor: 1,
-    factorKey: priceFactorKey({ model: parsed.model, resolution: "1080p", hasRefVideo: parsed.hasRefVideo, kind: "draft-finalize" }),
+    factorKey: priceFactorKey({ model: parsed.model, resolution: request.resolution, hasRefVideo: parsed.hasRefVideo, kind: "draft-finalize" }),
     outputSec: request.outputSec!,
     draftRouteTaskRef: request.draftRouteTaskRef!,
     ...(request.referenceVideoDurationsSec ? { referenceVideoDurationsSec: request.referenceVideoDurationsSec } : {}),

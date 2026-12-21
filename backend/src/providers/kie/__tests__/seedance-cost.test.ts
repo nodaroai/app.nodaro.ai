@@ -3,6 +3,7 @@ import { KIE_CREDIT_USD, KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS } from "../m
 import {
   SEEDANCE_25_KIE_CREDITS_PER_SEC,
   SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC,
+  SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC_BY_SIZE,
   seedance25CostUsd,
   seedance25FlashCostUsd,
   seedanceDraftFinalizeCostUsd,
@@ -82,6 +83,13 @@ describe("seedanceDraftFinalizeCostUsd", () => {
 
   it("a draft without one: the plain rate over its output seconds", () => {
     expect(seedanceDraftFinalizeCostUsd(8, false)).toBe(158 * 8 * KIE_CREDIT_USD)
+  })
+
+  it("the 4K finish (decided 2026-12-19) bills at the 4K generation's rate: the paid probe of 2026-12-21 measured 251 a second", () => {
+    expect(SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC_BY_SIZE).toEqual({ "1080p": SEEDANCE_DRAFT_FINALIZE_KIE_CREDITS_PER_SEC, "4k": SEEDANCE_25_KIE_CREDITS_PER_SEC["4k"] })
+    expect(seedanceDraftFinalizeCostUsd(4, false, "4k")).toBe(251 * 4 * KIE_CREDIT_USD)
+    expect(seedanceDraftFinalizeCostUsd(8, true, "4k")).toBe(155 * 8 * KIE_CREDIT_USD)
+    expect(seedanceDraftFinalizeCostUsd(8, false, "1080p")).toBe(seedanceDraftFinalizeCostUsd(8, false))
   })
 })
 

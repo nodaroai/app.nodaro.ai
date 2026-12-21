@@ -1,3 +1,5 @@
+import type { SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
+
 export const queryKeys = {
   // Workflow Copilot (Cloud only)
   copilot: {
@@ -24,8 +26,12 @@ export const queryKeys = {
     // Seedance 2.5 HD finalize: one estimate per draft (keyed by the task id
     // the run sends), and the lowest any draft costs. Two key shapes on
     // purpose — a disabled per-draft query must never read the minimum's data.
-    seedanceHdDraft: (draftTaskId: string) => ["credits", "seedance-hd", "draft", draftTaskId] as const,
-    seedanceHdMinimum: () => ["credits", "seedance-hd", "minimum"] as const,
+    // A 4K finish (decided 2026-12-19) adds its size, so 1080p and 4K never
+    // share an entry; a 1080p key is what it was before 4K existed.
+    seedanceHdDraft: (draftTaskId: string, size?: SeedanceDraftFinalizeSize) =>
+      (size === "4k" ? ["credits", "seedance-hd", "draft", draftTaskId, "4k"] : ["credits", "seedance-hd", "draft", draftTaskId]) as readonly string[],
+    seedanceHdMinimum: (size?: SeedanceDraftFinalizeSize) =>
+      (size === "4k" ? ["credits", "seedance-hd", "minimum", "4k"] : ["credits", "seedance-hd", "minimum"]) as readonly string[],
     // …and the finalize of a draft not made yet, keyed by its quote key (the
     // draft's request, `lib/seedance-hd-quote.ts`) — a third shape of its own.
     seedanceHdPlan: (quoteKey: string) => ["credits", "seedance-hd", "plan", quoteKey] as const,
