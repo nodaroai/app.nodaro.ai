@@ -114,11 +114,12 @@ describe("every surface reads the one function that decides the hidden choices",
       expect(merge).toBeGreaterThan(-1)
       expect(refuse).toBeGreaterThan(merge)
       expect(refuse).toBeLessThan(pin)
-      // With the run's edges (its wiring), every graph it nests and every component it runs.
+      // With the run's edges (its wiring), every graph it nests and every component it runs (read once for every check).
       const call = text.slice(refuse, text.indexOf("\n      )", refuse))
       expect(call).toContain("{ nodes, edges, judge: runNodes }")
       expect(call).toContain("nestedGraphs.map(")
-      expect(call).toContain("componentRunGraphs(")
+      expect(call).toContain("componentGraphs")
+      expect(text).toContain("const componentGraphs = () => (componentGraphsRead ??= componentRunGraphs(runNodes, edges, subWorkflowOwnerId(ctx)))")
       checked = true
     })
     expect(checked).toBe(true)

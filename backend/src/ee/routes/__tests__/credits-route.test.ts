@@ -25,6 +25,16 @@ const {
   mockAllowanceFor: vi.fn(),
 }))
 
+// A model served only by a route (lib/route-only-gate.ts): the reserve endpoint asks the gate before any hold.
+vi.mock("@/lib/route-only-gate.js", async (importOriginal) => {
+  const { RouteCannotTakeRequestError } = await import("@/lib/video-route-refusal.js")
+  return {
+    ...(await importOriginal<typeof import("@/lib/route-only-gate.js")>()),
+    routeOnlyHoldRefusal: (a: { priceId: string; unseen?: string }) =>
+      a.priceId.startsWith("route-only-x:") && a.unseen === "unadmitted" ? new RouteCannotTakeRequestError(a.priceId, "step_not_offered", "test") : null,
+  }
+})
+
 // Several recordings are priced only for a caller who may use Speaker Map (decided 2026-10-19).
 const multicamViewer = vi.hoisted(() => ({ on: false, framesWithheld: false }))
 vi.mock("@/lib/use-case/inner-availability.js", () => ({
@@ -505,6 +515,13 @@ describe("POST /v1/credits/reserve", () => {
     expect(res.statusCode).toBe(400)
     const body = res.json()
     expect(body.error.code).toBe("validation_error")
+  })
+
+  it("refuses a hold of a model served only by a route before anything is held: no route admission sees this hold", async () => {
+    const res = await internalPost("/v1/credits/reserve", { jobId: "job-1", modelIdentifier: "route-only-x:5s:720p" })
+    expect(res.statusCode).toBe(422)
+    expect(res.json().error).toMatchObject({ code: "route_cannot_take_request", reason: "step_not_offered" })
+    expect(mockReserveCredits).not.toHaveBeenCalled()
   })
 
   it("returns reservation result on success (internal caller)", async () => {

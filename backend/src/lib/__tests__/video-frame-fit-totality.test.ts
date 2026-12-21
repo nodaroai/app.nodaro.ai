@@ -24,6 +24,8 @@ const SRC_DIR = join(HERE, "..", "..")
 const DISPATCH_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   { re: /resolveModule<ImageToVideoProvider>/, what: "routes through the provider registry" },
   { re: /new KieVideoProvider\(\)\s*\.\s*imageToVideo/s, what: "calls the KIE video provider directly" },
+  // The plugin toolkit's render: KIE's provider, or the route-only one for a model served only by a route.
+  { re: /pluginVideoProviderFor\([^)]*\)\s*\.\s*imageToVideo/s, what: "calls a plugin render's video provider directly" },
   { re: /runLtxImageToVideo\s*\(/, what: "calls the LTX image-to-video runner" },
 ]
 

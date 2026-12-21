@@ -7,6 +7,10 @@
 //   1. a local-lane job (ffmpeg, sharp, Remotion) → "local";
 //   1b. a job whose payload `provider` is a house model (an own-label catalog
 //      id, lib/house-models.ts) → "house-models", whatever the job;
+//   1c. a job whose payload `provider` is a model served only by a route
+//      (`routeOnly`, lib/route-only-models.ts) → "route-only-models",
+//      whatever the job: it never reaches a default provider, so it counts
+//      against one neutral name of its own;
 //   2. a handler that calls one provider client whatever its payload →
 //      HANDLER_PROVIDERS (the core handlers ∪ the node units whose worker
 //      names its provider, `provider:*`, through unit-descriptors.ts providerOf);
@@ -71,6 +75,7 @@ import { composeRecord, unitRecord } from "../unit-compose.js"
 import { providerOf, UNIT_NODE_DESCRIPTORS } from "../unit-descriptors.js"
 import { laneClassOf } from "./registry.js"
 import { HOUSE_MODELS_PROVIDER, isOwnLabelModel } from "../house-models-served.js"
+import { ROUTE_ONLY_MODELS_PROVIDER, hasNoDefaultProvider } from "../route-only-models.js"
 import { canonicalTtsProvider } from "@nodaro/shared/model-catalog"
 import { isGeminiTtsModel } from "../../providers/kie/gemini-tts-models.js"
 import { SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_SEPARATION_ID, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
@@ -271,6 +276,9 @@ export function primaryProviderOfJob(jobName: string, data: unknown): string | n
   // A house model (an own-label catalog id, lib/house-models.ts) runs through
   // the deployment's own service whatever the job: one neutral name, never an upstream's.
   if (isOwnLabelModel(d.provider)) return HOUSE_MODELS_PROVIDER
+  // A model served only by a route (`routeOnly`, lib/route-only-models.ts) never reaches a
+  // default provider: it counts against its own neutral name, whatever the job.
+  if (hasNoDefaultProvider(d.provider)) return ROUTE_ONLY_MODELS_PROVIDER
   if (Object.hasOwn(HANDLER_PROVIDERS, jobName)) return HANDLER_PROVIDERS[jobName]!
   const routed = Object.hasOwn(ROUTED_JOBS, jobName) ? ROUTED_JOBS[jobName]! : undefined
   if (!routed) return null

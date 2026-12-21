@@ -223,7 +223,7 @@ import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
 import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
 import { routeTaskTypeSwitchesForEveryModel } from "../../lib/video-route-task-type-switches.js"
-import { hiddenRouteChoiceGraphRefusal } from "../../lib/route-choice-refusal.js"
+import { hiddenRouteChoiceGraphRefusal, routeOnlyGraphRefusal } from "../../lib/route-choice-refusal.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
@@ -7545,6 +7545,13 @@ function estimateNodeCredits(
   // lookups below would otherwise price as a run of that model. The editor's
   // estimate already counts executable nodes only.
   if (PARAMETER_NODE_TYPES.has(node.type)) return 0
+  // A run of a model served only by a route that its route cannot carry (a step the model is not
+  // run on, a setting its route request has no field for; lib/route-only-gate.ts): refused here as
+  // its hold refuses it, before any pricing below reads the node — by every estimate, a listing's
+  // included (it never runs anywhere, so a publish whose saved settings make it is refused, and a
+  // choice that makes it is left out).
+  const routeOnly = routeOnlyGraphRefusal({ nodes, edges, judge: [node] })
+  if (routeOnly) throw routeOnly
   // Nodaro Video Upscale on a clip the graph KNOWS is past its 60-second
   // limit (an upload, a measured Library clip, a take's record): the run is
   // refused before anything is held (`video_too_long`), so no estimate prices

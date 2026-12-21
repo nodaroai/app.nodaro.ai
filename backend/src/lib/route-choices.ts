@@ -37,6 +37,7 @@ import { hasCredits } from "./config.js"
 import { getPluginServices, pluginServicesLoaded } from "./private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "./private-plugins/types.js"
 import { getRuntimeEnv } from "./runtime-env.js"
+import { hasNoDefaultProvider } from "./route-only-models.js"
 import { ROUTABLE_VIDEO_MODELS } from "./video-route-policy.js"
 
 // The settings and their store are loaded only when the published copy is read or
@@ -162,7 +163,8 @@ export function routeChoicesFrom(answers: Readonly<Record<string, RouteModelChoi
   return {
     hiddenFor,
     mayHide: (model) => hiddenFor(model) !== null,
-    fallsBackToDefault: (model) => answerOf(model)?.exclusive === false,
+    // A model served only by a route never falls back: it has no default provider (lib/route-only-models.ts, `route-not-exclusive`).
+    fallsBackToDefault: (model) => !hasNoDefaultProvider(model) && answerOf(model)?.exclusive === false,
     byModel: Object.freeze(byModel),
   }
 }

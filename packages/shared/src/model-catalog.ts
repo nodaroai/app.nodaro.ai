@@ -848,6 +848,17 @@ export interface ModelCatalogEntryFields {
    */
   pickerHidden?: true
   /**
+   * Served only by a route (decided 2026-12-21): the platform has no request
+   * of its own for this model, so it runs only where a deployment's route
+   * carries it, at the platform's price, and nowhere else. It is offered (in
+   * every listing, menu and tool) only where such a route is loaded and says
+   * it serves the model; everywhere else it is no model at all, and a saved
+   * node that still names it is refused before anything is held. A run the
+   * route cannot take fails and is refunded; it is never sent to another
+   * provider. Video and image models only.
+   */
+  routeOnly?: true
+  /**
    * The provider's safety filter is known to be non-deterministic on this
    * model — the platform retries a blocked request once; `fallback` names
    * the catalog model to offer when it blocks again.

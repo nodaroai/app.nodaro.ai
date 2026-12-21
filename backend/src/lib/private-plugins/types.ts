@@ -516,6 +516,10 @@ export interface PluginProvidersToolkit {
    * OPTIONAL (additive-contract convention): absent → the app predates this
    * member; callers feature-guard (keyframes runs respond 503 "backend update
    * required" rather than crashing).
+   *
+   * Never runs a model served only by a route (`routeOnly`, decided
+   * 2026-12-21): such a model runs only on a job the route was decided for, so
+   * the call throws at once (no request is sent) with an error marked final.
    */
   generateImage?(
     prompt: string,
@@ -7925,6 +7929,45 @@ export interface PluginAlternateRoutesService {
    * as false. Absent: every routable model is asked, as before.
    */
   platformRouteWanted?(model: string): boolean
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; decided 2026-12-21). Whether
+   * this service runs `model` here, now: a catalog model served only by a
+   * route (`routeOnly`), which has no default provider at all
+   * (docs/design/alternate-routes.md, "Models served only by a route"). The
+   * service decides from its own state (its tables, its key, its own
+   * settings); no routing setting has to be saved on the host for it. Asked
+   * only for such models, on every model read (listings, menus, tools, every
+   * run's availability check). Pure and synchronous; a throw reads as false.
+   * Absent: no such model is served here.
+   *
+   * A `true` is a promise the host relies on, so the service must also:
+   *   - video: answer `platformRoute` with a route id for every request of the
+   *     model it takes (whatever any saved routing says), and `platformRouteWanted`
+   *     (when present) true; the host holds the run at the platform's own
+   *     price for the model and stores that decision, and any other answer
+   *     fails the run with its hold returned (there is no other provider);
+   *     answer `capable(model)` true, and `routeChoices(model)`, when present,
+   *     with `exclusive: true` (the host treats it as exclusive regardless);
+   *   - image: answer `platformRouteImage` with a route id likewise, and
+   *     `platformRouteImageWanted` (when present) true;
+   *   - take the request in `start` / `startImage` as the host builds it for
+   *     such a model (the route request's own fields; no default request
+   *     exists to mirror);
+   *   - answer `accepts` true again for the same request on a later send of
+   *     the same job (`routeJob.send: 2`: a voiced run's plain clip, the
+   *     retry with a reworded prompt after a copyright refusal), whose
+   *     request differs only in its prompt or, on a voiced run, in its voice
+   *     track: such a send declined fails the run with its hold returned;
+   *   - never be asked to run one where no route decision exists: the host
+   *     refuses before any hold every step it does not send through the route
+   *     (a lip sync, an extend, an edit, a pro run, a character's or a
+   *     location's picture, `tk.providers.generateImage`) and every setting
+   *     its route request has no field for (backend lib/route-only-gate.ts).
+   * The host also requires the send and admission members themselves (`start`,
+   * `poll` and `platformRoute` for a video model; `startImage`, `pollImage`
+   * and `platformRouteImage` for an image model) before it reads a `true`.
+   */
+  servesRouteOnly?(model: string): boolean
   /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). After a job this route ran at
    * the platform's price has its charge committed: what the person was charged

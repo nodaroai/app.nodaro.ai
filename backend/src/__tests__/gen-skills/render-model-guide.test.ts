@@ -213,8 +213,25 @@ describe("renderModelTable", () => {
     expect(ownLine).toContain("25<!-- credits: own -->")
   })
 
-  it("ranks every catalog model but an own-label one (the real catalog)", () => {
-    for (const e of Object.values(MODEL_CATALOG)) expect(isTierRanked(e), e.id).toBe(e.ownLabel !== true)
+  it("leaves a route-only model out of the ranking the same way (decided 2026-12-21)", () => {
+    const ranked: Record<string, ModelCatalogEntry> = {}
+    for (const [i, credits] of [10, 20, 30, 40, 50, 60].entries()) {
+      ranked[`m${i}`] = { ...CATALOG["z-image"]!, id: `m${i}`, label: `Model ${i}`, pricing: [{ identifier: `m${i}`, credits }] }
+    }
+    const routeOnly = { ...CATALOG["z-image"]!, id: "routed", label: "Route Only Model", routeOnly: true, pricing: [{ identifier: "routed", credits: 25 }] } as ModelCatalogEntry
+    const tiersOf = (table: string) =>
+      Object.fromEntries(table.split("\n").filter((l) => l.startsWith("| Model ")).map((l) => [l.split(" | ")[0], l.split(" | ")[2]]))
+    const after = renderModelTable({ ...ranked, routed: routeOnly }, "image")
+    expect(tiersOf(after)).toEqual(tiersOf(renderModelTable(ranked, "image")))
+    const line = after.split("\n").find((l) => l.includes("Route Only Model"))!
+    expect(line.split(" | ")[2]).toBe(UNRANKED_TIER)
+    expect(line).toContain(OWN_LABEL_AVAILABILITY)
+    expect(isTierRanked(routeOnly)).toBe(false)
+    expect(modelGuideDescription(routeOnly)).toBe(`${routeOnly.description} ${OWN_LABEL_AVAILABILITY}`)
+  })
+
+  it("ranks every catalog model but an own-label or route-only one (the real catalog)", () => {
+    for (const e of Object.values(MODEL_CATALOG)) expect(isTierRanked(e), e.id).toBe(e.ownLabel !== true && e.routeOnly !== true)
     expect(isTierRanked(MODEL_CATALOG["nodaro-video-upscale"]!)).toBe(false)
     for (const id of ["topaz-video", "seedance-2-5-hd", "veo-4k"]) {
       if (MODEL_CATALOG[id]) expect(isTierRanked(MODEL_CATALOG[id]!), id).toBe(true)

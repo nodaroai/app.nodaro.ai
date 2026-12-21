@@ -55,6 +55,10 @@ import { describeEmptyCapability } from "./provider-keys.js"
 import { config } from "../lib/config.js"
 import { refreshProviderCredentialsNow } from "../lib/provider-credentials.js"
 import { applyFrameFitAndDelivery } from "../lib/video-frame-dispatch.js"
+import { hasNoDefaultProvider, routeOnlyFailure } from "../lib/route-only-models.js"
+import { ALTERNATE_ROUTE_PROVIDER_FALLBACK, routedProviderUsed } from "../lib/alternate-route-request.js"
+import { getPluginServices } from "../lib/private-plugins/services-registry.js"
+import { ROUTE_ONLY_PROVIDER_INSTANCE, routeOnlyServesCapability } from "./route-only/index.js"
 
 // ─── Result type ──────────────────────────────────────────────────
 
@@ -71,7 +75,12 @@ export interface RouteResult {
   cost: number | null
   /** See ProviderResult.costBasis: where `cost` came from. Absent: not stated. */
   costBasis?: ProviderCostBasis
-  providerUsed: ProviderUsed
+  /**
+   * The provider that ran it: a registered provider's id, or, for a model
+   * served only by a route (providers/route-only), the supplier name the
+   * route's plugin gives (`routedProviderUsed`), as a routed run records it.
+   */
+  providerUsed: ProviderUsed | (string & {})
   /** See ProviderResult.autoQualityKieCredits (GPT Image 2.6 at quality Auto). */
   autoQualityKieCredits?: number
   kieTaskId?: string  // Provider task ID for chained operations (VEO/Runway extend-upscale; Grok task-chained edit/segment)
@@ -193,6 +202,10 @@ async function routeAndExecute(
   operation: string,
   executor: (provider: unknown) => Promise<ProviderResult>
 ): Promise<RouteResult> {
+  // A model served only by a route (`routeOnly`, decided 2026-12-21) has no
+  // default provider: it runs on its own provider, chosen by the flag, and
+  // never walks a provider chain (lib/route-only-models.ts, `router-chain`).
+  if (hasNoDefaultProvider(model)) return routeOnlyExecute(capability, model, operation, executor)
   let decision = await buildRoutingDecision(capability, model)
   if (await dropStaleNodaroRegistration(decision)) {
     decision = await buildRoutingDecision(capability, model)
@@ -243,6 +256,36 @@ async function routeAndExecute(
     )
   }
   return result
+}
+
+/**
+ * A call naming a model served only by a route: its own provider runs it
+ * (providers/route-only), under a capability of the model's kind only. The
+ * result names the supplier the route ran it on (`routedProviderUsed`), as a
+ * routed run of any other model records it. Its cost is the route's own
+ * billed figure, recorded as it came.
+ */
+async function routeOnlyExecute(
+  capability: ProviderCapability,
+  model: string,
+  operation: string,
+  executor: (provider: unknown) => Promise<ProviderResult>,
+): Promise<RouteResult> {
+  if (!routeOnlyServesCapability(capability, model)) {
+    throw routeOnlyFailure(model, "router-chain", `it is not run as ${capability}`)
+  }
+  console.info(`[router] ${operation}: ${model} is served only by a route`)
+  const result = await executor(ROUTE_ONLY_PROVIDER_INSTANCE)
+  const providerUsed = result.routedVia ? routedProviderUsed(getPluginServices().alternateRoutes, result.routedVia) : ALTERNATE_ROUTE_PROVIDER_FALLBACK
+  return {
+    url: result.url,
+    ...(result.extraUrls?.length ? { extraUrls: result.extraUrls } : {}),
+    cost: result.cost,
+    ...(result.costBasis ? { costBasis: result.costBasis } : {}),
+    providerUsed,
+    ...(result.providerMs !== undefined ? { providerMs: result.providerMs } : {}),
+    ...(result.routedVia ? { routedVia: result.routedVia } : {}),
+  }
 }
 
 async function walkChainAndExecute(

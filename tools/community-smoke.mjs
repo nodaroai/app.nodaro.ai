@@ -1016,6 +1016,48 @@ await check("discovery offers no house model without the deployment's service", 
   return `${models.length} models, each with its maker`
 })
 
+await check("discovery offers no route-only model", async () => {
+  // A model served only by a route (`routeOnly`, docs/design/alternate-routes.md)
+  // runs only where the deployment's route service serves it; a community
+  // install loads no plugin, so it must list none. Read from the catalog's
+  // source rather than a list in this file, as the cloud-only nodes are.
+  const catalog = readRouteOnlyModelIds()
+  if (!catalog) return skip("discovery offers no route-only model", "model catalog not readable from disk")
+  const { status, json } = await api("/v1/models")
+  assert(status === 200, `GET /v1/models expected 200, got ${status}`)
+  const ids = new Set((json?.sections ?? []).flatMap((s) => (s?.families ?? []).flatMap((f) => (f?.models ?? []).map((m) => m?.id))))
+  assert(ids.size > 0, "/v1/models listed no model")
+  const listed = [...catalog.routeOnly].filter((id) => ids.has(id))
+  assert(listed.length === 0, `community lists a route-only model it cannot serve: ${listed.join(", ")}`)
+  return `${ids.size} models listed, none of the catalog's ${catalog.routeOnly.size} route-only model(s) (of ${catalog.entries} entries read)`
+})
+
+/**
+ * The ids the model catalog marks `routeOnly: true`, read from its source:
+ * every entry is a `"<id>": {` line at two spaces' indent, and its flag a line
+ * of its own inside the entry. Null when the file cannot be read or reads as
+ * too few entries to be the catalog (a layout change), so the check skips
+ * rather than passes on nothing.
+ */
+function readRouteOnlyModelIds() {
+  try {
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../packages/shared/src/model-catalog.ts"),
+      "utf8",
+    )
+    const starts = [...source.matchAll(/^  "([^"]+)": \{$/gm)]
+    if (starts.length < 50) return null
+    const routeOnly = new Set()
+    for (const [i, m] of starts.entries()) {
+      const body = source.slice(m.index, starts[i + 1]?.index ?? source.length)
+      if (/^\s+routeOnly: true,?$/m.test(body)) routeOnly.add(m[1])
+    }
+    return { routeOnly, entries: starts.length }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Read the cloud-only set from the frontend module rather than hardcoding it —
  * a list copied into this file would drift the first time a node is gated, and

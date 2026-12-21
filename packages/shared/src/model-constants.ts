@@ -3458,7 +3458,10 @@ function deriveGvpSupportedProviders(): VideoGenProvider[] {
         // router (see VIDEO_PROVIDERS_WITHOUT_DISPATCH).
         !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(m.id) &&
         // ...and the catalog does not leave it out of the pro set, with its reason (MAGI-2).
-        m.gvpExcluded === undefined,
+        m.gvpExcluded === undefined &&
+        // ...and it is not served only by a route: the pro engine sends its segments itself,
+        // with no route decision for them, so such a model could only fail there.
+        m.routeOnly !== true,
     )
     .map((m) => m.id as VideoGenProvider)
 

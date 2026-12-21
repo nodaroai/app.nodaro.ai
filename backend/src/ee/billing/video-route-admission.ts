@@ -1,4 +1,5 @@
 import { kling45NeedsRoute } from "../../lib/kling45-inputs.js"
+import { routeOnlyEntryOf, routeOnlyVideoRefusals } from "../../lib/route-only-levers.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { applyServiceMarkup } from "./service-margin.js"
 /**
@@ -22,12 +23,12 @@ import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { probeMagi2FrameAspect } from "../../providers/kie/magi-2-frame-aspect.js"
 import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-frame-aspect.js"
-import { admissionRouteRequest, isRoutableExtendProvider, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
+import { admissionRouteRequest, isRoutableExtendProvider, jobRequestVoiced, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
 import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
 import { explicitFourKOf, isMagi2Provider, isMuseVideo2Provider } from "@nodaro/shared/models"
-import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
+import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
 import { referenceClipCandidates } from "./reference-clip-candidates.js"
@@ -112,8 +113,16 @@ function extendSentSeconds(provider: unknown, seconds: number): number {
   return isRoutableExtendProvider(provider) ? tailCutSec(provider, seconds) : seedanceExtendSentSec(seconds)
 }
 
-/** A request setting the host never sends to a route (a seed where the route ignores none, web search): its code, else undefined. */
+/**
+ * A request setting the host never sends to a route (a seed where the route
+ * ignores none, web search): its code, else undefined. A model served only by
+ * a route is judged by its own table (lib/route-only-levers.ts): a setting it
+ * does not offer is dropped at its send, never a refusal, and one it offers
+ * that its route request cannot carry is refused.
+ */
 export function unsupportedSetting(jobType: AlternateRouteJobType, input: Record<string, unknown>, model: string): string | undefined {
+  const routeOnly = routeOnlyEntryOf(model)
+  if (routeOnly) return routeOnlyVideoRefusals(routeOnly, input).length > 0 ? "unsupported-setting" : undefined
   const plainVideo = jobType === "image-to-video" || jobType === "text-to-video"
   if (plainVideo && (input.webSearch === true || input.nsfwChecker === true)) return "unsupported-setting"
   // A model whose route ignores a seed (MAGI-2: offered without one, `routeIgnoresSeed` in the
@@ -320,7 +329,7 @@ export function refuseHiddenChoice(args: {
     jobId: args.jobId, jobType: args.jobType, model: args.parsed.model, parent: args.parent, service: args.service, input: args.input,
     ...(args.parsed.seconds !== undefined ? { pricedSec: args.parsed.seconds } : {}),
   })
-  const choice = hiddenChoiceOfRequest(hidden, request, routeRequestVoiced(args.input))
+  const choice = hiddenChoiceOfRequest(hidden, request, jobRequestVoiced(args.jobType, args.parsed.model, args.input))
   if (!choice) return
   console.warn(`[route-choices] job ${args.jobId}: ${args.parsed.model} for ${args.service} asks ${choice.setting}=${choice.value}, which it is not offered right now: refused before any hold`)
   throw hiddenChoiceRefusal(args.priceId, choice)
@@ -399,7 +408,8 @@ export async function admitRoutedVideo(args: {
     // The route declined the request for its own settings, and says it does not take the model
     // exclusively (lib/route-choices.ts): the default provider runs it, held and charged as an
     // unrouted request (no decision stored). A route that is gone or cannot take the model keeps
-    // the refusal and its alert below.
+    // the refusal and its alert below. A model served only by a route never falls back
+    // (`fallsBackToDefault`): its declined request is refused here, before anything is held.
     if (!requiresRoute && routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) {
       console.warn(`[video-route] job ${args.jobId}: ${parsed.model} is routed for ${service}; the route declined the request (${why}) and falls back: the default provider runs it`)
       await recordOutcome(args.jobId, input, { route: "default", why: `declined-fallback:${why}`, model: parsed.model, service, env: getRuntimeEnv(), at: new Date().toISOString() })

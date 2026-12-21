@@ -8,6 +8,7 @@ import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/du
 import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
 import { dubbingRunImportRequest, dubbingSourceRefusal } from "../../lib/dubbing-source.js"
 import { SYNC_ROUTE_LANE_RULES } from "../../lib/concurrency-lanes/sync-route-lanes.js"
 import type { LeafLane } from "../../lib/concurrency-lanes/leaf-lanes.js"
@@ -3349,6 +3350,17 @@ async function executeWorkerNode(
         nodaroVideoUpscaleReserveId(jobName, payload) ??
         videoOverlayReserveId(jobName, payload) ??
         modelIdentifier
+
+      // A model served only by a route (lib/route-only-gate.ts): a run its route request cannot
+      // carry (a step it is not run on, a setting the request has no field for, a hold no
+      // route's admission sees) is refused here, before anything is held.
+      const routeOnlyRefusal = routeOnlyHoldRefusal({
+        priceId: reserveModelIdentifier,
+        jobType: jobName,
+        input: payload as Record<string, unknown>,
+        ...(meteredHold ? { unseen: "metered" as const } : ctx.coveredBy ? { unseen: "covered" as const } : {}),
+      })
+      if (routeOnlyRefusal) throw routeOnlyRefusal
 
       // A routable video model the admin put on the alternate route: the route
       // is decided and stored on the job here, and the node is held at the

@@ -33,7 +33,8 @@ import { LlmUnpricedModelError } from "../billing/llm-metered.js"
 import { abandonFirstRemakeCover, firstRemakeAdmit, firstRemakeCoverAvailable, pendingFirstRemakeCover, takeFirstRemakeOffer } from "./first-remake-offer.js"
 import { createsChildJob, jobSubmissionParentJobId, trustedPluginParentJobId } from "../../lib/job-submission-context.js"
 import { sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
-import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
+import { replyIfRouteRefused, RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import { routeOnlyHoldRefusal, routeOnlyModelOfPriceId } from "../../lib/route-only-gate.js"
 import { EDITOR_RUN_UNVERIFIABLE_BODY, editorAgentRunAtHold, runPartRefusedBody } from "../../lib/editor-agent-run.js"
 import { runPartsOfRoute } from "./editor-agent/run-parts.js"
 import { editorAgentFeatureOn } from "../../lib/config.js"
@@ -750,6 +751,29 @@ export async function routedAddonCredits(req: FastifyRequest, modelIdentifier: s
   return base > 0 ? markedUpCredits(base, modelIdentifier) : 0
 }
 
+/**
+ * The refusal of a hold for job `jobId` under `priceId`, a price id of a model
+ * served only by a route (lib/route-only-gate.ts), read from the job's row;
+ * null when its route request carries the run. A row that cannot be read
+ * refuses the run as unavailable: such a run is never held unjudged.
+ */
+async function routeOnlyRefusalOfJob(
+  jobId: string,
+  priceId: string,
+  options: { holdCredits?: number; routedRun?: unknown } | undefined,
+): Promise<RouteCannotTakeRequestError | null> {
+  const unseen = options?.holdCredits !== undefined ? "metered" : options?.routedRun ? "pre-admitted" : undefined
+  if (unseen) return routeOnlyHoldRefusal({ priceId, jobType: undefined, input: undefined, unseen })
+  const { data, error } = await supabase.from("jobs").select("job_type, input_data").eq("id", jobId).maybeSingle()
+  if (error || !data) {
+    console.error(`[credit-guard] job ${jobId}: reading it for a model served only by a route failed: ${error?.message ?? "no row"}`)
+    return new RouteCannotTakeRequestError(priceId, "unavailable", "route-only:job-unread")
+  }
+  const row = data as { job_type: string | null; input_data: Record<string, unknown> | null }
+  const input = row.input_data ?? {}
+  return routeOnlyHoldRefusal({ priceId, jobType: row.job_type ?? (typeof input.type === "string" ? input.type : undefined), input })
+}
+
 export async function reserveCreditsForJobImpl(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -785,6 +809,18 @@ export async function reserveCreditsForJobImpl(
       reply.status(409).send(runPartRefusedBody(refused?.runId ?? labelledRun?.runId ?? null, refused?.refused ?? "not_a_run_route"))
     }
     return undefined
+  }
+
+  // A model served only by a route (lib/route-only-gate.ts): a run its route request cannot
+  // carry (a step it is not run on, a setting the request has no field for) is refused here,
+  // before anything is held. The job is read only for such a model's price id.
+  if (routeOnlyModelOfPriceId(modelIdentifier)) {
+    const refusal = await routeOnlyRefusalOfJob(jobId, modelIdentifier, options)
+    if (refusal) {
+      if (!options?.oncePerJob && !options?.retainJobOnFailure) await supabase.from("jobs").delete().eq("id", jobId)
+      replyIfRouteRefused(reply, refusal, routeName)
+      return undefined
+    }
   }
 
   // A routable video model the admin put on the alternate route

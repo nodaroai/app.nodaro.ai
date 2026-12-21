@@ -6,6 +6,7 @@ import {
   RouteCannotTakeRequestError,
   hiddenChoiceRefusal,
   isRouteCannotTakeRequestError,
+  settingNotOfferedRefusal,
   replyIfRouteRefused,
   routeRefusalBody,
   routeRefusalFromBody,
@@ -27,6 +28,8 @@ describe("the refusal's words", () => {
       reference_unreadable: "The reference video could not be read. Check that it is still available, then try again.",
       size_or_length: "This size or length is not offered on this model right now. Try another resolution, length or model.",
       choice_not_offered: "A setting of this request isn't available for this model right now. Pick another value, or another model.",
+      setting_not_offered: "This model can't run with a setting you chose. Change it, turn it off, or pick another model.",
+      step_not_offered: "This model can't be used for this kind of step. Pick another model.",
       unavailable: "This model can't run right now. Try another model, or try again later.",
       other: "This model can't run this request right now; try another model or setting.",
     })
@@ -120,6 +123,26 @@ describe("the error and its answer", () => {
     expect(again).toMatchObject({ reason: "choice_not_offered", message: err.message, choice: { setting: "resolution", value: "1080p" } })
     // A body naming no known choice falls back to the reason's own sentence.
     expect(routeRefusalFromBody("x", { error: { code: "route_cannot_take_request", reason: "choice_not_offered", choice: { setting: "colour", value: "red" } } })?.message).toBe(ROUTE_REFUSAL_MESSAGES.choice_not_offered)
+  })
+
+  it("a setting a model served only by a route cannot take is named, in its answer and its sentence, and a loopback keeps it", () => {
+    const err = settingNotOfferedRefusal("route-only-x:5s:720p", "Web search", "route-only:setting:webSearch")
+    expect(err).toMatchObject({ reason: "setting_not_offered", status: 422, setting: "Web search" })
+    expect(err.message).toBe('This model can\'t run with the "Web search" setting you chose. Change it, turn it off, or pick another model.')
+    expect(err.message).not.toMatch(/route|supplier|upstream|provider|alternate|operator|pric|\$|https?:/i)
+    const body = routeRefusalBody(err)
+    expect(body).toEqual({ error: { code: "route_cannot_take_request", reason: "setting_not_offered", message: err.message, identifier: "route-only-x:5s:720p", setting: "Web search" } })
+    expect(JSON.stringify(body)).not.toContain("route-only:")
+    expect(routeRefusalFromBody("route-only-x:5s:720p", JSON.parse(JSON.stringify(body)))).toMatchObject({ reason: "setting_not_offered", message: err.message, setting: "Web search" })
+    // With no setting named, the reason's own sentence.
+    expect(routeRefusalFromBody("x", { error: { code: "route_cannot_take_request", reason: "setting_not_offered" } })?.message).toBe(ROUTE_REFUSAL_MESSAGES.setting_not_offered)
+  })
+
+  it("a step a model served only by a route is not run on keeps its reason over a loopback", () => {
+    const err = new RouteCannotTakeRequestError("route-only-x:5s:720p", "step_not_offered", "route-only:job-type:lip-sync")
+    const again = routeRefusalFromBody("route-only-x:5s:720p", JSON.parse(JSON.stringify(routeRefusalBody(err))))
+    expect(again).toMatchObject({ reason: "step_not_offered", status: 422, message: ROUTE_REFUSAL_MESSAGES.step_not_offered })
+    expect(again?.setting).toBeUndefined()
   })
 
   it("a loopback answer re-raises the same reason in the caller's process", () => {

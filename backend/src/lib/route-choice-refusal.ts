@@ -19,6 +19,13 @@
  * left to the node's own admission, which refuses it before its hold
  * (ee/billing/video-route-admission.ts).
  *
+ * A run of a model served only by a route (lib/route-only-gate.ts) is judged
+ * here too, before any choice: a node whose hold would be refused (a step the
+ * model is not run on, a setting its route request has no field for) refuses
+ * the run with that same refusal (`step_not_offered`, `setting_not_offered`),
+ * read from the job and the request its run holds under
+ * ({@link nodeRouteOnlyRefusal}). Pure, and asked whatever is hidden.
+ *
  * Asked by the orchestrator for every run (the nodes it executes, every graph
  * it nests, every component it runs), by every estimate, and up front by every
  * lane that starts or continues an app run, beside the choices the app left
@@ -27,6 +34,7 @@
 import type { FastifyReply } from "fastify"
 import {
   hiddenRouteChoiceOf,
+  isRouteOnlyModel,
   nodeRouteChoiceAsk,
   nodeRouteRequestSettings,
   offeredAppInputOptions,
@@ -34,14 +42,20 @@ import {
   routeChoiceRunModelOfNode,
   routeChoiceWiringOfNode,
   routedPriceHeadOf,
+  routeOnlyModelIds,
   routeRequestVoiced,
   type HiddenRouteChoice,
   type RouteChoiceAsk,
+  type RouteChoiceWiring,
 } from "@nodaro/render-rules"
 import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
-import { withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
+import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
+import { imageFormatInputOf, resolveNormalizedImageGen } from "@nodaro/shared/credits"
+import { videoRunsHdr } from "@nodaro/shared/models"
+import { SETTINGS_INPUT_CONSUMERS, withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
 import { routeChoicesNow, type RouteChoicesNow } from "./route-choices.js"
-import { videoNodeRunOf } from "./video-run-levers.js"
+import { routeOnlyHoldRefusal } from "./route-only-gate.js"
+import { videoNodeRunOf, type VideoNodeRun } from "./video-run-levers.js"
 import { hiddenChoiceRefusal, replyIfRouteRefused, type RouteCannotTakeRequestError } from "./video-route-refusal.js"
 
 type GraphNode = { readonly id?: string; readonly type?: string | null; readonly data?: unknown }
@@ -55,8 +69,17 @@ export interface RouteChoiceGraph {
   readonly judge?: ReadonlyArray<GraphNode>
 }
 
-/** What a node's run asks, and of which model: null for a node whose run no route may take. */
-export function nodeRunRouteChoiceAsk(node: GraphNode, graph: RouteChoiceGraph): { readonly model: string; readonly ask: RouteChoiceAsk } | null {
+/** A node as its run reads it: its settings with the wired ones on them, what is wired into it, and the video request its run's builder sends (none for a node no builder covers). */
+interface NodeAsRun {
+  readonly id: string | undefined
+  readonly type: string
+  readonly data: Record<string, unknown>
+  readonly edges: ReadonlyArray<{ readonly source: string | undefined; readonly target: string; readonly targetHandle: string | null }>
+  readonly wiring: RouteChoiceWiring
+  readonly run: VideoNodeRun | undefined
+}
+
+function nodeAsRun(node: GraphNode, graph: RouteChoiceGraph): NodeAsRun | null {
   const type = node.type ?? undefined
   if (!type) return null
   const ids = new Set(graph.nodes.flatMap((n) => (n.id ? [n.id] : [])))
@@ -64,6 +87,14 @@ export function nodeRunRouteChoiceAsk(node: GraphNode, graph: RouteChoiceGraph):
   const data = (withWiredSettings({ id: node.id, type, data: node.data ?? {} }, graph.nodes, edges).data ?? {}) as Record<string, unknown>
   const wiring = routeChoiceWiringOfNode({ id: node.id, type, data }, edges, ids)
   const run = videoNodeRunOf(type, data, { hasStartFrame: wiring.firstFrame === true, hasEndFrame: wiring.lastFrame === true, hasImageRefs: (wiring.referenceImages ?? 0) > 0 })
+  return { id: node.id, type, data, edges, wiring, run }
+}
+
+/** What a node's run asks, and of which model: null for a node whose run no route may take. */
+export function nodeRunRouteChoiceAsk(node: GraphNode, graph: RouteChoiceGraph): { readonly model: string; readonly ask: RouteChoiceAsk } | null {
+  const at = nodeAsRun(node, graph)
+  if (!at) return null
+  const { type, data, wiring, run } = at
   if (!run) {
     const model = routeChoiceRunModelOfNode(type, data)
     return model ? { model, ask: nodeRouteChoiceAsk(type, data, wiring) } : null
@@ -86,6 +117,93 @@ export function nodeRunRouteChoiceAsk(node: GraphNode, graph: RouteChoiceGraph):
   }
 }
 
+/**
+ * The job a node's run is held under, for the nodes no video run builder
+ * covers whose job a model served only by a route may run on
+ * (services/workflow-engine/payload-builder.ts): Generate Image and a Scene
+ * hold a `generate-image` job, Modify Image an `image-to-image` one. Every
+ * other node is a step of its own (a lip sync, an extend, an edit, a Generate
+ * Video Pro, a character's picture), held under a job no such model runs on.
+ */
+const ROUTE_ONLY_IMAGE_NODE_JOBS: Readonly<Record<string, "generate-image" | "image-to-image">> = {
+  "generate-image": "generate-image",
+  scene: "generate-image",
+  "modify-image": "image-to-image",
+}
+
+/** The picture-model settings a node's run sends, snapped as its payload snaps them (`resolveNormalizedImageGen`), with its mask and the picture it edits. */
+function imageRunInput(at: NodeAsRun, model: string): Record<string, unknown> {
+  // A Scene sends its prompt, its references and its ratio: nothing a route request cannot carry.
+  if (at.type === "scene") return {}
+  const d = at.data
+  // A mask wired into the node (the input resolver hands any `mask` wire over as the run's mask), else the one stored on it.
+  const maskUrl = at.edges.some((e) => e.target === at.id && e.targetHandle === "mask") ? "wired" : d.maskUrl
+  const n = resolveNormalizedImageGen({
+    provider: model,
+    aspectRatio: d.aspectRatio,
+    resolution: d.resolution,
+    quality: d.quality,
+    background: d.background,
+    ...imageFormatInputOf(d),
+    refCount: 0,
+    swapToI2i: false,
+    imageSetCount: d.imageSetCount,
+    imageSetMasked: Boolean(maskUrl),
+  })
+  return {
+    quality: n.quality,
+    background: n.background,
+    outputFormat: n.outputFormat,
+    gifFrames: n.gifFrames,
+    gifFrameDurationMs: n.gifFrameDurationMs,
+    svgLevel: n.svgLevel,
+    imageSetCount: n.imageSetCount,
+    seed: d.seed,
+    maskUrl,
+    ...(at.type === "generate-image" ? { baseImageUrl: d.baseImageUrl } : {}),
+  }
+}
+
+/**
+ * The refusal the hold of a node's run would give, when it runs a model
+ * served only by a route and its route request cannot carry the run
+ * (lib/route-only-gate.ts, the gate every hold asks): the job its run is held
+ * under (the video run builder's, else {@link ROUTE_ONLY_IMAGE_NODE_JOBS},
+ * else a step of its own) and the request it sends (its levers, its picture
+ * settings, its mask). Null for any other node: a parameter node (a Provider
+ * names a model, never runs it), a node of another model, a run its route
+ * carries. Its `identifier` is the model, as a hidden choice's is.
+ */
+export function nodeRouteOnlyRefusal(node: GraphNode, graph: RouteChoiceGraph): RouteCannotTakeRequestError | null {
+  if (!node.type || PARAMETER_NODE_TYPES.has(node.type)) return null
+  // Only a node that names such a model, or one a wired Provider can set the model of, can run one: nothing else is read.
+  if (!isRouteOnlyModel((node.data as { provider?: unknown } | null | undefined)?.provider) && !Object.hasOwn(SETTINGS_INPUT_CONSUMERS, node.type)) return null
+  const at = nodeAsRun(node, graph)
+  if (!at) return null
+  const model = at.run?.provider ?? at.data.provider
+  if (!isRouteOnlyModel(model)) return null
+  if (at.run) {
+    // The levers its payload carries, and HDR as the payload sends it (only on a run that makes HDR).
+    const input = { ...at.run.levers, ...(videoRunsHdr(model, at.data.dynamicRange) ? { dynamicRange: "hdr" } : {}) }
+    return routeOnlyHoldRefusal({ priceId: model, jobType: at.run.jobType, input })
+  }
+  const imageJob = Object.hasOwn(ROUTE_ONLY_IMAGE_NODE_JOBS, at.type) ? ROUTE_ONLY_IMAGE_NODE_JOBS[at.type] : undefined
+  if (!imageJob) return routeOnlyHoldRefusal({ priceId: model, jobType: at.type, input: {} })
+  return routeOnlyHoldRefusal({ priceId: model, jobType: imageJob, input: imageRunInput(at, model) })
+}
+
+/** The refusal of the first judged node of the first graph whose run of a model served only by a route its route cannot carry; null when none. Nothing is read while the catalog marks no such model. */
+export function routeOnlyGraphRefusal(graphs: RouteChoiceGraph | ReadonlyArray<RouteChoiceGraph>): RouteCannotTakeRequestError | null {
+  if (routeOnlyModelIds().length === 0) return null
+  for (const graph of Array.isArray(graphs) ? (graphs as ReadonlyArray<RouteChoiceGraph>) : [graphs as RouteChoiceGraph]) {
+    for (const node of graph.judge ?? graph.nodes) {
+      const refusal = nodeRouteOnlyRefusal(node, graph)
+      if (refusal) return refusal
+    }
+  }
+  return null
+}
+
 /** The refusal of the first judged node of the first graph that makes a hidden choice; null when none does. Nothing is read where nothing is hidden. */
 export function hiddenRouteChoiceGraphRefusal(graphs: RouteChoiceGraph | ReadonlyArray<RouteChoiceGraph>, choices: RouteChoicesNow): RouteCannotTakeRequestError | null {
   if (Object.keys(choices.byModel).length === 0) return null
@@ -101,23 +219,32 @@ export function hiddenRouteChoiceGraphRefusal(graphs: RouteChoiceGraph | Readonl
 }
 
 /**
- * {@link hiddenRouteChoiceGraphRefusal} with the choices read now (lib/route-choices.ts).
- * `more` loads further graphs the run reaches (the components it runs), read
- * only when something is hidden and the graphs given make no hidden choice.
+ * A run's refusal before anything runs: {@link routeOnlyGraphRefusal}, then
+ * {@link hiddenRouteChoiceGraphRefusal} with the choices read now
+ * (lib/route-choices.ts). `more` loads further graphs the run reaches (the
+ * components it runs), read only when the graphs given are not refused and
+ * something is hidden or the catalog marks a model served only by a route.
  */
 export async function hiddenRouteChoiceRunRefusal(
   graphs: ReadonlyArray<RouteChoiceGraph>,
   more?: () => Promise<ReadonlyArray<RouteChoiceGraph>>,
 ): Promise<RouteCannotTakeRequestError | null> {
+  const routeOnly = routeOnlyGraphRefusal(graphs)
+  if (routeOnly) return routeOnly
   const choices = await routeChoicesNow()
-  if (Object.keys(choices.byModel).length === 0) return null
-  return hiddenRouteChoiceGraphRefusal(graphs, choices) ?? (more ? hiddenRouteChoiceGraphRefusal(await more(), choices) : null)
+  const hidden = Object.keys(choices.byModel).length > 0
+  const given = hidden ? hiddenRouteChoiceGraphRefusal(graphs, choices) : null
+  if (given) return given
+  if (!more || (!hidden && routeOnlyModelIds().length === 0)) return null
+  const reached = await more()
+  return routeOnlyGraphRefusal(reached) ?? (hidden ? hiddenRouteChoiceGraphRefusal(reached, choices) : null)
 }
 
 /**
  * Answer an app run whose version's graph, with `inputOverrides` on its nodes
- * as the run merges them, makes a hidden choice: its refusal (422) is sent and
- * true is returned; false (nothing sent) when it makes none. `routeName` names
+ * as the run merges them, has a node whose run of a model served only by a
+ * route its route cannot carry, or makes a hidden choice: its refusal (422) is
+ * sent and true is returned; false (nothing sent) otherwise. `routeName` names
  * the lane in the server log.
  */
 export async function refuseIfHiddenRouteChoice(
@@ -126,12 +253,15 @@ export async function refuseIfHiddenRouteChoice(
   inputOverrides: Readonly<Record<string, Readonly<Record<string, unknown>>>> | null | undefined,
   routeName: string,
 ): Promise<boolean> {
-  const choices = await routeChoicesNow()
-  if (Object.keys(choices.byModel).length === 0) return false
   const snapshot = (Array.isArray(version.snapshot_nodes) ? version.snapshot_nodes : []) as ReadonlyArray<{ id: string; type?: string | null; data?: unknown }>
   const nodes = snapshot.map((n) => ({ id: n.id, type: n.type ?? undefined, data: (n.data ?? {}) as Record<string, unknown> }))
   const edges = (Array.isArray(version.snapshot_edges) ? version.snapshot_edges : []) as ReadonlyArray<GraphEdge>
-  const refusal = hiddenRouteChoiceGraphRefusal({ nodes: withRunOverrides(nodes, inputOverrides ?? undefined), edges }, choices)
+  const graph = { nodes: withRunOverrides(nodes, inputOverrides ?? undefined), edges }
+  const routeOnly = routeOnlyGraphRefusal(graph)
+  if (routeOnly) return replyIfRouteRefused(reply, routeOnly, routeName)
+  const choices = await routeChoicesNow()
+  if (Object.keys(choices.byModel).length === 0) return false
+  const refusal = hiddenRouteChoiceGraphRefusal(graph, choices)
   return refusal ? replyIfRouteRefused(reply, refusal, routeName) : false
 }
 

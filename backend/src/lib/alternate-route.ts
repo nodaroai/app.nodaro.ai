@@ -79,6 +79,7 @@ import type { ProviderResult, ReconcileOpts } from "../providers/provider.interf
 import { hasCredits } from "./config.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
 import { isRouteSwitchableTaskType, routedOnlyByPolicy } from "@nodaro/render-rules"
+import { hasNoDefaultProvider } from "./route-only-models.js"
 import { randomUUID } from "node:crypto"
 import { getRuntimeEnv } from "./runtime-env.js"
 import { videoRouteRetryHere } from "./video-route-retry.js"
@@ -1401,6 +1402,8 @@ export type RoutedRetryAnswer =
 export async function retryRoutedRunOnDefault(ask: RoutedRetryAsk): Promise<RoutedRetryAnswer> {
   const { jobId } = ask
   if (!RETRY_KINDS.has(ask.kind) || !platformStampHere(ask.inputData, jobId)) return { retry: false }
+  // A model served only by a route is never sent to a default provider (lib/route-only-models.ts, `routed-retry-on-default`).
+  if (hasNoDefaultProvider(platformStampHere(ask.inputData, jobId)?.model)) return { retry: false }
   if (ask.by.where === "recovery" && !ROUTED_RECOVERY_DELIVERS_JOB_TYPES.has(ask.jobType ?? "")) return { retry: false }
   const row = await readJobQuiet(jobId)
   if (!row) return { retry: false }
@@ -1718,6 +1721,9 @@ function switchedOffFailure(jobId: string, stamp: VideoRouteStamp, why: string):
  * the default body's texts — and the run then ends as a routed run always did.
  */
 function savedDefaultOf(run: AlternateRouteRun, asked: PluginAlternateRouteRequest, sent: CheckedRouteSend<PluginAlternateRouteRequest>): SavedDefaultRequest | undefined {
+  // A model served only by a route has no default request to save: nothing can resend one
+  // (lib/route-only-models.ts, `saved-default-request`).
+  if (hasNoDefaultProvider(run.provider)) return undefined
   for (const [field, key] of Object.entries(ROUTE_TEXT_BODY_KEYS) as Array<[keyof typeof ROUTE_TEXT_BODY_KEYS, string]>) {
     if (asked[field] !== run.body[key]) return undefined
   }

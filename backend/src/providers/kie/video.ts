@@ -90,6 +90,7 @@ import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
+import { routeOnlyFailure } from "../../lib/route-only-models.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
 import { kling45Request } from "./kling45.js"
 import { defaultSendCostUsd, kling45CostUsd, happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
@@ -2600,6 +2601,20 @@ async function takeRoute(run: RoutedVideoRun): Promise<RouteTake> {
   // The texts the route's check answered: the default send carries them and is not checked again (`afterRouteSend`).
   if (isSendDefault(answer)) return { body: answer.defaultBody, answeredByRoute: true }
   return { result: answer }
+}
+
+/**
+ * The send of a video model served only by a route (`routeOnly`, decided
+ * 2026-12-21; providers/route-only): its request handed to the route through
+ * {@link takeRoute}, so its media go in the route's formats by the same
+ * decision admission asked the route with. It has no default provider, so
+ * every answer but the route's result fails the run, its credits returned
+ * (lib/route-only-models.ts): the body it would go out with is never sent.
+ */
+export async function sendRouteOnlyVideo(run: AlternateRouteRun): Promise<ProviderResult> {
+  const take = await takeRoute(run)
+  if ("result" in take) return take.result
+  throw routeOnlyFailure(run.provider, "send-not-taken", "the route did not take the run", run.reconcileOpts?.routeJob?.jobId)
 }
 
 /**

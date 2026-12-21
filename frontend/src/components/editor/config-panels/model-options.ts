@@ -14,6 +14,7 @@ import { STYLES, stylesForMedia } from "@nodaro/prompts/pickers"
 import { curateEntries } from "@nodaro/prompts/picker-catalogs"
 import {
   menuRowModel,
+  routeOnlyOfferedOnNode,
   IMAGE_GEN_MODELS,
   IMAGE_I2I_MODELS,
   VIDEO_I2V_MODELS,
@@ -79,7 +80,9 @@ export interface ModelMenuOwner {
  */
 export function isMenuRowWithheld(menu: ModelMenuOwner, value: string): boolean {
   const model = menuRowModel(menu.nodeType, menu.field ?? "provider", value, menu.data ?? {})
-  return model !== null && isModelUnavailable(model)
+  // A model served only by a route is offered only on the nodes its route request carries
+  // (`routeOnlyOfferedOnNode`, @nodaro/render-rules): never a character's picture, a pro run or an edit.
+  return model !== null && (isModelUnavailable(model) || !routeOnlyOfferedOnNode(model, menu.nodeType))
 }
 
 /**

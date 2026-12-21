@@ -27,7 +27,8 @@ import {
   longestHouseModelTimeoutMs,
 } from "../house-model-timeouts.js"
 import { HOUSE_MODEL_LANES, houseModelLane, houseModelLaneProblems } from "../house-model-lanes.js"
-import { ownLabelModelIds } from "../house-models-served.js"
+import { isPluginOnlyModel, ownLabelModelIds } from "../house-models-served.js"
+import { isRouteOnlyModel } from "@nodaro/render-rules"
 import { MAX_ATTEMPTS, STALE_THRESHOLD_MS, HOUSE_MODEL_RECOVER_KINDS, ASYNC_RECOVERABLE_KINDS, isReconcileRecoverable } from "../reconcile/types.js"
 import { isHouseModelUnserved, modelRestrictionConfigured, recommendationsServedHere } from "../surface-deny.js"
 import { RESOLVED_MODEL_OF_JOB } from "../job-resolved-model.js"
@@ -128,10 +129,10 @@ describe("the shipped catalog's house models, and nothing else, are reached by t
     expect([...ownLabelModelIds()].sort()).toEqual([...HOUSES].sort())
   })
 
-  it("where they are not served, the house rule denies them and no other catalog or LLM model", () => {
+  it("where they are not served, the house rule denies them (and the models served only by a route) and no other catalog or LLM model", () => {
     _resetPluginServicesForTests()
     for (const id of [...Object.keys(MODEL_CATALOG), ...LLM_MODELS.map((m) => m.id)]) {
-      expect(isHouseModelUnserved(id), id).toBe(HOUSES.has(id))
+      expect(isHouseModelUnserved(id), id).toBe(HOUSES.has(id) || isRouteOnlyModel(id))
     }
   })
 
@@ -198,12 +199,13 @@ describe("the shipped catalog's house models, and nothing else, are reached by t
 })
 
 /**
- * No default model is a house model, so a request or a node runs one only by
- * naming it — which is what lets an install that does not serve it judge
- * nothing but the house model (`namesHouseModel`, `withheldRunModels`).
+ * No default model is a house model, or a model served only by a route (any
+ * model only a plugin serves, `isPluginOnlyModel`), so a request or a node runs
+ * one only by naming it — which is what lets an install that does not serve it
+ * judge nothing but that model (`namesHouseModel`, `withheldRunModels`).
  */
-describe("no default model is a house model", () => {
-  const own = (id: unknown) => typeof id === "string" && ownLabelModelIds().has(id)
+describe("no default model is a house model (or a model served only by a route)", () => {
+  const own = (id: unknown) => isPluginOnlyModel(id)
 
   it("the model every job runs on when its request names none", () => {
     for (const [job, resolve] of Object.entries(RESOLVED_MODEL_OF_JOB)) expect(own(resolve({})), job).toBe(false)

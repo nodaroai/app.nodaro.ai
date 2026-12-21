@@ -36,13 +36,25 @@
  *   - With no source registered (a process that neither loaded the plugins nor
  *     registered one): "not served".
  *
+ * The same rule covers a model served only by a route (a catalog entry marked
+ * `routeOnly`, decided 2026-12-21; docs/design/alternate-routes.md, "Models
+ * served only by a route"): like a house model, only a plugin of this
+ * deployment can run one, so it is served where the loaded route service says
+ * it serves it (`routeOnlyServedByLoadedPlugin`), and the orchestrator learns
+ * it from the same answer of its API. Both together are the models "only a
+ * plugin serves" ({@link pluginOnlyModelIds}); every function below that
+ * judges or lists what is served covers both, and `isOwnLabelModel` stays the
+ * house models alone.
+ *
  * Kept apart from house-models.ts (which re-exports it) because
  * `lib/surface-deny.ts` asks it on every model read, and that module's import
  * chain must stay free of supabase and config: this file reads only the
  * catalog and the plugin services registry (itself a leaf).
  */
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { isRouteOnlyModel, routeOnlyModelIds } from "@nodaro/render-rules"
 import { getPluginServices, pluginServicesLoaded } from "./private-plugins/services-registry.js"
+import { routeOnlyServedByLoadedPlugin } from "./route-only-served.js"
 import { DrainAbortError, isDrainAbortError } from "./worker-drain.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
 
@@ -110,6 +122,7 @@ export class HouseModelsTemporarilyUnavailableError extends Error {
 }
 
 let ownLabelIds: ReadonlySet<string> | undefined
+let pluginOnlyIds: ReadonlySet<string> | undefined
 /** Whether a throwing `ids()` was already logged: once per process, never per model read. */
 let idsFailureLogged = false
 
@@ -137,8 +150,24 @@ export function isOwnLabelModel(id: unknown): id is string {
   return typeof id === "string" && ownLabelModelIds().has(id)
 }
 
+/**
+ * Every model only a plugin of this deployment can serve: the house models
+ * (`ownLabel`) and the models served only by a route (`routeOnly`). Empty when
+ * the catalog marks neither.
+ */
+export function pluginOnlyModelIds(): ReadonlySet<string> {
+  pluginOnlyIds ??= new Set([...ownLabelModelIds(), ...routeOnlyModelIds()])
+  return pluginOnlyIds
+}
+
+/** True when `id` is a model only a plugin of this deployment can serve (see {@link pluginOnlyModelIds}). */
+export function isPluginOnlyModel(id: unknown): id is string {
+  return typeof id === "string" && pluginOnlyModelIds().has(id)
+}
+
 /** The served ids as the loaded plugin answers them — only in a process that loaded the plugins. */
 function servedByLoadedPlugin(id: string): boolean {
+  if (isRouteOnlyModel(id)) return routeOnlyServedByLoadedPlugin(id)
   const service = getPluginServices().houseModels
   if (!service) return false
   try {
@@ -166,7 +195,7 @@ function usableAnswer(): { ids: ReadonlySet<string> } | null {
  * expired.
  */
 export function houseModelServedState(id: string): "served" | "unserved" | "unknown" {
-  if (!isOwnLabelModel(id)) return "unserved"
+  if (!isPluginOnlyModel(id)) return "unserved"
   if (pluginServicesLoaded()) return servedByLoadedPlugin(id) ? "served" : "unserved"
   if (!source) return "unserved"
   if (!answer || now() >= answer.until) void refreshHouseModelsServed().catch(() => {})
@@ -179,8 +208,9 @@ export function houseModelServedState(id: string): "served" | "unserved" | "unkn
 }
 
 /**
- * True when the catalog marks `id` as own-label AND this deployment serves it
- * (see the module doc for how each process knows). False without a plugin
+ * True when the catalog marks `id` as own-label (or as served only by a route)
+ * AND this deployment serves it (see the module doc for how each process
+ * knows). False without a plugin
  * (community, business, a plugin build without the service, a deployment with
  * no upstream key), before the plugins have loaded, and when the plugin's
  * `ids()` throws. In the orchestrator, while its API could not be asked, it
@@ -210,23 +240,29 @@ export function houseModelServed(id: string): boolean {
   throw new HouseModelsServedUnknownError()
 }
 
-/** The own-label ids this process serves (`houseModelServed`), in catalog order. */
+/**
+ * The ids only a plugin serves that this process serves (`houseModelServed`):
+ * the house models first, then the models served only by a route, each in
+ * catalog order. What the API answers its orchestrator.
+ */
 export function servedHouseModelIds(): string[] {
-  return [...ownLabelModelIds()].filter((id) => houseModelServedState(id) === "served")
+  return [...pluginOnlyModelIds()].filter((id) => houseModelServedState(id) === "served")
 }
 
 /**
- * True when the house rule withholds a model here: the catalog has an
- * own-label model this process does not know to be served (unserved, or —
+ * True when the house rule withholds a model here: the catalog has a model
+ * only a plugin serves (own-label, or served only by a route) that this
+ * process does not know to be served (unserved, or —
  * in the orchestrator — not known yet). Never throws.
  */
 export function houseRuleWithholdsAModel(): boolean {
-  for (const id of ownLabelModelIds()) if (houseModelServedState(id) !== "served") return true
+  for (const id of pluginOnlyModelIds()) if (houseModelServedState(id) !== "served") return true
   return false
 }
 
 /**
- * True when this process already KNOWS every house model is served here (or
+ * True when this process already KNOWS every house model (and every model
+ * served only by a route) is served here (or
  * the catalog has none): the loaded plugin serves each, or — in the
  * orchestrator — its held answer lists each. Unlike `houseRuleWithholdsAModel`
  * it never asks and never starts an ask, so a per-request check reads it
@@ -234,7 +270,7 @@ export function houseRuleWithholdsAModel(): boolean {
  * else. Never throws.
  */
 export function servesEveryHouseModel(): boolean {
-  const ids = ownLabelModelIds()
+  const ids = pluginOnlyModelIds()
   if (ids.size === 0) return true
   if (pluginServicesLoaded()) {
     for (const id of ids) if (!servedByLoadedPlugin(id)) return false
@@ -265,8 +301,8 @@ export function setHouseModelsServedSource(fn: (() => Promise<readonly string[]>
  * the catalog marks no model own-label.
  */
 export function refreshHouseModelsServed(): Promise<void> {
-  // Nothing to ask about: a catalog with no own-label model never calls the API.
-  if (ownLabelModelIds().size === 0 || pluginServicesLoaded() || !source) return Promise.resolve()
+  // Nothing to ask about: a catalog with no model only a plugin serves never calls the API.
+  if (pluginOnlyModelIds().size === 0 || pluginServicesLoaded() || !source) return Promise.resolve()
   if (askFailedUntil === null && answer && now() < answer.until) return Promise.resolve()
   if (askFailedUntil !== null && now() < askFailedUntil) return Promise.resolve()
   const ask = source
@@ -296,6 +332,7 @@ export function refreshHouseModelsServed(): Promise<void> {
 /** Test seam: forget the cached own-label set and the orchestrator's answer; optionally fix the clock. */
 export function resetOwnLabelModelIdsForTests(clock?: () => number): void {
   ownLabelIds = undefined
+  pluginOnlyIds = undefined
   idsFailureLogged = false
   source = null
   answer = null

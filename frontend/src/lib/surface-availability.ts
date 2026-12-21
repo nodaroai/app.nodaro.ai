@@ -11,7 +11,7 @@ import {
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
 import { isModelWithdrawn } from "@nodaro/shared/models"
-import { parseRouteHiddenChoices, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
+import { isRouteOnlyModel, parseRouteHiddenChoices, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { runtimeSurfaceProfile } from "./surface-profile"
 
 /**
@@ -475,7 +475,9 @@ export function isWebScrapeSourceHiddenFromUsers(source: string): boolean {
  * answer once it is in; before it, the deployment's own model lists (nothing,
  * where it set none) and a house model (the catalog's `ownLabel`, offered only
  * where the deployment serves it — the server decides), which is withheld: it
- * is never shown to an install that turns out not to serve it. A withdrawn
+ * is never shown to an install that turns out not to serve it. So is a model
+ * served only by a route (`routeOnly`, decided 2026-12-21), offered only where
+ * the deployment's route serves it. A withdrawn
  * model (`isModelWithdrawn`, @nodaro/shared/models) is withheld on every
  * install, before the answer and after it.
  */
@@ -483,6 +485,7 @@ export function isModelUnavailable(id: string): boolean {
   if (isModelWithdrawn(id)) return true
   if (fetched) return fetched.models.has(id)
   if (Object.hasOwn(MODEL_CATALOG, id) && MODEL_CATALOG[id]!.ownLabel === true) return true
+  if (isRouteOnlyModel(id)) return true
   return modelWithheldByLists(id)
 }
 

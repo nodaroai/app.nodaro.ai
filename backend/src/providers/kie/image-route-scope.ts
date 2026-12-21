@@ -8,6 +8,7 @@ import { TASK_CHAINED_EDIT_PROVIDERS } from "@nodaro/shared/models"
 import { KIE_IMAGE_MODELS } from "./models.js"
 import { GPT_IMAGE_T2I_TO_I2I } from "./image-edit-sibling.js"
 import { CARRIED_SEND_KEYS } from "../../lib/image-route-request.js"
+import { routeOnlyKindOf } from "@nodaro/render-rules"
 
 /**
  * KIE image models whose default send does not go through the hook, each
@@ -40,8 +41,16 @@ export function imageModelFixedUncarried(model: string): string[] {
   return Object.keys(config?.extraParams ?? {}).filter((key) => !(key in CARRIED_SEND_KEYS))
 }
 
-/** Whether a job sent as `model` may be offered to an image route: the KIE image provider sends it through the hook, and every setting its config always sends is one the request carries. */
+/**
+ * Whether a job sent as `model` may be offered to an image route: the KIE
+ * image provider sends it through the hook, and every setting its config
+ * always sends is one the request carries. An image model served only by a
+ * route (`routeOnly`, decided 2026-12-21) always may: it has no default
+ * provider's config, and its own provider (providers/route-only) sends every
+ * run through the hook.
+ */
 export function imageRouteSendable(model: string): boolean {
+  if (routeOnlyKindOf(model) === "image") return true
   return Object.prototype.hasOwnProperty.call(KIE_IMAGE_MODELS, model)
     && !Object.prototype.hasOwnProperty.call(IMAGE_ROUTE_OUT_OF_SCOPE, model)
     && imageModelFixedUncarried(model).length === 0
