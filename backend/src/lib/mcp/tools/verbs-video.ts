@@ -1812,7 +1812,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "camera and timing and changes what you ask: the cast, a prop, the place, " +
             "the look. " +
             (remakeEngines.includes("nodaro-pulse") ? "Nodaro Pulse: the lighter engine; no art style. " : "") +
-            (remakeEngines.includes("nodaro-wave") ? "Nodaro Wave: a 2-45 s clip; no art style. " : "") +
+            (remakeEngines.includes("nodaro-wave") ? `Nodaro Wave: a 2-45 s clip${videoRemakeSizes?.waveModes ? "" : "; no art style"}. ` : "") +
             "Such a call " +
             "returns the PRICE QUOTE only and runs nothing: once the user accepts, run " +
             "it with `video_remake` and `confirm: true` (clip 4-30s). For a new art " +

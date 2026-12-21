@@ -6608,6 +6608,10 @@ export interface PluginSupports {
    * environment as supporting no trend at all.
    */
   readonly castSwap?: {
+    /** Wave and Prime support Flex, art styles and per-size quality selection. */
+    readonly waveModes?: boolean
+    /** Runs Wave and Prime with a trend source and roles. */
+    readonly waveTrends?: boolean
     readonly roleKinds: readonly ("person" | "location" | "product" | "pet")[]
     readonly fixedReferences: boolean
     readonly fullQuality: boolean

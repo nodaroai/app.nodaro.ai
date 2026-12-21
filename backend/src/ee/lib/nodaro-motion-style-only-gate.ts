@@ -19,6 +19,7 @@
  * The defaults need neither: they are what every engine does today.
  */
 import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
+import { waveModesEnabled } from "../../lib/video-remake-wave.js"
 import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { TREND_PUBLISH_ENVIRONMENTS, type EngineEnvironment } from "./engine-environments.js"
 
@@ -51,7 +52,7 @@ export const WAVE_RUNS_NO_STYLE_ONLY_MESSAGE = "Nodaro Wave takes no art style y
 export const STYLE_ONLY_REFUSED_FOR: EngineEntryRefusals = {
   "nodaro-prism": null,
   "nodaro-pulse": PULSE_RUNS_NO_STYLE_ONLY_MESSAGE,
-  "nodaro-wave": WAVE_RUNS_NO_STYLE_ONLY_MESSAGE,
+  get "nodaro-wave"() { return waveModesEnabled() ? null : WAVE_RUNS_NO_STYLE_ONLY_MESSAGE },
 }
 
 /** The style-only row's refusal while `noEnvironmentRunsStyleOnly`. */

@@ -109,6 +109,15 @@ describe("video_remake's words name only what is offered here", () => {
     expect(engine.description).toBe(ENGINE_ARG_BEFORE)
   })
 
+  it("describes Wave modes and Prime native 4K only when supported", async () => {
+    declare({ ...WITH_WAVE, waveModes: true })
+    h.offer = LISTED_HERE
+    const { description, engine } = await tool()
+    expect(description).toContain("Precise or Flex")
+    expect(engine.description).toContain("native 4K Full")
+    expect(engine.description).not.toContain("no art style")
+  })
+
   it("where Nodaro Wave and its Prime choice are offered, names them, Prime by its kind (faster, at its own price; never a lower one)", async () => {
     declare(WITH_WAVE)
     h.offer = LISTED_HERE
@@ -210,6 +219,22 @@ describe("video_remake refuses an engine or choice not offered here, sending not
     const { fastify, calls } = stubFastify()
     refused(await callTool((await tool(fastify)).server, "video_remake", { ...ARGS, engine: "nodaro-wave-prime" }))
     expect(calls).toEqual([])
+  })
+
+  it("quotes a 45-second Prime Flex part with a custom style alone and native 4K", async () => {
+    declare({ ...WITH_WAVE, waveModes: true, customStyle: true, portion: true, quality: true, deliveredResolution: true })
+    h.offer = LISTED_HERE
+    const { fastify, calls } = stubFastify()
+    const result = await callTool((await tool(fastify)).server, "video_remake", {
+      video_url: ARGS.video_url, roles: [], engine: "nodaro-wave-prime", style: "motion",
+      custom_style: "Ink on paper", portion_start: 2, portion_sec: 45, resolution: "4k", quality: "full",
+    })
+    expect(result.isError).toBeFalsy()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.payload).toMatchObject({
+      engine: "nodaro-wave-prime", style: "motion", direction: { customStyle: "Ink on paper" },
+      portionStart: 2, portionSec: 45, resolution: "4k", quality: "full",
+    })
   })
 
   it("where offered: Nodaro Wave reaches the route as its internal id, Prime as written", async () => {

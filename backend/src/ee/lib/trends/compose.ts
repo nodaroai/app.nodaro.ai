@@ -166,7 +166,6 @@ import {
   CAST_SWAP_POST_PROMPT_MAX,
   CAST_SWAP_RESOLUTIONS_BY_ENGINE,
   castSwapEngineHasDraft,
-  type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
 import { castSwapImagesSent } from "@nodaro/render-rules"
 import {
@@ -336,8 +335,8 @@ export interface TrendRunBody {
     erase?: RoleFaceRemake["erase"]
     roleBoxes?: RoleFaceRemake["roleBoxes"]
   }
-  /** Only for an engine other than Seedance 2.5 (which a body without it runs on), or a Flash trend's choice. */
-  engine?: CastSwapEngine | VideoRemakeFlashEngine
+  /** Base Prism omits the key. Flash and Wave send their public choice. */
+  engine?: CastSwapEngine | ReturnType<typeof trendChoiceId>
   /** Only on Kling 4, and only when the trend sets it (absent = "cut-end"). */
   klingLength?: CastSwapKlingLength
   /**
@@ -751,7 +750,7 @@ export function composeTrendRun(
     // the sentence it always was.
     throw new TrendRunError(
       "draft_unsupported",
-      delivered ? `This trend has no draft: run it at ${offered.map(trendSizeLabel).join(" or ")}.` : "This trend has no draft: run it at 720p or 1080p.",
+      delivered || engine === "happywan" ? `This trend has no draft: run it at ${offered.map(trendSizeLabel).join(" or ")}.` : "This trend has no draft: run it at 720p or 1080p.",
     )
   }
   if (req.draft === true && req.resolution !== undefined && req.resolution !== "480p") {
@@ -823,8 +822,7 @@ export function composeTrendRun(
     // A trend with erased marks, or a person variant: the run must use it — the engine fails rather
     // than masks per run.
     ...(storedFaceMaskSent ? { storedFaceMask: storedFaceMaskSent } : {}),
-    // A Flash trend always names its choice (the engine admits it only where offered: 409 flash_not_offered).
-    ...(flash ? { engine: trendChoiceId(data) as VideoRemakeFlashEngine } : engine !== CAST_SWAP_ENGINE_WHEN_OMITTED ? { engine } : {}),
+    ...(flash || engine === "happywan" ? { engine: trendChoiceId(data) } : engine !== CAST_SWAP_ENGINE_WHEN_OMITTED ? { engine } : {}),
     // Kling 4's length fit, as the trend sets it (Seedance never gets it).
     ...(engine === "kling-4" && data.klingLength ? { klingLength: data.klingLength } : {}),
     // Kling 4's own audio, when the trend asks for it (the original audio sends no key).

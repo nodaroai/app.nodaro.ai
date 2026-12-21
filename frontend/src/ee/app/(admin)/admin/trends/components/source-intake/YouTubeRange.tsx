@@ -1,18 +1,20 @@
 // A YouTube video, its part picked before anything downloads: the video plays
-// in its embed, the shared range strip on its player (4–30 s, held while
+// in its embed, the shared range strip on its player (model limits held while
 // dragging), and "Download this part" fetches only that part, cut exactly.
 // An embed that cannot play (its owner switched embedding off, a blocked
 // frame) offers the whole video instead when it is short enough to fetch whole.
 
+import type { SourceLimits } from "./edit"
 import { useEffect, useRef, useState } from "react"
 import { Download, X } from "lucide-react"
 import type { MediaEditorParts, TrimRange } from "virtual:media-editor"
 import { Button } from "@/components/ui/button"
-import { SOURCE_SECONDS, tenth } from "./edit"
+import { tenth } from "./edit"
 import { WHOLE_DOWNLOAD_MAX_SEC, type LinkSection } from "./link"
 import { useYouTubePlayer } from "./youtube-player"
 
 interface Props {
+  readonly limits: SourceLimits
   readonly parts: MediaEditorParts
   readonly youtubeId: string
   /** The video's length as the platform read it, when it could. */
@@ -22,19 +24,19 @@ interface Props {
   readonly onCancel: () => void
 }
 
-export function YouTubeRange({ parts, youtubeId, durationSec, onDownload, onCancel }: Props) {
+export function YouTubeRange({ limits, parts, youtubeId, durationSec, onDownload, onCancel }: Props) {
   const { TrimPanel, defaultRange } = parts
   // The iframe API replaces this element with its iframe: one React renders nothing into.
   const holder = useRef<HTMLDivElement>(null)
   const { status, player } = useYouTubePlayer(youtubeId, holder)
   const [range, setRange] = useState<TrimRange | null>(null)
 
-  // The range opens on the whole video, or its first 30 s, once the player knows its length.
+  // The range opens on the whole video, or its first allowed range, once the player knows its length.
   useEffect(() => {
     if (status !== "ready" || range !== null) return
     const length = player.duration() || durationSec || 0
-    if (length > 0) setRange(defaultRange(length, SOURCE_SECONDS.max))
-  }, [status, player, durationSec, range, defaultRange])
+    if (length > 0) setRange(defaultRange(length, limits.max))
+  }, [status, player, durationSec, range, defaultRange, limits.max])
 
   if (status === "error") {
     const whole = durationSec !== null && durationSec <= WHOLE_DOWNLOAD_MAX_SEC
@@ -60,7 +62,7 @@ export function YouTubeRange({ parts, youtubeId, durationSec, onDownload, onCanc
   const length = range ? range.end - range.start : 0
   return (
     <div className="flex flex-col gap-3" role="group" aria-label="Pick the part to download">
-      <p className="text-xs text-muted-foreground">Pick the part to use (4–30 s). Only that part is downloaded.</p>
+      <p className="text-xs text-muted-foreground">Pick the part to use ({limits.min}–{limits.max} s). Only that part is downloaded.</p>
       <div className="relative aspect-video w-full overflow-hidden rounded-md bg-black sm:max-w-xl">
         <div className="absolute inset-0">
           <div ref={holder} />
@@ -73,7 +75,7 @@ export function YouTubeRange({ parts, youtubeId, durationSec, onDownload, onCanc
       </div>
       {range && (
         <>
-          <TrimPanel player={player} range={range} onRangeChange={setRange} minSec={SOURCE_SECONDS.min} maxSec={SOURCE_SECONDS.max} />
+          <TrimPanel player={player} range={range} onRangeChange={setRange} minSec={limits.min} maxSec={limits.max} />
           <p className="text-xs tabular-nums text-muted-foreground">{length.toFixed(1)} s</p>
         </>
       )}
@@ -85,7 +87,7 @@ export function YouTubeRange({ parts, youtubeId, durationSec, onDownload, onCanc
           type="button"
           size="sm"
           className="min-h-11"
-          disabled={range === null}
+          disabled={range === null || tenth(range.end - range.start) < limits.min || tenth(range.end - range.start) > limits.max}
           onClick={() => range && onDownload({ startSec: tenth(range.start), endSec: tenth(range.end) })}
         >
           <Download className="mr-1 h-4 w-4" /> Download this part

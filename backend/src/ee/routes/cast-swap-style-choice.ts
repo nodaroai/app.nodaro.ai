@@ -249,24 +249,24 @@ import {
 /** How long a client (or a CDN) may keep the answer: about the settings cache's own life. */
 export const STYLE_CHOICE_MAX_AGE_SECONDS = 60
 
-/** Whether each engine takes a style-only run: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
+/** Whether each engine takes a style-only run: Prism as its engine declares, Wave with waveModes, Pulse never. A new object. */
 function styleOnlyEngines(castSwap: Parameters<typeof engineTakesStyleOnly>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesStyleOnly(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
+  return { "nodaro-prism": engineTakesStyleOnly(castSwap), "nodaro-pulse": false, "nodaro-wave": ENGINE_RUNS_FLEX["nodaro-wave"] }
 }
 
-/** Whether each engine takes an art style on a Precise run: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
+/** Whether each engine takes an art style on a Precise run: Prism as its engine declares, Wave with waveModes, Pulse never. A new object. */
 function preciseArtStyleEngines(castSwap: Parameters<typeof engineTakesPreciseArtStyle>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesPreciseArtStyle(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
+  return { "nodaro-prism": engineTakesPreciseArtStyle(castSwap), "nodaro-pulse": false, "nodaro-wave": ENGINE_RUNS_FLEX["nodaro-wave"] }
 }
 
-/** Whether an art style alone is a Precise run's change on each engine: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
+/** Whether an art style alone is a Precise run's change on each engine: Prism as its engine declares, Wave with waveModes, Pulse never. A new object. */
 function preciseArtStyleAloneEngines(castSwap: Parameters<typeof engineTakesPreciseArtStyleAlone>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesPreciseArtStyleAlone(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
+  return { "nodaro-prism": engineTakesPreciseArtStyleAlone(castSwap), "nodaro-pulse": false, "nodaro-wave": ENGINE_RUNS_FLEX["nodaro-wave"] }
 }
 
-/** Whether each engine takes a custom style: Prism when its engine declares it and the deployment offers it (`offered`), Pulse and Wave never (no art style). A new object. */
+/** Whether each engine takes a custom style: Prism when its engine declares it and the deployment offers it (`offered`), Wave with waveModes, Pulse never. A new object. */
 function customStyleEngines(offered: boolean): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": offered, "nodaro-pulse": false, "nodaro-wave": false }
+  return { "nodaro-prism": offered, "nodaro-pulse": false, "nodaro-wave": offered && ENGINE_RUNS_FLEX["nodaro-wave"] }
 }
 
 /** A map by engine holding only the engines offered here, in their order. A new object. */
@@ -314,7 +314,7 @@ interface StyleChoiceChoice {
 }
 
 /** Per offered engine, each of its choices (`VIDEO_REMAKE_CHOICES`), with whether a run may name it here. New objects. */
-function choicesOf(offered: VideoRemakeOffered, flash: Record<NodaroMotionEngine, boolean>): Partial<Record<NodaroMotionEngine, StyleChoiceChoice[]>> {
+function choicesOf(offered: VideoRemakeOffered, resolutions: VideoRemakeResolutions, flash: Record<NodaroMotionEngine, boolean>): Partial<Record<NodaroMotionEngine, StyleChoiceChoice[]>> {
   return Object.fromEntries(
     offered.engines.map((engine) => [
       engine,
@@ -323,7 +323,8 @@ function choicesOf(offered: VideoRemakeOffered, flash: Record<NodaroMotionEngine
         kind: choice.kind,
         name: choice.name,
         offered: offered.choices.includes(choice.id) && CHOICE_ALSO_NEEDS[choice.kind](engine, flash),
-        resolutions: [...choice.resolutions],
+        resolutions: choice.kind === "prime" && ENGINE_RUNS_FLEX["nodaro-wave"] && offered.choices.includes(choice.id)
+          ? [...(resolutions[choice.id] ?? [])] : [...choice.resolutions],
         ...("maxImages" in choice ? { maxImages: choice.maxImages } : {}),
         ...("maxSec" in choice ? { maxSec: choice.maxSec } : {}),
       })),
@@ -393,7 +394,7 @@ function answer(
     flash: withPreviousEngineIds(onlyOffered(flash, here)),
     resolutions: onlyOfferedChoices(resolutions, offered),
     quality: onlyOfferedChoices(quality, offered),
-    choices: choicesOf(offered, flash),
+    choices: choicesOf(offered, resolutions, flash),
     ...(defaults ? { defaults } : {}),
     portion: clipLength.portion,
     shortClips: clipLength.shortClips,

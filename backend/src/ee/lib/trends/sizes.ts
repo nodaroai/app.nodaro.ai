@@ -24,7 +24,7 @@
  * a size a request may name (the composition refuses it, `resolution_unsupported`, rather than the schema). Nothing
  * is cached here.
  */
-import type { NodaroMotionEngine, VideoRemakeFlashEngine } from "@nodaro/shared/models"
+import type { NodaroMotionEngine, VideoRemakeChoiceId } from "@nodaro/shared/models"
 import { getAppSettings, settingsReadFailed } from "../../../lib/app-settings.js"
 import { getPluginSupports } from "../../../lib/private-plugins/supports-registry.js"
 import type { PluginSupports } from "../../../lib/private-plugins/types.js"
@@ -93,7 +93,7 @@ export async function readTrendSizesHere(): Promise<TrendSizesHere> {
  */
 export function trendRunSizes(data: Pick<TrendVersionData, "engine" | "flash">, here: TrendSizesHere): TrendRunSizes {
   if (!here.delivered) return { delivered: false, sizes: [...trendResolutions(data)] }
-  const choice: NodaroMotionEngine | VideoRemakeFlashEngine = trendChoiceId(data)
+  const choice: NodaroMotionEngine | VideoRemakeChoiceId = trendChoiceId(data)
   const listed = here.resolutions[choice]
   return { delivered: true, sizes: listed && listed.length > 0 ? [...listed] : engineMadeSizes(choice) }
 }

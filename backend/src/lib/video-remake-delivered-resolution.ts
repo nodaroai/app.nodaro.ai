@@ -132,9 +132,11 @@ export function deliveredResolutionsOf(cs: PluginSupports["castSwap"] | undefine
       const size = ownValue(item, "size")
       const from = ownValue(item, "from")
       if (!isDeliveredSize(size) || (from !== undefined && !isEngineSize(from))) continue
+      const wave = choice === "nodaro-wave" || choice === "nodaro-wave-prime"
+      if (wave && size === "4k" && (cs?.waveModes !== true || (choice === "nodaro-wave" && from !== "1080p"))) continue
       if (kept.some((e) => e.size === size)) continue
       // A size with no `from` is made by the engine itself whatever the entry says.
-      const native = from === undefined || ownValue(item, "native") === true
+      const native = from === undefined || (ownValue(item, "native") === true && !(choice === "nodaro-wave" && size === "4k"))
       kept.push({ size, ...(from !== undefined ? { from } : {}), ...(native ? { native: true as const } : {}) })
     }
     if (kept.length > 0) out[choice] = kept.sort((a, b) => bySize(a.size, b.size))
@@ -176,7 +178,7 @@ export function deliveredResolutionsOffered(cs: PluginSupports["castSwap"] | und
   const out: VideoRemakeResolutions = {}
   for (const choice of ENGINE_CHOICES) {
     const entries = declared[choice] ?? []
-    const stepOn = (e: VideoRemakeDeliveredEntry) => e.from !== undefined && upscaleStepOffered(choice, e.from, precise)
+    const stepOn = (e: VideoRemakeDeliveredEntry) => e.from !== undefined && upscaleStepOffered(choice, e.from, precise, cs?.waveModes === true)
     if (!entries.some(stepOn)) {
       out[choice] = madeSizesOf(choice, entries)
       continue

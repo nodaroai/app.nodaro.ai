@@ -606,6 +606,7 @@ holds except:
   (KIE's default `auto` could read it as an edit or an extension); a frame
   run, a lone last frame or a text run sends none. Never `output_format` or
   `return_last_frame`.
+- **Wave Prime native 4K** uses a trusted worker child edit on the default provider only. Public edits still use the catalog edit sizes. The request uses adaptive ratio, automatic duration and SDR, with the existing Prime 4K output and reference rates.
 - **Edit** (decided 2026-12-09): the catalog lists `v2v` and
   `referenceTaskTypes: ["edit"]`, so both tiers are reference-lane edit
   models (`SEEDANCE_VIDEO_EDIT_PROVIDERS`): the Video to Video node,

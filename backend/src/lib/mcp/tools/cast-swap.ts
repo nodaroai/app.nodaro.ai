@@ -337,6 +337,7 @@ export function castSwapEngineArg(here: VideoRemakeSizesHere | undefined) {
 }
 
 /** What each engine is beside the others, as `video_remake`'s description names it. Typed over every engine. */
+const WAVE_MODES = "2–45 s in one take (whole or part), Precise or Flex, preset or custom art style including style alone, no draft. 480p Full only, 720p and 1080p Economy or Full, 4K Economy where offered"
 const ENGINE_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
   "nodaro-prism": "the default",
   "nodaro-pulse": "no draft",
@@ -377,16 +378,18 @@ const CHOICE_KIND_WORDS: { readonly [kind in VideoRemakeChoiceKind]: (choices: r
 /** The description's sentence on `engine`: the engines offered here, each by its name. */
 function engineSentence(here: VideoRemakeSizesHere | undefined): string {
   const engines = videoRemakeOfferedOf(here).engines
-  return `engine picks the engine: ${orList(engines.map((engine) => `"${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}${engine === "nodaro-prism" ? ", " : "; "}${ENGINE_WORDS[engine]})`))}`
+  return `engine picks the engine: ${orList(engines.map((engine) => `"${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}${engine === "nodaro-prism" ? ", " : "; "}${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_WORDS[engine]})`))}`
 }
 
 /** The `engine` argument's description: the engines offered here, then their choices offered here, by kind. */
 function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
   const { engines: offered, choices } = engineArgOffered(here)
   const engines = offered.filter((engine) => engine !== "nodaro-prism")
-  const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${ENGINE_ARG_WORDS[engine]}.`).join("")
+  const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_ARG_WORDS[engine]}.`).join("")
   const kinds = [...new Set(choices.map((choice) => choice.kind))]
-  const byKind = kinds.map((kind) => CHOICE_KIND_WORDS[kind](choices.filter((choice) => choice.kind === kind))).join("")
+  const byKind = kinds.map((kind) => kind === "prime" && here?.waveModes
+    ? ` "nodaro-wave-prime" (${videoRemakeChoiceOf("nodaro-wave-prime").name}) also supports native 4K Full where offered. Check the quote.`
+    : CHOICE_KIND_WORDS[kind](choices.filter((choice) => choice.kind === kind))).join("")
   const flash = choices.filter((choice) => choice.kind === "flash").length
   return `Default "nodaro-prism" (Nodaro Prism).${others}${byKind}${flash === 0 ? "" : flash > 1 ? " Their sizes: see resolution." : " Its sizes: see resolution."}`
 }
@@ -628,12 +631,14 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
   if (!passesGate(session, executeGate)) return
   // What the deployment offers decides whether its tools are listed (lib/mcp/tool-needs.ts).
 
+  const wave = videoRemakeSizes?.waveModes === true
+  const styleEngines = wave ? (videoRemakeSizes.offered?.choices.includes("nodaro-wave-prime") ? "Prism, Wave or Wave Prime" : "Prism or Wave") : "Nodaro Prism"
   server.registerTool(
     "video_remake",
     {
       title: "Video Remake",
       description:
-        "Video Remake: the way to edit, modify, restyle or remake a video (a 4–30 s clip). " +
+        "Video Remake: the way to edit, modify, restyle or remake a video " + (wave ? "(normally 4–30 s, Wave and Prime 2–45 s). " : "(a 4–30 s clip). ") +
         "It keeps the clip's motion, camera, timing and sound and changes what you ask: the cast, a prop, the place, the look or the art style. " +
         "A prompt alone is enough (`post_prompt`, with `roles: []`); to replace people, pets, products and/or the place, give each role the user's reference images. " +
         "Or pass loose reference images (`reference_image_urls`, with `roles: []`); `post_prompt` may say who or what each one replaces: Nodaro works out the roles, guesses the ones you left unsaid, and shows them with the price. " +
@@ -652,7 +657,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       // takes an older client's `kling_length` as `motion_length` and ignores `face_masking`
       // (the payload is built field by field). Only the listed keys are in the tool list.
       inputSchema: z.looseObject({
-        video_url: z.string().url().describe("The source clip, 4–30 s (where offered: 2–30 s, longer whole, or up to 10 min with a part)."),
+        video_url: z.string().url().describe(wave ? "Wave and Prime take 2–45 s in one take. Other engines normally take 4–30 s. For a selected part, the source can be up to 10 minutes." : "The source clip, 4–30 s (where offered: 2–30 s, longer whole, or up to 10 min with a part)."),
         roles: z
           .array(
             z.discriminatedUnion("kind", [
@@ -740,12 +745,12 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
           .min(1)
           .max(DIRECTION_ID_MAX_CHARS)
           .optional()
-          .describe('An art style on Nodaro Prism (Flex, or Precise where the engine takes one): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". With no role images and no references it restyles the whole clip, where the engine takes style-only runs. Pulse takes none.'),
+          .describe(`An art style on ${styleEngines} (Flex, or Precise where the engine takes one): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". With no role images and no references it restyles the whole clip, where the engine takes style-only runs. Pulse takes none.`),
         custom_style: z
           .string()
           .max(CUSTOM_STYLE_MAX_CHARS)
           .optional()
-          .describe("The style in your own words, instead of art_style (never both). Write it yourself: describe the visual style only — the medium (drawn, 3D-rendered or filmed), line, colour, lighting and texture — never who or what is in the video, and no names of people. At most 600 characters. Nodaro Prism only."),
+          .describe("The style in your own words, instead of art_style (never both). Write it yourself: describe the visual style only — the medium (drawn, 3D-rendered or filmed), line, colour, lighting and texture — never who or what is in the video, and no names of people. At most 600 characters. " + (wave ? styleEngines + " where enabled." : "Nodaro Prism only.")),
         custom_style_image_url: z
           .url({ protocol: /^https$/ })
           .max(4096)
@@ -1207,7 +1212,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       const styleText = describedText !== undefined ? ((await recordedCustomStyle(fastify, session, jobId)) ?? describedText) : undefined
       const styleSentence = styleText !== undefined ? ` The image's style was read as: "${styleText}"` : ""
       // Where a clip over 30 s is made in parts, its result may cover only the clip's start: what to look for.
-      const longSentence = loadedEngineLongClips() ? " A clip over 30 s is made in parts: if the result's outputData has partial, it covers only the clip's start, and the user must be told." : ""
+      const longSentence = engine !== "happywan" && loadedEngineLongClips() ? " A clip over 30 s is made in parts: if the result's outputData has partial, it covers only the clip's start, and the user must be told." : ""
       return {
         content: [{ type: "text" as const, text: statedName(`Video Remake started (job ${jobId}). To follow it, ${GET_JOB_POLL_HINT}.`) + longSentence + styleSentence }],
         structuredContent: { jobId, confirmed: true, ...(styleText !== undefined ? { custom_style_text: styleText } : {}) },

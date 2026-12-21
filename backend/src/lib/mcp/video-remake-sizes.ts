@@ -58,6 +58,7 @@ export type VideoRemakeSizesHere = (
 ) & {
   /** What is offered here; absent where it was not resolved (`videoRemakeOfferedOf`). */
   readonly offered?: VideoRemakeOffered
+  readonly waveModes?: true
 }
 
 const ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]
@@ -84,7 +85,11 @@ const choicesOfEngines = (engines: readonly NodaroMotionEngine[]): VideoRemakeEn
   ENGINE_CHOICES.filter((choice) => engines.includes(engineOfChoice(choice)))
 
 /** The engine choices the texts name sizes for. */
-const sizeChoices = (here: VideoRemakeSizesHere | undefined) => choicesOfEngines(videoRemakeOfferedOf(here).engines)
+const choicesForOffer = (offered: VideoRemakeOffered, waveModes?: boolean) => [
+  ...choicesOfEngines(offered.engines),
+  ...offered.choices.filter((choice) => waveModes && choice === "nodaro-wave-prime"),
+]
+const sizeChoices = (here: VideoRemakeSizesHere | undefined) => choicesForOffer(videoRemakeOfferedOf(here), here?.waveModes)
 const SIZE_ORDER: readonly VideoRemakeDeliveredSize[] = ["480p", "720p", "1080p", "4k"]
 
 /**
@@ -97,17 +102,18 @@ export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | 
   const cs = getPluginSupports().castSwap
   const [engines, choices] = await Promise.all([offeredVideoRemakeEngines(), offeredVideoRemakeChoices()])
   const offered: VideoRemakeOffered = { engines, choices }
+  const modes = cs?.waveModes === true && engines.includes("nodaro-wave") ? { waveModes: true as const } : {}
   // The sizes of the engine choices offered here only, as style-choice's `resolutions` holds them.
   const only = (resolutions: VideoRemakeResolutions): VideoRemakeResolutions =>
-    Object.fromEntries(choicesOfEngines(engines).flatMap((choice) => (resolutions[choice] ? [[choice, resolutions[choice]]] : [])))
-  if (!engineDeliversResolution(cs)) return { kind: "engine", offered }
-  if (!deliveredResolutionsReadSettings(cs)) return { kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
+    Object.fromEntries(choicesForOffer(offered, modes.waveModes).flatMap((choice) => (resolutions[choice] ? [[choice, resolutions[choice]]] : [])))
+  if (!engineDeliversResolution(cs)) return { ...modes, kind: "engine", offered }
+  if (!deliveredResolutionsReadSettings(cs)) return { ...modes, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
   try {
     const settings = await getAppSettings()
-    if (settingsReadFailed(settings)) return { kind: "unread", offered }
-    return { kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
+    if (settingsReadFailed(settings)) return { ...modes, kind: "unread", offered }
+    return { ...modes, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
   } catch {
-    return { kind: "unread", offered }
+    return { ...modes, kind: "unread", offered }
   }
 }
 
@@ -202,6 +208,6 @@ export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undef
 /** A stable key of the answer, for the shared builds' shape: the sizes and what is offered (both change the texts). */
 export function videoRemakeSizesShape(here: VideoRemakeSizesHere | undefined): unknown {
   const offered = here?.offered ? [here.offered.engines, here.offered.choices] : null
-  if (here?.kind !== "delivered") return [here?.kind ?? null, offered]
-  return [ENGINE_CHOICES.map((choice) => [choice, here.resolutions[choice] ?? []]), offered]
+  if (here?.kind !== "delivered") return [here?.kind ?? null, offered, here?.waveModes === true]
+  return [here.waveModes === true, sizeChoices(here).map((choice) => [choice, here.resolutions[choice] ?? []]), offered]
 }

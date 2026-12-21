@@ -11,7 +11,7 @@
  *    capability `engine_unsupported` with `env` and `need`;
  *  - only a finished run by an ADMIN account, with pictures for every slot,
  *    becomes an example (D16), and its media is COPIED into trend storage;
- *  - a source clip outside 4–30 s is refused before anything is stored;
+ *  - a source clip outside 2–45 s is refused before anything is stored;
  *  - a test run is composed from the DRAFT version and dispatched as the admin;
  *  - "Show prompt" returns the Seedance child's prompt, and the trend's prompt
  *    parts for a Full or a 4 s preview run (each preview part falling back to
@@ -1017,21 +1017,21 @@ describe("before migration 549 reaches the database", () => {
 // ── media ──────────────────────────────────────────────────────────────────
 
 describe("POST /:id/media", () => {
-  it("a 3 s source clip is a 400 clip_out_of_range, and nothing is stored", async () => {
+  it("a 1 s source clip is a 400 clip_out_of_range, and nothing is stored", async () => {
     seed()
-    mem.durations.set("https://u.example/short.mp4", 3)
+    mem.durations.set("https://u.example/short.mp4", 1)
     const res = await call("POST", `/v1/admin/trends/${T1}/media`, { url: "https://u.example/short.mp4", kind: "source" })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("clip_out_of_range")
     expect(mem.uploads).toEqual([])
   })
 
-  it("a 31 s source clip is refused too; 4 and 30 s are kept", async () => {
+  it("a 46 s upload fails and both Wave boundaries are kept", async () => {
     seed()
-    mem.durations.set("https://u.example/long.mp4", 31)
+    mem.durations.set("https://u.example/long.mp4", 46)
     expect((await call("POST", `/v1/admin/trends/${T1}/media`, { url: "https://u.example/long.mp4", kind: "source" })).json().error.code)
       .toBe("clip_out_of_range")
-    for (const s of [4, 30]) {
+    for (const s of [2, 4, 30, 45]) {
       mem.durations.set(`https://u.example/${s}.mp4`, s)
       expect((await call("POST", `/v1/admin/trends/${T1}/media`, { url: `https://u.example/${s}.mp4`, kind: "source" })).statusCode).toBe(200)
     }
@@ -1091,7 +1091,7 @@ describe("POST /:id/media", () => {
 
   it("a source clip out of range makes no display copy either", async () => {
     seed()
-    mem.durations.set("https://u.example/short.mp4", 3)
+    mem.durations.set("https://u.example/short.mp4", 1)
     expect((await call("POST", `/v1/admin/trends/${T1}/media`, { url: "https://u.example/short.mp4", kind: "source" })).statusCode).toBe(400)
     expect(mem.ffmpegRuns).toEqual([])
   })

@@ -7225,7 +7225,7 @@ self-hosted installs
 or motion control on a whole clip.** It keeps the clip's motion, camera and
 timing and changes what you ask: the cast, a prop, the place, the look or the
 art style. Your own words alone (`prePrompt` or `postPrompt`) are a valid
-change; an art style (`direction`) is taken by Nodaro Prism only; `preview`
+change; an art style (`direction`) is available on Prism and supported Wave variants; `preview`
 renders 4 seconds first. Related lanes: `POST /v1/motion-transfer` makes ONE
 still character image perform the moves of a reference video;
 `POST /v1/video-to-video` is an edit by instruction with a model you choose;
@@ -7316,8 +7316,7 @@ different value, subject to the existing forced-style rules.
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
 and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
 (lower-case); their Flash choices `"720p"` (the default) or `"1080p"`; Nodaro
-Wave and Nodaro Wave Prime, where offered, `"480p"`, `"720p"` or `"1080p"`,
-never upscaled. A deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
+Wave and Nodaro Wave Prime deliver `"480p"`, `"720p"`, `"1080p"` or `"4k"` where offered. A deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
 `resolutions`, per engine choice the sizes it offers there (Nodaro Wave Prime
 under its own id, `"nodaro-wave-prime"`, only where it is offered), smallest first:
 
@@ -7559,14 +7558,24 @@ records the choice in `input_data.engine`, and a completed job's output in its
 deployment has switched them on. Anywhere else a run, an estimate,
 `POST /v1/video-remake/plan-roles` or `POST /v1/video-remake/intent` naming either is refused `503 engine_unavailable` ("Nodaro Wave is not available on
 this deployment yet."), before anything is read or held.
-`GET /v1/video-remake/style-choice` answers Nodaro Wave in `engines` (always
-`"precise"`: it runs Precise only, so no style control is shown for it) and in
-its other per-engine maps only where it is offered, and Nodaro Wave Prime in
-`choices` (below). Nodaro Wave remakes a clip of 2 to 45 seconds in one take,
-Precise only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; it
-has no draft, no Full Quality and no art style. Nodaro Wave Prime is a faster
-choice of it at its own price (the estimate, sent with the same body, shows
-it), with the same sizes and limits. Nodaro Wave has no Flash choice.
+`GET /v1/video-remake/style-choice` lists Wave in `engines` and Prime under
+`choices["nodaro-wave"]`. Check Prime’s own `offered` before using it.
+
+Both variants remake a whole clip or a selected part of **2–45 seconds inclusive**
+in one take, with up to 30 pictures. Neither takes a draft. On deployments
+with Wave modes, both support Precise (`"precise"`) and Flex (`"motion"`).
+Use `direction.style` for a preset or `direction.customStyle` for your own
+description. Either can be the only change, with `roles: []`. Read
+`engines`, `styleOnly`, `preciseArtStyle`, `preciseArtStyleAlone` and
+`customStyle` under `"nodaro-wave"` for both variants. Older deployments
+offer Precise only, without art styles or a quality selector.
+
+Read `resolutions` and `quality` separately under `"nodaro-wave"` and
+`"nodaro-wave-prime"`. Offer a quality selector only for sizes in `quality`.
+480p is Full only. At 720p and 1080p, Full renders at the requested size
+and Economy enlarges 480p and 720p respectively. At 4K (`"4k"`), Economy
+enlarges 1080p on both variants. Only Prime can render native 4K Full.
+Check the estimate for the chosen variant, size and quality.
 
 **Choices.** `GET /v1/video-remake/style-choice` also answers `choices`: per
 engine offered here, the choices beside it, each
@@ -7628,7 +7637,7 @@ The answer may be up to a minute old. Trends are not
 affected.
 
 **Restyling a whole clip (style only).** A Motion run (`style: "motion"`) on
-Nodaro Prism may take an art style, `direction: { style: "<id>" }`,
+Prism and supported Wave variants may take an art style, `direction: { style: "<id>" }`,
 where the id is one of the `style` picker catalog's (the same ids an image's
 `direction.style` takes). With an art style and nothing to swap (no role with
 images and no fixed reference), the run is still accepted: the art style is
@@ -7652,7 +7661,7 @@ on a Precise run where the engine takes none (below); `style-choice` does not
 show the Motion case.
 
 **An art style on a Precise run.** Where `GET /v1/video-remake/style-choice`
-answers `preciseArtStyle` `true` for the engine (Nodaro Prism only), a
+answers `preciseArtStyle` `true` for the engine (Prism or either Wave variant), a
 Precise run (no `style`, or `style: "precise"`) also takes an art style,
 `direction: { style: "<id>" }`, from the same catalog and refused the same way
 (`400 unknown_art_style`, `400 art_style_not_supported`). It may be quoted and
@@ -7693,7 +7702,7 @@ Seedance 2.5 edit). See
 [Video to Video → Video Remake's engines as providers](nodes/ai-video/video-to-video.md#video-remakes-engines-as-providers-api).
 
 **A custom style.** Where `GET /v1/video-remake/style-choice` answers
-`customStyle` `true` for the engine (Nodaro Prism only), a direct run takes the
+`customStyle` `true` for the engine (Prism or either Wave variant), a direct run takes the
 style in your own words in place of a catalog art style:
 `direction: { customStyle: "<text>" }`. Describe the visual style only: the
 medium (drawn, 3D-rendered or filmed), line, colour, lighting and texture; not
@@ -8140,7 +8149,7 @@ Refusals, all before anything is charged (bodies are
 | `400` | `invalid_role_mention` | `prePrompt` or `postPrompt` mentions `{role:N}` with N outside 1..`roles.length`. N counts every role in `roles`, empty ones included (`{role:1}` is `roles[0]`). Also any `{role:N}` in a reference's `line`: a line describes the thing itself. |
 | `400` | `unsafe_url` | `videoUrl`, a role image or a reference image is not a public http(s) address. |
 | `400` | `video_unreadable` | The clip's length could not be read (not a playable video). |
-| `400` | `clip_out_of_range` | The clip is shorter than 4 s or longer than 30 s (where `style-choice` answers `shortClips: true`, shorter than 2 s; with a part of the clip or a preview where it answers `portion: true`, a source over 30 s is judged by the part or the preview instead, up to `source_too_long`; where it answers `longClips`, a whole run on Nodaro Prism with the Precise style takes a source up to `longClips.maxSourceSec`, see Long clips above). |
+| `400` | `clip_out_of_range` | For Wave and Prime, the clip or part falls outside 2–45 s. Otherwise the clip is shorter than 4 s or longer than 30 s (where `style-choice` answers `shortClips: true`, shorter than 2 s; with a part of the clip or a preview where it answers `portion: true`, a source over 30 s is judged by the part or the preview instead, up to `source_too_long`; where it answers `longClips`, a whole run on Nodaro Prism with the Precise style takes a source up to `longClips.maxSourceSec`, see Long clips above). |
 | `400` | `long_clip_too_long` | A whole run that would be made in parts (Nodaro Prism, the Precise style, where `style-choice` answers `longClips`) whose source is longer than `longClips.maxSourceSec`. |
 | `400` | `portion_unavailable` | `portionStart` or `portionSec` where this deployment does not run a part of the clip (`style-choice` answers `portion` false or leaves it out). |
 | `400` | `portion_incomplete` | One of `portionStart` and `portionSec` without the other. |
@@ -8389,6 +8398,19 @@ SDK: `client.videoRemake.sideBySide(jobId)`.
 
 ## 13g. Trends (Cloud edition)
 
+The trend author selects the engine. Wave and Wave Prime use `engine` values
+`nodaro-wave` and `nodaro-wave-prime` respectively. Publishing requires
+`supports.castSwap.waveTrends === true` and Wave offered in every target
+environment. Prime also requires its own offer. Estimates and runs check the
+current environment and return `503 engine_unsupported` if unavailable.
+
+Both take a single 2–45 second source, inclusive, with up to three images per
+role and 30 images total including fixed references. For Full depth choose Description
+or None, since including the original would send a second video. A four-second preview
+must fit the source. Neither supports drafts. Both make 480p, 720p and 1080p.
+Use the page’s `resolutions` for the selected variant, including `4k` only
+when listed as a delivered size. The estimate uses that variant’s existing rate.
+
 A trend is a ready-made [Video Remake](#13f-video-remake-cloud-edition) recipe: a
 short clip with slots (the people, pets, products and place you can replace).
 Fill its slots with your own pictures and run it to get the clip back with
@@ -8433,8 +8455,8 @@ answered as a guest. Every other route below needs a signed-in caller.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/v1/trends` | The catalog, in the catalog's own order: `{ data: TrendCard[], next }`. Each card is `{ id, slug, name, description?, tags, badges, cover, original?, examples, needs, durationSec, isFavorite }`: `cover` is the first example, else the original; `original` is the original's display copy `{ videoUrl, posterUrl?, width, height }` (the same address as the page's `original`, absent on a version without one); `examples` is every example's video in order, `{ videoUrl, posterUrl?, width, height }` each, without the pictures its slots used (those are on the page; `[]` on a trend with only its original). Every video (`cover`, `original`, each of `examples`, and the page's `original` and `examples`) may also carry `webUrl` and `webSizeBytes`: a light copy the platform made for playback (H.264 ~2.5 Mbit/s, AAC 160 kbit/s), to play as it is with no CDN transform, and its size in bytes; both are absent until it is made (a version published before it), and `videoUrl` is then the one to play. A trend can hide its original clip: its `original` is then its first example, and `examples` starts from its second example, so the original clip is never sent. Query: `q` (search), `tag`, `favorites=1` (only yours), `locale`, `cursor`, `limit` (1–60, default 30). |
-| `GET` | `/v1/trends/:slug` | A trend's page: `{ data: TrendDetail }` (its original, slots, examples, preview length, `engine` and `resolutions`). `original` is the clip every run starts from, as you may show it: `{ videoUrl, posterUrl?, width, height, durationSec, previewStartSec? }`, a browser-safe (H.264 MP4) copy, with where the 4 s preview starts when the trend has one (`0` included). `examples` may be empty (a trend with only its original); the card's `cover` is then the original. On a trend that hides its original clip, `original` is its first example (that example's video, poster, size and length, with the trend's own `previewStartSec`) and `examples` starts from its second example; the original clip is never sent. `engine` is the engine every run of the trend uses (`"nodaro-prism"` or `"nodaro-pulse"`, with its name in `engineName`: "Nodaro Prism" or "Nodaro Pulse"; the trend chooses it, never the person running it), and `resolutions` the resolutions a run may ask for, its default first: `["480p", "720p", "1080p"]` on Nodaro Prism (480p is plain; a run makes a draft only with `draft: true`), `["720p", "1080p"]` on Nodaro Pulse (no draft). Where the page says `deliveredResolution: true`, `resolutions` are instead the sizes a run is delivered at for the trend's engine choice on this deployment, exactly as [`GET /v1/video-remake/style-choice`](#13f-video-remake-cloud-edition) lists them in its `resolutions` (for example `["720p", "1080p", "4k"]`), and a run's `resolution` names the size the video comes back at; without the field (and from a server before it) the sizes are read as listed above. Each slot is `{ key, label, kind, required, hint?, hintImageUrl?, defaultImages?, emptyFill?, chips, defaults? }` (`hintImageUrl`: a picture of who or what the slot is in the original; `defaultImages`: an optional slot's original look, 1–3 https pictures of that role as it is in the original, the ones a run sends for it when you leave it empty; on a trend that hides its original, the pictures of the example shown as its `original` for that slot (the slot's own are never shown there); absent on a required slot; `emptyFill`, on an optional slot only: what a run takes when you leave it empty, `"default"` its original look, `"example"` the chosen example's pictures for it (none when that example has none: then it stays as in the original), or `"original"` no pictures, the role as in the original): `chips` lists the chips you may set on it, in the kind's order (`[]` = none, so show no chips row), and `defaults` the starting value of those. Query: `locale`. |
-| `POST` | `/v1/trends/:slug/estimate` | Quote a run before starting it. Free. Returns `{ data: { expectedCredits, holdCredits, engine, engineName, breakdown, privacyCredits?, firstRemakeOffer? } }` (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us)): `holdCredits` is reserved when the run starts, `expectedCredits` is what it is expected to be charged. `engine` is the engine the run was priced on, the trend's own (`"nodaro-prism"` or `"nodaro-pulse"`, as on its page), with its name in `engineName` ("Nodaro Prism" or "Nodaro Pulse"). `breakdown` names the quote's parts for display only (some sit outside the totals: read the totals, never the sum). `privacyCredits`, on some trends: credits charged only if the run needs a second attempt; in neither `expectedCredits` nor `holdCredits`; 0 when none can apply. |
+| `GET` | `/v1/trends/:slug` | A trend's page: `{ data: TrendDetail }` (its original, slots, examples, preview length, `engine` and `resolutions`). `original` is the clip every run starts from, as you may show it: `{ videoUrl, posterUrl?, width, height, durationSec, previewStartSec? }`, a browser-safe (H.264 MP4) copy, with where the 4 s preview starts when the trend has one (`0` included). `examples` may be empty (a trend with only its original); the card's `cover` is then the original. On a trend that hides its original clip, `original` is its first example (that example's video, poster, size and length, with the trend's own `previewStartSec`) and `examples` starts from its second example; the original clip is never sent. `engine` is the engine every run of the trend uses (its public id, with the display name in `engineName`), and `resolutions` the resolutions a run may ask for, its default first: `["480p", "720p", "1080p"]` on Nodaro Prism (480p is plain; a run makes a draft only with `draft: true`), `["720p", "1080p"]` on Nodaro Pulse (no draft). Where the page says `deliveredResolution: true`, `resolutions` are instead the sizes a run is delivered at for the trend's engine choice on this deployment, exactly as [`GET /v1/video-remake/style-choice`](#13f-video-remake-cloud-edition) lists them in its `resolutions` (for example `["720p", "1080p", "4k"]`), and a run's `resolution` names the size the video comes back at; without the field (and from a server before it) the sizes are read as listed above. Each slot is `{ key, label, kind, required, hint?, hintImageUrl?, defaultImages?, emptyFill?, chips, defaults? }` (`hintImageUrl`: a picture of who or what the slot is in the original; `defaultImages`: an optional slot's original look, 1–3 https pictures of that role as it is in the original, the ones a run sends for it when you leave it empty; on a trend that hides its original, the pictures of the example shown as its `original` for that slot (the slot's own are never shown there); absent on a required slot; `emptyFill`, on an optional slot only: what a run takes when you leave it empty, `"default"` its original look, `"example"` the chosen example's pictures for it (none when that example has none: then it stays as in the original), or `"original"` no pictures, the role as in the original): `chips` lists the chips you may set on it, in the kind's order (`[]` = none, so show no chips row), and `defaults` the starting value of those. Query: `locale`. |
+| `POST` | `/v1/trends/:slug/estimate` | Quote a run before starting it. Free. Returns `{ data: { expectedCredits, holdCredits, engine, engineName, breakdown, privacyCredits?, firstRemakeOffer? } }` (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us)): `holdCredits` is reserved when the run starts, `expectedCredits` is what it is expected to be charged. `engine` is the engine the run was priced on, the trend's own (as on its page), with its name in `engineName`. `breakdown` names the quote's parts for display only (some sit outside the totals: read the totals, never the sum). `privacyCredits`, on some trends: credits charged only if the run needs a second attempt; in neither `expectedCredits` nor `holdCredits`; 0 when none can apply. |
 | `POST` | `/v1/trends/:slug/runs` | Start a run. Returns `202 { data: { jobId } }`; follow the job like any other (`GET /v1/jobs/:id`). Takes an `Idempotency-Key`: a repeat with the same key answers with the first run's job and starts nothing new. |
 | `GET` | `/v1/trends/runs` | Your trend runs, newest first: `{ data: TrendRun[], next }`. Query: `trend` (a slug), `cursor`, `limit` (1–60, default 30). A run stays readable after its trend moves on to a new version, is unpublished or is archived. |
 | `GET` | `/v1/trends/runs/:jobId` | One of your trend runs, in the same shape: `{ data: TrendRun }`. `404` for a job that is not your own trend run (another user's, a step inside another job, any other kind of job). |
@@ -8492,7 +8514,7 @@ The estimate and run body is
   same take [Full Quality](#full-quality) can finish at 1080p, only on a Nodaro
   Prism trend, whatever its `resolutions` list (leave `resolution` out or send
   `"480p"`; another is a `400` `validation_error`); `draft: true` on a Nodaro
-  Pulse or Flash trend is a `400` `draft_unsupported`.
+  Pulse, Wave, Wave Prime or Flash trend is a `400` `draft_unsupported`.
 - `sessionId`: one of your generation sessions. Accepted (one you may not
   use is still a `404`), but not yet applied: trend runs are not filed into
   sessions yet.
@@ -8530,7 +8552,7 @@ anything is charged:
 | `400` | `missing_slot` | A required slot has no images. (An optional slot left empty that nothing fills is not refused: it stays as in the original.) |
 | `400` | `unknown_slot` | `slots` names a key the trend does not have. |
 | `400` | `invalid_choice` | A chip the slot's kind does not take (a `coat` on a person, any chip on a location). |
-| `400` | `draft_unsupported` | `draft: true` on a trend whose engine has no draft (Nodaro Pulse, or a Flash trend). |
+| `400` | `draft_unsupported` | `draft: true` on a trend whose engine has no draft (Nodaro Pulse, Wave, Wave Prime or a Flash trend). |
 | `400` | `resolution_unsupported` | A `resolution` the trend does not offer (480p on a Nodaro Pulse trend; on a trend with `deliveredResolution`, a size not in its `resolutions`). The message names the sizes it offers. |
 | `400` | `too_many_images` | A Nodaro Pulse trend's run would send more than 10 pictures (yours, the slot's original look or the example's for slots you left empty, and the trend's own): send fewer per slot. |
 | `400` | `role_name_required` | A role of the trend has no name (the trend's own data; a trend's roles are always named). |
@@ -8593,11 +8615,10 @@ ran on (`trend.version`); `0` means none was used. On a version that hides its
 original, a run that used the example shown as the original has no `example`
 key.
 
-Each run carries its `engine` (`"nodaro-prism"` or `"nodaro-pulse"`) and
+Each run carries its selected `engine` id and
 `engineName`. A completed Nodaro Prism draft (a run made with
 `draft: true`) has `fullQualityUntil` (the end of its 7 days) and can be
-finished at [Full Quality](#full-quality). A plain run and every Nodaro
-Pulse run have `fullQualityUntil: null`.
+finished at [Full Quality](#full-quality). All plain runs have `fullQualityUntil: null`.
 
 A completed run whose video came back unchanged carries `unchanged`, with
 one English sentence to show the person, for example

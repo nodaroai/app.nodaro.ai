@@ -31,6 +31,7 @@ import { z } from "zod"
 import {
   CAST_SWAP_ENGINE_WHEN_OMITTED,
   castSwapEngineFrom,
+  videoRemakeChoiceOf,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
   type NodaroMotionEngine,
@@ -97,7 +98,7 @@ export const trendRunShape = {
   details: z.string().max(1000).optional().describe("The user's own words; mention a slot as {slot:<key>}."),
   preview: z.boolean().optional().describe("true = a 4 s preview (when the trend's previewSec is 4)."),
   resolution: z.enum(["480p", "720p", "1080p", "4k"]).optional().describe("One of get_trend's resolutions (with its deliveredResolution, the size delivered); default its first."),
-  draft: z.boolean().optional().describe("true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (a nodaro-pulse or Flash trend has none). Default false: plain."),
+  draft: z.boolean().optional().describe("true = a 480p draft that full_quality can finish at 1080p, whatever resolutions lists (only nodaro-prism supports drafts). Default false: plain."),
   preview_job_id: z.string().regex(JOB_ID_RE).optional().describe("For a full run: the job id of the user's own preview of this trend; it may carry the preview's settings over."),
 }
 
@@ -177,7 +178,8 @@ function originalView(v: unknown): Rec | undefined {
 }
 
 /** The trend's engine by its public id and name: Nodaro Prism when the route names none it knows. */
-function engineView(v: unknown): { engine: NodaroMotionEngine; engineName: string } {
+function engineView(v: unknown): { engine: NodaroMotionEngine | "nodaro-wave-prime"; engineName: string } {
+  if (v === "nodaro-wave-prime") return { engine: v, engineName: statedName(videoRemakeChoiceOf(v).name) }
   const engine = castSwapEngineFrom(v) ?? CAST_SWAP_ENGINE_WHEN_OMITTED
   return { engine: nodaroMotionEngineOf(engine), engineName: statedName(nodaroMotionEngineName(engine)) }
 }
@@ -351,7 +353,7 @@ export function registerTrendTools({ server, session, fastify }: RegisterTrendTo
         title: "Get Trend",
         description:
           "One trend: its original (the clip it recasts, or its first example if the trend hides it; previewStartSec), its slots (key, label, kind, required, hint, hintImageUrl, defaultImages (the role as in the original), emptyFill (if left out: default, example or original), chips the user may set, their defaults), " +
-          "its examples (the result video and the pictures each slot used; may be none), previewSec, engine (\"nodaro-prism\" or \"nodaro-pulse\") with its engineName and resolutions (default first; with deliveredResolution, the sizes delivered). Fill estimate_trend / run_trend `slots` by these keys and chips.",
+          "its examples (the result video and the pictures each slot used; may be none), previewSec, engine (including nodaro-wave and nodaro-wave-prime) with its engineName and resolutions (default first; with deliveredResolution, the sizes delivered). Fill estimate_trend / run_trend `slots` by these keys and chips.",
         inputSchema: {
           slug: z.string().regex(SLUG_RE).refine(notReserved, RESERVED).describe("The trend's slug (from list_trends)."),
         },

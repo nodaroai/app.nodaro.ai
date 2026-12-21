@@ -5,14 +5,17 @@
 import type { MediaProcessParams } from "@/lib/api"
 import type { MediaEditorParts, RatioId, Rect, Size } from "virtual:media-editor"
 
-/** The source's length the server takes when it stores it (`TREND_SOURCE_SECONDS`). */
+/** The selected model's allowed source length, checked again on draft save. */
+export interface SourceLimits { readonly min: number; readonly max: number }
+export const WAVE_SECONDS = { min: 2, max: 45 } as const
 export const SOURCE_SECONDS = { min: 4, max: 30 } as const
 
 /**
  * The longest cut asked for: the platform's re-encode comes out a few ms
- * longer than asked, and a 30.02 s file would be refused by the store.
+ * longer than asked, so allow one tenth for it at the model limit.
  */
-export const CUT_MAX_SEC = SOURCE_SECONDS.max - 0.1
+const cutMax = (limits: SourceLimits) => limits.max - 0.1
+export const CUT_MAX_SEC = cutMax(SOURCE_SECONDS)
 
 /** The shapes a source can be cropped to; Original keeps the whole frame. */
 export const SOURCE_RATIOS = ["original", "9:16", "16:9", "1:1", "4:3", "3:4"] as const satisfies readonly RatioId[]
@@ -31,9 +34,9 @@ export interface SourceEdit {
 /** A whole number of tenths: the strip's step, and what is sent. */
 export const tenth = (n: number): number => Math.round(n * 10) / 10
 
-/** What a clip opens on: the whole clip, or its first 30 s; no crop. */
-export function initialEdit(sec: number): SourceEdit {
-  return { startSec: 0, endSec: tenth(Math.min(sec, SOURCE_SECONDS.max)), ratio: "original", crop: null }
+/** What a clip opens on: the whole clip, or the longest allowed range; no crop. */
+export function initialEdit(sec: number, limits: SourceLimits = SOURCE_SECONDS): SourceEdit {
+  return { startSec: 0, endSec: tenth(Math.min(sec, limits.max)), ratio: "original", crop: null }
 }
 
 /** True when the edit keeps the whole clip uncropped. */
@@ -41,10 +44,10 @@ export function isNoEdit(edit: SourceEdit, sec: number): boolean {
   return edit.crop === null && edit.startSec <= 0.05 && edit.endSec >= sec - 0.05
 }
 
-/** True when the range is a length the store takes (4–30 s). */
-export function rangeFits(edit: SourceEdit): boolean {
+/** True when the range is a length the store takes. */
+export function rangeFits(edit: SourceEdit, limits: SourceLimits = SOURCE_SECONDS): boolean {
   const len = edit.endSec - edit.startSec
-  return len >= SOURCE_SECONDS.min - 0.05 && len <= SOURCE_SECONDS.max + 0.05
+  return len >= limits.min - 0.05 && len <= limits.max + 0.05
 }
 
 /**
@@ -71,14 +74,14 @@ export function cropFor(ratio: SourceRatio, natural: Size, fullRect: MediaEditor
  * The cut to ask the platform for, or null when the clip is stored as it is
  * (the whole clip, uncropped, and no longer than the store takes). The range
  * is sent whenever it is not the whole clip or the clip runs past the cap, so
- * the cut never comes out over 30 s.
+ * the cut never comes out over the cap.
  */
-export function cutRequest(sourceUrl: string, edit: SourceEdit, sec: number): MediaProcessParams | null {
+export function cutRequest(sourceUrl: string, edit: SourceEdit, sec: number, limits: SourceLimits = SOURCE_SECONDS): MediaProcessParams | null {
   const whole = edit.startSec <= 0.05 && edit.endSec >= sec - 0.05
-  if (edit.crop === null && whole && sec <= SOURCE_SECONDS.max) return null
-  const trimmed = !whole || sec > CUT_MAX_SEC
+  if (edit.crop === null && whole && sec <= limits.max) return null
+  const trimmed = !whole || sec > cutMax(limits)
   const startSec = tenth(edit.startSec)
-  const endSec = tenth(Math.min(edit.endSec, startSec + CUT_MAX_SEC))
+  const endSec = tenth(Math.min(edit.endSec, startSec + cutMax(limits)))
   return {
     sourceUrl,
     type: "video",

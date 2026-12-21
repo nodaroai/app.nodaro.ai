@@ -14,12 +14,14 @@
  * the trend offers no preview, and checked against the budget only while it
  * does.
  */
+import { SOURCE_SECONDS, WAVE_SECONDS } from "./components/source-intake/edit"
 import { LANGUAGES } from "@nodaro/shared/i18n"
 import { DEFAULT_VIDEO_MASK_PROVIDER } from "@nodaro/shared/media"
 import {
   CAST_SWAP_FACE_MASKING_BOUNDS,
   CAST_SWAP_FACE_MASKING_DEFAULTS,
   CAST_SWAP_ENGINE_WHEN_OMITTED,
+  castSwapEngineOfRun,
   CAST_SWAP_KLING_MAX_IMAGES,
   TREND_PROMPT_LIMITS,
 } from "@nodaro/shared/models"
@@ -54,6 +56,7 @@ import { normaliseShotList } from "./shot-list"
 import type {
   AdminTrendData,
   AdminTrendEngine,
+  AdminTrendModel,
   AdminTrendKlingLength,
   AdminTrendFaceMasking,
   AdminTrendFaceMaskingZone,
@@ -218,7 +221,7 @@ export interface TrendForm {
   /** As stored: undefined = the draft has none (masking off). */
   faceMasking: AdminTrendFaceMasking | undefined
   /** As stored: undefined = the draft names none (Seedance 2.5), so loading an old draft is no change. */
-  engine: AdminTrendEngine | undefined
+  engine: AdminTrendModel | undefined
   /** As stored: the trend runs on its engine's Flash choice (Nodaro Prism Flash, Nodaro Pulse Flash); undefined = the engine itself. */
   flash?: true
   /** As stored: undefined = none set ("cut-end"). Saved only while the engine is Kling 4. */
@@ -309,8 +312,16 @@ export function previewClipStatus(form: Pick<AdminTrendData, "source" | "preview
 }
 
 /** The engine a run of this form uses: its own, else Seedance 2.5 (the server's `engineOf`). */
-export function engineOfForm(form: Pick<TrendForm, "engine">): AdminTrendEngine {
+export function engineOfForm(form: Pick<TrendForm, "engine">): AdminTrendModel {
   return form.engine ?? CAST_SWAP_ENGINE_WHEN_OMITTED
+}
+
+export function trendBaseEngine(model: AdminTrendModel): AdminTrendEngine {
+  return castSwapEngineOfRun(model)!
+}
+
+export function sourceLimits(model: AdminTrendModel) {
+  return trendBaseEngine(model) === "happywan" ? WAVE_SECONDS : SOURCE_SECONDS
 }
 
 /** Only the keys that hold a number; undefined (the default margins) when none do; null (no margins) as it is. */
@@ -474,7 +485,7 @@ export function fromForm(form: TrendForm): TrendDraftBody {
     ...(form.previewPrePrompt.trim() ? { previewPrePrompt: form.previewPrePrompt } : {}),
     ...(form.faceMasking ? { faceMasking: cleanMasking(form.faceMasking) } : {}),
     ...(form.engine ? { engine: form.engine } : {}),
-    ...(form.flash === true ? { flash: true as const } : {}),
+    ...(form.flash === true && trendBaseEngine(engineOfForm(form)) !== "happywan" ? { flash: true as const } : {}),
     // Read only on Kling 4: kept out of a Seedance draft.
     ...(form.engine === "kling-4" && form.klingLength ? { klingLength: form.klingLength } : {}),
     ...(form.engine === "kling-4" && form.pulseAudio ? { pulseAudio: form.pulseAudio } : {}),
@@ -559,6 +570,7 @@ export function newSlot(kind: TrendSlotKind, slots: readonly Pick<AdminTrendSlot
 /** Keep the 4 s preview inside the clip after the clip changes. */
 export function clampPreview(start: number | null, durationSec: number | undefined): number | null {
   if (start === null || durationSec === undefined) return start
+  if (durationSec < PREVIEW_SECONDS) return null
   return Math.max(0, Math.min(start, Math.max(0, durationSec - PREVIEW_SECONDS)))
 }
 
@@ -612,6 +624,10 @@ export function formIssues(form: TrendForm): string[] {
     for (const issue of promptIssues(run.texts, " in the 4 s preview")) if (!out.includes(issue)) out.push(issue)
   }
   if (form.faceMasking) out.push(...clipPreparationIssues(form.faceMasking), ...maskingIssues(form.faceMasking), ...personMarkIssues(form))
+  const limits = sourceLimits(engineOfForm(form))
+  if (form.source && (form.source.durationSec < limits.min || form.source.durationSec > limits.max)) {
+    out.push(`Choose a source clip of ${limits.min}–${limits.max} s for this model.`)
+  }
   if (form.source && form.previewStart !== null && form.previewStart + PREVIEW_SECONDS > form.source.durationSec) {
     out.push(`The ${PREVIEW_SECONDS} s preview must fit inside the ${form.source.durationSec.toFixed(1)} s clip.`)
   }
@@ -777,6 +793,9 @@ const NEED_LABELS: Readonly<Record<string, string>> = {
   prismReferenceAudioPitch: "the Prism reference audio pitch shift",
   pulseReferenceAudio: "the Pulse reference audio",
   "kling-4": "Nodaro Pulse (Kling 4)",
+  happywan: "Nodaro Wave",
+  "nodaro-wave": "Nodaro Wave",
+  "nodaro-wave-prime": "Nodaro Wave Prime",
   fullQuality: "Full Quality",
   trendRun: "trend runs",
   castSwap: "Cast Swap",

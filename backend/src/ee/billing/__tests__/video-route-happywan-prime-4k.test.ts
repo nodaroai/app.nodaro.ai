@@ -101,6 +101,7 @@ const run = (resolution: string, extra: Record<string, unknown> = {}) => ({ prov
 /** Each 4K run the route never takes: 4K, HDR, and the 4K frames. */
 const FOUR_K_RUNS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
   ["4K", run("4k")],
+  ["Wave Prime Full", run("4k", { duration: -1, referenceTaskType: "edit", referenceVideoUrls: ["https://cdn.example/source.mp4"], aspectRatio: "adaptive" })],
   ["HDR", run("4k", { dynamicRange: "hdr" })],
   ["UHD", run("4k", { aspectRatio: "UHD" })],
   ["DCI", run("4k", { aspectRatio: "DCI" })],
@@ -209,6 +210,7 @@ describe("HappyWan Prime at 4K: the default provider's send", () => {
 
   it.each([
     ["4K", { resolution: "4k" }],
+    ["Wave Prime Full", { resolution: "4k", durationSec: -1, referenceTaskType: "edit", referenceVideoUrls: ["https://cdn.example/source.mp4"], aspectRatio: "adaptive" }],
     ["HDR", { resolution: "4k", dynamicRange: "hdr" }],
     ["UHD", { resolution: "4k", aspectRatio: "UHD" }],
     ["DCI", { resolution: "4k", aspectRatio: "DCI" }],

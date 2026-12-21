@@ -37,6 +37,7 @@ import { insertJobIdempotent } from "../lib/insert-job.js"
 import { voicedDialogueProvider } from "../lib/voiced-dialogue-model.js"
 import { judgeVoicesUnderLock } from "../lib/voice-lock.js"
 import { voiceNotAvailableBody } from "../lib/voice-policy.js"
+import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
 import { videoReferencesOverLimitProblem, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
@@ -797,7 +798,10 @@ export async function refuseEditSourceVideosPreHandler(
   if (problem) {
     return reply.status(400).send({ error: { code: "too_many_references", message: problem } })
   }
-  // A size the model renders only on a new clip (HappyWan Prime's 4K, decided 2026-12-19) is no edit's.
+  // Wave Prime Full sends its native 4K edit as a trusted worker child.
+  // Keep the public edit menu, workflow and direct requests at their existing sizes.
+  if (provider === "happywan-prime" && body.referenceTaskType === "edit" && videos === 1 &&
+      body.resolution === "4k" && trustedPluginParentJobId(req) !== undefined) return
   const sizeProblem = editResolutionProblem(provider, body.referenceTaskType, videos, body.resolution)
   if (sizeProblem) {
     return reply.status(400).send({ error: { code: "validation_error", message: sizeProblem } })

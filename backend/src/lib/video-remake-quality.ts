@@ -79,6 +79,9 @@ export function qualityFullOf(cs: PluginSupports["castSwap"] | undefined): Video
     if (!Array.isArray(list)) continue
     const kept: VideoRemakeDeliveredSize[] = []
     for (const size of list) {
+      if (choice === "nodaro-wave" || choice === "nodaro-wave-prime") {
+        if (cs?.waveModes !== true || size === "480p" || (size === "4k" && choice !== "nodaro-wave-prime")) continue
+      }
       if (isDeliveredSize(size) && !kept.includes(size)) kept.push(size)
     }
     if (kept.length > 0) out[choice] = kept.sort((a, b) => rank(a) - rank(b))
@@ -102,7 +105,7 @@ export function qualityOffered(cs: PluginSupports["castSwap"] | undefined, preci
   const out: VideoRemakeQualityOffered = {}
   for (const choice of ENGINE_CHOICES) {
     const sizes = (delivered[choice] ?? [])
-      .filter((e) => e.from !== undefined && upscaleStepOffered(choice, e.from, precise) && full[choice]?.includes(e.size) === true)
+      .filter((e) => e.from !== undefined && upscaleStepOffered(choice, e.from, precise, cs?.waveModes === true) && full[choice]?.includes(e.size) === true)
       .map((e) => e.size)
     if (sizes.length > 0) out[choice] = sizes
   }

@@ -81,7 +81,7 @@ export const nodaroMotionMotionSchema: z.ZodType<NodaroMotionMotion> = byEngineS
 /**
  * Per engine, why it takes no Flex setting (400 `flex_engine`: this Motion
  * setting, and the engine's Flex prompt parts), or null where it runs Flex
- * (`ENGINE_RUNS_FLEX`, the one fact). Nodaro Wave runs Precise only in this stage.
+ * (`ENGINE_RUNS_FLEX`, the one fact). Earlier Wave packages run Precise only.
  */
 export const FLEX_REFUSED_FOR: EngineEntryRefusals = refusedWhereNoFlex((name) => `${name} runs Precise only for now, so it takes no Flex settings.`)
 

@@ -74,5 +74,5 @@ export function useDefaultsSection(held: boolean) {
     </section>
   )
   // Saved in its stored form (DEFAULTS_SPEC: no engine left at its base), as a set saves it.
-  return { binding, changed, pending: mutation.isPending, save: () => binding.save(binding.draft), node }
+  return { waveModes: view?.styles["nodaro-wave"]?.includes("motion") === true, binding, changed, pending: mutation.isPending, save: () => binding.save(binding.draft), node }
 }

@@ -298,6 +298,23 @@ describe("an edit (decided 2026-12-09): held at the source + 1 s, charged what i
     expect(refVideoRunRendersRequestedLength("wan-3", "edit")).toBe(true)
   })
 
+  it.each([2, 4, 10, 45])("Wave edit pricing agrees at every native size for %i s", async (sec) => {
+    probe.durations.set(OUT, sec)
+    for (const provider of IDS) {
+      const inputHead = provider === "happywan" ? provider : "happywan-prime-ref-video"
+      for (const resolution of provider === "happywan" ? RESOLUTIONS : [...RESOLUTIONS, "4k"]) {
+        const input = row(inputHead, sec, resolution)
+        const expected = input + row(provider, sec, resolution)
+        const held = input + row(provider, Math.min(sec + 1, 45), resolution)
+        expect(heldEdit(provider, [sec], resolution)).toBe(held)
+        const args = { ...settleArgs(provider, [sec]), resolution }
+        expect(seedance2RefVideoExpectedBaseCredits({ ...args, outputDurationSec: 45, autoDuration: true })).toBe(expected)
+        const seconds = await seedance2RefVideoActualSeconds(args)
+        await expect(seedance2RefVideoActualBaseCredits(args, seconds)).resolves.toBe(expected)
+      }
+    }
+  })
+
   it("HappyWan 720p, a 10 s source: held 11 s out + the 10 s clip, both on its own ladder", () => {
     expect(heldEdit("happywan", [10])).toBe(row("happywan", 11) + row("happywan", 10))
   })

@@ -5,7 +5,7 @@
  *  - `dynamic_range` `sdr` | `hdr`, sent at 4K only (every 4K run says its range);
  *  - `aspect_ratio` gains `UHD` and `DCI`, at 4K only and never beside a
  *    first or last frame (they render 16:9 there);
- *  - an edit at 4K is refused: the model makes 4K clips, it does not edit at 4K.
+ *  - a Wave Prime Full edit keeps the adaptive edit shape at 4K.
  * Pure: no provider call.
  */
 import { describe, it, expect } from "vitest"
@@ -61,10 +61,10 @@ describe("HappyWan Prime at 4K: the request", () => {
     expect(input.aspect_ratio).not.toBe("UHD")
   })
 
-  it("an edit at 4K is refused before anything is sent; an edit below 4K is unchanged", () => {
+  it("sends a Wave Prime edit at native 4K SDR and keeps lower sizes unchanged", () => {
     const SOURCE = "https://example.com/input-video.mp4"
-    expect(() => buildWan3Request({ modelKey: "happywan-prime", prompt: "p", durationSec: -1, resolution: "4k", referenceVideoUrls: [SOURCE], referenceTaskType: "edit" }))
-      .toThrow(/does not edit a video at 4K/)
+    const native = buildWan3Request({ modelKey: "happywan-prime", prompt: "p", durationSec: -1, resolution: "4k", referenceVideoUrls: [SOURCE], referenceTaskType: "edit" })
+    expect(native.input).toMatchObject({ reference_task_type: "edit", reference_video_urls: [SOURCE], resolution: "4K", dynamic_range: "sdr", aspect_ratio: "adaptive", duration: -1 })
     const { input } = buildWan3Request({ modelKey: "happywan-prime", prompt: "p", durationSec: -1, resolution: "1080p", referenceVideoUrls: [SOURCE], referenceTaskType: "edit" })
     expect(input).toMatchObject({ reference_task_type: "edit", resolution: "1080P", aspect_ratio: "adaptive", duration: -1 })
     expect(input.dynamic_range).toBeUndefined()

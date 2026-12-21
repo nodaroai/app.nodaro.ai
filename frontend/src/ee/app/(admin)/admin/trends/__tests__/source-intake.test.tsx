@@ -102,6 +102,7 @@ vi.mock("../components/source-intake/youtube-player", () => ({
 import { toast } from "sonner"
 import { downloadVideoLink } from "@/lib/video-link-download"
 import { fetchMock, renderWith, resetRoutes, routes, sentTo, TREND_ID } from "./harness"
+import { WAVE_SECONDS } from "../components/source-intake/edit"
 import { SourceClipEditor } from "../components/SourceClipEditor"
 import { uploadLocalFile } from "../components/uploads"
 
@@ -208,6 +209,19 @@ describe("every source shows its range and shape before it is stored", () => {
     await waitFor(() => expect(sentTo(`POST ${BASE}/media`)).toEqual([{ url: LIBRARY, kind: "source" }]))
     expect(sentTo("POST /v1/media/process")).toEqual([])
     expect(sentTo("POST /v1/media/discard")).toEqual([])
+  })
+
+  it.each([2, 45])("keeps a whole %i s Wave clip without trimming it", async (sec) => {
+    renderWith(<SourceClipEditor limits={WAVE_SECONDS} trendId={TREND_ID} source={null} previewStart={null} onChange={vi.fn()} />)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText("Upload clip: URL"), `${LIBRARY}{Enter}`)
+    const step = await screen.findByRole("group", { name: "New source clip" })
+    loadVideo({ sec })
+    expect(fake.trimLimits.at(-1)).toEqual({ minSec: 2, maxSec: 45 })
+    expect(within(step).getByText(`range 0–${sec}`)).toBeInTheDocument()
+    await user.click(within(step).getByRole("button", { name: "Use this clip" }))
+    await waitFor(() => expect(sentTo(`POST ${BASE}/media`)).toEqual([{ url: LIBRARY, kind: "source" }]))
+    expect(sentTo("POST /v1/media/process")).toEqual([])
   })
 
   it("a clip over 30 s opens on its first 30 s, and its cut is capped at 29.9 s", async () => {

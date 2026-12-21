@@ -2711,7 +2711,7 @@ Use it to edit a video, to restyle a video, and for motion transfer or motion
 control on a whole clip: it keeps the clip's motion, camera and timing and
 changes what you ask (the cast, a prop, the place, the look or the art style).
 Your own words alone (`prePrompt` / `postPrompt`) are a valid change, and an
-art style (`direction`) is taken by Nodaro Prism only. `client.recast`
+art style (`direction`) is available on Prism and supported Wave variants. `client.recast`
 recreates a whole video from zero instead.
 
 ```ts
@@ -2903,14 +2903,25 @@ job's output in its `engine`.
 
 **Nodaro Wave** (`"nodaro-wave"`) and its choice **Nodaro Wave Prime**
 (`"nodaro-wave-prime"`) are offered only where the deployment has switched
-them on: `styleChoice()` then answers `"nodaro-wave"` in `engines` (always
-`"precise"`: it runs Precise only) and Nodaro Wave Prime in `choices` with
-`offered: true`. Anywhere else a `run()`, `estimate()`, `planRoles()` or
-`intent()` naming either is refused `503 engine_unavailable`, before anything
-is held. Nodaro Wave remakes a clip of 2 to 45 seconds in one take, Precise
-only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; no draft, no
-Full Quality, no art style. Nodaro Wave Prime is a faster choice of it at its
-own price (`estimate()` shows it), with the same sizes and limits.
+them on. Check `styleChoice()` for Wave in `engines` and for Prime’s
+`offered` under `choices["nodaro-wave"]`. An unavailable engine returns
+`503 engine_unavailable` before any credits are held.
+
+Both variants remake a whole clip or a selected part of **2–45 seconds inclusive**
+in one take, with up to 30 pictures. Neither takes a draft. On deployments
+with Wave modes, both support Precise (`"precise"`) and Flex (`"motion"`).
+Use `direction.style` for a preset or `direction.customStyle` for your own
+description. Either can be the only change, with `roles: []`. Read
+`engines`, `styleOnly`, `preciseArtStyle`, `preciseArtStyleAlone` and
+`customStyle` under `"nodaro-wave"` for both variants. Older deployments
+offer Precise only, without art styles or a quality selector.
+
+Read `resolutions` and `quality` separately under `"nodaro-wave"` and
+`"nodaro-wave-prime"`. Offer a quality selector only for sizes in `quality`.
+480p is Full only. At 720p and 1080p, Full renders at the requested size
+and Economy enlarges 480p and 720p respectively. At 4K (`"4k"`), Economy
+enlarges 1080p on both variants. Only Prime can render native 4K Full.
+Check the estimate for the chosen variant, size and quality.
 
 **Choices** (`styleChoice().choices`, `VideoRemakeChoiceOption[]` per engine
 offered here): each `{ id, kind, name, offered, resolutions, maxImages?,
@@ -3091,7 +3102,7 @@ const offerPreciseArtStyleAlone = preciseArtStyleAlone?.["nodaro-prism"] === tru
 ```
 
 **Style only** (`direction`): a Motion run (`style: "motion"`) on Nodaro
-Prism may take an art style, `direction: { style: "<id>" }`, an id of
+Prism and supported Wave variants may take an art style, `direction: { style: "<id>" }`, an id of
 the `style` picker catalog. With an art style and nothing to swap (no role
 with images and no fixed reference) the run is still accepted: the art style
 is its change, and a `prePrompt` or `postPrompt` is still added. It restyles
@@ -3124,7 +3135,7 @@ await client.videoRemake.run({
 ```
 
 **An art style on a Precise run** (`direction`): where `styleChoice()`
-answers `preciseArtStyle` `true` for the engine (Nodaro Prism only), a
+answers `preciseArtStyle` `true` for the engine (Prism or either Wave variant), a
 Precise run (no `style`, or `style: "precise"`) also takes an art style,
 `direction: { style: "<id>" }`, from the same catalog and refused the same way
 (`400 unknown_art_style`, `400 art_style_not_supported`). It may be quoted and
@@ -3148,8 +3159,7 @@ Pulse takes none (`400 art_style_needs_prism`, on a Precise run as on a Motion
 one).
 
 **A custom style** (`direction: { customStyle }`, `describeStyle()`): where
-`styleChoice()` answers `customStyle` `true` for the engine (Nodaro Prism
-only), a direct run takes the style in your own words in place of a catalog
+`styleChoice()` answers `customStyle` `true` for the engine (Prism or either Wave variant), a direct run takes the style in your own words in place of a catalog
 art style: `direction: { customStyle: "<text>" }`. Describe the visual style
 only: the medium (drawn, 3D-rendered or filmed), line, colour, lighting and
 texture; not who or what is in the video. At most 600 characters, never blank.
@@ -3617,6 +3627,12 @@ const { jobId, existing } = await client.videoRemake.fullQuality(draftJobId)
 
 ### `client.trends`
 
+`TrendEngine` includes the Video Remake engines and their choices. For Wave
+trends, `get()`, `estimate()` and run records identify `nodaro-wave` or
+`nodaro-wave-prime`. Show `engineName` and offer the sizes in `resolutions`.
+Both accept 2–45 second sources and neither accepts a draft. The trend author
+selects the engine. A run request cannot override it.
+
 Trends: ready-made Video Remake recipes. A trend is a short clip with slots (the
 people, pets, products and place you can replace); fill its slots with your own
 pictures and run it. **Cloud edition only**: these routes 404 on self-hosted
@@ -3684,8 +3700,8 @@ interface TrendCard {
 interface TrendDetail extends TrendCard {
   version: number
   previewSec: 4 | null                   // 4 when a 4 s preview run is offered
-  engine?: "nodaro-prism" | "nodaro-pulse" // TrendEngine: the engine every run uses (the trend's choice); absent = nodaro-prism
-  engineName?: string                   // "Nodaro Prism" | "Nodaro Pulse"
+  engine?: TrendEngine // TrendEngine: the engine every run uses (the trend's choice); absent = nodaro-prism
+  engineName?: string                   // display name of the selected engine or choice
   resolutions: ("480p" | "720p" | "1080p" | "4k")[] // default first; with deliveredResolution, the sizes a run is delivered at here (e.g. ["720p", "1080p", "4k"], as styleChoice() lists them for the trend's engine choice); without it nodaro-prism ["480p", "720p", "1080p"] (480p plain; a draft only with draft: true), nodaro-pulse ["720p", "1080p"]
   deliveredResolution?: true             // resolutions are the sizes a run is delivered at, and a run's resolution names the size it comes back at; absent = read as listed, as before
   original?: TrendOriginal               // the clip every run starts from, to show; absent only on a version without a display copy; the first example on a trend that hides its original
@@ -3714,7 +3730,7 @@ interface TrendRunRequest {
   details?: string      // ≤ 1,000 characters; mention a slot as {slot:<key>}
   preview?: boolean     // 4 s run, when previewSec is 4
   resolution?: "480p" | "720p" | "1080p" | "4k" // one of the trend's resolutions, default its first; else 400 resolution_unsupported ("4k" without deliveredResolution: 400 validation_error)
-  draft?: boolean       // default false (480p is plain); true = a 480p draft Full Quality can finish at 1080p, nodaro-prism only, whatever resolutions lists (resolution left out or "480p"); nodaro-pulse or a Flash trend: true = 400 draft_unsupported
+  draft?: boolean       // default false (480p is plain); true = a 480p draft Full Quality can finish at 1080p, nodaro-prism only, whatever resolutions lists (resolution left out or "480p"); other engines and choices reject drafts with 400 draft_unsupported
   sessionId?: string    // accepted (and checked), not yet applied: trend runs are not filed into sessions yet
   projectId?: string    // accepted, but not used by the run today
   previewJobId?: string // a full run: the jobId of your own completed preview of this trend (uuid; any other job is ignored)
@@ -3724,8 +3740,8 @@ interface TrendRunRequest {
 interface TrendEstimate {
   expectedCredits: number            // what the run is expected to be charged
   holdCredits: number                // what is reserved when it starts
-  engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was priced on, the trend's own; absent from an older server
-  engineName?: string                // its name: "Nodaro Prism" or "Nodaro Pulse"; absent from an older server
+  engine?: TrendEngine // the engine it was priced on, the trend's own; absent from an older server
+  engineName?: string                // its display name; absent from an older server
   breakdown: Record<string, number>  // the parts of the quote, for display (some sit outside the totals: read the totals)
   privacyCredits?: number            // on some trends: charged only if the run needs a second attempt; in neither total
                                      // (0 when none can apply)
@@ -3741,8 +3757,8 @@ interface TrendRun {
   details?: string
   preview: boolean; draft: boolean
   resolution: string                 // the size it asked for; once completed, the size its video was delivered at (a smaller one when the size asked for could not be finished)
-  engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was made on; absent = nodaro-prism
-  engineName?: string                   // "Nodaro Prism" | "Nodaro Pulse"
+  engine?: TrendEngine // the engine it was made on; absent = nodaro-prism
+  engineName?: string                   // display name of the selected engine or choice
   videoUrl: string | null; posterUrl: string | null  // once completed
   creditsCharged: number | null      // once settled, every step of the run included
   creditsHeld?: number | null        // the run's hold, its steps' included

@@ -1,11 +1,11 @@
-// The trend's source clip (4–30 s) and where its 4 s preview starts: scrub the
+// The trend's source clip and where its 4 s preview starts: scrub the
 // clip, mark the window, play it back. Runs edit the uploaded clip; users see
 // its display copy (a browser-safe MP4 and poster the platform makes when the
 // clip is stored), shown on the trend's page beside the examples.
 //
 // A new clip comes in by Upload or a library video's address; on a build with
 // the shared media editor also by a link (YouTube, TikTok, Instagram, X,
-// Facebook), and every new clip then shows its range (4–30 s) and shape before
+// Facebook), and every new clip then shows its range and shape before
 // it is stored (`source-intake/`). Without the editor this is the editor it
 // always was: the clip is stored as it comes.
 //
@@ -26,12 +26,14 @@ import { PREVIEW_SECONDS, clampPreview, formatSeconds, previewClipStatus } from 
 import { MediaPicker } from "./MediaPicker"
 import { uploadLocalFile } from "./uploads"
 import { mediaEditorParts } from "./source-intake/parts"
+import { SOURCE_SECONDS, type SourceLimits } from "./source-intake/edit"
 import { SourceIntake } from "./source-intake/SourceIntake"
 
 /** The shared media editor's parts, when this build has them (read once: a build decides it). */
 const EDITOR = mediaEditorParts()
 
 interface Props {
+  readonly limits?: SourceLimits
   readonly trendId: string
   readonly source: AdminTrendSource | null
   readonly previewStart: number | null
@@ -40,7 +42,7 @@ interface Props {
   readonly onChange: (next: { source: AdminTrendSource | null; previewStart: number | null }) => void
 }
 
-export function SourceClipEditor({ trendId, source, previewStart, previewClip, onChange }: Props) {
+export function SourceClipEditor({ limits = SOURCE_SECONDS, trendId, source, previewStart, previewClip, onChange }: Props) {
   const media = useTrendMedia(trendId)
   const [uploading, setUploading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -172,6 +174,7 @@ export function SourceClipEditor({ trendId, source, previewStart, previewClip, o
             <label className="flex min-h-9 items-center gap-2 text-sm">
               <Switch
                 aria-label="Offer a 4 s preview"
+                disabled={duration < PREVIEW_SECONDS}
                 checked={previewStart !== null}
                 onCheckedChange={(on) => onChange({ source, previewStart: on ? 0 : null })}
               />
@@ -232,12 +235,12 @@ export function SourceClipEditor({ trendId, source, previewStart, previewClip, o
       ) : (
         <p className="text-sm text-muted-foreground">
           {EDITOR
-            ? "No source clip yet. Upload one, paste a library video's URL or a video's link, then pick its 4–30 s and its shape."
-            : "No source clip yet. Upload one (4–30 s) or paste a library video's URL."}
+            ? `No source clip yet. Upload one, paste a library video's URL or a video's link, then pick its ${limits.min}–${limits.max} s and its shape.`
+            : `No source clip yet. Upload one (${limits.min}–${limits.max} s) or paste a library video's URL.`}
         </p>
       )}
       {EDITOR ? (
-        <SourceIntake parts={EDITOR} hasSource={source !== null} busy={busy} store={store} />
+        <SourceIntake limits={limits} parts={EDITOR} hasSource={source !== null} busy={busy} store={store} />
       ) : (
         <MediaPicker
           accept="video/*"

@@ -642,6 +642,9 @@ describe.each(Object.keys(DECLARED) as (keyof typeof DECLARED)[])("Video Remake 
       completed_at: "2026-10-26T10:01:00.000Z",
       usage_log_id: null,
     })
+    expect(toTrendRun(row("nodaro-wave-prime"), undefined, NO_RUN_CREDITS)).toMatchObject({
+      engine: "nodaro-wave-prime", engineName: "Nodaro Wave Prime", fullQualityUntil: null,
+    })
     const pulse = toTrendRun(row(RECORDED[gen].pulse), undefined, NO_RUN_CREDITS)!
     expect(pulse).toMatchObject({ engine: "nodaro-pulse", engineName: "Nodaro Pulse" })
     // Pulse has no Full Quality (Full Quality finishes a Prism draft only).

@@ -33,7 +33,7 @@
  * alternate route is asked about and what it is sent come from this one
  * builder.
  */
-import { applyVideoAudioToggle, editResolutionProblem, editTakesOneSourceVideo, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoHdrResolution, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
+import { applyVideoAudioToggle, editTakesOneSourceVideo, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoHdrResolution, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
 import { getModel, videoAspectRatioThatRenders } from "@nodaro/shared/model-catalog"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
@@ -195,11 +195,8 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   if (resolved.mode === "reference" && REFERENCE_TASK_TYPE_PROVIDERS(args.modelKey)
     && (resolved.referenceImageUrls.length > 0 || resolved.referenceVideoUrls.length > 0 || resolved.referenceAudioUrls.length > 0)) {
     if (declaresEdit(args.modelKey, args.referenceTaskType, resolved.referenceVideoUrls.length)) {
-      // Backstop: an edit never renders a size the model only generates at
-      // (HappyWan Prime's 4K); every route and the workflow run refuse it
-      // before the hold (`editResolutionProblem`).
-      const sizeProblem = editResolutionProblem(args.modelKey, args.referenceTaskType, resolved.referenceVideoUrls.length, args.resolution)
-      if (sizeProblem) throw new Error(sizeProblem)
+      // Public edit sizes are enforced at admission. A trusted Wave Prime
+      // child can also render a 4K edit with the same adaptive request.
       // The edit's own shape (the schema: `adaptive` and `-1` only): the
       // output follows the clip it edits (decided 2026-12-09).
       input.reference_task_type = "edit"

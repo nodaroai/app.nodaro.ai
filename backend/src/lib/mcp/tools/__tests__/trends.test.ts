@@ -171,6 +171,9 @@ describe("get_trend", () => {
   })
 
   it("hands back a Nodaro Pulse trend's engine and its resolutions, from any vocabulary; an unknown or missing engine reads as Prism", async () => {
+    const prime = { ...DETAIL, engine: "nodaro-wave-prime", engineName: "Nodaro Wave Prime" }
+    const stub = stubFastify({ "GET /v1/trends/dance-off": { statusCode: 200, body: { data: prime } } })
+    expect((await callTool(serverWith(stub.fastify), "get_trend", { slug: "dance-off" })).structuredContent).toEqual(prime)
     const lite = { ...DETAIL, engine: "nodaro-pulse", engineName: "Nodaro Pulse", resolutions: ["720p", "1080p"] }
     for (const answered of ["nodaro-pulse", "motion-lite", "kling-4"]) {
       const { fastify } = stubFastify({ "GET /v1/trends/dance-off": { statusCode: 200, body: { data: { ...lite, engine: answered } } } })

@@ -67,9 +67,7 @@ export function forcedStyles(style: NodaroMotionStyle | null | undefined): Nodar
 
 /**
  * Per engine, why its style cannot be forced (400 `style_engine`), or null
- * where it can (`ENGINE_RUNS_FLEX`, the one fact). Nodaro Wave runs Precise
- * only in this stage, so there is no style to force; people choosing
- * (`"user"`) is its only value.
+ * where it can (`ENGINE_RUNS_FLEX`, the one fact). Packages without waveModes cannot force a Wave style.
  */
 export const FORCED_STYLE_REFUSED_FOR: EngineEntryRefusals = refusedWhereNoFlex((name) => `${name} runs Precise only for now, so its style cannot be forced.`)
 

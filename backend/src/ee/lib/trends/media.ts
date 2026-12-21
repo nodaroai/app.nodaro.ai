@@ -95,7 +95,7 @@ export async function sha256OfFile(path: string): Promise<string> {
   return hash.digest("hex")
 }
 
-/** The most a trend file may weigh: a 30 s source clip, a result video, a picture. */
+/** The most a trend file may weigh: a 45 s source clip, a result video, a picture. */
 // The picture cap is shared with the trend builder, which offers a Topaz upscale only when its result fits it.
 export const TREND_MEDIA_MAX_BYTES: Record<TrendMediaKind, number> = { video: 500 * 1024 * 1024, image: TREND_PICTURE_MAX_BYTES }
 
@@ -191,8 +191,11 @@ export async function makeDisplayCopy(
   }
 }
 
-/** A trend's source clip: 4–30 s. */
+/** Trend Radar creates a default Prism draft. */
 export const TREND_SOURCE_SECONDS = { min: 4, max: 30 } as const
+
+/** Upload envelope before engine selection. The draft schema checks the chosen engine. */
+export const TREND_UPLOAD_SECONDS = { min: 2, max: 45 } as const
 
 /**
  * Copy `sourceUrl` into the trend's storage. `expect` is what it must be; for
@@ -308,7 +311,7 @@ export function upscaleResizeArgs(input: string, soundFrom: string, size: { widt
     // The upscaled picture, and the sound of the clip it was made from: Topaz may drop it.
     "-map", "0:v:0", "-map", "1:a:0?",
     "-vf", `scale=${w}:${h}:flags=lanczos,setsar=1`,
-    // Never longer than the clip it replaces (a source clip has a 30 s ceiling).
+    // Never longer than the clip it replaces (a source clip has a 45 s ceiling).
     "-t", maxSec.toFixed(3),
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", COMBINE_DELIVERY_CRF, "-movflags", "+faststart",
     ...(audio === "copy" ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]),
@@ -460,7 +463,7 @@ export async function storeUpscaledVideo(
       trendId,
       out,
       "video",
-      args.asSource ? { durationSec: TREND_SOURCE_SECONDS, display: true } : {},
+      args.asSource ? { durationSec: TREND_UPLOAD_SECONDS, display: true } : {},
     )
     const { width = made.width, height = made.height, durationSec = made.durationSeconds } = stored
     return {
@@ -624,7 +627,7 @@ export async function storeCroppedSource(
     if (!expected.some((e) => e.width === made.width && e.height === made.height)) {
       throw new TrendMediaError("media_unreadable", `The cropped clip came out at ${made.width}×${made.height}, not ${args.aspect}.`)
     }
-    const stored = await storeLocalTrendMedia(trendId, cropped, "video", { durationSec: TREND_SOURCE_SECONDS, display: true })
+    const stored = await storeLocalTrendMedia(trendId, cropped, "video", { durationSec: TREND_UPLOAD_SECONDS, display: true })
     const { width = made.width, height = made.height, durationSec = made.durationSeconds } = stored
     return { url: stored.url, width, height, durationSec, ...(stored.display ? { display: stored.display } : {}), ...(stored.sha256 ? { sha256: stored.sha256 } : {}) }
   } finally {
