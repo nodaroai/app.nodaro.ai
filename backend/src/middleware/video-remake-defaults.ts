@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify"
-import { nodaroMotionEngineFrom } from "@nodaro/shared/models"
+import { castSwapEngineOfRun, nodaroMotionEngineFrom } from "@nodaro/shared/models"
 import { getAppSettings, settingsReadFailed } from "../lib/app-settings.js"
 import { getPluginSupports } from "../lib/private-plugins/supports-registry.js"
 import { offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../lib/video-remake-defaults.js"
@@ -7,22 +7,34 @@ import { deliveredResolutionsOffered, type VideoRemakeResolutions, type VideoRem
 import { castSwapSpelling } from "../lib/video-remake-paths.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../lib/video-remake-quality.js"
 import { enginePreciseUpscale } from "../lib/video-remake-upscale-choice.js"
+import { videoRemakeOfferedIn } from "../lib/cast-swap-engines.js"
+import { requestStart, type VideoRemakeFormStart } from "../lib/video-remake-form-start.js"
+import { internalSecretMatches } from "../lib/internal-caller.js"
+import { firstHeaderValue } from "../lib/request-helpers.js"
+import { IMPORT_VIA_HEADER } from "../lib/import-via.js"
 
-const ROUTES = new Set(["/v1/cast-swap", "/v1/cast-swap/estimate", "/v1/cast-swap/intent"])
+const PLAN = "/v1/cast-swap/plan-roles"
+const ROUTES = new Set(["/v1/cast-swap", "/v1/cast-swap/estimate", "/v1/cast-swap/intent", PLAN])
 
 export function withVideoRemakeDefaults(
   body: Record<string, unknown>,
   defaults: VideoRemakeDefaults,
   resolutions: VideoRemakeResolutions,
   quality: VideoRemakeQualityOffered,
+  start?: VideoRemakeFormStart,
 ): Record<string, unknown> {
   if (body.trendRun !== undefined || body.clipKind === "previz") return body
-  const engine = body.engine === undefined ? "nodaro-prism" : nodaroMotionEngineFrom(body.engine)
+  const draft = body.draft === true || body.quality === "draft"
+  const selected = draft ? undefined : start
+  const engine = body.engine === undefined ? selected?.engine ?? "nodaro-prism" : nodaroMotionEngineFrom(body.engine)
   const entry = engine && defaults[engine]
   if (!engine || !entry) return body
   const additions: Record<string, unknown> = {}
-  if (body.style === undefined && entry.style !== undefined) additions.style = entry.style
-  if (body.draft !== true && body.quality !== "draft") {
+  // The earlier engine hook already normalized an explicit id. Only add an offered engine, in the same vocabulary.
+  if (body.engine === undefined && selected) additions.engine = castSwapEngineOfRun(engine)
+  const style = selected?.engine === engine ? selected.style : entry.style
+  if (body.style === undefined && style !== undefined) additions.style = style
+  if (!draft) {
     if (body.resolution === undefined && entry.resolution !== undefined) additions.resolution = entry.resolution
     const size = body.resolution ?? entry.resolution ?? resolutions[engine]?.[0]
     if (body.quality === undefined && entry.quality !== undefined && quality[engine]?.includes(size as VideoRemakeDeliveredSize)) {
@@ -35,16 +47,26 @@ export function withVideoRemakeDefaults(
 /** Both direct API spellings and the internal requests the MCP tools send use this hook before pricing. */
 export function registerVideoRemakeDefaultsHook(app: FastifyInstance): void {
   app.addHook("preValidation", async (req) => {
-    if (req.method !== "POST" || !ROUTES.has(castSwapSpelling(req.routeOptions?.url ?? ""))) return
+    const route = castSwapSpelling(req.routeOptions?.url ?? "")
+    if (req.method !== "POST" || !ROUTES.has(route)) return
     const body = req.body
     if (!body || typeof body !== "object" || Array.isArray(body)) return
     const settings = await getAppSettings()
     if (settingsReadFailed(settings)) return
     const cs = getPluginSupports().castSwap
+    // preValidation precedes the auth hook. Only trust the MCP marker on a verified internal request.
+    const mcp = req.headers[IMPORT_VIA_HEADER] === "mcp" && internalSecretMatches(firstHeaderValue(req.headers["x-internal-orchestrator-secret"]))
+    const start = requestStart(settings, mcp ? "mcp" : "api", videoRemakeOfferedIn(settings, cs).engines, cs)
+    if (route === PLAN) {
+      // The role planner takes an engine, never a style, quality or size.
+      const plan = body as Record<string, unknown>
+      if (start && plan.engine === undefined && plan.clipKind !== "previz") req.body = { ...plan, engine: castSwapEngineOfRun(start.engine) }
+      return
+    }
     const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs)
     const resolutions = deliveredResolutionsOffered(cs, precise)
     const quality = qualityOffered(cs, precise)
     const defaults = offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality)
-    req.body = withVideoRemakeDefaults(body as Record<string, unknown>, defaults, resolutions, quality)
+    req.body = withVideoRemakeDefaults(body as Record<string, unknown>, defaults, resolutions, quality, start)
   })
 }

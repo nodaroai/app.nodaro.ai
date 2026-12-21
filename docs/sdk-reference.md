@@ -2729,7 +2729,11 @@ previews(params?: { locale?: string }): Promise<VideoRemakePreview[]> // GET /v1
 sideBySide(jobId: string): Promise<VideoRemakeSideBySide> // POST /v1/video-remake/:jobId/side-by-side, free; "making" | "waiting" until "ready" { url, … }
 ```
 
-`styleChoice().defaults` lists the starting `style`, `quality`, and `resolution` for Prism and Pulse. `run()` and `estimate()` use the server defaults for fields you omit. Set the fields explicitly to pin a request to those choices.
+`run()`, `estimate()` and role planning use the [API engine default](./api-integration.md#13f-video-remake-cloud-edition) when you omit the engine.
+It starts at Wave where offered, with Prism as fallback and for drafts and 3D previs.
+For that engine an omitted style takes the API starting style (initially Precise on Wave).
+Pass the same engine and style to the quote and the run to keep them fixed.
+`styleChoice()` describes browser defaults. Admins can set API, browser and MCP defaults independently.
 
 `sideBySide`: each half is the result's size up to a 1080p picture's pixels (1920 × 1080, or 1080 × 1920 for a tall run); a larger result, such as a 4K one, is scaled down to that, its shape kept, and `width` / `height` are the file's. A developer app's token needs `jobs:read` and a `:write` or `:execute` scope (403 `insufficient_scope`); a signed-in session or personal API token is not scoped. A trend run has none for its runner (409 `side_by_side_unavailable`, `reason: "trend_run"`).
 
@@ -2755,7 +2759,7 @@ interface VideoRemakeParams {
   previewStart?: number            // seconds, default 0
   portionStart?: number            // a part of the clip: where it starts, seconds ≥ 0, with portionSec; where styleChoice() answers portion
   portionSec?: number              // the part's length in seconds (see A part of the clip below)
-  engine?: VideoRemakeEngineChoice    // "nodaro-prism" (default) | "nodaro-pulse", or where offered "nodaro-prism-flash" | "nodaro-pulse-flash",
+  engine?: VideoRemakeEngineChoice    // "nodaro-prism" | "nodaro-pulse", or where offered "nodaro-prism-flash" | "nodaro-pulse-flash",
                                       // "nodaro-wave" | "nodaro-wave-prime" (see below)
   style?: VideoRemakeStyle            // "precise" | "motion"; omitted uses the deployment default
   direction?: { style: string }    // an art style, a `style` picker id, nodaro-prism only: Flex (see Style only), or Precise where styleChoice() says so

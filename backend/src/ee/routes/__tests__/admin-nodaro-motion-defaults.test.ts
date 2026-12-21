@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase.js", () => ({
       const chain = {
         select: () => chain,
         eq: (_c: string, key: string) => {
-          expect(["video_remake_defaults", "video_remake_form_start"]).toContain(key)
+          expect(["video_remake_defaults", "video_remake_form_start", "video_remake_api_start", "video_remake_mcp_start"]).toContain(key)
           return { maybeSingle: async () => ({ data: key === "video_remake_defaults" ? h.row : null, error: null }) }
         },
         upsert: async (row: { key: string; value: unknown }) => {
@@ -210,6 +210,17 @@ describe("PUT /v1/admin/video-remake/defaults", () => {
 describe("new browser forms", () => {
   const url = "/v1/admin/video-remake/form-start"
   const start = { engine: "nodaro-wave", style: "precise" }
+  it("stores each client separately and never takes an arbitrary settings key", async () => {
+    const view = (await app.inject({ method: "GET", url: URL, headers: as })).json().data
+    expect([view.formStart, view.mcpStart, view.apiStart]).toEqual([start, start, start])
+    for (const surface of ["mcp", "api", "browser", "unknown"]) {
+      const formStart = { engine: "nodaro-pulse", style: "motion" }
+      const res = await app.inject({ method: "PUT", url, headers: as, payload: { surface, formStart } })
+      expect(res.statusCode).toBe(surface === "unknown" ? 400 : 200)
+    }
+    expect(h.upserts.map((row) => row.key)).toEqual(["video_remake_mcp_start", "video_remake_api_start", "video_remake_form_start"])
+  })
+
   const save = (formStart: unknown, headers: Record<string, string> = as) =>
     app.inject({ method: "PUT", url, headers, payload: { formStart } })
 

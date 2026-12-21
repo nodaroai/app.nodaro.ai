@@ -7401,9 +7401,9 @@ see The size delivered below), `draft` (off by default; `true` makes a
 use `resolution` + `draft`. The field-by-field shape is in the
 [SDK reference](./sdk-reference.md#clientvideoremake).
 
-**Engines.** `engine` chooses the engine: `"nodaro-prism"` (Nodaro Prism,
-the default when `engine` is left out) or `"nodaro-pulse"` (Nodaro
-Pulse). Prism delivers 720p (the default), 1080p or 4K, makes a 480p draft
+**Engines.** Choose `"nodaro-wave"` (Nodaro Wave, 2–45 seconds where offered),
+`"nodaro-prism"` (Nodaro Prism) or `"nodaro-pulse"` (Nodaro Pulse).
+Omitting `engine` uses the API setting below. Prism delivers 720p (the default), 1080p or 4K, makes a 480p draft
 with `draft: true`, and its Full Quality re-renders a draft's own take at
 1080p. Pulse makes a new take guided by the clip and your images: it delivers
 720p (the default), 1080p or 4K, with no draft (`draft: true` answers
@@ -7421,24 +7421,33 @@ SDK's `estimate()` answers the current id). Each
 engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
-**New browser forms.** Admin → Video Remake → New Video Remake forms sets
-the starting engine and style. Save these separately with **Save form defaults**
-(`PUT /v1/admin/video-remake/form-start`). Where the engine is offered,
-`GET /v1/video-remake/style-choice` includes an optional `formStart` such as
-`{"engine":"nodaro-wave","style":"precise"}`. New forms start on Wave in
-Precise by default and fall back to Prism when Wave is unavailable. A forced
-style still applies. An explicit engine link, a saved draft or a reused run
-keeps its selection. This browser setting has no effect on API, SDK or MCP
-requests, prices or which engines are offered.
+**Browser, MCP and API defaults.** In Admin → Video Remake → Video Remake defaults,
+save an engine and starting style separately for each client. Each starts at
+Nodaro Wave in Precise where offered. An unavailable default falls back to
+Prism and its own run defaults. Drafts and 3D previs use Prism when you omit
+the engine. Explicit choices still follow availability and forced-style rules.
 
-**Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
-quality, and resolution for Prism and Pulse (and Nodaro Wave, where it is
-offered). `GET /v1/video-remake/style-choice`
-returns them in `defaults` by engine ID. Direct runs and estimates, including
-SDK and MCP calls, use these defaults for omitted fields. With no saved run defaults, Prism starts in Flex
-(`"motion"`) and Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
-where both Quality modes are offered. Pass a field explicitly to choose a
-different value, subject to the existing forced-style rules.
+- **API** applies to direct API and SDK requests, including role planning,
+  intent checks, estimates and runs. Planning uses only the engine. An
+  omitted style uses the API starting style when you name the API default
+  engine too. For example, with the initial settings, both an omitted engine
+  and `"engine": "nodaro-wave"` use Wave Precise. Pass `"style": "motion"`
+  for Flex. Send the same explicit choices to quote and run to keep them fixed.
+- **MCP** applies to `video_remake` and to `modify_video` when it quotes a
+  remake. Its selection is independent of the direct API setting.
+- **Browser** applies to new forms. The optional `formStart` from
+  `GET /v1/video-remake/style-choice` describes the browser selection.
+  Engine links, saved drafts and reused runs retain explicit choices.
+
+An admin saves one selection with `PUT /v1/admin/video-remake/form-start`,
+for example `{"surface":"mcp","formStart":{"engine":"nodaro-wave","style":"precise"}}`.
+The surface is `browser` (also when omitted), `mcp` or `api`.
+These settings do not enable engines or change their rates.
+
+**Run defaults.** The per-engine style applies when you pick another engine.
+Quality and resolution defaults apply across clients. Quality applies only
+at sizes with both modes. The browser's `style-choice` response lists these
+in `defaults` with its own selected engine's starting style.
 
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
 and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`

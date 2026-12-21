@@ -284,7 +284,7 @@ describe("modify_video lists the engines where video_remake is offered", () => {
   it("first among the models, in the description and the model argument", async () => {
     const { description, model } = await modelText(stubFastify({}).fastify)
     expect(model).toContain("Options: nodaro-prism, nodaro-pulse, ")
-    expect(model).toContain("No model: a Video Remake quote on `nodaro-prism` (nothing runs)")
+    expect(model).toContain("No model: a Video Remake quote on the configured MCP default, falling back to `nodaro-prism` (nothing runs)")
     expect(model).not.toContain("Default `seedance-2-5`")
     // Video Remake first, as the recommended way; then the models that run at once.
     const recommended = description.indexOf("**Recommended: Video Remake**")

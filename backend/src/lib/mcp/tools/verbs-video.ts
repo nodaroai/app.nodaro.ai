@@ -1783,7 +1783,11 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
   // The engines offered here only (lib/cast-swap-engines.ts, resolved with the sizes); a call that names another is
   // still read as Video Remake's, and refused by its quote (engine_unavailable).
   const remakeEngines = videoRemakeOffered(session) ? videoRemakeOfferedOf(videoRemakeSizes).engines : []
-  const REMAKE_ENGINE_WHEN_NO_MODEL: (typeof NODARO_MOTION_ENGINES)[number] = "nodaro-prism"
+  const remakeStart = videoRemakeSizes?.start
+  const REMAKE_ENGINE_WHEN_NO_MODEL = remakeStart?.engine ?? "nodaro-prism"
+  const defaultEdit = remakeStart
+    ? "`" + remakeStart.engine + "` in " + (remakeStart.style === "motion" ? "Flex" : "Precise")
+    : "the configured MCP default, falling back to `nodaro-prism`"
   // The sizes this tool's own models take; Video Remake's engines also deliver 4K, listed only where they are offered.
   // Seedance 2.5 renders 4K too (decided 2026-11-25), and reads 2160p / uhd as 4k (decided 2026-11-27).
   // Video Remake's engines' sizes are named as video_remake names them (lib/mcp/video-remake-sizes.ts): never one this
@@ -1808,14 +1812,14 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         (remakeEngines.length
           ? "**Recommended: Video Remake** to edit, modify or restyle a clip — models " +
             `${remakeEngines.map((engine) => `\`${engine}\``).join(" / ")}, Nodaro's own, and what a call that names ` +
-            "no model gets (on `nodaro-prism`). Nodaro Prism keeps the clip's motion, " +
+            "no model gets (on " + defaultEdit + "). Nodaro Prism keeps the clip's motion, " +
             "camera and timing and changes what you ask: the cast, a prop, the place, " +
             "the look. " +
             (remakeEngines.includes("nodaro-pulse") ? "Nodaro Pulse: the lighter engine; no art style. " : "") +
             (remakeEngines.includes("nodaro-wave") ? `Nodaro Wave: a 2-45 s clip${videoRemakeSizes?.waveModes ? "" : "; no art style"}. ` : "") +
             "Such a call " +
             "returns the PRICE QUOTE only and runs nothing: once the user accepts, run " +
-            "it with `video_remake` and `confirm: true` (clip 4-30s). For a new art " +
+            "it with `video_remake` and `confirm: true` (" + (videoRemakeSizes?.waveModes ? "Wave 2-45s, other engines 4-30s" : "clip 4-30s") + "). For a new art " +
             "style (anime, claymation, …) or reference images call `video_remake` itself.\n\n" +
             "**Direct edit, runs at once** — name one of these models:\n"
           : "**Models**:\n") +
@@ -1837,7 +1841,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             (remakeEngines.length
-              ? "No model: a Video Remake quote on `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. "
+              ? "No model: a Video Remake quote on " + defaultEdit + " (nothing runs); name `seedance-2-5` for an edit that runs at once. "
               : "Default `seedance-2-5`. ") +
             `Options: ${[...remakeEngines, ...V2V_LISTED_MODELS].join(", ")}. ` +
             "An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping " +
@@ -1895,7 +1899,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       const withheld = namedEngine || !args.model ? await videoRemakeRefusal(session) : undefined
       // A call that names no model: Video Remake where it is offered, else the Seedance edit below.
       const byDefault = !args.model && !withheld
-      const remakeEngine = namedEngine ?? (byDefault ? REMAKE_ENGINE_WHEN_NO_MODEL : undefined)
+      const implicit = args.draft === true ? "nodaro-prism" : REMAKE_ENGINE_WHEN_NO_MODEL
+      const remakeEngine = namedEngine ?? (byDefault ? implicit : undefined)
       // Said with every answer of a call that named no model, so it is never left without a way on.
       const instead = byDefault ? ` ${DIRECT_EDIT_INSTEAD}` : ""
       if (remakeEngine) {
@@ -1944,6 +1949,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           roles: [],
           post_prompt: args.prompt,
           engine: remakeEngine,
+          ...(args.draft !== true && remakeStart?.engine === remakeEngine ? { style: remakeStart.style } : {}),
           ...(args.resolution ? { resolution: args.resolution as (typeof VIDEO_REMAKE_DELIVERED_SIZES)[number] } : {}),
           ...(args.draft !== undefined ? { draft: args.draft } : {}),
         }

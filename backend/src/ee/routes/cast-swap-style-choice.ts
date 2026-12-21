@@ -240,7 +240,7 @@ import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
 import { engineLongClips, engineTakesPortion, engineTakesShortClips } from "../../lib/video-remake-portion.js"
 import { engineMotionRoute, type VideoRemakeMotionRouteLive } from "../../lib/video-remake-motion-route.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../../lib/video-remake-quality.js"
-import { BASE_FORM_START, type VideoRemakeFormStart } from "../../lib/video-remake-form-start.js"
+import { configuredStart, offeredStart, type VideoRemakeFormStart } from "../../lib/video-remake-form-start.js"
 import { ENGINE_RUNS_FLEX, offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../../lib/video-remake-defaults.js"
 import {
   deliveredResolutionsOffered,
@@ -385,11 +385,11 @@ function answer(
   const here = offered.engines
   const styles = onlyOffered(withEngineStyleFacts(engines), here)
   // Never name an unavailable engine. Older clients continue to read only run defaults.
-  const forced = formStart && styles[formStart.engine]
-  const start = formStart && here.includes(formStart.engine) ? {
-    engine: formStart.engine,
-    style: forced === "flex" ? "motion" : forced === "precise" ? "precise" : formStart.style,
-  } : undefined
+  const start = formStart && offeredStart(formStart, here, styles)
+  // Browser clients also read this map when an explicit engine link omits the style.
+  const browserDefaults = defaults && start
+    ? { ...defaults, [start.engine]: { ...defaults[start.engine], style: start.style } }
+    : defaults
   return {
     engines: withPreviousEngineIds(styles),
     ...(start ? { formStart: start } : {}),
@@ -405,7 +405,7 @@ function answer(
     resolutions: onlyOfferedChoices(resolutions, offered),
     quality: onlyOfferedChoices(quality, offered),
     choices: choicesOf(offered, resolutions, flash),
-    ...(defaults ? { defaults } : {}),
+    ...(browserDefaults ? { defaults: browserDefaults } : {}),
     portion: clipLength.portion,
     shortClips: clipLength.shortClips,
     // A fresh record in every answer: a caller's change to one never reaches the next.
@@ -472,7 +472,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       clipLength,
       motionRoute,
       offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality, offered.engines),
-      settings.video_remake_form_start ?? BASE_FORM_START,
+      configuredStart(settings, "browser"),
     ),
   )
 }

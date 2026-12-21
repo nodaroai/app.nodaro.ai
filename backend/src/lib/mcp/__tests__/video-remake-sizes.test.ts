@@ -61,13 +61,13 @@ describe("resolveVideoRemakeSizes", () => {
     expect(here).toMatchObject({ kind: "delivered", resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-prism-flash": ["720p"] } })
   })
 
-  it("is the engine's own sizes where the engine does not deliver resolutions, reading no settings", async () => {
+  it("is the engine's own sizes where the engine does not deliver resolutions, reading the MCP selection once", async () => {
     setPluginSupports({ castSwap: { ...TAKES, deliveredResolution: false } } as never)
     expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine", offered: BOTH })
     _resetPluginSupportsForTests()
     // No engine package: Nodaro Prism alone runs (and is named).
     expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine", offered: { engines: ["nodaro-prism"], choices: [] } })
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("is unread where the settings cannot be read, and never throws", async () => {
@@ -79,11 +79,11 @@ describe("resolveVideoRemakeSizes", () => {
     expect(await resolveVideoRemakeSizes()).toEqual({ kind: "unread", offered: BOTH })
   })
 
-  it("reads no settings where no Prism-family step is declared", async () => {
+  it("reads only the MCP selection where no Prism-family step is declared", async () => {
     setPluginSupports({ castSwap: { engines: TAKES.engines, deliveredResolution: true, deliveredResolutions: { "nodaro-pulse": DELIVERED["nodaro-pulse"] } } } as never)
     const here = await resolveVideoRemakeSizes()
     expect(here).toMatchObject({ kind: "delivered", resolutions: { "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism": ["480p", "720p", "1080p"] } })
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("is undefined off Nodaro Cloud (the tool is not registered there)", async () => {
@@ -137,6 +137,13 @@ describe("the words", () => {
     // Offered without Nodaro Pulse: Pulse and its Flash choice are named nowhere.
     const prismOnly = { engines: ["nodaro-prism"], choices: ["nodaro-prism-flash"] } as const
     expect(videoRemakeResolutionArg({ ...all!, offered: prismOnly })).not.toContain("pulse")
+  })
+
+  it("keys registered MCP tools by their own default engine and style", () => {
+    const kind = "engine" as const
+    const precise = videoRemakeSizesShape({ kind, start: { engine: "nodaro-wave", style: "precise" } })
+    expect(precise).not.toEqual(videoRemakeSizesShape({ kind, start: { engine: "nodaro-wave", style: "motion" } }))
+    expect(precise).not.toEqual(videoRemakeSizesShape({ kind, start: { engine: "nodaro-prism", style: "precise" } }))
   })
 
   it("the shape tells every answer apart, what is offered included", () => {

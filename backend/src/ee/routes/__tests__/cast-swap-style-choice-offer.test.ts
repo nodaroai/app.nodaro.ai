@@ -159,14 +159,14 @@ describe("GET /v1/video-remake/style-choice with nothing listed", () => {
 })
 
 describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
-  it("honors the saved form choice, forced styles and deployment availability without changing run defaults", async () => {
+  it("honors the saved form choice, forced styles and deployment availability including links to the selected engine", async () => {
     setPluginSupports({ castSwap: { ...WAVE_CASTSWAP, waveModes: true } as never })
     const read = async () => JSON.parse((await inEnvironment("staging", answer)).body)
     const formStart = { engine: "nodaro-pulse", style: "motion" }
     h.settings = { ...NO_ROWS, video_remake_form_start: formStart }
     const pulse = await read()
     expect(pulse.formStart).toEqual(formStart)
-    expect(pulse.defaults["nodaro-pulse"].style).toBe("precise")
+    expect(pulse.defaults["nodaro-pulse"].style).toBe("motion")
     h.settings = { ...h.settings, nodaro_motion_style: { "nodaro-pulse": "precise" } }
     expect((await read()).formStart.style).toBe("precise")
     h.settings = { ...h.settings, video_remake_form_start: { engine: "nodaro-wave", style: "motion" } }
@@ -191,7 +191,7 @@ describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
       const body = JSON.parse((await inEnvironment("staging", answer)).body)
       expect(body.engines["nodaro-wave"]).toBe(waveModes ? "user" : "precise")
       expect(body.formStart).toEqual({ engine: "nodaro-wave", style: "precise" })
-      expect(body.defaults["nodaro-wave"].style).toBe(waveModes ? "motion" : "precise")
+      expect(body.defaults["nodaro-wave"].style).toBe("precise")
       for (const key of ["styleOnly", "preciseArtStyle", "preciseArtStyleAlone", "customStyle"]) {
         expect(body[key]["nodaro-wave"]).toBe(waveModes)
         expect(body[key]["nodaro-wave-prime"]).toBeUndefined()

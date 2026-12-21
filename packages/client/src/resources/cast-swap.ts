@@ -13,8 +13,8 @@ import type { NodaroClientCore } from "../core.js"
  * video then fails. It adds about a minute, and falls back to your own
  * pictures for a role it could not prepare. Locations are not prepared.
  *
- * Engines: a run is made on Nodaro Prism (`engine` left out, or
- * `"nodaro-prism"`), Nodaro Pulse (`"nodaro-pulse"`) or, where the deployment
+ * Omitting the engine uses the configured API default. Choose Nodaro Prism
+ * (`"nodaro-prism"`), Nodaro Pulse (`"nodaro-pulse"`) or, where the deployment
  * has switched it on, Nodaro Wave (`"nodaro-wave"`). Prism renders
  * 480p (the default; plain unless `draft: true`), 720p or 1080p. Pulse renders
  * 720p (its default) or 1080p and makes a new take guided by the clip and
@@ -74,8 +74,8 @@ import type { NodaroClientCore } from "../core.js"
  */
 
 /**
- * The engine a Video Remake run is made on, by its public id. Left out =
- * `"nodaro-prism"`.
+ * The public engine id. Omitting it uses the API default, initially Wave where offered.
+ * Prism is the fallback and the default for drafts and 3D previs.
  *
  * - `"nodaro-prism"` (Nodaro Prism): delivered at 720p (the default), 1080p
  *   or 4K (see {@link VideoRemakeResolution}); `draft: true` makes a 480p
@@ -409,8 +409,8 @@ export interface VideoRemakeParams {
   portionSec?: number
   /**
    * The engine (see {@link VideoRemakeEngine}), or where it is offered a
-   * choice beside it (see {@link VideoRemakeChoiceId}). Default
-   * `"nodaro-prism"`. The job records it in `input_data.engine`, and a
+   * choice beside it (see {@link VideoRemakeChoiceId}). Omitted uses
+   * the configured API default. The job records it in `input_data.engine`, and a
    * completed job's output in its `engine`. The ids an older client sent
    * ({@link VideoRemakeEngineLegacyId}) are still accepted.
    */
@@ -846,7 +846,7 @@ export interface VideoRemakePlanRolesParams {
   prompt?: string
   /** 1–30 public http(s) images (PNG, JPEG, WebP or GIF, at most 10 MB each): the loose reference pictures, in the order the person gave them. */
   images: string[]
-  /** The engine the run will use (default Nodaro Prism). Nodaro Pulse sends fewer images, so more may come back unresolved. */
+  /** The engine the run will use (defaults to the API selection). Nodaro Pulse sends fewer images, so more may come back unresolved. */
   engine?: VideoRemakeEngine | VideoRemakeEngineLegacyId
   /** The roles the caller already has, as a run takes them: never changed or repeated, and counted against the limits. */
   roles?: VideoRemakeRole[]
@@ -1460,7 +1460,9 @@ export interface VideoRemakeStyleChoice {
    * server: treat it as `{}`.
    */
   resolutions?: Partial<Record<VideoRemakeEngineChoice, VideoRemakeResolution[]>>
-  /** Defaults used by direct runs and estimates when the caller leaves a field out. */
+  /** Browser selection where its engine is available. The API and MCP may have different defaults. */
+  formStart?: { engine: VideoRemakeEngine; style: VideoRemakeStyle }
+  /** Per-engine defaults as displayed in the browser. Send explicit choices to pin API estimates and runs. */
   defaults?: Partial<Record<VideoRemakeEngine, {
     style?: VideoRemakeStyle
     quality?: VideoRemakeQuality

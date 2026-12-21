@@ -131,6 +131,19 @@ describe("modify_video and Nodaro Wave", () => {
     expect(calls).toEqual([])
   })
 
+  it("quotes Wave Precise without a model and pins the selection for confirmation, except for drafts", async () => {
+    declare({ ...WITH_WAVE, waveModes: true })
+    h.offer = LISTED_HERE
+    const { fastify, calls } = stubFastify()
+    const server = await serverWith(fastify)
+    const res = await callTool(server, "modify_video", { prompt: "night", video_url: CLIP })
+    expect(calls[0]!.payload).toMatchObject({ engine: "happywan", style: "precise" })
+    expect(res.structuredContent).toMatchObject({ videoRemake: { arguments: { engine: "nodaro-wave", style: "precise" } } })
+    await callTool(await serverWith(fastify), "modify_video", { prompt: "night", video_url: CLIP, draft: true })
+    expect(calls[1]!.payload).toMatchObject({ engine: "seedance-2-5", draft: true })
+    expect((await modelText()).model).toContain("nodaro-wave")
+  })
+
   it("where offered, it is quoted through video_remake's estimate as its internal id", async () => {
     declare(WITH_WAVE)
     h.offer = LISTED_HERE
