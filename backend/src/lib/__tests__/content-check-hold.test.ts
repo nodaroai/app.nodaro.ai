@@ -416,8 +416,15 @@ describe("reads", () => {
   })
 })
 
+// The sweep takes NOW, but the copy step checks expiry against Date.now().
+// Keep pending records live for both steps regardless of the test date.
+const NOW = Date.parse("2026-12-20T12:00:00Z")
+function useSweepClock() {
+  vi.spyOn(Date, "now").mockReturnValue(NOW)
+}
+
 describe("sweepHeldContentCheckFiles", () => {
-  const NOW = Date.parse("2026-12-20T12:00:00Z")
+  beforeEach(useSweepClock)
   const KEY_A = `held/content-check/${JOB}/${"a".repeat(32)}/${JOB}.mp4`
   const KEY_B = `held/content-check/${OTHER_JOB}/${"b".repeat(32)}/${OTHER_JOB}.png`
   const STALE = new Date(NOW - HELD_PENDING_GRACE_MS - 1).toISOString()
@@ -550,7 +557,7 @@ describe("sweepHeldContentCheckFiles", () => {
 })
 
 describe("one runner at a time (the claim)", () => {
-  const NOW = Date.parse("2026-12-20T12:00:00Z")
+  beforeEach(useSweepClock)
   const KEY_A = `held/content-check/${JOB}/${"a".repeat(32)}/${JOB}.mp4`
   const STALE = new Date(NOW - HELD_PENDING_GRACE_MS - 1).toISOString()
 
