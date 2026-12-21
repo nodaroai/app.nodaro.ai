@@ -64,8 +64,16 @@ function renamedNote(renamed: readonly Renamed[]): string {
   return `${each}. ${renamed.length === 1 ? "Its" : "Each one's"} own file name reads as a web address, which the editor does not show.`
 }
 
+/**
+ * What to do about a file the tool does not find. One answer for an id that names nothing and for a file the person
+ * did not make or upload (no hint which), and never a loop back to the same call: such a file can only be added by
+ * the person.
+ */
+export const NOT_FOUND_RECOVERY =
+  "The editor takes only files the person made or uploaded. A file saved from someone else's work, or an older extracted or converted file, cannot be added by an app: ask the person to add it in the editor themselves, or extract or convert it again. Leave out the ids that were not found."
+
 const REASON_TEXT: Readonly<Record<EditorMediaRefusal["reason"], string>> = {
-  not_found: "no file with this id in your account",
+  not_found: "no file with this id that you made or uploaded",
   no_media_yet: "this generation has no image, video or audio (yet)",
   not_media: "only images, videos and audio can go on the timeline",
 }
@@ -162,7 +170,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
       title: "Editor: Add Media",
       description:
         `Add files from the person's Nodaro media to the editor: 1–${MAX_ADD_ITEMS} asset ids (uploads from browse_uploads, or finished generations by their job id). ` +
-        "Only your own account's files, named by id; never an address. place puts them on the timeline at place.at_seconds (on place.track_id, or a new track above or below); without it they only join the project's media. " +
+        "Only files the person made or uploaded (one saved from someone else's work is not found), named by id; never an address. place puts them on the timeline at place.at_seconds (on place.track_id, or a new track above or below); without it they only join the project's media. " +
         "The tab adds them in the background: the answer has a request_id; call get_editor_session and read media_adds for it until each item is added or placed (with its media_id) or failed. " +
         "If the outcome is unclear, read media_adds before sending the files again. Free.",
       inputSchema: {
@@ -204,7 +212,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
           onlyNotMedia ? 422 : 404,
           onlyNotMedia ? "unsupported_media" : "asset_not_found",
           `Nothing was added: ${resolved.refused.map((r) => `${r.assetId} (${REASON_TEXT[r.reason]})`).join("; ")}.`,
-          onlyNotMedia ? "Choose image, video or audio files, then send them again." : "Check the ids with browse_uploads or get_asset, then send the files again.",
+          onlyNotMedia ? "Choose image, video or audio files, then send them again." : NOT_FOUND_RECOVERY,
           { refused: resolved.refused },
         )
       }

@@ -1139,7 +1139,12 @@ describe("extract-youtube-audio handler", () => {
     await handler(job as never, makeCtx())
 
     // The import rights ride along: the job's owner, the confirmation its route put in the job data.
-    expect(mocks.mockExtractYouTubeAudioWithMeta).toHaveBeenCalledWith("https://youtube.com/watch?v=abc", { userId: "user-1", confirmationId: null, lane: "route", requestId: "job-1", via: null, appId: null, authorizationId: null })
+    expect(mocks.mockExtractYouTubeAudioWithMeta).toHaveBeenCalledWith(
+      "https://youtube.com/watch?v=abc",
+      { userId: "user-1", confirmationId: null, lane: "route", requestId: "job-1", via: null, appId: null, authorizationId: null },
+      // The audio is the job's result: stored at the job's own slot, charged to its owner.
+      { deliverFor: { jobId: "job-1", userId: "user-1" } },
+    )
   })
 
   it("passes the confirmation the route put in the job data to the extractor, which spends it at the fetch under the job's id", async () => {
@@ -1153,7 +1158,7 @@ describe("extract-youtube-audio handler", () => {
       via: null,
       appId: null,
       authorizationId: null,
-    })
+    }, { deliverFor: { jobId: "job-1", userId: "user-1" } })
     // extract-youtube-audio outputs raw audioUrl — keeps direct markJobCompleted (not via finalize).
     // The length rides beside it so the caller can record it ON the node.
     expect(mocks.mockMarkJobCompleted).toHaveBeenCalledWith("job-1", expect.objectContaining({

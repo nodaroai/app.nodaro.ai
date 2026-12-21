@@ -10,9 +10,43 @@
  * read the same (`not_found`): the answer says nothing about files that are not
  * the caller's. A file in the Trash, or under a content restriction, is not
  * found either.
+ *
+ * ONLY FILES THE PERSON MADE OR UPLOADED (decided 2026-12-20), the rule a
+ * connected app's project save holds the media it adds to
+ * (`ee/lib/editor-projects/own-media.ts`). A row of the caller's says where a
+ * file is, not whose it is: an `assets` row can be a library save that only
+ * records another person's file, and a generation's output can repeat an
+ * address its input named. So the address each resolved row gives is judged
+ * by the platform's writer proof (`judgeUrlsForRecording`,
+ * lib/key-ownership.ts): a file one of the caller's jobs made, one in their
+ * own upload folder, or one whose storing row is theirs. A library save of
+ * their own generation passes (its key names their job); one of anyone
+ * else's file does not. The address is read against the hosts the editor
+ * session route reads it against (`ownStorageHosts`), and anything but a file
+ * proven theirs (one off this storage included) is `not_found`, the answer an
+ * id that names nothing gets. The editor is handed the address as judged: the
+ * canonical address of the key proven theirs (`answer.url`), never the stored
+ * spelling, so what was judged and what the tab fetches are the same.
+ *
+ * What the answer reveals: the two reads by id are filtered to the caller, so
+ * an id of another account's row reads exactly like a missing one. A row of
+ * the caller's that the proof refuses costs the judgment's reads as well;
+ * that tells only of the caller's own row (which `browse_uploads` lists
+ * anyway), and the judgment reads the same tables whether or not the file it
+ * names is anyone's. `not_media` and `no_media_yet` say only what the
+ * caller's own row holds and are given before the judgment.
+ *
+ * Cost: the two reads by id, then, when any row resolved to a file, one
+ * judgment of the N ≤ `MAX_ADD_ITEMS` distinct addresses (`judgeKeys`): one
+ * read of `jobs` (job ids the keys carry) and one of `assets` (rows naming
+ * the keys; two on a database without `recorded_reference`), plus one of
+ * relayed jobs where a relay is possible and one of job covers for
+ * `job-covers/` keys only.
  */
 import { getExtensionFromMime, resolveUploadMime } from "../../utils/file-validation.js"
 import { RESTRICTED_ASSET_COLUMN, RESTRICTED_JOB_COLUMN } from "../content-restrictions-column.js"
+import { judgeUrlsForRecording } from "../key-ownership.js"
+import { ownStorageHosts } from "../own-storage-address.js"
 import { TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { supabase } from "../supabase.js"
 import { jobTypeGives, type AssetKind } from "./asset-resolver.js"
@@ -188,6 +222,23 @@ export async function resolveEditorMedia(userId: string, assetIds: readonly stri
       .is(RESTRICTED_ASSET_COLUMN, null)
     if (assets.error) throw new Error(`Failed to read the files: ${assets.error.message}`)
     for (const row of (assets.data ?? []) as AssetRow[]) found.set(row.id.toLowerCase(), fromAsset(row, row.id))
+  }
+
+  // Only a file proven the caller's: one judgment for every address resolved, read against the session route's hosts.
+  const urls = [...new Set([...found.values()].flatMap((hit) => (typeof hit === "string" ? [] : [hit.url])))]
+  if (urls.length > 0) {
+    let answers: Awaited<ReturnType<typeof judgeUrlsForRecording>>
+    try {
+      answers = await judgeUrlsForRecording(userId, urls, supabase, ownStorageHosts())
+    } catch (err) {
+      throw new Error(`Failed to read the files: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    for (const [id, hit] of found) {
+      if (typeof hit === "string") continue
+      const answer = answers.get(hit.url)
+      // The editor is handed exactly the address judged: the canonical one of the key proven theirs.
+      found.set(id, answer?.kind === "owned" ? { ...hit, url: answer.url } : "not_found")
+    }
   }
 
   const items: EditorMediaItem[] = []

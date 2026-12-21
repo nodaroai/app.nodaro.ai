@@ -37,7 +37,7 @@ On a call that changes something, `502 outcome_unknown`, `504 tab_not_responding
 
 ## Files
 
-- `404 asset_not_found`: an id is not a file of this account (or its upload has not completed), and nothing was added; `details.refused` says which and why.
+- `404 asset_not_found`: an id is not a file the person made or uploaded (or its upload has not completed), and nothing was added; `details.refused` says which and why. Do not send it again: a file saved from someone else's work, or an older extracted or converted file, cannot be added by an app. Ask the person to add it in the editor themselves, or extract or convert it again and add the new result.
 - `422 unsupported_media`: a file cannot go on a timeline (a document, for one).
 - A `media_adds` item that reads `failed` has a `reason`: `too_large`: ask the person to import it in the editor; `unsupported_media`: it cannot go on a timeline, choose another file; `asset_not_found`: the id is not a finished file of this account; `storage_full`: the person must free space; `tab_not_connected` and `editor_not_answering`: once the tab is back, add it again. Any other reason (`fetch_failed`, `invalid_url`, `import_failed`, `failed`): add it once more, then ask the person to import it in the editor.
 <!-- end needs -->

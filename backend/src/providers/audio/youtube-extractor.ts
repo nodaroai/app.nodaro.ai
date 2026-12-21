@@ -76,7 +76,24 @@ export interface ExtractedYouTubeAudio {
  * are checked first and the confirmation spent right before yt-dlp runs
  * (`lib/import-gate.ts`); a refusal is the gate's own error, before any fetch.
  */
-export async function extractYouTubeAudioWithMeta(youtubeUrl: string, rights: ImportRights): Promise<ExtractedYouTubeAudio> {
+/**
+ * Where the extracted audio is stored. `deliverFor`: the extraction IS this
+ * job's result (Extract YouTube Audio), so the file is stored at the job's own
+ * slot, `audios/<jobId>.mp3`, and charged to `userId`'s storage like any other
+ * generation's output: the platform's proof of whose a file is, retention and
+ * deletes all find it by that key. Without it the audio is a source another
+ * step reads (a transcription's), stored under a random key and charged to
+ * nobody, as before.
+ */
+export interface ExtractedAudioTarget {
+  readonly deliverFor?: { readonly jobId: string; readonly userId: string | undefined }
+}
+
+export async function extractYouTubeAudioWithMeta(
+  youtubeUrl: string,
+  rights: ImportRights,
+  target: ExtractedAudioTarget = {},
+): Promise<ExtractedYouTubeAudio> {
   // SSRF gate, same as the video lane's in-function check: the worker calls
   // this directly and yt-dlp does its own DNS+HTTP (bypassing safeFetch), so
   // the allowlist here is defense-in-depth beyond the route's Zod. A link the
@@ -140,7 +157,13 @@ export async function extractYouTubeAudioWithMeta(youtubeUrl: string, rights: Im
       console.warn(`[youtube-extractor] duration probe failed (continuing without it): ${firstLine}`)
     }
 
-    const r2Url = await uploadFileToR2(outputPath, `yt-extract-${outputId}`, "audio")
+    let r2Url: string
+    if (target.deliverFor) {
+      const { jobId, userId } = target.deliverFor
+      r2Url = await uploadFileToR2(outputPath, jobId, "audio", userId)
+    } else {
+      r2Url = await uploadFileToR2(outputPath, `yt-extract-${outputId}`, "audio")
+    }
 
     await fs.unlink(outputPath).catch(() => {})
 

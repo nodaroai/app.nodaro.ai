@@ -810,11 +810,20 @@ from `browse_uploads`, or a finished generation's job id), `place` (optional:
 (optional, default `Add media`; as for `editor_apply_edits`), `agent`
 (optional, as for `editor_apply_edits`).
 
-Only files of your own account, named by id: the tool looks each one up and
-hands the editor its stored address; it never takes an address from you. An
-id that is not a file of yours, or a generation with no image, video or audio
-yet, refuses the whole call (`404 asset_not_found`, `details.refused` saying
-which and why) and nothing is added. When every refused id is a file of yours
+Only files the person made or uploaded, named by id: the tool looks each one
+up and hands the editor its stored address; it never takes an address from
+you. A file counts as theirs when one of their generations made it, or they
+uploaded it (in the web app, or through an upload tool). A file saved to their
+Media from someone else's work is not theirs, and is answered exactly as an
+id that names nothing; a saved copy of one of their own generations is theirs.
+This is the rule a connected app's project save holds the media it adds to.
+An id that is not a file of theirs, or a generation with no image, video or
+audio yet, refuses the whole call (`404 asset_not_found`, `details.refused` saying
+which and why) and nothing is added. Sending a refused file again does not
+help: an app cannot add it. Ask the person to add it in the editor
+themselves. For an audio extracted from a video link, or a GIF converted to
+video, before these were stored as the job's own file, extract or convert it
+again: the new result can be added. When every refused id is a file of yours
 that cannot go on a timeline (not an image, video or audio, such as a
 document), the refusal is `422 unsupported_media` instead. A file kept outside
 this deployment's own storage is refused by the server
