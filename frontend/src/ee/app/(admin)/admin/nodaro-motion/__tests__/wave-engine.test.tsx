@@ -108,6 +108,33 @@ describe("Admin → Video Remake with Nodaro Wave", { timeout: scaledTimeout(20_
     expect(screen.getByRole("region", { name: OFFERED_IN_HEADING })).toBeInTheDocument()
   })
 
+  it("saves the starting engine and style separately from the defaults for runs", async () => {
+    const user = userEvent.setup()
+    const view = defaultsView({}, { "nodaro-wave": { style: "motion" } })
+    view.body.data.styles["nodaro-wave"] = ["precise", "motion"]
+    const formStart = { engine: "nodaro-wave", style: "precise" }
+    const put = "PUT /v1/admin/video-remake/form-start"
+    routes[DEFAULTS_GET] = () => ({ body: { data: { ...view.body.data, formStart } } })
+    routes[put] = (init) => ({ body: { data: JSON.parse(String(init?.body)) } })
+    renderWith(<AdminNodaroMotionPage />)
+    const panel = within(await screen.findByRole("region", { name: "New Video Remake forms" }))
+    const engine = panel.getByRole("combobox", { name: "Default engine" })
+    const style = panel.getByRole("combobox", { name: "Starting style" })
+    expect(engine).toHaveValue("nodaro-wave")
+    expect(optionValues(engine)).toEqual(ENGINES.map(({ id }) => id))
+    expect(style).toHaveValue("precise")
+    expect(optionValues(style)).toEqual(["precise", "motion"])
+    const save = panel.getByRole("button", { name: "Save form defaults" })
+    expect(save).toBeDisabled()
+    await user.selectOptions(engine, "nodaro-pulse")
+    await user.selectOptions(style, "motion")
+    await user.click(save)
+    await waitFor(() => expect(sentTo(put)).toEqual([{ formStart: { engine: "nodaro-pulse", style: "motion" } }]))
+    await waitFor(() => expect(save).toBeDisabled())
+    expect(engine).toHaveValue("nodaro-pulse")
+    expect(sentTo(DEFAULTS_PUT)).toEqual([])
+  })
+
   it("Run defaults offer each engine only the styles the server names: older Wave packages offer Precise alone", async () => {
     renderWith(<AdminNodaroMotionPage />)
     const defaults = await screen.findByRole("region", { name: "Run defaults" })

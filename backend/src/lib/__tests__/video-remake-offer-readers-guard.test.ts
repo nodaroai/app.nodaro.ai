@@ -38,6 +38,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "lib/mcp/tools/verbs-video.ts": `${OFFER}: modify_video lists the engines offered; a named public id is quoted through video_remake, which refuses one not offered`,
   "lib/mcp/video-remake-sizes.ts": `${OFFER}: the texts name only the offered engines' sizes; unresolved, only the ids whose rule is declared`,
   "lib/video-remake-defaults.ts": `${SETTINGS} (the stored row and its admin view); the answer's defaults are cut to the offered engines by the caller`,
+  "lib/video-remake-form-start.ts": `${SETTINGS}. Validates the saved selection. The style-choice route returns it only for an engine in this environment's offer.`,
   "lib/video-remake-flash.ts": "builds the Flash map for every engine; the style-choice answer keeps only the offered engines",
   "lib/video-remake-delivered-resolution.ts": "builds the sizes of every engine choice; the style-choice answer and the MCP texts keep only the offered ones",
   "lib/video-remake-quality.ts": "builds the qualities of every engine choice; the style-choice answer keeps only the offered ones",

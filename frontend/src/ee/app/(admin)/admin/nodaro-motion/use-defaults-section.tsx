@@ -1,5 +1,11 @@
+import { useState } from "react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { fetchVideoRemakeDefaults, saveVideoRemakeDefaults, type VideoRemakeDefaults } from "@/lib/api"
+import {
+  fetchVideoRemakeDefaults, saveVideoRemakeDefaults, saveVideoRemakeFormStart,
+  type VideoRemakeDefaults, type VideoRemakeDefaultsView, type VideoRemakeFormStart,
+} from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
 import { EngineRunsNote } from "./components/EngineRunsNote"
 import { DEFAULTS_SPEC } from "./settings-sections"
@@ -11,6 +17,60 @@ const STYLE_LABELS = { precise: "Precise", motion: "Flex" } as const
 const QUALITY_LABELS = { economy: "Economy", full: "Full" } as const
 const QUALITIES = ["economy", "full"] as const
 
+/** Saved separately so loading a run settings set never changes how the browser opens. */
+function FormStartSection({ view, saved }: { view: VideoRemakeDefaultsView; saved: VideoRemakeFormStart }) {
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<VideoRemakeFormStart | null>(null)
+  const { engine, style } = draft ?? saved
+  const styles = view.styles[engine] ?? ["precise"]
+  const changed = saved.engine !== engine || saved.style !== style
+  const save = useMutation({
+    mutationFn: saveVideoRemakeFormStart,
+    onSuccess: (formStart) => {
+      client.setQueryData<VideoRemakeDefaultsView>(queryKey, (current) => current && { ...current, formStart })
+      setDraft(null)
+      toast.success("Saved defaults for new Video Remake forms")
+    },
+  })
+
+  return (
+    <section aria-label="New Video Remake forms" className="mb-6 rounded-lg border p-4">
+      <h2 className="mb-2 text-base font-semibold">New Video Remake forms</h2>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Choose how a new form opens. If the engine is unavailable, the form uses Prism.
+        Saved work and explicit selections take priority. This setting is separate from run defaults, API and MCP requests.
+      </p>
+      <div className="mb-3 grid gap-3 text-sm sm:grid-cols-2">
+        <label className="grid gap-1">
+          Default engine
+          <select className="rounded border bg-background p-2" value={engine} disabled={save.isPending} onChange={(event) => {
+            const next = view.engines.find(({ id }) => id === event.target.value)
+            if (next) setDraft({ engine: next.id, style: view.styles[next.id]?.includes(style) ? style : "precise" })
+          }}>
+            {view.engines.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1">
+          Starting style
+          <select className="rounded border bg-background p-2" value={style} disabled={save.isPending} onChange={(event) => {
+            const next = styles.find((value) => value === event.target.value)
+            if (next) setDraft({ engine, style: next })
+          }}>
+            {!styles.includes(style) && <option value={style} disabled>{STYLE_LABELS[style]} (unavailable)</option>}
+            {styles.map((value) => <option key={value} value={value}>{STYLE_LABELS[value]}</option>)}
+          </select>
+        </label>
+      </div>
+      <EngineRunsNote engine={engine} name={view.engines.find(({ id }) => id === engine)?.name ?? engine} />
+      <Button type="button" size="sm" className="mt-2" disabled={!changed || save.isPending || !styles.includes(style)}
+        onClick={() => save.mutate({ engine, style })}>
+        {save.isPending ? "Saving…" : "Save form defaults"}
+      </Button>
+      {save.error && <p role="alert" className="mt-2 text-xs text-destructive">{save.error.message}</p>}
+    </section>
+  )
+}
+
 export function useDefaultsSection(held: boolean) {
   const client = useQueryClient()
   const query = useQuery({ queryKey, queryFn: fetchVideoRemakeDefaults, enabled: hasAdmin(), staleTime: 30_000 })
@@ -21,11 +81,11 @@ export function useDefaultsSection(held: boolean) {
   const { draft, setDraft, binding } = useSectionDraft(DEFAULTS_SPEC, query.data, (view) => view.defaults, mutation.mutateAsync, held)
   const changed = binding.ready && JSON.stringify(binding.draft) !== JSON.stringify(binding.live)
   const view = query.data
-  const node = (
+  const runDefaults = (
     <section aria-label="Run defaults" className="mb-6 rounded-lg border p-4">
       <h2 className="mb-2 text-base font-semibold">Run defaults</h2>
       <p className="mb-4 text-xs text-muted-foreground">
-        Starting choices for new Video Remake runs and for API and MCP requests that omit them. Quality applies at sizes that offer both modes.
+        Defaults for each engine when a run, API call or MCP request omits a choice. Quality applies at sizes that offer both modes.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         {view?.engines.map(({ id, name }) => {
@@ -72,6 +132,12 @@ export function useDefaultsSection(held: boolean) {
       {!query.data && <p className="text-xs text-muted-foreground">{query.error?.message ?? "Loading…"}</p>}
       {mutation.error && <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p>}
     </section>
+  )
+  const node = (
+    <>
+      {view?.formStart && <FormStartSection view={view} saved={view.formStart} />}
+      {runDefaults}
+    </>
   )
   // Saved in its stored form (DEFAULTS_SPEC: no engine left at its base), as a set saves it.
   return { waveModes: view?.styles["nodaro-wave"]?.includes("motion") === true, binding, changed, pending: mutation.isPending, save: () => binding.save(binding.draft), node }

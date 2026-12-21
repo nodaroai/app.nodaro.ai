@@ -21,6 +21,7 @@ import { LANE_LIVE_WAIT_KEY, LANE_QUEUE_TIMEOUT_KEY, LANES_ENFORCED_KEY } from "
 import { REPEAT_INFRINGER_POLICY_KEY } from "../../lib/repeat-infringer-policy.js"
 import { PROVIDER_SAFETY_OVERRIDES_KEY } from "../../lib/provider-safety-settings.js"
 import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsKey } from "../../lib/content-check-settings.js"
+import { VIDEO_REMAKE_FORM_START_KEY } from "../../lib/video-remake-form-start.js"
 import { VIDEO_REMAKE_OFFER_KEY } from "../../lib/video-remake-offer.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
@@ -42,6 +43,7 @@ const DEDICATED_SETTING_ROUTES: Readonly<Record<string, string>> = Object.freeze
   // Set by the content check's save alone, and never cleared.
   [CONTENT_CHECK_REPLACEMENTS_KEY]: "PUT /v1/admin/content-check/settings",
   // Its route takes listed ids and recorded environments only, and audits what it replaced.
+  [VIDEO_REMAKE_FORM_START_KEY]: "PUT /v1/admin/video-remake/form-start",
   [VIDEO_REMAKE_OFFER_KEY]: "PUT /v1/admin/video-remake/offer",
   // A row with one malformed entry reads as never saved (every switch off): saved validated, both together.
   [VIDEO_ROUTE_TASK_TYPES_KEY]: "PUT /v1/admin/video-routes/switches",
