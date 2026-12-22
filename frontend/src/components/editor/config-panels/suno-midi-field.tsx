@@ -1,39 +1,54 @@
 import { lazy, Suspense, useId, useState } from "react"
 import { SUNO_MIDI_MAX_BYTES, SUNO_MIDI_MODELS, validSunoMidi } from "@nodaro/shared/models"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { uploadRefusalText } from "@/lib/api"
 import { useT } from "@/lib/i18n"
+import { isUploadCancelled } from "@/lib/upload-tracker"
 
 const StorageExceededModal = lazy(async () => {
   const { StorageExceededModal } = await import("@/ee/components/credits/StorageExceededModal")
   return { default: StorageExceededModal }
 })
 
-export function SunoMidiField({ value, model, custom, onChange }: {
+export function SunoMidiField({ value, model, custom, onChange, uploadId }: {
   value?: string
   model?: string
   custom: boolean
   onChange: (url: string) => void
+  /** The place's upload id (the node's id and this field), for its progress and a failure with Retry. */
+  uploadId?: string
 }) {
   const t = useT()
   const id = useId()
-  const { upload, storageExceeded, clearStorageExceeded } = useFileUpload()
-  const [busy, setBusy] = useState(false)
+  const { upload, uploadId: trackedId, isUploading, storageExceeded, clearStorageExceeded } = useFileUpload(uploadId)
+  const [checking, setChecking] = useState(false)
   const [error, setError] = useState("")
+  // Busy while the file is checked and while it goes up; a failed upload waiting for Retry is not busy.
+  const busy = checking || isUploading
   const incompatible = !!value && (custom || !SUNO_MIDI_MODELS.some((v) => v === model))
   async function attach(file: File) {
-    setBusy(true)
     setError("")
+    setChecking(true)
+    let valid: boolean
     try {
-      if (!/\.midi?$/i.test(file.name) || file.size > SUNO_MIDI_MAX_BYTES || !validSunoMidi(new Uint8Array(await file.arrayBuffer()))) {
-        setError(t("audiocfg.midiInvalid"))
-        return
-      }
-      const result = await upload(file)
-      onChange(result.url)
+      valid = /\.midi?$/i.test(file.name) && file.size <= SUNO_MIDI_MAX_BYTES && validSunoMidi(new Uint8Array(await file.arrayBuffer()))
     } catch {
       setError(t("pipe.uploadFailed"))
+      return
     } finally {
-      setBusy(false)
+      setChecking(false)
+    }
+    if (!valid) {
+      setError(t("audiocfg.midiInvalid"))
+      return
+    }
+    try {
+      const result = await upload(file)
+      onChange(result.url)
+    } catch (err) {
+      if (isUploadCancelled(err)) return
+      setError(uploadRefusalText(err) ?? t("pipe.uploadFailed"))
     }
   }
   return (
@@ -49,6 +64,7 @@ export function SunoMidiField({ value, model, custom, onChange }: {
         <span className="truncate" title={value}>{value.split("/").pop()?.split("?")[0]}</span>
         <button type="button" disabled={busy} className="underline" onClick={() => { setError(""); onChange("") }}>{t("common.remove")}</button>
       </div>}
+      <UploadStatus uploadId={trackedId} compact />
       <p id={id} className={incompatible ? "text-destructive" : "text-muted-foreground"}>{t("audiocfg.midiHelp")}</p>
       {storageExceeded.exceeded ? (
         <Suspense fallback={null}>

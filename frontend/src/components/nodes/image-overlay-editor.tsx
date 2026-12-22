@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Link2, Loader2, Lock, MonitorSmartphone, QrCode, Square, Trash2, Type, Upload } from "lucide-react"
+import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Link2, Lock, MonitorSmartphone, QrCode, Square, Trash2, Type, Upload } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { isEditableTarget } from "@/lib/dom-editable"
 import { escapeIsTheStages } from "@/lib/overlay-stage-keys"
@@ -13,6 +13,7 @@ import { overlayPlatformPatch } from "@/lib/image-overlay-platform"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useImageOverlayUpstream } from "@/hooks/use-image-overlay-upstream"
 import { useImageOverlayAddLayer } from "@/hooks/use-image-overlay-add-layer"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useImageOverlayLayers } from "@/hooks/use-image-overlay-layers"
 import { ImageOverlayPreview } from "./image-overlay-preview"
 import { QrLayerPreview, ShapeGlyph } from "./image-overlay-kinds"
@@ -85,7 +86,7 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { addFromFile, isUploading } = useImageOverlayAddLayer(nodeId)
+  const { addFromFile, isUploading, uploadId } = useImageOverlayAddLayer(nodeId)
 
   const layers: ReadonlyArray<OverlayLayerConfig> = Array.isArray(nodeData?.layers) ? nodeData!.layers : []
   const handleCount = visibleOverlayLayerCount(nodeData?.layerCount, layers.length, upstream.layers.length)
@@ -205,7 +206,9 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
                 }}
               />
               <div className="space-y-1">
-                <AddCard icon={isUploading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Upload className="w-4 h-4" aria-hidden />} title={t("overlayEditor.uploadLayer")} desc={t("overlayEditor.addUploadDesc")} disabled={isUploading || !slotsLeft} onClick={() => fileInputRef.current?.click()} />
+                <AddCard icon={<Upload className="w-4 h-4" aria-hidden />} title={t("overlayEditor.uploadLayer")} desc={t("overlayEditor.addUploadDesc")} disabled={isUploading || !slotsLeft} onClick={() => fileInputRef.current?.click()} />
+                {/* The layer's upload: its progress with Cancel, or its failure with Retry; always mounted, so a failure stays */}
+                <UploadStatus uploadId={uploadId} compact />
                 <QrAddCard disabled={!slotsLeft} onAdd={(text) => { const s = add("qr"); if (s !== null) setLayer(s, { qr: { ...DEFAULT_OVERLAY_QR, text } }) }} />
                 <AddCard icon={<Type className="w-4 h-4" aria-hidden />} title={t("overlayEditor.addTextTitle")} desc={t("overlayEditor.addTextDesc")} disabled={!slotsLeft} onClick={() => add("text")} />
                 <AddCard icon={<Square className="w-4 h-4" aria-hidden />} title={t("overlayEditor.addShapeTitle")} desc={t("overlayEditor.addShapeDesc")} disabled={!slotsLeft} onClick={() => add("shape")} />

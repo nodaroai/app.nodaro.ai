@@ -1,5 +1,5 @@
 /**
- * The editor's large uploads (`lib/large-upload.ts`) against real local HTTP
+ * The editor's large uploads (`lib/sdk-upload.ts`) against real local HTTP
  * servers: one stands in for the API, one for storage. The lane itself is the
  * SDK's (`uploads.upload`); what is held here is how the editor uses it:
  *
@@ -18,16 +18,23 @@ import type { AddressInfo } from "node:net"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ClientOptions } from "@nodaro/sdk/client"
 import type { UploadResumeStore } from "@nodaro/sdk/uploads"
-import { EDITOR_RESUME_PREFIX, LaneUploadFailed, laneFailureOf, uploadThroughLane } from "../large-upload"
-import { uploadFile } from "../api"
-import { UploadLaneError } from "../upload-limits"
+import { EDITOR_RESUME_PREFIX, SdkUploadFailed, uploadFailureOf, uploadWithSdk } from "../sdk-upload"
+import { StorageExceededError, uploadFile } from "../api"
+import { UploadLaneError, UploadNotSentError, UploadTooLargeError } from "../upload-limits"
 import { queryClient } from "../query-client"
 import { useLocaleStore } from "../locale-store"
 import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 
 // The editor's own upload (`uploadFile`) runs against these servers too: its SDK client is pointed at them.
-const app = vi.hoisted(() => ({ options: { baseUrl: "", auth: { getToken: () => Promise.resolve("session-token") } } }))
-vi.mock("@/lib/nodaro-client", async (importOriginal) => ({ ...(await importOriginal<object>()), NODARO_CLIENT_OPTIONS: app.options }))
+const app = vi.hoisted(() => ({ options: { baseUrl: "", auth: { getToken: () => Promise.resolve("session-token") } }, workspace: null as string | null }))
+// Read when used, so a test with new options has a new client (and the limits it keeps).
+vi.mock("@/lib/nodaro-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get NODARO_CLIENT_OPTIONS() {
+    return app.options
+  },
+}))
+vi.mock("@/lib/workspace-context", async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveWorkspaceId: () => app.workspace }))
 vi.mock("@/lib/supabase", () => ({
   createClient: () => ({ auth: { getSession: () => Promise.resolve({ data: { session: null } }) } }),
 }))
@@ -64,6 +71,8 @@ interface Behaviour {
   startFor?: (key: string | undefined) => { readonly status: number; readonly body: unknown } | undefined
   /** `POST /v1/upload` answers this instead of storing the file. */
   direct?: { readonly status: number; readonly body: unknown }
+  /** How many `POST /v1/upload` answers are lost after the file was stored (the connection cut). */
+  loseDirectAnswers?: number
 }
 
 interface Servers {
@@ -71,6 +80,8 @@ interface Servers {
   readonly log: string[]
   readonly uploads: Upload[]
   readonly startKeys: Array<string | undefined>
+  /** Files stored by `POST /v1/upload`, by the retry key they came with. */
+  readonly directStores: Array<{ readonly key: string | undefined; readonly sizeBytes: number }>
   /** Every API request's workspace and auth headers. */
   readonly headers: Array<{ path: string; workspace: string | undefined; auth: string | undefined }>
   close(): Promise<void>
@@ -124,6 +135,8 @@ async function startServers(behaviour: Behaviour = {}): Promise<Servers> {
   const log: string[] = []
   const uploads: Upload[] = []
   const startKeys: Array<string | undefined> = []
+  const directStores: Servers["directStores"] = []
+  let lostDirect = 0
   const headers: Servers["headers"] = []
   const tries = new Map<string, number>()
   let tokens = 0
@@ -164,7 +177,20 @@ async function startServers(behaviour: Behaviour = {}): Promise<Servers> {
       })
     }
     if (url.pathname === "/v1/upload" && behaviour.direct) return send(res, behaviour.direct.status, behaviour.direct.body)
-    if (url.pathname === "/v1/upload") return send(res, 200, { data: stored({ token: "direct", sizeBytes: raw.length }) })
+    if (url.pathname === "/v1/upload") {
+      directStores.push({ key, sizeBytes: raw.length })
+      if (lostDirect < (behaviour.loseDirectAnswers ?? 0)) {
+        lostDirect++
+        req.socket.destroy()
+        return
+      }
+      return send(res, 200, { data: stored({ token: "direct", sizeBytes: raw.length }) })
+    }
+    if (url.pathname.startsWith("/v1/uploads/by-key/")) {
+      const asked = decodeURIComponent(url.pathname.slice("/v1/uploads/by-key/".length))
+      const found = directStores.find((d) => d.key === asked)
+      return found ? send(res, 200, { data: stored({ token: "direct", sizeBytes: found.sizeBytes }) }) : send(res, 404, { error: { code: "not_found", message: "Not found" } })
+    }
     if (url.pathname === "/v1/uploads/large/start") {
       startKeys.push(key)
       if (behaviour.start) return send(res, behaviour.start.status, behaviour.start.body)
@@ -205,6 +231,7 @@ async function startServers(behaviour: Behaviour = {}): Promise<Servers> {
     log,
     uploads,
     startKeys,
+    directStores,
     headers,
     close: async () => {
       for (const s of [api, storage]) {
@@ -269,7 +296,7 @@ describe("the editor's large upload", () => {
   it("sends the file in parts, in the editor's workspace, with progress that never goes down", async () => {
     const servers = (open = await startServers())
     const progress: number[] = []
-    const result = await uploadThroughLane(pick(), {
+    const result = await uploadWithSdk(pick(), {
       client: clientFor(servers),
       workspaceId: WORKSPACE,
       resume: memoryStore(),
@@ -291,16 +318,16 @@ describe("the editor's large upload", () => {
     const servers = (open = await startServers({ part: (n, attempt) => (n === 4 && attempt === 1 ? 403 : undefined) }))
     const store = memoryStore()
 
-    const first = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
-    expect(first).toBeInstanceOf(LaneUploadFailed)
-    expect((first as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interrupted" })
+    const first = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
+    expect(first).toBeInstanceOf(SdkUploadFailed)
+    expect((first as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interrupted" })
     // The store keeps the retry key alone, under the file's id.
     expect([...store.items.values()]).toEqual([servers.startKeys[0]])
     expect(servers.log).not.toContain("POST /v1/uploads/large/abort")
     const sentFirst = parts(servers.log).filter((n) => n !== 4)
 
     servers.log.length = 0
-    const second = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store })
+    const second = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store })
 
     expect(second).toMatchObject({ url: "https://cdn.example.com/tok1.mp4" })
     expect(servers.startKeys).toEqual([servers.startKeys[0], servers.startKeys[0]])
@@ -316,7 +343,7 @@ describe("the editor's large upload", () => {
     const servers = (open = await startServers({ onPart: () => ac.abort(reason) }))
     const store = memoryStore()
 
-    await expect(uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store, signal: ac.signal })).rejects.toBe(reason)
+    await expect(uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store, signal: ac.signal })).rejects.toBe(reason)
 
     expect(servers.log).toContain("POST /v1/uploads/large/abort")
     expect(servers.log).not.toContain("POST /v1/uploads/large/complete")
@@ -327,7 +354,7 @@ describe("the editor's large upload", () => {
     "a lost answer to complete is asked again, and the upload is never given up",
     async () => {
       const servers = (open = await startServers({ loseCompleteAnswers: 1 }))
-      const result = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
+      const result = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
 
       expect(result).toMatchObject({ url: "https://cdn.example.com/tok1.mp4" })
       expect(servers.log.filter((l) => l === "POST /v1/uploads/large/complete")).toHaveLength(2)
@@ -339,7 +366,7 @@ describe("the editor's large upload", () => {
 
   it("the lane closed at start: a file the direct route takes goes there, in the workspace", async () => {
     const servers = (open = await startServers({ start: { status: 409, body: { error: { code: "large_upload_unavailable", message: "Large uploads are closed here." } } } }))
-    const result = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
+    const result = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
 
     expect(result).toMatchObject({ url: "https://cdn.example.com/direct.mp4" })
     expect(servers.log).toEqual(["POST /v1/uploads/large/start", "POST /v1/upload"])
@@ -349,30 +376,30 @@ describe("the editor's large upload", () => {
   it("the lane closed at start: a file only the lane takes is told so", async () => {
     const servers = (open = await startServers({ start: { status: 409, body: { error: { code: "large_upload_unavailable", message: "Large uploads are closed here." } } } }))
     const big = new File([new Uint8Array(DIRECT + 1)], "big.mp4", { type: "video/mp4", lastModified: 1 })
-    const err = await uploadThroughLane(big, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(big, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "unavailable" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "unavailable" })
     expect(servers.log).toEqual(["POST /v1/uploads/large/start"])
   })
 
   it("the switch off: a file over its direct limit is refused by the SDK too, never sent through the lane", async () => {
     const servers = (open = await startServers({ thresholdBytes: null }))
     const big = new File([new Uint8Array(DIRECT + 1)], "big.mp4", { type: "video/mp4", lastModified: 1 })
-    const err = await uploadThroughLane(big, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(big, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
     expect(servers.log).toEqual([])
   })
 
   it("a full storage is told apart from another refusal of the file's size", async () => {
     const full = (open = await startServers({ start: { status: 413, body: { error: { code: "storage_limit_exceeded", message: "Storage limit exceeded", usedBytes: 9, quotaBytes: 10, remainingBytes: 1, tier: "pro" } } } }))
-    const err = await uploadThroughLane(pick(), { client: clientFor(full), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
-    expect((err as LaneUploadFailed).failure).toMatchObject({ kind: "storageFull", usedBytes: 9, quotaBytes: 10, remainingBytes: 1, tier: "pro" })
+    const err = await uploadWithSdk(pick(), { client: clientFor(full), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    expect((err as SdkUploadFailed).failure).toMatchObject({ kind: "storageFull", usedBytes: 9, quotaBytes: 10, remainingBytes: 1, tier: "pro" })
     await full.close()
 
     const other = (open = await startServers({ start: { status: 413, body: { error: { code: "upload_exceeds_server_budget", message: "This file is too large for this server to accept." } } } }))
-    const refused = await uploadThroughLane(pick(), { client: clientFor(other), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
-    expect((refused as LaneUploadFailed).failure).toEqual({ kind: "refused", code: "upload_exceeds_server_budget", serverMessage: "This file is too large for this server to accept." })
+    const refused = await uploadWithSdk(pick(), { client: clientFor(other), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    expect((refused as SdkUploadFailed).failure).toEqual({ kind: "refused", code: "upload_exceeds_server_budget", serverMessage: "This file is too large for this server to accept.", status: 413 })
   })
 
   it.each([
@@ -381,10 +408,10 @@ describe("the editor's large upload", () => {
     [422, "media_too_long", { kind: "lane", reason: "tooLong" }],
   ] as const)("a start refused %s %s, for a file only the lane takes, is worded and carries no retry key", async (status, code, failure) => {
     const servers = (open = await startServers({ start: { status, body: { error: { code, message: "refused" } } } }))
-    const err = await uploadThroughLane(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
 
-    expect(err).toBeInstanceOf(LaneUploadFailed)
-    expect((err as LaneUploadFailed).failure).toEqual(failure)
+    expect(err).toBeInstanceOf(SdkUploadFailed)
+    expect((err as SdkUploadFailed).failure).toEqual(failure)
     expect(servers.log).toEqual(["POST /v1/uploads/large/start"])
     const key = servers.startKeys[0]!
     expect(key).toBeTruthy()
@@ -398,7 +425,7 @@ describe("the editor's large upload", () => {
     [503, "large_upload_busy"],
   ] as const)("a start refused %s %s, for a file the direct route takes, sends it there", async (status, code) => {
     const servers = (open = await startServers({ start: { status, body: { error: { code, message: "refused" } } } }))
-    const result = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
+    const result = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() })
 
     expect(result).toMatchObject({ url: "https://cdn.example.com/direct.mp4" })
     expect(servers.log).toEqual(["POST /v1/uploads/large/start", "POST /v1/upload"])
@@ -406,43 +433,43 @@ describe("the editor's large upload", () => {
 
   it("a 413 with no reason is a file too large, never the SDK's own words", async () => {
     const servers = (open = await startServers({ start: { status: 413, body: {} } }))
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: null, uploadKind: null })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: null, uploadKind: null })
   })
 })
 
 describe("a file only the lane takes is never sent whole", () => {
-  const planned = { directTakes: false, kind: "video", directLimitBytes: DIRECT } as const
+  const plan = { route: "lane", directTakes: false, kind: "video", directLimitBytes: DIRECT } as const
 
   it("the SDK's limits not read: refused as too large, nothing sent", async () => {
     const servers = (open = await startServers({ limitsFail: true }))
-    const err = await uploadThroughLane(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), planned }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), plan }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
     expect(servers.log).toEqual([])
   })
 
   it("the SDK reads the limits otherwise (the switch off since): refused as too large, nothing sent", async () => {
     const servers = (open = await startServers({ thresholdBytes: null }))
-    const err = await uploadThroughLane(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), planned }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), plan }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
     expect(servers.log).toEqual([])
   })
 
   it("a type the SDK gives no kind (planned for the lane by an older reading): refused as too large, nothing sent", async () => {
     const servers = (open = await startServers())
     const mkv = new File([new Uint8Array(DIRECT + 1)], "big.mkv", { type: "video/x-matroska", lastModified: 1 })
-    const err = await uploadThroughLane(mkv, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), planned }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(mkv, { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), plan }).catch((e: unknown) => e)
 
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "tooLarge", limitBytes: DIRECT, uploadKind: "video" })
     expect(servers.log).toEqual([])
   })
 
   it("the SDK agrees: the file goes through the lane", async () => {
     const servers = (open = await startServers())
-    await uploadThroughLane(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), planned })
+    await uploadWithSdk(big(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore(), plan })
 
     expect(servers.log.filter((l) => !l.startsWith("PUT"))).toEqual(["POST /v1/uploads/large/start", "POST /v1/uploads/large/complete"])
   })
@@ -453,16 +480,16 @@ describe("an interruption promises a resume only where the key was kept", () => 
 
   it("no store: the neutral sentence", async () => {
     const servers = (open = await startServers(failPart4))
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: null }).catch((e: unknown) => e)
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: null }).catch((e: unknown) => e)
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it("no crypto.subtle (a page not served over https): the neutral sentence, and nothing stored", async () => {
     vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto), randomUUID: webcrypto.randomUUID.bind(webcrypto) })
     const servers = (open = await startServers(failPart4))
     const store = memoryStore()
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
     expect(store.items.size).toBe(0)
   })
 
@@ -475,8 +502,8 @@ describe("an interruption promises a resume only where the key was kept", () => 
       },
       clear: () => undefined,
     }
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: throwing }).catch((e: unknown) => e)
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: throwing }).catch((e: unknown) => e)
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it(
@@ -484,8 +511,8 @@ describe("an interruption promises a resume only where the key was kept", () => 
     async () => {
       const servers = (open = await startServers(failPart4))
       const silent: UploadResumeStore = { load: () => null, save: () => new Promise<void>(() => undefined), clear: () => undefined }
-      const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: silent }).catch((e: unknown) => e)
-      expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+      const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: silent }).catch((e: unknown) => e)
+      expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
     },
     scaledTimeout(15_000),
   )
@@ -493,8 +520,8 @@ describe("an interruption promises a resume only where the key was kept", () => 
   it("a store that answers late: the neutral sentence (never a promise the SDK may not keep)", async () => {
     const servers = (open = await startServers(failPart4))
     const slow: UploadResumeStore = { load: () => null, save: () => new Promise<void>((resolve) => setTimeout(resolve, 1_200)), clear: () => undefined }
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: slow }).catch((e: unknown) => e)
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: slow }).catch((e: unknown) => e)
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it("a failure on the direct route the file fell back to: the neutral sentence, though the key is kept", async () => {
@@ -502,11 +529,11 @@ describe("an interruption promises a resume only where the key was kept", () => 
       start: { status: 409, body: { error: { code: "large_upload_unavailable", message: "closed" } } },
       direct: { status: 503, body: { error: { code: "internal_error", message: "unavailable" } } },
     }))
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: memoryStore() }).catch((e: unknown) => e)
     // The lane's start, then the direct route (whose upload the SDK then looks up by its key): no part was sent.
     expect(servers.log.slice(0, 2)).toEqual(["POST /v1/uploads/large/start", "POST /v1/upload"])
     expect(parts(servers.log)).toEqual([])
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it("a key the store gave back but the SDK then dropped is not counted as kept", async () => {
@@ -523,28 +550,42 @@ describe("an interruption promises a resume only where the key was kept", () => 
       },
       clear: () => undefined,
     }
-    const err = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
     expect(servers.startKeys[0]).toBe(stale)
     expect(servers.startKeys).toHaveLength(2)
-    expect((err as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
+  })
+
+  it("a value the store gives back that is no retry key (the SDK passes over it) is not counted as kept", async () => {
+    const servers = (open = await startServers(failPart4))
+    const store: UploadResumeStore = {
+      load: () => "short",
+      save: () => {
+        throw new Error("storage full")
+      },
+      clear: () => undefined,
+    }
+    const err = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE, resume: store }).catch((e: unknown) => e)
+    expect(servers.startKeys[0]).not.toBe("short")
+    expect((err as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it("an error of no known kind: the neutral sentence, even with a store", () => {
-    expect(laneFailureOf(new TypeError("failed at https://storage.example.com/part?sig=x"), true)).toEqual({ kind: "lane", reason: "interruptedRetry" })
+    expect(uploadFailureOf(new TypeError("failed at https://storage.example.com/part?sig=x"), true)).toEqual({ kind: "lane", reason: "interruptedRetry" })
   })
 
   it("the tab's sessionStorage by default: the key alone is kept under the editor's prefix, and the same file resumes", async () => {
     sessionStorage.clear()
     const servers = (open = await startServers({ part: (n, attempt) => (n === 4 && attempt === 1 ? 403 : undefined) }))
-    const first = await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE }).catch((e: unknown) => e)
-    expect((first as LaneUploadFailed).failure).toEqual({ kind: "lane", reason: "interrupted" })
+    const first = await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE }).catch((e: unknown) => e)
+    expect((first as SdkUploadFailed).failure).toEqual({ kind: "lane", reason: "interrupted" })
     const entries = Object.keys(sessionStorage).map((k) => [k, sessionStorage.getItem(k)])
     expect(entries).toHaveLength(1)
     expect(entries[0]![0]!.startsWith(EDITOR_RESUME_PREFIX)).toBe(true)
     expect(entries[0]![1]).toBe(servers.startKeys[0])
 
     servers.log.length = 0
-    await uploadThroughLane(pick(), { client: clientFor(servers), workspaceId: WORKSPACE })
+    await uploadWithSdk(pick(), { client: clientFor(servers), workspaceId: WORKSPACE })
     expect(servers.startKeys).toEqual([servers.startKeys[0], servers.startKeys[0]])
     expect(parts(servers.log)).toEqual([4])
     expect(sessionStorage.length).toBe(0)
@@ -581,5 +622,86 @@ describe("the editor's uploadFile, end to end", () => {
     expect(parts(servers.log)).toContain(2)
     expect(servers.uploads).toHaveLength(1)
     expect(sessionStorage.length).toBe(0)
+  })
+})
+
+describe("the editor's uploadFile on the direct route, end to end (through the SDK)", () => {
+  /** Points the editor at these servers: its SDK client, and its own requests (the limits). */
+  async function editorAt(behaviour: Behaviour): Promise<Servers> {
+    sessionStorage.clear()
+    queryClient.clear()
+    useLocaleStore.setState({ locale: "en" })
+    const servers = (open = await startServers(behaviour))
+    app.options = { ...app.options, baseUrl: servers.api }
+    const realFetch = globalThis.fetch
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      realFetch(typeof input === "string" && input.startsWith("/") ? servers.api + input : input, init),
+    )
+    return servers
+  }
+  /** A file the direct route takes, under the lane's threshold. */
+  const small = () => new File([new Uint8Array(2000).map((_, i) => i % 7)], "clip.mp4", { type: "video/mp4", lastModified: 5 })
+
+  afterEach(() => {
+    app.workspace = null
+  })
+
+  it("sends the file in one request, in the editor's workspace, signed in, under a retry key, with its bytes counted to the end", async () => {
+    app.workspace = WORKSPACE
+    const servers = await editorAt({})
+    const seen: Array<[number, number]> = []
+    const result = await uploadFile(small(), undefined, { onProgress: (loaded, total) => seen.push([loaded, total]) })
+    expect(result).toMatchObject({ url: "https://cdn.example.com/direct.mp4" })
+    expect(servers.log).toEqual(["POST /v1/upload"])
+    const upload = servers.headers.find((h) => h.path === "/v1/upload")!
+    expect(upload).toMatchObject({ workspace: WORKSPACE, auth: `Bearer ${TOKEN}` })
+    expect(servers.directStores).toHaveLength(1)
+    expect(servers.directStores[0]!.key).toMatch(/^[A-Za-z0-9_.:-]{8,200}$/)
+    // Never down, and the whole file at the end.
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every(([loaded], i) => i === 0 || loaded >= seen[i - 1]![0])).toBe(true)
+    expect(seen.at(-1)).toEqual([2000, 2000])
+    // The key is forgotten once the file is stored.
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it("an answer lost after the file was stored is found by its key: one stored file, never two", async () => {
+    const servers = await editorAt({ loseDirectAnswers: 1 })
+    const result = await uploadFile(small())
+    expect(result).toMatchObject({ url: "https://cdn.example.com/direct.mp4" })
+    expect(servers.directStores).toHaveLength(1)
+    expect(servers.log.filter((l) => l.startsWith("GET /v1/uploads/by-key/"))).toHaveLength(1)
+  })
+
+  it("a file over its direct limit (the switch off) is refused before a byte is sent", async () => {
+    const servers = await editorAt({ thresholdBytes: null })
+    const err = await uploadFile(big()).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(UploadTooLargeError)
+    expect(err).toMatchObject({ sizeBytes: DIRECT + 1, limitBytes: DIRECT, kind: "video" })
+    expect(servers.log).toEqual([])
+  })
+
+  it("a full storage is a full storage, and a file too large is too large, each in the editor's words", async () => {
+    let servers = await editorAt({ direct: { status: 413, body: { error: { code: "storage_limit_exceeded", message: "Storage limit exceeded", usedBytes: 9, quotaBytes: 10, remainingBytes: 1, tier: "free" } } } })
+    const full = await uploadFile(small()).catch((e: unknown) => e)
+    expect(full).toBeInstanceOf(StorageExceededError)
+    expect(full).toMatchObject({ usedBytes: 9, quotaBytes: 10, remainingBytes: 1, tier: "free" })
+    expect(full).not.toBeInstanceOf(UploadTooLargeError)
+    await servers.close()
+
+    servers = await editorAt({ direct: { status: 400, body: { error: { code: "validation_error", message: "File too large", reason: "file_too_large", limitBytes: 1500, kind: "video" } } } })
+    const tooLarge = await uploadFile(small()).catch((e: unknown) => e)
+    expect(tooLarge).toBeInstanceOf(UploadTooLargeError)
+    expect(tooLarge).not.toBeInstanceOf(StorageExceededError)
+    expect(tooLarge).toMatchObject({ sizeBytes: 2000, limitBytes: 1500, kind: "video" })
+  })
+
+  it("no answer at all: not sent, and no error of the SDK's (or its key) gets out", async () => {
+    const servers = await editorAt({})
+    app.options = { ...app.options, baseUrl: "http://127.0.0.1:9" }
+    const err = await uploadFile(small()).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(UploadNotSentError)
+    expect(String((err as Error).message)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/)
+    expect(servers.directStores).toHaveLength(0)
   })
 })

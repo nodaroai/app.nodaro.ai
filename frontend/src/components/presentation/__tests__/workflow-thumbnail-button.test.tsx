@@ -19,8 +19,9 @@ vi.mock("@/lib/supabase", () => ({
     }),
   }),
 }))
-vi.mock("@/hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ upload: h.upload, isUploading: false }),
+vi.mock("@/hooks/use-file-upload", async (io) => ({
+  ...(await io<object>()),
+  useFileUpload: () => ({ upload: h.upload, uploadId: "thumb", isUploading: false, progress: null, failedFile: null, cancel: vi.fn(), retry: vi.fn() }),
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: (select: (s: { setWorkflowThumbnail: typeof h.setWorkflowThumbnail }) => unknown) =>

@@ -14,7 +14,10 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useAuth } from "@/hooks/use-auth"
 import { useClickOutside } from "@/hooks/use-click-outside"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
-import { uploadFile, uploadFailureText } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { elementUploadId as elementUploadIdOf, uploadIntoElement } from "@/components/editor/kling3-element-upload"
+import { isUploadCancelled, useUploadTracker } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { formatCreditUnits } from "@/lib/credit-units"
 import { optimizedImageUrl } from "@/lib/image"
 import type { GeneratedResult, NodeDataByType, WorkflowNode } from "@/types/nodes"
@@ -174,7 +177,12 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
 
   const [activeTab, setActiveTab] = useState<DirectorTab>("scene")
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [uploadingIndex, setUploadingIndex] = useState<number | null>(null)
+  // Each element's upload is tracked under its own id (the same the node's settings panel uses), shown under its buttons.
+  const elementUploadId = (index: number) => elementUploadIdOf(nodeId, directorData(useWorkflowStore.getState().nodes.find((n) => n.id === nodeId))?.elements ?? [], index)
+  const uploadingIds = useUploadTracker((s) =>
+    Object.keys(s.uploads).filter((k) => s.uploads[k]?.phase === "uploading").join("\n"),
+  )
+  const isElementUploading = (index: number) => uploadingIds.split("\n").includes(elementUploadId(index))
   const [workflowDropdownIndex, setWorkflowDropdownIndex] = useState<number | null>(null)
   const [copiedName, setCopiedName] = useState<string | null>(null)
   const workflowDropdownRef = useRef<HTMLDivElement | null>(null)
@@ -317,23 +325,11 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
   }
 
   async function handleElementUpload(elementIndex: number, file: File) {
-    setUploadingIndex(elementIndex)
     try {
-      const result = await uploadFile(file, user?.id)
-      const detectedType = file.type.startsWith("video/") ? "video" as const : "image" as const
-      const currentData = directorData(useWorkflowStore.getState().nodes.find((n) => n.id === nodeId))
-      const currentElements = currentData?.elements ?? []
-      handleUpdate({
-        elements: currentElements.map((el, i) =>
-          i === elementIndex
-            ? { ...el, urls: [...el.urls, result.url], type: el.urls.length === 0 ? detectedType : el.type }
-            : el
-        ),
-      })
+      await uploadIntoElement(nodeId, elementIndex, file, user?.id)
     } catch (err) {
+      if (isUploadCancelled(err)) return
       toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
-    } finally {
-      setUploadingIndex(null)
     }
   }
 
@@ -945,11 +941,11 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                         <button
                           type="button"
                           className="h-9 px-4 rounded-lg border border-dashed border-border hover:border-[#ff0073]/50 text-xs text-muted-foreground hover:text-primary-ink transition-colors disabled:opacity-40 flex items-center gap-1.5"
-                          disabled={uploadingIndex === i}
+                          disabled={isElementUploading(i)}
                           onClick={() => fileInputRefs.current[i]?.click()}
                         >
-                          {uploadingIndex === i ? (
-                            <span className="flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("cfgext.kling3Uploading")}</span>
+                          {isElementUploading(i) ? (
+                            t("cfgext.kling3Uploading")
                           ) : (
                             <><Upload className="w-3.5 h-3.5" /> {t("common.upload")}</>
                           )}
@@ -1008,6 +1004,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                           </div>
                         )}
                       </div>
+                      <UploadStatus uploadId={elementUploadId(i)} />
 
                       {/* VOICE HINT */}
                       {el.type === "image" && (

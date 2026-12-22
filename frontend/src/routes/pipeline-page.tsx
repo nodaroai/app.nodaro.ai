@@ -18,7 +18,7 @@ import { estimateFilmCredits } from "@nodaro/shared/credits"
 import { STYLE_PRESETS, getStylePreset } from "@nodaro/prompts/presets"
 import { pipelinesApi, type PipelineRecord } from "@/lib/pipelines-api"
 import {
-  uploadImage,
+  uploadFailureText,
   getCharacters,
   getLocations,
   getObjects,
@@ -26,6 +26,8 @@ import {
   getUserCredits,
 } from "@/lib/api"
 import { usePipelineEvents } from "@/hooks/use-pipeline-events"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { buildSceneGraphFromPipeline } from "@remotion-pkg/lib/build-scene-graph-from-pipeline"
 import type { SceneGraph } from "@remotion-pkg/scene-graph"
 import { SceneGraphPlayerPreview } from "@/components/editor/scene-graph-player-preview"
@@ -99,7 +101,7 @@ const AUTONOMY_ORDER: readonly Autonomy[] = ["director_ai", "copilot", "director
 // approveSubGate; plain stage gates (post_merge) use approveStage.
 type StageGate = { stageName: string; subGate: string | null }
 
-interface EntityCard {
+export interface EntityCard {
   entityId: string
   entityType: string
   entityKey: string
@@ -694,7 +696,7 @@ async function fetchLibraryByType(type: string): Promise<LibraryItem[]> {
   return []
 }
 
-function EntityDescGate({
+export function EntityDescGate({
   card,
   acting,
   onGenerate,
@@ -711,7 +713,13 @@ function EntityDescGate({
 }) {
   const t = useT()
   const [desc, setDesc] = useState(card.description ?? "")
-  const [uploading, setUploading] = useState(false)
+  // The picture's upload, tracked under this card's entity: its progress with Cancel, or a failure with Retry, shows below.
+  const { upload, uploadId, isUploading: uploading, discard } = useFileUpload(`pipeline-card:${card.entityId}:picture`)
+  /** The person chose another step: a failed picture waiting for Retry is dropped quietly (no Retry can send it later). */
+  const choose = (step: () => void) => {
+    discard()
+    step()
+  }
   const fileRef = useRef<HTMLInputElement>(null)
   const [reuseOpen, setReuseOpen] = useState(false)
   const [libTab, setLibTab] = useState<"featured" | "mine">("featured")
@@ -746,15 +754,13 @@ function EntityDescGate({
     const file = e.target.files?.[0]
     if (fileRef.current) fileRef.current.value = ""
     if (!file) return
-    setUploading(true)
     setErr(null)
     try {
-      const { url } = await uploadImage(file)
+      const { url } = await upload(file)
       onUpload(card.entityId, url, file)
     } catch (e) {
-      setErr(withWalletNote(e, e instanceof Error ? e.message : t("pipe.uploadFailed")))
-    } finally {
-      setUploading(false)
+      if (isUploadCancelled(e)) return
+      setErr(withWalletNote(e, uploadFailureText(e, file.name)))
     }
   }
 
@@ -769,7 +775,7 @@ function EntityDescGate({
           <button
             type="button"
             disabled={busy}
-            onClick={() => onGenerate(card.entityId, edited ? desc : undefined)}
+            onClick={() => choose(() => onGenerate(card.entityId, edited ? desc : undefined))}
             className="rounded-md bg-cta px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
           >
             {t("pipe.generate")}
@@ -793,7 +799,7 @@ function EntityDescGate({
           <button
             type="button"
             disabled={busy}
-            onClick={() => onSkip(card.entityId)}
+            onClick={() => choose(() => onSkip(card.entityId))}
             className="rounded-md border px-3 py-1 text-xs text-foreground disabled:opacity-50"
           >
             {t("pipe.skip")}
@@ -807,6 +813,7 @@ function EntityDescGate({
         placeholder={t("pipe.descPlaceholder")}
         className="w-full rounded-md border bg-background p-2 text-xs text-foreground"
       />
+      <UploadStatus uploadId={uploadId} className="mt-1" />
       {err && <p className="mt-1 text-xs text-red-400">{err}</p>}
       <WalletRefusalNote refusal={walletRefusalFor(err)} className="mt-1" />
       {reuseOpen && (
@@ -877,7 +884,7 @@ function EntityDescGate({
                   type="button"
                   disabled={busy}
                   onClick={() => {
-                    onReuse(card.entityId, item.url)
+                    choose(() => onReuse(card.entityId, item.url))
                     setReuseOpen(false)
                   }}
                   className="w-20 shrink-0 text-start disabled:opacity-50"

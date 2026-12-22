@@ -8,6 +8,8 @@ import type * as CachedImageModule from "@/components/ui/cached-image"
 import type { ReferenceAudioData } from "@/types/nodes"
 import { nodeProps } from "@/test-utils/typed-mocks"
 import { ReferenceAudioNode } from "../reference-audio-node"
+import { trackUpload, useUploadTracker } from "@/lib/upload-tracker"
+import { referenceAudioUploadId } from "@/lib/reference-audio-upload"
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
@@ -42,7 +44,7 @@ vi.mock("../base-node", () => ({
 
 vi.mock("lucide-react", () => {
   const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
-  return { Music: I, Volume2: I, Loader2: I, AlertCircle: I, CheckCircle2: I }
+  return { Music: I, Volume2: I, Loader2: I, AlertCircle: I, CheckCircle2: I, RotateCcw: I, X: I }
 })
 
 vi.mock("@/components/ui/cached-image", () => ({
@@ -85,5 +87,20 @@ describe("ReferenceAudioNode", () => {
   it("shows source type badge", () => {
     renderNode()
     expect(screen.getByText("YT")).toBeInTheDocument()
+  })
+
+  it("shows a file upload started in its panel on the card: progress with Cancel", async () => {
+    useUploadTracker.setState({ uploads: {}, views: {} })
+    const file = new File([new Uint8Array(4)], "voice.mp3", { type: "audio/mpeg" })
+    const pending = trackUpload(referenceAudioUploadId("node-1"), file, (signal, onProgress) => {
+      onProgress(2, 4)
+      return new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+    }, { reasonOf: () => "", isFinal: () => true, isResumable: () => false })
+    renderNode({ data: { label: "Ref Audio", sourceType: "upload" } })
+    expect(await screen.findByRole("progressbar")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /cancel the upload of voice\.mp3/i })).toBeInTheDocument()
+    const tracked = useUploadTracker.getState().uploads[referenceAudioUploadId("node-1")]
+    if (tracked?.phase === "uploading") tracked.cancel()
+    await pending.catch(() => {})
   })
 })

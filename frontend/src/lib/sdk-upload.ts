@@ -9,33 +9,35 @@ import {
   UploadInProgressError,
 } from "@nodaro/sdk/errors"
 import { UploadsResource, webStorageResume, type UploadResumeStore } from "@nodaro/sdk/uploads"
-import { laneRouteOf, type LaneFailureReason, type UploadKind } from "@/lib/upload-limits"
+import { laneRouteOf, serverTooLargeRefusal, type LaneFailureReason, type UploadKind } from "@/lib/upload-limits"
 
 /**
- * The editor's large uploads: a file `planUpload` routed to the large-upload
- * lane goes up through the SDK's own upload code (`uploads.upload`), never a
- * second copy of it. The SDK sends it straight to storage in parts, tries a
- * failed part again, never gives an upload up once finishing was asked for,
- * and keeps the upload's retry key in `sessionStorage` so the same file
- * picked again (after a failure, or after a page reload) sends only the parts
- * storage does not hold yet. When the lane turns out closed and the direct
- * route takes the file, the SDK sends it there instead.
+ * Every editor upload goes through the SDK's own upload code
+ * (`uploads.upload`), never a second copy of it, on both routes:
+ *  - one request (`POST /v1/upload`), its bytes counted as they go up, sent
+ *    with a retry key so an answer lost on the way is looked up by that key
+ *    instead of the file being stored twice;
+ *  - the large-upload lane, where the deployment turned automatic lane use on
+ *    (`large.thresholdBytes`): straight to storage in parts, a failed part
+ *    tried again, never given up once finishing was asked for.
+ * The retry key is kept in the tab's `sessionStorage`, so the same file
+ * picked again (after a failure, or after a page reload) is never stored
+ * twice, and a large one sends only the parts storage does not hold yet.
  *
  * `uploads.upload`, never `uploads.uploadLarge`: `upload` uses the lane only
- * when the deployment turned automatic lane use on (`large.thresholdBytes`),
- * the switch that governs every automatic use of it.
+ * when the deployment's switch says so.
  *
- * Every failure leaves this module as a {@link LaneFailure}: plain fields, no
- * error object from the SDK (those carry the retry key, which must never reach
- * a log or the screen), and never the server's or the transport's technical
- * text but for a refusal the server worded itself.
+ * Every failure leaves this module as a {@link SdkUploadFailure}: plain
+ * fields, no error object from the SDK (those carry the retry key, which must
+ * never reach a log or the screen), and never the server's or the transport's
+ * technical text but for a refusal the server worded itself.
  *
- * Loaded on demand by `lib/api.ts` (only a lane upload needs it), so the SDK's
- * uploads resource is not part of every module that imports `api.ts`.
+ * Loaded on demand by `lib/api.ts`, so the SDK's uploads code is not part of
+ * every module that imports `api.ts`.
  */
 
-/** The SDK client of a lane upload: the app's auth and base URL, its workspace, and only the uploads resource. */
-class LaneClient extends NodaroClientCore {
+/** The SDK client of an upload: the app's auth and base URL, its workspace, and only the uploads resource. */
+class UploadClient extends NodaroClientCore {
   readonly uploads = new UploadsResource(this)
 }
 
@@ -43,9 +45,9 @@ class LaneClient extends NodaroClientCore {
  * One client per workspace (and per base URL and auth), so the limits the SDK
  * reads before sending are kept between uploads, as the editor keeps its own.
  */
-const clients = new WeakMap<ClientOptions, Map<string, LaneClient>>()
+const clients = new WeakMap<ClientOptions, Map<string, UploadClient>>()
 
-function laneClient(options: ClientOptions, workspaceId: string | null): LaneClient {
+function uploadClient(options: ClientOptions, workspaceId: string | null): UploadClient {
   let byWorkspace = clients.get(options)
   if (!byWorkspace) {
     byWorkspace = new Map()
@@ -56,7 +58,7 @@ function laneClient(options: ClientOptions, workspaceId: string | null): LaneCli
   if (!client) {
     // The workspace header, as every other request of the editor sends it
     // (`getAuthHeaders`): the file lands in the workspace being worked in.
-    client = new LaneClient({ ...options, ...(workspaceId ? { workspaceId } : {}) })
+    client = new UploadClient({ ...options, ...(workspaceId ? { workspaceId } : {}) })
     byWorkspace.set(id, client)
   }
   return client
@@ -76,7 +78,7 @@ function sessionResume(): UploadResumeStore | undefined {
 }
 
 /** The stored file, as `POST /v1/upload` answers it (the lane's complete answers the same fields). */
-export interface LaneUploadResult {
+export interface SdkUploadResult {
   readonly url: string
   readonly thumbnailUrl: string | null
   readonly assetId: string | null
@@ -88,7 +90,7 @@ export interface LaneUploadResult {
   readonly r2Key: string
 }
 
-export interface LaneUploadOptions {
+export interface SdkUploadOptions {
   /** The app's SDK client options (base URL, auth). */
   readonly client: ClientOptions
   /** The workspace the file lands in; null for the personal space. */
@@ -100,13 +102,23 @@ export interface LaneUploadOptions {
   /** Where the retry key is kept between tries and page loads; the tab's `sessionStorage` by default. */
   readonly resume?: UploadResumeStore | null
   /**
-   * What `planUpload` decided: whether the direct route also takes the file,
-   * and the kind and direct limit it is refused with when it does not and the
-   * SDK would not send it through the lane after all (its own read of the
-   * limits failed, or reads them otherwise). Such a file is never sent whole.
+   * What `planUpload` decided. `direct`: one request (a failure on the way is
+   * told as a file not sent, as it always was). `lane`: whether the direct
+   * route also takes the file, and the kind and direct limit it is refused
+   * with when it does not and the SDK would not send it through the lane
+   * after all (its own read of the limits failed, or reads them otherwise).
+   * Such a file is never sent whole.
    */
-  readonly planned?: { readonly directTakes: boolean; readonly kind: UploadKind; readonly directLimitBytes: number }
+  readonly plan?:
+    | { readonly route: "direct"; readonly mayBeTooLarge: boolean }
+    | { readonly route: "lane"; readonly directTakes: boolean; readonly kind: UploadKind; readonly directLimitBytes: number }
 }
+
+/**
+ * A retry key the SDK takes from a store (its `UPLOAD_KEY_PATTERN`, held equal
+ * by `sdk-upload.test.ts`): any other value it passes over and starts afresh.
+ */
+export const RETRY_KEY_PATTERN = /^[A-Za-z0-9_.:-]{8,200}$/
 
 /**
  * The longest a store's answer is counted as reaching it. Shorter than the
@@ -130,7 +142,7 @@ function recordingStore(inner: UploadResumeStore): { readonly store: UploadResum
     load: async (id) => {
       const started = Date.now()
       const key = await inner.load(id)
-      if (typeof key === "string" && key !== "" && inTime(started)) holds = true
+      if (typeof key === "string" && RETRY_KEY_PATTERN.test(key) && inTime(started)) holds = true
       return key
     },
     save: async (id, key) => {
@@ -147,7 +159,7 @@ function recordingStore(inner: UploadResumeStore): { readonly store: UploadResum
 }
 
 /** Why a lane upload failed, with nothing from the error but what the editor shows. */
-export type LaneFailure =
+export type SdkUploadFailure =
   | { readonly kind: "tooLarge"; readonly limitBytes: number | null; readonly uploadKind: UploadKind | null }
   | {
       readonly kind: "storageFull"
@@ -158,15 +170,17 @@ export type LaneFailure =
       readonly tier: string
     }
   | { readonly kind: "lane"; readonly reason: LaneFailureReason }
-  | { readonly kind: "refused"; readonly code: string | undefined; readonly serverMessage: string | undefined }
+  /** No answer came back for a file sent in one request; `mayBeTooLarge`: it may have met a size cap on the way. */
+  | { readonly kind: "notSent"; readonly mayBeTooLarge: boolean }
+  | { readonly kind: "refused"; readonly code: string | undefined; readonly serverMessage: string | undefined; readonly status: number }
 
-/** A lane upload that failed: only its {@link LaneFailure}, never the SDK's error. */
-export class LaneUploadFailed extends Error {
-  readonly failure: LaneFailure
+/** An upload that failed: only its {@link SdkUploadFailure}, never the SDK's error. */
+export class SdkUploadFailed extends Error {
+  readonly failure: SdkUploadFailure
 
-  constructor(failure: LaneFailure) {
-    super(`large upload failed: ${failure.kind === "lane" ? failure.reason : failure.kind}`)
-    this.name = "LaneUploadFailed"
+  constructor(failure: SdkUploadFailure) {
+    super(`upload failed: ${failure.kind === "lane" ? failure.reason : failure.kind}`)
+    this.name = "SdkUploadFailed"
     this.failure = failure
   }
 }
@@ -198,10 +212,14 @@ const LANE_REASON_BY_CODE: Readonly<Record<string, LaneFailureReason>> = {
  * trying again continues where the upload stopped; any other interruption
  * only says to try again.
  */
-export function laneFailureOf(err: unknown, resumable: boolean): LaneFailure {
-  const neutral: LaneFailure = { kind: "lane", reason: "interruptedRetry" }
+export function uploadFailureOf(err: unknown, resumable: boolean, direct?: { readonly mayBeTooLarge: boolean }): SdkUploadFailure {
+  const neutral: SdkUploadFailure = { kind: "lane", reason: "interruptedRetry" }
   if (err instanceof FileTooLargeError) {
-    return { kind: "tooLarge", limitBytes: typeof err.limitBytes === "number" && err.limitBytes > 0 ? err.limitBytes : null, uploadKind: uploadKindOrNull(err.details.kind) }
+    const limitBytes = typeof err.limitBytes === "number" && err.limitBytes > 0 ? err.limitBytes : null
+    if (limitBytes !== null) return { kind: "tooLarge", limitBytes, uploadKind: uploadKindOrNull(err.details.kind) }
+    // A server from before the refusal's own fields: its limit is read from its words, as the editor always read them.
+    const worded = serverTooLargeRefusal(400, { error: { ...err.details, code: "validation_error", message: err.message } })
+    return { kind: "tooLarge", limitBytes: worded?.limitBytes ?? null, uploadKind: worded?.kind ?? uploadKindOrNull(err.details.kind) }
   }
   if (err instanceof SdkStorageExceededError && err.reason !== "storage_limit_exceeded") {
     // Any other 413 is about the file's size, as the direct route reads it: never the SDK's own words.
@@ -226,29 +244,43 @@ export function laneFailureOf(err: unknown, resumable: boolean): LaneFailure {
     // Parts stopped going to storage: the upload stays open there, and the kept key continues it.
     if (reason === "interrupted") return resumable ? { kind: "lane", reason: "interrupted" } : neutral
     if (reason) return { kind: "lane", reason }
+    // One request, as it always was: the server's refusal in its own words (a gateway's answer has none).
+    if (direct && err.status !== 0) return { kind: "refused", code: err.code, serverMessage: serverWords(err), status: err.status }
     // No answer, or one the server did not word (a gateway, a timeout): trying again is right, but it may have
     // come from the direct route the file fell back to, where nothing continues, so nothing is promised.
-    if (err.status === 0 || err.status === 408 || err.status >= 500) return neutral
+    if (err.status === 0 || err.status === 408 || err.status >= 500) return direct ? { kind: "notSent", mayBeTooLarge: direct.mayBeTooLarge } : neutral
     // A key reused for another file is the SDK's to settle; its words are about a header the person never sees.
-    const serverMessage = err.code === "idempotency_key_reused" ? undefined : err.message || undefined
-    return { kind: "refused", code: err.code, serverMessage }
+    const serverMessage = err.code === "idempotency_key_reused" ? undefined : serverWords(err)
+    return { kind: "refused", code: err.code, serverMessage, status: err.status }
   }
+  // One request that got no answer (the connection, a cut on the way): not sent, as it always was told.
+  if (direct) return { kind: "notSent", mayBeTooLarge: direct.mayBeTooLarge }
   // A failure on the way (the connection, the runtime) or of an unknown kind: never its own text, which can
   // name an address, and no promise that the upload continues.
   return neutral
 }
 
 /**
+ * The server's own words of a refusal; none when the SDK only has its
+ * default ("Request failed", or the code), as for an answer that was not the
+ * server's (a gateway's page).
+ */
+function serverWords(err: NodaroError): string | undefined {
+  const message = err.message.trim()
+  return message === "" || message === "Request failed" || message === err.code ? undefined : message
+}
+
+/**
  * Upload `file` through the SDK (`uploads.upload`), the route it takes being
  * the SDK's by the same limits `planUpload` read. Rejects with the signal's
- * reason when cancelled, else with {@link LaneUploadFailed}.
+ * reason when cancelled, else with {@link SdkUploadFailed}.
  */
-export async function uploadThroughLane(file: File, options: LaneUploadOptions): Promise<LaneUploadResult> {
-  const { onProgress, signal, planned } = options
+export async function uploadWithSdk(file: File, options: SdkUploadOptions): Promise<SdkUploadResult> {
+  const { onProgress, signal, plan } = options
   const inner = options.resume === undefined ? sessionResume() : options.resume ?? undefined
   const recording = inner ? recordingStore(inner) : undefined
-  const client = laneClient(options.client, options.workspaceId)
-  if (planned && !planned.directTakes) await mustTakeLane(client, file, planned, signal)
+  const client = uploadClient(options.client, options.workspaceId)
+  if (plan?.route === "lane" && !plan.directTakes) await mustTakeLane(client, file, plan, signal)
   try {
     const result = await client.uploads.upload(file, {
       ...(signal ? { signal } : {}),
@@ -256,10 +288,11 @@ export async function uploadThroughLane(file: File, options: LaneUploadOptions):
       ...(onProgress ? { onProgress: ({ loaded, total }) => onProgress(loaded, total) } : {}),
     })
     // The SDK types only the fields it promises; the answer is the route's whole `data`.
-    return result as unknown as LaneUploadResult
+    return result as unknown as SdkUploadResult
   } catch (err) {
     if (signal?.aborted) throw signal.reason
-    throw new LaneUploadFailed(laneFailureOf(err, recording?.holdsKey() ?? false))
+    const direct = plan?.route === "direct" ? { mayBeTooLarge: plan.mayBeTooLarge } : undefined
+    throw new SdkUploadFailed(uploadFailureOf(err, recording?.holdsKey() ?? false, direct))
   }
 }
 
@@ -269,14 +302,19 @@ export async function uploadThroughLane(file: File, options: LaneUploadOptions):
  * Otherwise it would go whole down the direct route, which cannot take it: it
  * is refused as too large instead, before a byte is sent.
  */
-async function mustTakeLane(client: LaneClient, file: File, planned: NonNullable<LaneUploadOptions["planned"]>, signal: AbortSignal | undefined): Promise<void> {
+async function mustTakeLane(
+  client: UploadClient,
+  file: File,
+  planned: Extract<NonNullable<SdkUploadOptions["plan"]>, { route: "lane" }>,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   const limits = await client.uploads.limits(signal ? { signal } : {}).catch(() => {
     if (signal?.aborted) throw signal.reason
     return undefined
   })
   const route = limits ? laneRouteOf(file, limits) : null
   if (route?.route === "lane") return
-  throw new LaneUploadFailed(
+  throw new SdkUploadFailed(
     route?.route === "refused"
       ? { kind: "tooLarge", limitBytes: route.limitBytes, uploadKind: uploadKindOrNull(route.kind) }
       : { kind: "tooLarge", limitBytes: planned.directLimitBytes, uploadKind: planned.kind },

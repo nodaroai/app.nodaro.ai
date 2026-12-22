@@ -73,7 +73,7 @@ import { dispatchConsentRequired } from "@/lib/consent-required-event"
 import { dispatchAccessBlocked } from "@/lib/access-blocked-event"
 import { trackEvent } from "@/lib/analytics/site-analytics"
 import { queryKeys } from "@/lib/query-keys"
-import { MAY_BE_TOO_LARGE_UNCHECKED_BYTES, UploadLaneError, UploadNotSentError, UploadRefusedError, UploadTooLargeError, parseUploadLimits, serverTooLargeRefusal, uploadRouteOf, type UploadKind, type UploadLimits } from "@/lib/upload-limits"
+import { MAY_BE_TOO_LARGE_UNCHECKED_BYTES, UploadLaneError, UploadNotSentError, UploadRefusedError, UploadTooLargeError, parseUploadLimits, uploadRouteOf, type UploadKind, type UploadLimits } from "@/lib/upload-limits"
 
 export const API_BASE_URL = ''
 
@@ -4937,11 +4937,10 @@ export function getVideoProxyUrl(url: string): string {
 }
 
 export async function uploadImage(file: File | Blob, userId?: string, filename?: string): Promise<{ url: string }> {
-  const resolvedUserId = userId ?? await getCurrentUserId()
   const asFile = file instanceof File
     ? file
     : new File([file], filename ?? "crop.png", { type: file.type || "image/png" })
-  const result = await uploadFile(asFile, resolvedUserId)
+  const result = await uploadFile(asFile, userId)
   return { url: result.url }
 }
 
@@ -4973,8 +4972,7 @@ export async function voiceCloneConsentApi(replica: { readonly sourceAudioUrl: s
 }
 
 export async function uploadAudio(file: File, userId?: string): Promise<{ url: string }> {
-  const resolvedUserId = userId ?? await getCurrentUserId()
-  const result = await uploadFile(file, resolvedUserId)
+  const result = await uploadFile(file, userId)
   return { url: result.url }
 }
 
@@ -5101,6 +5099,9 @@ export function uploadRefusalText(err: unknown): string | undefined {
     : undefined
 }
 
+/** Failures already written to the console: one failure is worded several times (its status, then its caller's message). */
+const warnedUploadFailures = new WeakSet<object>()
+
 /**
  * A failed upload's message for a place that shows no error of its own: a
  * worded refusal's sentence, else "{name} could not be uploaded." (or without
@@ -5110,80 +5111,85 @@ export function uploadRefusalText(err: unknown): string | undefined {
 export function uploadFailureText(err: unknown, fileName?: string): string {
   const refusal = uploadRefusalText(err)
   if (refusal !== undefined) return refusal
-  console.warn("[upload] failed:", err)
+  if (typeof err !== "object" || err === null || !warnedUploadFailures.has(err)) {
+    if (typeof err === "object" && err !== null) warnedUploadFailures.add(err)
+    console.warn("[upload] failed:", err)
+  }
   return fileName ? tx("apiErr.uploadFailedNamed", { name: fileName }) : tx("apiErr.uploadFailedUnnamed")
 }
 
 export async function uploadFile(
   file: File,
-  userId?: string,
+  // The server stores the file for the signed-in account (its sign-in token); kept for the callers that pass it.
+  _userId?: string,
   options: UploadOptions = {},
 ): Promise<UploadResult> {
   const plan = await planUpload(file, options)
   if (plan.route === "refused") throw plan.error
-  if (plan.route === "lane") return uploadLargeFile(file, options, plan)
+  return sendFile(file, options, plan)
+}
 
-  const formData = new FormData()
-  formData.append("file", file)
-  if (userId) {
-    formData.append("userId", userId)
-  }
+/** Lane failures that trying again soon can change: the connection, or the lane busy for a moment. */
+const RETRYABLE_LANE_REASONS: ReadonlySet<UploadLaneError["reason"]> = new Set<UploadLaneError["reason"]>(["interrupted", "interruptedRetry", "busy", "inProgress"])
 
-  const authHeaders = await getAuthHeaders()
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE_URL}/v1/upload`, {
-      method: "POST",
-      headers: authHeaders,
-      body: formData,
-      ...(options.signal ? { signal: options.signal } : {}),
-    })
-  } catch {
-    if (options.signal?.aborted) throw options.signal.reason
-    // No answer at all: a lost connection, or a refusal from something
-    // between that the browser does not let the page read, which a large
-    // file sent unchecked may have met for its size.
-    throw new UploadNotSentError(file.name, { mayBeTooLarge: !plan.checked && file.size > MAY_BE_TOO_LARGE_UNCHECKED_BYTES })
-  }
-  if (!res.ok) {
-    const err = await res.json().catch(() => null)
-    if (err?.error?.code === "storage_limit_exceeded") {
-      throw new StorageExceededError(
-        refusalMessage(err.error.message, "apiErr.storageLimitExceeded"),
-        err.error.usedBytes ?? 0,
-        err.error.quotaBytes ?? 0,
-        err.error.remainingBytes ?? 0,
-        err.error.tier ?? "free",
-      )
-    }
-    const tooLarge = serverTooLargeRefusal(res.status, err)
-    if (tooLarge) throw new UploadTooLargeError({ fileName: file.name, sizeBytes: file.size, ...tooLarge, edited: options.edited })
-    throw new UploadRefusedError(apiErrorMessage({ code: err?.error?.code, serverMessage: err?.error?.message, fallbackKey: "pipe.uploadFailed" }))
-  }
-  const json = await res.json()
-  return json.data ?? json
+/**
+ * Whether trying an upload again can change its failure, so it is offered a
+ * Retry: no answer came back, the upload was interrupted, or the server was
+ * busy or failed (408, 429, 5xx). A refusal the server worded about the file
+ * or the request (a type it does not take, a policy, sign-in or access), a
+ * file too large and a full storage are final: told at once, as before.
+ */
+export function isRetryableUploadFailure(err: unknown): boolean {
+  if (err instanceof UploadNotSentError) return true
+  if (err instanceof UploadLaneError) return RETRYABLE_LANE_REASONS.has(err.reason)
+  if (err instanceof UploadRefusedError) return err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500
+  return false
+}
+
+/** Whether trying an upload again cannot change its failure (see {@link isRetryableUploadFailure}). */
+export function isFinalUploadFailure(err: unknown): boolean {
+  return !isRetryableUploadFailure(err)
+}
+
+/** Whether a later pick of the same file continues the failed upload where it stopped (a large one). */
+export function isResumableUploadFailure(err: unknown): boolean {
+  return err instanceof UploadLaneError && err.reason === "interrupted"
 }
 
 /**
- * A file `planUpload` routed to the large-upload lane, sent by the SDK's own
- * upload code (`lib/large-upload.ts`, loaded on demand) in this workspace,
- * resumable from the tab's `sessionStorage`. Its failures become the editor's
- * own errors, worded for the person; the SDK's (which carry the retry key)
- * never leave here.
+ * A file `planUpload` let through, sent by the SDK's own upload code
+ * (`lib/sdk-upload.ts`, loaded on demand) in this workspace, on the route the
+ * plan chose: its bytes counted as they go up, with a retry key kept in the
+ * tab's `sessionStorage` (a retry never stores the file twice; a large upload
+ * continues where it stopped). Its failures become the editor's own errors,
+ * worded for the person; the SDK's (which carry the retry key) never leave
+ * here.
  */
-async function uploadLargeFile(file: File, options: UploadOptions, plan: Extract<UploadPlan, { route: "lane" }>): Promise<UploadResult> {
-  const { uploadThroughLane, LaneUploadFailed } = await import("@/lib/large-upload")
+async function sendFile(file: File, options: UploadOptions, plan: Exclude<UploadPlan, { route: "refused" }>): Promise<UploadResult> {
+  // The upload code is loaded on demand: failing to load it (a dropped connection, a new release) is an
+  // interruption trying again can change, worded as one, never a refusal.
+  let sdk: typeof import("@/lib/sdk-upload")
   try {
-    const result = await uploadThroughLane(file, {
+    sdk = await import("@/lib/sdk-upload")
+  } catch {
+    throw new UploadLaneError("interruptedRetry", file.name)
+  }
+  const { uploadWithSdk, SdkUploadFailed } = sdk
+  try {
+    const result = await uploadWithSdk(file, {
       client: NODARO_CLIENT_OPTIONS,
       workspaceId: getActiveWorkspaceId(),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
-      planned: { directTakes: plan.directTakes, kind: plan.kind, directLimitBytes: plan.directLimitBytes },
+      plan:
+        plan.route === "lane"
+          ? { route: "lane", directTakes: plan.directTakes, kind: plan.kind, directLimitBytes: plan.directLimitBytes }
+          : // No answer at all, for a large file sent unchecked: it may have met a size cap on the way.
+            { route: "direct", mayBeTooLarge: !plan.checked && file.size > MAY_BE_TOO_LARGE_UNCHECKED_BYTES },
     })
     return result as UploadResult
   } catch (err) {
-    if (!(err instanceof LaneUploadFailed)) throw err
+    if (!(err instanceof SdkUploadFailed)) throw err
     const failure = err.failure
     switch (failure.kind) {
       case "tooLarge":
@@ -5198,8 +5204,10 @@ async function uploadLargeFile(file: File, options: UploadOptions, plan: Extract
         )
       case "lane":
         throw new UploadLaneError(failure.reason, file.name)
+      case "notSent":
+        throw new UploadNotSentError(file.name, { mayBeTooLarge: failure.mayBeTooLarge })
       case "refused":
-        throw new UploadRefusedError(apiErrorMessage({ code: failure.code, serverMessage: failure.serverMessage, fallbackKey: "pipe.uploadFailed" }))
+        throw new UploadRefusedError(apiErrorMessage({ code: failure.code, serverMessage: failure.serverMessage, fallbackKey: "pipe.uploadFailed" }), failure.status)
     }
   }
 }
@@ -5223,12 +5231,13 @@ export interface MediaProcessResult {
   mimeType: string
 }
 
-export async function processMedia(params: MediaProcessParams): Promise<MediaProcessResult> {
+export async function processMedia(params: MediaProcessParams, signal?: AbortSignal): Promise<MediaProcessResult> {
   const authHeaders = await getAuthHeaders()
   const res = await fetch(`${API_BASE_URL}/v1/media/process`, {
     method: "POST",
     headers: { ...authHeaders, "Content-Type": "application/json" },
     body: JSON.stringify(params),
+    ...(signal ? { signal } : {}),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => null)

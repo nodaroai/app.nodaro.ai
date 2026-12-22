@@ -13,7 +13,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { CachedImage } from "@/components/ui/cached-image"
-import { uploadAudio, uploadRefusalText } from "@/lib/api"
+import { uploadRefusalText } from "@/lib/api"
+import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { GenerateMusicData, WorkflowEdge } from "@/types/nodes"
@@ -37,9 +40,10 @@ const EMPTY_EDGES: ReadonlyArray<WorkflowEdge> = []
 export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<GenerateMusicData> & { nodeId?: string }) {
   const t = useT()
   const localizeNode = useLocalizeNodeLabel()
-  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "error">("idle")
-  // A refusal with its own sentence (a file too large, a full storage); otherwise "Upload failed".
-  const [uploadRefusal, setUploadRefusal] = useState<string | null>(null)
+  // The reference file's upload: its progress, and a failure with Retry, show under the picker.
+  const { upload, uploadId } = useFileUpload(nodeId ? `${nodeId}:ref-audio` : undefined)
+  // A failure that ended the upload: a refusal with its own sentence (a file too large, a full storage), otherwise "Upload failed".
+  const [uploadFailure, setUploadFailure] = useState<string | null>(null)
   const promptSnippets = useSnippetPool("audio", "prompt")
   // Edit⇄Final toggle for the music prompt. Provider-less; key = "prompt".
   const promptFieldMode = usePromptFieldMode(nodeId ?? "", "prompt")
@@ -54,17 +58,15 @@ export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, on
   const connectedRef = sources.find((s) => s.targetHandle === "ref-audio")
 
   const handleFileUpload = useCallback(async (file: File) => {
-    setUploadStatus("uploading")
-    setUploadRefusal(null)
+    setUploadFailure(null)
     try {
-      const result = await uploadAudio(file)
+      const result = await upload(file)
       onUpdate({ referenceAudioUrl: result.url, referenceSource: "upload" })
-      setUploadStatus("idle")
     } catch (err) {
-      setUploadRefusal(uploadRefusalText(err) ?? null)
-      setUploadStatus("error")
+      if (isUploadCancelled(err)) return
+      setUploadFailure(uploadRefusalText(err) ?? t("pipe.uploadFailed"))
     }
-  }, [onUpdate])
+  }, [onUpdate, upload, t])
 
   const handleReferenceFetched = useCallback(
     (audioUrl: string) => onUpdate({ referenceAudioUrl: audioUrl, referenceSource: "youtube" }),
@@ -210,8 +212,8 @@ export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, on
                     if (file) handleFileUpload(file)
                   }}
                 />
-                {uploadStatus === "uploading" && <p className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</p>}
-                {uploadStatus === "error" && <p className="text-xs text-red-500">{uploadRefusal ?? t("pipe.uploadFailed")}</p>}
+                <UploadStatus uploadId={uploadId} />
+                {uploadFailure && <p className="text-xs text-red-500">{uploadFailure}</p>}
                 {data.referenceSource === "upload" && hasReference && <p className="text-xs text-green-600">{t("cfgext.musicRefUploaded")}</p>}
               </div>
             )}

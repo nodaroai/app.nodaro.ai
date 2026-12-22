@@ -27,6 +27,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 // The dialog shows the live persona price (react-query); not what this is about.
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 200 }))
+// The recordings upload through useFileUpload, which reads the signed-in user.
+vi.mock("@/hooks/use-auth", async (io) => ({ ...(await io<object>()), useAuth: () => ({ user: { id: "user-1" } }) }))
 
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { sunoVoiceRecordInfoApi } from "@/lib/api"

@@ -26,7 +26,7 @@ import { useT, tx } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
-import { useMemo, useRef, useState } from "react"
+import { useId, useMemo, useRef, useState } from "react"
 import { Plus, X, Loader2, Upload, UserCircle, ChevronDown, ChevronRight } from "lucide-react"
 import { CachedImage } from "@/components/ui/cached-image"
 import { Textarea } from "@/components/ui/textarea"
@@ -43,7 +43,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { uploadImage, uploadFailureText } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, uploadTracked } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { nodeSettingsPlace, nodeTarget, nodeUploadTarget, writeNodeData } from "@/lib/upload-target"
+import { useUploadTracker } from "@/lib/upload-tracker"
+
+/** Numbers the pictures sent from Extra references, for their upload ids. */
+let nextUploadNumber = 1
+
+/** Settles when `sending` does, or as soon as the upload under `id` failed and waits for Retry. */
+function untilDoneOrWaiting(id: string, sending: Promise<void>): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = useUploadTracker.subscribe((state) => {
+      if (state.uploads[id]?.phase !== "failed") return
+      stop()
+      resolve()
+    })
+    void sending.finally(() => {
+      stop()
+      resolve()
+    })
+  })
+}
 import { USAGE_MODES, type UsageMode, characterMentionSlug, characterOwnName, entityImageUrl, wiredCharacterNamesOf, wiredCharacterSlug, usageModeLabel } from "@nodaro/shared/entities"
 import { bypassTeleports } from "@nodaro/render-rules"
 import type {
@@ -184,7 +206,17 @@ export function ExtraRefsSection({
   // Start collapsed when there are no extras; expanded once the user has
   // added one (so the rows are immediately visible after they pick).
   const [expanded, setExpanded] = useState<boolean>(refs.length > 0)
-  const [uploading, setUploading] = useState(false)
+  // The pictures go up one at a time, each under an id of its own: its progress with Cancel, or a failure with
+  // Retry, shows under the rows. A failure waits there without holding up the pictures after it.
+  const ownId = useId()
+  const idBase = consumerNodeId ? `${consumerNodeId}:extra-refs` : `extra-refs${ownId}`
+  // Read from the tracker, so a failure that waited while the panel was closed shows again when it reopens.
+  const uploadIdList = useUploadTracker((state) =>
+    Object.keys(state.uploads).filter((id) => id.startsWith(`${idBase}:`)).join("\n"),
+  )
+  const uploadIds = useMemo(() => (uploadIdList ? uploadIdList.split("\n") : []), [uploadIdList])
+  const [sending, setSending] = useState(false)
+  const uploading = sending
   const [addPopoverOpen, setAddPopoverOpen] = useState(false)
   const [charPickerOpen, setCharPickerOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -202,27 +234,36 @@ export function ExtraRefsSection({
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files
     if (!files || files.length === 0) return
-    setUploading(true)
+    setSending(true)
     setAddPopoverOpen(false)
-    try {
-      const next: ExtraRef[] = [...refs]
-      for (const file of Array.from(files)) {
-        try {
-          const { url } = await uploadImage(file)
-          next.push({
-            url,
-            description: "",
-          })
-        } catch (err) {
-          // Said per file; the other files are still sent.
-          toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
+    if (fileInputRef.current) fileInputRef.current.value = ""
+    // The node is the one shown when the files are picked: each picture is added to ITS references as it lands
+    // (whatever was edited meanwhile kept), never to a node the panel shows later, nor to another workflow's.
+    const target = consumerNodeId ? nodeTarget(consumerNodeId) : null
+    let added: ExtraRef[] = [...refs]
+    const sendOne = async (file: File, id: string): Promise<void> => {
+      try {
+        const { url } = await uploadTracked(id, file, undefined, target ? { target: nodeUploadTarget(target), retryWhere: nodeSettingsPlace(target) } : {})
+        const row: ExtraRef = { url, description: "" }
+        if (target) writeNodeData(target, (data) => ({ extraRefs: [...((data.extraRefs as ExtraRef[] | undefined) ?? []), row] }))
+        else {
+          added = [...added, row]
+          onChange(added)
         }
+        setExpanded(true)
+      } catch (err) {
+        // A cancelled file says nothing; a failure is said per file; the other files are still sent.
+        if (!isUploadCancelled(err)) toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
-      onChange(next)
-      setExpanded(true)
+    }
+    try {
+      for (const file of Array.from(files)) {
+        const id = `${idBase}:${nextUploadNumber++}`
+        // The next picture starts once this one is stored, or once it failed and waits for Retry.
+        await untilDoneOrWaiting(id, sendOne(file, id))
+      }
     } finally {
-      setUploading(false)
-      if (fileInputRef.current) fileInputRef.current.value = ""
+      setSending(false)
     }
   }
 
@@ -370,6 +411,10 @@ export function ExtraRefsSection({
           </PopoverContent>
         </Popover>
       </div>
+
+      {uploadIds.map((id) => (
+        <UploadStatus key={id} uploadId={id} compact />
+      ))}
 
       {expanded && (
         <div className="flex flex-col gap-1.5">

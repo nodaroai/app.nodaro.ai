@@ -6,7 +6,7 @@ import type { MessageKey } from "@/lib/i18n/en"
 import { useState, useCallback, useRef, useMemo } from "react"
 import { optimizedImageUrl } from "@/lib/image"
 import { isMultiColumnList } from "@/lib/list-loop-migration"
-import { X, Plus, Loader2, AlertCircle, Upload, Film, Music, Link, GripVertical, Scissors } from "lucide-react"
+import { X, Plus, AlertCircle, Upload, Film, Music, Link, GripVertical, Scissors } from "lucide-react"
 import {
   DndContext,
   closestCenter,
@@ -40,7 +40,13 @@ import {
 import { CachedImage } from "@/components/ui/cached-image"
 import { toast } from "sonner"
 import { spliceDelimitedRows, NO_SPLIT_DELIMITER } from "@nodaro/shared/workflow"
-import { uploadAudio, fetchYouTubeOEmbed, uploadRefusalText } from "@/lib/api"
+import { fetchYouTubeOEmbed, uploadRefusalText } from "@/lib/api"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { tableCellUploadId, tableCellUploadTarget, tableRow, writeTableCell } from "@/lib/table-cell-upload"
+import { keepUnchangedRows } from "@/lib/keep-unchanged-rows"
+import { nodeSettingsPlace, nodeTarget, nodeUploadTarget, writeNodeData } from "@/lib/upload-target"
+import { referenceAudioUploadId } from "@/lib/reference-audio-upload"
 import { extractReferenceAudio, referenceAudioMediaPatch, useReferenceAudioExtracting } from "@/lib/youtube-audio-extraction"
 import { tickNodeLinkRights, untickNodeLinkRights, useNodeLinkRightsTicked } from "@/lib/node-link-rights"
 import { setVideoLinkUrl } from "@/lib/video-link-ingest"
@@ -301,25 +307,42 @@ export function ListConfig({ data, onUpdate }: { data: ListNodeData; onUpdate: (
 function MediaCellInput({
   value,
   colType,
+  cell,
   onChange,
 }: {
   value: string
   colType: LoopColumn["type"]
+  /**
+   * The cell's node, row and column. Its upload is tracked under the cell's
+   * id (progress, a failure with Retry), and its result is written into THAT
+   * cell when it lands, wherever the row has moved, whichever node the panel
+   * shows by then; nothing is written when the row or node is gone.
+   */
+  cell?: { readonly nodeId: string; readonly rows: readonly (readonly string[])[]; readonly rowIndex: number; readonly columnId: string }
   onChange: (value: string) => void
 }) {
   const t = useT()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { upload, isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
+  const uploadId = cell ? tableCellUploadId(cell.nodeId, cell.rows, cell.rowIndex, cell.columnId) : undefined
+  const { upload, uploadId: trackedId, isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload(uploadId)
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
     clearError()
+    // The cell is fixed when the file is picked.
+    const row = cell ? tableRow(cell.nodeId, cell.rowIndex) : null
+    const columnId = cell?.columnId
     try {
-      const result = await upload(file)
-      onChange(result.url)
+      if (row && columnId) {
+        const result = await upload(file, { target: tableCellUploadTarget(row, columnId), retryWhere: nodeSettingsPlace(row.node) })
+        writeTableCell(row, columnId, result.url)
+      } else {
+        const result = await upload(file)
+        onChange(result.url)
+      }
     } catch {
-      // handled by useFileUpload state
+      // handled by useFileUpload state (a cancel says nothing)
     }
     e.target.value = ""
   }
@@ -334,12 +357,8 @@ function MediaCellInput({
     <div className="space-y-1">
       <input type="file" accept={accept} onChange={handleFileSelect} className="hidden" ref={fileInputRef} />
 
-      {isUploading ? (
-        <div className="flex items-center justify-center gap-2 py-3 rounded-md border border-border bg-muted/20">
-          <Loader2 className="w-4 h-4 animate-spin text-[#38BDF8]" />
-          <span className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</span>
-        </div>
-      ) : value ? (
+      <UploadStatus uploadId={trackedId} compact />
+      {isUploading ? null : value ? (
         <div className="relative group">
           {colType === "image-url" ? (
             <div className="w-full aspect-video rounded-md overflow-hidden bg-muted/30">
@@ -871,6 +890,7 @@ export function LoopConfig({ data, onUpdate, onRemoveColumnEdges, nodes, nodeId 
                                     <MediaCellInput
                                       value={row[ci] ?? ""}
                                       colType={col.type}
+                                      cell={nodeId ? { nodeId, rows, rowIndex: ri, columnId: col.id } : undefined}
                                       onChange={(val) => updateCell(ri, ci, val)}
                                     />
                                   ) : col.connectedSourceId ? (
@@ -890,7 +910,8 @@ export function LoopConfig({ data, onUpdate, onRemoveColumnEdges, nodes, nodeId 
                                         e.preventDefault()
                                         const { newRows, truncated, totalProduced } = spliceDelimitedRows(rows, ri, ci, pasted, delimiter, columns.length, data.maxItems ?? Infinity)
                                         if (truncated) toast.warning(tx("inputcfg.pasteProducedRowsButMaxIs", { n: totalProduced, max: data.maxItems ?? 0 }))
-                                        onUpdate({ rows: newRows })
+                                        // Untouched rows stay the same objects: an upload or a failure waiting in them keeps its row.
+                                        onUpdate({ rows: keepUnchangedRows(rows, newRows, ri, totalProduced) })
                                       }}
                                       placeholder={col.name}
                                     />
@@ -1229,6 +1250,8 @@ export function YouTubeVideoConfig({ data, nodeId }: ConfigProps<YouTubeVideoDat
 export function ReferenceAudioConfig({ data, onUpdate, nodeId }: ConfigProps<ReferenceAudioData> & { readonly nodeId?: string | null }) {
   const t = useT()
   const [extracting, setExtracting] = useState(false)
+  // The uploaded file's own progress, and a failure with Retry, show under the picker.
+  const { upload, uploadId } = useFileUpload(nodeId ? referenceAudioUploadId(nodeId) : undefined)
   const [fetchingMeta, setFetchingMeta] = useState(false)
   // Extracting the link's sound fetches it: an import of that link, made only
   // under this box ticked for it (session state, `node-link-rights.ts`). The
@@ -1273,21 +1296,29 @@ export function ReferenceAudioConfig({ data, onUpdate, nodeId }: ConfigProps<Ref
     }
   }, [data.youtubeUrl, nodeId, onUpdate])
 
+  // The upload's progress shows here (`UploadStatus`), never in the node's saved status: a failure
+  // waiting for Retry would otherwise leave the node "extracting".
+  // The node is the one shown when the file is picked: results go there (never into a node the panel shows later,
+  // nor into another workflow's node of the same id).
   const handleFileUpload = useCallback(async (file: File) => {
-    setExtracting(true)
-    onUpdate({ extractionStatus: "extracting" })
+    const target = nodeId ? nodeTarget(nodeId) : null
+    // A new upload starts clean: a previous one's "failed" no longer stands.
+    if (target) writeNodeData(target, (current) => (current.extractionStatus === "failed" ? { extractionStatus: "idle" } : null))
+    const write = (patch: Partial<ReferenceAudioData>): void => {
+      if (target) writeNodeData(target, () => patch)
+      else onUpdate(patch)
+    }
     try {
-      const result = await uploadAudio(file)
-      onUpdate({ uploadedFileUrl: result.url, ...referenceAudioMediaPatch(result.url) })
+      const result = await upload(file, target ? { target: nodeUploadTarget(target) } : {})
+      write({ uploadedFileUrl: result.url, ...referenceAudioMediaPatch(result.url) })
     } catch (err) {
+      if (isUploadCancelled(err)) return
       // The panel's "failed" line says only that; a refusal with its own sentence is said too.
       const refusal = uploadRefusalText(err)
       if (refusal) toast.error(refusal, ...walletOfferToastArgs(err))
-      onUpdate({ extractionStatus: "failed" })
-    } finally {
-      setExtracting(false)
+      write({ extractionStatus: "failed" })
     }
-  }, [onUpdate])
+  }, [nodeId, onUpdate, upload])
 
   const handleDirectUrlSet = useCallback(() => {
     const url = data.directUrl?.trim()
@@ -1358,7 +1389,7 @@ export function ReferenceAudioConfig({ data, onUpdate, nodeId }: ConfigProps<Ref
               if (file) handleFileUpload(file)
             }}
           />
-          {extracting && <p className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</p>}
+          <UploadStatus uploadId={uploadId} />
         </div>
       )}
 

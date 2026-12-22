@@ -10,12 +10,14 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { uploadFailureText } from "@/lib/api"
 import { toast } from "sonner"
 import { useCallback, useMemo, type ChangeEvent, type KeyboardEvent, type MouseEvent } from "react"
-import { AudioLines, Image as ImageIcon, Link2, Loader2, Upload, User, Zap } from "lucide-react"
+import { AudioLines, Image as ImageIcon, Link2, Upload, User, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { tx, useT } from "@/lib/i18n"
 import type { AiAvatarData } from "@/types/nodes"
 import { CachedImage } from "@/components/ui/cached-image"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useHeygenAvatars, avatarSupportsV, voiceSelectionPatch, genderLabel, normalizeGender } from "@/components/heygen/heygen-catalog"
 import { AI_AVATAR_ENGINE_OPTIONS } from "@/components/editor/config-panels/model-options"
 import { VoiceRow } from "./voice-row"
@@ -28,6 +30,8 @@ import { UPLOAD_FOCUS_RING, UPLOAD_INPUT, openPickerOnKey } from "./upload-input
 const SCRIPT_MAX = 5000
 
 interface ConfiguredViewProps {
+  /** The id the portrait's upload is tracked under (Replace image shows it with its progress, or its failure with Retry). */
+  readonly uploadId: string
   readonly data: AiAvatarData
   readonly wiring: AiAvatarWiringInfo
   readonly onUpdate: (patch: Partial<AiAvatarData>) => void
@@ -50,7 +54,7 @@ function fileNameOf(url: string): string {
   }
 }
 
-export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: ConfiguredViewProps) {
+export function ConfiguredView({ uploadId, data, wiring, onUpdate, onChangeAvatar }: ConfiguredViewProps) {
   const t = useT()
   const source = data.avatarSource ?? "avatar"
   const mode = data.speechMode ?? "text"
@@ -83,7 +87,7 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
       ].filter(Boolean).join(" · ")
 
   // ── Replace image (image mode, not wired) ─────────────────────────────────
-  const { upload, isUploading } = useFileUpload()
+  const { upload, isUploading } = useFileUpload(uploadId)
   const handleReplace = useCallback(
     async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0]
@@ -93,6 +97,8 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
         const result = await upload(file)
         onUpdate({ imageUrl: result.url })
       } catch (err) {
+        // A cancel says nothing; a failure the status below shows with Retry never lands here while it shows.
+        if (isUploadCancelled(err)) return
         toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
@@ -149,7 +155,6 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
               // Keeps the label's clicks (and its file input's) from the node; `contents` draws no box of its own.
               <div role="presentation" className="contents" onClick={stop}>
                 <label className={cn(GHOST_BUTTON, "w-full", UPLOAD_FOCUS_RING, isUploading && "opacity-70 cursor-progress")}>
-                  {isUploading ? <Loader2 className="size-3 animate-spin" /> : null}
                   {isUploading ? t("pipe.uploading") : t("node.replaceImage")}
                   <input type="file" accept="image/*" className={UPLOAD_INPUT} disabled={isUploading} aria-label={t("node.replaceImage")} onChange={handleReplace} onKeyDown={openPickerOnKey} />
                 </label>
@@ -160,6 +165,8 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
               {t("node.changeAvatar")}
             </button>
           )}
+          {/* The portrait's upload: its progress with Cancel, or its failure with Retry; always mounted, so a failure stays */}
+          <UploadStatus uploadId={uploadId} compact className="mt-2" />
         </div>
       </div>
 

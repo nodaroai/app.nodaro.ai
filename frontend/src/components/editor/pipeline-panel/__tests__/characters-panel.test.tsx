@@ -16,7 +16,7 @@ const { mockEntities, refetchMock, apiMocks, uploadImageMock, toastMock } = vi.h
     approveEntity: vi.fn(async () => ({ ok: true })),
     rejectEntity: vi.fn(async () => ({ ok: true })),
   },
-  uploadImageMock: vi.fn(async (_file: File) => ({
+  uploadImageMock: vi.fn(async (_file: File, _userId?: string, _options?: unknown) => ({
     url: "https://r2.example.com/uploads/abc.jpg",
   })),
   toastMock: { error: vi.fn(), success: vi.fn() },
@@ -34,9 +34,8 @@ vi.mock("@/lib/pipelines-api", () => ({
   pipelinesApi: apiMocks,
 }))
 
-vi.mock("@/lib/api", () => ({
-  uploadImage: uploadImageMock,
-}))
+// The picture goes up through the real tracked upload (progress, Cancel, Retry); only the network call is mocked.
+vi.mock("@/lib/api", async (io) => ({ ...(await io<object>()), uploadFile: uploadImageMock }))
 
 vi.mock("sonner", () => ({
   toast: toastMock,
@@ -45,6 +44,8 @@ vi.mock("sonner", () => ({
 // ─── Imports (after mocks) ──────────────────────────────────────────────────
 
 import { CharactersPanel } from "../characters-panel"
+import { UploadNotSentError } from "@/lib/upload-limits"
+import { useUploadTracker } from "@/lib/upload-tracker"
 import type { ShowrunnerPlan } from "@nodaro/shared/pipeline"
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -129,6 +130,7 @@ function buildPlan(overrides: { scenesWithHero?: number[] } = {}): ShowrunnerPla
 beforeEach(() => {
   vi.clearAllMocks()
   mockEntities.current = []
+  useUploadTracker.setState({ uploads: {}, views: {} })
 })
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -286,7 +288,7 @@ describe("CharactersPanel — Step A wizard", () => {
     await user.upload(fileInput, file)
 
     await waitFor(() => expect(uploadImageMock).toHaveBeenCalledTimes(1))
-    expect(uploadImageMock).toHaveBeenCalledWith(file)
+    expect(uploadImageMock).toHaveBeenCalledWith(file, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }))
 
     await waitFor(() =>
       expect(apiMocks.approveDescription).toHaveBeenCalledTimes(1),
@@ -298,6 +300,67 @@ describe("CharactersPanel — Step A wizard", () => {
       mime_type: "image/png",
       size_bytes: file.size,
     })
+  })
+
+  it("a failed picture upload waits with Retry (nothing approved yet), and Retry approves with the picture", async () => {
+    const user = userEvent.setup()
+    mockEntities.current = [buildEntity()]
+    uploadImageMock.mockImplementationOnce(async () => {
+      throw new UploadNotSentError("no answer")
+    })
+    renderWithClient(<CharactersPanel pipelineId="p1" plan={buildPlan()} mode="manual" />)
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(["fake-bytes"], "portrait.png", { type: "image/png" })
+    await user.upload(fileInput, file)
+
+    const retry = await screen.findByRole("button", { name: /retry the upload of portrait\.png/i })
+    expect(apiMocks.approveDescription).not.toHaveBeenCalled()
+    // The failure leaves the card's other buttons free.
+    expect(screen.getByTestId("step-a-skip")).not.toBeDisabled()
+
+    await user.click(retry)
+    await waitFor(() => expect(apiMocks.approveDescription).toHaveBeenCalledTimes(1))
+    expect(apiMocks.approveDescription).toHaveBeenCalledWith("p1", "e-hero", expect.objectContaining({ mode: "upload", filename: "portrait.png" }))
+  })
+
+  it("Approve while a failed picture waits drops it quietly, and only the description is approved", async () => {
+    const user = userEvent.setup()
+    mockEntities.current = [buildEntity()]
+    uploadImageMock.mockImplementationOnce(async () => {
+      throw new UploadNotSentError("no answer")
+    })
+    const view = renderWithClient(<CharactersPanel pipelineId="p1" plan={buildPlan()} mode="manual" />)
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(["x"], "portrait.png", { type: "image/png" }))
+    await screen.findByRole("button", { name: /retry the upload of portrait\.png/i })
+    await user.click(screen.getByTestId("step-a-approve"))
+    await waitFor(() => expect(apiMocks.approveDescription).toHaveBeenCalledTimes(1))
+    // The character is done: its card goes.
+    mockEntities.current = []
+    view.rerender(<QueryClientProvider client={new QueryClient()}><CharactersPanel pipelineId="p1" plan={buildPlan()} mode="manual" /></QueryClientProvider>)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(apiMocks.approveDescription).toHaveBeenCalledWith("p1", "e-hero", { mode: "llm" })
+    expect(apiMocks.approveDescription).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expect(useUploadTracker.getState().uploads).toEqual({})
+  })
+
+  it("Skip while a failed picture waits drops it quietly", async () => {
+    const user = userEvent.setup()
+    mockEntities.current = [buildEntity()]
+    uploadImageMock.mockImplementationOnce(async () => {
+      throw new UploadNotSentError("no answer")
+    })
+    const view = renderWithClient(<CharactersPanel pipelineId="p1" plan={buildPlan()} mode="manual" />)
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(["x"], "portrait.png", { type: "image/png" }))
+    await screen.findByRole("button", { name: /retry the upload of portrait\.png/i })
+    await user.click(screen.getByTestId("step-a-skip"))
+    await waitFor(() => expect(apiMocks.skipEntity).toHaveBeenCalledTimes(1))
+    mockEntities.current = []
+    view.rerender(<QueryClientProvider client={new QueryClient()}><CharactersPanel pipelineId="p1" plan={buildPlan()} mode="manual" /></QueryClientProvider>)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(apiMocks.approveDescription).not.toHaveBeenCalled()
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expect(useUploadTracker.getState().uploads).toEqual({})
   })
 
   it("walks characters sequentially in cast order — refetched data slides the next entity into the top slot", () => {

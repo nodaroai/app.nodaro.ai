@@ -42,7 +42,7 @@ vi.mock("@/components/heygen/use-voice-preview", () => ({
 }))
 
 vi.mock("@/hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ upload: vi.fn(), isUploading: false, uploadError: null }),
+  useFileUpload: (uploadId?: string) => ({ upload: vi.fn(), uploadId: uploadId ?? "upload", isUploading: false, progress: null, failedFile: null, cancel: vi.fn(), retry: vi.fn(), uploadError: null }),
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({

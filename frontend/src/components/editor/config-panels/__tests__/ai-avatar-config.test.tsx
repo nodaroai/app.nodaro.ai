@@ -59,7 +59,19 @@ vi.mock("@/components/heygen/voice-picker", () => ({
   VoicePicker: () => <div data-testid="voice-picker" />,
 }))
 vi.mock("@/hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ upload: vi.fn(), isUploading: false }),
+  useFileUpload: () => ({
+    upload: vi.fn(),
+    uploadId: "upload-test",
+    isUploading: false,
+    progress: null,
+    failedFile: null,
+    cancel: vi.fn(),
+    retry: vi.fn(),
+    uploadError: null,
+    clearError: vi.fn(),
+    storageExceeded: { exceeded: false, usedBytes: 0, quotaBytes: 0, remainingBytes: 0, tier: "free" },
+    clearStorageExceeded: vi.fn(),
+  }),
 }))
 vi.mock("@/lib/image", () => ({
   optimizedImageUrl: (url: string) => url,

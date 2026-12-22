@@ -9,9 +9,7 @@ import { EditableNodeLabel } from "./editable-node-label"
 import { HandleWithPopover, HANDLE_COLORS, TEXT_HANDLE_COLOR } from "./handle-with-popover"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useUpstreamUrl } from "@/hooks/use-upstream-url"
-import { useFileUpload } from "@/hooks/use-file-upload"
 import { useMediaEditor, MediaEditorModal } from "@/components/editor/media-editor"
-import { StorageExceededModal } from "@/ee/components/credits/StorageExceededModal"
 import { AudioResultOverlay } from "./audio-result-overlay"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import type { UploadAudioData } from "@/types/nodes"
@@ -40,7 +38,6 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const { isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
   const mediaEditor = useMediaEditor({
     onComplete: async (results) => {
       const result = results[0]
@@ -70,7 +67,6 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    clearError()
     mediaEditor.openEditor([file])
     e.target.value = ""
   }
@@ -81,7 +77,6 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
     setIsDragOver(false)
     const file = e.dataTransfer.files[0]
     if (file && file.type.startsWith("audio/")) {
-      clearError()
       mediaEditor.openEditor([file])
     }
   }
@@ -135,7 +130,7 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
       >
         <div className="p-3">
           {/* Uploading state */}
-          {(isUploading || nodeData.isUploading) && (
+          {nodeData.isUploading && (
             <div className="flex flex-col items-center gap-2 py-3">
               <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
               <p className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</p>
@@ -146,15 +141,15 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
           )}
 
           {/* Error state */}
-          {!isUploading && !nodeData.isUploading && (uploadError || nodeData.uploadError) && (
+          {!nodeData.isUploading && nodeData.uploadError && (
             <div className="flex items-center gap-1.5 px-2 py-1.5 rounded bg-red-500/10 text-red-400 text-xs">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{uploadError || nodeData.uploadError}</span>
+              <span className="truncate">{nodeData.uploadError}</span>
             </div>
           )}
 
           {/* Upload mode */}
-          {!isUploading && !nodeData.isUploading && mode === "upload" && (
+          {!nodeData.isUploading && mode === "upload" && (
             <>
               {hasFile ? (
                 <div className="relative group">
@@ -237,7 +232,7 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
           )}
 
           {/* URL mode */}
-          {!isUploading && !nodeData.isUploading && mode === "url" && (
+          {!nodeData.isUploading && mode === "url" && (
             <>
               <div className="flex items-center gap-1.5">
                 <Link className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -283,13 +278,6 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
       <HandleWithPopover nodeId={id} nodeType="upload-audio" handleId="audio" type="source" position={Position.Right} label="Audio" color={HANDLE_COLORS.audio} icon={<Volume2 />} side="right" top="24px" />
     </div>
 
-    <StorageExceededModal
-      open={storageExceeded.exceeded}
-      onClose={clearStorageExceeded}
-      usedBytes={storageExceeded.usedBytes}
-      quotaBytes={storageExceeded.quotaBytes}
-      tier={storageExceeded.tier}
-    />
 
     <MediaEditorModal editor={mediaEditor} />
 

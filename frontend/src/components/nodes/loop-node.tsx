@@ -8,7 +8,7 @@ import { pressable } from "@/lib/pressable"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { WaveformAudioPlayer } from "@/components/audio-player"
 import { Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react"
-import { Braces, Copy, Download, Expand, Film, GripVertical, Image, Info, Link, List, Loader2, Music, Plus, Table2, Type, Upload, X } from "lucide-react"
+import { Braces, Copy, Download, Expand, Film, GripVertical, Image, Info, Link, List, Music, Plus, Table2, Type, Upload, X } from "lucide-react"
 import {
   DndContext,
   closestCenter,
@@ -32,12 +32,17 @@ import { HandleWithPopover } from "./handle-with-popover"
 import { RunNodeButton } from "./run-node-button"
 import { useT } from "@/lib/i18n"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { isNodeOf } from "@/lib/workflow-node"
 import { LOOP_COLUMN_TYPE_META, LOOP_COL_ADD_HANDLE, TEXT_CELL_CONTROLS_MIN_LINES, TEXT_CELL_DEFAULT_MAX_LINES, TEXT_FONT_SIZE_CLASS, TEXT_FONT_SIZE_DEFAULT, loopColBaseHandle, loopColInputHandle, resolveViewMode, type LoopNodeData, type LoopColumn } from "@/types/nodes"
 import { isValidLoopColumnConnection, DATA_HANDLE_COLORS, type LoopColumnType } from "@/lib/data-handles"
 import { isVisualPickerType } from "@/lib/parameter-picker-types"
 import { CachedImage } from "@/components/ui/cached-image"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { tableCellUploadTarget, tableRow, writeTableCell } from "@/lib/table-cell-upload"
+import { nodeListIndex, type NodeListItem } from "@/lib/upload-target"
 import { StorageExceededModal } from "@/ee/components/credits/StorageExceededModal"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { copyToClipboard } from "@/lib/utils"
@@ -296,9 +301,15 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
   const textFontClass = TEXT_FONT_SIZE_CLASS[textFontSize]
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
 
-  const { upload, storageExceeded, clearStorageExceeded } = useFileUpload()
+  // One upload at a time, tracked under the node's id: the status under the
+  // table shows its progress with Cancel, and a failure with Retry.
+  const { upload, isUploading, failedFile, storageExceeded, clearStorageExceeded } = useFileUpload(id)
+  // A new pick waits while one goes up, and while a failed one waits on Retry
+  // (starting another would dismiss it, and stop the rest of its batch).
+  const uploadBusy = isUploading || failedFile !== null
+  // Counts the uploads started here: a batch of dropped files stops once a later one starts.
+  const uploadRunRef = useRef(0)
   const [isDragOver, setIsDragOver] = useState(false)
-  const [uploadingRows, setUploadingRows] = useState<Set<number>>(new Set())
   const [resizingCol, setResizingCol] = useState<{ colIdx: number; startX: number; startWidth: number } | null>(null)
   const [dragColWidth, setDragColWidth] = useState<{ colIdx: number; width: number } | null>(null)
   const fileInputRef = useRef<{ rowIdx: number; colIdx: number } | null>(null)
@@ -436,12 +447,28 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
   const firstImageColIdx = columns.findIndex((c) => c.type === "image-url")
   const maxItems = nodeData.maxItems ?? 20
 
+  // The rows as the store has them now: an upload can wait on a Retry, and the table may change meanwhile.
+  const currentRows = useCallback((): string[][] => {
+    const node = useWorkflowStore.getState().nodes.find((n) => n.id === id)
+    return (isNodeOf(node, "list", "loop") ? node.data.rows : nodeData.rows) ?? []
+  }, [id, nodeData.rows])
+  /**
+   * Uploads `file` into a cell fixed when it was picked (its row by key, its
+   * column by id): it lands there wherever the row has moved, and nowhere
+   * once the row, this node or its workflow is gone (the upload is then
+   * cancelled, a waiting failure dismissed).
+   */
+  const uploadIntoCell = useCallback(async (row: NodeListItem, columnId: string, file: File) => {
+    const result = await upload(file, { target: tableCellUploadTarget(row, columnId) })
+    writeTableCell(row, columnId, result.url)
+  }, [upload])
+
   const addImageFiles = useCallback(async (files: File[]) => {
-    if (firstImageColIdx < 0 || uploadingRows.size > 0) return
+    if (firstImageColIdx < 0 || uploadBusy) return
     const imageFiles = files.filter((f) => f.type.startsWith("image/"))
     if (imageFiles.length === 0) return
 
-    let latestRows = [...(nodeData.rows ?? [])]
+    const latestRows = [...currentRows()]
     const newRowIndices: number[] = []
     for (const _file of imageFiles) {
       if (latestRows.length >= maxItems) break
@@ -450,28 +477,26 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
       newRowIndices.push(latestRows.length - 1)
     }
     updateNodeData(id, { rows: latestRows })
+    // Each file's row and the image column, fixed now: later edits of the table move them, never retarget them.
+    const imageColumnId = columns[firstImageColIdx]!.id
+    const targetRows = newRowIndices.map((ri) => tableRow(id, ri))
 
+    const run = ++uploadRunRef.current
     for (let i = 0; i < newRowIndices.length; i++) {
-      const rowIdx = newRowIndices[i]
-      setUploadingRows((prev) => new Set(prev).add(rowIdx))
+      if (uploadRunRef.current !== run) return
+      const row = targetRows[i]
+      // A row removed meanwhile, or this node or its workflow gone: nothing more to upload for it.
+      if (!row || nodeListIndex(row) < 0) continue
       try {
-        const result = await upload(imageFiles[i])
-        latestRows = latestRows.map((row, ri) =>
-          ri === rowIdx ? row.map((cell, ci) => ci === firstImageColIdx ? result.url : cell) : row
-        )
-        updateNodeData(id, { rows: latestRows })
+        await uploadIntoCell(row, imageColumnId, imageFiles[i])
       } catch (err) {
-        // A full storage opens its own dialog (below); anything else is said here.
+        // A cancelled file says nothing (the next one goes on); a full storage
+        // opens its own dialog (below); anything else is said here.
+        if (isUploadCancelled(err)) continue
         if (!(err instanceof StorageExceededError)) toast.error(uploadFailureText(err, imageFiles[i].name), ...walletOfferToastArgs(err))
-      } finally {
-        setUploadingRows((prev) => {
-          const next = new Set(prev)
-          next.delete(rowIdx)
-          return next
-        })
       }
     }
-  }, [id, columns, nodeData.rows, firstImageColIdx, maxItems, updateNodeData, upload, uploadingRows.size])
+  }, [id, columns, firstImageColIdx, maxItems, updateNodeData, uploadBusy, currentRows, uploadIntoCell])
 
   const handleDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault()
@@ -496,29 +521,21 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
     const file = e.target.files?.[0]
     if (!file || !fileInputRef.current) return
     const { rowIdx, colIdx } = fileInputRef.current
-
-    setUploadingRows((prev) => new Set(prev).add(rowIdx))
-    try {
-      const result = await upload(file)
-      updateNodeData(id, {
-        rows: (nodeData.rows ?? []).map((row, ri) =>
-          ri === rowIdx
-            ? row.map((cell, ci) => ci === colIdx ? result.url : cell)
-            : row
-        ),
-      })
-    } catch (err) {
-      if (!(err instanceof StorageExceededError)) toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
-    } finally {
-      setUploadingRows((prev) => {
-        const next = new Set(prev)
-        next.delete(rowIdx)
-        return next
-      })
-      fileInputRef.current = null
-    }
+    fileInputRef.current = null
     e.target.value = ""
-  }, [id, nodeData.rows, updateNodeData, upload])
+
+    // A file picked for a cell takes over from a batch still going.
+    uploadRunRef.current++
+    const row = tableRow(id, rowIdx)
+    const columnId = columns[colIdx]?.id
+    if (!row || !columnId) return
+    try {
+      await uploadIntoCell(row, columnId, file)
+    } catch (err) {
+      if (isUploadCancelled(err)) return
+      if (!(err instanceof StorageExceededError)) toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
+    }
+  }, [id, columns, uploadIntoCell])
 
   const handleAddRow = useCallback(() => {
     if (rows.length >= maxItems) return
@@ -1036,62 +1053,57 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
                       <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
                         {rows.map((row, rowIdx) => (
                           <SortableNodeRow key={rowIds[rowIdx]} id={rowIds[rowIdx]} onRemove={() => handleRemoveRow(rowIdx)}>
-                            {uploadingRows.has(rowIdx) ? (
-                              <div className="flex items-center justify-center py-8 rounded-lg bg-muted/10">
-                                <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
-                              </div>
-                            ) : (
-                              columns.map((col, colIdx) => {
-                                const cell = row[colIdx] ?? ""
-                                const colType = col.type ?? "text"
-                                if (colType === "image-url") {
-                                  return cell ? (
-                                    <CachedImage
-                                      key={col.id}
-                                      src={cell}
-                                      alt=""
-                                      className="w-full h-auto rounded-lg"
-                                    />
-                                  ) : (
-                                    <button aria-label={t("common.add")}
-                                      key={col.id}
-                                      type="button"
-                                      className="w-full h-14 rounded-lg border-2 border-dashed border-muted-foreground/20 flex items-center justify-center hover:border-[#ff0073]/50 hover:bg-[#ff0073]/5 transition-colors"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        fileInputRef.current = { rowIdx, colIdx }
-                                        hiddenFileRef.current?.click()
-                                      }}
-                                    >
-                                      <Plus className="w-4 h-4 text-muted-foreground" />
-                                    </button>
-                                  )
-                                }
-                                if (colType === "video-url" || colType === "audio-url") {
-                                  return (
-                                    <span key={col.id} className="text-[11px] text-muted-foreground italic block py-1">
-                                      {cell ? t("node.mediaCell") : "\u2014"}
-                                    </span>
-                                  )
-                                }
-                                if (colType === "json") {
-                                  return (
-                                    <span key={col.id} className="text-[11px] text-muted-foreground font-mono italic block py-1 truncate">
-                                      {cell ? `{...}` : "\u2014"}
-                                    </span>
-                                  )
-                                }
-                                return col.connectedSourceId ? (
-                                  <div key={col.id} className="px-1 py-0.5 text-[11px] text-muted-foreground truncate">
-                                    {cell || "..."}
-                                  </div>
+                            {columns.map((col, colIdx) => {
+                              const cell = row[colIdx] ?? ""
+                              const colType = col.type ?? "text"
+                              if (colType === "image-url") {
+                                return cell ? (
+                                  <CachedImage
+                                    key={col.id}
+                                    src={cell}
+                                    alt=""
+                                    className="w-full h-auto rounded-lg"
+                                  />
                                 ) : (
-                                  <span key={col.id} className="text-[11px] text-muted-foreground truncate block py-1" title={cell}>
-                                    {cell || "\u2014"}
+                                  <button aria-label={t("common.add")}
+                                    key={col.id}
+                                    type="button"
+                                    disabled={uploadBusy}
+                                    className="w-full h-14 rounded-lg border-2 border-dashed border-muted-foreground/20 flex items-center justify-center hover:border-[#ff0073]/50 hover:bg-[#ff0073]/5 transition-colors disabled:opacity-50 disabled:cursor-progress"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      fileInputRef.current = { rowIdx, colIdx }
+                                      hiddenFileRef.current?.click()
+                                    }}
+                                  >
+                                    <Plus className="w-4 h-4 text-muted-foreground" />
+                                  </button>
+                                )
+                              }
+                              if (colType === "video-url" || colType === "audio-url") {
+                                return (
+                                  <span key={col.id} className="text-[11px] text-muted-foreground italic block py-1">
+                                    {cell ? t("node.mediaCell") : "\u2014"}
                                   </span>
                                 )
-                              })
-                            )}
+                              }
+                              if (colType === "json") {
+                                return (
+                                  <span key={col.id} className="text-[11px] text-muted-foreground font-mono italic block py-1 truncate">
+                                    {cell ? `{...}` : "\u2014"}
+                                  </span>
+                                )
+                              }
+                              return col.connectedSourceId ? (
+                                <div key={col.id} className="px-1 py-0.5 text-[11px] text-muted-foreground truncate">
+                                  {cell || "..."}
+                                </div>
+                              ) : (
+                                <span key={col.id} className="text-[11px] text-muted-foreground truncate block py-1" title={cell}>
+                                  {cell || "\u2014"}
+                                </span>
+                              )
+                            })}
                           </SortableNodeRow>
                         ))}
                       </SortableContext>
@@ -1099,7 +1111,8 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
                     {firstImageColIdx >= 0 && rows.length < maxItems && (
                       <div
                         className="flex items-center justify-center py-3 border-2 border-dashed rounded-lg transition-colors cursor-pointer border-muted-foreground/15 hover:border-[#ff0073]/40"
-                        {...pressable((e) => { e.stopPropagation(); dropZoneFileRef.current?.click() })}
+                        {...pressable((e) => { e.stopPropagation(); if (!uploadBusy) dropZoneFileRef.current?.click() })}
+                        aria-disabled={uploadBusy}
                       >
                         <div className="flex items-center gap-1.5">
                           <Upload className="w-3.5 h-3.5 text-muted-foreground" />
@@ -1165,6 +1178,8 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
               )}
             </>
           )}
+          {/* The upload's progress with Cancel, or its failure with Retry; mounted in every view, so a failure stays */}
+          <UploadStatus uploadId={id} compact className="mt-1 shrink-0" />
         </div>
       </BaseNode>
       {/* Quick-add target — drop-only handle that auto-creates a typed column

@@ -14,12 +14,10 @@ import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useUpstreamUrl } from "@/hooks/use-upstream-url"
-import { useFileUpload } from "@/hooks/use-file-upload"
 import { useLinkImport } from "@/hooks/use-link-import"
 import { isNodeLinkRightsTicked, tickNodeLinkRights, untickNodeLinkRights, useNodeLinkRightsTicked } from "@/lib/node-link-rights"
 import { RightsDeclarationBox } from "@/components/content-rights/rights-declaration-box"
 import { useMediaEditor, MediaEditorModal } from "@/components/editor/media-editor"
-import { StorageExceededModal } from "@/ee/components/credits/StorageExceededModal"
 import { CachedImage } from "@/components/ui/cached-image"
 import { useFullResolution } from "@/hooks/use-full-resolution"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
@@ -116,7 +114,6 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const openImageEdit = useWorkflowStore((s) => s.openImageEdit)
-  const { isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
   const linkImport = useLinkImport(id)
   // The link as it would be fetched (a Pinterest variant rewritten to its
   // original): the one the content rights box is ticked for and confirms.
@@ -200,7 +197,6 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    clearError()
     mediaEditor.openEditor([file])
     e.target.value = ""
   }
@@ -211,7 +207,6 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
     setIsDragOver(false)
     const file = e.dataTransfer.files[0]
     if (file && file.type.startsWith("image/")) {
-      clearError()
       mediaEditor.openEditor([file])
     }
   }
@@ -264,7 +259,6 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
     if (!url || linkImport.isImporting || !isNodeLinkRightsTicked(id, url)) return
     const typed = pendingUrl
     setPendingUrl("")
-    clearError()
     const outcome = await linkImport.importLink(url, mediaEditor.openEditor)
     // A changed declaration unticked the box: the link waits for it again.
     if (outcome === "unconfirmed") setPendingUrl(typed)
@@ -287,7 +281,7 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
   }
 
   // An import started from the "add another" overlay spins inside it.
-  const busy = isUploading || Boolean(nodeData.isUploading) || (linkImport.isImporting && !showAddOverlay)
+  const busy = Boolean(nodeData.isUploading) || (linkImport.isImporting && !showAddOverlay)
 
   const handleSwitchActive = (i: number) => {
     const target = results[i]
@@ -458,10 +452,10 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
             )}
 
             {/* Error chip */}
-            {!busy && (uploadError || nodeData.uploadError) && !hasImage && (
+            {!busy && nodeData.uploadError && !hasImage && (
               <div className="absolute bottom-2 left-2 right-2 flex items-center gap-1.5 px-2 py-1.5 rounded bg-red-500/10 text-red-400 text-xs">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{uploadError || nodeData.uploadError}</span>
+                <span className="truncate">{nodeData.uploadError}</span>
               </div>
             )}
 
@@ -526,13 +520,6 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
         }}
       />
 
-      <StorageExceededModal
-        open={storageExceeded.exceeded}
-        onClose={clearStorageExceeded}
-        usedBytes={storageExceeded.usedBytes}
-        quotaBytes={storageExceeded.quotaBytes}
-        tier={storageExceeded.tier}
-      />
 
       <MediaEditorModal editor={mediaEditor} />
     </>

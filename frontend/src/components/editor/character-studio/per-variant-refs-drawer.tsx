@@ -1,8 +1,11 @@
-import { useState } from "react"
+import { useId, useRef, useState } from "react"
 import { optimizedImageUrl } from "@/lib/image"
 import { X, Upload, ChevronRight, ChevronDown } from "lucide-react"
 import { toast } from "sonner"
-import { uploadImage } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { openWorkflowUpload } from "@/lib/upload-target"
 import { tx, useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
@@ -30,28 +33,25 @@ export function PerVariantRealLifeRefsDrawer({
   const t = useT()
   const isRtl = useAppDir() === "rtl"
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [uploading, setUploading] = useState<string | null>(null)
+  // Each drawer's uploads are its own (another character's drawer never shows or retries them).
+  const uploadIdBase = `variant-refs${useId()}`
+  // The photos as they are when an upload lands (one variant's upload may land after another's, or after a Retry):
+  // the studio is mounted once per character (keyed by its node), so these are that character's.
+  const latestRefs = useRef(refsByVariant)
+  latestRefs.current = refsByVariant
 
   if (!open) return null
 
   const normalize = (k: string) => k.toLowerCase().trim()
 
-  const uploadFor = async (variant: string, file: File) => {
-    const key = normalize(variant)
-    const current = refsByVariant[key] ?? []
+  const addPhoto = (key: string, url: string, fileName: string) => {
+    const current = latestRefs.current[key] ?? []
     if (current.length >= MAX_PHOTOS_PER_VARIANT) {
-      toast.error(tx("studio.maxPhotosPerVariant", { n: MAX_PHOTOS_PER_VARIANT }))
+      // The variant filled up while this photo was on its way (another upload, a Retry): it is not added, and the person is told.
+      toast.error(tx("studio.variantFullPhotoDropped", { name: fileName, n: MAX_PHOTOS_PER_VARIANT }))
       return
     }
-    setUploading(variant)
-    try {
-      const { url } = await uploadImage(file)
-      onChange({ ...refsByVariant, [key]: [...current, url] })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"), ...walletOfferToastArgs(err))
-    } finally {
-      setUploading(null)
-    }
+    onChange({ ...latestRefs.current, [key]: [...current, url] })
   }
 
   const removeUrl = (variant: string, url: string) => {
@@ -107,24 +107,10 @@ export function PerVariantRealLifeRefsDrawer({
                       </div>
                     ))}
                     {urls.length < MAX_PHOTOS_PER_VARIANT && (
-                      <label className="relative aspect-square border border-dashed border-[#334155] rounded flex items-center justify-center cursor-pointer hover:border-[#3b82f6]/60">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="absolute inset-0 opacity-0 cursor-pointer"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0]
-                            if (f) uploadFor(variant, f)
-                          }}
-                        />
-                        {uploading === variant ? (
-                          <Upload className="w-3 h-3 animate-pulse text-slate-500" />
-                        ) : (
-                          <span className="text-[14px] text-slate-500">+</span>
-                        )}
-                      </label>
+                      <AddPhotoTile uploadId={`${uploadIdBase}:${key}`} onAdd={(url, fileName) => addPhoto(key, url, fileName)} full={urls.length >= MAX_PHOTOS_PER_VARIANT} />
                     )}
                   </div>
+                  <UploadStatus uploadId={`${uploadIdBase}:${key}`} compact />
                 </div>
               )}
             </div>
@@ -132,5 +118,45 @@ export function PerVariantRealLifeRefsDrawer({
         })}
       </div>
     </div>
+  )
+}
+
+/** A variant's "+" tile: its upload is tracked under the variant's id, shown below the photos (progress, Cancel, a failure with Retry). */
+function AddPhotoTile({ uploadId, onAdd, full }: { readonly uploadId: string; readonly onAdd: (url: string, fileName: string) => void; readonly full: boolean }) {
+  const { upload, isUploading } = useFileUpload(uploadId)
+  const uploadFile = async (file: File) => {
+    if (full) {
+      toast.error(tx("studio.maxPhotosPerVariant", { n: MAX_PHOTOS_PER_VARIANT }))
+      return
+    }
+    // The photo is for the workflow open when it is picked: nothing is added once another is open.
+    const opening = openWorkflowUpload()
+    try {
+      const { url } = await upload(file, { target: opening.target })
+      if (opening.isOpen()) onAdd(url, file.name)
+    } catch (err) {
+      if (isUploadCancelled(err)) return
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
+    }
+  }
+  return (
+    <label className="relative aspect-square border border-dashed border-[#334155] rounded flex items-center justify-center cursor-pointer hover:border-[#3b82f6]/60">
+      <input
+        type="file"
+        accept="image/*"
+        disabled={isUploading}
+        className="absolute inset-0 opacity-0 cursor-pointer"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ""
+          if (f) void uploadFile(f)
+        }}
+      />
+      {isUploading ? (
+        <Upload className="w-3 h-3 animate-pulse text-slate-500" />
+      ) : (
+        <span className="text-[14px] text-slate-500">+</span>
+      )}
+    </label>
   )
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
@@ -27,11 +27,15 @@ const { mockUploadFile, MockStorageExceededError } = vi.hoisted(() => {
   return { mockUploadFile, MockStorageExceededError }
 })
 
-vi.mock("@/lib/api", async (importOriginal) => ({
-  uploadFile: (...args: unknown[]) => mockUploadFile(...args),
-  StorageExceededError: MockStorageExceededError,
-  uploadFailureText: (await importOriginal<typeof import("@/lib/api")>()).uploadFailureText,
-}))
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return {
+    ...actual,
+    uploadFile: (...args: unknown[]) => mockUploadFile(...args),
+    StorageExceededError: MockStorageExceededError,
+    isFinalUploadFailure: (err: unknown) => err instanceof MockStorageExceededError || actual.isFinalUploadFailure(err),
+  }
+})
 
 vi.mock("../use-auth", () => ({
   useAuth: () => ({ user: { id: "user-1" } }),
@@ -42,7 +46,8 @@ vi.mock("../use-auth", () => ({
 // ---------------------------------------------------------------------------
 
 import { useFileUpload } from "../use-file-upload"
-import { UploadTooLargeError } from "@/lib/upload-limits"
+import { UploadLaneError, UploadTooLargeError } from "@/lib/upload-limits"
+import { isUploadCancelled, showUpload, useUploadTracker } from "@/lib/upload-tracker"
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -189,7 +194,7 @@ describe("useFileUpload", () => {
     expect(result.current.storageExceeded.exceeded).toBe(false)
   })
 
-  it("passes user id to uploadFile", async () => {
+  it("sends no account id (the server stores the file for the signed-in account)", async () => {
     mockUploadFile.mockResolvedValue({ url: "https://example.com/f.png", key: "f.png" })
     const { result } = renderHook(() => useFileUpload())
     const file = new File(["test"], "test.png")
@@ -198,6 +203,143 @@ describe("useFileUpload", () => {
       await result.current.upload(file)
     })
 
-    expect(mockUploadFile).toHaveBeenCalledWith(file, "user-1", undefined)
+    expect(mockUploadFile).toHaveBeenCalledWith(file, undefined, expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }))
+  })
+})
+
+/** An upload whose every try is settled by the test, with the progress and signal it was given. */
+function controlledUploads() {
+  const tries: { file: File; signal: AbortSignal; onProgress: (loaded: number, total: number) => void; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = []
+  mockUploadFile.mockImplementation(
+    (file: File, _user: string, options: { signal: AbortSignal; onProgress: (loaded: number, total: number) => void }) =>
+      new Promise((resolve, reject) => {
+        tries.push({ file, signal: options.signal, onProgress: options.onProgress, resolve, reject })
+      }),
+  )
+  return tries
+}
+
+describe("useFileUpload: progress, cancel, a failure kept on screen, retry", () => {
+  const hides: (() => void)[] = []
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useUploadTracker.setState({ uploads: {}, views: {} })
+  })
+  afterEach(() => {
+    while (hides.length) hides.pop()!()
+  })
+
+  it("does not re-render its component on every progress tick (only the status shows the bytes sent)", async () => {
+    const tries = controlledUploads()
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders++
+      return useFileUpload("node-1")
+    })
+    const file = new File(["x".repeat(100)], "clip.mp4")
+    let done: Promise<unknown> = Promise.resolve()
+    act(() => {
+      done = result.current.upload(file)
+    })
+    await vi.waitFor(() => expect(tries).toHaveLength(1))
+    expect(result.current.isUploading).toBe(true)
+    const before = renders
+    act(() => tries[0]!.onProgress(40, 100))
+    act(() => tries[0]!.onProgress(70, 100))
+    act(() => tries[0]!.onProgress(100, 100))
+    expect(renders).toBe(before)
+    expect(useUploadTracker.getState().uploads["node-1"]).toMatchObject({ loaded: 100 })
+    await act(async () => {
+      tries[0]!.resolve({ url: "u" })
+      await done
+    })
+    expect(result.current.isUploading).toBe(false)
+  })
+
+  it("cancel stops the request and rejects as cancelled, with no error to show", async () => {
+    const tries = controlledUploads()
+    const { result } = renderHook(() => useFileUpload("node-1"))
+    let done: Promise<unknown> = Promise.resolve()
+    act(() => {
+      done = result.current.upload(new File(["x"], "clip.mp4"))
+    })
+    await vi.waitFor(() => expect(tries).toHaveLength(1))
+    tries[0]!.signal.addEventListener("abort", () => tries[0]!.reject(tries[0]!.signal.reason))
+    let caught: unknown
+    await act(async () => {
+      result.current.cancel()
+      caught = await done.catch((e: unknown) => e)
+    })
+    expect(tries[0]!.signal.aborted).toBe(true)
+    expect(isUploadCancelled(caught)).toBe(true)
+    expect(result.current.uploadError).toBeNull()
+    expect(result.current.isUploading).toBe(false)
+  })
+
+  it("a failure on screen keeps the file; retry sends the same file again and finishes the same call", async () => {
+    hides.push(showUpload("node-1"))
+    const tries = controlledUploads()
+    const { result } = renderHook(() => useFileUpload("node-1"))
+    const file = new File(["x"], "clip.mp4")
+    let done: Promise<unknown> = Promise.resolve()
+    act(() => {
+      done = result.current.upload(file)
+    })
+    await vi.waitFor(() => expect(tries).toHaveLength(1))
+    await act(async () => {
+      tries[0]!.reject(new UploadLaneError("interrupted", "clip.mp4"))
+    })
+    expect(result.current.failedFile).toBe(file)
+    const failed = useUploadTracker.getState().uploads["node-1"]
+    expect(failed?.phase === "failed" && failed.resumable).toBe(true)
+    expect(failed?.phase === "failed" && failed.reason).toBe("The upload of clip.mp4 was interrupted. Try again to continue from where it stopped.")
+
+    act(() => result.current.retry())
+    await vi.waitFor(() => expect(tries).toHaveLength(2))
+    // The same File: the SDK finds its kept retry key by it, so a large upload continues and nothing is stored twice.
+    expect(tries[1]!.file).toBe(file)
+    await act(async () => {
+      tries[1]!.resolve({ url: "stored" })
+    })
+    await expect(done).resolves.toEqual({ url: "stored" })
+    expect(result.current.failedFile).toBeNull()
+  })
+
+  it("a file too large is told at once (never kept for a retry)", async () => {
+    hides.push(showUpload("node-1"))
+    mockUploadFile.mockRejectedValue(new UploadTooLargeError({ fileName: "clip.mp4", sizeBytes: 2, limitBytes: 1, kind: "video" }))
+    const { result } = renderHook(() => useFileUpload("node-1"))
+    await act(async () => {
+      await result.current.upload(new File(["x"], "clip.mp4")).catch(() => undefined)
+    })
+    expect(result.current.uploadError).toContain("clip.mp4")
+    expect(result.current.failedFile).toBeNull()
+  })
+})
+
+describe("useFileUpload: the console", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useUploadTracker.setState({ uploads: {}, views: {} })
+  })
+
+  it("writes one failure to the console once, however many places word it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    // A step that failed on the way (its text is technical: the console gets it, the screen does not).
+    mockUploadFile.mockRejectedValueOnce(new Error("canvas failed"))
+    const { result } = renderHook(() => useFileUpload("node-1"))
+    let caught: unknown
+    await act(async () => {
+      await result.current.upload(new File(["x"], "clip.mp4")).catch((err: unknown) => {
+        caught = err
+      })
+    })
+    expect(result.current.uploadError).toBe("clip.mp4 could not be uploaded.")
+    // The caller words it again for its own message.
+    const { uploadFailureText } = await import("@/lib/api")
+    uploadFailureText(caught, "clip.mp4")
+    const uploadWarnings = warn.mock.calls.filter(([first]) => first === "[upload] failed:")
+    expect(uploadWarnings).toHaveLength(1)
+    warn.mockRestore()
   })
 })

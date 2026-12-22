@@ -290,28 +290,19 @@ describe("withIdempotencyHeader (via textToVideo options.idempotencyKey)", () =>
 
 describe("uploadFile (FormData — excluded from apiJson)", () => {
   it("sends a FormData body and no Content-Type header", async () => {
-    const mock = mockFetchJson({
-      data: {
-        url: "https://r2/f.png",
-        thumbnailUrl: null,
-        assetId: "a1",
-        category: "image",
-        filename: "f.png",
-        mimeType: "image/png",
-        sizeBytes: 4,
-        metadata: null,
-        r2Key: "k",
-      },
-    })
+    // The SDK sends the body by XMLHttpRequest where there is one; this stand-in answers fetch.
+    vi.stubGlobal("XMLHttpRequest", undefined)
+    const data = { url: "https://r2/f.png", thumbnailUrl: null, assetId: "a1", category: "image", filename: "f.png", mimeType: "image/png", sizeBytes: 4, metadata: null, r2Key: "k" }
+    const mock = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } })))
     vi.stubGlobal("fetch", mock)
 
     const file = new File(["data"], "f.png", { type: "image/png" })
     await uploadFile(file, "user-1")
 
     // The upload itself (the server's upload limits are asked first).
-    const init = mock.mock.calls.find((call) => call[0] === "/v1/upload")![1]
+    const init = mock.mock.calls.find((call) => String(call[0]).endsWith("/v1/upload"))![1]!
     expect(init.method).toBe("POST")
     expect(init.body).toBeInstanceOf(FormData)
-    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined()
+    expect(new Headers(init.headers).get("Content-Type")).toBeNull()
   })
 })

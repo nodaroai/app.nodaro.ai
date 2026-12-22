@@ -27,7 +27,7 @@ export interface DirectKindLimit {
 /**
  * The large-upload lane as the limits describe it: the file goes straight to
  * storage in parts (`POST /v1/uploads/large/*`), sent by the SDK's own upload
- * code (`lib/large-upload.ts`).
+ * code (`lib/sdk-upload.ts`).
  */
 export interface LargeLaneLimits {
   /** Whether the lane is open on this deployment. */
@@ -62,15 +62,16 @@ export interface UploadLimits {
 /** The lane of an answer that does not describe one: closed, and never used. */
 const CLOSED_LANE: LargeLaneLimits = { available: false, kinds: [], maxBytes: 0, thresholdBytes: null }
 
-const isPositiveInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0
+/** A size the server sent, taken as the SDK takes it (`parseLimits` in `@nodaro/sdk`): any finite number above zero. */
+const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0
 
 /** `large` of the limits' answer. A lane without a valid `maxBytes` is closed; a malformed threshold is no threshold. */
 function parseLargeLane(value: unknown): LargeLaneLimits {
   if (!isRecord(value)) return CLOSED_LANE
   const { available, kinds, maxBytes, thresholdBytes } = value
-  if (available !== true || !isPositiveInteger(maxBytes)) return CLOSED_LANE
+  if (available !== true || !isPositive(maxBytes)) return CLOSED_LANE
   const laneKinds = Array.isArray(kinds) ? kinds.filter((k): k is UploadKind => typeof k === "string" && isUploadKind(k)) : []
-  return { available: true, kinds: laneKinds, maxBytes, thresholdBytes: isPositiveInteger(thresholdBytes) ? thresholdBytes : null }
+  return { available: true, kinds: laneKinds, maxBytes, thresholdBytes: isPositive(thresholdBytes) ? thresholdBytes : null }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,7 +92,7 @@ export function parseUploadLimits(body: unknown): UploadLimits | null {
     const entry = direct[kind]
     if (!isRecord(entry)) continue
     const { maxBytes, mimeTypes } = entry
-    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes <= 0) continue
+    if (!isPositive(maxBytes)) continue
     const types = Array.isArray(mimeTypes) ? mimeTypes.filter((t): t is string => typeof t === "string") : []
     kinds[kind] = { maxBytes, mimeTypes: types.map((t) => t.toLowerCase()) }
   }
@@ -100,8 +101,15 @@ export function parseUploadLimits(body: unknown): UploadLimits | null {
 }
 
 /** A table of strings to strings, lowercased; undefined when any entry is not a string. */
+/**
+ * The most entries one `typeResolution` table may have, as the SDK reads them
+ * (its `TYPE_TABLE_MAX_ENTRIES`): a larger one is not a table to read types
+ * with, and types are then read without it.
+ */
+export const TYPE_TABLE_MAX_ENTRIES = 1000
+
 function stringTable(value: unknown): Readonly<Record<string, string>> | undefined {
-  if (!isRecord(value)) return undefined
+  if (!isRecord(value) || Object.keys(value).length > TYPE_TABLE_MAX_ENTRIES) return undefined
   const out: Record<string, string> = Object.create(null) as Record<string, string>
   for (const [key, type] of Object.entries(value)) {
     if (typeof type !== "string") return undefined
@@ -112,7 +120,7 @@ function stringTable(value: unknown): Readonly<Record<string, string>> | undefin
 
 /** `typeResolution` of the limits' answer, when all three tables are whole; else undefined (read without them). */
 function parseTypeResolution(value: unknown): TypeTables | undefined {
-  if (!isRecord(value) || !Array.isArray(value.uninformative)) return undefined
+  if (!isRecord(value) || !Array.isArray(value.uninformative) || value.uninformative.length > TYPE_TABLE_MAX_ENTRIES) return undefined
   const aliases = stringTable(value.aliases)
   const extensions = stringTable(value.extensions)
   const uninformative = value.uninformative
@@ -335,9 +343,12 @@ export class UploadNotSentError extends Error {
  * technical text.
  */
 export class UploadRefusedError extends Error {
-  constructor(message: string) {
+  /** The answer's HTTP status, when the server answered (0 or absent: none known). */
+  readonly status: number
+  constructor(message: string, status = 0) {
     super(message)
     this.name = "UploadRefusedError"
+    this.status = status
   }
 }
 

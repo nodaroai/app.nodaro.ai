@@ -21,9 +21,10 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { uploadFailureText } from "@/lib/api"
 import { toast } from "sonner"
 import { useCallback, useRef } from "react"
-import { User, Upload, Loader2, X } from "lucide-react"
+import { User, Upload, X } from "lucide-react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { optimizedImageUrl } from "@/lib/image"
 import { cn } from "@/lib/utils"
 import type { InputCardProps } from "../input-card"
@@ -126,7 +127,8 @@ export function AiAvatarInputCard({
   )
 
   // ---- Image-source upload (mirrors ai-avatar-config.tsx) --------------------
-  const { upload, isUploading } = useFileUpload()
+  // Tracked under this card's own id: its progress, or its failure with Retry, shows under the picker.
+  const { upload, uploadId, isUploading } = useFileUpload(`app-input:${node.id}:image`)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleImageUpload = useCallback(
@@ -138,6 +140,7 @@ export function AiAvatarInputCard({
         const result = await upload(file)
         write("imageUrl", result.url)
       } catch (err) {
+        if (isUploadCancelled(err)) return
         toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
@@ -229,16 +232,8 @@ export function AiAvatarInputCard({
                 )}
               </div>
             ) : (
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/30 py-3 text-xs text-muted-foreground hover:border-muted-foreground/60 hover:text-foreground transition-colors">
-                {isUploading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("pipe.uploading")}
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-3.5 w-3.5" /> {t("present.uploadImage")}
-                  </>
-                )}
+              <label className={cn("flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/30 py-3 text-xs text-muted-foreground hover:border-muted-foreground/60 hover:text-foreground transition-colors", isUploading && "pointer-events-none opacity-60")}>
+                <Upload className="h-3.5 w-3.5" /> {t("present.uploadImage")}
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -249,6 +244,7 @@ export function AiAvatarInputCard({
                 />
               </label>
             )}
+            {!readOnly && <UploadStatus uploadId={uploadId} compact className="mt-2" />}
             <input
               type="text"
               value={imageUrl}

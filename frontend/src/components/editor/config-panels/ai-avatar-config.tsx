@@ -17,11 +17,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { Slider } from "@/components/ui/slider"
 import { Checkbox } from "@/components/ui/checkbox"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { AlertTriangle, Upload, Loader2, X } from "lucide-react"
+import { AlertTriangle, Upload, X } from "lucide-react"
 import { AvatarPicker } from "@/components/heygen/avatar-picker"
 import { VoicePicker } from "@/components/heygen/voice-picker"
 import { avatarSelectionPatch, voiceSelectionPatch } from "@/components/heygen/heygen-catalog"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { isUploadCancelled } from "@/lib/upload-tracker"
 import { optimizedImageUrl } from "@/lib/image"
 import type { HeygenAvatar, HeygenVoice } from "@/lib/api"
 import type { AiAvatarData } from "@/types/nodes"
@@ -42,14 +44,16 @@ const ASPECT_RATIO_OPTIONS_FOR_ENGINE: Record<string, string[]> = {
 export function AiAvatarConfig({
   data,
   onUpdate,
-}: ConfigProps<AiAvatarData>) {
+  nodeId,
+}: ConfigProps<AiAvatarData> & { readonly nodeId?: string }) {
   const localizeOption = useLocalizeOptionLabel()
   const t = useT()
   const localizeHandle = useLocalizeHandleLabel()
   const engine = data.engine ?? "avatar-iv"
   const avatarSource = data.avatarSource ?? "avatar"
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const { upload, isUploading } = useFileUpload()
+  // The source picture's upload: its progress, and a failure with Retry, show under the picker.
+  const { upload, uploadId, isUploading } = useFileUpload(nodeId ? `${nodeId}:portrait` : undefined)
 
   // ── Provider-aware fail-safe (step 12b) ──────────────────────────────────
   // When the engine changes, snap stale resolution / aspectRatio to the first
@@ -116,6 +120,7 @@ export function AiAvatarConfig({
       const result = await upload(file)
       onUpdate({ imageUrl: result.url })
     } catch (err) {
+      if (isUploadCancelled(err)) return
       toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
     }
   }
@@ -275,16 +280,8 @@ export function AiAvatarConfig({
               </button>
             </div>
           ) : (
-            <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/30 py-3 text-xs text-muted-foreground hover:border-muted-foreground/60 hover:text-foreground transition-colors">
-              {isUploading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("pipe.uploading")}
-                </>
-              ) : (
-                <>
-                  <Upload className="h-3.5 w-3.5" /> {t("cfgext.aiAvUploadImage")}
-                </>
-              )}
+            <label className={`flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/30 py-3 text-xs text-muted-foreground transition-colors ${isUploading ? "opacity-50" : "cursor-pointer hover:border-muted-foreground/60 hover:text-foreground"}`}>
+              <Upload className="h-3.5 w-3.5" /> {t("cfgext.aiAvUploadImage")}
               <input
                 type="file"
                 accept="image/*"
@@ -294,6 +291,7 @@ export function AiAvatarConfig({
               />
             </label>
           )}
+          <UploadStatus uploadId={uploadId} />
           <Input
             value={data.imageUrl ?? ""}
             onChange={(e) => onUpdate({ imageUrl: e.target.value || undefined })}

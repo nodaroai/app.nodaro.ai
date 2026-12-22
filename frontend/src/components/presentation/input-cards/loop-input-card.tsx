@@ -2,10 +2,11 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { uploadFailureText } from "@/lib/api"
 import { pressable } from "@/lib/pressable"
 import { CoverButton } from "@/components/ui/cover-button"
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { WaveformAudioPlayer } from "@/components/audio-player"
 import { toast } from "sonner"
 import { spliceDelimitedRows, NO_SPLIT_DELIMITER } from "@nodaro/shared/workflow"
+import { keepUnchangedRows } from "@/lib/keep-unchanged-rows"
 import { Plus, X, Upload, Film, Maximize2, Download, Link, Link2, GripVertical } from "lucide-react"
 import {
   DndContext,
@@ -24,7 +25,11 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import { useShallow } from "zustand/react/shallow"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled, uploadTracked, useFileUpload } from "@/hooks/use-file-upload"
+import { useAuth } from "@/hooks/use-auth"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { indexOfKey, listKeys } from "@/lib/list-keys"
+import type { UploadTarget } from "@/lib/upload-tracker"
 import { CachedImage } from "@/components/ui/cached-image"
 import { GlassButton, copyUrl, downloadFile } from "../output-cards/shared"
 import { isStoredVideoAddress, openVideoDownload } from "@/lib/video-result-download"
@@ -100,13 +105,16 @@ function RichMediaCell({
   onChange,
   mimePrefix,
   readOnly,
+  place,
 }: {
   value: string
   onChange: (val: string) => void
   mimePrefix: string
   readOnly?: boolean
+  /** The cell's place (`CellPlace`): its upload, and a drop of several files into its row, show here, and land there. */
+  place?: CellPlace
 }) {
-  const { upload, isUploading } = useFileUpload()
+  const { upload, uploadId: statusId, isUploading } = useFileUpload(place?.uploadId)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -115,14 +123,18 @@ function RichMediaCell({
   const handleFile = useCallback(
     async (file: File) => {
       if (!file.type.startsWith(mimePrefix)) return
+      // The cell is fixed when the file is picked: the result lands in its row wherever that row has moved.
+      const at = place?.capture()
       try {
-        const result = await upload(file)
-        onChange(result.url)
+        const result = await upload(file, at ? { target: at.target } : {})
+        if (at) at.write(result.url)
+        else onChange(result.url)
       } catch (err) {
+        if (isUploadCancelled(err)) return
         toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
-    [mimePrefix, upload, onChange],
+    [mimePrefix, upload, onChange, place],
   )
 
   const handleDrop = useCallback(
@@ -201,45 +213,57 @@ function RichMediaCell({
     )
   }
 
+  // While the file goes up, its progress with Cancel stands in the drop zone's place; a failure shows
+  // under the zone with Retry. The status keeps its position so a failure is never unmounted.
   return (
-    <div
-      className={`relative flex items-center justify-center h-14 border-2 border-dashed rounded-lg transition-all duration-200 cursor-pointer ${
-        isDragOver
-          ? "border-[#ff0073]/60 bg-[#ff0073]/5"
-          : "border-muted-foreground/20 hover:border-[#ff0073]/50 bg-muted/10"
-      }`}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setIsDragOver(true)
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleDrop}
-      {...pressable(() => fileInputRef.current?.click())}
-    >
-      {isUploading ? (
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 border-2 border-[#ff0073]/40 border-t-[#ff0073] rounded-full animate-spin" />
-          <span className="text-[11px] text-muted-foreground">{t("inputcfg.uploading")}</span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1.5">
-          <Upload className="w-4 h-4 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">{t("present.dropOrClick")}</span>
+    <div className="flex flex-col gap-1.5">
+      {!isUploading && (
+        <div
+          className={`relative flex items-center justify-center h-14 border-2 border-dashed rounded-lg transition-all duration-200 cursor-pointer ${
+            isDragOver
+              ? "border-[#ff0073]/60 bg-[#ff0073]/5"
+              : "border-muted-foreground/20 hover:border-[#ff0073]/50 bg-muted/10"
+          }`}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setIsDragOver(true)
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDrop}
+          {...pressable(() => fileInputRef.current?.click())}
+        >
+          <div className="flex items-center gap-1.5">
+            <Upload className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">{t("present.dropOrClick")}</span>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={`${mimePrefix}*`}
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) handleFile(file)
+              e.target.value = ""
+            }}
+          />
         </div>
       )}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={`${mimePrefix}*`}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) handleFile(file)
-          e.target.value = ""
-        }}
-      />
+      <UploadStatus uploadId={statusId} compact className={isUploading ? "min-h-14 px-2" : undefined} />
     </div>
   )
+}
+
+/**
+ * A table cell's upload, by its row's key (`list-keys`, kept in memory only)
+ * and its column: `uploadId` is what its progress and failure show under, and
+ * `capture`, called when a file is picked, fixes where the result lands — the
+ * same row wherever it has moved, and nowhere once it is removed or the card
+ * is gone.
+ */
+interface CellPlace {
+  readonly uploadId: string
+  readonly capture: () => { readonly target: UploadTarget; readonly write: (url: string) => void }
 }
 
 function BottomDropZone({
@@ -363,14 +387,64 @@ export function LoopInputCard({
     [isFullscreen, node.id, onUpdateInput],
   )
 
+  // Use a ref to always get fresh rows (avoids stale closure in async uploads: a failed one may
+  // finish on Retry long after the rows changed)
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
+
+  // Each row's key, kept in memory only: a cell's upload follows its row by it (`CellPlace`).
+  const rowListId = `app-input:${node.id}:rows`
+  const rowKeys = listKeys(rowListId, rows)
+  const rowsChanged = useRef(new Set<() => void>())
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    for (const notify of [...rowsChanged.current]) notify()
+  }, [rows])
+
   const handleCellChange = useCallback(
     (rowIndex: number, colIndex: number, value: string) => {
-      const next = rows.map((row, ri) =>
+      const next = rowsRef.current.map((row, ri) =>
         ri === rowIndex ? row.map((cell, ci) => (ci === colIndex ? value : cell)) : row,
       )
+      rowsRef.current = next
       updateRows(next)
     },
-    [rows, updateRows],
+    [updateRows],
+  )
+
+  /** Where the upload into the cell of the row keyed `rowKey` goes (see `CellPlace`). */
+  const placeOf = useCallback(
+    (rowKey: string, colIndex: number): CellPlace => {
+      const rowIndexNow = (): number => (mounted.current ? indexOfKey(rowListId, rowsRef.current, rowKey) : -1)
+      return {
+        uploadId: `app-input:${node.id}:${rowKey}:c${colIndex}`,
+        capture: () => ({
+          target: {
+            exists: () => mounted.current,
+            gone: () => rowIndexNow() < 0,
+            subscribe: (onChange) => {
+              rowsChanged.current.add(onChange)
+              return () => rowsChanged.current.delete(onChange)
+            },
+          },
+          write: (url) => {
+            const at = rowIndexNow()
+            if (at >= 0) handleCellChange(at, colIndex, url)
+          },
+        }),
+      }
+    },
+    [node.id, rowListId, handleCellChange],
+  )
+  const cellPlace = useCallback(
+    (rowIndex: number, colIndex: number): CellPlace => placeOf(rowKeys[rowIndex] ?? `new-${rowIndex}`, colIndex),
+    [placeOf, rowKeys],
   )
 
   const handleAddRow = useCallback(() => {
@@ -411,11 +485,7 @@ export function LoopInputCard({
     [rowIds, rows, updateRows],
   )
 
-  const { upload } = useFileUpload()
-
-  // Use a ref to always get fresh rows (avoids stale closure in async uploads)
-  const rowsRef = useRef(rows)
-  rowsRef.current = rows
+  const { user } = useAuth()
 
   const handleMultiFileDrop = useCallback(
     async (files: File[], targetColIndex: number) => {
@@ -431,33 +501,28 @@ export function LoopInputCard({
       const baseRowIndex = rowsRef.current.length
       const newRows = filesToProcess.map(() => columns.map(() => ""))
       const combined = [...rowsRef.current, ...newRows]
+      rowsRef.current = combined
       updateRows(combined)
 
-      // Upload in parallel, batch results into a single state update
-      const results = new Map<number, string>()
+      // Upload in parallel, each in its own row's cell (its progress, or its failure with Retry,
+      // shows there), and fill each cell as its upload completes: a failed one waits for Retry.
+      // Each new row is fixed now, by its key: later edits of the rows move it, never retarget it.
+      const keys = listKeys(rowListId, combined)
       await Promise.allSettled(
         filesToProcess.map(async (file, i) => {
+          const at = placeOf(keys[baseRowIndex + i]!, targetColIndex)
+          const { target, write } = at.capture()
           try {
-            const result = await upload(file)
-            results.set(baseRowIndex + i, result.url)
+            const result = await uploadTracked(at.uploadId, file, user?.id, { target })
+            write(result.url)
           } catch (err) {
+            if (isUploadCancelled(err)) return
             toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
           }
         }),
       )
-      if (results.size > 0) {
-        const freshRows = [...rowsRef.current]
-        for (const [ri, url] of results) {
-          if (freshRows[ri]) {
-            freshRows[ri] = freshRows[ri].map((cell, ci) =>
-              ci === targetColIndex ? url : cell,
-            )
-          }
-        }
-        updateRows(freshRows)
-      }
     },
-    [columns, maxItems, updateRows, upload],
+    [columns, maxItems, updateRows, placeOf, rowListId, user?.id],
   )
 
   const handlePasteSplit = useCallback(
@@ -469,7 +534,8 @@ export function LoopInputCard({
       const currentRows: string[][] = (nodeInputVals?.rows as string[][]) ?? (node.data.rows as string[][]) ?? []
       const { newRows, truncated, totalProduced } = spliceDelimitedRows(currentRows, rowIndex, colIndex, pasted, delimiter, columns.length, maxItems)
       if (truncated) toast.warning(tx("present.pasteTruncated", { produced: totalProduced, max: maxItems }))
-      onUpdateInput(node.id, "rows", newRows)
+      // Untouched rows stay the same objects: an upload or a failure waiting in them keeps its row.
+      onUpdateInput(node.id, "rows", keepUnchangedRows(currentRows, newRows, rowIndex, totalProduced))
     },
     [node.id, nodeInputVals, node.data.rows, columns.length, maxItems, onUpdateInput],
   )
@@ -520,6 +586,7 @@ export function LoopInputCard({
       {/* View mode: cards or table */}
       {resolved.viewMode === "table" ? (
         <TableView
+          cellPlace={cellPlace}
           columns={columns}
           rows={rows}
           readOnly={readOnly}
@@ -536,6 +603,7 @@ export function LoopInputCard({
         />
       ) : (
         <CardsView
+          cellPlace={cellPlace}
           columns={columns}
           rows={rows}
           readOnly={readOnly}
@@ -582,6 +650,8 @@ export function LoopInputCard({
 /* ------------------------------------------------------------------ */
 
 interface ViewProps {
+  /** A cell's upload place (see `CellPlace`). */
+  cellPlace: (rowIndex: number, colIndex: number) => CellPlace
   columns: LoopColumn[]
   rows: string[][]
   readOnly?: boolean
@@ -693,6 +763,7 @@ function EmptyRowsPlaceholder() {
 }
 
 function CardsView({
+  cellPlace,
   columns,
   rows,
   readOnly,
@@ -771,6 +842,7 @@ function CardsView({
                               onChange={(val) => handleCellChange(rowIndex, ci, val)}
                               mimePrefix={colTypeToMimePrefix(colType)}
                               readOnly={readOnly}
+                              place={cellPlace(rowIndex, ci)}
                             />
                           )}
                         </div>
@@ -877,6 +949,7 @@ function CardsView({
 /* ------------------------------------------------------------------ */
 
 function TableView({
+  cellPlace,
   columns,
   rows,
   readOnly,
@@ -961,6 +1034,7 @@ function TableView({
                         onChange={(val) => handleCellChange(rowIndex, colIndex, val)}
                         mimePrefix={colTypeToMimePrefix(colType)}
                         readOnly={readOnly}
+                        place={cellPlace(rowIndex, colIndex)}
                       />
                     ) : (
                       <div className="relative group/cell">

@@ -330,7 +330,7 @@ export function TextToSpeechConfig({ data, onUpdate, sources, fieldMappings, onM
         )}
       </div>
       {/* Only on a model that clones (Gemini 3.8 Flash), off by default. */}
-      <TtsCloneSection provider={shownModel} data={data} onUpdate={onUpdate} />
+      <TtsCloneSection provider={shownModel} data={data} onUpdate={onUpdate} nodeId={nodeId} />
       {/* No picker for a model offered in no language (Gemini: the language follows the text). */}
       {ttsLanguageCodes(shownModel).length > 0 && (
       <div>
@@ -624,6 +624,7 @@ export function SunoGenerateConfig({ data, onUpdate, sources, fieldMappings, onM
       <SunoMaxSwitch data={data} customMode={getEffectiveSunoCustomMode(data)} onChange={(maxMode) => onUpdate({ maxMode })} />
       <MappableField field="midiUrl" label={t("audiocfg.midiLabel")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <SunoMidiField value={data.midiUrl} custom={getEffectiveSunoCustomMode(data)} model={data.model}
+          {...(nodeId ? { uploadId: `${nodeId}:midi` } : {})}
           onChange={(midiUrl) => onUpdate({ midiUrl })} />
       </MappableField>
       <ModelDescriptionHint modelId={data.model} />
@@ -2292,7 +2293,7 @@ export function AudioIsolationConfig({ data, onUpdate }: ConfigProps<AudioIsolat
   )
 }
 
-export function TextToDialogueConfig({ data, onUpdate, sources, nodeRefs, refMap, variableDisplayMode }: ConfigProps<TextToDialogueData>) {
+export function TextToDialogueConfig({ data, onUpdate, sources, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<TextToDialogueData> & { nodeId?: string }) {
   const localizeOption = useLocalizeOptionLabel()
   const t = useT()
   const dialogue = data.dialogue ?? [{ id: "1", text: "", voice: DEFAULT_DIALOGUE_VOICE }]
@@ -2518,7 +2519,7 @@ export function TextToDialogueConfig({ data, onUpdate, sources, nodeRefs, refMap
       </Button>
 
       {/* Only on a model that clones (Gemini 3.8 Flash): speakers in a person's own voice. */}
-      <DialogueClonesSection provider={shownModel} lines={lines} speakers={data.speakers} onUpdate={onUpdate} />
+      <DialogueClonesSection provider={shownModel} lines={lines} speakers={data.speakers} onUpdate={onUpdate} nodeId={nodeId} />
 
       {dialogueFillerWordsOffered(shownModel, sentVoices) && (
         <DialogueFillerWordsSwitch checked={data.fillerWords === true} onChange={(v) => onUpdate({ fillerWords: v })} />

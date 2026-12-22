@@ -5,7 +5,9 @@ import { toast } from "sonner"
 import { useEffect, useCallback, useState, useRef } from "react"
 import { createPortal } from "react-dom"
 import { Paintbrush, Eraser, Triangle, Undo2, Redo2, X, Loader2 } from "lucide-react"
-import { uploadImage, getImageProxyUrl, uploadFailureText } from "@/lib/api"
+import { getImageProxyUrl, uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useBackToClose } from "@/hooks/use-back-to-close"
 import { useT, type MessageKey } from "@/lib/i18n"
 
@@ -73,6 +75,12 @@ export function MaskPainterModal({
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [saving, setSaving] = useState(false)
+  // The mask's upload: its progress with Cancel, or a failure with Retry, shows in the footer.
+  const { upload, uploadId, discard } = useFileUpload()
+  // Closed however (Cancel, X, Escape, Back): an upload still going is given up, so nothing is saved after the dialog is gone.
+  useEffect(() => {
+    if (!isOpen) discard()
+  }, [isOpen, discard])
 
   useBackToClose(isOpen, onClose)
 
@@ -466,10 +474,11 @@ export function MaskPainterModal({
         mask.toBlob((b) => (b ? resolve(b) : reject(new Error("Failed to create mask blob"))), "image/png")
       })
       // "mask.png" keeps painted masks identifiable in the asset library.
-      const { url } = await uploadImage(blob, undefined, "mask.png")
+      const { url } = await upload(new File([blob], "mask.png", { type: blob.type || "image/png" }))
       onSave(url)
       onClose()
     } catch (err) {
+      if (isUploadCancelled(err)) return
       toast.error(uploadFailureText(err), ...walletOfferToastArgs(err))
     } finally {
       setSaving(false)
@@ -669,7 +678,10 @@ export function MaskPainterModal({
 
         {/* Footer */}
         <div className="flex items-center justify-between gap-4 px-[18px] py-3.5 border-t border-[#232327] bg-[#151518]">
-          <div className="text-[#75757c] text-[11.5px]">{tr("mediaed.maskFooterHint")}</div>
+          <div className="min-w-0 flex-1">
+            <UploadStatus uploadId={uploadId} />
+            <div className="text-[#75757c] text-[11.5px]">{tr("mediaed.maskFooterHint")}</div>
+          </div>
           <div className="flex items-center gap-2.5">
             <button
               type="button"

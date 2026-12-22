@@ -1,10 +1,13 @@
-import { useState } from "react"
+import { useId, useRef } from "react"
 import { optimizedImageUrl } from "@/lib/image"
 import { X, Upload } from "lucide-react"
 import { toast } from "sonner"
 import type { ReferencePhoto, ReferencePhotoKind } from "@/lib/reference-photo-routing"
-import { uploadImage } from "@/lib/api"
-import { tx, useT, type MessageKey } from "@/lib/i18n"
+import { uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { openWorkflowUpload } from "@/lib/upload-target"
+import { useT, type MessageKey } from "@/lib/i18n"
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
@@ -49,7 +52,13 @@ interface ReferencePhotosBlockProps {
 
 export function ReferencePhotosBlock({ photos, onChange }: ReferencePhotosBlockProps) {
   const t = useT()
-  const [uploadingSlot, setUploadingSlot] = useState<ReferencePhotoKind | null>(null)
+  // Each slot's upload is tracked under its own id; its progress, or a failure with Retry, shows below the tiles.
+  const uploadIdBase = `reference-photos${useId()}`
+  const slotUploadId = (slot: ReferencePhotoKind) => `${uploadIdBase}:${slot}`
+  // The photos as they are when an upload lands (another slot's upload, or a removal, may come first).
+  // The studio is mounted once per character (keyed by its node), so these are that character's.
+  const latestPhotos = useRef(photos)
+  latestPhotos.current = photos
 
   // First photo per kind goes on its named slot; everything routed to "other"
   // is bundled into the multi-photo slot.
@@ -60,19 +69,12 @@ export function ReferencePhotosBlock({ photos, onChange }: ReferencePhotosBlockP
     else if (!byKind.has(p.kind)) byKind.set(p.kind, p)
   }
 
-  const uploadToSlot = async (slot: ReferencePhotoKind, file: File) => {
-    setUploadingSlot(slot)
-    try {
-      const { url } = await uploadImage(file)
-      // For "other": always append (multi-photo bucket).
-      // For named slots: replace any existing photo on that slot.
-      const filtered = slot === "other" ? photos : photos.filter((p) => p.kind !== slot)
-      onChange([...filtered, { url, kind: slot }])
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"), ...walletOfferToastArgs(err))
-    } finally {
-      setUploadingSlot(null)
-    }
+  const addToSlot = (slot: ReferencePhotoKind, url: string) => {
+    const current = latestPhotos.current
+    // For "other": always append (multi-photo bucket).
+    // For named slots: replace any existing photo on that slot.
+    const filtered = slot === "other" ? current : current.filter((p) => p.kind !== slot)
+    onChange([...filtered, { url, kind: slot }])
   }
 
   const removePhoto = (target: ReferencePhoto) => {
@@ -90,12 +92,15 @@ export function ReferencePhotosBlock({ photos, onChange }: ReferencePhotosBlockP
             name={slot === "other" ? t("studio.otherLower") : t(SLOT_LABEL_KEYS[slot])}
             photo={byKind.get(slot)}
             otherCount={slot === "other" ? otherPhotos.length : 0}
-            uploading={uploadingSlot === slot}
-            onUpload={(file) => uploadToSlot(slot, file)}
+            uploadId={slotUploadId(slot)}
+            onUploaded={(url) => addToSlot(slot, url)}
             onRemove={(p) => removePhoto(p)}
           />
         ))}
       </div>
+      {SLOTS.map((slot) => (
+        <UploadStatus key={slot} uploadId={slotUploadId(slot)} compact />
+      ))}
       <div className="text-[11px] text-slate-500">
         {t("studio.slotUploadHint")}
       </div>
@@ -108,8 +113,8 @@ function Slot({
   name,
   photo,
   otherCount,
-  uploading,
-  onUpload,
+  uploadId,
+  onUploaded,
   onRemove,
 }: {
   /** What the tile shows ("+" for the multi-photo slot). */
@@ -118,11 +123,24 @@ function Slot({
   name: string
   photo?: ReferencePhoto
   otherCount: number
-  uploading: boolean
-  onUpload: (file: File) => void
+  /** The id this slot's upload is tracked under (shown below the tiles). */
+  uploadId: string
+  onUploaded: (url: string) => void
   onRemove: (p: ReferencePhoto) => void
 }) {
   const t = useT()
+  const { upload, isUploading: uploading } = useFileUpload(uploadId)
+  const onUpload = async (file: File) => {
+    // The photo is for the workflow open when it is picked: nothing is added once another is open.
+    const opening = openWorkflowUpload()
+    try {
+      const { url } = await upload(file, { target: opening.target })
+      if (opening.isOpen()) onUploaded(url)
+    } catch (err) {
+      if (isUploadCancelled(err)) return
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
+    }
+  }
   return (
     <div className="relative group">
       {/* Invisible file input overlays the whole tile so the entire 64×64 area
@@ -135,7 +153,7 @@ function Slot({
         aria-label={t("studio.uploadSlot", { slot: name })}
         onChange={(e) => {
           const f = e.target.files?.[0]
-          if (f) onUpload(f)
+          if (f) void onUpload(f)
           // Reset value so picking the same file again refires `change`.
           e.target.value = ""
         }}

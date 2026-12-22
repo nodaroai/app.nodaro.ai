@@ -18,8 +18,11 @@ import { useModelCredits } from "@/hooks/use-model-credit-cost"
 import { hasCredits } from "@/lib/edition"
 import {
   sunoVoiceValidateApi, sunoVoiceValidateInfoApi, sunoVoiceRegenerateApi,
-  sunoVoiceGenerateApi, sunoVoiceRecordInfoApi, uploadAudio,
+  sunoVoiceGenerateApi, sunoVoiceRecordInfoApi,
 } from "@/lib/api"
+import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { outputTaskIdOf } from "@/lib/job-output-task"
 import type {
   SunoVoiceData, SunoVoiceLanguage, SunoVoiceSkillLevel,
@@ -74,9 +77,11 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
 
   // Stage 2 fields
   const [verifyUrl, setVerifyUrl] = useState(data.verifyAudioUrl ?? "")
-  const [uploadingVerify, setUploadingVerify] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
-  const [uploadingSource, setUploadingSource] = useState(false)
+  // One upload slot per recording, each shown under its own field with its
+  // progress and Cancel, or its failure with Retry.
+  const verifyUpload = useFileUpload(`${nodeId}:voice-verify`)
+  const sourceUpload = useFileUpload(`${nodeId}:voice-source`)
 
   // Stage 3 fields
   const [voiceName, setVoiceName] = useState(data.voiceName ?? "")
@@ -200,30 +205,26 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
 
   // ── Step 2: upload verify recording ──────────────────────────────────────
   async function handleVerifyUpload(file: File): Promise<void> {
-    setUploadingVerify(true)
     try {
-      const { url } = await uploadAudio(file)
+      const { url } = await verifyUpload.upload(file)
       setVerifyUrl(url)
       persist({ verifyAudioUrl: url })
     } catch (err) {
+      if (isUploadCancelled(err)) return
       // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
       toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
-    } finally {
-      setUploadingVerify(false)
     }
   }
 
   async function handleSourceUpload(file: File): Promise<void> {
-    setUploadingSource(true)
     try {
-      const { url } = await uploadAudio(file)
+      const { url } = await sourceUpload.upload(file)
       setSourceUrl(url)
       persist({ sourceAudioUrl: url })
     } catch (err) {
+      if (isUploadCancelled(err)) return
       // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
       toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
-    } finally {
-      setUploadingSource(false)
     }
   }
 
@@ -347,11 +348,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                   onChange={(e) => setSourceUrl(e.target.value)}
                 />
                 <label className="inline-flex items-center justify-center px-3 rounded-md border bg-muted/40 cursor-pointer hover:bg-muted/60 transition">
-                  {uploadingSource ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5" />
-                  )}
+                  <Upload className="w-3.5 h-3.5" />
                   <input
                     type="file"
                     accept="audio/*"
@@ -364,6 +361,8 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                   />
                 </label>
               </div>
+              {/* This recording's upload: its progress with Cancel, or its failure with Retry */}
+              <UploadStatus uploadId={sourceUpload.uploadId} compact />
               <p className="text-[11px] text-muted-foreground">
                 {t("node.pasteAHostedClipOr")}
               </p>
@@ -450,11 +449,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                   onChange={(e) => setVerifyUrl(e.target.value)}
                 />
                 <label className="inline-flex items-center justify-center px-3 rounded-md border bg-muted/40 cursor-pointer hover:bg-muted/60 transition">
-                  {uploadingVerify ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5" />
-                  )}
+                  <Upload className="w-3.5 h-3.5" />
                   <input
                     type="file"
                     accept="audio/*"
@@ -467,6 +462,8 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                   />
                 </label>
               </div>
+              {/* This recording's upload: its progress with Cancel, or its failure with Retry */}
+              <UploadStatus uploadId={verifyUpload.uploadId} compact />
               <p className="text-[11px] text-muted-foreground">
                 {t("node.recordYourselfSingingOrSpeaking")}
               </p>

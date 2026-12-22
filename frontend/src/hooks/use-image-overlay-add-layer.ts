@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react"
+import { useCallback } from "react"
 import { toast } from "sonner"
-import { uploadFile } from "@/lib/api"
-import { useAuth } from "@/hooks/use-auth"
+import { uploadFailureText } from "@/lib/api"
+import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { isNodeOf } from "@/lib/workflow-node"
 import { OVERLAY_HANDLE_IDS, OVERLAY_MAX_LAYERS, visibleOverlayLayerCount } from "@/types/nodes"
@@ -15,24 +16,38 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
  * free layer handle. The graph stays the single source of truth: the run,
  * the resolver and the preview all see the same edge.
  */
-export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: File) => Promise<void>; isUploading: boolean } {
-  const { user } = useAuth()
-  const [isUploading, setIsUploading] = useState(false)
+export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: File) => Promise<void>; isUploading: boolean; uploadId: string } {
+  // Tracked under its own id in the overlay node: `<UploadStatus uploadId>`
+  // beside "Upload a layer" shows the progress, and a failure with Retry.
+  const { upload, isUploading, uploadId } = useFileUpload(`${nodeId}:add-layer`)
 
   const addFromFile = useCallback(
     async (file: File) => {
-      const store = useWorkflowStore.getState()
-      const target = store.nodes.find((n) => n.id === nodeId)
-      if (!isNodeOf(target, "image-overlay")) return
-      const wired = new Set(store.edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle ?? "image"))
-      const free = (OVERLAY_HANDLE_IDS as readonly string[]).findIndex((h) => !wired.has(h))
-      if (free < 0) {
-        toast.error(tx("toastMsg.imageOverlaySupportsAtMost", { max: OVERLAY_MAX_LAYERS }))
+      // The overlay node and its first free layer handle, as the canvas has them now.
+      const freeSlot = () => {
+        const store = useWorkflowStore.getState()
+        const target = store.nodes.find((n) => n.id === nodeId)
+        if (!isNodeOf(target, "image-overlay")) return null
+        const wired = new Set(store.edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle ?? "image"))
+        return { store, target, free: (OVERLAY_HANDLE_IDS as readonly string[]).findIndex((h) => !wired.has(h)) }
+      }
+      const tooMany = () => toast.error(tx("toastMsg.imageOverlaySupportsAtMost", { max: OVERLAY_MAX_LAYERS }))
+      const before = freeSlot()
+      if (!before) return
+      if (before.free < 0) {
+        tooMany()
         return
       }
-      setIsUploading(true)
       try {
-        const result = await uploadFile(file, user?.id)
+        const result = await upload(file)
+        // An upload can wait on a Retry: the slot is taken again from the canvas as it is now.
+        const slot = freeSlot()
+        if (!slot) return
+        const { store, target, free } = slot
+        if (free < 0) {
+          tooMany()
+          return
+        }
         const meta = result.metadata
         const generatedResult = {
           url: result.url,
@@ -68,13 +83,13 @@ export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: F
         const shown = visibleOverlayLayerCount(data.layerCount, Array.isArray(data.layers) ? data.layers.length : 0, 0)
         if (free + 1 > shown) store.updateNodeData(nodeId, { layerCount: free + 1 })
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : tx("pipe.uploadFailed"), ...walletOfferToastArgs(err))
-      } finally {
-        setIsUploading(false)
+        // A cancel says nothing.
+        if (isUploadCancelled(err)) return
+        toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
-    [nodeId, user?.id],
+    [nodeId, upload],
   )
 
-  return { addFromFile, isUploading }
+  return { addFromFile, isUploading, uploadId }
 }

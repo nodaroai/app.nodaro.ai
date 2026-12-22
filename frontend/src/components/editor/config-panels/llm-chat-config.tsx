@@ -502,6 +502,7 @@ export function LLMChatConfig({ data, onUpdate, sources, fieldMappings, onMapFie
             )}
             {readsFiles && (
               <LlmFileRefs
+                {...(nodeId ? { uploadId: `${nodeId}:files` } : {})}
                 urls={data.referenceFileUrls ?? []}
                 onChange={(urls) => onUpdate({ referenceFileUrls: urls })}
               />

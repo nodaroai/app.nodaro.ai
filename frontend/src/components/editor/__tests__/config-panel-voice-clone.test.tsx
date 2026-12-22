@@ -34,11 +34,11 @@ vi.mock("@/components/editor/config-panels/voice-browser", async (importOriginal
   VoiceBrowser: () => <button type="button" data-testid="voice-browser">voice</button>,
 }))
 
-const uploadAudio = vi.fn()
+const uploadFile = vi.fn()
 const voiceCloneConsentApi = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  uploadAudio: (...args: unknown[]) => uploadAudio(...args),
+  uploadFile: (...args: unknown[]) => uploadFile(...args),
   voiceCloneConsentApi: (...args: unknown[]) => voiceCloneConsentApi(...args),
 }))
 
@@ -84,14 +84,14 @@ function mount(nodes: unknown[]) {
 }
 
 async function upload(scope: HTMLElement, testId: "clone-reference" | "clone-consent", url: string) {
-  uploadAudio.mockResolvedValueOnce({ url })
+  uploadFile.mockResolvedValueOnce({ url })
   const input = within(within(scope).getByTestId(testId)).getByLabelText(testId === "clone-reference" ? "Reference recording" : "Consent recording", { selector: "input" })
   await act(async () => { fireEvent.change(input, { target: { files: [wav()] } }) })
   await tick()
 }
 
 beforeEach(() => {
-  uploadAudio.mockReset()
+  uploadFile.mockReset()
   voiceCloneConsentApi.mockReset()
   voiceCloneConsentApi.mockResolvedValue(OWN)
   globalThis.fetch = vi.fn(() => Promise.resolve(new Response("{}", { status: 404 }))) as never
@@ -139,7 +139,7 @@ describe("Text to Speech — your own voice", () => {
     expect(box.hasAttribute("disabled") || box.getAttribute("data-disabled") !== null).toBe(true)
 
     await upload(section, "clone-reference", replica.sourceAudioUrl)
-    expect(uploadAudio).toHaveBeenCalledTimes(1)
+    expect(uploadFile).toHaveBeenCalledTimes(1)
     await upload(section, "clone-consent", replica.consentAudioUrl)
     expect(dataOf("A").replica).toEqual(replica)
 
@@ -174,7 +174,7 @@ describe("Text to Speech — your own voice", () => {
     const input = within(screen.getByTestId("clone-reference")).getByLabelText("Reference recording", { selector: "input" })
     await act(async () => { fireEvent.change(input, { target: { files: [new File(["x"], "me.mp3", { type: "audio/mpeg" })] } }) })
     await tick()
-    expect(uploadAudio).not.toHaveBeenCalled()
+    expect(uploadFile).not.toHaveBeenCalled()
     expect(screen.getByRole("alert").textContent).toBe("Choose a WAV file.")
   })
 
@@ -354,5 +354,48 @@ describe("Text to Dialogue — cloned voices on 3.8 Flash", () => {
     mount([dialogueNode("A", { provider: FLASH, dialogue: lines, speakers: [{ voice: "Me", replica }, { voice: "You", replica }] })])
     await tick()
     expect((screen.getByRole("button", { name: /Add a cloned voice/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe("a recording's upload lands in the clone it was picked for", () => {
+  /** An upload the test finishes by hand. */
+  function pending(url: string) {
+    let finish: () => void = () => {}
+    uploadFile.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ url }))))
+    return () => act(async () => { finish(); await new Promise((r) => setTimeout(r, 30)) })
+  }
+  const pick = async (scope: HTMLElement) => {
+    const input = within(within(scope).getByTestId("clone-reference")).getByLabelText("Reference recording", { selector: "input" })
+    await act(async () => { fireEvent.change(input, { target: { files: [wav()] } }) })
+    await tick()
+  }
+
+  it("Text to Speech: the panel switched to another node meanwhile; that node keeps its own clone", async () => {
+    const pendingB = { sourceAudioUrl: "", consentAudioUrl: "https://cdn.example/b-consent.wav" }
+    mount([ttsNode("A", { provider: FLASH, replica: { sourceAudioUrl: "", consentAudioUrl: "" } }), ttsNode("B", { provider: FLASH, replica: pendingB })])
+    await tick()
+    const finish = pending("https://cdn.example/a.wav")
+    await pick(screen.getByTestId("tts-clone"))
+    act(() => useWorkflowStore.setState({ selectedNodeId: "B" }))
+    await tick()
+    await finish()
+    expect(dataOf("A").replica).toEqual({ sourceAudioUrl: "https://cdn.example/a.wav", consentAudioUrl: "" })
+    expect(dataOf("B").replica).toEqual(pendingB)
+  })
+
+  it("Text to Dialogue: the panel switched to another node meanwhile; the recording lands in the first node's speaker", async () => {
+    const clone = (voice: string, consentAudioUrl = "") => ({ voice, replica: { sourceAudioUrl: "", consentAudioUrl } })
+    mount([
+      dialogueNode("A", { provider: FLASH, speakers: [clone("Me")] }),
+      dialogueNode("B", { provider: FLASH, speakers: [clone("Other", "https://cdn.example/other.wav")] }),
+    ])
+    await tick()
+    const finish = pending("https://cdn.example/me.wav")
+    await pick(screen.getAllByTestId("dialogue-clone")[0]!)
+    act(() => useWorkflowStore.setState({ selectedNodeId: "B" }))
+    await tick()
+    await finish()
+    expect((dataOf("A").speakers as unknown[])[0]).toEqual({ voice: "Me", replica: { sourceAudioUrl: "https://cdn.example/me.wav", consentAudioUrl: "" } })
+    expect(dataOf("B").speakers).toEqual([clone("Other", "https://cdn.example/other.wav")])
   })
 })

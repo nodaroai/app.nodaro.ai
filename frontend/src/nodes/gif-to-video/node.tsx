@@ -10,6 +10,7 @@ import { unitInputConnectionAccepted } from "@/lib/ffmpeg-handles"
 import { useUnitNodeKit } from "@/components/nodes/use-unit-node-kit"
 import { useUnitUpstreamOutput } from "@/components/nodes/use-unit-upstream-output"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { VideoResultOverlay } from "@/components/nodes/video-result-overlay"
@@ -35,7 +36,8 @@ function GifToVideoNodeComponent({ id, data, selected }: NodeProps) {
   // The workflow store's services, bound to this node (the unit kit — a unit never imports the store).
   const kit = useUnitNodeKit(id)
   const { updateNodeData, videoAutoplay } = kit
-  const { upload, isUploading, uploadError } = useFileUpload()
+  // Tracked under the node's id: the status below shows its progress, and a failure with Retry.
+  const { upload, isUploading, uploadError } = useFileUpload(id)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
 
@@ -68,7 +70,7 @@ function GifToVideoNodeComponent({ id, data, selected }: NodeProps) {
       const res = await upload(file)
       updateNodeData({ gifUrl: res.url, assetId: res.assetId ?? "" })
     } catch {
-      // useFileUpload surfaces the error (storage modal / state); nothing else to do.
+      // A cancel says nothing; a failure shows below (the status, or the banner for a final one).
     }
   }
 
@@ -109,7 +111,6 @@ function GifToVideoNodeComponent({ id, data, selected }: NodeProps) {
             {/* Uploading the GIF */}
             {isUploading && (
               <div className="flex-1 min-h-24 flex flex-col items-center justify-center gap-2 bg-muted/30 rounded-md">
-                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                 <span className="text-xs text-muted-foreground">{t("node.uploadingGif")}</span>
               </div>
             )}
@@ -229,6 +230,8 @@ function GifToVideoNodeComponent({ id, data, selected }: NodeProps) {
                 ))}
               </div>
             )}
+            {/* The upload's progress with Cancel, or its failure with Retry */}
+            <UploadStatus uploadId={id} compact />
             {uploadError && !hasSource && (
               <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-red-500/10 text-red-400 text-[11px]">
                 <AlertCircle className="w-3 h-3 shrink-0" />

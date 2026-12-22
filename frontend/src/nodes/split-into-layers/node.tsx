@@ -10,6 +10,7 @@ import { useUnitNodeKit } from "@/components/nodes/use-unit-node-kit"
 import { useUnitUpstreamOutput } from "@/components/nodes/use-unit-upstream-output"
 import { imageNodeSizing } from "@/components/nodes/video-node-defaults"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { CachedImage } from "@/components/ui/cached-image"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useFileUpload } from "@/hooks/use-file-upload"
@@ -79,7 +80,8 @@ function SplitIntoLayersNode({ id, data, selected }: NodeProps) {
   const { updateNodeData } = kit
   // What a run holds: Max layers plus the base, at its size's tier (price-id.ts).
   const credits = useHoldCredits(nodeData)
-  const { upload, isUploading, uploadError } = useFileUpload()
+  // Tracked under the node's id: the status below shows its progress, and a failure with Retry.
+  const { upload, isUploading, uploadError } = useFileUpload(id)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -110,7 +112,7 @@ function SplitIntoLayersNode({ id, data, selected }: NodeProps) {
       const res = await upload(file)
       updateNodeData({ imageUrl: res.url })
     } catch {
-      // useFileUpload surfaces the error (storage modal / state); nothing else to do.
+      // A cancel says nothing; a failure shows below (the status, or the banner for a final one).
     }
   }
 
@@ -165,10 +167,9 @@ function SplitIntoLayersNode({ id, data, selected }: NodeProps) {
             <CachedImage src={activeUrl} alt={nodeData.label} className="w-full h-full object-cover rounded-xl" thumbnail thumbnailWidth={480} onLoadDimensions={onLoadDimensions} />
           )}
 
-          {/* Uploading */}
+          {/* Uploading: its progress is the status below */}
           {!hasResult && isUploading && (
             <div className="h-full min-h-24 flex flex-col items-center justify-center gap-2 rounded-xl bg-muted/30">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
               <span className="text-xs text-muted-foreground">{t("splitIntoLayers.uploading")}</span>
             </div>
           )}
@@ -227,6 +228,9 @@ function SplitIntoLayersNode({ id, data, selected }: NodeProps) {
               </button>
             )
           )}
+
+          {/* The upload's progress with Cancel, or its failure with Retry; always mounted, so a failure stays */}
+          <UploadStatus uploadId={id} compact className="absolute inset-x-1.5 bottom-1.5 w-auto" />
 
           {uploadError && !sourceUrl && (
             <div className="absolute inset-x-1.5 bottom-1.5 flex items-center gap-1.5 px-2 py-1 rounded bg-red-500/10 text-red-400 text-[11px]">

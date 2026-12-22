@@ -4,7 +4,9 @@ import type { ShowrunnerPlan, PipelineMode } from "@nodaro/shared/pipeline"
 import { toast } from "sonner"
 import { usePipelineEntities, type PipelineEntity } from "@/hooks/use-pipeline-entities"
 import { pipelinesApi } from "@/lib/pipelines-api"
-import { uploadImage } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { EntityGrid } from "./entity-grid"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -153,6 +155,10 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
   const [busy, setBusy] = useState<null | "approve" | "upload" | "skip">(null)
   const [skipConfirm, setSkipConfirm] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  // The picture's upload, tracked under this character's id: its progress with Cancel, or a failure with Retry, shows below the buttons.
+  const { upload, uploadId, isUploading, discard } = useFileUpload(`pipeline:${pipelineId}:${entity.id}:picture`)
+  // A failure waiting for Retry leaves the buttons free; only the upload going up, or a step running, holds them.
+  const working = busy !== null || isUploading
 
   // D3 (granular-pipeline-control override) — the skip route doesn't block,
   // but the UI warns when this character is referenced by any scene's
@@ -173,6 +179,8 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
 
   async function handleApprove() {
     if (!canApprove) return
+    // A failed picture waiting for Retry is dropped quietly: the person chose the description instead.
+    discard()
     setBusy("approve")
     try {
       const body = isEdited
@@ -199,9 +207,17 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
   }
 
   async function handleUpload(file: File) {
+    if (fileInputRef.current) fileInputRef.current.value = ""
+    let url: string
+    try {
+      url = (await upload(file)).url
+    } catch (err) {
+      if (isUploadCancelled(err)) return
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
+      return
+    }
     setBusy("upload")
     try {
-      const { url } = await uploadImage(file)
       await pipelinesApi.approveDescription(pipelineId, entity.id, {
         mode: "upload",
         asset_url: url,
@@ -224,6 +240,8 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
   }
 
   async function handleSkip() {
+    // A failed picture waiting for Retry is dropped quietly: the person chose to skip.
+    discard()
     setBusy("skip")
     try {
       await pipelinesApi.skipEntity(pipelineId, entity.id)
@@ -274,7 +292,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
           rows={5}
           className="text-sm resize-y min-h-[110px]"
           placeholder={t("pipe.characterLookPlaceholder")}
-          disabled={busy !== null}
+          disabled={working}
           data-testid="step-a-description"
         />
         <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
@@ -306,7 +324,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
         <Button
           size="sm"
           onClick={handleApprove}
-          disabled={!canApprove || busy !== null}
+          disabled={!canApprove || working}
           data-testid="step-a-approve"
           className="bg-cta hover:bg-cta-hover text-white"
         >
@@ -317,10 +335,10 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
           size="sm"
           variant="outline"
           onClick={pickFile}
-          disabled={busy !== null}
+          disabled={working}
           data-testid="step-a-upload"
         >
-          {busy === "upload" ? (
+          {busy === "upload" || isUploading ? (
             <Loader2 className="w-3 h-3 me-1 animate-spin" />
           ) : (
             <Upload className="w-3 h-3 me-1" />
@@ -339,7 +357,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
                 setSkipConfirm(true)
               }
             }}
-            disabled={busy !== null}
+            disabled={working}
             data-testid="step-a-skip"
             className="text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
           >
@@ -351,7 +369,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
               size="sm"
               variant="outline"
               onClick={() => setSkipConfirm(false)}
-              disabled={busy !== null}
+              disabled={working}
               data-testid="step-a-skip-cancel"
             >
               {t("common.cancel")}
@@ -360,7 +378,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
               size="sm"
               variant="outline"
               onClick={handleSkip}
-              disabled={busy !== null}
+              disabled={working}
               data-testid="step-a-skip-confirm"
               className={cn(
                 "border-amber-300 text-amber-700 hover:bg-amber-50",
@@ -374,6 +392,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
         )}
       </div>
 
+      <UploadStatus uploadId={uploadId} />
       <input
         ref={fileInputRef}
         type="file"

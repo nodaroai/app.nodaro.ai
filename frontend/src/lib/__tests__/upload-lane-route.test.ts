@@ -12,15 +12,15 @@ vi.mock("@/lib/supabase", () => ({
   }),
 }))
 
-const lane = vi.hoisted(() => ({ uploadThroughLane: vi.fn() }))
-vi.mock("@/lib/large-upload", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../large-upload")>()
-  return { ...actual, uploadThroughLane: lane.uploadThroughLane }
+const lane = vi.hoisted(() => ({ uploadWithSdk: vi.fn() }))
+vi.mock("@/lib/sdk-upload", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sdk-upload")>()
+  return { ...actual, uploadWithSdk: lane.uploadWithSdk }
 })
 
 import { StorageExceededError, planUpload, uploadFailureText, uploadFile } from "../api"
-import { LaneUploadFailed, type LaneFailure } from "../large-upload"
-import { UploadLaneError, UploadRefusedError, UploadTooLargeError, parseUploadLimits, uploadRouteOf, type UploadLimits } from "../upload-limits"
+import { SdkUploadFailed, type SdkUploadFailure } from "../sdk-upload"
+import { TYPE_TABLE_MAX_ENTRIES, UploadLaneError, UploadRefusedError, UploadTooLargeError, parseUploadLimits, uploadRouteOf, type UploadLimits } from "../upload-limits"
 import { queryClient } from "../query-client"
 import { useLocaleStore } from "../locale-store"
 
@@ -103,10 +103,24 @@ describe("uploadRouteOf", () => {
     expect(uploadRouteOf(video(DIRECT_VIDEO + 1), limits)).toMatchObject({ route: "refused", limitBytes: DIRECT_VIDEO })
   })
 
-  it("takes a malformed threshold as no threshold", () => {
-    for (const thresholdBytes of [0, -1, "64", 1.5]) {
+  it("takes a malformed threshold as no threshold, and any finite one above zero as the SDK does", () => {
+    for (const thresholdBytes of [0, -1, "64", Number.NaN, Number.POSITIVE_INFINITY, null]) {
       expect(parsed(laneOn(null, { thresholdBytes })).large.thresholdBytes).toBeNull()
     }
+    expect(parsed(laneOn(null, { thresholdBytes: 1.5 })).large.thresholdBytes).toBe(1.5)
+  })
+
+  it("reads type tables only up to the SDK's size, and without them past it", () => {
+    const tables = (n: number) => ({
+      aliases: Object.fromEntries(Array.from({ length: n }, (_, i) => [`x/a${i}`, "video/mp4"])),
+      extensions: { mkv: "video/x-matroska" },
+      uninformative: ["application/octet-stream"],
+    })
+    const withTables = (typeResolution: unknown) => parseUploadLimits({ data: { ...laneOn(64 * MIB).data, typeResolution } })!
+    expect(withTables(tables(TYPE_TABLE_MAX_ENTRIES)).typeResolution).toBeDefined()
+    expect(withTables(tables(TYPE_TABLE_MAX_ENTRIES + 1)).typeResolution).toBeUndefined()
+    const longList = { ...tables(1), uninformative: Array.from({ length: TYPE_TABLE_MAX_ENTRIES + 1 }, (_, i) => `x/u${i}`) }
+    expect(withTables(longList).typeResolution).toBeUndefined()
   })
 
   it("reads a file's kind for the lane the SDK's way: a type the SDK gives no kind keeps today's route and refusal", () => {
@@ -157,7 +171,7 @@ function stubServer(limits: unknown) {
 beforeEach(() => {
   queryClient.clear()
   useLocaleStore.setState({ locale: "en" })
-  lane.uploadThroughLane.mockReset().mockResolvedValue(UPLOADED)
+  lane.uploadWithSdk.mockReset().mockResolvedValue(UPLOADED)
 })
 
 afterEach(() => {
@@ -174,8 +188,8 @@ describe("uploadFile and the lane", () => {
     const signal = new AbortController().signal
     await expect(uploadFile(video(70 * MIB), undefined, { onProgress, signal })).resolves.toMatchObject({ url: "https://cdn/f", metadata: { width: 1920 } })
 
-    expect(lane.uploadThroughLane).toHaveBeenCalledTimes(1)
-    expect(lane.uploadThroughLane.mock.calls[0]![1]).toMatchObject({ onProgress, signal, workspaceId: null })
+    expect(lane.uploadWithSdk).toHaveBeenCalledTimes(1)
+    expect(lane.uploadWithSdk.mock.calls[0]![1]).toMatchObject({ onProgress, signal, workspaceId: null })
     expect(fetchMock.mock.calls.filter(([url]) => url === "/v1/upload")).toHaveLength(0)
   })
 
@@ -184,15 +198,17 @@ describe("uploadFile and the lane", () => {
     const err = await uploadFile(video(120 * MIB)).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(UploadTooLargeError)
     expect((err as Error).message).toBe("clip.mp4 is 120 MB. The largest video you can upload is 95 MB.")
-    expect(lane.uploadThroughLane).not.toHaveBeenCalled()
+    expect(lane.uploadWithSdk).not.toHaveBeenCalled()
     expect(fetchMock.mock.calls.filter(([url]) => url === "/v1/upload")).toHaveLength(0)
   })
 
-  it("switch off: a file within its limit goes in one request, as before", async () => {
-    const fetchMock = stubServer(laneOn(null))
-    await expect(uploadFile(video(70 * MIB))).resolves.toMatchObject({ url: "https://cdn/f" })
-    expect(lane.uploadThroughLane).not.toHaveBeenCalled()
-    expect(fetchMock.mock.calls.filter(([url]) => url === "/v1/upload")).toHaveLength(1)
+  it("switch off: a file within its limit goes in one request, as before (through the SDK, never the lane)", async () => {
+    stubServer(laneOn(null))
+    lane.uploadWithSdk.mockResolvedValue({ url: "https://cdn/f" })
+    const file = video(70 * MIB)
+    await expect(uploadFile(file)).resolves.toMatchObject({ url: "https://cdn/f" })
+    expect(lane.uploadWithSdk).toHaveBeenCalledTimes(1)
+    expect(lane.uploadWithSdk).toHaveBeenCalledWith(file, expect.objectContaining({ plan: { route: "direct", mayBeTooLarge: false } }))
   })
 
   it("refuses a file over the lane's own limit before sending it", async () => {
@@ -200,10 +216,10 @@ describe("uploadFile and the lane", () => {
     const err = await uploadFile(video(LANE_MAX + 1)).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(UploadTooLargeError)
     expect((err as Error).message).toBe("clip.mp4 is 10,240.1 MB. The largest video you can upload is 10,240 MB.")
-    expect(lane.uploadThroughLane).not.toHaveBeenCalled()
+    expect(lane.uploadWithSdk).not.toHaveBeenCalled()
   })
 
-  const failWith = (failure: LaneFailure) => lane.uploadThroughLane.mockRejectedValue(new LaneUploadFailed(failure))
+  const failWith = (failure: SdkUploadFailure) => lane.uploadWithSdk.mockRejectedValue(new SdkUploadFailed(failure))
 
   it.each([
     ["interrupted", "The upload of clip.mp4 was interrupted. Try again to continue from where it stopped."],
@@ -242,7 +258,7 @@ describe("uploadFile and the lane", () => {
     failWith({ kind: "tooLarge", limitBytes: DIRECT_VIDEO, uploadKind: "video" })
     await expect(uploadFile(video(120 * MIB))).rejects.toThrow("clip.mp4 is 120 MB. The largest video you can upload is 95 MB.")
 
-    failWith({ kind: "refused", code: "upload_not_found", serverMessage: "This upload no longer exists. Start the upload again." })
+    failWith({ kind: "refused", code: "upload_not_found", serverMessage: "This upload no longer exists. Start the upload again.", status: 400 })
     const refused = await uploadFile(video(70 * MIB)).catch((e: unknown) => e)
     expect(refused).toBeInstanceOf(UploadRefusedError)
     expect((refused as Error).message).toBe("This upload no longer exists. Start the upload again.")
@@ -251,7 +267,7 @@ describe("uploadFile and the lane", () => {
   it("a cancelled upload rejects with the caller's own reason", async () => {
     stubServer(laneOn(64 * MIB))
     const reason = new DOMException("cancelled", "AbortError")
-    lane.uploadThroughLane.mockRejectedValue(reason)
+    lane.uploadWithSdk.mockRejectedValue(reason)
     await expect(uploadFile(video(70 * MIB))).rejects.toBe(reason)
   })
 })

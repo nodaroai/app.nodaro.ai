@@ -70,10 +70,9 @@ import { useProjectsStore } from "@/hooks/use-projects-store";
 import { useAuth } from "@/hooks/use-auth";
 import { useNodeDefaults } from "@/hooks/use-node-defaults";
 import { createClient } from "@/lib/supabase";
-import { imageEditSource, recordImageEdit } from "@/lib/record-image-edit";
-import { StorageExceededError, uploadFile, uploadFailureText, setCurrentWorkflowId, cancelJob, discardWorkflowExecution } from "@/lib/api";
-import { toast } from "sonner";
-import { probeMediaMetadata } from "@/lib/probe-media-metadata";
+import { StorageExceededError, setCurrentWorkflowId, cancelJob, discardWorkflowExecution } from "@/lib/api";
+import { discardMediaEditUpload, saveImageEdit, saveVideoEdit } from "@/lib/media-edit-save";
+import { mediaEditUploadId } from "@/lib/media-edit-upload";
 import { matchShortcut, SHORTCUTS } from "@/lib/shortcuts";
 import { queryClient } from "@/lib/query-client";
 import { hasCredits } from "@/lib/edition";
@@ -125,7 +124,6 @@ import { FreeCutImportPicker } from "../freecut-import-picker";
 import { studioWorkflowUrl } from "@/lib/studio";
 import { hasSavableChanges, isSaveRefused } from "@/hooks/workflow-save-refusal";
 import { RemixProjectDialog } from "@/components/editor/remix-project-dialog";
-import type { GeneratedResult } from "@/types/nodes";
 import { nodeOf } from "@/lib/workflow-node";
 import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "@/lib/runtime-config";
 import { ConnectProviderWatcher } from "./connect-provider-watcher"
@@ -369,89 +367,32 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
   const imageEditNodeId = imageEdit?.nodeId;
   const isImageEditOpen = !!imageEdit;
 
+  const onEditStorageExceeded = useCallback((err: StorageExceededError) => {
+    setShowStorageExceeded(true);
+    setStorageExceededData({ usedBytes: err.usedBytes, quotaBytes: err.quotaBytes, tier: err.tier });
+  }, []);
+
   const handleFreeCutExport = useCallback(
     async (blob: Blob, projectJson?: unknown) => {
-      const nodeId = freecutNodeId;
-      if (!nodeId) return;
-      const isManualEdit = !!manualEditNode;
-      try {
-        const file = new File([blob], "freecut-edit.mp4", { type: "video/mp4" });
-        // Probe video metadata in parallel with upload — by the time the upload
-        // resolves, dimensions/duration are ready to embed in the result so the
-        // node sizes correctly on first render.
-        const [result, mediaMeta] = await Promise.all([
-          uploadFile(file, user?.id),
-          probeMediaMetadata(blob),
-        ]);
-        const url = result.url;
-
-        // Upload project JSON to R2 for future restore
-        let projectUrl: string | undefined;
-        if (projectJson) {
-          try {
-            const headers = await import("@/lib/api").then((m) => m.getAuthHeaders());
-            const res = await fetch("/v1/upload-json", {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
-              body: JSON.stringify(projectJson),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              projectUrl = data.url;
-            }
-          } catch {
-            // Project save failed — video still saved successfully
-          }
-        }
-
-        const newResult: GeneratedResult = {
-          url,
-          jobId: `freecut-edit-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          freecutProjectUrl: projectUrl,
-          ...(mediaMeta?.width && mediaMeta?.height ? { width: mediaMeta.width, height: mediaMeta.height } : {}),
-          ...(mediaMeta?.duration !== undefined ? { duration: mediaMeta.duration } : {}),
-        };
-        const freshNode = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId);
-        const prev = freshNode ? ((freshNode.data as Record<string, unknown>).generatedResults as readonly GeneratedResult[] ?? []) : [];
-        updateNodeData(nodeId, {
-          executionStatus: "completed",
-          generatedVideoUrl: url,
-          generatedResults: [newResult, ...prev],
-          activeResultIndex: 0,
-          ...(isManualEdit ? { isEditorOpen: false } : {}),
-        });
-        if (isManualEdit) resolveManualEdit(nodeId);
-        if (!isManualEdit) closeFreeCut();
-      } catch (err) {
-        if (err instanceof StorageExceededError) {
-          setShowStorageExceeded(true);
-          setStorageExceededData({ usedBytes: err.usedBytes, quotaBytes: err.quotaBytes, tier: err.tier });
-        }
-        if (isManualEdit) {
-          updateNodeData(nodeId, {
-            executionStatus: "failed",
-            errorMessage: uploadFailureText(err),
-            isEditorOpen: false,
-          });
-        } else if (!(err instanceof StorageExceededError)) {
-          // The editor closes: the reason must not close with it (a full storage has its dialog).
-          toast.error(uploadFailureText(err));
-        }
-        if (!isManualEdit) closeFreeCut();
-      }
+      if (!freecutNodeId) return;
+      await saveVideoEdit(
+        { nodeId: freecutNodeId, blob, projectJson, ...(manualEditNode ? { manualEdit: { resolve: resolveManualEdit } } : {}) },
+        { userId: user?.id, onStorageExceeded: onEditStorageExceeded, close: closeFreeCut },
+      );
     },
-    [freecutNodeId, manualEditNode, user?.id, updateNodeData, closeFreeCut],
+    [freecutNodeId, manualEditNode, user?.id, onEditStorageExceeded, closeFreeCut],
   );
 
   const handleFreeCutClose = useCallback(() => {
+    // Closing gives up the export's upload (still going, or a failure waiting for Retry).
+    if (freecutNodeId) discardMediaEditUpload(freecutNodeId, "video");
     if (manualEditNode) {
       updateNodeData(manualEditNode.id, { isEditorOpen: false });
     }
     if (freecutEdit) {
       closeFreeCut();
     }
-  }, [manualEditNode, freecutEdit, updateNodeData, closeFreeCut]);
+  }, [freecutNodeId, manualEditNode, freecutEdit, updateNodeData, closeFreeCut]);
 
   // ---------------------------------------------------------------------------
   // FreeCut import picker (workflow assets + library + file system)
@@ -475,86 +416,20 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
 
   const handleImageEditSave = useCallback(
     async (blob: Blob, designState: unknown) => {
-      const nodeId = imageEditNodeId;
-      if (!nodeId) return;
-      try {
-        const file = new File([blob], "edited-image.png", { type: "image/png" });
-
-        // Upload image, designState, and probe dimensions all in parallel.
-        const uploadImagePromise = uploadFile(file, user?.id);
-        const uploadDesignStatePromise = designState
-          ? import("@/lib/api")
-              .then((m) => m.getAuthHeaders())
-              .then((headers) =>
-                fetch("/v1/upload-json", {
-                  method: "POST",
-                  headers: { ...headers, "Content-Type": "application/json" },
-                  body: JSON.stringify(designState),
-                }),
-              )
-              .then((res) => (res.ok ? res.json() : undefined))
-              .then((data) => data?.url as string | undefined)
-              .catch(() => undefined)
-          : Promise.resolve(undefined);
-
-        const [imageResult, designStateUrl, mediaMeta] = await Promise.all([
-          uploadImagePromise,
-          uploadDesignStatePromise,
-          probeMediaMetadata(blob),
-        ]);
-        const url = imageResult.url;
-
-        // A real job (history, gallery, a source to edit again), linked to the
-        // picture it was made from; a local id when it cannot be recorded.
-        const recordedJobId = await recordImageEdit({
-          assetId: imageResult.assetId,
-          source: imageEditSource(
-            useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data as Record<string, unknown> | undefined,
-            imageEditUrl,
-          ),
-          editStateUrl: designStateUrl,
-        });
-
-        const newResult: GeneratedResult = {
-          url,
-          jobId: recordedJobId ?? `image-edit-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          filerobotDesignStateUrl: designStateUrl,
-          ...(mediaMeta?.width && mediaMeta?.height ? { width: mediaMeta.width, height: mediaMeta.height } : {}),
-        };
-
-        const freshNode = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId);
-        const freshData = freshNode?.data as Record<string, unknown> | undefined;
-        const prev = (freshData?.generatedResults as readonly GeneratedResult[] | undefined) ?? [];
-
-        const nodeType = freshNode?.type ?? "";
-        const isEntity = ["character", "face", "object", "location"].includes(nodeType);
-        const legacyUrlField = isEntity ? "sourceImageUrl" : "generatedImageUrl";
-
-        updateNodeData(nodeId, {
-          executionStatus: "completed",
-          [legacyUrlField]: url,
-          generatedResults: [newResult, ...prev],
-          activeResultIndex: 0,
-        });
-
-        closeImageEdit();
-      } catch (err) {
-        if (err instanceof StorageExceededError) {
-          setShowStorageExceeded(true);
-          setStorageExceededData({ usedBytes: err.usedBytes, quotaBytes: err.quotaBytes, tier: err.tier });
-        } else {
-          toast.error(uploadFailureText(err));
-        }
-        closeImageEdit();
-      }
+      if (!imageEditNodeId) return;
+      await saveImageEdit(
+        { nodeId: imageEditNodeId, blob, designState, sourceUrl: imageEditUrl },
+        { userId: user?.id, onStorageExceeded: onEditStorageExceeded, close: closeImageEdit },
+      );
     },
-    [imageEditNodeId, imageEditUrl, user?.id, updateNodeData, closeImageEdit],
+    [imageEditNodeId, imageEditUrl, user?.id, onEditStorageExceeded, closeImageEdit],
   );
 
   const handleImageEditClose = useCallback(() => {
+    // Closing gives up the save's upload (still going, or a failure waiting for Retry).
+    if (imageEditNodeId) discardMediaEditUpload(imageEditNodeId, "image");
     closeImageEdit();
-  }, [closeImageEdit]);
+  }, [imageEditNodeId, closeImageEdit]);
 
   // ---------------------------------------------------------------------------
   // Credit estimate: the run's own (`estimateWholeRun` — the confirm and the
@@ -1745,6 +1620,7 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
             freecutProjectUrl={freecutProjectUrl}
             additionalAssets={freecutAdditionalAssets}
             onExportComplete={handleFreeCutExport}
+            uploadId={freecutNodeId ? mediaEditUploadId(freecutNodeId, "video") : undefined}
             onClose={handleFreeCutClose}
             onImportRequest={handleImportRequest}
             sendImportFilesRef={sendImportFilesRef}
@@ -1768,6 +1644,7 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
             imageUrl={imageEditUrl}
             designStateUrl={imageEditDesignStateUrl}
             onSaveComplete={handleImageEditSave}
+            uploadId={imageEditNodeId ? mediaEditUploadId(imageEditNodeId, "image") : undefined}
             onClose={handleImageEditClose}
           />
         </Suspense>
@@ -1775,7 +1652,9 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
 
       {characterStudioNodeId && (
         <Suspense fallback={null}>
+          {/* One mount per character: what its photo uploads write into is that character's studio. */}
           <CharacterStudioModal
+            key={characterStudioNodeId}
             nodeId={characterStudioNodeId}
             onClose={() => setCharacterStudioNodeId(null)}
           />

@@ -13,7 +13,8 @@ import { ImageIcon, Loader2, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useT } from "@/lib/i18n"
 import { createClient } from "@/lib/supabase"
@@ -40,7 +41,8 @@ export function WorkflowThumbnailButton({ workflowId }: { readonly workflowId: s
   const inputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
   const setWorkflowThumbnail = useWorkflowStore((s) => s.setWorkflowThumbnail)
-  const { upload, isUploading } = useFileUpload()
+  // Its progress with Cancel, or its failure with Retry, shows in the dialog under the button.
+  const { upload, uploadId, isUploading } = useFileUpload(`workflow-thumbnail:${workflowId}`)
   const current = useQuery({
     queryKey: workflowThumbnailKey(workflowId),
     queryFn: () => readWorkflowThumbnail(workflowId),
@@ -53,6 +55,7 @@ export function WorkflowThumbnailButton({ workflowId }: { readonly workflowId: s
       const { url } = await upload(file)
       if (await setWorkflowThumbnail(url)) queryClient.setQueryData(workflowThumbnailKey(workflowId), url)
     } catch (err) {
+      if (isUploadCancelled(err)) return
       const description = err instanceof Error ? err.message : undefined
       toast.error(t("present.thumbnailUploadFailed"), {
         description,
@@ -105,9 +108,10 @@ export function WorkflowThumbnailButton({ workflowId }: { readonly workflowId: s
             onChange={(e) => void onFile(e.target.files?.[0])}
           />
           <Button onClick={() => inputRef.current?.click()} disabled={isUploading} className="w-full">
-            {isUploading ? <Loader2 className="h-4 w-4 me-2 animate-spin" /> : <Upload className="h-4 w-4 me-2" />}
+            <Upload className="h-4 w-4 me-2" />
             {url ? t("present.thumbnailReplace") : t("present.thumbnailUpload")}
           </Button>
+          <UploadStatus uploadId={uploadId} />
           <p className="text-xs text-muted-foreground">
             {t("present.thumbnailHint", { action: t("cfgshared.setAsThumbnail") })}
           </p>
