@@ -8,7 +8,7 @@ import {
   LARGE_UPLOAD_MAX_DURATION_SEC,
   largeUploadLaneOpen,
 } from "../lib/large-upload-storage.js"
-import { uploadTypesOf } from "../utils/file-validation.js"
+import { EXTENSION_MIME, MIME_ALIASES, UNINFORMATIVE_MIME_TYPES, uploadTypesOf } from "../utils/file-validation.js"
 
 /**
  * GET /v1/uploads/limits: what this deployment's uploads take, so a client can
@@ -20,6 +20,12 @@ import { uploadTypesOf } from "../utils/file-validation.js"
  *                  lowered by the deployment's UPLOAD_DIRECT_MAX_MB) and the
  *                  types it takes as that kind (`mimeTypes`). The MCP upload
  *                  links take the same sizes.
+ *   typeResolution how the server reads a file's type (resolveUploadMime): its
+ *                  other spellings of the types it takes (`aliases`), the
+ *                  declared types that say nothing (`uninformative`), and for
+ *                  those, the file name's extension and the type it is taken
+ *                  as (`extensions`). A client reads a file's kind with them
+ *                  exactly as the server does, without a copy of its own.
  *   large          the large-upload lane (`POST /v1/uploads/large/*`, bytes
  *                  straight to storage): whether it is open here (`available`;
  *                  closed while an upload policy is registered), its kinds, its
@@ -40,6 +46,13 @@ const limitsResponse = z.object({
     direct: z
       .object(Object.fromEntries(ADVERTISED_UPLOAD_KINDS.map((kind) => [kind, kindLimits])) as Record<(typeof ADVERTISED_UPLOAD_KINDS)[number], typeof kindLimits>)
       .describe("`POST /v1/upload` (and the MCP upload links), per kind."),
+    typeResolution: z
+      .object({
+        aliases: z.record(z.string(), z.string()).describe("Other spellings of the types `POST /v1/upload` takes, and the type each is read as."),
+        uninformative: z.array(z.string()).describe("Declared types that say nothing about the file: its name's extension decides."),
+        extensions: z.record(z.string(), z.string()).describe("A file name's extension (lowercase, no dot), and the type it is read as when the declared type says nothing."),
+      })
+      .describe("How a file's type is read: the declared type without parameters, lowercased; else an alias; else, when the declared type says nothing, the name's extension. Its kind is the `direct` entry that lists the type."),
     large: z
       .object({
         available: z.boolean().describe("Whether the large-upload lane is open on this deployment."),
@@ -61,6 +74,7 @@ openApiRegistry.registerPath({
   path: "/v1/uploads/limits",
   description:
     "What this deployment's uploads take: per kind, the largest file `POST /v1/upload` takes in one request and its types; " +
+    "how a file's type is read (aliases, uninformative types, extensions); " +
     "and the large-upload lane (`POST /v1/uploads/large/start`): whether it is open here, its kinds, its largest and longest file. " +
     "Check a file against it before sending. New fields may be added; cacheable for 5 minutes.",
   security: [{ bearerAuth: [] }],
@@ -77,6 +91,11 @@ export function uploadLimits(): UploadLimitsResponse {
       direct: Object.fromEntries(
         ADVERTISED_UPLOAD_KINDS.map((kind) => [kind, { maxBytes: directUploadLimit(kind), mimeTypes: [...uploadTypesOf(kind)] }]),
       ) as UploadLimitsResponse["data"]["direct"],
+      typeResolution: {
+        aliases: { ...MIME_ALIASES },
+        uninformative: [...UNINFORMATIVE_MIME_TYPES],
+        extensions: { ...EXTENSION_MIME },
+      },
       large: {
         available: largeUploadLaneOpen(),
         kinds: [...LARGE_UPLOAD_KINDS],

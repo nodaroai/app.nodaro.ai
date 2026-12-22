@@ -64,6 +64,8 @@ export interface ValidationResult {
   readonly valid: boolean
   readonly error?: string
   readonly category?: FileCategory
+  /** On a size refusal: the limit the file is over, in bytes. */
+  readonly limitBytes?: number
   /** The CANONICAL type the file was accepted as — `resolveUploadMime`'s
    *  output, which may differ from what the client declared (an alias, or a
    *  generic `application/octet-stream` resolved by filename). Callers must
@@ -107,7 +109,7 @@ export interface StorageQuotaResult {
  * An unknown type resolves to itself, so `validateFile` still rejects it with
  * the honest message.
  */
-const MIME_ALIASES: Readonly<Record<string, string>> = {
+export const MIME_ALIASES: Readonly<Record<string, string>> = {
   // audio
   "audio/vnd.dlna.adts": "audio/aac",   // Windows' type for a plain .aac file
   "audio/aacp": "audio/aac",
@@ -147,8 +149,13 @@ const MIME_ALIASES: Readonly<Record<string, string>> = {
   "application/x-pdf": "application/pdf",
 }
 
-/** Declared types that carry no information — the filename decides instead. */
-const UNINFORMATIVE_MIME_TYPES: ReadonlySet<string> = new Set([
+/**
+ * Declared types that carry no information — the filename decides instead.
+ * The SDK keeps a copy, with `MIME_ALIASES` and `EXTENSION_MIME`, to read a
+ * file's kind before sending it (`packages/client/src/upload-kinds.ts`;
+ * `__tests__/upload-kind-parity.test.ts` holds the copies equal).
+ */
+export const UNINFORMATIVE_MIME_TYPES: ReadonlySet<string> = new Set([
   "",
   "application/octet-stream",
   "binary/octet-stream",
@@ -354,6 +361,7 @@ export function validateFile(
       valid: false,
       error: `File too large (${formatBytes(sizeBytes)}). Maximum for ${category}: ${formatBytes(limit)}`,
       category,
+      limitBytes: limit,
       mimeType: resolved,
     }
   }

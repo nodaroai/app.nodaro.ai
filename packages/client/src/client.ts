@@ -226,7 +226,7 @@ export class NodaroClient extends NodaroClientCore {
     // wrapped in a Proxy (Vue/Pinia `reactive()`) or reached through
     // `Object.create(client)` still works.
     const fetchOverride = this["fetchOverride"]
-    return new NodaroClient({
+    const clone = new NodaroClient({
       baseUrl: this.baseUrl,
       auth: this.auth,
       // Only when it was given: a `timeoutMs` set explicitly also holds uploads to it.
@@ -237,6 +237,10 @@ export class NodaroClient extends NodaroClientCore {
       ...(this["sendClientHeader"] ? { clientLabel: this.clientLabel } : {}),
       ...(workspaceId ? { workspaceId } : {}),
     })
+    // The upload limits are the deployment's, the same in every workspace: the
+    // clone keeps and reads them with this client, not anew.
+    clone.uploads["limitsState"] = this.uploads["limitsState"]
+    return clone
   }
 }
 

@@ -706,8 +706,12 @@ by. See [SDK Reference → client.trends](./sdk-reference.md#clienttrends).
 ### Upload a file with a progress bar and Cancel
 
 `client.uploads.upload(file)` stores a file (up to the server's direct upload limit for its kind: a video up
-to 500 MB unless the deployment lowers it, see `GET /v1/uploads/limits`) and returns its
-public URL. Pass `onProgress` to follow the bytes as they go up and `signal` to
+to 500 MB unless the deployment lowers it; `client.uploads.limits()` reads the limits) and returns its
+public URL. A file over its kind's limit is refused before a byte is sent, with
+`FileTooLargeError` (a `StorageExceededError` with `reason: "file_too_large"`,
+`limitBytes`, `sizeBytes`): check that before treating a `StorageExceededError`
+as a full storage.
+Pass `onProgress` to follow the bytes as they go up and `signal` to
 cancel:
 
 ```ts
@@ -724,8 +728,11 @@ In a browser the progress follows the bytes as they are sent; in Node,
 `onProgress` is called once, after the upload succeeded. Reaching `total`
 means every byte was sent, not that the file was accepted: the upload is done
 when the promise resolves. A file of any size
-goes through `client.uploads.uploadLarge(file, { onProgress, signal })`, whose
-`onProgress(sentBytes, totalBytes)` counts every part. An upload is cut only
+goes through `client.uploads.uploadLarge(file, { onProgress, signal })`: a video
+or audio file over the deployment's direct limit goes straight to storage in
+parts where the large-upload lane is open (anything else over its limit is
+refused before a byte is sent), and its `onProgress(sentBytes, totalBytes)`
+counts every part. An upload is cut only
 when its bytes stop moving for a minute, never by how long it takes, so a big
 file on a slow connection finishes. See
 [SDK Reference → client.uploads](./sdk-reference.md#clientuploads).
@@ -884,7 +891,8 @@ carries a file (`uploads.upload`, `uploads.uploadLarge`) is sent with
 `XMLHttpRequest`, with or without `onProgress`, because `fetch`
 cannot report how many bytes have gone up. It keeps the same URL, headers,
 authorization and errors; do whatever your `fetch` would have done around it
-after the upload resolves.
+after the upload resolves. (Your `fetch` still makes the short
+`GET /v1/uploads/limits` read before an upload.)
 Long-running operations like video generation should use `workflows.run()` plus
 polling rather than waiting for a single HTTP response — most generation
 workflows take longer than any reasonable HTTP timeout.

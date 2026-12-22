@@ -205,6 +205,10 @@ export class CreditCapExceededError extends InsufficientCreditsError {
  * `storage_limit_exceeded` is a full storage, while `file_too_large` is a
  * single file over the limit, not a full storage (likewise
  * `payload_too_large`, `post_too_large`, `duration_exceeded`).
+ *
+ * A single file over its limit is the subclass {@link FileTooLargeError}
+ * (`reason` `file_too_large`): code that treats every `StorageExceededError`
+ * as a full storage must check `reason`, or that class, first.
  */
 export class StorageExceededError extends NodaroError {
   constructor(
@@ -212,9 +216,29 @@ export class StorageExceededError extends NodaroError {
     public readonly limitBytes?: number,
     /** The platform's own code for this 413, e.g. `storage_limit_exceeded` or `file_too_large`. */
     public readonly reason?: string,
+    /** The file's size in bytes, when the error is about one file (`file_too_large`). */
+    public readonly sizeBytes?: number,
+    details?: Readonly<Record<string, unknown>>,
   ) {
-    super(message, "storage_exceeded", 413)
+    super(message, "storage_exceeded", 413, details)
     this.name = "StorageExceededError"
+  }
+}
+
+/**
+ * A single file over the limit for its kind: a {@link StorageExceededError}
+ * with `reason` always `file_too_large`, so code that tests that class or
+ * that reason keeps working, and new code can test this class. Thrown by
+ * `uploads.upload` and `uploads.uploadLarge` before a byte is sent (the
+ * deployment's limits, `uploads.limits()`), for the server's `400` refusal of
+ * an upload as too large, and for any `413` whose code is `file_too_large`.
+ * `limitBytes` and `sizeBytes` (and `details.kind`) say what to show, when
+ * known.
+ */
+export class FileTooLargeError extends StorageExceededError {
+  constructor(message = "File too large", limitBytes?: number, sizeBytes?: number, details?: Readonly<Record<string, unknown>>) {
+    super(message, limitBytes, "file_too_large", sizeBytes, details)
+    this.name = "FileTooLargeError"
   }
 }
 
@@ -855,6 +879,9 @@ function selectError(status: number, body: ApiErrorBody, headers?: ResponseHeade
     throw new InsufficientCreditsError(read.message, required, available, read.code ?? "insufficient_credits")
   }
   if (status === 413 && read.code === "upload_exceeds_server_budget") throw new UploadTooLargeForServerError(read.message)
+  if (status === 413 && read.code === "file_too_large") {
+    throw new FileTooLargeError(read.message, finite(envelope.limitBytes), finite(envelope.sizeBytes))
+  }
   if (status === 413) throw new StorageExceededError(read.message, envelope.limitBytes, read.code)
   throw new NodaroError(message, code, status)
 }

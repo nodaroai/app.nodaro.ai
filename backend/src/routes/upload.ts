@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { assetSourceColumns } from "../lib/job-source.js"
 import {
   validateFile,
+  type ValidationResult,
   refundStorage,
   getExtensionFromMime,
   resolveUploadMime,
@@ -50,9 +51,41 @@ const ALLOWED_IMAGE_TYPES = new Set([
 // routes take 50 MB, lowered the same way.
 const MAX_FILE_SIZE = 500 * 1024 * 1024
 
-/** The older routes' refusal of a file over their limit ("File too large. Maximum: 50 MB"). */
-function legacyTooLargeBody(limit: number) {
-  return { error: { code: "validation_error", message: `File too large. Maximum: ${Math.round(limit / (1024 * 1024))} MB` } } as const
+/**
+ * The older routes' refusal of a file over their limit ("File too large.
+ * Maximum: 50 MB"), with the same machine-readable fields as
+ * {@link validationRefusalBody}'s: `sizeBytes` is the least the file can be
+ * (from its declared length, or the bytes read before the read stopped).
+ */
+function legacyTooLargeBody(limit: number, sizeBytes: number, kind: "image" | "audio") {
+  return {
+    error: {
+      code: "validation_error",
+      message: `File too large. Maximum: ${Math.round(limit / (1024 * 1024))} MB`,
+      reason: "file_too_large",
+      limitBytes: limit,
+      sizeBytes,
+      kind,
+    },
+  } as const
+}
+
+/**
+ * A `validateFile` refusal as `POST /v1/upload` answers it: `400
+ * validation_error` with its message, and for a file over its limit also
+ * `reason: "file_too_large"`, `limitBytes`, `sizeBytes` (the least the file
+ * can be: its declared length, or the bytes read before the read stopped) and
+ * `kind`, so a client can tell it apart without reading the message.
+ */
+function validationRefusalBody(result: ValidationResult, sizeBytes: number) {
+  const tooLarge = result.limitBytes !== undefined && result.category !== undefined
+  return {
+    error: {
+      code: "validation_error",
+      message: result.error,
+      ...(tooLarge ? { reason: "file_too_large", limitBytes: result.limitBytes, sizeBytes, kind: result.category } : {}),
+    },
+  }
 }
 
 // ============================================================
@@ -174,9 +207,7 @@ export async function uploadRoutes(app: FastifyInstance) {
       if (declaredOver !== null) {
         data.file.resume()
         const tooLarge = validateFile(mimeType, declaredOver, originalFilename, { maxBytes: readLimit })
-        return refuseUploadRequest(req, reply, 400, {
-          error: { code: "validation_error", message: tooLarge.error },
-        })
+        return refuseUploadRequest(req, reply, 400, validationRefusalBody(tooLarge, declaredOver))
       }
       const read = await readFilePartWithin(data.file, readLimit ?? MAX_FILE_SIZE, { budget: hold, request: req.raw }).catch(droppedWhenAborted)
       if (read === ABORTED) return reply.hijack()
@@ -185,9 +216,7 @@ export async function uploadRoutes(app: FastifyInstance) {
         // Past the form's own 500 MB cap: the form parser's error, as before.
         if (readLimit === undefined) throw new app.multipartErrors.RequestFileTooLargeError()
         const tooLarge = validateFile(mimeType, read.bytesRead, originalFilename, { maxBytes: readLimit })
-        return refuseUploadRequest(req, reply, 400, {
-          error: { code: "validation_error", message: tooLarge.error },
-        })
+        return refuseUploadRequest(req, reply, 400, validationRefusalBody(tooLarge, read.bytesRead))
       }
       let buffer = read.buffer
       const projectId = fields?.projectId?.value ?? null
@@ -204,9 +233,7 @@ export async function uploadRoutes(app: FastifyInstance) {
         maxBytes: maxBytes ?? (resolvedCategory ? directUploadLimit(resolvedCategory) : undefined),
       })
       if (!validation.valid) {
-        return reply.status(400).send({
-          error: { code: "validation_error", message: validation.error },
-        })
+        return reply.status(400).send(validationRefusalBody(validation, buffer.length))
       }
 
       if (resolvedMime === "audio/midi" && (!/\.midi?$/i.test(originalFilename) || !validSunoMidi(buffer))) {
@@ -343,9 +370,10 @@ export async function uploadRoutes(app: FastifyInstance) {
       }
 
       // A declared length over this route's limit is refused before the file is read.
-      if (declaredFileOverLimit(req.headers["content-length"], limit) !== null) {
+      const declaredOver = declaredFileOverLimit(req.headers["content-length"], limit)
+      if (declaredOver !== null) {
         file.file.resume()
-        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit, declaredOver, "audio"))
       }
 
       // Read up to this route's limit, never the form's 500 MB cap.
@@ -353,7 +381,7 @@ export async function uploadRoutes(app: FastifyInstance) {
       if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
         if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
-        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit, read.bytesRead, "audio"))
       }
       const buffer = read.buffer
 
@@ -401,9 +429,10 @@ export async function uploadRoutes(app: FastifyInstance) {
       }
 
       // A declared length over this route's limit is refused before the file is read.
-      if (declaredFileOverLimit(req.headers["content-length"], limit) !== null) {
+      const declaredOver = declaredFileOverLimit(req.headers["content-length"], limit)
+      if (declaredOver !== null) {
         file.file.resume()
-        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit, declaredOver, "image"))
       }
 
       // Read up to this route's limit, never the form's 500 MB cap.
@@ -411,7 +440,7 @@ export async function uploadRoutes(app: FastifyInstance) {
       if (read === ABORTED) return reply.hijack()
       if (!read.ok) {
         if (read.overBudget) return refuseOverUploadBudget(req, reply, read.overBudget)
-        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit))
+        return refuseUploadRequest(req, reply, 400, legacyTooLargeBody(limit, read.bytesRead, "image"))
       }
       let buffer = read.buffer
       let mime = imageMime

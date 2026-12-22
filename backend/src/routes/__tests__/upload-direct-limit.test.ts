@@ -130,7 +130,8 @@ describe("POST /v1/upload under a 30 MiB direct limit", () => {
     stored.puts.length = 0
     const over = await app.inject({ method: "POST", url: "/v1/upload", headers: formHeaders, payload: form(name, type, CAP + 1) })
     expect(over.statusCode).toBe(400)
-    expect(over.json().error).toEqual({ code: "validation_error", message: `File too large (30.0 MB). Maximum for ${kind}: 30.0 MB` })
+    expect(over.json().error).toEqual({ code: "validation_error", message: `File too large (30.0 MB). Maximum for ${kind}: 30.0 MB`, reason: "file_too_large", limitBytes: CAP, sizeBytes: expect.any(Number), kind: kind })
+    expect(over.json().error.sizeBytes).toBeGreaterThan(CAP)
     expect(stored.puts).toEqual([])
   }, scaledTimeout(30_000))
 
@@ -145,7 +146,7 @@ describe("POST /v1/upload under a 30 MiB direct limit", () => {
     const r = await streamForm("/v1/upload", formHead("clip.webm", "video/webm"), planned, planned + 1024)
     expect(r.status).toBe(400)
     expect(JSON.parse(r.body)).toEqual({
-      error: { code: "validation_error", message: expect.stringMatching(/^File too large \(\d+\.\d MB\)\. Maximum for video: 30\.0 MB$/) },
+      error: { code: "validation_error", message: expect.stringMatching(/^File too large \(\d+\.\d MB\)\. Maximum for video: 30\.0 MB$/), reason: "file_too_large", limitBytes: CAP, sizeBytes: expect.any(Number), kind: "video" },
     })
     expect(r.written).toBeLessThan(planned)
     expect(sockets[0]!.bytesRead).toBeLessThan(EARLY_READ_BOUND)
@@ -164,7 +165,9 @@ describe("POST /v1/upload under a 30 MiB direct limit", () => {
 })
 
 describe("/v1/upload/image and /v1/upload/audio under a 30 MiB direct limit", () => {
-  const LEGACY_TOO_LARGE = { error: { code: "validation_error", message: "File too large. Maximum: 30 MB" } }
+  const legacyTooLarge = (path: string) => ({
+    error: { code: "validation_error", message: "File too large. Maximum: 30 MB", reason: "file_too_large", limitBytes: CAP, sizeBytes: expect.any(Number), kind: path.endsWith("/image") ? "image" : "audio" },
+  })
 
   it.each([
     ["/v1/upload/image", "a.png", "image/png"],
@@ -174,7 +177,7 @@ describe("/v1/upload/image and /v1/upload/audio under a 30 MiB direct limit", ()
     expect(ok.statusCode).toBe(200)
     const over = await app.inject({ method: "POST", url: path, headers: formHeaders, payload: form(name, type, CAP + 1) })
     expect(over.statusCode).toBe(400)
-    expect(over.json()).toEqual(LEGACY_TOO_LARGE)
+    expect(over.json()).toEqual(legacyTooLarge(path))
   }, scaledTimeout(30_000))
 
   it.each([
@@ -184,7 +187,7 @@ describe("/v1/upload/image and /v1/upload/audio under a 30 MiB direct limit", ()
     const planned = 100 * MB
     const r = await streamForm(path, formHead(name, type), planned, planned + 1024)
     expect(r.status).toBe(400)
-    expect(JSON.parse(r.body)).toEqual(LEGACY_TOO_LARGE)
+    expect(JSON.parse(r.body)).toEqual(legacyTooLarge(path))
     expect(sockets[0]!.bytesRead).toBeLessThan(EARLY_READ_BOUND)
     expect(stored.puts).toEqual([])
   }, scaledTimeout(30_000))

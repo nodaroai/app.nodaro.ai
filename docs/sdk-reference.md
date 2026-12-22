@@ -803,7 +803,32 @@ route, except `upload_exceeds_server_budget` (see
   a single file over the limit, not a full storage (likewise
   `payload_too_large`, `post_too_large`, `duration_exceeded`). `undefined` when
   the answer had no code.
-- **Constructor:** `new StorageExceededError(message?: string, limitBytes?: number, reason?: string)`
+- `sizeBytes?: number` — the file's size, on a `file_too_large`.
+
+A single file over its limit is the subclass
+[`FileTooLargeError`](#class-filetoolargeerror-extends-storageexceedederror).
+**Code that treats every `StorageExceededError` as "storage is full" must
+check `reason` (or that class) first.**
+
+- **Constructor:** `new StorageExceededError(message?: string, limitBytes?: number, reason?: string, sizeBytes?: number, details?: Record<string, unknown>)`
+
+### `class FileTooLargeError extends StorageExceededError`
+
+One file over the limit for its kind, not a full storage: `reason` is always
+`"file_too_large"`, so `instanceof StorageExceededError` and a check of
+`reason` keep working, and new code can test this class. Thrown by
+`uploads.upload` and `uploads.uploadLarge` before a byte is sent, for a file
+over the deployment's limit ([`uploads.limits()`](#limitsoptions)); for the
+server's refusal of an upload as too large (its `400 validation_error` with
+`reason: "file_too_large"`, or the "File too large" wording of an older
+server; `status` is then 413); and for any `413` whose code is
+`file_too_large`.
+
+- `code = "storage_exceeded"`, `status = 413`, `reason = "file_too_large"`
+- `limitBytes?: number` — the limit the file is over, when known.
+- `sizeBytes?: number` — the file's size.
+- `details` — `{ limitBytes, sizeBytes, kind }` (each when known).
+- **Constructor:** `new FileTooLargeError(message?: string, limitBytes?: number, sizeBytes?: number, details?: Record<string, unknown>)`
 
 ### `class UploadsBusyError extends NodaroError`
 
@@ -1006,12 +1031,15 @@ Trim the file and upload it again.
 
 ### `class LargeUploadUnavailableError extends NodaroError`
 
-`code = "large_upload_unavailable"`. `uploads.uploadLarge` was given a file
-over 500 MB (`UPLOAD_MAX_BYTES`), and the server offers no large-upload lane:
-`status` 409 when the deployment closed it (it checks every upload's bytes
-with an upload policy), 404 when it has none (an older server). `POST
-/v1/upload` takes at most 500 MB, so such a file cannot be sent to that
-server. Shrink or split it.
+`code = "large_upload_unavailable"`. `uploads.uploadLarge` sent a file to the
+large-upload lane without the deployment's limits (they could not be read, or
+did not name the file's kind, and the file is over `UPLOAD_MAX_BYTES`, 500
+MB), and the server offers no lane: `status` 409 when the deployment closed it
+(it checks every upload's bytes with an upload policy), 404 when it has none
+(an older server). `POST /v1/upload` takes at most 500 MB, so such a file
+cannot be sent to that server. Shrink or split it. When the limits are read,
+such a file is refused before a byte is sent with `FileTooLargeError`
+instead.
 
 - **Constructor:** `new LargeUploadUnavailableError(message?: string, status?: 409 | 404)`
 
@@ -10080,6 +10108,42 @@ as the packs.
 
 Upload a file to R2 and get back a public URL + storage metadata.
 
+#### `limits(options?)`
+
+```ts
+limits(options?: { signal?: AbortSignal }): Promise<UploadLimits>
+```
+
+What this deployment's uploads take (`GET /v1/uploads/limits`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `direct` | `Record<string, { maxBytes: number; mimeTypes: string[] }>` | `POST /v1/upload` (`upload`), per kind: `image`, `audio`, `video`, `document` today (a newer server may add a kind). `maxBytes` is the largest file of that kind one request takes; `mimeTypes` the types taken as that kind. A deployment behind a proxy that limits request bodies lowers these. |
+| `large.available` | `boolean` | Whether the large-upload lane (`uploadLarge`) is open on this deployment. |
+| `large.kinds` | `string[]` | The kinds the lane takes (`video`, `audio`). |
+| `large.maxBytes` | `number` | The largest file the lane takes. |
+| `large.maxDurationSeconds` | `number` | The longest file the lane takes; its length must be readable. The server checks it only once the file has arrived. |
+| `typeResolution?` | `{ aliases; uninformative; extensions }` | How the server reads a file's type: other spellings of its types, the declared types that say nothing, and the extension → type map used for those. Absent on an older server. |
+
+Use it to tell people the limit before they pick a file. `upload` and
+`uploadLarge` read the same answer themselves and refuse a file over its
+kind's limit before sending a byte (`FileTooLargeError`). The answer is kept
+for as long as the server says (`Cache-Control: max-age`, 5 minutes today),
+per client and every client made from it with `withWorkspace`; calls made
+while it is being fetched share one request. A failed read (an error answer,
+no answer within 10 seconds or the client's `timeoutMs` if shorter, an
+unreadable body) is kept for 30 seconds: calls in that time throw the same
+error, and uploads go unchecked without asking again. Throws `NotFoundError`
+on a server older than the route. The types are exported as `UploadLimits`,
+`UploadKindLimits`, `LargeUploadLimits`, `UploadTypeResolution` and
+`UploadLimitsOptions`.
+
+```ts
+const { direct } = await client.uploads.limits()
+const videoLimit = direct.video?.maxBytes
+if (videoLimit !== undefined) hint.textContent = `Videos up to ${Math.floor(videoLimit / (1024 * 1024))} MB`
+```
+
 #### `upload(file, options?)`
 
 ```ts
@@ -10099,6 +10163,48 @@ limit for its kind: a video up to 500 MB unless the deployment lowers it, see
 multipart boundary. Returns the persisted asset's public URL and storage
 metadata. Throws `StorageExceededError` (413) over the storage cap.
 
+**A file over its kind's limit is refused before a byte is sent.** `upload`
+first reads the deployment's limits ([`limits()`](#limitsoptions), kept per
+client) and throws `FileTooLargeError` (a `StorageExceededError` with
+`reason: "file_too_large"`), with `limitBytes`, `sizeBytes` and `details: {
+limitBytes, sizeBytes, kind }`, for a file over `direct[kind].maxBytes`. Kept
+limits are read again once before they refuse a file, so a limit the server
+raised since does not stop it. The kind is read as the server reads it, with
+the tables the server sends (`typeResolution`): the file's type (`video/mp4`,
+or another spelling of it), and only when the type says nothing (empty,
+`application/octet-stream`) its name's extension. From a server that does not
+send its tables, only a file whose declared type a kind lists is refused
+before sending; the server decides the rest. A file of a kind the limits do
+not name, or any file when the limits cannot be read (see `limits()`), is sent
+unchecked. The server's own refusal of the file as too large (`400`) is
+thrown as the same error. `upload` never uses the large-upload lane;
+[`uploadLarge`](#uploadlargefile-options) does.
+
+**Behaviour changes in this release**, for code written against earlier ones:
+
+- `upload` and `uploadLarge` make one `GET /v1/uploads/limits` before the
+  file goes out, through the client's `fetch` (in a browser, `upload` used to
+  make no `fetch` call at all). Tests that count `fetch` calls, or stub only
+  the upload's address, must allow it (a `404` answer to it means "no
+  limits").
+- A file too large is now `FileTooLargeError` / `StorageExceededError`
+  (`reason: "file_too_large"`, `status` 413) where it used to be a `400`
+  `NodaroError` with `code: "validation_error"`; in `uploadLarge`, where it
+  used to be `LargeUploadUnavailableError`.
+- Code that treats every `StorageExceededError` as "storage is full" must
+  check `reason`, or `FileTooLargeError`, first.
+
+```ts
+try {
+  await client.uploads.upload(file)
+} catch (err) {
+  if (err instanceof FileTooLargeError) {
+    const mb = err.limitBytes !== undefined ? Math.floor(err.limitBytes / (1024 * 1024)) : undefined
+    showError(mb !== undefined ? `This file is too large (max ${mb} MB).` : "This file is too large.")
+  } else throw err
+}
+```
+
 | Option | Description |
 |--------|-------------|
 | `onProgress` | Called as the file goes up, with `loaded` (the file's bytes sent so far) and `total` (its size). `loaded` never goes down, and `{ loaded: total, total }` is reported once. It means every byte was sent, not that the upload was accepted: the server may still refuse the file once it has arrived (a full storage, for example), and the call then rejects. The upload has succeeded when the promise resolves. |
@@ -10110,8 +10216,8 @@ Where the progress comes from depends on the runtime:
   the bytes as they are sent. `fetch` cannot report upload progress, so the
   upload is sent with `XMLHttpRequest`: the same URL, method, headers,
   authorization and abort, and the same typed errors. A custom `fetch` given
-  to `createClient` is **not** called for an upload, with or without
-  `onProgress`, so
+  to `createClient` is **not** called for the request that carries the file,
+  with or without `onProgress` (only for the short limits read before it), so
   anything your `fetch` does around a request (reading the account's credits
   or storage again after a write, for example) has to be done after `upload`
   resolves. A cross-origin `XMLHttpRequest` that reports upload progress always
@@ -10224,14 +10330,18 @@ uploadLarge(
 ): Promise<UploadResult>
 ```
 
-Upload a file of **any size**, choosing the lane by size:
+Upload a file of **any size**, choosing the lane by the deployment's limits
+([`limits()`](#limitsoptions), read once and kept per client), the file's kind
+read from its type and the name it is stored under:
 
-- **`UPLOAD_MAX_BYTES` (500 MB) or less:** exactly `upload` (`POST
-  /v1/upload`). This is the path every file of that size takes today, with
-  everything the server does on it (faststart, HEIC conversion, upload
-  policies, thumbnails), and the large-upload lane is never touched.
-- **Bigger (video or audio only):** the bytes go straight to the platform's
-  object storage in parts, never through the API server (see
+- **At or under its kind's `direct` limit:** exactly `upload` (`POST
+  /v1/upload`), with everything the server does on it (faststart, HEIC
+  conversion, upload policies, thumbnails), and the large-upload lane is never
+  touched.
+- **Over it, a kind the lane takes (`large.kinds`: video or audio) while the
+  lane is open (`large.available`), up to `large.maxBytes`:** the bytes go
+  straight to the platform's object storage in parts, never through the API
+  server (see
   [Large uploads straight to storage](./api-integration.md#large-uploads-straight-to-storage)).
   Such a file is limited mainly by **length**, with a size ceiling too. A file
   longer than 30 minutes rejects with `MediaTooLongError` once it has arrived;
@@ -10242,15 +10352,29 @@ Upload a file of **any size**, choosing the lane by size:
   because storage refuses a part of any other length. An account may have 12
   large uploads open at once and start 60 an hour; past either, the SDK throws
   `RateLimitedError` (`code` `too_many_open_uploads` or `rate_limited`). The
-  file is stored exactly as sent.
+  file is stored exactly as sent. An audio file over its direct limit (50 MB
+  by default) takes this lane too.
+- **Otherwise** (an image or document over its limit, the lane closed here, a
+  file over the lane's own limit): refused before a byte is sent with
+  `FileTooLargeError`, as `upload` does, its `limitBytes` the limit the file
+  is over. A file whose kind was read without the server's own tables (an
+  older server) is not refused here: it goes to `POST /v1/upload` and the
+  server decides.
 
-Either way it returns the same `UploadResult` as `upload`. `UPLOAD_MAX_BYTES`
-is exported from `@nodaro/sdk` (and `@nodaro/sdk/uploads`).
+A file's length is checked only by the server, once a large-lane transfer has
+finished: a file too long is sent whole before `MediaTooLongError` says so.
+
+When the limits cannot be read (an older server, a failed request) or do not
+name the file's kind, the choice is by `UPLOAD_MAX_BYTES` (500 MB): that size
+or less through `POST /v1/upload`, a bigger file through the lane. Either way
+it returns the same `UploadResult` as `upload`. `UPLOAD_MAX_BYTES` is still
+exported from `@nodaro/sdk` (and `@nodaro/sdk/uploads`) but deprecated: read
+the deployment's limit with `limits()`.
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `filename` | the file's own name, else `upload` | The name to store the file under. |
-| `onProgress` | — | Called as the file goes up, with the bytes sent so far and the file's size, counted across every part on the large lane. In a browser it follows the bytes as they are sent, and the requests that carry the file (`POST /v1/upload`, or each part's `PUT`) go out with `XMLHttpRequest`, so a custom `fetch` is not called for them (see `upload`). Elsewhere it is called as parts finish, and once at the end for a file of 500 MB or less. The count never goes down (a part sent again counts only once it passes what was already reported), and the file's size is reported once. Reaching it means every byte was sent; the upload has succeeded when the promise resolves. |
+| `onProgress` | — | Called as the file goes up, with the bytes sent so far and the file's size, counted across every part on the large lane. In a browser it follows the bytes as they are sent, and the requests that carry the file (`POST /v1/upload`, or each part's `PUT`) go out with `XMLHttpRequest`, so a custom `fetch` is not called for them (see `upload`). Elsewhere it is called as parts finish, and once at the end for a file sent through `POST /v1/upload`. The count never goes down (a part sent again counts only once it passes what was already reported), and the file's size is reported once. Reaching it means every byte was sent; the upload has succeeded when the promise resolves. |
 | `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, the server's copy of the parts is aborted. |
 | `concurrency` | `3` | Parts sent at once on the large lane. A part that fails is tried twice more. |
 
@@ -10263,15 +10387,16 @@ because its address has its exact length signed in, so it is held to the
 total limit of a body the SDK cannot count (the answer allowance plus the
 part's size at 16 KB/s). The first call (`start`) is an ordinary request under
 `timeoutMs`; the last (`complete`), which reads the stored file and makes its
-poster, waits `uploadAnswerTimeoutMs`. A file of 500 MB or less is timed as
-`upload`.
+poster, waits `uploadAnswerTimeoutMs`. A file sent through `POST /v1/upload`
+is timed as `upload`.
 
 On the large lane, any failure or a cancel aborts the upload on the server
-(best-effort). A file over 500 MB on a deployment without the lane throws
-`LargeUploadUnavailableError` (`code` `large_upload_unavailable`). That
-happens on a deployment that checks every upload's bytes (`status` 409) and on
-an older server (`status` 404). `upload` is not tried for such a file, because
-`POST /v1/upload` would refuse it anyway. `StorageExceededError` (413) is
+(best-effort). A file sent to the lane without the limits (see above) on a
+deployment without the lane throws `LargeUploadUnavailableError` (`code`
+`large_upload_unavailable`). That happens on a deployment that checks every
+upload's bytes (`status` 409) and on an older server (`status` 404). `upload`
+is not tried for such a file, because `POST /v1/upload` would refuse it
+anyway. `StorageExceededError` (413) is
 thrown when the file does not fit in the account's storage. In a browser, the
 large lane needs the storage to allow cross-origin `PUT` from the page's
 origin. The platform's own deployments allow it; a self-hosted install sets it

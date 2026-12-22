@@ -34,7 +34,13 @@ const USER = "00000000-0000-4000-8000-000000000001"
 const MB = 1024 * 1024
 const LEGACY_LIMIT = 50 * MB
 const IMAGE_LIMIT = 25 * MB
-const LEGACY_TOO_LARGE = { error: { code: "validation_error", message: "File too large. Maximum: 50 MB" } }
+const legacyTooLarge = (path: string) => ({
+  error: {
+    code: "validation_error",
+    message: "File too large. Maximum: 50 MB",
+    reason: "file_too_large", limitBytes: 50 * 1024 * 1024, sizeBytes: expect.any(Number), kind: path.endsWith("/image") ? "image" : "audio",
+  },
+})
 const BOUNDARY = "----read-limits"
 
 function formHead(filename: string, type: string): Buffer {
@@ -109,7 +115,7 @@ describe("each web upload route stops reading at its own limit", () => {
     const planned = LEGACY_LIMIT + 20 * REFUSAL_DRAIN_BYTES
     const r = await streamForm(path, formHead(name, type), planned)
     expect(r.status).toBe(400)
-    expect(JSON.parse(r.body)).toEqual(LEGACY_TOO_LARGE)
+    expect(JSON.parse(r.body)).toEqual(legacyTooLarge(path))
     expect(r.written).toBeLessThan(planned)
     expect(sockets[0]!.bytesRead).toBeLessThan(readBound(LEGACY_LIMIT))
     expect(stored.puts).toEqual([])
@@ -123,6 +129,9 @@ describe("each web upload route stops reading at its own limit", () => {
     expect(body.error.code).toBe("validation_error")
     // The figure is what had arrived when reading stopped (the rest is never read).
     expect(body.error.message).toMatch(/^File too large \(25\.\d MB\)\. Maximum for image: 25\.0 MB$/)
+    // The machine-readable fields beside the message: a client tells the refusal apart without reading it.
+    expect(body.error).toMatchObject({ reason: "file_too_large", limitBytes: IMAGE_LIMIT, kind: "image" })
+    expect((body.error as unknown as { sizeBytes: number }).sizeBytes).toBeGreaterThan(IMAGE_LIMIT)
     expect(r.written).toBeLessThan(planned)
     expect(sockets[0]!.bytesRead).toBeLessThan(readBound(IMAGE_LIMIT))
     expect(stored.puts).toEqual([])
@@ -141,7 +150,7 @@ describe("the limits themselves are unchanged", () => {
     expect(ok.json().url).toEqual(expect.any(String))
     const over = await app.inject({ method: "POST", url: path, headers: formHeaders, payload: form(name, type, LEGACY_LIMIT + 1) })
     expect(over.statusCode).toBe(400)
-    expect(over.json()).toEqual(LEGACY_TOO_LARGE)
+    expect(over.json()).toEqual(legacyTooLarge(path))
   }, scaledTimeout(30_000))
 
   it("/v1/upload/image still takes a 30 MB image (its 50 MB, not the general upload's 25 MB)", async () => {
@@ -152,6 +161,6 @@ describe("the limits themselves are unchanged", () => {
   it("/v1/upload refuses an image one byte over 25 MB, in the same words as before", async () => {
     const res = await app.inject({ method: "POST", url: "/v1/upload", headers: formHeaders, payload: form("a.png", "image/png", IMAGE_LIMIT + 1) })
     expect(res.statusCode).toBe(400)
-    expect(res.json().error).toEqual({ code: "validation_error", message: expect.stringMatching(/^File too large \(25\.0 MB\)\. Maximum for image: 25\.0 MB$/) })
+    expect(res.json().error).toEqual({ code: "validation_error", message: expect.stringMatching(/^File too large \(25\.0 MB\)\. Maximum for image: 25\.0 MB$/), reason: "file_too_large", limitBytes: IMAGE_LIMIT, sizeBytes: expect.any(Number), kind: "image" })
   }, scaledTimeout(30_000))
 })

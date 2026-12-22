@@ -4,6 +4,10 @@
  * against a real socket: it reads one chunk, waits `tickMs`, reads the next.
  * It can stop reading part-way (a connection that stalls) and wait before it
  * answers (a server still processing the file).
+ *
+ * `GET /v1/uploads/limits`, which the SDK reads before an upload, is answered
+ * on its own ({@link UploadServerBehaviour.limits}; a server older than the
+ * route by default) and counted in `limitsReads`, never in `received`.
  */
 import http from "node:http"
 import type { AddressInfo } from "node:net"
@@ -19,6 +23,23 @@ export interface UploadServerBehaviour {
   readonly keepBody?: boolean
   /** Answers the first request with this redirect, once its body has arrived. */
   readonly redirect?: { readonly status: number; readonly location: string }
+  /** The answer to `GET /v1/uploads/limits`; a 404 (a server older than the route) when absent. */
+  readonly limits?: LimitsAnswer
+  /**
+   * The answer to a request once its body has arrived, in place of the stored
+   * file's (`{ data }`); undefined keeps that one.
+   */
+  readonly answer?: (upload: ReceivedUpload) => { readonly status: number; readonly body: unknown } | undefined
+}
+
+/** How the server answers `GET /v1/uploads/limits`. */
+export interface LimitsAnswer {
+  readonly status: number
+  readonly body?: unknown
+  /** Its `Cache-Control` header, when it sends one. */
+  readonly cacheControl?: string
+  /** The wait before the answer, in ms. */
+  readonly delayMs?: number
 }
 
 export interface ReceivedUpload {
@@ -38,6 +59,8 @@ export interface ReceivedUpload {
 export interface UploadServer {
   readonly url: string
   readonly received: ReceivedUpload[]
+  /** How many times `GET /v1/uploads/limits` was asked. */
+  readonly limitsReads: { count: number }
   close(): Promise<void>
 }
 
@@ -54,6 +77,7 @@ export const UPLOAD_ANSWER = {
 
 export async function startUploadServer(behaviour: UploadServerBehaviour): Promise<UploadServer> {
   const received: ReceivedUpload[] = []
+  const limitsReads = { count: 0 }
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const later = (ms: number, fn: () => void): void => {
     const t = setTimeout(() => {
@@ -64,6 +88,19 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
   }
 
   const server = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/v1/uploads/limits") {
+      limitsReads.count++
+      const answer = behaviour.limits ?? { status: 404, body: { error: { code: "not_found", message: "Route not found" } } }
+      later(answer.delayMs ?? 0, () => {
+        if (res.destroyed) return
+        res.writeHead(answer.status, {
+          "Content-Type": "application/json",
+          ...(answer.cacheControl !== undefined ? { "Cache-Control": answer.cacheControl } : {}),
+        })
+        res.end(JSON.stringify(answer.body ?? {}))
+      })
+      return
+    }
     const startedAt = Date.now()
     const upload: ReceivedUpload = {
       method: req.method ?? "",
@@ -97,6 +134,12 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
       }
       later(behaviour.answerDelayMs ?? 0, () => {
         if (res.destroyed) return
+        const own = behaviour.answer?.(upload)
+        if (own) {
+          res.writeHead(own.status, { "Content-Type": "application/json" })
+          res.end(JSON.stringify(own.body))
+          return
+        }
         res.writeHead(200, { "Content-Type": "application/json" })
         res.end(JSON.stringify(upload.path === "/v1/upload-json" ? { url: "https://cdn.example.com/doc.json" } : { data: { ...UPLOAD_ANSWER, sizeBytes: upload.bytes } }))
       })
@@ -109,6 +152,7 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
   return {
     url: `http://127.0.0.1:${port}`,
     received,
+    limitsReads,
     close: async () => {
       for (const t of timers) clearTimeout(t)
       server.closeAllConnections()

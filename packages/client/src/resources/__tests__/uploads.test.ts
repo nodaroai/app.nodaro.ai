@@ -13,6 +13,8 @@ function mockOk<T>(body: T) {
 function mockErr(status: number, body: unknown) {
   return Promise.resolve({ ok: false, status, json: async () => body } as unknown as Response)
 }
+/** `GET /v1/uploads/limits` on a server older than the route: the upload goes unchecked. */
+const NO_LIMITS = () => mockErr(404, {})
 
 const UPLOADED: UploadResult = {
   url: "https://cdn.example.com/uploads/images/abc.png",
@@ -35,7 +37,7 @@ function makeFile(): File {
 
 describe("uploads resource", () => {
   it("upload() POSTs /v1/upload, sends the file as multipart, and unwraps `data`", async () => {
-    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: UPLOADED }))
+    const fetchMock = vi.fn().mockReturnValueOnce(NO_LIMITS()).mockReturnValueOnce(mockOk({ data: UPLOADED }))
     const c = createClient({
       baseUrl: "https://api.example.com",
       auth: new StaticTokenAuth("t"),
@@ -43,8 +45,9 @@ describe("uploads resource", () => {
     })
     const result = await c.uploads.upload(makeFile())
 
-    expect((fetchMock.mock.calls[0][0] as string).endsWith("/v1/upload")).toBe(true)
-    const init = fetchMock.mock.calls[0][1] as { method: string; body: unknown }
+    expect((fetchMock.mock.calls[0][0] as string).endsWith("/v1/uploads/limits")).toBe(true)
+    expect((fetchMock.mock.calls[1][0] as string).endsWith("/v1/upload")).toBe(true)
+    const init = fetchMock.mock.calls[1][1] as { method: string; body: unknown }
     expect(init.method).toBe("POST")
     // The body is a real FormData (not a JSON string), carrying the file under `file`.
     expect(init.body).toBeInstanceOf(FormData)
@@ -57,7 +60,7 @@ describe("uploads resource", () => {
   })
 
   it("sends NO JSON content-type for a FormData body, but still applies the auth header", async () => {
-    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: UPLOADED }))
+    const fetchMock = vi.fn().mockReturnValueOnce(NO_LIMITS()).mockReturnValueOnce(mockOk({ data: UPLOADED }))
     const c = createClient({
       baseUrl: "https://api.example.com",
       auth: new StaticTokenAuth("t"),
@@ -65,7 +68,7 @@ describe("uploads resource", () => {
     })
     await c.uploads.upload(makeFile())
 
-    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> }
+    const init = fetchMock.mock.calls[1][1] as { headers: Record<string, string> }
     // The runtime sets `Content-Type: multipart/form-data; boundary=…` itself —
     // the SDK must not inject a JSON content-type (it would corrupt the boundary).
     expect(init.headers["Content-Type"]).toBeUndefined()
@@ -89,7 +92,7 @@ describe("uploads resource", () => {
   })
 
   it("rejects with StorageExceededError on 413 (also a NodaroError, carries limitBytes)", async () => {
-    const fetchMock = vi.fn().mockReturnValueOnce(
+    const fetchMock = vi.fn().mockReturnValueOnce(NO_LIMITS()).mockReturnValueOnce(
       mockErr(413, { error: { code: "storage_limit_exceeded", limitBytes: 10_000_000 } }),
     )
     const c = createClient({

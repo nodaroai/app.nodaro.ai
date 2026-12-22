@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient, StaticTokenAuth, NodaroError, StorageExceededError, UPLOAD_MAX_BYTES } from "../../index.js"
 import type { UploadProgress, UploadResult } from "../../index.js"
+import { withoutLimits } from "../../__tests__/helpers/limits-calls.js"
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",
@@ -115,7 +116,7 @@ describe("uploads.upload without progress, in a browser", () => {
       expect(sent.size).toBe(1000)
       xhr.respond(200, { data: RESULT })
       await expect(pending).resolves.toEqual(RESULT)
-      expect(fetch).not.toHaveBeenCalled()
+      expect(withoutLimits(fetch.mock.calls)).toEqual([])
     }
   })
 
@@ -127,7 +128,7 @@ describe("uploads.upload without progress, in a browser", () => {
     controller.abort(new Error("stopped"))
     await expect(pending).rejects.toThrow("stopped")
     expect(xhr.aborted).toBe(true)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(fetch.mock.calls)).toEqual([])
   })
 })
 
@@ -161,7 +162,7 @@ describe("uploads.upload with onProgress, in a browser (XMLHttpRequest)", () => 
     xhr.respond(200, { data: RESULT })
 
     await expect(pending).resolves.toEqual(RESULT)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(fetch.mock.calls)).toEqual([])
     expect(progress).toEqual([
       { loaded: 0, total: 1000 },
       { loaded: 500, total: 1000 },
@@ -271,8 +272,8 @@ describe("uploads.upload with onProgress where XMLHttpRequest is missing (Node)"
     const fetch = vi.fn(async () => json(200, { data: RESULT }))
     const progress: UploadProgress[] = []
     await expect(client(fetch).uploads.upload(clip(), { onProgress: (p) => progress.push(p) })).resolves.toEqual(RESULT)
-    expect(fetch).toHaveBeenCalledOnce()
-    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit & { headers: Record<string, string> }]
+    expect(withoutLimits(fetch.mock.calls)).toHaveLength(1)
+    const [, init] = withoutLimits(fetch.mock.calls)[0] as unknown as [string, RequestInit & { headers: Record<string, string> }]
     expect(init.method).toBe("POST")
     expect(init.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), Authorization: "Bearer t" })
     expect(progress).toEqual([{ loaded: 1000, total: 1000 }])
@@ -304,7 +305,7 @@ describe("uploads.uploadLarge with onProgress, in a browser (XMLHttpRequest)", (
     xhr.progress(1250, 1250)
     xhr.respond(200, { data: RESULT })
     await expect(pending).resolves.toEqual(RESULT)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(fetch.mock.calls)).toEqual([])
     expect(progress).toEqual([[500, 1000], [1000, 1000]])
   })
 
@@ -315,7 +316,7 @@ describe("uploads.uploadLarge with onProgress, in a browser (XMLHttpRequest)", (
     expect(xhr.url).toBe("https://api.example.com/v1/upload")
     xhr.respond(200, { data: RESULT })
     await expect(pending).resolves.toEqual(RESULT)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(fetch.mock.calls)).toEqual([])
   })
 
   describe("a file over 500 MB: its parts go up with XMLHttpRequest", () => {
@@ -369,7 +370,7 @@ describe("uploads.uploadLarge with onProgress, in a browser (XMLHttpRequest)", (
         [1.5 * PART + LAST, BIG],
         [BIG, BIG],
       ])
-      expect(fetch.mock.calls.map((c) => new URL(c[0] as string).pathname)).toEqual(["/v1/uploads/large/start", "/v1/uploads/large/complete"])
+      expect(withoutLimits(fetch.mock.calls).map((c) => new URL(c[0] as string).pathname)).toEqual(["/v1/uploads/large/start", "/v1/uploads/large/complete"])
     })
 
     it("a part sent again counts only once it passes what was already reported", async () => {

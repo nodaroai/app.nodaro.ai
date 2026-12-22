@@ -661,10 +661,12 @@ things must be configured on the bucket, outside the app:
 
 The browser must also be able to reach the S3 endpoint itself: on the bundled
 MinIO of the community compose that endpoint is internal (`http://minio:9000`),
-so a browser cannot upload this way there unless you expose it. Only files
-over 500 MB take this lane (the SDK sends smaller ones through
-`POST /v1/upload`, which needs none of this), so on such an install leave
-those large files to clients outside the browser. A deployment that registers
+so a browser cannot upload this way there unless you expose it. Only video and
+audio files over their direct upload limit take this lane (the SDK reads the
+limits from `GET /v1/uploads/limits` and sends smaller files through
+`POST /v1/upload`, which needs none of this; with the defaults that is a video
+over 500 MB or an audio file over 50 MB), so on such an install leave those
+large files to clients outside the browser. A deployment that registers
 an upload policy has the lane closed (`409 large_upload_unavailable`): its
 policy could not read bytes that never pass through the app.
 

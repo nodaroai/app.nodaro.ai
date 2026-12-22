@@ -19,6 +19,7 @@ export {
   CreditCapExceededError,
   CREDIT_CAP_CODES,
   StorageExceededError,
+  FileTooLargeError,
   UploadsBusyError,
   TooManyUploadsInProgressError,
   UploadTooLargeForServerError,

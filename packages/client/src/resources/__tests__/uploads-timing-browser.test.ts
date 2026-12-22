@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient, StaticTokenAuth, UPLOAD_MAX_BYTES } from "../../index.js"
 import type { ClientOptions, UploadResult } from "../../index.js"
+import { isLimitsCall, withoutLimits } from "../../__tests__/helpers/limits-calls.js"
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",
@@ -116,7 +117,7 @@ describe("uploads.upload in a browser, without onProgress", () => {
     xhr.bodySent()
     xhr.respond(200, { data: RESULT })
     await expect(pending).resolves.toEqual(RESULT)
-    expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(vi.mocked(globalThis.fetch).mock.calls)).toEqual([])
   })
 
   it("is cut 60 s after its bytes stop, with fetch's AbortError", async () => {
@@ -227,20 +228,21 @@ describe("uploads.upload in a browser, without onProgress", () => {
 
 describe("an explicit timeoutMs keeps its meaning", () => {
   it("without onProgress: the request goes through fetch, cut that long after the start", async () => {
-    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    // The limits read is answered at once (an older server): the upload's own request is what is timed.
+    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
       init.signal!.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true })
     }))
     vi.stubGlobal("fetch", fetch)
     const caught = browserClient({ timeoutMs: 90 * SECOND }).uploads.upload(clip()).catch((e: unknown) => e)
     await vi.advanceTimersByTimeAsync(90 * SECOND - 1)
-    expect(fetch).toHaveBeenCalledOnce()
+    expect(withoutLimits(fetch.mock.calls)).toHaveLength(1)
     expect(FakeXhr.instances).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(((await caught) as DOMException).name).toBe("AbortError")
   })
 
   it("and is carried by withWorkspace", async () => {
-    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
       init.signal!.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true })
     }))
     vi.stubGlobal("fetch", fetch)
@@ -260,7 +262,7 @@ describe("a client given its own fetch", () => {
     await vi.advanceTimersByTimeAsync(60 * SECOND)
     expect(xhr.aborted).toBe(true)
     expect(((await caught) as DOMException).name).toBe("AbortError")
-    expect(fetch).not.toHaveBeenCalled()
+    expect(withoutLimits(fetch.mock.calls)).toEqual([])
   })
 })
 
@@ -360,6 +362,6 @@ describe("uploads.uploadLarge's parts", () => {
       xhr.respond(200)
     }
     await expect(pending).resolves.toEqual(RESULT)
-    expect(fetch.mock.calls.map((c) => new URL(c[0] as string).pathname)).toEqual(["/v1/uploads/large/start", "/v1/uploads/large/complete"])
+    expect(withoutLimits(fetch.mock.calls).map((c) => new URL(c[0] as string).pathname)).toEqual(["/v1/uploads/large/start", "/v1/uploads/large/complete"])
   })
 })

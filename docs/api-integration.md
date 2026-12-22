@@ -5416,6 +5416,11 @@ everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`)
       "video":    { "maxBytes": 524288000, "mimeTypes": ["video/mp4", "video/webm", "video/quicktime", "video/x-msvideo"] },
       "document": { "maxBytes": 26214400,  "mimeTypes": ["application/pdf"] }
     },
+    "typeResolution": {
+      "aliases": { "image/jpg": "image/jpeg", "audio/m4a": "audio/mp4", "…": "…" },
+      "uninformative": ["", "application/octet-stream", "…"],
+      "extensions": { "mp4": "video/mp4", "mov": "video/quicktime", "…": "…" }
+    },
     "large": {
       "available": true,
       "kinds": ["video", "audio"],
@@ -5432,20 +5437,31 @@ everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`)
   proxy in front of the server refuses large request bodies). The figures
   above are the defaults. The MCP upload links take the same sizes. A file over
   it is refused with `400 validation_error` ("File too large (…). Maximum for
-  video: … MB"); where the limit is below 500 MB, before the file is read when
-  the request declares its length. (A video over 500 MB is answered by the form
+  video: … MB"), whose error also carries `reason: "file_too_large"`,
+  `limitBytes`, `sizeBytes` (the least the file can be: its declared length,
+  or what had arrived when reading stopped) and `kind`; the older
+  `/v1/upload/image` and `/v1/upload/audio` add the same fields to their
+  "File too large. Maximum: N MB". Where the limit is below 500 MB, the
+  refusal comes before the file is read when the request declares its length. (A video over 500 MB is answered by the form
   parser, `413`, as before.)
 - `direct.<kind>.mimeTypes`: the canonical types `POST /v1/upload` takes as
   that kind. The server also takes their common aliases (`image/jpg`, a type
   with codec parameters) and resolves a generic or missing type from the file
   name's extension, so check a file's size against this answer and leave its
   type to the server.
+- `typeResolution`: how the server reads a file's type, so a client reads a
+  file's kind the same way: `aliases` (other spellings of the types it takes,
+  and the type each is read as), `uninformative` (declared types that say
+  nothing about the file) and `extensions` (for those, a file name's
+  extension, lowercase and without the dot, and the type it is read as).
 - `large`: the lane below. `available` is false where it is closed (a
   deployment that checks the bytes of every upload). `maxBytes` and
   `maxDurationSeconds` are the largest and the longest file it takes.
 
 New fields may be added at any level, and new kinds under `direct`; the
-fields above keep their meaning. `401` without a credential.
+fields above keep their meaning. `401` without a credential. The SDK reads it
+with `client.uploads.limits()`, and its `uploads.upload` and
+`uploads.uploadLarge` check a file against it before sending a byte.
 
 #### Large uploads straight to storage
 
@@ -5578,9 +5594,14 @@ policy) cannot see this lane's bytes, so there `start` answers
 `POST /v1/upload`, and a bigger one cannot be uploaded. A file sent this way is
 stored exactly as sent (no faststart rewrite, no HEIC conversion), so use this
 lane only for what `POST /v1/upload` cannot take. The SDK's
-`client.uploads.uploadLarge(file)` does exactly that: a file of 500 MB or less
-goes through `POST /v1/upload` as before, and only a bigger one through this
-lane (on a server without it, it throws `LargeUploadUnavailableError`).
+`client.uploads.uploadLarge(file)` does exactly that, by the deployment's
+limits (`GET /v1/uploads/limits`): a file within its kind's direct limit goes
+through `POST /v1/upload` as before, and only a video or audio file over it
+through this lane, when `large.available`; any other file over its limit is
+refused before a byte is sent (`FileTooLargeError`, `reason:
+"file_too_large"`). When it cannot read the limits (an older server) it falls
+back to 500 MB as the dividing line, and on a server without the lane it then
+throws `LargeUploadUnavailableError`.
 
 ### Your media library
 

@@ -9,6 +9,7 @@ import { createClient, StaticTokenAuth } from "../../index.js"
 import type { ClientOptions, UploadProgress } from "../../index.js"
 import { multipartBlob, supportsRequestStreams } from "../../upload-transport.js"
 import { startUploadServer, type UploadServer, type UploadServerBehaviour } from "../../__tests__/helpers/upload-server.js"
+import { isLimitsCall } from "../../__tests__/helpers/limits-calls.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 /** A wall-time upper bound, widened on CI's slower runners. */
@@ -148,7 +149,7 @@ describe("Node: the runtime's fetch takes a streamed body", () => {
     const realFetch = globalThis.fetch
     const bodies: unknown[] = []
     vi.stubGlobal("fetch", (input: string | Request, init?: RequestInit) => {
-      bodies.push(input instanceof RealRequest ? "stream" : init?.body)
+      if (!isLimitsCall(input instanceof RealRequest ? input.url : input)) bodies.push(input instanceof RealRequest ? "stream" : init?.body)
       return realFetch(input, init)
     })
     await expect(clientFor(s).uploads.upload(video(1000))).resolves.toMatchObject({ category: "video" })
@@ -163,7 +164,8 @@ describe("Node: the runtime's fetch takes a streamed body", () => {
     const realFetch = globalThis.fetch
     let calls = 0
     vi.stubGlobal("fetch", (input: string | Request, init?: RequestInit) => {
-      calls++
+      // The limits read fails the same way first, and the upload is sent unchecked.
+      if (!isLimitsCall(input instanceof Request ? input.url : input)) calls++
       return realFetch(input, init)
     })
     const err = await createClient({ baseUrl: url, auth: new StaticTokenAuth("t") }).uploads.upload(video(1000)).catch((e: unknown) => e)
