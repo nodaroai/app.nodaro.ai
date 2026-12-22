@@ -91,9 +91,21 @@ describe("parseJobListQuery", () => {
     expect(parseJobListQuery({ rating: "meh" }).success).toBe(false)
   })
 
-  it("caps a list at 20 values", () => {
-    const many = Array.from({ length: 21 }, (_, i) => `t${i}`).join(",")
-    expect(parseJobListQuery({ type: many }).success).toBe(false)
+  it("keeps all video types in a single session listing, including legacy edits", () => {
+    const types = [
+      "text-to-video", "image-to-video", "video-to-video", "video-upscale", "extend-video",
+      "video-retake", "video-sfx", "add-captions", "lip-sync", "voice-changer", "dubbing",
+      "face-swap", "remove-audio", "merge-video-audio", "replace-audio", "trim-video",
+      "speed-ramp", "loop-video", "fade-video", "social-media-format", "cast-swap",
+    ]
+    const parsed = parseJobListQuery({ type: types.join(","), limit: "40", inSession: "true", withSessions: "true" })
+    expect(parsed.success && parsed.data).toEqual({ types, inSession: true })
+  })
+
+  it("accepts 50 distinct values and rejects the 51st", () => {
+    const types = Array.from({ length: 50 }, (_, i) => `t${i}`)
+    expect(parseJobListQuery({ type: types }).success).toBe(true)
+    expect(parseJobListQuery({ type: [...types, "extra"] }).success).toBe(false)
   })
 })
 

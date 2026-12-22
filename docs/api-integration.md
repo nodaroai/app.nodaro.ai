@@ -1304,6 +1304,9 @@ a workflow are never filed in a session.
 moves to another project by moving into one of its sessions
 (`POST /v1/sessions/:id/items/move`). To keep it in both, import it instead.
 
+`GET /v1/jobs` and `GET /v1/trash` accept up to 50 distinct job types in
+`type`, comma-separated or repeated. A job matching any listed type qualifies.
+
 **Where a job is now:** `GET /v1/jobs` takes `projectId=<id>` (the jobs a
 session of that project holds now), `projectId=none` (the jobs a session with
 no project holds) and `inSession=false` (**General**: the jobs no session holds

@@ -2052,7 +2052,7 @@ pass `next` back as `cursor`). `status` takes one status or a list (a job
 matching any of them; an unknown status throws a `NodaroError` with code
 `validation_error`, status 400). `type` matches
 the job's `input_data.type` (the route that created it — `"llm-structured"`,
-`"video-analysis"`, …), one value or a list, and `origin` matches
+`"video-analysis"`, …), one value or up to 50 distinct values, and `origin` matches
 `input_data.origin` (the client app that sent it). `source` is the surface that
 created the job (`"mcp"`, `"cli"`, `"sdk"`, `"web"`, `"extension"`, `"app"`,
 `"api"`, `"internal"`), one value or a list: `source: "mcp"` lists what your MCP

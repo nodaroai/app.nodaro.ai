@@ -62,7 +62,7 @@ const LIVE_LINK_SESSION = "live_session"
 const LIVE_LINK_SESSION_EMBED = `${LIVE_LINK_SESSION}:generation_sessions!session_items_session_id_fkey`
 
 /** The most values one list filter takes. */
-export const MAX_JOB_LIST_FILTER_VALUES = 20
+export const MAX_JOB_LIST_FILTER_VALUES = 50
 
 /**
  * A query value given once, repeated (`type=a&type=b`, which Fastify parses
