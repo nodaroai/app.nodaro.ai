@@ -1,3 +1,4 @@
+import { uploadKindOf as serverKindOf, type TypeTables } from "@nodaro/sdk/upload-kinds"
 import { tx, type MessageKey } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 
@@ -23,9 +24,53 @@ export interface DirectKindLimit {
   readonly mimeTypes: readonly string[]
 }
 
+/**
+ * The large-upload lane as the limits describe it: the file goes straight to
+ * storage in parts (`POST /v1/uploads/large/*`), sent by the SDK's own upload
+ * code (`lib/large-upload.ts`).
+ */
+export interface LargeLaneLimits {
+  /** Whether the lane is open on this deployment. */
+  readonly available: boolean
+  /** The kinds the lane takes (video and audio). */
+  readonly kinds: readonly UploadKind[]
+  /** The largest file the lane takes, in bytes. */
+  readonly maxBytes: number
+  /**
+   * The deployment's switch for automatic lane use: a file of a lane kind
+   * larger than this (or than its kind's direct limit, when that is lower)
+   * goes through the lane. Null when the deployment did not turn it on: the
+   * editor then never uses the lane, and a file over its direct limit is
+   * refused as before.
+   */
+  readonly thresholdBytes: number | null
+}
+
 export interface UploadLimits {
   /** Per kind; a kind the answer does not name is not checked. */
   readonly direct: Partial<Record<UploadKind, DirectKindLimit>>
+  /** The large-upload lane; closed (`available: false`, no threshold) when the answer does not describe it. */
+  readonly large: LargeLaneLimits
+  /**
+   * How the server reads a file's type (`typeResolution`), when the answer
+   * carries it whole: what the lane decision reads a file's kind with, the
+   * SDK's way (`laneRouteOf`).
+   */
+  readonly typeResolution?: TypeTables
+}
+
+/** The lane of an answer that does not describe one: closed, and never used. */
+const CLOSED_LANE: LargeLaneLimits = { available: false, kinds: [], maxBytes: 0, thresholdBytes: null }
+
+const isPositiveInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0
+
+/** `large` of the limits' answer. A lane without a valid `maxBytes` is closed; a malformed threshold is no threshold. */
+function parseLargeLane(value: unknown): LargeLaneLimits {
+  if (!isRecord(value)) return CLOSED_LANE
+  const { available, kinds, maxBytes, thresholdBytes } = value
+  if (available !== true || !isPositiveInteger(maxBytes)) return CLOSED_LANE
+  const laneKinds = Array.isArray(kinds) ? kinds.filter((k): k is UploadKind => typeof k === "string" && isUploadKind(k)) : []
+  return { available: true, kinds: laneKinds, maxBytes, thresholdBytes: isPositiveInteger(thresholdBytes) ? thresholdBytes : null }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,7 +95,29 @@ export function parseUploadLimits(body: unknown): UploadLimits | null {
     const types = Array.isArray(mimeTypes) ? mimeTypes.filter((t): t is string => typeof t === "string") : []
     kinds[kind] = { maxBytes, mimeTypes: types.map((t) => t.toLowerCase()) }
   }
-  return { direct: kinds }
+  const typeResolution = parseTypeResolution(isRecord(data) ? data.typeResolution : undefined)
+  return { direct: kinds, large: parseLargeLane(isRecord(data) ? data.large : undefined), ...(typeResolution ? { typeResolution } : {}) }
+}
+
+/** A table of strings to strings, lowercased; undefined when any entry is not a string. */
+function stringTable(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!isRecord(value)) return undefined
+  const out: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const [key, type] of Object.entries(value)) {
+    if (typeof type !== "string") return undefined
+    out[key.toLowerCase()] = type.toLowerCase()
+  }
+  return out
+}
+
+/** `typeResolution` of the limits' answer, when all three tables are whole; else undefined (read without them). */
+function parseTypeResolution(value: unknown): TypeTables | undefined {
+  if (!isRecord(value) || !Array.isArray(value.uninformative)) return undefined
+  const aliases = stringTable(value.aliases)
+  const extensions = stringTable(value.extensions)
+  const uninformative = value.uninformative
+  if (!aliases || !extensions || !uninformative.every((t): t is string => typeof t === "string")) return undefined
+  return { aliases, extensions, uninformative: uninformative.map((t) => t.toLowerCase()) }
 }
 
 /** A file's type as the server reads it: lower case, without parameters (`audio/webm;codecs=opus`). */
@@ -91,6 +158,82 @@ export function directUploadCheck(file: { readonly size: number; readonly type: 
   const limit = kind ? limits.direct[kind] : undefined
   if (!kind || !limit || file.size <= limit.maxBytes) return { ok: true }
   return { ok: false, kind, sizeBytes: file.size, limitBytes: limit.maxBytes }
+}
+
+/** What the lane decision reads of the limits: the editor's parsed answer, or the SDK's own read of it. */
+export interface LaneRuleLimits {
+  readonly direct: Readonly<Record<string, { readonly maxBytes: number; readonly mimeTypes: readonly string[] } | undefined>>
+  readonly large: {
+    readonly available: boolean
+    readonly kinds: readonly string[]
+    readonly maxBytes: number
+    readonly thresholdBytes?: number | null
+  }
+  readonly typeResolution?: TypeTables
+}
+
+/** A file as the lane decision reads it. */
+export interface RoutedFile {
+  readonly size: number
+  readonly type: string
+  readonly name?: string
+}
+
+/**
+ * The SDK's own rule for `uploads.upload` (with automatic lane use): whether
+ * it sends `file` through the large-upload lane, refuses it as over the lane's
+ * own limit, or neither (null: it sends the file in one request, or refuses it
+ * over its direct limit). The file's kind is read the SDK's way, with the
+ * server's `typeResolution`, so a type the SDK gives no kind never takes the
+ * lane here either. The lane is used only when the deployment turned automatic
+ * lane use on (`large.thresholdBytes`), the lane is open and takes the kind,
+ * and the file is over the threshold or over its kind's direct limit,
+ * whichever is lower. `directTakes`: the direct route takes the file too.
+ */
+export function laneRouteOf(
+  file: RoutedFile,
+  limits: LaneRuleLimits,
+):
+  | { readonly route: "lane"; readonly directTakes: boolean; readonly kind: string; readonly directLimitBytes: number }
+  | { readonly route: "refused"; readonly kind: string; readonly limitBytes: number }
+  | null {
+  const read = serverKindOf(file.type, file.name, limits.direct, limits.typeResolution)
+  const direct = read ? limits.direct[read.kind] : undefined
+  if (!read || !direct) return null
+  const { available, kinds, maxBytes, thresholdBytes } = limits.large
+  if (!available || thresholdBytes === undefined || thresholdBytes === null || !kinds.includes(read.kind)) return null
+  const overDirect = file.size > direct.maxBytes
+  if (!(file.size > Math.min(thresholdBytes, direct.maxBytes) && (file.size <= maxBytes || overDirect))) return null
+  if (read.certain && file.size > maxBytes) return { route: "refused", kind: read.kind, limitBytes: maxBytes }
+  return { route: "lane", directTakes: !overDirect, kind: read.kind, directLimitBytes: direct.maxBytes }
+}
+
+/**
+ * How a file goes up, decided from the limits before a byte is sent:
+ *  - `lane`: where the SDK's own rule sends it through the large-upload lane
+ *    ({@link laneRouteOf}); `directTakes`: the direct route takes it too, so
+ *    it may go there if the lane turns out closed. `kind` and
+ *    `directLimitBytes` are what the file is refused with should the SDK not
+ *    send it through the lane after all;
+ *  - otherwise exactly as before the lane: `refused` over its kind's direct
+ *    limit (the editor's own reading of the kind, {@link directUploadCheck}),
+ *    else `direct`.
+ */
+export type UploadRoute =
+  | { readonly route: "direct" }
+  | { readonly route: "lane"; readonly directTakes: boolean; readonly kind: UploadKind; readonly directLimitBytes: number }
+  | { readonly route: "refused"; readonly kind: UploadKind; readonly sizeBytes: number; readonly limitBytes: number }
+
+export function uploadRouteOf(file: RoutedFile, limits: UploadLimits | null): UploadRoute {
+  if (!limits) return { route: "direct" }
+  const lane = laneRouteOf(file, limits)
+  // The SDK's kinds are the limits' own: those the editor knows (a newer server's other kind keeps today's route).
+  if (lane && isUploadKind(lane.kind)) {
+    if (lane.route === "refused") return { route: "refused", kind: lane.kind, sizeBytes: file.size, limitBytes: lane.limitBytes }
+    return { route: "lane", directTakes: lane.directTakes, kind: lane.kind, directLimitBytes: lane.directLimitBytes }
+  }
+  const check = directUploadCheck(file, limits)
+  return check.ok ? { route: "direct" } : { route: "refused", kind: check.kind, sizeBytes: check.sizeBytes, limitBytes: check.limitBytes }
 }
 
 const MIB = 1024 * 1024
@@ -245,4 +388,40 @@ export function serverTooLargeRefusal(
   }
   if (status === 413 && code === undefined) return { limitBytes: null, kind: null }
   return null
+}
+
+/**
+ * Why an upload through the large-upload lane did not finish, for the cases
+ * the direct route never meets. `interrupted`: a part or the last answer was
+ * lost on the way (trying again with the same file continues where it
+ * stopped); `unavailable`: the lane is closed here; `busy`: the lane cannot
+ * take uploads for a moment; `tooManyOpen`: the account has too many
+ * unfinished large uploads; `inProgress`: the same file is still going up or
+ * being saved elsewhere; `tooLong`: the file is longer than the lane takes;
+ * `interruptedRetry`: interrupted where trying again cannot continue it (its
+ * retry key could not be kept), so it starts over.
+ */
+export type LaneFailureReason = "interrupted" | "interruptedRetry" | "unavailable" | "busy" | "tooManyOpen" | "inProgress" | "tooLong"
+
+const LANE_FAILURE_KEY: Readonly<Record<LaneFailureReason, MessageKey>> = {
+  interrupted: "apiErr.uploadInterrupted",
+  interruptedRetry: "apiErr.uploadInterruptedRetry",
+  unavailable: "apiErr.uploadLaneUnavailable",
+  busy: "apiErr.uploadLaneBusy",
+  tooManyOpen: "apiErr.uploadTooManyOpen",
+  inProgress: "apiErr.uploadInProgress",
+  tooLong: "apiErr.uploadTooLong",
+}
+
+/** A large upload that did not finish, worded for the person. Carries no retry key and nothing technical. */
+export class UploadLaneError extends Error {
+  readonly reason: LaneFailureReason
+  readonly fileName: string
+
+  constructor(reason: LaneFailureReason, fileName: string) {
+    super(tx(LANE_FAILURE_KEY[reason], { name: fileName }))
+    this.name = "UploadLaneError"
+    this.reason = reason
+    this.fileName = fileName
+  }
 }

@@ -10220,7 +10220,10 @@ send its tables, only a file whose declared type a kind lists is refused
 before sending; the server decides the rest. A file of a kind the limits do
 not name, or any file when the limits cannot be read (see `limits()`), is sent
 unchecked. The server's own refusal of the file as too large (`400`) is
-thrown as the same error.
+thrown as the same error. The same reading is exported as
+`uploadKindOf(type, name, limits.direct, limits.typeResolution)`
+(`@nodaro/sdk/upload-kinds`): `{ kind, certain }`, or `undefined` for a type
+no kind takes, so an app can decide a file's route by the rule `upload` uses.
 
 **A big video or audio file goes through the large-upload lane, where the
 deployment says so.** Only when the limits send `large.thresholdBytes` (the
@@ -10232,7 +10235,10 @@ retries, and the rules after `complete` included). Such a file over the lane's
 own `large.maxBytes` is refused with `FileTooLargeError` and that limit. A
 file `POST /v1/upload` also takes, sent to the lane for the threshold, goes
 through `POST /v1/upload` after all when the server turns out not to offer the
-lane (`404`, or `409 large_upload_unavailable`): nothing was sent yet. Without
+lane (`404`, or `409 large_upload_unavailable`), or refuses its start for a
+passing reason (`503 large_upload_busy`, `429 too_many_open_uploads` or
+`429 rate_limited`): nothing was sent yet. A file only the lane can take gets
+that error instead. Without
 the threshold, `upload` never uses the lane: a file over its direct limit is
 refused, as before (call `uploadLarge` to send it through the lane). Without
 the limits (an older server, a failed read) `upload` always uses

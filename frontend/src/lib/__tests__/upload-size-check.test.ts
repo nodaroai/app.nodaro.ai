@@ -119,7 +119,10 @@ describe("directUploadCheck", () => {
 describe("parseUploadLimits", () => {
   it("drops a kind with a malformed limit instead of refusing on it", () => {
     const limits = parseUploadLimits({ data: { direct: { video: { maxBytes: "95", mimeTypes: ["video/mp4"] }, image: { maxBytes: 0, mimeTypes: [] }, audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } } } })
-    expect(limits).toEqual({ direct: { audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } } })
+    expect(limits).toEqual({
+      direct: { audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } },
+      large: { available: false, kinds: [], maxBytes: 0, thresholdBytes: null },
+    })
   })
 
   it("is null for an answer of another shape", () => {

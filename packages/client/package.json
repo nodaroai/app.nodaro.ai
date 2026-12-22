@@ -290,6 +290,11 @@
       "import": "./dist/entries/tutorials.js",
       "require": "./dist/entries/tutorials.cjs"
     },
+    "./upload-kinds": {
+      "types": "./dist/entries/upload-kinds.d.ts",
+      "import": "./dist/entries/upload-kinds.js",
+      "require": "./dist/entries/upload-kinds.cjs"
+    },
     "./uploads": {
       "types": "./dist/entries/uploads.d.ts",
       "import": "./dist/entries/uploads.js",

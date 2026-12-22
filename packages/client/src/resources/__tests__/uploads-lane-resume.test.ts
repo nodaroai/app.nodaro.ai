@@ -454,6 +454,39 @@ describe.each([
       expect(api(s)).toEqual(["POST /v1/uploads/large/start"])
     })
 
+    it("chosen by the threshold, a file POST /v1/upload takes goes there when the lane refuses its start for a passing reason", async () => {
+      const passing = [
+        { status: 503, body: { error: { code: "large_upload_busy", message: "busy" } } },
+        { status: 429, body: { error: { code: "too_many_open_uploads", message: "too many" } } },
+        { status: 429, body: { error: { code: "rate_limited", message: "too many starts" } } },
+      ]
+      for (const answer of passing) {
+        const s = await serve({ limits: { thresholdBytes: 2000 }, start: () => answer })
+        const storage = memoryStorage()
+        const result = await clientFor(s).uploads.upload(video(3500), { resume: webStorageResume(storage) })
+        expect(result.r2Key).toContain("direct")
+        expect(api(s)).toEqual(["POST /v1/uploads/large/start", "POST /v1/upload"])
+        // The fallback finished the upload: its key is forgotten, as after the lane.
+        expect(storage.items.size).toBe(0)
+        await s.close()
+        lane = undefined
+      }
+      // Over the direct limit only the lane takes it: its refusal is thrown, nothing else sent.
+      for (const answer of passing) {
+        const s = await serve({ limits: { thresholdBytes: 2000 }, start: () => answer })
+        const err = await clientFor(s).uploads.upload(video(5001)).catch((e: unknown) => e)
+        expect(err).toBeInstanceOf(NodaroError)
+        expect((err as NodaroError).code).toBe(answer.body.error.code)
+        expect(api(s)).toEqual(["POST /v1/uploads/large/start"])
+        await s.close()
+        lane = undefined
+      }
+      // A refusal that is not passing is thrown as it is, even for a file POST /v1/upload takes.
+      const s = await serve({ limits: { thresholdBytes: 2000 }, start: () => ({ status: 422, body: { error: { code: "media_too_large", message: "too large" } } }) })
+      await expect(clientFor(s).uploads.upload(video(3500))).rejects.toMatchObject({ code: "media_too_large" })
+      expect(api(s)).toEqual(["POST /v1/uploads/large/start"])
+    })
+
     it("limits answer the parts' origin, and only an origin: anything else is left out", async () => {
       const s = await serve({ limits: { uploadOrigin: "https://media.example.com" } })
       expect((await clientFor(s).uploads.limits())?.large.uploadOrigin).toBe("https://media.example.com")

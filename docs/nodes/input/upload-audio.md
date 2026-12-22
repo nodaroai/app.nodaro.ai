@@ -16,6 +16,8 @@ Accepts: MP3, WAV, M4A, AAC, FLAC, OGG formats.
 
 A chosen file can be up to the server's upload limit for its kind: by default 50 MB, lower where the deployment sets a lower limit (`GET /v1/uploads/limits` states it). The editor checks the file before sending it: a larger one is not uploaded, and a message gives its size and the largest audio file you can upload. It is checked as soon as it is chosen, before **Adjust Audio** opens.
 
+**Large files**, where the deployment turns automatic large uploads on (`LARGE_UPLOAD_AUTO=on`, off by default; `GET /v1/uploads/limits` then states `large.thresholdBytes`): an audio file larger than that threshold (64 MiB), or than its direct limit when that is lower, is sent straight to storage in parts instead of in one request, up to 10 GiB and 30 minutes. If such an upload stops partway (a lost connection, a page reload), choosing the same file again in the same browser tab continues it: only the parts not yet stored are sent. Continuing needs a secure page (served over https, or from localhost); elsewhere, trying again sends the whole file, and the error message says only to try again. A file whose type the server does not recognize is not sent this way. Where the setting is off, a file over the direct limit is refused as described above.
+
 ## Adjust Audio
 
 Choosing a file (or dropping one on the node) opens an **Adjust Audio** step before the upload is committed:

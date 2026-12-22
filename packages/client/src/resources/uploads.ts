@@ -453,7 +453,9 @@ export class UploadsResource {
    * file over the lane's own `large.maxBytes` is refused (`FileTooLargeError`
    * with that limit); one `POST /v1/upload` also takes goes there after all
    * when the server does not offer the lane (404, or `409
-   * large_upload_unavailable`). On the lane it can also throw what
+   * large_upload_unavailable`) or refuses its start for a passing reason
+   * (`503 large_upload_busy`, `429 too_many_open_uploads` or `429
+   * rate_limited`). On the lane it can also throw what
    * {@link uploadLarge} throws (`LargeUploadUnavailableError`,
    * `MediaTooLongError`, `IdempotencyKeyReusedError`, `UploadInProgressError`).
    * Without the threshold, or without the limits (an older server, a failed
@@ -759,8 +761,9 @@ export class UploadsResource {
         sent.phase = phase
       })
     } catch (err) {
-      // Nothing was sent yet, and POST /v1/upload takes the file: it goes there instead.
-      if (route.directTakes && sent.phase === "start" && err instanceof LargeUploadUnavailableError && !opts.signal?.aborted) {
+      // Nothing was sent yet, and POST /v1/upload takes the file: it goes there instead, when the lane is not
+      // offered or refused this start for a passing reason (busy, too many open uploads, too many starts).
+      if (route.directTakes && sent.phase === "start" && laneRefusedStart(err) && !opts.signal?.aborted) {
         sent.phase = "direct"
         return this.sendDirect(file, filename, opts, check, key)
       }
@@ -963,6 +966,17 @@ function parseTypeResolution(value: unknown): UploadTypeResolution | undefined {
 function withoutAge(outcome: LimitsOutcome & { readonly maxAgeSec?: number }): LimitsOutcome {
   if (outcome.kind !== "limits") return outcome
   return { kind: "limits", limits: outcome.limits }
+}
+
+/**
+ * Whether a lane's start was refused in a way that sends a file `POST /v1/upload` also takes there instead:
+ * the lane is not offered (`LargeUploadUnavailableError`), or it cannot take this upload now (`503
+ * large_upload_busy`, `429 too_many_open_uploads`, `429 rate_limited`). Nothing was opened either way.
+ */
+function laneRefusedStart(err: unknown): boolean {
+  if (err instanceof LargeUploadUnavailableError) return true
+  if (!(err instanceof NodaroError)) return false
+  return (err.status === 503 && err.code === "large_upload_busy") || (err.status === 429 && (err.code === "too_many_open_uploads" || err.code === "rate_limited"))
 }
 
 /** Whether the large lane is open here and takes the file's kind. */

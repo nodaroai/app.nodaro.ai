@@ -27,7 +27,7 @@ import { isKineticCaptionStyle, KINETIC_ONLY_CAPTION_LEVER_KEYS } from "@nodaro/
 import { ugcFailure } from "@nodaro/shared/ugc"
 import { CONTINUATION_SETTLING, CONTINUATION_SUPERSEDED, RENDER_FINAL_ALREADY_RENDERED } from "@nodaro/shared/nodes"
 import { clearActiveWorkspaceAfterRefusal, getActiveWorkspaceId } from "@/lib/workspace-context"
-import { nodaroClient } from "@/lib/nodaro-client"
+import { NODARO_CLIENT_OPTIONS, nodaroClient } from "@/lib/nodaro-client"
 import { sessionToken } from "@/lib/session-auth"
 import { noteRouteChoiceRefused } from "@/lib/surface-availability"
 import type { SubWorkflowRouteSnapshot, SocialConnection, CharacterVoice, JobErrorHint, WorkflowNode, WorkflowEdge } from "@/types/nodes"
@@ -73,7 +73,7 @@ import { dispatchConsentRequired } from "@/lib/consent-required-event"
 import { dispatchAccessBlocked } from "@/lib/access-blocked-event"
 import { trackEvent } from "@/lib/analytics/site-analytics"
 import { queryKeys } from "@/lib/query-keys"
-import { MAY_BE_TOO_LARGE_UNCHECKED_BYTES, UploadNotSentError, UploadRefusedError, UploadTooLargeError, directUploadCheck, parseUploadLimits, serverTooLargeRefusal, type UploadLimits } from "@/lib/upload-limits"
+import { MAY_BE_TOO_LARGE_UNCHECKED_BYTES, UploadLaneError, UploadNotSentError, UploadRefusedError, UploadTooLargeError, parseUploadLimits, serverTooLargeRefusal, uploadRouteOf, type UploadKind, type UploadLimits } from "@/lib/upload-limits"
 
 export const API_BASE_URL = ''
 
@@ -5048,6 +5048,13 @@ export async function getUploadLimits(): Promise<UploadLimits | null> {
 export interface UploadOptions {
   /** The bytes are the picked file after editing in the browser (cropped, converted): said so if refused. */
   readonly edited?: boolean
+  /**
+   * The file's bytes sent so far, and its size, as a large upload goes up
+   * (never goes down). A file sent in one request reports nothing.
+   */
+  readonly onProgress?: (loaded: number, total: number) => void
+  /** Cancels the upload: `uploadFile` rejects with the signal's reason. */
+  readonly signal?: AbortSignal
 }
 
 export type UploadPlan =
@@ -5056,22 +5063,25 @@ export type UploadPlan =
       /** Whether the file was checked against known limits (false: sent unchecked, the server decides). */
       readonly checked: boolean
     }
+  /** Through the large-upload lane: only when the deployment turned automatic lane use on (`uploadRouteOf`). */
+  | { readonly route: "lane"; readonly directTakes: boolean; readonly kind: UploadKind; readonly directLimitBytes: number }
   | { readonly route: "refused"; readonly error: UploadTooLargeError }
 
 /**
  * How `uploadFile` sends `file`, decided before a byte of it is sent: in one
- * request, or not at all when it is larger than its kind's direct limit. The
- * one place the route is chosen. The limits' answer also describes the
- * large-upload lane (`large`); a file refused here is the file that lane takes
- * once the editor sends through it, and this is where that choice goes.
+ * request, through the large-upload lane (a video or audio file over the
+ * deployment's threshold, only when it turned automatic lane use on), or not
+ * at all when it is larger than it could go up by. The one place the route is
+ * chosen; the rule is `uploadRouteOf`'s.
  */
 export async function planUpload(file: File, options: UploadOptions = {}): Promise<UploadPlan> {
   const limits = await getUploadLimits()
-  const check = directUploadCheck(file, limits)
-  if (check.ok) return { route: "direct", checked: limits !== null }
+  const route = uploadRouteOf(file, limits)
+  if (route.route === "direct") return { route: "direct", checked: limits !== null }
+  if (route.route === "lane") return { route: "lane", directTakes: route.directTakes, kind: route.kind, directLimitBytes: route.directLimitBytes }
   return {
     route: "refused",
-    error: new UploadTooLargeError({ fileName: file.name, sizeBytes: check.sizeBytes, limitBytes: check.limitBytes, kind: check.kind, edited: options.edited }),
+    error: new UploadTooLargeError({ fileName: file.name, sizeBytes: route.sizeBytes, limitBytes: route.limitBytes, kind: route.kind, edited: options.edited }),
   }
 }
 
@@ -5084,6 +5094,7 @@ export async function planUpload(file: File, options: UploadOptions = {}): Promi
 export function uploadRefusalText(err: unknown): string | undefined {
   return err instanceof UploadTooLargeError ||
     err instanceof StorageExceededError ||
+    err instanceof UploadLaneError ||
     err instanceof UploadNotSentError ||
     err instanceof UploadRefusedError
     ? err.message
@@ -5110,6 +5121,7 @@ export async function uploadFile(
 ): Promise<UploadResult> {
   const plan = await planUpload(file, options)
   if (plan.route === "refused") throw plan.error
+  if (plan.route === "lane") return uploadLargeFile(file, options, plan)
 
   const formData = new FormData()
   formData.append("file", file)
@@ -5124,8 +5136,10 @@ export async function uploadFile(
       method: "POST",
       headers: authHeaders,
       body: formData,
+      ...(options.signal ? { signal: options.signal } : {}),
     })
   } catch {
+    if (options.signal?.aborted) throw options.signal.reason
     // No answer at all: a lost connection, or a refusal from something
     // between that the browser does not let the page read, which a large
     // file sent unchecked may have met for its size.
@@ -5148,6 +5162,46 @@ export async function uploadFile(
   }
   const json = await res.json()
   return json.data ?? json
+}
+
+/**
+ * A file `planUpload` routed to the large-upload lane, sent by the SDK's own
+ * upload code (`lib/large-upload.ts`, loaded on demand) in this workspace,
+ * resumable from the tab's `sessionStorage`. Its failures become the editor's
+ * own errors, worded for the person; the SDK's (which carry the retry key)
+ * never leave here.
+ */
+async function uploadLargeFile(file: File, options: UploadOptions, plan: Extract<UploadPlan, { route: "lane" }>): Promise<UploadResult> {
+  const { uploadThroughLane, LaneUploadFailed } = await import("@/lib/large-upload")
+  try {
+    const result = await uploadThroughLane(file, {
+      client: NODARO_CLIENT_OPTIONS,
+      workspaceId: getActiveWorkspaceId(),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      planned: { directTakes: plan.directTakes, kind: plan.kind, directLimitBytes: plan.directLimitBytes },
+    })
+    return result as UploadResult
+  } catch (err) {
+    if (!(err instanceof LaneUploadFailed)) throw err
+    const failure = err.failure
+    switch (failure.kind) {
+      case "tooLarge":
+        throw new UploadTooLargeError({ fileName: file.name, sizeBytes: file.size, limitBytes: failure.limitBytes, kind: failure.uploadKind, edited: options.edited })
+      case "storageFull":
+        throw new StorageExceededError(
+          refusalMessage(failure.serverMessage, "apiErr.storageLimitExceeded"),
+          failure.usedBytes,
+          failure.quotaBytes,
+          failure.remainingBytes,
+          failure.tier,
+        )
+      case "lane":
+        throw new UploadLaneError(failure.reason, file.name)
+      case "refused":
+        throw new UploadRefusedError(apiErrorMessage({ code: failure.code, serverMessage: failure.serverMessage, fallbackKey: "pipe.uploadFailed" }))
+    }
+  }
 }
 
 // ---------- Media Editor ----------
