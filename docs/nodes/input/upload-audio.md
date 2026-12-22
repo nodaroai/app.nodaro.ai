@@ -14,6 +14,8 @@ The Upload Audio node provides a source audio file to the workflow. Enter a dire
 
 Accepts: MP3, WAV, M4A, AAC, FLAC, OGG formats.
 
+A chosen file can be up to the server's upload limit for its kind: by default 50 MB, lower where the deployment sets a lower limit (`GET /v1/uploads/limits` states it). The editor checks the file before sending it: a larger one is not uploaded, and a message gives its size and the largest audio file you can upload. It is checked as soon as it is chosen, before **Adjust Audio** opens.
+
 ## Adjust Audio
 
 Choosing a file (or dropping one on the node) opens an **Adjust Audio** step before the upload is committed:

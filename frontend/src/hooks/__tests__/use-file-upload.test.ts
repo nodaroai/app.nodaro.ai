@@ -27,9 +27,10 @@ const { mockUploadFile, MockStorageExceededError } = vi.hoisted(() => {
   return { mockUploadFile, MockStorageExceededError }
 })
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
   uploadFile: (...args: unknown[]) => mockUploadFile(...args),
   StorageExceededError: MockStorageExceededError,
+  uploadFailureText: (await importOriginal<typeof import("@/lib/api")>()).uploadFailureText,
 }))
 
 vi.mock("../use-auth", () => ({
@@ -41,6 +42,7 @@ vi.mock("../use-auth", () => ({
 // ---------------------------------------------------------------------------
 
 import { useFileUpload } from "../use-file-upload"
+import { UploadTooLargeError } from "@/lib/upload-limits"
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -88,7 +90,7 @@ describe("useFileUpload", () => {
     })
 
     expect(caught).toBeInstanceOf(Error)
-    expect(result.current.uploadError).toBe("Network error")
+    expect(result.current.uploadError).toBe("test.png could not be uploaded.")
     expect(result.current.isUploading).toBe(false)
   })
 
@@ -112,6 +114,19 @@ describe("useFileUpload", () => {
     expect(result.current.storageExceeded.quotaBytes).toBe(1000)
     expect(result.current.storageExceeded.remainingBytes).toBe(100)
     expect(result.current.storageExceeded.tier).toBe("free")
+  })
+
+  it("a file too large to upload says so, and never reads as a full storage", async () => {
+    const err = new UploadTooLargeError({ fileName: "clip.mp4", sizeBytes: 120 * 1024 * 1024, limitBytes: 95 * 1024 * 1024, kind: "video" })
+    mockUploadFile.mockRejectedValue(err)
+    const { result } = renderHook(() => useFileUpload())
+
+    await act(async () => {
+      await result.current.upload(new File(["test"], "clip.mp4")).catch(() => undefined)
+    })
+
+    expect(result.current.uploadError).toBe("clip.mp4 is 120 MB. The largest video you can upload is 95 MB.")
+    expect(result.current.storageExceeded.exceeded).toBe(false)
   })
 
   it("re-throws the error after setting state", async () => {
@@ -143,7 +158,7 @@ describe("useFileUpload", () => {
       }
     })
 
-    expect(result.current.uploadError).toBe("fail")
+    expect(result.current.uploadError).toBe("test.png could not be uploaded.")
 
     act(() => {
       result.current.clearError()
@@ -183,6 +198,6 @@ describe("useFileUpload", () => {
       await result.current.upload(file)
     })
 
-    expect(mockUploadFile).toHaveBeenCalledWith(file, "user-1")
+    expect(mockUploadFile).toHaveBeenCalledWith(file, "user-1", undefined)
   })
 })

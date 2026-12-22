@@ -16,8 +16,9 @@
 
 /**
  * The largest file fetched: what one in-tab ArrayBuffer, plus its copy in the
- * editor's process while it is handed over, can safely be. It holds any file
- * the regular upload takes (500 MB); a larger one is refused `too_large`.
+ * editor's process while it is handed over, can safely be. A memory bound, not
+ * an upload limit: it holds any file one upload takes (500 MB at most, less
+ * where the deployment lowers it); a larger one is refused `too_large`.
  */
 export const MAX_MEDIA_BYTES = 512 * 1024 ** 2
 /** How much of a body without a length is held as loose pieces before they are folded into a Blob. */

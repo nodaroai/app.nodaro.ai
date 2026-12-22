@@ -706,6 +706,11 @@ describe("changePlan", () => {
 // uploadImage
 // ---------------------------------------------------------------------------
 
+/** The upload request itself: the server's upload limits are asked first (lib/__tests__/upload-size-check.test.ts). */
+function uploadCall(mock: ReturnType<typeof vi.fn>) {
+  return mock.mock.calls.find((call) => call[0] === "/v1/upload")!
+}
+
 describe("uploadImage", () => {
   const uploadResponse = {
     data: {
@@ -733,7 +738,7 @@ describe("uploadImage", () => {
       "/v1/upload",
       expect.objectContaining({ method: "POST" }),
     )
-    const formData = mock.mock.calls[0][1].body as FormData
+    const formData = uploadCall(mock)[1].body as FormData
     expect(formData).toBeInstanceOf(FormData)
     const file = formData.get("file") as File
     expect(file).toBeInstanceOf(File)
@@ -750,7 +755,7 @@ describe("uploadImage", () => {
     const file = new File(["data"], "photo.jpg", { type: "image/jpeg" })
     const result = await uploadImage(file, "u-img2")
 
-    const formData = mock.mock.calls[0][1].body as FormData
+    const formData = uploadCall(mock)[1].body as FormData
     const uploadedFile = formData.get("file") as File
     expect(uploadedFile.name).toBe("photo.jpg")
     expect(result).toEqual({ url: "https://r2/file.png" })
@@ -786,7 +791,7 @@ describe("uploadAudio", () => {
       "/v1/upload",
       expect.objectContaining({ method: "POST" }),
     )
-    const formData = mock.mock.calls[0][1].body as FormData
+    const formData = uploadCall(mock)[1].body as FormData
     expect(formData.get("userId")).toBe("u-aud")
     expect(result).toEqual({ url: "https://r2/audio.mp3" })
   })
@@ -813,7 +818,7 @@ describe("uploadAudio", () => {
     const file = new File(["data"], "song.mp3", { type: "audio/mpeg" })
     const result = await uploadAudio(file)
 
-    const formData = mock.mock.calls[0][1].body as FormData
+    const formData = uploadCall(mock)[1].body as FormData
     expect(formData.get("userId")).toBe("auto-uid")
     expect(result).toEqual({ url: "https://r2/audio2.mp3" })
   })

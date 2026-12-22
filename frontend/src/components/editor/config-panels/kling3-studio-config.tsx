@@ -1,5 +1,6 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { pressable } from "@/lib/pressable"
 import { useState, useCallback, useRef, useEffect, useMemo } from "react"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
@@ -19,7 +20,7 @@ import { useClickOutside } from "@/hooks/use-click-outside"
 import { ImageLightbox } from "@/components/ui/image-lightbox"
 import { prefetchModelCredits } from "@/ee/hooks/use-model-credits"
 import { toast } from "sonner"
-import { uploadFile } from "@/lib/api"
+import { uploadFile, uploadFailureText } from "@/lib/api"
 import { optimizedImageUrl } from "@/lib/image"
 import type { ImageToVideoData } from "@/types/nodes"
 import { VIDEO_I2V_MODELS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, withoutDeniedModels } from "./model-options"
@@ -181,8 +182,8 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
             : el
         ),
       })
-    } catch {
-      toast.error(tx("pipe.uploadFailed"))
+    } catch (err) {
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
     } finally {
       setUploadingIndex(null)
     }

@@ -263,11 +263,13 @@ describe("uploadFile", () => {
       "/v1/upload",
       expect.objectContaining({ method: "POST" }),
     )
+    // The upload itself (the limits are asked first: lib/__tests__/upload-size-check.test.ts)
+    const upload = mock.mock.calls.find((call) => call[0] === "/v1/upload")!
     // Should NOT have Content-Type (browser sets multipart boundary)
-    const headers = mock.mock.calls[0][1].headers as Record<string, string>
+    const headers = upload[1].headers as Record<string, string>
     expect(headers["Content-Type"]).toBeUndefined()
     // Body should be FormData
-    const body = mock.mock.calls[0][1].body as FormData
+    const body = upload[1].body as FormData
     expect(body).toBeInstanceOf(FormData)
     expect(body.get("file")).toBeInstanceOf(File)
     expect(body.get("userId")).toBe("user-1")

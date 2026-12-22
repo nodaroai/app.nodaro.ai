@@ -308,7 +308,8 @@ describe("uploadFile (FormData — excluded from apiJson)", () => {
     const file = new File(["data"], "f.png", { type: "image/png" })
     await uploadFile(file, "user-1")
 
-    const init = mock.mock.calls[0][1]
+    // The upload itself (the server's upload limits are asked first).
+    const init = mock.mock.calls.find((call) => call[0] === "/v1/upload")![1]
     expect(init.method).toBe("POST")
     expect(init.body).toBeInstanceOf(FormData)
     expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined()

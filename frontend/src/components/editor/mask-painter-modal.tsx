@@ -1,9 +1,11 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { toast } from "sonner"
 import { useEffect, useCallback, useState, useRef } from "react"
 import { createPortal } from "react-dom"
 import { Paintbrush, Eraser, Triangle, Undo2, Redo2, X, Loader2 } from "lucide-react"
-import { uploadImage, getImageProxyUrl } from "@/lib/api"
+import { uploadImage, getImageProxyUrl, uploadFailureText } from "@/lib/api"
 import { useBackToClose } from "@/hooks/use-back-to-close"
 import { useT, type MessageKey } from "@/lib/i18n"
 
@@ -467,8 +469,8 @@ export function MaskPainterModal({
       const { url } = await uploadImage(blob, undefined, "mask.png")
       onSave(url)
       onClose()
-    } catch {
-      // uploadImage already surfaces errors via toast
+    } catch (err) {
+      toast.error(uploadFailureText(err), ...walletOfferToastArgs(err))
     } finally {
       setSaving(false)
     }

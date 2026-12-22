@@ -1,3 +1,5 @@
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { uploadFailureText } from "@/lib/api"
 import { pressable } from "@/lib/pressable"
 import { CoverButton } from "@/components/ui/cover-button"
 import { useCallback, useMemo, useRef, useState } from "react"
@@ -116,8 +118,8 @@ function RichMediaCell({
       try {
         const result = await upload(file)
         onChange(result.url)
-      } catch {
-        // Error handled by useFileUpload hook
+      } catch (err) {
+        toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
     [mimePrefix, upload, onChange],
@@ -438,8 +440,8 @@ export function LoopInputCard({
           try {
             const result = await upload(file)
             results.set(baseRowIndex + i, result.url)
-          } catch {
-            // Individual upload errors handled by hook
+          } catch (err) {
+            toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
           }
         }),
       )

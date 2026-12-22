@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { FileText, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useT } from "@/lib/i18n"
-import { uploadFile } from "@/lib/api"
+import { uploadFile, uploadRefusalText } from "@/lib/api"
 import {
   LLM_REFERENCE_FILES_MAX,
   LLM_REFERENCE_FILES_MAX_TOTAL_BYTES,
@@ -67,8 +67,8 @@ export function LlmFileRefs({
     try {
       const result = await uploadFile(file)
       set([...latest.current, result.url])
-    } catch {
-      setError(t("txtcfg.fileUploadFailed"))
+    } catch (err) {
+      setError(uploadRefusalText(err) ?? t("txtcfg.fileUploadFailed"))
     } finally {
       setBusy(false)
     }

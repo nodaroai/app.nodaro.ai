@@ -20,6 +20,8 @@
  * Text-to-Video, and Video-to-Video config panels.
  */
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { toast } from "sonner"
 import { useT, tx } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
@@ -41,7 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { uploadImage } from "@/lib/api"
+import { uploadImage, uploadFailureText } from "@/lib/api"
 import { USAGE_MODES, type UsageMode, characterMentionSlug, characterOwnName, entityImageUrl, wiredCharacterNamesOf, wiredCharacterSlug, usageModeLabel } from "@nodaro/shared/entities"
 import { bypassTeleports } from "@nodaro/render-rules"
 import type {
@@ -212,8 +214,8 @@ export function ExtraRefsSection({
             description: "",
           })
         } catch (err) {
-          // uploadImage already toasts on failure; keep iterating other files.
-          console.error("upload failed", err)
+          // Said per file; the other files are still sent.
+          toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
         }
       }
       onChange(next)

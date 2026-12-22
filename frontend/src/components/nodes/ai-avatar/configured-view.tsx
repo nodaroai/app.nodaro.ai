@@ -6,6 +6,9 @@
 // mode) or the wired-audio status (audio mode). Everything renders from the
 // node's own data first; the HeyGen catalog only enriches what it can.
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { uploadFailureText } from "@/lib/api"
+import { toast } from "sonner"
 import { useCallback, useMemo, type ChangeEvent, type KeyboardEvent, type MouseEvent } from "react"
 import { AudioLines, Image as ImageIcon, Link2, Loader2, Upload, User, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -89,8 +92,8 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
       try {
         const result = await upload(file)
         onUpdate({ imageUrl: result.url })
-      } catch {
-        // surfaced by useFileUpload; nothing else to do on the card
+      } catch (err) {
+        toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
     [upload, onUpdate],

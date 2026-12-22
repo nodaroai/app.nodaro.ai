@@ -1,5 +1,8 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { StorageExceededError, uploadFailureText } from "@/lib/api"
+import { toast } from "sonner"
 import { imageDownloadExtension } from "@/lib/image"
 import { pressable } from "@/lib/pressable"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -457,8 +460,9 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
           ri === rowIdx ? row.map((cell, ci) => ci === firstImageColIdx ? result.url : cell) : row
         )
         updateNodeData(id, { rows: latestRows })
-      } catch {
-        // Error handled by useFileUpload
+      } catch (err) {
+        // A full storage opens its own dialog (below); anything else is said here.
+        if (!(err instanceof StorageExceededError)) toast.error(uploadFailureText(err, imageFiles[i].name), ...walletOfferToastArgs(err))
       } finally {
         setUploadingRows((prev) => {
           const next = new Set(prev)
@@ -503,8 +507,8 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
             : row
         ),
       })
-    } catch {
-      // handled by useFileUpload
+    } catch (err) {
+      if (!(err instanceof StorageExceededError)) toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
     } finally {
       setUploadingRows((prev) => {
         const next = new Set(prev)

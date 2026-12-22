@@ -71,7 +71,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { useNodeDefaults } from "@/hooks/use-node-defaults";
 import { createClient } from "@/lib/supabase";
 import { imageEditSource, recordImageEdit } from "@/lib/record-image-edit";
-import { StorageExceededError, uploadFile, setCurrentWorkflowId, cancelJob, discardWorkflowExecution } from "@/lib/api";
+import { StorageExceededError, uploadFile, uploadFailureText, setCurrentWorkflowId, cancelJob, discardWorkflowExecution } from "@/lib/api";
+import { toast } from "sonner";
 import { probeMediaMetadata } from "@/lib/probe-media-metadata";
 import { matchShortcut, SHORTCUTS } from "@/lib/shortcuts";
 import { queryClient } from "@/lib/query-client";
@@ -430,9 +431,12 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
         if (isManualEdit) {
           updateNodeData(nodeId, {
             executionStatus: "failed",
-            errorMessage: err instanceof Error ? err.message : "Upload failed",
+            errorMessage: uploadFailureText(err),
             isEditorOpen: false,
           });
+        } else if (!(err instanceof StorageExceededError)) {
+          // The editor closes: the reason must not close with it (a full storage has its dialog).
+          toast.error(uploadFailureText(err));
         }
         if (!isManualEdit) closeFreeCut();
       }
@@ -539,6 +543,8 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
         if (err instanceof StorageExceededError) {
           setShowStorageExceeded(true);
           setStorageExceededData({ usedBytes: err.usedBytes, quotaBytes: err.quotaBytes, tier: err.tier });
+        } else {
+          toast.error(uploadFailureText(err));
         }
         closeImageEdit();
       }

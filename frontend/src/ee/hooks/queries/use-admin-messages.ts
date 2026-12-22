@@ -1,3 +1,4 @@
+import { UploadTooLargeError, serverTooLargeRefusal } from "@/lib/upload-limits"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { hasAdmin } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
@@ -211,7 +212,12 @@ export async function uploadAdminScreenshot(file: File): Promise<string> {
     headers: await getAuthHeaders(),
     body: form,
   })
-  if (!res.ok) throw await adminError(res, "Upload failed")
+  if (!res.ok) {
+    // Over the server's own limit (a deployment may set one below the 5 MB above).
+    const tooLarge = serverTooLargeRefusal(res.status, await res.clone().json().catch(() => null))
+    if (tooLarge) throw new UploadTooLargeError({ fileName: file.name, sizeBytes: file.size, ...tooLarge })
+    throw await adminError(res, "Upload failed")
+  }
   const { url } = (await res.json()) as { url?: string }
   if (!url) throw new Error("Upload returned no URL")
   return url
