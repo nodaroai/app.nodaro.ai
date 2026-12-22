@@ -32,20 +32,21 @@ import {
 /** A third account, beside the two the test app knows. */
 const THIRD = "00000000-0000-4000-8000-000000000003"
 
-/** The channel the stand-in workers listen on: a "release" ends every agent job waiting for one. */
+/** Stand-in workers acknowledge gated reads here. Only teardown releases every job at once. */
 const CHANNEL = `agent-read-workers-${randomUUID()}`
 
 /**
  * A stand-in heavy worker: loads after `loadMs`, answers a save's job at once, and an agent's read either at once
- * or (`gated`) only once the test posts "release" on `CHANNEL`.
+ * or (`gated`) only once the test releases the job on `CHANNEL`.
  */
 const standIn = (opts: { loadMs: number; gated: boolean }) => `
 const { parentPort } = require("node:worker_threads")
-const waiting = []
+let waiting
 const channel = new BroadcastChannel(${JSON.stringify(CHANNEL)})
-channel.onmessage = (event) => {
-  if (event.data !== "release") return
-  for (const answer of waiting.splice(0)) answer()
+channel.onmessage = ({ data }) => {
+  if (!waiting || (data !== "release" && data.release !== waiting.id)) return
+  waiting.answer()
+  waiting = undefined
 }
 const content = new TextEncoder().encode(JSON.stringify({ media: [] }))
 parentPort.on("message", ({ id, job }) => {
@@ -53,8 +54,10 @@ parentPort.on("message", ({ id, job }) => {
     parentPort.postMessage({ id, result: { kind: "content", text: new Uint8Array(job.body), gz: new Uint8Array(job.body), names: [] } })
   } else if (job.kind === "agentRead") {
     const answer = () => parentPort.postMessage({ id, result: { kind: "agentRead", content: new Uint8Array(content) } })
-    if (${opts.gated}) waiting.push(answer)
-    else answer()
+    if (${opts.gated}) {
+      waiting = { id, answer }
+      channel.postMessage(id)
+    } else answer()
   } else {
     parentPort.postMessage({ id, failed: "Error" })
   }
@@ -65,12 +68,17 @@ setTimeout(() => parentPort.postMessage({ ready: true }), ${opts.loadMs})
 let open: TestApp | null = null
 const restores: Array<() => void> = []
 let channel: BroadcastChannel
+let acknowledged: number[]
 beforeEach(async () => {
   db.reset()
   storage.reset()
   __forgetSummariesForTests()
   await __restartHeavyWorkersForTests()
   channel = new BroadcastChannel(CHANNEL)
+  acknowledged = []
+  channel.onmessage = ({ data }) => {
+    if (typeof data === "number") acknowledged.push(data)
+  }
 })
 afterEach(async () => {
   // Any agent job still waiting ends, so its worker goes idle and is ended with the rest.
@@ -108,6 +116,13 @@ function savedProject(user: string): ProjectRow {
 
 const until = (check: () => void) => vi.waitFor(check, { timeout: scaledTimeout(10_000), interval: 20 })
 
+// The pool counts a dispatch before the worker receives it. A release on a separate
+// channel can overtake the job, so wait for the worker itself and address only that read.
+async function releaseRead(n: number) {
+  await until(() => expect(acknowledged).toHaveLength(n))
+  channel.postMessage({ release: acknowledged[n - 1] })
+}
+
 describe("agent reads on the real heavy-work pool", () => {
   it("two accounts' reads run one agent job at a time, and a save meanwhile takes the other worker at once", async () => {
     restores.push(__setHeavyLimitsForTests({ workerSource: standIn({ loadMs: 0, gated: true }) }))
@@ -121,11 +136,11 @@ describe("agent reads on the real heavy-work pool", () => {
     const save = envelope({ title: "the person's own save" })
     expect((await canonicalContent(save.gz, save.hash)).text.length).toBeGreaterThan(0)
     expect(__heavyJobsStartedForTests("agentRead")).toBe(before + 1)
-    channel.postMessage("release")
+    await releaseRead(1)
     await until(() => expect(__heavyJobsStartedForTests("agentRead")).toBe(before + 2))
     // The second agent job runs only once the first has ended: still one worker held by an agent job.
     expect(__heavyWorkersBusyForTests()).toBe(1)
-    channel.postMessage("release")
+    await releaseRead(2)
     expect((await Promise.all(reads)).map((r) => r.statusCode)).toEqual([200, 200])
   }, scaledTimeout(30_000))
 
@@ -152,7 +167,7 @@ describe("agent reads on the real heavy-work pool", () => {
     await until(() => expect(asked).toBe(3))
     for (let n = 1; n <= 3; n++) {
       await until(() => expect(__heavyJobsStartedForTests("agentRead")).toBe(before + n))
-      channel.postMessage("release")
+      await releaseRead(n)
     }
     expect((await Promise.all([first, second, third])).map((r) => r.statusCode)).toEqual([200, 200, 200])
     expect(ended).toEqual([ME, OTHER, THIRD])
