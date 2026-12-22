@@ -97,6 +97,8 @@ export interface ContentCheckBlock {
 }
 
 export interface ContentCheckOutcome {
+  /** A deadline expired without a verdict. Never set for a content refusal. */
+  readonly timedOut?: true
   /** What was recorded; null when no check ran (no checker, the hook off, or the supplier's switch off). */
   readonly decision: ContentCheckDecision | null
   /**
@@ -308,6 +310,8 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
   if (refused) throw refused
   return {
     decision: verdict.decision,
+    ...(checkError === "timed_out" || (verdict.decision === "skipped" && !answer?.severe &&
+      cleanContentCheckRecord(answer?.record ?? {}).categories?.includes("timed-out")) ? { timedOut: true as const } : {}),
     texts: verdict.texts,
     mode,
     block: verdict.block

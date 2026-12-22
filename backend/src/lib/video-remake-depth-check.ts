@@ -10,15 +10,28 @@ export async function checkWaveSource(jobId: string, userId: string, model: stri
     throw new Error("Wave source check requires the running job and its owner")
   }
   const { checkSupplierRequest } = await import("./content-check-run.js")
-  const outcome = await checkSupplierRequest({
+  const check = () => checkSupplierRequest({
     supplier: "kie", jobId, userId, model, jobType: "cast-swap",
     items: [{ kind: "video", role: "videoUrl", url: sourceUrl }],
   })
-  if (outcome.block) {
+  let outcome = await check()
+  const retry = outcome.timedOut && (!outcome.block || outcome.block.fromCheckError)
+  if (retry) {
+    await throwIfJobCancelled()
+    outcome = await check()
+  }
+  if (outcome.block && !(outcome.timedOut && outcome.block.fromCheckError)) {
     const { ContentCheckBlockedError } = await import("./content-check-send.js")
     throw new ContentCheckBlockedError(outcome.block.message)
   }
   await throwIfJobCancelled()
+  if (retry && (outcome.decision !== "pass" || !outcome.checkId)) {
+    // The worker carries these two fields across its step wrapper. End this
+    // attempt without a queue retry or a misleading content refusal.
+    throw Object.assign(new Error("The source video check timed out."), {
+      deterministic: true, internalDetails: "SOURCE_CHECK_TIMEOUT",
+    })
+  }
   return outcome.decision === "pass" ? outcome.checkId : null
 }
 

@@ -951,3 +951,7 @@ bound to that edit on the default route. The prompt and reference images still g
 the ordinary request check. A stored Trend mask, a replacement clip or a missing check
 record keeps the ordinary video check. This requires a worker with source checking
 support. Earlier workers continue checking the outgoing video.
+
+If the source check times out, Video Remake retries the same clip once before
+paid preparation. If the retry cannot confirm a recorded pass, the run stops.
+A timeout asks you to try again later. A content refusal stops the run immediately.
