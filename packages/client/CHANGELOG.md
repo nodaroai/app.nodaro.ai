@@ -1,5 +1,95 @@
 # @nodaro/sdk
 
+## 2.97.0
+
+### Minor Changes
+
+- 5e6b342: Offer Lite and Smart for video analysis and document how to turn selected shots into timed prompts.
+- 7905eee: `client.billing.plans()` may carry `tax` (`{ label, percent }`): the sales tax a deployment adds to its prices at checkout. Absent where none is added.
+- 52c457a: `GenerateImageParams.outputFormat` and `ImageToImageParams.outputFormat` take `ImageOutputFormatRequest`, which adds `"auto"` (Nano Banana 3's default: the model picks the file). `EditImageParams` documents `nano-banana-3-upscale`, whose `targetResolution` (2K by default, 4K or 8K) is its target size and its price.
+
+  `SplitIntoLayersInput` gains Nano Banana 3's layer controls: `numLayers` (`SplitIntoLayersLayerCount`: 3 to 6 with the background, or `"auto"`) and `layerPrompts` (3 to 6 descriptions, the background's first). A run is held for `numLayers`, else the number of `layerPrompts`, else 10 images, and charged for the images it returns.
+
+- 321261c: Big video and audio uploads can go straight to storage, resume after an interruption, and are never thrown away once they are being completed.
+
+  - **`uploads.upload` uses the large-upload lane only when the deployment says so.** When `GET /v1/uploads/limits` sends `large.thresholdBytes` (a deployment turns it on with `LARGE_UPLOAD_AUTO`), a video or audio file over it, or over its kind's direct limit, is sent straight to storage in parts, as `uploadLarge` does. Without it, `upload` behaves exactly as before: a file over its direct limit throws `FileTooLargeError`, and only an explicit `uploadLarge` call sends one through the lane. When the lane was chosen by the threshold for a file `POST /v1/upload` also takes, and the server turns out not to offer the lane (404, or `409 large_upload_unavailable`), the file goes through `POST /v1/upload` instead: nothing had been sent.
+  - **New errors `upload` can throw** when it takes the lane: `LargeUploadUnavailableError` (the lane is not offered and the file is over its direct limit), `MediaTooLongError` (longer than `large.maxDurationSeconds`, refused once it arrived), `IdempotencyKeyReusedError` (the key was used for another file) and `UploadInProgressError` (another call with the key is still starting or completing it, past the answer allowance), besides the `NodaroError` codes `upload_part_failed` and `upload_completing`.
+  - **The parts' origin.** On the lane, the file's parts go from the browser to the storage host, not to the API. `client.uploads.limits()` now answers it as `large.uploadOrigin` (scheme and host only): a page with a Content Security Policy must allow it in `connect-src`, and the media bucket must allow `PUT` from the page's origin (CORS).
+  - **Resume.** The lane's start carries the call's `Idempotency-Key`. Calling again with the same key and file sends only the parts storage does not hold yet, and returns the stored file once it is complete. A part that keeps failing (tried three times, after 1 s and then 4 s) leaves the upload open only when it can be resumed: you passed `idempotencyKey`, or a `resume` store. Otherwise it is aborted, as before. An open upload holds one of the account's 12 open-upload places until it completes, is aborted or expires (7 hours).
+  - **After a page reload.** The new opt-in `resume` option (`upload` and `uploadLarge`) takes a store, `{ load(id), save(id, key), clear(id) }`, and `webStorageResume(sessionStorage)` makes one. The SDK keeps the upload's key there under the file's name, size, last-modified time and a SHA-256 of its first and last 64 KiB (where the runtime has `crypto.subtle`; elsewhere the file is not resumed), and clears it when the upload succeeds, is refused, or is cancelled while parts were going up. A store call that does not answer within 2 seconds is passed over, and so is a file whose id takes longer than that to make; an upload whose key the store does not hold (saved by this call, or loaded from it) is aborted when interrupted, as without a store. Only the key is written, never a token, a signed address or a credential. Prefer `sessionStorage`: two tabs sharing a `localStorage` would share a file's key. Without `resume` the SDK writes to no storage.
+  - **Never aborted after `complete` is sent.** A lost answer to `complete`, or `409 upload_completing`, is asked again until `uploadAnswerTimeoutMs` has passed since the first such answer. The call then throws the last error, with the key, and the parts stay stored (`byKey` finds the file).
+  - **Cancel.** Aborting the call's `signal` while parts are being sent aborts the upload on the server (best-effort, at most 10 s) and clears the saved key. After `complete` was sent nothing is aborted and the saved key is kept. While the start is on its way, the saved key is kept too (the server may have opened the upload under it); without a store, such an upload is left to expire.
+  - `onProgress` counts parts storage already held as sent from the start, never goes down across tries, and parts are sliced from the file as they go (at most `concurrency` held at once; a `concurrency` that is not a finite number means 3).
+
+- c79ac39: `uploads.limits()` reads what the deployment's uploads take (`GET /v1/uploads/limits`): per kind of file, the largest one `POST /v1/upload` takes and its types, how the server reads a file's type, and the large-upload lane's state and limits. The answer is kept for as long as the server allows, per client and the clients `withWorkspace` makes from it; concurrent calls share one request; a failed read (an error, no answer within 10 seconds or the client's `timeoutMs` if shorter) is kept for 30 seconds.
+
+  New `FileTooLargeError extends StorageExceededError` (`reason` always `"file_too_large"`, with `limitBytes`, `sizeBytes` and `details: { limitBytes, sizeBytes, kind }`). It is thrown for a file over its kind's limit before a byte is sent, for the server's refusal of an upload as too large, and for any `413` with the code `file_too_large`. `StorageExceededError` takes two more optional constructor arguments, `sizeBytes` and `details`.
+
+  `uploads.uploadLarge()` now chooses the lane by the deployment's limits: a file at or under its kind's direct limit goes through `POST /v1/upload`; a video or audio file over it goes through the large-upload lane when it is open (so an audio file over the direct limit now takes the lane too); anything else over its limit is refused before a byte is sent. Without the limits it keeps the 500 MB dividing line. `UPLOAD_MAX_BYTES` is deprecated (still exported, and still that fallback). A file's length is still checked only by the server, after a large-lane transfer has finished.
+
+  Behaviour changes to check when you upgrade:
+
+  - `uploads.upload()` and `uploads.uploadLarge()` now make one `GET /v1/uploads/limits` through the client's `fetch` before the file goes out (in a browser, `upload()` used to make no `fetch` call). Tests that count `fetch` calls, or stub only the upload's address, must allow it; a `404` answer means "no limits".
+  - A file too large is now `FileTooLargeError` (a `StorageExceededError`, status 413) where it used to be a `400` `NodaroError` with `code: "validation_error"`, and in `uploadLarge()` where it used to be `LargeUploadUnavailableError`.
+  - Code that treats every `StorageExceededError` as "storage is full" must check `reason`, or `FileTooLargeError`, first.
+  - Kept limits are read again once before they refuse a file, and a file whose kind could only be read with the SDK's built-in copy of the server's type tables (a server that does not send its own) is never refused before sending: the server decides.
+
+- 9555167: Uploads carry a retry key, and an upload whose answer is lost is recovered without storing the file twice.
+
+  - **New request header on uploads.** `uploads.upload` (and `uploads.uploadLarge` when it sends the file through `POST /v1/upload`) now sends an `Idempotency-Key` header with every upload: a random key per call, or yours with the new `idempotencyKey` option (8–200 characters of letters, digits, `_`, `.`, `:` and `-`; a malformed key is a `TypeError` before anything is sent). The large-upload lane takes no key. A server that does not know the header ignores it. On a page whose API is on another origin, a key the SDK makes is sent only when the deployment's upload limits were read for that upload (a server too old to answer them may not allow the header across origins); without them the upload goes as before, with no key.
+  - **An extra GET only after a lost answer.** When an upload ends without an answer the SDK can read (a network failure or reset connection, the upload's own timer, a `408`/`5xx` without a specific error code), the SDK asks `GET /v1/uploads/by-key/:key` through the client's `fetch` instead of sending the file again: the stored file is returned as the upload's result (the ask carries the size of the file sent, `?sentBytes=`, so a key that carried a different file never returns that one: the call throws `IdempotencyKeyReusedError` instead; a server older than that check ignores the size); while the first upload is still running it waits the server's `Retry-After` and asks again, for at most 2 minutes; when nothing is stored (or the server has no such route) the upload's own failure is thrown as before. The file is never sent again by itself. An upload answered `409 upload_in_progress` does not send its body again: it waits for the first upload's file the same way. An upload that gets its answer makes no extra request. Tests that answer every `fetch` with a success, or count `fetch` calls after a failed upload, must answer that address (a `404` keeps the old outcome).
+  - **The key on the error.** Every error an upload throws once its request was made carries the key as `idempotencyKey` (not enumerable, so it stays out of logs), and the new `idempotencyKeyOf(err)` reads it from any error, a network `TypeError` included: pass it back as `idempotencyKey` to retry the same file. Your own `signal`'s abort reason is never changed.
+  - **New `uploads.byKey(key, { signal, sentBytes })`**: what became of an upload sent with a key: its `UploadResult`, or `null` when nothing is stored under it (also on a server without the route); with `sentBytes`, `IdempotencyKeyReusedError` when the stored file was sent with another size. One key must only ever carry one file.
+  - **Timing.** When the stall limit or the answer allowance cuts an upload, the call may take up to 2 more minutes to settle while the SDK asks what became of the file (your `signal` still stops it at once).
+  - **New error types.** `UploadInProgressError` (`409 upload_in_progress`, with `retryAfterSec`) and `IdempotencyKeyReusedError` (`idempotency_key_reused`: the key was used for a different file or request; send it with a new key). The second is now thrown for that code at `409` and `422` on every route that sends it, and both stay `NodaroError` with the same `code`, `status` and `message` as before.
+
+- 175c218: An upload is no longer cut by a time limit counted from the start of the request. Before, every request had the client's `timeoutMs` (60 s by default) from its start, so `uploads.upload(file)` without `onProgress` failed for any file that could not go up within a minute on the caller's connection, on any device.
+
+  Now a request that carries a file (`uploads.upload`, `uploads.uploadLarge`, `uploads.uploadJson` and every other multipart call) is cut only when its bytes stop moving for the new client option `uploadStallTimeoutMs` (default 60 s), and once the last byte is sent the server has the new `uploadAnswerTimeoutMs` (default 5 minutes) to answer, since a large video may be remuxed, converted and thumbnailed first.
+
+  - In a browser (wherever `XMLHttpRequest` exists) every such upload goes out with `XMLHttpRequest`, with or without `onProgress`, so its bytes can be counted. **Visible change:** a custom `fetch` given to `createClient` (a wrapper for auth, retries or telemetry, or a test stub) is no longer called for a file upload without `onProgress` in a browser, as it already was not for one with `onProgress`. `uploadJson` stays on such a `fetch` (a wrapper may rewrite the JSON it sends), under the total limit below. Tests that run under jsdom or happy-dom (which have `XMLHttpRequest`) and stub `fetch` for an upload need to stub `XMLHttpRequest` instead.
+  - Outside a browser the body is sent as a counted stream where the runtime's own `fetch` takes one (Node 18 and later; its `Content-Length` set), and otherwise whole (Deno and Bun today, and through a `fetch` given to the client), under the total limit below. The caller's `signal` cancels in every case.
+  - A body the SDK cannot count (a runtime whose `fetch` takes no stream body, a custom `fetch` outside a browser, `uploadJson` through a custom `fetch` in a browser, a runtime whose XHR reports no progress at all) is held to one total limit derived from the answer allowance: `uploadAnswerTimeoutMs` plus the body's size at 16 KB/s (30 minutes for the body when its size cannot be told). Where XHR reports every byte of a known size, the answer allowance runs even if the upload's `load` event never fires.
+  - A streamed body follows redirects as `fetch` does for a whole body: `307`/`308` send the same body again to the new address, `303` (and `301`/`302` to a `POST`) go on as a `GET`, at most 20 hops, and `Authorization` is dropped on another origin. Only a runtime refusing a stream body falls back to sending it whole; a network failure is never sent twice.
+  - On the large-upload lane each part follows the same rule (a part that stalls is cut and tried again), `start` is an ordinary request and `complete` waits `uploadAnswerTimeoutMs`.
+  - A client created with an explicit `timeoutMs` keeps its old meaning for uploads (a limit from the start, restarted by each progress event for a call with `onProgress` in a browser), even when the value equals the old default (`timeoutMs: 60_000`). If your client has a custom `fetch`, move what it did for an upload (re-reading storage or credits, refreshing a library cache, logging or tracing) to after `upload()` resolves. `withWorkspace` carries it only when it was set.
+
+  `SunoRequests` (the request map of the Suno node types, used by `nodes.run` and `nodes.runAndWait`) is now exported from `@nodaro/sdk` and `@nodaro/sdk/nodes`.
+
+- 8a6eb13: Uploads refused by the server's upload memory budget now throw their own errors: `UploadsBusyError` (503 `uploads_busy`) and `TooManyUploadsInProgressError` (429 `too_many_uploads_in_progress`, still a `RateLimitedError`) are retryable and carry the answer's `Retry-After` as `retryAfterSec`; `UploadTooLargeForServerError` (413 `upload_exceeds_server_budget`) is a file too large for the server, no longer reported as a `StorageExceededError`. `throwFromResponse` takes the response's headers as an optional third argument.
+- fc182dc: `uploadKindOf` is exported from the new subpath `@nodaro/sdk/upload-kinds` (and the root): the kind a file is uploaded as, read the way `uploads.upload` reads it (with the limits' `typeResolution` when given), so an app can decide a file's route by the same rule.
+- 0069982: Expose Wave, Wave Prime and Flash choices in TrendEngine so clients can identify the selected model on trend pages, estimates and runs.
+
+### Patch Changes
+
+- 424c4cf: `dynamicRange` on Generate Video and Text to Video also applies to HappyWan Prime (`happywan-prime`): `"hdr"` renders HDR (HEVC 10-bit, BT.2020, PQ) at `4k` only, priced as an add-on on the output seconds; at any other size it is refused with a `400` before anything is charged.
+- 191ecd1: Video Remake now documents how omitted fields follow the API selection, initially Wave in Precise where available. The optional `styleChoice().formStart` describes the browser selection, which can differ from API and MCP settings. Pass the same engine and style to `estimate()` and `run()` to keep both fixed.
+- 6b4b8d1: A call to a route that may take longer than a minute to answer (a model writing, a media file measured, a page read, an input drafted before a job starts: `llm.structured`, `characters.generateAsset`, `nodes.run("llm-chat")`, `nodes.run("trim-video")` and the other routes listed under "Time limits" in the SDK reference) now waits 95 s by default instead of being cut at 60 s. 95 s is just under the time a proxy in front of a server commonly allows a request that has sent nothing yet, so the SDK gives its own timeout error before the proxy answers with an error page. Every other call keeps the 60 s default. A `timeoutMs` given to the call or to `createClient` still wins over both, so a self-hosted deployment with no such proxy can let slow calls wait longer.
+- 54cce1a: The 95 s limit for slow routes now also covers the advertiser lookup (`POST /v1/meta-ads-scrape/advertisers`), the audio download from a video link (`POST /v1/youtube-audio`) and the pipeline scene helpers that ask a model (`POST /v1/pipelines/:id/entities/:sceneId/helpers/<name>`).
+- fcc6d82: `VideoUpscaleParams` documents the 4K finish of a Seedance 2.5 draft: `provider: "seedance-2-5-hd"` with `targetResolution: "4k"` (1080p stays the default).
+- 5348557: `SplitIntoLayersInput` has no aspect ratio for Nano Banana 3: with one set, the model returned only the background and no layers, so every image keeps the picture's own shape. The server accepts and ignores an `aspectRatio` still sent, at the same price.
+- 0e38534: Allow 95 seconds by default for the audio measurement when starting Still to Video.
+- 57aa587: Update Still to Video help to describe pricing by audio duration and resolution.
+- fc182dc: `uploads.upload` sends a file that `POST /v1/upload` also takes through that route when the large-upload lane refuses its start for a passing reason (`503 large_upload_busy`, `429 too_many_open_uploads` or `429 rate_limited`), as it already did when the lane is not offered. A file only the lane can take still gets the error.
+- 0069982: Document Wave and Wave Prime style and quality choices for 2–45 second Video Remake runs.
+- Updated dependencies [5e6b342]
+- Updated dependencies [7905eee]
+- Updated dependencies [59df39f]
+- Updated dependencies [424c4cf]
+- Updated dependencies [424c4cf]
+- Updated dependencies [819f094]
+- Updated dependencies [819f094]
+- Updated dependencies [59df39f]
+- Updated dependencies [cb14fa8]
+- Updated dependencies [52c457a]
+- Updated dependencies [d487b3e]
+- Updated dependencies [69c4b5c]
+- Updated dependencies [fcc6d82]
+- Updated dependencies [a9db0eb]
+- Updated dependencies [a9db0eb]
+  - @nodaro/shared@3.93.0
+  - @nodaro/prompts@1.67.0
+
 ## 2.96.0
 
 ### Minor Changes
