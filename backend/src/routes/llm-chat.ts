@@ -16,6 +16,7 @@ import { acquireLiveLane, laneGuard, sendLaneAnswer } from "../lib/concurrency-l
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
 import { acquireStreamLane, restampProviderCallStart, type StreamLaneRefusal } from "../lib/concurrency-lanes/live-routes.js"
 import { primaryProviderOfLlm } from "../lib/concurrency-lanes/provider-of.js"
+import { completeWithLabelRecovery } from "../lib/photo-label-recovery.js"
 import { llmComplete, llmStream } from "../lib/llm-client.js"
 import type { LlmContentBlock, LlmRequest, LlmResponse } from "../lib/llm-client.js"
 import { LLM_VIDEO_FPS_MAX } from "../lib/llm/types.js"
@@ -505,7 +506,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
         const spend = new LlmSpend()
         let response: LlmResponse
         try {
-          response = await withFileLinks(job.id, request, links.plan, llmComplete)
+          response = await withFileLinks(job.id, request, links.plan, sent => completeWithLabelRecovery(req, sent, llmComplete))
         } catch (err) {
           const message = isMediaNotRead(err) ? MEDIA_NOT_READ_MESSAGE : userFacingMessage(err, "LLM API call failed")
           const recorded = addCallToSpend(spend, llmModel, request, { error: err })
@@ -536,7 +537,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
       await markProviderCallStart(job.id, "anthropic-sync")
 
       try {
-        const response = await withFileLinks(job.id, request, links.plan, llmComplete)
+        const response = await withFileLinks(job.id, request, links.plan, sent => completeWithLabelRecovery(req, sent, llmComplete))
 
         const generatedText = response.text
 

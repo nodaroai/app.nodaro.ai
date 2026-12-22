@@ -3393,7 +3393,7 @@ export interface PluginLlmMultimodalRequest {
  * that served it, from the size of the request it sent.
  */
 export interface PluginLlmAttemptSpend {
-  lane: "kie" | "direct-gemini" | "direct-anthropic"
+  lane: "kie" | "direct-gemini" | "direct-anthropic" | "alternate"
   modelId: string
   requestChars: number
   inputTokens: number
@@ -7764,6 +7764,10 @@ export type PluginAlternateRoutePoll =
   | { state: "unreadable" }
 
 export interface PluginAlternateRoutesService {
+  /** Optional one-shot recovery for a worker's photo labels after the direct account refused. */
+  photoLabels?(input: {
+    model: "gemini-3.8-flash"; system: string; text: string; images: string[]; maxTokens: number
+  }): Promise<{ text: string; usage: { inputTokens: number; outputTokens: number }; providerCost: number } | null>
   /**
    * Pure and synchronous: the plugin's switch and rules. A route id, or null for "not mine".
    *

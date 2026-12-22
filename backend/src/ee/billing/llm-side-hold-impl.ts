@@ -409,7 +409,7 @@ export function spendFromSideLedger(chargeId: string, ledger: unknown): { spend:
   }
   if (typeof l.costUsd === "number" && Number.isFinite(l.costUsd) && l.costUsd > 0) {
     const lanes = Array.isArray(l.lanes) ? l.lanes : []
-    const lane = lanes.find((x) => x === "kie" || x === "direct-gemini" || x === "direct-anthropic") ?? "kie"
+    const lane = lanes.find((x) => x === "kie" || x === "direct-gemini" || x === "direct-anthropic" || x === "alternate") ?? "kie"
     spend.add(modelId, request, { output: { attempts: [{ lane, modelId, requestChars: 0, inputTokens: 0, outputTokens: 0, creditsUsd: l.costUsd }] } as never })
     return { spend }
   }

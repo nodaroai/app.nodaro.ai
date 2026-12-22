@@ -131,7 +131,7 @@ function primaryServedLane(modelId: string, request: LlmRequest): LlmServedLane 
   return directLaneVendor(model) === "google" ? "direct-gemini" : "direct-anthropic"
 }
 
-const SERVED_LANES: ReadonlySet<string> = new Set<LlmServedLane>(["kie", "direct-gemini", "direct-anthropic"])
+const SERVED_LANES: ReadonlySet<string> = new Set<LlmServedLane>(["kie", "direct-gemini", "direct-anthropic", "alternate"])
 
 function count(value: unknown, what: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
@@ -146,7 +146,7 @@ function optionalCount(value: unknown, what: string): number | undefined {
 
 function servedLaneOf(value: unknown, what: string): LlmServedLane {
   if (typeof value !== "string" || !SERVED_LANES.has(value)) {
-    throw new TypeError(`LlmSpend.add: ${what} must be one of kie, direct-gemini, direct-anthropic, got ${String(value)}`)
+    throw new TypeError(`LlmSpend.add: ${what} must be one of kie, direct-gemini, direct-anthropic, alternate, got ${String(value)}`)
   }
   return value as LlmServedLane
 }
@@ -340,6 +340,6 @@ export class LlmSpend {
 
 function laneOf(err: unknown): LlmServedLane | undefined {
   const lane = (err as { lane?: unknown }).lane
-  if (lane === "kie" || lane === "direct-gemini" || lane === "direct-anthropic") return lane
+  if (lane === "kie" || lane === "direct-gemini" || lane === "direct-anthropic" || lane === "alternate") return lane
   return undefined
 }

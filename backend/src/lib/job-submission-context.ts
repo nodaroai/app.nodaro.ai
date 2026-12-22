@@ -190,6 +190,13 @@ function isTrustedPluginRequest(req: FastifyRequest): boolean {
   return scopeOf(req)?.trustedPluginCaller === true
 }
 
+/** A worker-only photo labelling request. Neither the HTTP body nor headers can grant this. */
+export function isPhotoLabelChild(req: FastifyRequest): boolean {
+  const scope = scopeOf(req)
+  return req.method === "POST" && req.url === "/v1/llm-chat/generate" && scope?.trustedPluginCaller === true &&
+    !!scope.parentJobId && scope.submission?.jobType === "llm-chat" && scope.submission.metadata.photoLabels === true
+}
+
 /** The active scope server code opened for THIS very request (method + url + caller), else undefined. */
 function scopeOf(req: FastifyRequest): SubmissionScope | undefined {
   const scope = scopes.getStore()
