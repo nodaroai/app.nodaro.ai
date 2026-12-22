@@ -362,8 +362,10 @@ describe("the key, the id and the size rule", () => {
     expect(declaredLengthFits(1200, (keyedUploadOf(row) as { sent: { sizeBytes: number } }).sent)).toBe("fits")
     // No metadata of the file's own (it could not be read): null, as the first answer had it.
     expect((keyedUploadOf({ ...row, metadata: { thumbnail_url: null, original_filename: "p", sent_size_bytes: 1, sent_sha256: "s" } }) as { data: { metadata: unknown } }).data.metadata).toBeNull()
-    expect(keyedUploadOf({ ...row, restricted_at: "2026-01-01" })).toEqual({ kind: "gone" })
-    expect(keyedUploadOf({ ...row, r2_url: null })).toEqual({ kind: "gone" })
+    // A gone row keeps what says POST /v1/upload wrote it (the digest it was sent); a lane row has none.
+    expect(keyedUploadOf({ ...row, restricted_at: "2026-01-01" })).toEqual({ kind: "gone", r2Key: "uploads/images/x.jpg", sentSha256: "s" })
+    expect(keyedUploadOf({ ...row, r2_url: null })).toEqual({ kind: "gone", r2Key: "uploads/images/x.jpg", sentSha256: "s" })
+    expect(keyedUploadOf({ ...row, r2_url: null, metadata: { sent_size_bytes: 1000 } })).toEqual({ kind: "gone", r2Key: "uploads/images/x.jpg" })
   })
 })
 
@@ -423,6 +425,31 @@ describe("POST /v1/upload with an Idempotency-Key", () => {
     expect(charges()).toBe(1)
     expect(h.state.rows.size).toBe(1)
     expect(openUploadBufferHold).not.toHaveBeenCalled()
+  }, scaledTimeout(15_000))
+
+  it("a key whose file the large-upload lane recorded is 422 here in both body forms: nothing proves it is the same file", async () => {
+    // The lane records what it sent (its size), never a digest of the bytes. Here the size matches this body exactly.
+    const id = uploadAssetIdForKey(USER, KEY)
+    h.state.rows.set(id, {
+      id,
+      user_id: USER,
+      type: "video",
+      filename: "talk.mp4",
+      mime_type: "video/mp4",
+      size_bytes: form(PNG).length,
+      r2_key: `uploads/video/${USER}/${id}.mp4`,
+      r2_url: `https://cdn.test/uploads/video/${USER}/${id}.mp4`,
+      metadata: { sent_size_bytes: form(PNG).length },
+    })
+    const body = form(PNG)
+    const declared = await rawRequest({ key: KEY, contentLength: body.length, bodyPart: body.subarray(0, 200) })
+    expect(declared.status).toBe(422)
+    expect(JSON.parse(declared.body).error.code).toBe("idempotency_key_reused")
+    const chunked = await rawRequest({ key: KEY, bodyPart: body, chunkedEnd: true })
+    expect(chunked.status).toBe(422)
+    expect(JSON.parse(chunked.body).error.code).toBe("idempotency_key_reused")
+    expect(h.state.puts).toEqual([])
+    expect(h.state.rows.size).toBe(1)
   }, scaledTimeout(15_000))
 
   it("the same key with a body of another size is refused 422 before the body is read", async () => {

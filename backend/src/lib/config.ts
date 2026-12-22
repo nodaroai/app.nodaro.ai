@@ -936,6 +936,21 @@ export const envSchema = z.object({
       })
       .default(500),
   ),
+  /**
+   * Whether clients send a video or audio file larger than 64 MiB (or than
+   * its kind's direct limit, when that is lower) through the large-upload lane
+   * on their own (lib/upload-limits.ts `largeUploadThresholdBytes`):
+   * `GET /v1/uploads/limits` then answers `large.thresholdBytes`, and the SDK's
+   * `uploads.upload` follows it. `off` (the default) advertises no threshold:
+   * clients use the lane only for a file `POST /v1/upload` cannot take, as
+   * before. Turn it `on` only once the media bucket takes cross-origin `PUT`
+   * from every uploading page (docs/deployment.md). Blank = unset. Anything
+   * but `on` / `off` (any case) refuses to boot.
+   */
+  LARGE_UPLOAD_AUTO: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
+    z.enum(["on", "off"]).default("off"),
+  ),
   /** The preview stop rule (a run stops at a render set to Preview; nothing
    *  downstream runs until Render final). Rollout gate, decided 2026-10-05:
    *  on in staging, off in production until Render final ships. Off = every

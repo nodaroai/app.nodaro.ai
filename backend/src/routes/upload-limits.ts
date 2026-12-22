@@ -1,12 +1,13 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { openApiRegistry } from "../lib/openapi-registry.js"
-import { ADVERTISED_UPLOAD_KINDS, directUploadLimit } from "../lib/upload-limits.js"
+import { ADVERTISED_UPLOAD_KINDS, directUploadLimit, largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import {
   LARGE_UPLOAD_KINDS,
   LARGE_UPLOAD_MAX_BYTES,
   LARGE_UPLOAD_MAX_DURATION_SEC,
   largeUploadLaneOpen,
+  largeUploadOrigin,
 } from "../lib/large-upload-storage.js"
 import { EXTENSION_MIME, MIME_ALIASES, UNINFORMATIVE_MIME_TYPES, uploadTypesOf } from "../utils/file-validation.js"
 
@@ -29,7 +30,11 @@ import { EXTENSION_MIME, MIME_ALIASES, UNINFORMATIVE_MIME_TYPES, uploadTypesOf }
  *   large          the large-upload lane (`POST /v1/uploads/large/*`, bytes
  *                  straight to storage): whether it is open here (`available`;
  *                  closed while an upload policy is registered), its kinds, its
- *                  largest file and its longest one.
+ *                  largest file and its longest one, and the size above which
+ *                  a client sends a file of those kinds there on its own
+ *                  (`thresholdBytes`; null unless LARGE_UPLOAD_AUTO is on), and
+ *                  the origin parts are sent to (`uploadOrigin`, for a page's
+ *                  `connect-src`; null while the lane is closed).
  *
  * Additive: new fields may be added at any level, and a new kind under
  * `direct`; the fields here never change meaning. The numbers are the
@@ -59,6 +64,22 @@ const limitsResponse = z.object({
         kinds: z.array(z.enum(LARGE_UPLOAD_KINDS)).describe("The kinds of file the lane takes."),
         maxBytes: z.number().int().positive().describe("The largest file the lane takes, in bytes."),
         maxDurationSeconds: z.number().int().positive().describe("The longest file the lane takes, in seconds; its length must be readable."),
+        thresholdBytes: z
+          .number()
+          .int()
+          .positive()
+          .nullable()
+          .describe(
+            "When set, a client sends a file of a lane kind larger than this, or than its kind's `direct` limit when that is lower, through the lane. " +
+              "Null: a client uses the lane only when its caller asks for it (the SDK's `uploadLarge`), never on its own.",
+          ),
+        uploadOrigin: z
+          .string()
+          .nullable()
+          .describe(
+            "The origin (scheme and host only) every part is sent to, for a page whose Content-Security-Policy must allow it in `connect-src` " +
+              "before it sends parts. Null while the lane is closed.",
+          ),
       })
       .describe("The large-upload lane (`POST /v1/uploads/large/start`): the file goes straight to storage in parts."),
   }),
@@ -85,7 +106,7 @@ openApiRegistry.registerPath({
 })
 
 /** The answer, from the settings this process booted with and the lane's state now. */
-export function uploadLimits(): UploadLimitsResponse {
+export function uploadLimits(uploadOrigin: string | null): UploadLimitsResponse {
   return {
     data: {
       direct: Object.fromEntries(
@@ -101,6 +122,8 @@ export function uploadLimits(): UploadLimitsResponse {
         kinds: [...LARGE_UPLOAD_KINDS],
         maxBytes: LARGE_UPLOAD_MAX_BYTES,
         maxDurationSeconds: LARGE_UPLOAD_MAX_DURATION_SEC,
+        thresholdBytes: largeUploadLaneOpen() ? largeUploadThresholdBytes() : null,
+        uploadOrigin: largeUploadLaneOpen() ? uploadOrigin : null,
       },
     },
   }
@@ -111,6 +134,6 @@ export async function uploadLimitsRoutes(app: FastifyInstance): Promise<void> {
     if (!req.userId) {
       return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     }
-    return reply.header("Cache-Control", CACHE_CONTROL).send(uploadLimits())
+    return reply.header("Cache-Control", CACHE_CONTROL).send(uploadLimits(await largeUploadOrigin()))
   })
 }

@@ -145,8 +145,12 @@ export interface UploadAnswerData {
 export type KeyedUpload =
   /** The file is stored: its answer, and what its first request sent. */
   | { readonly kind: "stored"; readonly data: UploadAnswerData; readonly sent: Partial<SentFile> }
-  /** The id is taken but there is no file to answer (removed by retention, or restricted): the key is used up. */
-  | { readonly kind: "gone" }
+  /**
+   * The id is taken but there is no file to answer (removed by retention, or restricted): the key is used up.
+   * `r2Key`: the object the row still names, if any (a run must never remove it). `sentSha256`: what the first
+   * request sent, when `POST /v1/upload` wrote the row.
+   */
+  | { readonly kind: "gone"; readonly r2Key?: string | null; readonly sentSha256?: string }
 
 interface KeyedRow {
   id: string
@@ -165,8 +169,11 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 /** A row as `POST /v1/upload` answered it (exported for the tests). */
 export function keyedUploadOf(row: KeyedRow): KeyedUpload {
   // A restricted file reads as one that does not exist; one without an address has no file.
-  if (row.restricted_at !== null || !row.r2_url || !row.r2_key) return { kind: "gone" }
   const stored = withoutCompanions(row.metadata)
+  if (row.restricted_at !== null || !row.r2_url || !row.r2_key) {
+    const sha = stored.sent_sha256
+    return { kind: "gone", r2Key: row.r2_key, ...(typeof sha === "string" ? { sentSha256: sha } : {}) }
+  }
   const fileMetadata = Object.fromEntries(Object.entries(stored).filter(([k]) => !RECORD_KEYS.has(k)))
   const thumbnail = stored.thumbnail_url
   return {
@@ -280,7 +287,7 @@ const PENDING_PREFIX = "pending:"
  * still holds (compare-then-act scripts), so it never frees another upload's.
  * (A client whose server is down queues its calls forever: hence the cap.)
  */
-function answered<T>(p: Promise<T>): Promise<T> {
+export function answered<T>(p: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`redis did not answer within ${IDEMPOTENCY_TIMING.redisAnswerMs} ms`)), IDEMPOTENCY_TIMING.redisAnswerMs)

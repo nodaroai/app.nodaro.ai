@@ -31,6 +31,12 @@ export interface LargeUploadTokenPayload {
    * mints one.
    */
   readonly assetId?: string
+  /**
+   * Started with an `Idempotency-Key`: `assetId` is derived from the key, so
+   * another upload sent with it may already have recorded the file (checked
+   * before the parts are joined). Absent otherwise.
+   */
+  readonly keyed?: true
   /** Expiry, epoch milliseconds. */
   readonly exp: number
 }
@@ -60,7 +66,8 @@ function isPayload(value: unknown): value is LargeUploadTokenPayload {
     typeof p.filename === "string" &&
     (p.category === "video" || p.category === "audio") &&
     typeof p.exp === "number" &&
-    (p.assetId === undefined || (typeof p.assetId === "string" && UUID_RE.test(p.assetId)))
+    (p.assetId === undefined || (typeof p.assetId === "string" && UUID_RE.test(p.assetId))) &&
+    (p.keyed === undefined || p.keyed === true)
   )
 }
 

@@ -38,6 +38,7 @@ import {
   setRecordedMediaThumbnail,
 } from "./upload-media.js"
 import { fileReservation, type FileReservation } from "./large-upload-reservation.js"
+import { keyReusedBody, readKeyedUpload, type KeyedUpload } from "./upload-idempotency.js"
 
 /**
  * `POST /v1/uploads/large/complete`'s work (`routes/large-upload.ts`): join
@@ -200,8 +201,18 @@ export interface CompletionInput {
   readonly claimTiming?: ClaimTiming
 }
 
-/** What the log line reports, and whether a poster object was stored. */
-type Facts = { index: Promise<MediaIndexPosition>; poster: string; overrun: boolean; posterStored: boolean; removedFile: boolean }
+/**
+ * What the log line reports, and whether a poster object was stored. `forRecord`: the answer is a record another
+ * run or route wrote, never this run's file, so a poster this run stores late is not that record's.
+ */
+type Facts = {
+  index: Promise<MediaIndexPosition>
+  poster: string
+  overrun: boolean
+  posterStored: boolean
+  removedFile: boolean
+  forRecord: boolean
+}
 
 /** Milliseconds each step took, for the one log line per completion. */
 type Steps = Partial<Record<"list" | "join" | "size" | "probe" | "reserve" | "poster" | "record", number>>
@@ -221,6 +232,7 @@ export async function runLargeUploadCompletion(input: CompletionInput): Promise<
     overrun: false,
     posterStored: false,
     removedFile: false,
+    forRecord: false,
   }
   const poster: { later: Promise<string> | null } = { later: null }
 
@@ -257,7 +269,8 @@ export async function runLargeUploadCompletion(input: CompletionInput): Promise<
 
   const later = poster.later
   if (later !== null) {
-    if (outcome.kind === "done") track(finishPosterAfterAnswer(input, outcome.data, later))
+    // Only onto this run's own record: an answer from another record never takes this run's late poster.
+    if (outcome.kind === "done" && !facts.forRecord) track(finishPosterAfterAnswer(input, outcome.data, later))
     // This run removed the file: its poster, stored after the answer, goes too (another run's file keeps it).
     else if (facts.removedFile) track(later.then(() => dropObject(largeUploadPosterKey(payload.key), log), () => undefined))
   }
@@ -280,6 +293,15 @@ async function completeOnce(
     } finally {
       steps[step] = Date.now() - t
     }
+  }
+
+  // ── An upload started with an Idempotency-Key: another upload sent with the key may have recorded the file
+  // already (two starts whose shared entry was lost, or the same file through POST /v1/upload). Its record is
+  // the answer, before anything is joined: joining would write over the recorded file's object (the key's id
+  // names both). ──
+  if (payload.keyed && payload.assetId) {
+    const recorded = await keyedRecord(input, payload.assetId, facts)
+    if (recorded) return recorded
   }
 
   // ── Before the join: the upload stays open on any error. ──
@@ -428,6 +450,49 @@ async function completeOnce(
   }
 }
 
+/**
+ * The file already recorded under a keyed upload's Media id, as this
+ * upload's outcome: the file when it is this one (same size as sent, same
+ * kind), else `422 idempotency_key_reused`. Either way this upload's own parts
+ * are dropped (best-effort). When the record names another object (the key's
+ * file sent through `POST /v1/upload`), an object an earlier run of this
+ * upload already joined is named by nothing: the run holding the work removes
+ * it and its poster. When the record names this object it stays. Undefined
+ * when nothing is recorded.
+ */
+async function keyedRecord(input: CompletionInput, assetId: string, facts: Facts): Promise<CompletionOutcome | undefined> {
+  const { payload, log } = input
+  const keyRow = await keyRecord(input, assetId)
+  if (keyRow.kind === "failed") return keyRow
+  if (keyRow.kind === "none") return undefined
+  await abortLargeUpload(payload.key, payload.uploadId).catch((err: unknown) => {
+    const name = (err as { name?: string } | null)?.name
+    if (name !== "NoSuchUpload") log.warn({ err }, "[large-upload] could not drop the parts of an upload its key already recorded")
+  })
+  if (keyRow.kind === "other" && (await stillHolds(payload.uploadId, input.owner))) {
+    await dropObject(payload.key, log)
+    await dropObject(largeUploadPosterKey(payload.key), log)
+    facts.removedFile = true
+  }
+  facts.forRecord = true
+  return answerForRecord(payload, keyRow.prior)
+}
+
+/** Whether `POST /v1/upload` wrote the record: only it keeps the SHA-256 of what it was sent. */
+function recordedByDirectRoute(prior: KeyedUpload): boolean {
+  return (prior.kind === "stored" ? prior.sent.sha256 : prior.sentSha256) !== undefined
+}
+
+/** A keyed upload's outcome from the record its key already has: that file when it is this one, else 422. */
+function answerForRecord(payload: LargeUploadTokenPayload, prior: KeyedUpload): CompletionOutcome {
+  const sentBytes = prior.kind === "stored" ? (prior.sent.sizeBytes ?? prior.data.sizeBytes) : undefined
+  if (prior.kind === "gone" || sentBytes !== payload.sizeBytes || prior.data.category !== payload.category) {
+    const body = keyReusedBody(prior.kind === "gone")
+    return { kind: "refused", status: 422, body }
+  }
+  return { kind: "done", data: { ...prior.data, category: payload.category } }
+}
+
 async function recordReserved(
   input: CompletionInput,
   assetId: string,
@@ -488,8 +553,36 @@ async function recordReserved(
     originalFilename: payload.filename,
     sourceColumns: input.sourceColumns,
     stored: { sizeBytes, metadata: reading?.metadata ?? null, thumbnailUrl, thumbnailKey: thumbnailUrl ? posterKey : null },
+    // A keyed upload keeps what it sent, as POST /v1/upload's does: a retry or a by-key read with another size is another file.
+    ...(payload.keyed ? { recordMetadata: { sent_size_bytes: sizeBytes } } : {}),
   })
   steps.record = Date.now() - t
+  if (recorded.duplicate && payload.keyed) {
+    // The key's record may name another object: the same key's file sent through POST /v1/upload (between
+    // the check before the join and now). That record is the answer; this upload's own object goes.
+    const keyRow = await keyRecord(input, assetId)
+    if (keyRow.kind === "failed") return keyRow
+    if (keyRow.kind === "other") {
+      await reservation.giveBackForOtherRecord(recordedByDirectRoute(keyRow.prior)).catch((err: unknown) =>
+        log.error(`[large-upload] could not give back the storage of a file its key recorded elsewhere: ${err instanceof Error ? err.message : String(err)}`),
+      )
+      if (await stillHolds(payload.uploadId, input.owner)) {
+        await dropObject(key, log)
+        if (posterStored || thumbnailUrl) await dropObject(posterKey, log)
+        facts.removedFile = true
+      }
+    }
+    if (keyRow.kind === "ours") {
+      // Another run of this key recorded this object: the record owns the storage (a run that counted its own
+      // bytes, on the marker, gives them back).
+      await reservation.afterDuplicate()
+    }
+    // The record names this object or another: either way it is the answer.
+    if (keyRow.kind !== "none") {
+      facts.forRecord = true
+      return answerForRecord(payload, keyRow.prior)
+    }
+  }
   // A record already there (another run wrote it): the record owns the storage.
   if (recorded.duplicate) await reservation.afterDuplicate()
 
@@ -529,6 +622,31 @@ async function recordReserved(
       r2Key: key,
     },
   }
+}
+
+/**
+ * The record under a keyed upload's id, and whether it names this upload's object: `ours` (it does — the
+ * object is never removed, whoever recorded it), `other` (another object: the same key's file sent through
+ * `POST /v1/upload`), `none` (no row now), or `failed` (not readable: the file is kept and the completion
+ * can be asked again).
+ */
+async function keyRecord(
+  input: CompletionInput,
+  assetId: string,
+): Promise<
+  | { readonly kind: "ours" | "other"; readonly prior: KeyedUpload }
+  | { readonly kind: "none" }
+  | { readonly kind: "failed"; readonly err: unknown }
+> {
+  let prior: KeyedUpload | null
+  try {
+    prior = await readKeyedUpload(input.userId, assetId)
+  } catch (err) {
+    return { kind: "failed", err }
+  }
+  if (prior === null) return { kind: "none" }
+  const names = prior.kind === "stored" ? prior.data.r2Key : (prior.r2Key ?? null)
+  return { kind: names === input.payload.key ? "ours" : "other", prior }
 }
 
 /** A poster that missed its time, written onto the Media record and the claim once it is stored. */

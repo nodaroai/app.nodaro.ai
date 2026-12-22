@@ -4,12 +4,29 @@
  * limits follow `UPLOAD_DIRECT_MAX_MB`; the large lane reads as closed while an
  * upload policy is registered; cacheable for five minutes; in the OpenAPI document.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+
+// Credentials-shaped values, so part addresses can be signed offline (as the lane's own storage test does).
+vi.mock("../../lib/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/config.js")>()
+  return {
+    ...actual,
+    config: {
+      ...actual.config,
+      R2_ACCOUNT_ID: "acct",
+      R2_ACCESS_KEY_ID: "AKIDEXAMPLE",
+      R2_SECRET_ACCESS_KEY: "secret-example",
+      R2_BUCKET_NAME: "media",
+      R2_ENDPOINT: "",
+    },
+  }
+})
 import Fastify, { type FastifyInstance } from "fastify"
 import { uploadLimitsRoutes } from "../upload-limits.js"
 import { config } from "../../lib/config.js"
 import { clearUploadPolicies, registerUploadPolicy } from "../../lib/upload-policy.js"
 import { generateOpenApiDoc } from "../../lib/openapi-registry.js"
+import { presignLargeUploadParts } from "../../lib/large-upload-storage.js"
 import { EXTENSION_MIME, MIME_ALIASES, UNINFORMATIVE_MIME_TYPES } from "../../utils/file-validation.js"
 
 const MB = 1024 * 1024
@@ -17,6 +34,7 @@ const USER = "00000000-0000-4000-8000-000000000001"
 
 let app: FastifyInstance
 const saved = config.UPLOAD_DIRECT_MAX_MB
+const savedAuto = config.LARGE_UPLOAD_AUTO
 
 beforeAll(async () => {
   app = Fastify({ logger: false })
@@ -29,6 +47,7 @@ beforeAll(async () => {
 afterAll(async () => { await app.close() })
 afterEach(() => {
   config.UPLOAD_DIRECT_MAX_MB = saved
+  config.LARGE_UPLOAD_AUTO = savedAuto
   clearUploadPolicies()
 })
 
@@ -64,7 +83,31 @@ describe("GET /v1/uploads/limits", () => {
     expect(body.data.typeResolution.aliases["audio/x-aac"]).toBe("audio/aac")
     expect(body.data.typeResolution.extensions.mov).toBe("video/quicktime")
     expect(body.data.typeResolution.uninformative).toContain("application/octet-stream")
-    expect(body.data.large).toEqual({ available: true, kinds: ["video", "audio"], maxBytes: 10 * 1024 * MB, maxDurationSeconds: 30 * 60 })
+    expect(body.data.large).toEqual({
+      available: true,
+      kinds: ["video", "audio"],
+      maxBytes: 10 * 1024 * MB,
+      maxDurationSeconds: 30 * 60,
+      thresholdBytes: null,
+      uploadOrigin: expect.any(String),
+    })
+  })
+
+  it("answers the origin real part addresses point at: scheme and host only, nothing signed; null while the lane is closed", async () => {
+    const [part] = await presignLargeUploadParts("uploads/video/u/x.mp4", "upload-1", 20 * MB, 16 * MB)
+    const origin = (await get()).json().data.large.uploadOrigin
+    expect(origin).toBe(new URL(part!).origin)
+    expect(origin).toMatch(/^https:\/\/[^/?#]+$/)
+    registerUploadPolicy({ id: "test", check: () => ({ allow: true }) })
+    expect((await get()).json().data.large).toMatchObject({ available: false, uploadOrigin: null })
+  })
+
+  it("advertises the size above which clients use the lane on their own only while LARGE_UPLOAD_AUTO is on and the lane is open", async () => {
+    expect((await get()).json().data.large.thresholdBytes).toBeNull()
+    config.LARGE_UPLOAD_AUTO = "on"
+    expect((await get()).json().data.large.thresholdBytes).toBe(64 * MB)
+    registerUploadPolicy({ id: "test", check: () => ({ allow: true }) })
+    expect((await get()).json().data.large).toMatchObject({ available: false, thresholdBytes: null })
   })
 
   it("at the default, the direct limits are each kind's own", async () => {

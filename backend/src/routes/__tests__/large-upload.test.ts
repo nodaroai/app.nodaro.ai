@@ -3,7 +3,7 @@
  * what order it checks, with storage, the probe, Redis and the database
  * replaced. The presigning itself is real in lib/__tests__/large-upload-storage.test.ts.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 import { Writable } from "node:stream"
 
@@ -230,12 +230,12 @@ vi.mock("../../lib/supabase.js", () => {
                 if (error) {
                   db.insertError = null
                   if (db.writesAnyway) {
-                    db.rows.set(String(row.id), { ...row })
+                    db.rows.set(String(row.id), { restricted_at: null, ...row })
                     taken()
                   }
                   return { data: null, error }
                 }
-                db.rows.set(String(row.id), { ...row })
+                db.rows.set(String(row.id), { restricted_at: null, ...row })
                 taken()
                 return { data: { id: row.id }, error: null }
               },
@@ -290,6 +290,16 @@ vi.mock("../../utils/file-validation.js", async (importOriginal) => ({
 }))
 
 import { largeUploadRoutes } from "../large-upload.js"
+import { uploadByKeyRoutes } from "../upload-by-key.js"
+import { uploadAssetIdForKey } from "../../lib/upload-idempotency.js"
+import { redis as appRedis } from "../../lib/queue.js"
+
+/** The Redis stand-in's calls, typed as the stand-in takes them. */
+const redisGet = appRedis.get as unknown as Mock<(key: string) => Promise<string | null>>
+const redisSet = appRedis.set as unknown as Mock<(...args: unknown[]) => Promise<unknown>>
+const redisEval = appRedis.eval as unknown as Mock<(script: string, n: number, ...args: unknown[]) => Promise<unknown>>
+import { startKeyRedisKey } from "../../lib/large-upload-start-key.js"
+import { claimLargeUploadSlot, releaseLargeUploadSlot } from "../../lib/large-upload-slots.js"
 import {
   abortLargeUpload,
   completeLargeUpload,
@@ -1059,6 +1069,27 @@ describe("/abort never undoes a completion", () => {
     expect(store.slots.size).toBe(1)
   })
 
+  it("while the completion state cannot be read: 503 with Retry-After, nothing aborted, the slot kept", async () => {
+    const token = await tokenFor()
+    const get = redisGet
+    const real = get.getMockImplementation()!
+    get.mockImplementation(async (key: string) => {
+      if (key.startsWith("upload:large:complete:")) throw new Error("connection lost")
+      return real(key)
+    })
+    try {
+      const res = await post("/v1/uploads/large/abort", { token })
+      expect(res.statusCode).toBe(503)
+      expect(res.json().error.code).toBe("large_upload_busy")
+      expect(res.headers["retry-after"]).toBe("3")
+      expect(String(res.headers["access-control-expose-headers"])).toContain("Retry-After")
+      expect(abortLargeUpload).not.toHaveBeenCalled()
+      expect(store.slots.size).toBe(1)
+    } finally {
+      get.mockImplementation(real)
+    }
+  })
+
   it("after it completed: nothing is aborted, the file stays", async () => {
     const token = await tokenFor()
     await post("/v1/uploads/large/complete", { token })
@@ -1567,5 +1598,583 @@ describe("the ledger's functions not in the database yet", () => {
     expect((await post("/v1/uploads/large/complete", { token: await tokenFor() })).statusCode).toBe(200)
     expect([...store.redis.keys()].filter((k) => k.startsWith("upload:large:reserved:"))).toHaveLength(0)
     expect([...db.ledger.values()].map((r) => r.state)).toEqual(["recorded"])
+  })
+})
+
+describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
+  const KEY = "lane-key-0001"
+  const keyedStart = (body: Record<string, unknown> = {}, key = KEY) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/uploads/large/start",
+      payload: { filename: "talk.mp4", mimeType: "video/mp4", sizeBytes: SIZE, ...body },
+      headers: { "x-user": USER, "idempotency-key": key },
+    })
+  type Opened = { state: string; token: string; partSize: number; partUrls: string[]; received: Array<{ partNumber: number; sizeBytes: number }> }
+
+  it("opens the upload under the Media id derived from the key, in a token that says so", async () => {
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(200)
+    const body = res.json() as Opened
+    expect(body).toMatchObject({ state: "open", partSize: largeUploadPartSize(SIZE), received: [] })
+    const payload = verifyLargeUploadToken(body.token)!
+    expect(payload.assetId).toBe(uploadAssetIdForKey(USER, KEY))
+    expect(payload.keyed).toBe(true)
+    expect(payload.key).toBe(`uploads/video/${USER}/${uploadAssetIdForKey(USER, KEY)}.mp4`)
+    // The key itself is never written to Redis.
+    expect([...store.redis.keys()].some((k) => k.includes(KEY))).toBe(false)
+    expect(store.redis.get(startKeyRedisKey(USER, KEY))).toBe(body.token)
+  })
+
+  it("a malformed key is 400 before anything is opened", async () => {
+    const res = await keyedStart({}, "short")
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("validation_error")
+    expect(createLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("sent again while open: the same upload, the parts storage holds and fresh URLs — no second upload, no new slot or start", async () => {
+    const first = (await keyedStart()).json() as Opened
+    store.parts = [{ partNumber: 2, etag: '"e2"', sizeBytes: 16 * MIB }]
+    const again = await keyedStart()
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBe("true")
+    const body = again.json() as Opened
+    expect(body.state).toBe("open")
+    expect(body.token).toBe(first.token)
+    expect(body.received).toEqual([{ partNumber: 2, sizeBytes: 16 * MIB }])
+    expect(body.partUrls).toHaveLength(3)
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    expect(claimLargeUploadSlot).toHaveBeenCalledTimes(1)
+    expect(checkStorageQuota).toHaveBeenCalledTimes(1)
+    // The fresh URLs never outlive the token.
+    const [, , , , only, expiresIn] = vi.mocked(presignLargeUploadParts).mock.calls[1]!
+    expect(only).toBeUndefined()
+    expect(expiresIn).toBeLessThanOrEqual(6 * 60 * 60)
+  })
+
+  it("another size or type with the key is 422 idempotency_key_reused, and the open upload is untouched", async () => {
+    await keyedStart()
+    for (const body of [{ sizeBytes: SIZE + 1 }, { filename: "talk.mov", mimeType: "video/quicktime" }]) {
+      const res = await keyedStart(body)
+      expect(res.statusCode).toBe(422)
+      expect(res.json().error.code).toBe("idempotency_key_reused")
+    }
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+  })
+
+  it("a second start while the first is still opening is 409 upload_in_progress", async () => {
+    store.redis.set(startKeyRedisKey(USER, KEY), "starting:someone")
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_in_progress")
+    expect(res.headers["retry-after"]).toBe("3")
+    expect(createLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("a start refused for the account (no slot) frees the key, so the next start with it opens the upload", async () => {
+    store.slotAnswer = "too_many_open"
+    expect((await keyedStart()).statusCode).toBe(429)
+    expect(store.redis.get(startKeyRedisKey(USER, KEY))).toBeUndefined()
+    store.slotAnswer = "taken"
+    expect((await keyedStart()).json().state).toBe("open")
+  })
+
+  it("after completion: the recorded file, as complete answered it — and GET /v1/uploads/by-key/:key answers it too", async () => {
+    const { token } = (await keyedStart()).json() as Opened
+    const done = await post("/v1/uploads/large/complete", { token })
+    expect(done.statusCode).toBe(200)
+    const data = done.json().data as Record<string, unknown>
+    expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ sent_size_bytes: SIZE }) }))
+
+    const again = await keyedStart()
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBe("true")
+    const replay = again.json() as { state: string; data: Record<string, unknown> }
+    expect(replay.state).toBe("completed")
+    expect(replay.data).toMatchObject({ assetId: data.assetId, url: data.url, r2Key: data.r2Key, sizeBytes: SIZE, category: "video" })
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    // Another size with the key is another file.
+    expect((await keyedStart({ sizeBytes: SIZE - 1 })).statusCode).toBe(422)
+
+    const byKey = Fastify({ logger: false })
+    byKey.addHook("preHandler", async (req) => {
+      req.userId = USER
+    })
+    await byKey.register(uploadByKeyRoutes)
+    try {
+      const read = await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=${SIZE}` })
+      expect(read.statusCode).toBe(200)
+      expect(read.json().data).toMatchObject({ assetId: data.assetId, url: data.url })
+      expect((await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=${SIZE + 1}` })).statusCode).toBe(422)
+    } finally {
+      await byKey.close()
+    }
+  })
+
+  it("while it is being completed: start is 409 upload_completing, and by-key is 409 upload_in_progress", async () => {
+    const { token } = (await keyedStart()).json() as Opened
+    store.redis.set(`upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`, "pending:other")
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_completing")
+
+    const byKey = Fastify({ logger: false })
+    byKey.addHook("preHandler", async (req) => {
+      req.userId = USER
+    })
+    await byKey.register(uploadByKeyRoutes)
+    try {
+      const read = await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}` })
+      expect(read.statusCode).toBe(409)
+      expect(read.json().error.code).toBe("upload_in_progress")
+    } finally {
+      await byKey.close()
+    }
+  })
+
+  it("a refusal the same bytes can never pass is answered again; any other ending opens a new upload", async () => {
+    vi.mocked(readStoredMedia).mockResolvedValueOnce({ durationSec: 3600, metadata: { durationSeconds: 3600 } as never })
+    const { token } = (await keyedStart()).json() as Opened
+    expect((await post("/v1/uploads/large/complete", { token })).json().error.code).toBe("media_too_long")
+    const again = await keyedStart()
+    expect(again.statusCode).toBe(422)
+    expect(again.json().error.code).toBe("media_too_long")
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+
+    // Storage full at completion can change: the same key opens anew.
+    vi.mocked(reserveStorageIfWithinLimit).mockResolvedValueOnce(false)
+    const other = "lane-key-0002"
+    const opened = (await keyedStart({}, other)).json() as Opened
+    store.joined.clear()
+    expect((await post("/v1/uploads/large/complete", { token: opened.token })).statusCode).toBe(413)
+    const retried = (await keyedStart({}, other)).json() as Opened
+    expect(retried.state).toBe("open")
+    expect(retried.token).not.toBe(opened.token)
+    expect(createLargeUpload).toHaveBeenCalledTimes(3)
+  })
+
+  it("an upload storage no longer holds is replaced by a new one; one already joined is answered with every part received", async () => {
+    const first = (await keyedStart()).json() as Opened
+    const { uploadId } = verifyLargeUploadToken(first.token)!
+    store.joined.add(uploadId)
+    const joined = (await keyedStart()).json() as Opened
+    expect(joined.token).toBe(first.token)
+    expect(joined.received.map((p) => p.partNumber)).toEqual([1, 2, 3])
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+
+    store.objectGone = true
+    const replaced = (await keyedStart()).json() as Opened
+    expect(replaced.state).toBe("open")
+    expect(replaced.token).not.toBe(first.token)
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+  })
+
+  it("an upload whose token is about to expire is dropped and a new one opened", async () => {
+    const first = (await keyedStart()).json() as Opened
+    const payload = verifyLargeUploadToken(first.token)!
+    const soon = signLargeUploadToken({ ...payload, exp: Date.now() + 10 * 60 * 1000 })
+    store.redis.set(startKeyRedisKey(USER, KEY), soon)
+    const res = (await keyedStart()).json() as Opened
+    expect(res.token).not.toBe(soon)
+    expect(abortLargeUpload).toHaveBeenCalledWith(payload.key, payload.uploadId)
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, payload.key)
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+  })
+
+  it("two uploads opened with one key (its entry lost): the second's complete answers the first's file and never joins over it", async () => {
+    const a = (await keyedStart()).json() as Opened
+    store.redis.delete(startKeyRedisKey(USER, KEY))
+    const b = (await keyedStart()).json() as Opened
+    expect(b.token).not.toBe(a.token)
+    const first = await post("/v1/uploads/large/complete", { token: a.token })
+    expect(first.statusCode).toBe(200)
+    const second = await post("/v1/uploads/large/complete", { token: b.token })
+    expect(second.statusCode).toBe(200)
+    expect(second.json().data).toMatchObject({ assetId: first.json().data.assetId, url: first.json().data.url })
+    expect(completeLargeUpload).toHaveBeenCalledTimes(1)
+    expect(reserveStorageIfWithinLimit).toHaveBeenCalledTimes(1)
+    expect(insertSpy).toHaveBeenCalledTimes(1)
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(abortLargeUpload).toHaveBeenCalledWith(verifyLargeUploadToken(b.token)!.key, verifyLargeUploadToken(b.token)!.uploadId)
+  })
+
+  /** A by-key app for USER. */
+  async function byKeyApp(user = USER) {
+    const built = Fastify({ logger: false })
+    built.addHook("preHandler", async (req) => {
+      req.userId = user
+    })
+    await built.register(uploadByKeyRoutes)
+    return built
+  }
+
+  /** The same key's file recorded by POST /v1/upload: the key's id, another object, a digest of what it sent. */
+  function directRow(sentBytes: number) {
+    const id = uploadAssetIdForKey(USER, KEY)
+    const r2Key = `uploads/video/${USER}/direct-object.mp4`
+    return {
+      id,
+      user_id: USER,
+      type: "video",
+      filename: "talk.mp4",
+      mime_type: "video/mp4",
+      size_bytes: sentBytes,
+      r2_key: r2Key,
+      r2_url: `https://cdn.test/${r2Key}`,
+      metadata: { sent_size_bytes: sentBytes, sent_sha256: "a".repeat(64) },
+      restricted_at: null,
+    }
+  }
+
+  for (const ledger of [true, false]) for (const [label, sent, status] of [
+    ["the same size: complete answers that record", SIZE, 200],
+    ["another size: 422 idempotency_key_reused", SIZE - 1, 422],
+  ] as const) {
+    it(`POST /v1/upload records the key's file while complete runs (${label}); this upload's own object and storage are given back (${ledger ? "ledger" : "marker"})`, async () => {
+      db.ledgerMissing = !ledger
+      const { token } = (await keyedStart()).json() as Opened
+      const ownKey = verifyLargeUploadToken(token)!.key
+      let open!: () => void
+      db.insertGate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const completing = post("/v1/uploads/large/complete", { token })
+      // The direct route's record lands while this run waits at its own insert.
+      await vi.waitFor(() => expect(insertSpy).toHaveBeenCalled())
+      const row = directRow(sent)
+      db.rows.set(row.id, row)
+      const ledgerRow = db.ledger.get(row.id)
+      if (ledgerRow?.state === "reserved") ledgerRow.state = "recorded" // the insert trigger, for the direct route's row
+      open()
+      const res = await completing
+      expect(res.statusCode).toBe(status)
+      if (status === 200) expect(res.json().data).toMatchObject({ assetId: row.id, r2Key: row.r2_key, url: row.r2_url })
+      else expect(res.json().error.code).toBe("idempotency_key_reused")
+      expect(deleteKeyRecordingFailure).toHaveBeenCalledWith(ownKey, "media")
+      expect(refundStorage).toHaveBeenCalledTimes(1)
+      // The lane counted nothing that stays: the direct route's record counted its own bytes.
+      expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.length - vi.mocked(refundStorage).mock.calls.length).toBe(0)
+      // The record is the direct route's, untouched.
+      expect(db.rows.get(row.id)!.r2_key).toBe(row.r2_key)
+      expect(vi.mocked(deleteKeyRecordingFailure).mock.calls.some(([k]) => k === row.r2_key)).toBe(false)
+    })
+  }
+
+  /** Complete `token` while `row` lands at the key's id during this run's own insert (the insert trigger included). */
+  async function completeWhileRecorded(token: string, row: Omit<ReturnType<typeof directRow>, "metadata"> & { metadata: Record<string, unknown> }) {
+    let open!: () => void
+    db.insertGate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const completing = post("/v1/uploads/large/complete", { token })
+    await vi.waitFor(() => expect(insertSpy).toHaveBeenCalled())
+    db.rows.set(row.id, row)
+    const ledgerRow = db.ledger.get(row.id)
+    if (ledgerRow?.state === "reserved") ledgerRow.state = "recorded"
+    open()
+    return completing
+  }
+
+  it("a poster that comes after the answer of a run that lost to POST /v1/upload is never written onto that record, and is removed", async () => {
+    await app.close()
+    app = await buildApp({ joinProbeMs: 10_000, posterMs: 20 })
+    let finish!: (b: Buffer) => void
+    vi.mocked(storedVideoPoster).mockReturnValueOnce(new Promise<Buffer>((r) => { finish = r }))
+    const { token } = (await keyedStart()).json() as Opened
+    const posterKey = verifyLargeUploadToken(token)!.key.replace(/\.mp4$/, "_thumb.png")
+    const row = directRow(SIZE)
+    const res = await completeWhileRecorded(token, row)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data).toMatchObject({ assetId: row.id, r2Key: row.r2_key })
+    vi.mocked(deleteKeyRecordingFailure).mockClear()
+    finish(Buffer.from("png"))
+    await settleLargeUploadBackgroundWork()
+    expect(db.updates).toHaveLength(0)
+    expect((db.rows.get(row.id)!.metadata as Record<string, unknown>).thumbnail_url).toBeUndefined()
+    expect(vi.mocked(deleteKeyRecordingFailure).mock.calls.map((c) => c[0])).toContain(posterKey)
+  })
+
+  for (const ledger of [true, false]) it(`a record the lane wrote under the key's id that names another object owns the ledger's reservation: nothing is refunded on the ledger, this run's marker reservation is (${ledger ? "ledger" : "marker"})`, async () => {
+    db.ledgerMissing = !ledger
+    const { token } = (await keyedStart()).json() as Opened
+    const laneRow = { ...directRow(SIZE), metadata: { sent_size_bytes: SIZE } }
+    const res = await completeWhileRecorded(token, laneRow)
+    expect(res.statusCode).toBe(200)
+    expect(refundStorage).toHaveBeenCalledTimes(ledger ? 0 : 1)
+  })
+
+  it("marker: a run that took a stopped run's reservation over gives it back once when POST /v1/upload records the key's file", async () => {
+    db.ledgerMissing = true
+    const { token } = (await keyedStart()).json() as Opened
+    const claim = `upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`
+    let open!: () => void
+    db.insertGate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const r1 = post("/v1/uploads/large/complete", { token })
+    await vi.waitFor(() => expect(insertSpy).toHaveBeenCalledTimes(1))
+    // R1 stops renewing its claim: R2 takes the work, and the reservation, over.
+    store.redis.delete(claim)
+    store.expiry.delete(claim)
+    let openR2!: () => void
+    db.insertGate = new Promise<void>((resolve) => {
+      openR2 = resolve
+    })
+    const r2 = post("/v1/uploads/large/complete", { token })
+    await vi.waitFor(() => expect(insertSpy).toHaveBeenCalledTimes(2))
+    const row = directRow(SIZE)
+    db.rows.set(row.id, row)
+    open()
+    openR2()
+    expect((await r2).statusCode).toBe(200)
+    await r1
+    expect(reserveStorageIfWithinLimit).toHaveBeenCalledTimes(1)
+    expect(refundStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it("a record that names another object, found before the join, removes the object and poster an earlier run of this upload joined", async () => {
+    const { token } = (await keyedStart()).json() as Opened
+    const ownKey = verifyLargeUploadToken(token)!.key
+    const row = directRow(SIZE)
+    db.rows.set(row.id, row)
+    const res = await post("/v1/uploads/large/complete", { token })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data).toMatchObject({ assetId: row.id, r2Key: row.r2_key })
+    const removed = vi.mocked(deleteKeyRecordingFailure).mock.calls.map((c) => c[0])
+    expect(removed).toEqual(expect.arrayContaining([ownKey, ownKey.replace(/\.mp4$/, "_thumb.png")]))
+    expect(removed).not.toContain(row.r2_key)
+  })
+
+  it("a record found before the join that names this upload's own object removes nothing", async () => {
+    const { token } = (await keyedStart()).json() as Opened
+    const ownKey = verifyLargeUploadToken(token)!.key
+    const row = { ...directRow(SIZE), r2_key: ownKey, r2_url: `https://cdn.test/${ownKey}`, metadata: { sent_size_bytes: SIZE } }
+    db.rows.set(row.id, row)
+    const res = await post("/v1/uploads/large/complete", { token })
+    expect(res.statusCode).toBe(200)
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+  })
+
+  for (const ledger of [true, false]) it(`two completes at once for two uploads one key opened (its entry lost): one record, one charge, and neither deletes the object it names (${ledger ? "ledger" : "marker"})`, async () => {
+    db.ledgerMissing = !ledger
+    const a = (await keyedStart()).json() as Opened
+    store.redis.delete(startKeyRedisKey(USER, KEY))
+    const b = (await keyedStart()).json() as Opened
+    expect(verifyLargeUploadToken(a.token)!.key).toBe(verifyLargeUploadToken(b.token)!.key)
+    let open!: () => void
+    db.insertGate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const first = post("/v1/uploads/large/complete", { token: a.token })
+    const second = post("/v1/uploads/large/complete", { token: b.token })
+    await vi.waitFor(() => expect(insertSpy).toHaveBeenCalledTimes(2))
+    open()
+    const [ra, rb] = await Promise.all([first, second])
+    expect(ra.statusCode).toBe(200)
+    expect(rb.statusCode).toBe(200)
+    expect(rb.json().data.assetId).toBe(ra.json().data.assetId)
+    expect(db.rows.size).toBe(1)
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    // Whatever each run counted, the file is counted once.
+    expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.length - vi.mocked(refundStorage).mock.calls.length).toBe(1)
+  })
+
+  it("by-key answers as before the lane when Redis does not answer: never waits for it", async () => {
+    const get = redisGet
+    const real = get.getMockImplementation()!
+    get.mockImplementation(() => new Promise<string | null>(() => undefined))
+    const byKey = await byKeyApp()
+    try {
+      const t = Date.now()
+      const read = await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}` })
+      expect(read.statusCode).toBe(404)
+      expect(Date.now() - t).toBeLessThan(3_500)
+    } finally {
+      get.mockImplementation(real)
+      await byKey.close()
+    }
+  }, scaledTimeout(10_000))
+
+  it("by-key does not wait for the completion state of the key's open upload when Redis does not answer it", async () => {
+    await keyedStart()
+    const get = redisGet
+    const real = get.getMockImplementation()!
+    get.mockImplementation((key: string) => (key.startsWith("upload:large:complete:") ? new Promise<string | null>(() => undefined) : real(key)))
+    const byKey = await byKeyApp()
+    try {
+      const t = Date.now()
+      const read = await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}` })
+      expect(read.statusCode).toBe(404)
+      expect(Date.now() - t).toBeLessThan(3_500)
+    } finally {
+      get.mockImplementation(real)
+      await byKey.close()
+    }
+  }, scaledTimeout(10_000))
+
+  it("a keyed start is 503 when Redis does not answer, never waiting for it, and opens nothing", async () => {
+    const set = redisSet
+    const real = set.getMockImplementation()!
+    set.mockImplementation(() => new Promise<string>(() => undefined))
+    try {
+      const t = Date.now()
+      const res = await keyedStart()
+      expect(res.statusCode).toBe(503)
+      expect(res.json().error.code).toBe("large_upload_busy")
+      expect(Date.now() - t).toBeLessThan(3_500)
+      expect(createLargeUpload).not.toHaveBeenCalled()
+    } finally {
+      set.mockImplementation(real)
+    }
+  }, scaledTimeout(10_000))
+
+  it("a start that must replace the key's upload is 503 when Redis does not answer the replace, and drops nothing", async () => {
+    const first = (await keyedStart()).json() as Opened
+    const payload = verifyLargeUploadToken(first.token)!
+    store.redis.set(startKeyRedisKey(USER, KEY), signLargeUploadToken({ ...payload, exp: Date.now() + 10 * 60 * 1000 }))
+    redisEval.mockImplementationOnce(() => new Promise<unknown>(() => undefined))
+    const t = Date.now()
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(503)
+    expect(Date.now() - t).toBeLessThan(3_500)
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+  }, scaledTimeout(10_000))
+
+  it("while the upload's completion state cannot be read, a start counts it as being completed: 409, nothing opened or dropped", async () => {
+    await keyedStart()
+    const get = redisGet
+    const real = get.getMockImplementation()!
+    get.mockImplementation(async (key: string) => {
+      if (key.startsWith("upload:large:complete:")) throw new Error("connection lost")
+      return real(key)
+    })
+    try {
+      const res = await keyedStart()
+      expect(res.statusCode).toBe(409)
+      expect(res.json().error.code).toBe("upload_completing")
+      expect(createLargeUpload).toHaveBeenCalledTimes(1)
+      expect(abortLargeUpload).not.toHaveBeenCalled()
+    } finally {
+      get.mockImplementation(real)
+    }
+  })
+
+  it("409 upload_completing lets a browser page read its Retry-After", async () => {
+    const { token } = (await keyedStart()).json() as Opened
+    store.redis.set(`upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`, "pending:other")
+    for (const res of [await keyedStart(), await post("/v1/uploads/large/complete", { token })]) {
+      expect(res.statusCode).toBe(409)
+      expect(res.json().error.code).toBe("upload_completing")
+      expect(res.headers["retry-after"]).toBe("3")
+      expect(String(res.headers["access-control-expose-headers"])).toContain("Retry-After")
+    }
+  })
+
+  it("an upload about to expire is dropped only by the start that took its key: one that lost answers 409 and drops nothing", async () => {
+    const first = (await keyedStart()).json() as Opened
+    const payload = verifyLargeUploadToken(first.token)!
+    store.redis.set(startKeyRedisKey(USER, KEY), signLargeUploadToken({ ...payload, exp: Date.now() + 10 * 60 * 1000 }))
+    // Another start replaced the key first.
+    redisEval.mockResolvedValueOnce(0)
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_in_progress")
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+  })
+
+  it("an upload about to expire whose slot cannot be freed is still replaced: the key names the new upload, never left being opened", async () => {
+    const first = (await keyedStart()).json() as Opened
+    const payload = verifyLargeUploadToken(first.token)!
+    store.redis.set(startKeyRedisKey(USER, KEY), signLargeUploadToken({ ...payload, exp: Date.now() + 10 * 60 * 1000 }))
+    vi.mocked(releaseLargeUploadSlot).mockRejectedValueOnce(new Error("connection lost"))
+    const res = await keyedStart()
+    expect(res.statusCode).toBe(200)
+    const replaced = res.json() as Opened
+    expect(replaced.state).toBe("open")
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+    // The next start resumes the new upload (not 409 upload_in_progress).
+    const again = await keyedStart()
+    expect(again.statusCode).toBe(200)
+    expect((again.json() as Opened).token).toBe(replaced.token)
+  })
+
+  it("an upload whose key could not be named still answers; the Redis error is logged without its arguments (the token)", async () => {
+    const evalFn = redisEval
+    const real = evalFn.getMockImplementation()!
+    evalFn.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && String(args[0]).startsWith("upload:large:key:")) {
+        throw Object.assign(new Error("connection lost"), { command: { name: "eval", args: [script, n, ...args] } })
+      }
+      return real(script, n, ...args)
+    })
+    try {
+      const res = await keyedStart()
+      expect(res.statusCode).toBe(200)
+      const { token } = res.json() as Opened
+      expect(verifyLargeUploadToken(token)).not.toBeNull()
+      expect(JSON.stringify(logs)).not.toContain(token)
+      expect(JSON.stringify(logs)).toContain("connection lost")
+    } finally {
+      evalFn.mockImplementation(real)
+    }
+  })
+
+  it("the hold on the key lapsed before the upload was named: the start still answers its upload, and the next start opens its own", async () => {
+    const evalFn = redisEval
+    const real = evalFn.getMockImplementation()!
+    evalFn.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && String(args[0]).startsWith("upload:large:key:")) {
+        store.redis.delete(String(args[0])) // lapsed
+        return 0
+      }
+      return real(script, n, ...args)
+    })
+    let first: Opened
+    try {
+      const res = await keyedStart()
+      expect(res.statusCode).toBe(200)
+      first = res.json() as Opened
+    } finally {
+      evalFn.mockImplementation(real)
+    }
+    const next = (await keyedStart()).json() as Opened
+    expect(next.state).toBe("open")
+    expect(next.token).not.toBe(first.token)
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+  })
+
+  it("one key string used by two accounts names two uploads: neither resumes, reads or completes the other's", async () => {
+    const mine = (await keyedStart()).json() as Opened
+    const theirs = await app.inject({
+      method: "POST",
+      url: "/v1/uploads/large/start",
+      payload: { filename: "talk.mp4", mimeType: "video/mp4", sizeBytes: SIZE },
+      headers: { "x-user": OTHER, "idempotency-key": KEY },
+    })
+    expect(theirs.statusCode).toBe(200)
+    const other = theirs.json() as Opened
+    expect(other.token).not.toBe(mine.token)
+    expect(theirs.headers["idempotent-replayed"]).toBeUndefined()
+    expect(verifyLargeUploadToken(other.token)!.assetId).toBe(uploadAssetIdForKey(OTHER, KEY))
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+    expect((await post("/v1/uploads/large/complete", { token: mine.token })).statusCode).toBe(200)
+    const byKey = await byKeyApp(OTHER)
+    try {
+      expect((await byKey.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}` })).statusCode).toBe(404)
+    } finally {
+      await byKey.close()
+    }
+  })
+
+  it("is in the OpenAPI document with its Idempotency-Key header", async () => {
+    const { generateOpenApiDoc } = await import("../../lib/openapi-registry.js")
+    const doc = generateOpenApiDoc() as unknown as { paths: Record<string, Record<string, { parameters?: Array<{ name: string; in: string }> }>> }
+    const op = doc.paths["/v1/uploads/large/start"]?.post
+    expect(op?.parameters?.some((p) => p.in === "header" && p.name === "idempotency-key")).toBe(true)
+    for (const path of ["/v1/uploads/large/parts", "/v1/uploads/large/complete", "/v1/uploads/large/abort"]) expect(doc.paths[path]?.post).toBeDefined()
   })
 })

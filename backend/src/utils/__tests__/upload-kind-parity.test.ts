@@ -35,7 +35,7 @@ const ALL_CATEGORIES: readonly FileCategory[] = ["image", "video", "audio", "dat
 const advertised = Object.fromEntries(ADVERTISED_UPLOAD_KINDS.map((kind) => [kind, { mimeTypes: [...uploadTypesOf(kind)] }]))
 
 /** The tables `GET /v1/uploads/limits` sends (`typeResolution`). */
-const SENT_TABLES = uploadLimits().data.typeResolution
+const SENT_TABLES = uploadLimits(null).data.typeResolution
 
 /** The server's kind for a file, or undefined when the limits route does not list it. */
 function serverKind(type: string, name: string | undefined): string | undefined {
