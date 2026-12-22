@@ -2207,6 +2207,9 @@ All errors share the same shape:
 | 422 | `share_not_allowed` | — | `POST /v1/workflows/:id/view-link` (or its `/export`) on a workflow in a workspace (`reason: "workspace"`) or on a deployment that does not allow public work (`reason: "sharing_disabled"`). No link was made. See [§ 4i](#4i-a-workflows-view-link). |
 | 413 | `export_too_large` | — | `POST /v1/workflows/:id/view-link/export`: the workflow's copy would be over 8 MB. Nothing was saved. See [§ 4i](#4i-a-workflows-view-link). |
 | 422 | `media_bitrate_implausible` | — | The file is far larger than its stated length allows (over 2,500 Mbit/s on average for video, 50 Mbit/s for audio, the first 16 MiB not counted). See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
+| 409 | `upload_in_progress` | `retryAfterSeconds` | (`Retry-After` header) `POST /v1/upload` with an `Idempotency-Key` whose first request is still running, or `GET /v1/uploads/by-key/:key` for such a key. Nothing more is stored or counted. Ask again after that many seconds. See [Direct uploads](#direct-uploads). |
+| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. See [Direct uploads](#direct-uploads). |
+| 500 | `media_record_failed` | — | `POST /v1/upload` with an `Idempotency-Key`: the file could not be added to your Media. Nothing was kept or counted and the key is free: send the file again with the same key. See [Direct uploads](#direct-uploads). |
 | 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 12 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
 | 500 | `upload_failed` | — | `POST /v1/uploads/large/complete`: the file could not be finished after its parts were joined. The stored file was removed and nothing was counted; upload it again. A repeated complete answers the same. |
 | 422 | `upload_blocked` | — | An upload policy registered by this deployment refused the upload before it was stored (every byte-carrying ingestion lane: `POST /v1/upload*`, the proxy PUT and the handoff POST). `message` is the deployment's own reason — show it as-is. Nothing was written. Only occurs on deployments that register an upload policy. |
@@ -5325,6 +5328,72 @@ for one 500 MB video, never more than half the setting): past that its next
 upload is answered `429 too_many_uploads_in_progress`, also with
 `Retry-After`. A single upload larger than that share is answered
 `413 upload_exceeds_server_budget`, which a retry cannot fix.
+
+**A retry sent with the same `Idempotency-Key` returns the first file.** A
+connection cut near the end of an upload (by a proxy that gives up waiting,
+or by the client) can leave the file stored while the sender saw an error.
+Send each `POST /v1/upload` with an `Idempotency-Key` header (8–200
+characters of letters, digits, `_`, `.`, `:` and `-`, for example a UUID made
+for that file) and send its retries with the same key:
+
+- When the file is already stored under the key, the retry is answered with
+  it, `200` with the same `data` as the first answer and the header
+  `Idempotent-Replayed: true`, before its body is read: nothing is stored or
+  counted against storage a second time. Stop sending when the answer
+  arrives; the connection is then closed, as after a refusal. A client that
+  sees the connection reset before it reads an answer asks
+  `GET /v1/uploads/by-key/:key` (below) instead of guessing.
+- With a declared `Content-Length` the key is matched to the file by size
+  only: the retry's length must be that of the first request, give or take
+  2 KiB for the form's own parts (never the stored size, which a converted
+  image or a rewritten video changes). A body of another size is another
+  file: `422 idempotency_key_reused`, before the body is read; a different
+  file of the same size is not told apart, so use a new key for each file.
+  Only a body sent without a `Content-Length` (chunked) is read and its
+  bytes compared with the first request's: the same file is answered as
+  above, other bytes are `422 idempotency_key_reused`.
+- While the first request is still running, a retry is answered
+  `409 upload_in_progress` with `Retry-After: 3` (also as
+  `retryAfterSeconds` in the body), before its body is read. Ask again after
+  that many seconds.
+- A refusal that depends on the file's bytes alone (an image that cannot be
+  decoded, a `.mid` file that is no MIDI file) is answered again for the
+  same key for 10 minutes, to a retry of the same bytes and without reading
+  them when its length is declared; a different file sent with the key is
+  `422 idempotency_key_reused`, never the old refusal. Every other refusal
+  or failure frees the key at once, so a corrected resend with the same key
+  goes through: an unsupported type or name, a file over its limit, an
+  upload policy's `422 upload_blocked`, `413 storage_limit_exceeded`, a busy
+  server, a failure while storing, and `500 media_record_failed` (the file
+  could not be added to your Media and nothing was kept).
+- In the rare case that the server cannot tell whether the file was added to
+  your Media, the upload is answered `409 upload_in_progress` and nothing is
+  removed: ask again, and the retry (or `GET /v1/uploads/by-key/:key`) finds
+  the file if it was added.
+- A key is yours alone: another account's upload with the same key is its own
+  file. A key whose file is no longer available (removed by retention or
+  restricted) is used up: `422 idempotency_key_reused`; send the file with a
+  new key.
+- A malformed key is refused with `400 validation_error`. Without the header
+  an upload behaves exactly as before. The older `POST /v1/upload/image` and
+  `POST /v1/upload/audio` routes do not take the key (they keep no Media file
+  to answer a retry with); use `POST /v1/upload`.
+
+Two requests racing with the same key never make two Media files or two
+storage charges, even when the server cannot hold the key's in-progress mark:
+the second to finish gives back what it reserved, removes what it stored, and
+is answered with the first one's file (or `422 idempotency_key_reused` when
+its bytes differ).
+
+`GET /v1/uploads/by-key/:key` says what became of an upload sent with a key,
+without sending the file again: `200 { data }` with the stored file (the
+upload's own answer), `409 upload_in_progress` with `Retry-After` while the
+first request is still running, or `404 not_found` when no file is stored
+under the key (it was never received, was refused or failed, or is no longer
+available): send it again. Only your own keys are read; another account's key
+answers `404`. A malformed key is `400 validation_error`. A client whose
+answer was cut after it sent every byte asks this first and sends the file
+again only on a `404`.
 
 **The declared content type does not have to be the canonical one.** The
 server resolves the part's `Content-Type` before validating it: parameters are

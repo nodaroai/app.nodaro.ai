@@ -151,6 +151,8 @@ interface RecordMediaBase {
   originalFilename: string
   /** Which surface uploaded it (migration 285 `assets.source` / `source_detail`). */
   sourceColumns: { source: string; source_detail: string | null }
+  /** Kept in the row's metadata beside the file's own: what a keyed upload sent (lib/upload-idempotency.ts `sentMetadata`). */
+  recordMetadata?: Readonly<Record<string, unknown>>
 }
 
 /** A lane that holds the file's bytes: the thumbnail and metadata are made from them here. */
@@ -214,6 +216,7 @@ export function uploadedMediaRow(
       ...(file.metadata ?? {}),
       thumbnail_url: file.thumbnailUrl,
       original_filename: sanitizeUploadFilename(input.originalFilename) || null,
+      ...(input.recordMetadata ?? {}),
     },
   }
 }

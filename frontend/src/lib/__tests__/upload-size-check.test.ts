@@ -169,6 +169,34 @@ describe("serverTooLargeRefusal", () => {
     })
   })
 
+  it("prefers the refusal's own fields over its words", () => {
+    // The fields win where the words would say otherwise (a deployment's lowered limit, worded differently).
+    expect(
+      serverTooLargeRefusal(400, {
+        error: { code: "validation_error", message: "File too large (40.0 MB). Maximum for image: 25.0 MB", reason: "file_too_large", limitBytes: 30 * MIB, sizeBytes: 40 * MIB, kind: "image" },
+      }),
+    ).toEqual({ limitBytes: 30 * MIB, kind: "image" })
+    // The older routes' refusal now names its kind too.
+    expect(
+      serverTooLargeRefusal(400, {
+        error: { code: "validation_error", message: "File too large. Maximum: 50 MB", reason: "file_too_large", limitBytes: 50 * MIB, sizeBytes: 51 * MIB, kind: "audio" },
+      }),
+    ).toEqual({ limitBytes: 50 * MIB, kind: "audio" })
+    // Words in another language are read from the fields alone.
+    expect(
+      serverTooLargeRefusal(400, { error: { code: "validation_error", message: "Datei zu groß", reason: "file_too_large", limitBytes: 25 * MIB, kind: "image" } }),
+    ).toEqual({ limitBytes: 25 * MIB, kind: "image" })
+    // A kind the editor does not know is no kind; the limit still stands.
+    expect(serverTooLargeRefusal(400, { error: { code: "validation_error", message: "x", reason: "file_too_large", limitBytes: 1024, kind: "data" } })).toEqual({ limitBytes: 1024, kind: null })
+  })
+
+  it("falls back to the words when the fields are missing or malformed", () => {
+    expect(
+      serverTooLargeRefusal(400, { error: { code: "validation_error", message: "File too large (120.0 MB). Maximum for video: 95.0 MB", reason: "file_too_large", limitBytes: "95" } }),
+    ).toEqual({ limitBytes: 95 * MIB, kind: "video" })
+    expect(serverTooLargeRefusal(400, { error: { code: "validation_error", message: "Something else", reason: "file_too_large" } })).toBeNull()
+  })
+
   it("reads the older routes' refusal", () => {
     expect(serverTooLargeRefusal(400, { error: { code: "validation_error", message: "File too large. Maximum: 50 MB" } })).toEqual({ limitBytes: 50 * MIB, kind: null })
   })

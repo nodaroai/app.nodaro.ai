@@ -386,6 +386,8 @@ const SERVER_MADE_KEYS: Readonly<Record<string, string>> = {
   "backend/src/ee/services/community/copy-entity-assets.ts":
     "rolls back the copies it just made under the new owner's user-clones/ prefix (the community clone's and the Keepers copy's one copier)",
   "backend/src/routes/character-training.ts": "the training zip it uploaded in the same request",
+  "backend/src/routes/upload.ts":
+    "a keyed POST /v1/upload deletes only the file and thumbnail it stored itself in the same request, under keys it minted (a fresh uuid), once the key's row, read first, is found to be another request's under the same Idempotency-Key or to be absent (never when that read fails); no key comes from a row",
   "backend/src/providers/video/edl-timeline.ts": "the render's own checkpoints",
   "backend/src/lib/speaker-frames-cache-sweep.ts":
     "lists the plugin-written speaker-frames-cache/ checkpoint prefix by age; no key comes from a row",

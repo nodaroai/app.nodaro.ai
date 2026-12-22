@@ -213,10 +213,12 @@ function isUploadKind(value: string): value is UploadKind {
 
 /**
  * The server's refusal of a file too large for one upload, read from its
- * answer: the limit and the kind when its words state them. Null for any
- * other answer. Three shapes:
- *  - `400 validation_error` "File too large (120.0 MB). Maximum for video: 95.0 MB" (`POST /v1/upload`);
- *  - `400 validation_error` "File too large. Maximum: 50 MB" (the older image and audio routes);
+ * answer: the limit and the kind. Null for any other answer. Three shapes:
+ *  - `400 validation_error` with `reason: "file_too_large"`, `limitBytes` and
+ *    `kind` (`POST /v1/upload` and the older image and audio routes): those
+ *    fields are read first; a server from before them is read from its words,
+ *    "File too large (120.0 MB). Maximum for video: 95.0 MB" (`POST /v1/upload`)
+ *    or "File too large. Maximum: 50 MB" (the older routes);
  *  - `413` with no answer of the server's own shape: past the form's own cap, or cut on the way.
  * A `413` with a code of its own (`storage_limit_exceeded`, `upload_exceeds_server_budget`) is not this.
  */
@@ -227,6 +229,11 @@ export function serverTooLargeRefusal(
   const error = isRecord(body) && isRecord(body.error) ? body.error : null
   const code = typeof error?.code === "string" ? error.code : undefined
   const message = typeof error?.message === "string" ? error.message : ""
+  if (status === 400 && code === "validation_error" && error?.reason === "file_too_large") {
+    const limit = error.limitBytes
+    const kind = typeof error.kind === "string" && isUploadKind(error.kind) ? error.kind : null
+    if (typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0) return { limitBytes: limit, kind }
+  }
   if (status === 400 && code === "validation_error" && /^File too large\b/.test(message)) {
     const perKind = /Maximum for (\w+): ([\d.]+) (B|KB|MB|GB)\b/.exec(message)
     if (perKind) {
