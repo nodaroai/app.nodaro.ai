@@ -4349,8 +4349,9 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
-              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
-              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture })}
+              // A declared edit or extend keeps its clip's shape: that rule is a generation's (decided 2026-12-22).
+              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
+              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
               disabled={taskTypeLock !== undefined}
             />

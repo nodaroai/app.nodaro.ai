@@ -40,6 +40,8 @@ vi.mock("../../ee/billing/seedance2-ref-video-credits.js", () => ({
   // sets one, its unrounded length).
   seedance2AutoDurationMeasure: async (a: Record<string, unknown>) => ({ outputSec: await settle.autoSeconds(a), ...settle.autoMeasured }),
   seedance2AutoDurationActualBaseCredits: settle.auto,
+  // No case here is an edit billed on its source clip (Seedance 2.6 Flash's; held over the real settlement in ee/billing).
+  editBilledOnSourceClip: () => false,
 }))
 
 import { measureSeedance2RefVideoBaseCredits, measureSeedance2Settle } from "../seedance2-ref-video-settle.js"

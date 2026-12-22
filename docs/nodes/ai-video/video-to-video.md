@@ -353,14 +353,37 @@ refused before any credits are held (`422 route_cannot_take_request`,
 `reason: "size_or_length"`). It has no draft. The edit keeps the clip's length
 and ratio.
 
-It is billed like Seedance 2.5 Flash Edit, at Seedance 2.6 Flash's own
-reference-video rate, per exact second (see [Generate Video → Seedance 2.6](generate-video.md#seedance-26-and-seedance-26-flash)):
-the clip's seconds plus the delivered seconds, never fewer than 5/3 of the
-delivered seconds, × the price of a second, rounded up to a whole credit once.
-For example, a 6 s clip edited at 720p into a 6 s clip is billed 12 s at
-Flash's 720p rate: **340**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.006 --> credits;
-at 1080p, **680**<!-- credits: seedance-2-6-flash:1080p-ref:per-2000s@0.006 --> credits.
-The reservation and the refund down to the delivered length work as below.
+It is billed at Seedance 2.6 Flash's own reference-video rate, per exact
+second (see [Generate Video → Seedance 2.6](generate-video.md#seedance-26-and-seedance-26-flash)),
+on its **source clip alone, twice**: the clip's seconds in and the same seconds
+out, × the price of a second, rounded up to a whole credit once — whatever
+length the edit comes back at. Its source clip is measured before anything is
+held, and that one figure is what the run is quoted, held and charged: nothing
+is refunded when the edit comes back a little shorter than its clip, and a
+longer one costs no more. (Seedance 2.6's floor of 5/3 of the output seconds
+never applies here: the seconds billed out equal the seconds in.)
+
+    credits = price of (2 × source clip seconds) at the 720p or 1080p rate, rounded up once
+
+For example, a 4 s clip edited at 720p is billed 8 s:
+**227**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.004 --> credits. A
+6 s clip is billed 12 s: **340**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.006 --> credits
+at 720p, **680**<!-- credits: seedance-2-6-flash:1080p-ref:per-2000s@0.006 --> at 1080p.
+The node's price, its Run button, `POST /v1/quote` and
+`POST /v1/credits/seedance-ref-estimate` all show this figure. While the source
+clip has not been produced yet, the node shows a range, from the shortest clip
+an edit takes (4 s) up to the longest (30 s).
+
+This fixed figure is the platform's own price for the edit. Where a
+deployment's route settings price Seedance 2.6 Flash on the alternate route
+instead, the edit is held at the route's quote and charged on the route's bill,
+as any run priced on the route is (see
+[What a run on the alternate route costs](../../features/video-route.md#what-a-run-on-the-alternate-route-costs)).
+
+The edit keeps the clip's own shape (`adaptive`): a portrait clip comes back
+portrait, a landscape one landscape. Seedance 2.6 Flash makes a clip with no
+picture at 16:9 only when it **generates** one; an edit is never moved to
+16:9, and the run does not report its ratio as changed.
 
 ### Seedance 2.5 Edit — credits
 

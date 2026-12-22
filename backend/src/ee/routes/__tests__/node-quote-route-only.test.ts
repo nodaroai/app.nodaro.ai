@@ -1,4 +1,4 @@
-// @test-units-by-name prices only the video run route it names (generate-video), on a test-only model served only by a route
+// @test-units-by-name prices only the video run routes it names (generate-video, video-to-video), on a test-only model served only by a route and on Seedance 2.6 Flash
 /**
  * `POST /v1/quote` for a model served only by a route (lib/route-only-gate.ts):
  * a run its route request cannot carry is refused by the quote with the very
@@ -11,6 +11,10 @@
  * a shipped model served only by a route would have them: a voiced run of it
  * is then held under `voiced-video`, which such a model runs only when it
  * takes its dialogue track as audio.
+ *
+ * Seedance 2.6 Flash's edit, sent to Video to Video, runs as the reference
+ * lane's `text-to-video` job: the quote asks the gate under that job type, so
+ * it takes the edit the run takes and states the price the run holds.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
@@ -30,12 +34,20 @@ vi.mock("../../../lib/config.js", async () => {
   return { ...actual, hasCredits: () => true, isCommunity: () => false, isBusiness: () => false, isCloud: () => true, hasAdmin: () => true }
 })
 vi.mock("../../../lib/admin-check.js", () => ({ warmAdminCache: vi.fn() }))
-vi.mock("../../../lib/app-settings.js", () => ({ getAppSettings: vi.fn(() => Promise.resolve({ cost_markup_percent: 0 })) }))
+// A real markup, so a quote has to mark up exactly as the reservation does.
+vi.mock("../../../lib/app-settings.js", () => ({ getAppSettings: vi.fn(() => Promise.resolve({ cost_markup_percent: 10 })) }))
 vi.mock("../../../lib/url-validator.js", () => ({ safeUrlSchema: z.string().url() }))
 // The model is offered here (a route serves it); every other door is the real one.
 vi.mock("../../../lib/surface-deny.js", async () => {
   const actual = await vi.importActual<typeof import("../../../lib/surface-deny.js")>("../../../lib/surface-deny.js")
   return { ...actual, isModelDenied: () => false }
+})
+
+// The length every clip measures (the reference lane's probe of the clip to edit).
+const probe = vi.hoisted(() => ({ sec: 4, probeMediaDuration: vi.fn(async (_url?: unknown): Promise<number> => 4) }))
+vi.mock("../../../providers/video/ffmpeg-utils.js", async () => {
+  const actual = await vi.importActual<typeof import("../../../providers/video/ffmpeg-utils.js")>("../../../providers/video/ffmpeg-utils.js")
+  return { ...actual, probeMediaDuration: probe.probeMediaDuration }
 })
 
 const fakeProfile = {
@@ -91,13 +103,15 @@ beforeAll(async () => {
   vi.spyOn(CreditsService, "checkStorageLimitWithProfile").mockReturnValue({ allowed: true, usedBytes: 0, limitBytes: 1e10 })
   vi.spyOn(CreditsService, "checkCreditsWithProfile").mockResolvedValue({ allowed: true, watermark: false })
   vi.spyOn(CreditsService, "reserveCredits").mockImplementation(reserveSpy)
-  await Promise.all([import("../../../routes/generate-video.js"), import("../node-quote.js")])
+  await Promise.all([import("../../../routes/generate-video.js"), import("../../../routes/video-to-video.js"), import("../node-quote.js")])
 })
 
 beforeEach(() => {
   vi.clearAllMocks()
   insertedJob.row = null
   insertedJob.deleted = 0
+  probe.sec = 4
+  probe.probeMediaDuration.mockImplementation(async () => probe.sec)
 })
 
 const apps: FastifyInstance[] = []
@@ -112,8 +126,10 @@ async function buildApp(): Promise<FastifyInstance> {
     ;(req as unknown as { userId: string }).userId = "00000000-0000-4000-8000-000000000001"
   })
   const { generateVideoRoutes } = await import("../../../routes/generate-video.js")
+  const { videoToVideoRoutes } = await import("../../../routes/video-to-video.js")
   const { registerNodeQuote } = await import("../node-quote.js")
   await generateVideoRoutes(app)
+  await videoToVideoRoutes(app)
   registerNodeQuote(app)
   return app
 }
@@ -194,5 +210,74 @@ describe("POST /v1/quote on a model served only by a route", () => {
     const run = await app.inject({ method: "POST", url: "/v1/generate-video", payload: params })
     expect(run.statusCode, run.body).toBe(200)
     expect(reserveSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("Video to Video's Seedance 2.6 Flash edit (a model served only by a route)", () => {
+  const CLIP = "https://cdn.example.com/source.mp4"
+  const EDIT = { provider: "seedance-2-6-flash", videoUrl: CLIP, prompt: "make it black and white", resolution: "720p" }
+
+  interface Quote { identifier: string; reserve: number; expected?: number; adjustments: { code: string; message: string }[]; warnings: { code: string }[] }
+
+  /** Quote the edit, then run it: the quote, what the run held and the job it queued. */
+  async function quoteThenRun(params: Record<string, unknown>) {
+    const app = await buildApp()
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "video-to-video", params } })
+    expect(q.statusCode, q.body).toBe(200)
+    const quote = (q.json() as { data: Quote }).data
+    expect(reserveSpy).not.toHaveBeenCalled()
+    const run = await app.inject({ method: "POST", url: "/v1/video-to-video", payload: params })
+    expect(run.statusCode, run.body).toBe(200)
+    expect(reserveSpy).toHaveBeenCalledTimes(1)
+    const [, , identifier, , , options] = reserveSpy.mock.calls[0]! as [string, string, string, number, number, { creditOverride?: number }]
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const [name, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as unknown as [string, Record<string, unknown>]
+    return { quote, identifier, held: options?.creditOverride, runReply: run.json() as Record<string, unknown>, name, queued }
+  }
+
+  it("a 4.0 s clip at 720p: the quote takes what the run takes and states what it holds, 227 (the clip's 4 s in and 4 s out)", async () => {
+    const { quote, identifier, held, name, queued } = await quoteThenRun(EDIT)
+    // The run is the reference lane's own job.
+    expect(insertedJob.row?.job_type).toBe("text-to-video")
+    expect(name).toBe("text-to-video")
+    expect(queued).toMatchObject({ provider: "seedance-2-6-flash", referenceTaskType: "edit", duration: -1, referenceVideoUrls: [CLIP] })
+    expect(quote.identifier).toBe(identifier)
+    // 8 billed seconds at the 720p rate, rounded up once, marked up 10% (decided 2026-12-22).
+    const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
+    const base = Math.ceil((STATIC_CREDIT_COSTS["seedance-2-6-flash:720p-ref:per-2000s"]! * 8) / 2000)
+    expect(held).toBe(Math.ceil((base * 110) / 100))
+    expect(held).toBe(227)
+    expect(quote.reserve).toBe(held)
+    // Charged what it holds: nothing is settled down afterwards, so no lower figure is stated.
+    expect(quote.expected ?? quote.reserve).toBe(held)
+    expect(quote.warnings.map((w) => w.code)).not.toContain("settles_to_actual")
+  })
+
+  // The clip's own shape is what "adaptive" asks the route for: a landscape clip
+  // comes back landscape and a portrait one portrait. So the edit sends
+  // "adaptive" whatever ratio a caller names beside it, and no move is said.
+  it.each([
+    ["a landscape clip, no ratio named", 4, undefined],
+    ["a landscape clip, 16:9 named", 6, "16:9"],
+    ["a portrait clip, no ratio named", 9.5, undefined],
+    ["a portrait clip, 9:16 named", 12, "9:16"],
+  ])("%s keeps its own shape: sent \"adaptive\", never moved to 16:9 or said to be", async (_shape, sec, aspectRatio) => {
+    probe.sec = sec
+    const { quote, runReply, queued } = await quoteThenRun(aspectRatio ? { ...EDIT, aspectRatio } : EDIT)
+    expect(queued.aspectRatio).toBe("adaptive")
+    expect((insertedJob.row?.input_data as Record<string, unknown> | undefined)?.aspectRatio).toBe("adaptive")
+    const said = [...quote.adjustments.map((a) => a.message), ...(((runReply.data ?? runReply) as { adjustments?: { field: string }[] }).adjustments ?? []).map((a) => a.field)]
+    expect(said.join(" ")).not.toMatch(/16:9|aspectRatio/)
+  })
+
+  it("a clip shorter than an edit takes: the quote refuses it as the run does, nothing held", async () => {
+    probe.sec = 2.5
+    const app = await buildApp()
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "video-to-video", params: EDIT } })
+    const run = await app.inject({ method: "POST", url: "/v1/video-to-video", payload: EDIT })
+    expect(run.statusCode, run.body).toBe(422)
+    expect(q.statusCode, q.body).toBe(422)
+    expect(q.json()).toEqual(run.json())
+    expect(reserveSpy).not.toHaveBeenCalled()
   })
 })

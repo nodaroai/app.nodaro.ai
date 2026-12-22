@@ -238,6 +238,15 @@ export interface RoutePricing {
   readonly prechecks: readonly ((req: FastifyRequest, reply: FastifyReply) => Promise<unknown>)[]
   readonly modelResolver: (req: FastifyRequest) => string
   readonly opts?: CreditGuardOpts
+  /**
+   * The job type this request's run is held under (its job row's `job_type`),
+   * read after the prechecks, when it is not the node type: Generate Video's
+   * `image-to-video` / `voiced-video`, Video to Video's Seedance edit, which
+   * runs as the reference lane's `text-to-video` job. The hold's route-only
+   * gate reads the job row (ee/lib/credit-guard-impl.ts), so `POST /v1/quote`
+   * asks that gate under this same job type. Absent: the node type.
+   */
+  readonly heldJobType?: (req: FastifyRequest) => string
 }
 
 /** The ids a `runModel` answer names. */

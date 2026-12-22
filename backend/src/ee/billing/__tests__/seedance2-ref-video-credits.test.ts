@@ -846,3 +846,92 @@ describe("a declared reference with an automatic length", () => {
     })
   })
 })
+
+// A Seedance 2.6 Flash edit is billed on its source clip twice, the clip's
+// seconds in and the same seconds out, whatever length comes back (decided
+// 2026-12-22). Its 720p rate is the price of 2,000 billed seconds, so a second
+// is 51409 / 2000 base.
+describe("a Seedance 2.6 Flash edit is billed on its source clip, in and out", () => {
+  const OUT = "https://route.example/out.mp4"
+  const REF = "https://r2.example.com/videos/source.mp4"
+  const F720_PER_SEC = 51409 / 2000
+  const edit = { provider: "seedance-2-6-flash", resolution: "720p", outputUrl: OUT, referenceVideoUrls: [REF], durationsSec: [4], requestedDuration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", jobId: "job-edit" }
+  let alert: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    probe.durations.clear()
+    probe.probeMediaDuration.mockClear()
+    alert = vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  afterEach(() => { alert.mockRestore() })
+
+  it("a 4.0 s clip at 720p: held, quoted and expected on 8 s, 206 base (227 charged at 10%)", () => {
+    const held = seedance2RefVideoBaseCreditsFromDurations({ provider: "seedance-2-6-flash", resolution: "720p", outputDurationSec: 30, requestedDuration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", durationsSec: [4] })
+    expect(held).toBe(Math.ceil(F720_PER_SEC * 8))
+    expect(held).toBe(206)
+    expect(applyServiceMarkup(206, { cost_markup_percent: 10 } as never, "seedance-2-6-flash:30s:720p-ref")).toBe(227)
+    expect(seedance2RefVideoQuote({ provider: "seedance-2-6-flash", resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", durationsSec: [4], unknownClips: 0, charge: (_id, base) => base }))
+      .toEqual({ credits: 206, min: 206, exact: true })
+    expect(seedance2RefVideoExpectedBaseCredits({ provider: "seedance-2-6-flash", resolution: "720p", outputDurationSec: 30, autoDuration: true, referenceTaskType: "edit", durationsSec: [4] })).toBe(206)
+  })
+
+  it.each([
+    ["shorter than its clip", 3.712],
+    ["as long as its clip", 4],
+    ["longer than its clip", 4.6],
+  ])("delivered %s (%s s): charged its hold, 8 s, with no alert", async (_how, delivered) => {
+    probe.durations.set(OUT, delivered)
+    await expect(seedance2RefVideoActualSeconds(edit)).resolves.toEqual({ deliveredSec: delivered, chargedOutputSec: 4, inputSec: 4, measuredSec: delivered })
+    await expect(seedance2RefVideoActualBaseCredits(edit)).resolves.toBe(206)
+    expect(alert).not.toHaveBeenCalled()
+  })
+
+  it("delivered 15 s from a 4 s clip: still charged 8 s (227 at 10%), and the over-run is alerted", async () => {
+    probe.durations.set(OUT, 15)
+    await expect(seedance2RefVideoActualSeconds(edit)).resolves.toEqual({ deliveredSec: 15, chargedOutputSec: 4, inputSec: 4, measuredSec: 15 })
+    expect(alert).toHaveBeenCalledTimes(1)
+    expect(String(alert.mock.calls[0][0])).toMatch(/^\[ALERT\] \[billing\] Declared edit delivered far more than its source clip; charging the source clip: job=job-edit provider=seedance-2-6-flash sourceSec=4 boundSec=5 deliveredSec=15$/)
+    alert.mockClear()
+    await expect(seedance2RefVideoActualBaseCredits(edit)).resolves.toBe(206)
+    expect(applyServiceMarkup(206, { cost_markup_percent: 10 } as never, "seedance-2-6-flash:30s:720p-ref")).toBe(227)
+  })
+
+  it.each([
+    ["4.6 s", 4.6],
+    ["its clip rounded up plus a second, within a container's overhang (5.25 s)", 5.25],
+  ])("delivered %s from a 4 s clip: nothing is alerted", async (_how, delivered) => {
+    probe.durations.set(OUT, delivered)
+    await expect(seedance2RefVideoActualBaseCredits(edit)).resolves.toBe(206)
+    expect(alert).not.toHaveBeenCalled()
+  })
+
+  it("the charge reads the reservation's own probe of the clip, never a new one", async () => {
+    probe.durations.set(OUT, 9.4)
+    await expect(seedance2RefVideoActualBaseCredits({ ...edit, durationsSec: [9.5] })).resolves.toBe(Math.ceil(F720_PER_SEC * 19))
+    expect(probe.probeMediaDuration.mock.calls.map((c) => c[0])).toEqual([OUT])
+  })
+
+  it("measureSeedance2Settle: the credits and the recorded seconds are the clip's, in and out", async () => {
+    probe.durations.set(OUT, 3.712)
+    const args = { provider: "seedance-2-6-flash", resolution: "720p", outputUrl: OUT, referenceVideoUrls: [REF], refVideoDurationsSec: [4], duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", characterReferences: undefined, dynamicRange: undefined, jobId: "job-edit" }
+    await expect(measureSeedance2Settle(args)).resolves.toEqual({ baseCredits: 206, seconds: { outputSec: 4, inputSec: 4 }, deliveredSec: 3.712 })
+  })
+
+  it("1080p: a 10 s clip is billed 20 s, held and charged alike", async () => {
+    const held = seedance2RefVideoBaseCreditsFromDurations({ ...edit, resolution: "1080p", outputDurationSec: 30, durationsSec: [10] })
+    expect(held).toBe(Math.ceil((102970 * 20) / 2000))
+    probe.durations.set(OUT, 9.8)
+    await expect(seedance2RefVideoActualBaseCredits({ ...edit, resolution: "1080p", durationsSec: [10] })).resolves.toBe(held)
+  })
+
+  it("Seedance 2.5 Flash's edit is unchanged: held for its clip rounded up plus a second, charged what it delivers", async () => {
+    const flash25 = { ...edit, provider: "seedance-2-5-flash" }
+    expect(seedance2RefVideoHeldOutputSec({ provider: "seedance-2-5-flash", outputDurationSec: 30, requestedDuration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", durationsSec: [4] })).toBe(5)
+    probe.durations.set(OUT, 3.712)
+    await expect(seedance2RefVideoActualSeconds(flash25)).resolves.toMatchObject({ deliveredSec: 3.712, chargedOutputSec: 3.712, inputSec: 4 })
+  })
+
+  it("a Seedance 2.6 Flash run that declares no edit is untouched: charged the whole seconds it renders, as before", async () => {
+    probe.durations.set(OUT, 7.9)
+    await expect(seedance2RefVideoActualSeconds({ ...edit, requestedDuration: 8, referenceTaskType: undefined })).resolves.toEqual({ deliveredSec: 8, chargedOutputSec: 8, inputSec: 4, measuredSec: 7.9 })
+  })
+})

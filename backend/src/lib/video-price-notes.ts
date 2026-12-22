@@ -37,15 +37,21 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
   settlesToActual: boolean
 }): Promise<void> {
   if (!isQuoting(req)) return
+  const { editBilledOnSourceClip, pricedWithStoredRows, seedance2RefVideoExpectedBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
   const measured = args.durationsSec.filter(usable)
   const totalSec = Math.round(measured.reduce((a, d) => a + d, 0) * 10) / 10
   // A per-second Gemini Omni edit bills the source clip alone: the hold is its price.
   const sourceClipOnly = isGeminiOmniPerSecondProvider(args.provider)
+  // An edit billed on its source clip (Seedance 2.6 Flash, decided 2026-12-22)
+  // bills the clip's seconds twice, whatever comes back: the hold is its price.
+  const sourceClipTwice = editBilledOnSourceClip(args.provider, args.referenceTaskType)
   noteAdjustment(req, {
     code: "ref_video_length",
     message: sourceClipOnly
       ? `Priced by length: the source clip (${totalSec}s) is what is billed.`
-      : `Priced by length: the ${args.durationsSec.length} reference clip(s) (${totalSec}s measured) are billed with the output.`,
+      : sourceClipTwice
+        ? `Priced by length: the source clip (${totalSec}s) is billed twice, in and out, whatever length the edit comes back at.`
+        : `Priced by length: the ${args.durationsSec.length} reference clip(s) (${totalSec}s measured) are billed with the output.`,
   })
   if (measured.length < args.durationsSec.length) {
     noteWarning(req, {
@@ -53,8 +59,7 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
       message: "A reference clip could not be measured, so it is priced as the longest clip the model accepts.",
     })
   }
-  if (!args.settlesToActual || (sourceClipOnly && measured.length === args.durationsSec.length)) return
-  const { pricedWithStoredRows, seedance2RefVideoExpectedBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
+  if (!args.settlesToActual || ((sourceClipOnly || sourceClipTwice) && measured.length === args.durationsSec.length)) return
   // Read from the rows the hold and the charge read (the admin's
   // `model_pricing`, else the code's table), so the expected charge is priced
   // from the same source as the reserve beside it.

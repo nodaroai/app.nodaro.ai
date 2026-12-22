@@ -3650,10 +3650,16 @@ so a value the model doesn't support is ignored, never a 400:
   clips of 4–30 s). A start frame forces `adaptive`. `aspectRatio:
   "adaptive"` (the default) takes the shape of a picture the request sends (its
   start frame, else its first reference image); a request with no picture (no
-  start or end frame and no `referenceImageUrls`) is sent and made at `16:9`.
-  A run with a reference
-  video is billed on its clips' seconds plus its own, never under 5/3 of its
-  own (see [Seedance 2.6](nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash)).
+  start or end frame and no `referenceImageUrls`) is sent and made at `16:9`,
+  except an edit or an extend, which keeps its clip's own shape. A run with a
+  reference video is billed on its clips' seconds plus its own, never under
+  5/3 of its own (see [Seedance 2.6](nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash));
+  at the platform's price, Seedance 2.6 Flash's edit is billed on its source
+  clip twice, in and out, whatever length comes back, and is charged exactly
+  what it is quoted and held (see [Video to Video](nodes/ai-video/video-to-video.md#seedance-26-flash-edit));
+  where a deployment prices the model on the alternate route, the edit is held
+  at the route's quote and charged on the route's bill, as any run priced on
+  the route is (see [Video route](features/video-route.md#what-a-run-on-the-alternate-route-costs)).
 - **`minimax-h3`** (MiniMax H3) takes the same reference fields with the
   same 9 / 3 / 3 caps and renders at `resolution: "2K"` (default) or `"768P"`
   (the cheaper per-second rate) — any other resolution value renders and bills

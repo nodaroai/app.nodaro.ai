@@ -18,7 +18,7 @@ import { deniedRunModels, runNodeRefusal, type RoutePricing } from "../../middle
 import { callerBodyOf } from "../../middleware/server-only-body-keys.js"
 import { handlePriceNotConfigured, markedUpCredits, reservedCreditsFor, routedAddonCredits } from "../lib/credit-guard-impl.js"
 import { textToVideoBody, textToVideoPricing } from "../../routes/text-to-video.js"
-import { dispatchesVoicedVideo, generateVideoBody, generateVideoPricing } from "../../routes/generate-video.js"
+import { generateVideoBody, generateVideoPricing } from "../../routes/generate-video.js"
 import { videoToVideoBody, videoToVideoPricing } from "../../routes/video-to-video.js"
 import { videoUpscaleBody, videoUpscalePricing } from "../../routes/video-upscale.js"
 import { editImageBody, editImagePricing } from "../../routes/edit-image.js"
@@ -39,18 +39,6 @@ const ROUTED_QUOTE_JOB_TYPES: Readonly<Record<string, AlternateRouteJobType>> = 
   "lip-sync": "lip-sync",
   "video-to-video": "text-to-video",
   "extend-video": "extend-video",
-}
-
-/**
- * The job type a run of `type` is held under: Generate Video's job row names
- * its own (`voiced-video` for a voiced run, else `image-to-video`); every
- * other quotable run's is its type (its job row's `job_type`, else the `type`
- * its input records, `buildJobInputData`). What the hold's route-only gate
- * reads (ee/lib/credit-guard-impl.ts).
- */
-function heldJobTypeOf(type: string, voiced: boolean): string {
-  if (type !== "generate-video") return type
-  return voiced ? "voiced-video" : "image-to-video"
 }
 
 /** A node type a quote can price: its run route's OWN body schema and pricing chain. */
@@ -299,12 +287,15 @@ export function registerNodeQuote(app: FastifyInstance): void {
     try {
       const identifier = entry.pricing.modelResolver(req)
       const runInput = videoRequestAsRun(req.body as Record<string, unknown>, req.videoNorm)
-      const voiced = type === "generate-video" && dispatchesVoicedVideo(runInput)
+      // The job type the run is held under, as its route decides it (`RoutePricing.heldJobType`):
+      // what the hold's route-only gate reads off the job row (ee/lib/credit-guard-impl.ts).
+      const heldJobType = entry.pricing.heldJobType?.(req) ?? type
+      const voiced = heldJobType === "voiced-video"
       // A model served only by a route (lib/route-only-gate.ts): a run its route request cannot
       // carry (a step the model is not run on, a setting the request has no field for) is refused
-      // here as the run's hold refuses it, under the job type its run is held under, before
-      // anything is priced.
-      const routeOnly = routeOnlyHoldRefusal({ priceId: identifier, jobType: heldJobTypeOf(type, voiced), input: runInput })
+      // here as the run's hold refuses it, under the job type its run is held under and with the
+      // reference task type its job records (the resolved one), before anything is priced.
+      const routeOnly = routeOnlyHoldRefusal({ priceId: identifier, jobType: heldJobType, input: withRecordedTaskType(runInput, req.videoNorm) })
       if (routeOnly && replyIfRouteRefused(reply, routeOnly, ROUTE)) return reply
       // A model the admin routed to the alternate route is quoted as its run
       // would be held: the route's quote for THIS request (its measured clips

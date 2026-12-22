@@ -195,7 +195,7 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
     return settleAutoDuration(args, provider as string)
   }
   try {
-    const { seedance2RefVideoActualSeconds, seedance2RefVideoActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
+    const { editBilledOnSourceClip, seedance2RefVideoActualSeconds, seedance2RefVideoActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
     const run = {
       provider: provider as string,
       resolution: args.resolution ?? "720p",
@@ -210,7 +210,10 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
     // HappyWan is billed the seconds its charge reads (decided 2026-12-09): an
     // automatic length's whole delivered seconds past a container's overhang,
     // never the clip rounded to the nearest second (a 6.4 s clip is billed 7).
-    const outputSec = billsReferenceVideoInputPart(provider) ? measured.chargedOutputSec : measured.deliveredSec
+    // An edit billed on its source clip is billed that clip's seconds, whatever it delivered (decided 2026-12-22).
+    const outputSec = billsReferenceVideoInputPart(provider) || editBilledOnSourceClip(provider, args.referenceTaskType)
+      ? measured.chargedOutputSec
+      : measured.deliveredSec
     // The HDR add-on rides on the measured base at the requested seconds, which
     // a set length renders exactly (Kling 4.0, HappyWan Prime); an automatic
     // length (HappyWan Prime at 4K) at the seconds it delivered, as its clip.

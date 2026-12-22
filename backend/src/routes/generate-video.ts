@@ -1068,6 +1068,8 @@ export const generateVideoPricing: RoutePricing = {
       hasVideoRef,
     )
   },
+  // The handler's own choice of job type: a voiced run is a `voiced-video` job, any other an `image-to-video` one.
+  heldJobType: (req) => dispatchesVoicedVideo(videoRequestAsRun(req.body as Record<string, unknown>, req.videoNorm)) ? "voiced-video" : "image-to-video",
   opts: {
     routedVideoInput: (body, req) => {
       const parsed = generateVideoBody.safeParse(body)

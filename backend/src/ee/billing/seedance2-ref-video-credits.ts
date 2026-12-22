@@ -279,7 +279,9 @@ export const SEEDANCE_AUTO_EDIT_HOLD_MARGIN_SEC = 1
 
 /**
  * The OUTPUT seconds a reference-video run's hold covers — the ONE rule the
- * reservation, every quote of it and the settlement's over-run check read:
+ * reservation, every quote of it and the settlement's over-run check read
+ * (an edit billed on its source clip, {@link editBilledOnSourceClip}, is
+ * billed that clip's seconds instead; this stays the length it may render):
  *
  *  - AUTO duration (the edit shape, `SEEDANCE_VIDEO_EDIT_SHAPE`) with every
  *    reference clip measured, on a model whose output follows its clip
@@ -339,6 +341,47 @@ function declaresAutoReference(provider: string, requestedDuration: unknown, ref
     && isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider)
 }
 
+/**
+ * The models whose DECLARED edit is billed on its source clip (decided
+ * 2026-12-22: Seedance 2.6 Flash): the clip's seconds in and the same seconds
+ * out, whatever length comes back.
+ * The hold, every quote and estimate of it and the charge read
+ * {@link editSourceBilledOutputSec}, so such a run is charged exactly what it
+ * holds: a shorter result is not refunded, a longer one costs no more. Every
+ * other model's edit is charged for the length it delivers. Only the billed
+ * seconds change: the length the run may render, which the steps after it are
+ * quoted on, is still {@link seedance2RefVideoHeldOutputSec}.
+ */
+const EDIT_BILLED_ON_SOURCE_CLIP_PROVIDERS: ReadonlySet<string> = new Set(["seedance-2-6-flash"])
+
+/** Whether a run of `provider` that declares `referenceTaskType` (resolved) is an edit billed on its source clip. */
+export function editBilledOnSourceClip(provider: string | undefined, referenceTaskType: unknown): boolean {
+  return provider !== undefined && EDIT_BILLED_ON_SOURCE_CLIP_PROVIDERS.has(provider)
+    && listedSeedanceTaskType(provider, referenceTaskType) === "edit"
+}
+
+/**
+ * The output seconds an edit billed on its source clip
+ * ({@link editBilledOnSourceClip}) is charged for: its source clip's
+ * (`@video_1`, the one clip such an edit takes) seconds as measured, unrounded,
+ * exactly as the input side counts them ({@link billedInputSeconds}). With the
+ * clip's own seconds on the input side, the run bills twice the clip.
+ * Undefined for any other run.
+ */
+function editSourceBilledOutputSec(provider: string, referenceTaskType: unknown, durationsSec: readonly unknown[]): number | undefined {
+  if (!editBilledOnSourceClip(provider, referenceTaskType)) return undefined
+  return billedInputSeconds(provider, durationsSec.slice(0, 1)).perClip[0] ?? refVideoWorstCaseSecFor(provider)
+}
+
+/**
+ * The OUTPUT seconds a reference-video run is billed for at its hold: an edit
+ * billed on its source clip ({@link editSourceBilledOutputSec}) its clip's
+ * seconds; any other run its held output ({@link seedance2RefVideoHeldOutputSec}).
+ */
+function billedHeldOutputSec(args: Parameters<typeof seedance2RefVideoHeldOutputSec>[0]): number {
+  return editSourceBilledOutputSec(args.provider, args.referenceTaskType, args.durationsSec) ?? seedance2RefVideoHeldOutputSec(args)
+}
+
 /** The Auto-edit hold of {@link seedance2RefVideoHeldOutputSec}, or undefined when the run is not that shape. */
 function autoEditHeldOutputSec(provider: string, requestedDuration: unknown, referenceTaskType: unknown, durationsSec: readonly unknown[]): number | undefined {
   if (!outputFollowsReferenceClip(provider, referenceTaskType)) return undefined
@@ -356,8 +399,9 @@ function autoEditHeldOutputSec(provider: string, requestedDuration: unknown, ref
 /**
  * BASE credits a RESERVATION must hold for a reference-video run, from
  * ALREADY-PROBED durations — the most the run can bill under the hold rule
- * ({@link seedance2RefVideoHeldOutputSec}), since `commit_credits` only ever
- * refunds. Callers that hold a probe result (the routes' duration pre-check
+ * ({@link seedance2RefVideoHeldOutputSec}; an edit billed on its source clip,
+ * that clip's seconds out, {@link editSourceBilledOutputSec}), since
+ * `commit_credits` only ever refunds. Callers that hold a probe result (the routes' duration pre-check
  * stashes one on the request) price through here instead of running a second
  * uncached ffprobe per clip.
  *
@@ -387,7 +431,7 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
   return seedance2RefVideoBaseCredits({
     provider,
     resolution,
-    outputDurationSec: seedance2RefVideoHeldOutputSec({ ...args, durationsSec }),
+    outputDurationSec: billedHeldOutputSec({ ...args, durationsSec }),
     inputVideoDurationSec: totalSec,
     rowBase: args.rowBase,
   })
@@ -428,11 +472,12 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
   const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
   const clipSec = perClip[0]!
-  // HappyWan / Prime are charged the delivered clip's whole seconds, so a
-  // result as long as its source is expected at what the settlement charges
-  // for that length, capped at the same hold (decided 2026-12-10), never at
-  // the row the clip's length rounds to.
-  const renderedSec = !followsClip
+  // An edit billed on its source clip is charged that clip's seconds whatever
+  // it renders: its expected charge is its hold. HappyWan / Prime are charged
+  // the delivered clip's whole seconds, so a result as long as its source is
+  // expected at what the settlement charges for that length, capped at the
+  // same hold (decided 2026-12-10), never at the row the clip's length rounds to.
+  const renderedSec = editSourceBilledOutputSec(provider, args.referenceTaskType, durationsSec) ?? (!followsClip
     ? outputDurationSec
     : billsReferenceVideoInputPart(provider)
       ? inputPartAutoChargedOutputSec(clipSec, seedance2RefVideoHeldOutputSec({
@@ -442,7 +487,7 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
         referenceTaskType: args.referenceTaskType,
         durationsSec,
       }))
-      : clipSec
+      : clipSec)
   return seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec: renderedSec, inputVideoDurationSec: totalSec, rowBase: args.rowBase })
 }
 
@@ -561,7 +606,8 @@ export interface Seedance2RefVideoActualSeconds {
   /** What was rendered: the measured length (Kling 4.0's rounded to the whole second it bills), never capped. */
   deliveredSec: number
   /** `deliveredSec` capped at the hold of an Auto edit or of a declared reference with an automatic
-   *  length — the output seconds the charge bills. */
+   *  length — the output seconds the charge bills; an edit billed on its source clip
+   *  ({@link editBilledOnSourceClip}) that clip's seconds, whatever was delivered. */
   chargedOutputSec: number
   /** The reference clips' seconds, as the run bills them ({@link billedInputSeconds}). */
   inputSec: number
@@ -576,6 +622,11 @@ export interface Seedance2RefVideoActualSeconds {
  * run's recorded provider cost reads the very seconds its charge was measured
  * from.
  *
+ * An edit billed on its source clip ({@link editBilledOnSourceClip}, decided
+ * 2026-12-22) is charged its source clip's seconds from the reservation's own
+ * probe, whatever it delivered: exactly its hold. A delivery far longer than
+ * the length that edit may render logs an `[ALERT]` and changes nothing
+ * ({@link alertSourceBilledEditOverrun}).
  * A delivered clip longer than an Auto edit's hold is charged at the hold
  * (`chargedOutputSec`) and logs the `[ALERT]` naming the job, the held and the
  * delivered seconds (on HappyWan only once it is past the hold by more than a
@@ -606,6 +657,15 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   // (the Auto edit's, a declared reference's, the over-run alert's) reads it;
   // only the input side reads the re-measured clips.
   const heldClipsSec = reserved ?? durationsSec
+  const inputSec = billedInputSeconds(provider, durationsSec).totalSec
+  // An edit billed on its source clip (decided 2026-12-22) is charged that
+  // clip's seconds, read from the reservation's own probe, whatever it
+  // delivered: exactly what it held. A shorter or longer result changes nothing.
+  const onSourceSec = editSourceBilledOutputSec(provider, referenceTaskType, heldClipsSec)
+  if (onSourceSec !== undefined) {
+    alertSourceBilledEditOverrun(args, deliveredSec, onSourceSec, heldClipsSec)
+    return { deliveredSec, chargedOutputSec: onSourceSec, inputSec, measuredSec: measuredOutputSec }
+  }
   const heldSec = autoEditHeldOutputSec(provider, requestedDuration, referenceTaskType, heldClipsSec)
   let chargedOutputSec = deliveredSec
   if (heldSec !== undefined && deliveredSec > heldSec) {
@@ -642,7 +702,7 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
       ? inputPartAutoChargedOutputSec(measuredOutputSec, heldOutputSec)
       : heldOutputSec
   }
-  return { deliveredSec, chargedOutputSec, inputSec: billedInputSeconds(provider, durationsSec).totalSec, measuredSec: measuredOutputSec }
+  return { deliveredSec, chargedOutputSec, inputSec, measuredSec: measuredOutputSec }
 }
 
 /**
@@ -660,6 +720,22 @@ function worstCaseHeldOutputSec(args: Seedance2RefVideoActualArgs, durationsSec:
     referenceTaskType,
     durationsSec,
   })
+}
+
+/**
+ * The over-run alert for an edit billed on its source clip
+ * ({@link editBilledOnSourceClip}). Log only: the charge stays the clip's
+ * seconds. A delivery longer than the length the edit may render (its clip
+ * rounded up plus a second, {@link seedance2RefVideoHeldOutputSec}) by more
+ * than a container's overhang is far more than an edit of that clip, so it is
+ * named with the job, the clip's seconds, that length and what was delivered.
+ */
+function alertSourceBilledEditOverrun(args: Seedance2RefVideoActualArgs, deliveredSec: number, sourceSec: number, durationsSec: readonly unknown[]): void {
+  const boundSec = worstCaseHeldOutputSec(args, durationsSec)
+  if (deliveredSec <= boundSec + CONTAINER_OVERHANG_SEC) return
+  console.error(
+    `[ALERT] [billing] Declared edit delivered far more than its source clip; charging the source clip: job=${args.jobId ?? "unknown"} provider=${args.provider} sourceSec=${sourceSec} boundSec=${boundSec} deliveredSec=${deliveredSec}`,
+  )
 }
 
 /**
