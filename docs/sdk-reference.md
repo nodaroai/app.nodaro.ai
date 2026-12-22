@@ -1739,7 +1739,7 @@ const { data: items } = await client.sessions.items(session.id)
 | Method | Signature | Notes |
 |--------|-----------|-------|
 | `create` | `create(input: CreateSessionInput): Promise<{ data: GenerationSession }>` | `tool` required (`create-image`, …); `projectId?`, `title?`. |
-| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set). |
+| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `get` | `get(id: string): Promise<{ data: GenerationSession }>` | |
 | `update` | `update(id: string, input: UpdateSessionInput): Promise<{ data: GenerationSession }>` | `title` (`null` = untitled), `archived`, `coverJobId` (one of the session's items, 404 otherwise; `null` = automatic). The project cannot change. |
 | `delete` | `delete(id: string): Promise<{ success: true }>` | Its jobs are kept, and stay in every other session holding them. |
@@ -2046,6 +2046,14 @@ interface ListJobsParams {
   cursor?: string                    // the previous page's `next`
 }
 ```
+
+For video history, pass `videoHistory` (`video`, `remake` or `both`) to the jobs list
+with the session job `type` slugs. This includes matching session jobs **and**
+completed MCP, API, SDK and CLI jobs with a video URL. Remake includes
+`cast-swap` and edits with origin `video-remake`. Use `source` to narrow the
+result. A named project requires a live link. `projectId=none` also includes
+unfiled results. Use `inSession=false` alone for unfiled results. Omit
+`inSession=true` in this mode.
 
 Your jobs, newest first (`GET /v1/jobs`), cursor-paginated (`limit` ≤ 100;
 pass `next` back as `cursor`). `status` takes one status or a list (a job

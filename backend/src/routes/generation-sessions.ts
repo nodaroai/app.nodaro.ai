@@ -15,6 +15,7 @@
  * and personal-key callers own their rows. A personal key limited to some
  * workflows reaches none of these routes (undeclared = refused).
  */
+import { videoSessionPreviews } from "../lib/video-session-previews.js"
 import type { FastifyInstance } from "fastify"
 import { supabase } from "../lib/supabase.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
@@ -102,12 +103,16 @@ export async function generationSessionRoutes(app: FastifyInstance) {
     const { data, error } = await query
     if (error) return sendInternalError(reply, req, error, "Failed to list sessions")
     const rows = (data ?? []) as SessionRow[]
-    const previews = await loadPreviews(rows, userId)
+    const [previews, video] = await Promise.all([
+      loadPreviews(rows, userId),
+      videoSessionPreviews(rows.filter(row => row.tool === "create-video"), userId),
+    ])
+    if (video.error) return sendInternalError(reply, req, video.error, "Failed to list video sessions")
     if (previews.error) return sendInternalError(reply, req, previews.error, "Failed to list sessions")
 
     const last = rows[rows.length - 1]
     return {
-      data: rows.map((r) => toSessionResponse(r, previews.data.get(r.id) ?? EMPTY_PREVIEW)),
+      data: rows.map((r) => ({ ...toSessionResponse(r, previews.data.get(r.id) ?? EMPTY_PREVIEW), videoModes: video.modes.get(r.id) })),
       next: rows.length === limit && last ? encodeCursor({ at: last.created_at, id: last.id }) : null,
     }
   })

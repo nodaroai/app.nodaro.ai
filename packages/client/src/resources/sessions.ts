@@ -8,6 +8,8 @@ import type { Job } from "./jobs.js"
  * there ({@link SessionsResource.moveItems}) or import a copy of the link.
  */
 export interface GenerationSession {
+  /** Counts and covers per mode when listing create-video sessions. */
+  videoModes?: Record<"video" | "remake", { itemCount: number; removedCount: number; previewUrls: string[] }>
   id: string
   /** Null when the session has no project, or its project was deleted. */
   projectId: string | null

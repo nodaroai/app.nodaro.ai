@@ -219,6 +219,7 @@ openApiRegistry.registerPath({
         .enum(["true", "false"])
         .optional()
         .describe("`false`: the jobs no session holds now (General), whatever session they were born in. `true`: the jobs at least one session holds."),
+      videoHistory: z.enum(["video", "remake", "both"]).optional().describe("Session type slugs plus completed MCP, API, SDK and CLI videos. General includes unfiled results. Requires type, incompatible with inSession=true."),
       withSessions: z
         .enum(["true", "false"])
         .optional()

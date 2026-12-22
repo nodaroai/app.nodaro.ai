@@ -13,7 +13,9 @@ import {
   updateSessionBody,
 } from "../lib/generation-sessions-schemas.js"
 
+const ModePreview = z.object({ itemCount: z.number().int(), removedCount: z.number().int(), previewUrls: z.array(z.string()) })
 const Session = z.object({
+  videoModes: z.object({ video: ModePreview, remake: ModePreview }).optional().describe("Separate counts and covers on listed create-video sessions."),
   id: z.string().uuid(),
   projectId: z.string().uuid().nullable().describe("Fixed at creation. Null when the session has no project, or its project was deleted."),
   title: z.string().nullable().describe("Null = untitled; a UI may fall back to the first prompt."),

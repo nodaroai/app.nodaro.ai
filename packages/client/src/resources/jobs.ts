@@ -404,7 +404,7 @@ export interface ListJobsParams {
   /** One status or several (a job matching any of them). An unknown status is a 400. */
   status?: JobStatus | readonly JobStatus[]
   /** Exact match on `input_data.type` — the route that created the job
-   *  (`"llm-structured"`, `"video-analysis"`, …). One value or several (up to 20). */
+   *  (`"llm-structured"`, `"video-analysis"`, …). One value or several (up to 50). */
   type?: string | readonly string[]
   /** Exact match on `input_data.origin` — the client app that sent it. */
   origin?: string
@@ -430,6 +430,8 @@ export interface ListJobsParams {
   inSession?: boolean
   /** `true`: each job carries `sessions`, the sessions that hold it now. */
   withSessions?: boolean
+  /** Include completed programmatic video results alongside the session type slugs. */
+  videoHistory?: "video" | "remake" | "both"
   /** Page size, 1–100 (server default 50). */
   limit?: number
   /** The previous page's `next`. */

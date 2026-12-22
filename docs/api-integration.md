@@ -1282,7 +1282,7 @@ curl -s "$BASE/v1/sessions/$SESSION/items" -H "Authorization: Bearer $TOKEN"
 | Route | What it does |
 |-------|--------------|
 | `POST /v1/sessions` | Create. Body: `tool` (required — lowercase letters, digits and dashes, at most 40), `projectId?` (one of your projects), `title?` (at most 200). |
-| `GET /v1/sessions` | Your sessions, newest first. Query: `projectId` (`none`: the sessions with no project), `tool`, `includeArchived=true`, `limit` (1–100, default 50), `cursor`. Each carries `itemCount` (its live items), `removedCount` (its items in the Trash), `coverJobId` and up to four `previewUrls`: the cover's image first when one is set, then its newest completed items. |
+| `GET /v1/sessions` | Your sessions, newest first. Query: `projectId` (`none`: the sessions with no project), `tool`, `includeArchived=true`, `limit` (1–100, default 50), `cursor`. Each carries `itemCount` (its live items), `removedCount` (its items in the Trash), `coverJobId` and up to four `previewUrls`: the cover's image first when one is set, then its newest completed items.  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `GET /v1/sessions/:id` | One session. |
 | `PATCH /v1/sessions/:id` | `title` (`null` = untitled), `archived`, and `coverJobId`: one of the session's items to lead its previews (`404` if it is not an item of this session), or `null` to go back to automatic. A session's **project is fixed** at creation. |
 | `DELETE /v1/sessions/:id` | Deletes the session and its links. Its jobs are kept, and stay in every other session that holds them. |
@@ -1306,6 +1306,14 @@ moves to another project by moving into one of its sessions
 
 `GET /v1/jobs` and `GET /v1/trash` accept up to 50 distinct job types in
 `type`, comma-separated or repeated. A job matching any listed type qualifies.
+
+For video history, pass `videoHistory` (`video`, `remake` or `both`) to the jobs list
+with the session job `type` slugs. This includes matching session jobs **and**
+completed MCP, API, SDK and CLI jobs with a video URL. Remake includes
+`cast-swap` and edits with origin `video-remake`. Use `source` to narrow the
+result. A named project requires a live link. `projectId=none` also includes
+unfiled results. Use `inSession=false` alone for unfiled results. Omit
+`inSession=true` in this mode.
 
 **Where a job is now:** `GET /v1/jobs` takes `projectId=<id>` (the jobs a
 session of that project holds now), `projectId=none` (the jobs a session with
