@@ -3426,6 +3426,8 @@ export type PluginLlmMeteredResult<T> =
   | { ok: false; message: string; usage: PluginLlmMeteredUsage }
 
 export interface PluginLlmToolkit {
+  /** Deployment-funded visual pass on an already paid speech read. */
+  remixShots?(input: { system: string; text: string; imageUrls: string[] }): Promise<{ text: string } | "blocked" | null>
   /**
    * Is `modelId` an LLM this host can serve — answered from the HOST's live
    * registry (canonical ids and their dash-form/slug aliases, `getLlmModel`).
@@ -7764,6 +7766,10 @@ export type PluginAlternateRoutePoll =
   | { state: "unreadable" }
 
 export interface PluginAlternateRoutesService {
+  /** The internal frame-sheet writer, only on deployments that selected it. */
+  remixShots?(input: {
+    model: "gpt-6.2-sol"; system: string; text: string; images: string[]; maxTokens: number
+  }): Promise<{ text: string; usage: { inputTokens: number; outputTokens: number }; providerCost: number } | "blocked" | null>
   /** Optional one-shot recovery for a worker's photo labels after the direct account refused. */
   photoLabels?(input: {
     model: "gemini-3.8-flash"; system: string; text: string; images: string[]; maxTokens: number

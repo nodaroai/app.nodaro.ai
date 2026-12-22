@@ -1,3 +1,5 @@
+import { isRemixShotChild } from "../lib/job-submission-context.js"
+import { completeRemixShots, RemixRefusal } from "../lib/remix-shot-writer.js"
 import { LLM_ROUTE_REQUEST_TIMEOUT_MS, extendSocketTimeout } from "../lib/llm-route-timeout.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { maybeProxyLlmRouteToCloud, maybeProxyLlmStreamToCloud, shouldProxyLlmToCloud } from "../lib/cloud-llm-proxy.js"
@@ -346,11 +348,12 @@ async function completeMetered(jobId: string, reserve: MeteredReserve, spend: Ll
  * the sentence the person reads: `message`, with the charge stated only when
  * the settle confirmed it (`meteredFailureMessage`). Never throws.
  */
-async function failMetered(jobId: string, reserve: MeteredReserve, spend: LlmSpend, recorded: boolean, err: unknown, message: string): Promise<string> {
+async function failMetered(jobId: string, reserve: MeteredReserve, spend: LlmSpend, recorded: boolean, err: unknown, message: string, onRefund?: () => void): Promise<string> {
   if (!recorded) return message
   try {
     const settled = await settleLlmJob(jobId, reserve, spend)
     if (settled.outcome === "unsettled") return message
+    if (settled.outcome === "refunded") onRefund?.()
     const shown = meteredFailureMessage(err, message, settled)
     await markJobFailed(jobId, { error_message: shown })
     return shown
@@ -506,13 +509,18 @@ export async function llmChatRoutes(app: FastifyInstance) {
         const spend = new LlmSpend()
         let response: LlmResponse
         try {
-          response = await withFileLinks(job.id, request, links.plan, sent => completeWithLabelRecovery(req, sent, llmComplete))
+          response = await withFileLinks(job.id, request, links.plan, sent => completeRemixShots(req, sent, input => completeWithLabelRecovery(req, input, llmComplete)))
         } catch (err) {
           const message = isMediaNotRead(err) ? MEDIA_NOT_READ_MESSAGE : userFacingMessage(err, "LLM API call failed")
           const recorded = addCallToSpend(spend, llmModel, request, { error: err })
           await recordMeteredJobOutput(job.id, { error: message }, billedEvidence(spend, billedProviderCost(err)))
-          const shown = await failMetered(job.id, reserve, spend, recorded, err, message)
-          return reply.status(502).send({ error: { code: isMediaNotRead(err) ? MEDIA_NOT_READ_CODE : llmErrorCode(err), message: shown } })
+          let refunded = false
+          const shown = await failMetered(job.id, reserve, spend, recorded, err, message, () => { refunded = true })
+          const code = isMediaNotRead(err) ? MEDIA_NOT_READ_CODE : err instanceof RemixRefusal ? err.code : llmErrorCode(err)
+          // Only the trusted audio reader may use a confirmed refund to meter a visual read instead.
+          return reply.status(502).send({ error: { code, message: shown,
+            ...(refunded && isRemixShotChild(req, "remixAudio") ? { refunded: true } : {}),
+          } })
         }
         // Outside the call's catch: a ledger error is never read as a provider failure.
         const recorded = addCallToSpend(spend, llmModel, request, { response })
@@ -537,7 +545,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
       await markProviderCallStart(job.id, "anthropic-sync")
 
       try {
-        const response = await withFileLinks(job.id, request, links.plan, sent => completeWithLabelRecovery(req, sent, llmComplete))
+        const response = await withFileLinks(job.id, request, links.plan, sent => completeRemixShots(req, sent, input => completeWithLabelRecovery(req, input, llmComplete)))
 
         const generatedText = response.text
 
@@ -587,7 +595,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
         }
 
         return reply.status(502).send({
-          error: { code: isMediaNotRead(err) ? MEDIA_NOT_READ_CODE : llmErrorCode(err), message },
+          error: { code: isMediaNotRead(err) ? MEDIA_NOT_READ_CODE : err instanceof RemixRefusal ? err.code : llmErrorCode(err), message },
         })
       }
     },
