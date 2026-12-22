@@ -64,9 +64,14 @@ function withLyrics(prose: string, lines: string[]) {
   let offset = 0
   let text = ""
   for (const quote of vocalQuotes(prose, true)) {
-    const index = remaining.findIndex(line => key(line) === key(quote.words))
+    const words = key(quote.words)
+    let index = remaining.findIndex(line => key(line) === words)
+    // A writer can put the sentence's comma inside the closing quote.
+    // Prefer a verbatim match when the recorded line itself ends in a comma.
+    const addedComma = index < 0 && words.endsWith(",")
+    if (addedComma) index = remaining.findIndex(line => key(line) === words.slice(0, -1))
     if (index < 0) continue
-    text += prose.slice(offset, quote.start) + remaining[index]
+    text += prose.slice(offset, quote.start) + remaining[index] + (addedComma ? "," : "")
     offset = quote.end
     remaining.splice(index, 1)
   }
@@ -102,8 +107,9 @@ function actionClause(scene: Scene, categories: Map<string, Category>) {
   if (!actor || actor.index === undefined) return
   const before = text.slice(0, actor.index).trim()
   if (before && !/[,:;.!?]$/.test(before)) return
+  // A time like 0.5s or .5s can precede another action and its required nouns.
   const action = text.slice(actor.index)
-    .split(/\s+(?:as|while|before|until) (?:the )?(?:camera|lens)\b|[.!?;\n]/i, 1)[0]!.trim().replace(/,$/, "")
+    .split(/\s+(?:as|while|before|until) (?:the )?(?:camera|lens)\b|[!?;\n]|\.(?!\d)/i, 1)[0]!.trim().replace(/,$/, "")
   const predicate = action.slice(actor[0].length).trim()
   if (action.length > 320 || !/^(?:[a-z]+ly )?[a-z]{2,}s\b/.test(predicate) ||
       /\b(?:is|was|has|wears|appears|looks like|camera|lens|zoom|lighting|grade|mood|cut to|frame fills)\b/i.test(predicate)) return
