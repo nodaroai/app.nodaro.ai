@@ -1,5 +1,33 @@
 # @nodaro/prompts
 
+## 1.67.0
+
+### Minor Changes
+
+- cb14fa8: Add Muse Video 2.0 (`muse-video-2`) to the model catalog: 720p video with sound, 4-30 seconds or an automatic length, up to 20 reference images, 5 reference videos and 5 audio clips named `@Image1` / `@Video1` / `@Audio1`, and a start frame that guides the clip as a reference image. Its prompt guidance and reference wording join `@nodaro/prompts`.
+- 69c4b5c: Add three models served only by a route (`routeOnly`) to the model catalog: Seedance 2.6 (`seedance-2-6`: 4-30 seconds at 720p, 1080p or 4K, text, frames or up to 30 / 10 / 10 references), Seedance 2.6 Flash (`seedance-2-6-flash`: 720p or 1080p, up to 10 / 5 / 5 references, plus an edit of one clip and Extend Video as `seedance-2-6-flash-extend`) and Muse Image 2 (`muse-image-2`, with its edit `muse-image-2-i2i`: 1K or 2K in eleven ratios, up to 10 reference images). A reference-video run of either Seedance 2.6 model is billed on at least 5/3 of its output seconds (`REF_VIDEO_MIN_BILLED_OUTPUT`, `refVideoMinBilledSec`). Seedance 2.6 Flash Extend is priced per exact second: its rate rows are the price of 2,000 seconds (`seedance-2-6-flash-extend:<resolution>:per-2000s`, whole-run ids `…:per-2000s:<billed seconds ÷ 2000>u`), and the seconds a provider's extend row prices are `seedanceExtendRateSeconds(provider)` (`SEEDANCE_EXTEND_RATE_SECONDS_BY_PROVIDER`; two on every other provider). `VIDEO_REF_LIMITS_BY_PROVIDER` rows gain `audioNeedsVisual` (set on both Seedance 2.6 models): reference audio, or a voiced run's dialogue track, needs a frame, a reference image or a reference video beside it. A reference-video run of either that does not declare an edit renders its requested length (`refVideoRunRendersRequestedLength` answers true for them), so it is held and priced on that length, not its longest clip's. Catalog entries gain `pictureOnlyAspectRatios` (set on both Seedance 2.6 models: `{ adaptive: "16:9" }`): a ratio a model renders in the shape of a picture the run sends (a start or end frame, or a reference image), with the ratio a run that sends none is made at. `pictureOnlyAspectRatioAt(provider, ratio, pictured)` and `videoRunSendsPicture({ frame, referenceImages })` read it, and `videoAspectRatioThatRenders`, `normalizeModelInput` (context `pictured`) and `normalizeVideoRequestParams` (input `pictured`) apply it when told the run sends no picture; a caller that does not say keeps the ratio. Muse Image 2's edit joins `IMAGE_EDIT_PROVIDERS` (Edit Image, `POST /v1/edit-image`). Seedance 2.6 Flash is open on free credits; Seedance 2.6 is not. Their prompt guidance and wizard rows join `@nodaro/prompts`.
+
+### Patch Changes
+
+- 424c4cf: The prompt wizard's HappyWan Prime and HappyWan Prime Extend descriptions mention 4K (HDR and the UHD / DCI frames at 4K; Extend at 4K on a 4K source).
+- 819f094: Muse Video 2.0 Extend is offered again (decided 2026-12-20). Its answer can be the new seconds alone or the clip it was sent followed by the new seconds; the platform reads which from the answer's opening frames and joins only the new seconds onto the whole source, so nothing plays twice and none of the source is replaced. `@nodaro/shared/models` adds `isModelWithdrawn`, `modelWithdrawnMessage` and `WITHDRAWN_MODEL_IDS`: a model listed there is offered nowhere and refused before anything is held. None is listed today. The Muse Video 2.0 prompt guidance in `@nodaro/prompts` tells a writer to describe only what happens next.
+- 59df39f: Muse Video 2.0 joins Extend Video as `muse-video-2-extend`: a 4–30 s continuation (default 10 s) of any video's last 10 seconds at 720p, always with sound, charged per second added at the generation's own per-second price (the seconds sent are not charged). It follows the prompt: describing a new subject or place can start a new shot. New in `@nodaro/shared`: the `MODEL_CATALOG` entry, `MUSE_VIDEO_2_EXTEND_PROVIDER` and `isMuseVideo2ExtendProvider` (`/models`), and `MUSE_EXTEND_BILLS_SOURCE_SECONDS` and `MUSE_EXTEND_MIN_SOURCE_SEC` (`/credits`); the id is in `EXTEND_VIDEO_PROVIDERS` and `TAIL_EXTEND_PROVIDERS`, and `tailExtendCreditId` prices it as `muse-video-2-extend:720p:per-2s:<units>u`, units = seconds added ÷ 2. `@nodaro/prompts`: its prompt-wizard description and a Continuing-a-clip section in Muse Video 2.0's prompt doctrine.
+- a9db0eb: The prompt wizard's Seedream 5.5 description lists its 3K size.
+- Updated dependencies [5e6b342]
+- Updated dependencies [7905eee]
+- Updated dependencies [59df39f]
+- Updated dependencies [424c4cf]
+- Updated dependencies [819f094]
+- Updated dependencies [819f094]
+- Updated dependencies [59df39f]
+- Updated dependencies [cb14fa8]
+- Updated dependencies [52c457a]
+- Updated dependencies [d487b3e]
+- Updated dependencies [69c4b5c]
+- Updated dependencies [fcc6d82]
+- Updated dependencies [a9db0eb]
+  - @nodaro/shared@3.93.0
+
 ## 1.66.0
 
 ### Minor Changes

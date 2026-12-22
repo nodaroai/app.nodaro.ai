@@ -1,5 +1,54 @@
 # @nodaro/cli
 
+## 1.60.0
+
+### Minor Changes
+
+- 52c457a: `nodaro media split-layers --model nano-banana-3` takes `--num-layers` (3 to 6 with the background, or auto) and `--layer-prompt` (repeat it 3 to 6 times, the background first), checked before the request is sent.
+
+### Patch Changes
+
+- 5e6b342: Offer Lite and Smart for video analysis and document how to turn selected shots into timed prompts.
+- 5348557: `nodaro media split-layers --model nano-banana-3` takes no aspect ratio: with one set, the model returned only the background and no layers, so every image keeps the picture's own shape.
+- 57aa587: Update Still to Video help to describe pricing by audio duration and resolution.
+- Updated dependencies [5e6b342]
+- Updated dependencies [7905eee]
+- Updated dependencies [7905eee]
+- Updated dependencies [59df39f]
+- Updated dependencies [424c4cf]
+- Updated dependencies [424c4cf]
+- Updated dependencies [424c4cf]
+- Updated dependencies [819f094]
+- Updated dependencies [819f094]
+- Updated dependencies [59df39f]
+- Updated dependencies [cb14fa8]
+- Updated dependencies [52c457a]
+- Updated dependencies [52c457a]
+- Updated dependencies [191ecd1]
+- Updated dependencies [d487b3e]
+- Updated dependencies [69c4b5c]
+- Updated dependencies [321261c]
+- Updated dependencies [6b4b8d1]
+- Updated dependencies [54cce1a]
+- Updated dependencies [c79ac39]
+- Updated dependencies [9555167]
+- Updated dependencies [175c218]
+- Updated dependencies [fcc6d82]
+- Updated dependencies [fcc6d82]
+- Updated dependencies [a9db0eb]
+- Updated dependencies [a9db0eb]
+- Updated dependencies [5348557]
+- Updated dependencies [0e38534]
+- Updated dependencies [57aa587]
+- Updated dependencies [8a6eb13]
+- Updated dependencies [fc182dc]
+- Updated dependencies [fc182dc]
+- Updated dependencies [0069982]
+- Updated dependencies [0069982]
+  - @nodaro/shared@3.93.0
+  - @nodaro/sdk@2.97.0
+  - @nodaro/prompts@1.67.0
+
 ## 1.59.0
 
 ### Minor Changes
