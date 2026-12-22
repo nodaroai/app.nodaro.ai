@@ -240,8 +240,11 @@ describe("auto video duration option", () => {
   it("rides LAST on every model that declares the capability, so options[0] stays a real length", async () => {
     const { VIDEO_DURATION_OPTIONS, getVideoModelCapabilitiesTooltip } = await import("../model-options")
     const { MODEL_CATALOG, VIDEO_DURATION_AUTO } = await import("@nodaro/shared/model-catalog")
-    const capable = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true)
+    const { offersAutoLengthGeneration } = await import("@nodaro/render-rules")
+    // A model served only by a route declares Auto for its edit alone (Seedance 2.6 Flash): no route takes a generation at Auto.
+    const capable = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true && offersAutoLengthGeneration(id))
     expect(capable.length).toBeGreaterThan(0)
+    expect(Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true && !offersAutoLengthGeneration(id))).toEqual(["seedance-2-6-flash"])
     for (const id of capable) {
       const options = VIDEO_DURATION_OPTIONS[id]!
       expect(options.at(-1), id).toEqual({ value: VIDEO_DURATION_AUTO, label: "Auto" })

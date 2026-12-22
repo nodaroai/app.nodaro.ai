@@ -965,7 +965,12 @@ its reference videos' seconds, since there is no default request to mirror. The
 row's length must be the model's own `defaultDuration`, so an unset length is
 asked at the length it is priced at. The catalog check fails a video model
 without a row, a row for any other id, and a mode the route send does not carry
-yet (a video edit, an extend, an upscale) until its send is built. It also fails
+(a lip sync, an upscale) until its send is built. The sends carry text and image
+to video, a video edit (`v2v`, the clip as reference video 1 with the edit
+declared) and image to image; an Extend Video entry (an entry whose only mode is
+`extend`, such as `seedance-2-6-flash-extend`) is named by exactly one row's
+`extendId`, whose model generates its new seconds, and is priced on its own rows
+as that model's `extend` price head (`routedPriceHeadOf`). It also fails
 a model that offers a setting its route request has no field for (a seed
 without `noSeed`, a frame rate, HDR, web search, a set of several images)
 (`routeOnlyLeverCatalogIssues`, backend `lib/route-only-levers.ts`).
@@ -988,11 +993,22 @@ like any other model. It never counts as a model restriction
 (`modelRestrictionConfigured` stays off).
 
 **What it is run on.** Its runs are held only on the steps its route send
-carries: text and image to video (and a voiced video, for a model that takes
-its dialogue track as reference audio), a picture and a picture from pictures.
-Every other step is refused before anything is held (`422
-route_cannot_take_request`, `reason: "step_not_offered"`): a lip sync, an
-extend, an edit, a Generate Video Pro or Edit Video Pro run, a character's,
+carries (`ROUTE_ONLY_JOB_TYPES`, `routeOnlyRunsOnJobType`): text and image to
+video (and a voiced video, for a model that takes its dialogue track as
+reference audio), a video edit for a model that lists `edit` in its
+`referenceTaskTypes` (run on the text-to-video lane with the clip as its
+reference video, as every Seedance edit is), Extend Video for an extend entry
+(and for nothing else), a picture, a picture from pictures and a picture edit
+(`POST /v1/edit-image` naming the model's edit id, `muse-image-2-i2i`, at the
+same price as on Modify Image; its ratio its send names as the request's own
+ratio, an unset one the listed ratio nearest the source, as on Modify Image).
+A saved Edit Image node naming such a model loads as Modify Image on both
+engines (`retiredEditImageNodeType`, `@nodaro/render-rules`), so a workflow
+runs it as a picture from pictures. A length the model
+does not pick is refused (`reason: "size_or_length"`): Auto on any run but an
+edit, whose length is its clip's. Every other step is refused before anything
+is held (`422 route_cannot_take_request`, `reason: "step_not_offered"`): a lip
+sync, an edit lane of its own, a Generate Video Pro or Edit Video Pro run, a character's,
 object's, creature's or location's picture, a hold no route admission sees (a
 metered hold, a step a pack covers), and a plugin's own picture render, which
 fails at once (`backend/src/lib/route-only-gate.ts`, asked by the run routes'
@@ -1020,6 +1036,12 @@ into the prompt as the default request folds it, on both sides. A setting the
 model offers that its route request has no field for is refused before the hold
 (`reason: "setting_not_offered"`, its answer naming the setting in `setting`);
 a key no rule knows fails the run at the send instead of being sent unjudged.
+A model whose route takes no reference audio alone (`audioNeedsVisual` on its
+reference limits: Seedance 2.6 and 2.6 Flash) has a run that would send audio
+with nothing to see refused the same way before the hold: reference audio with
+no frame, reference image or clip, or a voiced run with no picture, whose
+dialogue track would be its only reference (the voiced send carries no end
+frame). The workflow estimate reads the node's wiring for it.
 
 **Its price.** A run is held exactly as any model's default run, at the
 model's own platform price; then the platform-priced admission above asks the
@@ -1035,7 +1057,10 @@ since there is no default run to fall back to.
 
 **Its send.** The provider router hands every call that names such a model to
 the route-only provider (`providers/route-only`), by the flag, and never walks
-a provider chain for it. The video request is built straight from the call, with
+a provider chain for it. An Extend Video run sends its new seconds as a call of
+the entry's model (the extend recipe's `genModel`) with the tail as its
+reference video and the extend declared, at the clip's own frame (`adaptive`).
+A reference task type the model does not list is never sent. The video request is built straight from the call, with
 its settings judged by the table above, unset settings filled from the model's
 row with the length its price names, the voiced reading admission made (only
 the voiced-video lane's first send carries the dialogue track) and frames and

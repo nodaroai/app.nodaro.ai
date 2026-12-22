@@ -5122,7 +5122,7 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 
 `video-to-video` takes `VideoToVideoParams`: `videoUrl` (required), `prompt`,
 `provider` (`wan`, `wan-flash`, `wan-videoedit`, `luma-modify`,
-`happyhorse-edit`, a Seedance edit model, `seedance-2-5` or `seedance-2-5-flash`, or a
+`happyhorse-edit`, a Seedance edit model, `seedance-2-5`, `seedance-2-5-flash` or `seedance-2-6-flash`, or a
 HappyWan edit model, `happywan` or `happywan-prime`), `duration`
 (`"5"` | `"10"`), `resolution`, `audio`, `multiShots`, `aspectRatio`, `seed`,
 `referenceImageUrl`, `negativePrompt`, `videoEditDuration`, `audioSetting`,

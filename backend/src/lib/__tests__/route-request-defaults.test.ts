@@ -11,6 +11,7 @@ import {
   routeDraftOffered,
   routeRequestDefaultsOf,
   routeRequestSettings,
+  isRouteOnlyModel,
 } from "@nodaro/render-rules"
 import { kling45Request } from "../../providers/kie/kling45.js"
 import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
@@ -56,7 +57,9 @@ const ADAPTER_SENDS: Readonly<Record<string, RouteRequestDefaults>> = {
 }
 
 describe("what a routable model's request asks when a setting is unset", () => {
-  it.each(ROUTABLE_VIDEO_MODELS)("%s matches the default provider's own request on both lanes", (model) => {
+  // A model served only by a route has no default provider to match: what it asks is its row's
+  // (ROUTE_ONLY_VIDEO_ROUTES, held in route-only-catalog.test.ts).
+  it.each(ROUTABLE_VIDEO_MODELS.filter((m) => !isRouteOnlyModel(m)))("%s matches the default provider's own request on both lanes", (model) => {
     const asks = routeRequestDefaultsOf(model)
     const adapter = ADAPTER_SENDS[model]
     // Check the actual request even when both lane declarations also supply defaults.

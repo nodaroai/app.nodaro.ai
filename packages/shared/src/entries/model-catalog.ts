@@ -170,6 +170,8 @@ export {
   resolutionsAtAspectRatio,
   resolutionAtAspectRatio,
   videoAspectRatioThatRenders,
+  pictureOnlyAspectRatioAt,
+  videoRunSendsPicture,
   videoEditResolutions,
 } from "../model-catalog.js"
 export type {

@@ -1199,7 +1199,9 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
       // charged. Asked here of the run, every graph it nests and every
       // component it runs (read only when the rest prices clean), with the
       // run's overrides already merged (a model an override sets is the one it runs).
-      // The components the run runs, read once for every check below that needs them.
+      // The components the run runs, read once for every check below that needs them, and only for a
+      // run with a sub-workflow or a component node (`componentRunGraphs`): a run with neither, which
+      // nests no graph either, reads nothing more (decided 2026-12-21, so no refusal before a hold is lost).
       let componentGraphsRead: ReturnType<typeof componentRunGraphs> | undefined
       const componentGraphs = () => (componentGraphsRead ??= componentRunGraphs(runNodes, edges, subWorkflowOwnerId(ctx)))
       const unpricedLlm = await unpricedLlmRunPreflight(runNodes.map((n) => n.id), nodes, edges, nestedGraphs, componentGraphs)

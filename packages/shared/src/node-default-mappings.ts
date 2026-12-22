@@ -191,6 +191,9 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   // Seedream 5 Flash's lever is size (sent as KIE `size`), flat-priced — resolution-style.
   "seedream-5-flash":     { field: "resolution", values: { low: "1K", mid: "2K", high: "2K" } },
   "seedream-5-flash-i2i": { field: "resolution", values: { low: "1K", mid: "2K", high: "2K" } },
+  // Muse Image 2 (and its edit): 1K or 2K at one price, served only by a route.
+  "muse-image-2":         { field: "resolution", values: { low: "1K", mid: "2K", high: "2K" } },
+  "muse-image-2-i2i":     { field: "resolution", values: { low: "1K", mid: "2K", high: "2K" } },
   // MiniMax H3 Image: 1K and 2K cost the same, 2K is its default.
   "minimax-h3-image":     { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   "minimax-h3-image-i2i": { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
@@ -218,6 +221,9 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "seedance-2-5":        { field: "resolution", values: { low: "480p", mid: "720p", high: "1080p" } },
   // Seedance 2.5 Flash — 480p / 720p only, so "high" stays at 720p.
   "seedance-2-5-flash":  { field: "resolution", values: { low: "480p", mid: "720p", high: "720p" } },
+  // Seedance 2.6 (720p / 1080p / 4K) and 2.6 Flash (720p / 1080p), served only by a route.
+  "seedance-2-6":        { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
+  "seedance-2-6-flash":  { field: "resolution", values: { low: "720p", mid: "720p", high: "1080p" } },
   // Wan 3.0 family — 480p / 720p / 1080p (lowercase catalog spellings; the
   // uppercase KIE wire form is produced only by normalizeWan3Resolution).
   "wan-3":               { field: "resolution", values: { low: "480p", mid: "720p", high: "1080p" } },

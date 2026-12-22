@@ -40,7 +40,8 @@ vi.mock("@nodaro/shared/model-catalog", async (importOriginal) => {
 vi.mock("@/lib/image-source-size.js", () => ({ probeImageDisplaySize: vi.fn(async () => undefined) }))
 
 import { _resetPluginServicesForTests, setPluginServices } from "../private-plugins/services-registry.js"
-import type { PluginHouseModelsService } from "../private-plugins/types.js"
+import type { PluginAlternateRoutesService, PluginHouseModelsService } from "../private-plugins/types.js"
+import { routeServingEveryRouteOnlyModel } from "../../__tests__/helpers/route-only-fixture.js"
 import {
   HOUSE_MODELS_SERVED_FAILURE_TTL_MS,
   HOUSE_MODELS_SERVED_TTL_MS,
@@ -58,6 +59,7 @@ import {
   HouseModelsTemporarilyUnavailableError,
   houseRuleWithholdsAModel,
   ownLabelModelIds,
+  pluginOnlyModelIds,
   resetOwnLabelModelIdsForTests,
   servesEveryHouseModel,
 } from "../house-models-served.js"
@@ -225,15 +227,21 @@ describe("(e) a house model the node does not name", () => {
   })
 
   it("servesEveryHouseModel: known from the loaded plugin, or from a held answer — never asked for", async () => {
+    // "Every house model" is every model only a plugin serves: the own-label ones and those
+    // served only by a route (`pluginOnlyModelIds`), so a route that serves the latter is loaded too.
+    const routes = routeServingEveryRouteOnlyModel() as unknown as PluginAlternateRoutesService
     // The plugin process.
-    setPluginServices({ houseModels: { ...fakeService(), ids: () => [ID] } })
+    setPluginServices({ houseModels: { ...fakeService(), ids: () => [ID] }, alternateRoutes: routes })
     expect(servesEveryHouseModel()).toBe(false)
-    // Every own-label model: the fixture and the shipped catalog's own.
+    // Every own-label model, the fixture and the shipped catalog's own, but no route: the
+    // models served only by a route are still withheld.
     setPluginServices({ houseModels: { ...fakeService(), ids: () => [...ownLabelModelIds()] } })
+    expect(servesEveryHouseModel()).toBe(pluginOnlyModelIds().size === ownLabelModelIds().size)
+    setPluginServices({ houseModels: { ...fakeService(), ids: () => [...ownLabelModelIds()] }, alternateRoutes: routes })
     expect(servesEveryHouseModel()).toBe(true)
     // The orchestrator: no answer yet is not knowing — and reading it starts no ask.
     _resetPluginServicesForTests()
-    const ask = vi.fn(async () => [...ownLabelModelIds()])
+    const ask = vi.fn(async () => [...pluginOnlyModelIds()])
     setHouseModelsServedSource(ask)
     expect(servesEveryHouseModel()).toBe(false)
     expect(ask).not.toHaveBeenCalled()
@@ -245,8 +253,12 @@ describe("(e) a house model the node does not name", () => {
   it("the house rule counts as a model restriction only while a house model is not known to be served", async () => {
     setPluginServices({ houseModels: { ...fakeService(), ids: () => [] } })
     expect(houseRuleWithholdsAModel()).toBe(true)
-    // Every house model of the catalog served (the fixture and the shipped ones).
-    setPluginServices({ houseModels: { ...fakeService(), ids: () => [...ownLabelModelIds()] } })
+    // Every house model of the catalog served (the fixture and the shipped ones), and every
+    // model served only by a route (`pluginOnlyModelIds`).
+    setPluginServices({
+      houseModels: { ...fakeService(), ids: () => [...ownLabelModelIds()] },
+      alternateRoutes: routeServingEveryRouteOnlyModel() as unknown as PluginAlternateRoutesService,
+    })
     expect(houseRuleWithholdsAModel()).toBe(false)
   })
 })

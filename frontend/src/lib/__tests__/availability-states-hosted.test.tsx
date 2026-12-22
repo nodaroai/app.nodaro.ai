@@ -5,7 +5,7 @@
  * (`GET /v1/surface/availability`): while it is awaited (also the whole visit of
  * a page that never asks: a published app, a signed-out visitor), after a read
  * of it that failed, and once it has answered. Nothing is withheld before an
- * answer but a house model, and the readers that wait for the answer keep
+ * answer but a house model or a model served only by a route, and the readers that wait for the answer keep
  * waiting; once it answers, it decides. A withdrawn model (`isModelWithdrawn`,
  * decided 2026-12-20) is withheld in every state, whatever the answer says.
  *
@@ -36,8 +36,9 @@ import { offeredWebScrapeSources } from "@/components/editor/config-panels/web-s
 import { IMAGE_GEN_MODELS, withoutDeniedModels } from "@/components/editor/config-panels/model-options"
 
 const SCRAPER_ACTOR_IDS = Object.keys(SCRAPER_ACTOR_LABELS) as ScraperActorId[]
+/** Every model only a plugin serves: the house models and those served only by a route (withheld alike before an answer). */
 const HOUSE_MODELS = Object.entries(MODEL_CATALOG)
-  .filter(([, entry]) => entry.ownLabel === true)
+  .filter(([, entry]) => entry.ownLabel === true || entry.routeOnly === true)
   .map(([id]) => id)
 const MODEL_IDS = [...Object.keys(MODEL_CATALOG), ...LLM_MODELS.map((m) => m.id)]
 /** Node types the readers below ask about, among them a utility node, the worlds' nodes and the features with no canvas node. */

@@ -58,6 +58,8 @@ import { forgetProbedImageSizes } from "../../lib/image-source-size.js"
 import { buildPayloadWithSourceSize } from "../../services/workflow-engine/source-size-build.js"
 import { migrateLegacyNodeType } from "../../services/workflow-engine/normalize-node-types.js"
 import type { SimpleNode, ResolvedInputs } from "../../services/workflow-engine/types.js"
+import { serveEveryPluginOnlyModel } from "../../__tests__/helpers/route-only-fixture.js"
+import { serveNoHouseModel } from "../../test/house-models.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const SOURCE = "https://cdn.example.com/source.png"
@@ -342,6 +344,20 @@ describe("/v1/edit-image — 'auto' keeps the source photo's shape", () => {
     expect(queued.aspectRatio).toBeUndefined()
     expect(vi.mocked(fetchOwnMedia)).not.toHaveBeenCalled()
   })
+  it("Muse Image 2's edit naming no ratio runs at its listed ratio nearest the source (its route takes no edit without one)", async () => {
+    await servePng(1080, 1920)
+    const { queued, inputData } = await post("/v1/edit-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: "muse-image-2-i2i" })
+    expect(queued.aspectRatio).toBe("9:16")
+    expect(inputData.aspectRatio).toBe("9:16")
+    expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]).toBe("muse-image-2-i2i")
+  })
+
+  it("another edit model naming no ratio keeps its own default and reads nothing", async () => {
+    await servePng(1080, 1920)
+    const { queued } = await post("/v1/edit-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: "nano-banana-edit" })
+    expect(queued.aspectRatio).toBeUndefined()
+    expect(vi.mocked(fetchOwnMedia)).not.toHaveBeenCalled()
+  })
 })
 
 /**
@@ -380,5 +396,26 @@ describe("route and workflow run agree", () => {
     )
     expect(run.payload.aspectRatio).toBe(queued.aspectRatio)
     expect(run.payload.aspectRatio).toBe("3:4")
+  })
+
+  it(`muse-image-2-i2i + portrait source, ratio unset: a saved edit-image node runs as Modify Image at the route's ratio and price`, async () => {
+    await servePng(1080, 1920)
+    const { queued } = await post("/v1/edit-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: "muse-image-2-i2i" })
+    // An install whose route serves it (the build refuses a model the install does not serve).
+    await serveEveryPluginOnlyModel()
+    let run: Awaited<ReturnType<typeof workflowPayload>>
+    try {
+      run = await workflowPayload(
+        { id: "n1", type: "edit-image", data: { prompt: "make it dusk", provider: "muse-image-2-i2i" } },
+        { imageUrl: SOURCE },
+      )
+    } finally {
+      serveNoHouseModel()
+    }
+    expect(run.jobName).toBe("image-to-image")
+    expect(run.payload.aspectRatio).toBe(queued.aspectRatio)
+    expect(run.payload.aspectRatio).toBe("9:16")
+    expect(run.modelIdentifier).toBe("muse-image-2-i2i")
+    expect(run.modelIdentifier).toBe(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3])
   })
 })

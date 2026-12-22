@@ -1,7 +1,7 @@
 ---
 node_type: modify-image
-generated_at: 2026-11-30T19:42:19.528Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-21T18:47:59.080Z
+generated_from: 34c57e12ce
 ---
 
 # Modify Image
@@ -9,7 +9,7 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `modify-image`
 **Category:** ai
-**Credit cost:** `5-924` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `3-924` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `image`, `mask`, `cinematography`
 **Outputs (source handles):** `image`
 

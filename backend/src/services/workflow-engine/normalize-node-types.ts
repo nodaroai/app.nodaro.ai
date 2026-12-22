@@ -1,3 +1,4 @@
+import { retiredEditImageNodeType } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
 
 /**
@@ -31,8 +32,9 @@ export function withRunningVideoProvider<T extends RawNode>(node: T): T {
  * load-time migration — shared by the orchestrator, sub-workflow handler,
  * app-input extraction, and the api-token routes (and re-exported from
  * execution-graph.ts under the same name). Mirrors the frontend load migrations.
- *  - edit-image → modify-image / remove-background / upscale-image (by provider;
- *    a Grok task-chained op lands on upscale-image, whose payload refuses it)
+ *  - edit-image → modify-image / remove-background / upscale-image (by provider,
+ *    `retiredEditImageNodeType`, the rule the editor's load shares; a Grok
+ *    task-chained op lands on upscale-image, whose payload refuses it)
  *  - image-to-image → modify-image
  *  - collect (no `order[]`) → reduce   (old fan-in reducer; see migration 151)
  *  - loop → list                       (Table → canonical List; see DB sweep)
@@ -43,10 +45,7 @@ export function withRunningVideoProvider<T extends RawNode>(node: T): T {
 export function migrateLegacyNodeType<T extends RawNode>(rawNode: T): T {
   const node = withRunningVideoProvider(rawNode)
   if (node.type === "edit-image") {
-    const provider = (node.data as Record<string, unknown> | undefined)?.provider as string | undefined
-    if (provider === "nano-banana-edit") return { ...node, type: "modify-image" } as T
-    if (provider === "recraft-remove-bg") return { ...node, type: "remove-background" } as T
-    return { ...node, type: "upscale-image" } as T
+    return { ...node, type: retiredEditImageNodeType((node.data as Record<string, unknown> | undefined)?.provider) } as T
   }
   if (node.type === "image-to-image") return { ...node, type: "modify-image" } as T
   // Backward-compat shim: dev's old "collect" (fan-in reducer) was renamed

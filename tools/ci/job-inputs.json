@@ -684,6 +684,7 @@
         "backend/src/lib/dubbing-model.ts",
         "backend/src/lib/dynamic-origins.ts",
         "backend/src/lib/edge-purge.ts",
+        "backend/src/lib/edit-image-prompt.ts",
         "backend/src/lib/editor-agent-headers.ts",
         "backend/src/lib/editor-agent-run.ts",
         "backend/src/lib/enqueue-execution.ts",

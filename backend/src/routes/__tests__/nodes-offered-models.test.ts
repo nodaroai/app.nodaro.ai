@@ -17,6 +17,7 @@ vi.mock("@/lib/pricing/charged-prices.js", () => ({
 import { nodesRoutes } from "../nodes.js"
 import { NODE_REGISTRY, type NodeDescriptor } from "../../lib/node-registry.js"
 import { __resetModelSwitchForTests } from "../../lib/model-switch.js"
+import { isRouteOnlyModel } from "@nodaro/render-rules"
 
 const OFF = "runway-kie"
 
@@ -56,9 +57,10 @@ describe("GET /v1/nodes — the models a node offers", () => {
       const desc = await listed(type)
       expect(desc?.providers).not.toContain(OFF)
       expect(providerOptions(desc)).not.toContain(OFF)
-      // Every other model stays, in its order.
+      // Every other model stays, in its order, but those served only by a route: no route
+      // serves them here, so they are withheld whatever is switched off.
       const registered = NODE_REGISTRY.find((n) => n.type === type)!.providers!
-      expect(desc?.providers).toEqual(registered.filter((p) => p !== OFF))
+      expect(desc?.providers).toEqual(registered.filter((p) => p !== OFF && !isRouteOnlyModel(p)))
     }
     const detail = (await app.inject({ method: "GET", url: "/v1/nodes/generate-video" })).json() as { data: NodeDescriptor }
     expect(detail.data.providers).not.toContain(OFF)

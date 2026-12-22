@@ -75,7 +75,9 @@ describe("seed capability — catalog noSeed agrees with KIE omitSeed", () => {
     }
   })
 
-  const flagged = Object.values(MODEL_CATALOG).filter((m) => m.noSeed === true)
+  // A model served only by a route has no KIE config: its seed is its route's lever, held to its
+  // `noSeed` by the route-only lever check (route-only-catalog.test.ts, `routeIgnoresSeed`).
+  const flagged = Object.values(MODEL_CATALOG).filter((m) => m.noSeed === true && m.routeOnly !== true)
 
   it.each(flagged.map((m) => ({ id: m.id })))("MODEL_CATALOG[$id].noSeed is backed by a KIE omitSeed", ({ id }) => {
     const backing = omitSeedKeys.filter(({ key }) => catalogIdsFor(key).includes(id))

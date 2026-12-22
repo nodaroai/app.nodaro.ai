@@ -56,7 +56,8 @@ const ROUTED_PRICE_PREFIXES: Readonly<Record<string, { readonly model: string; r
 // 768p: MiniMax H3's smaller size (its 2K rows name no size).
 const RESOLUTION_SEGMENT = /^(360p|480p|720p|768p|1080p|2k|4k)(-ref)?$/
 const SECONDS_SEGMENT = /^(\d{1,2})s(-ref)?$/
-const PER_SECONDS_SEGMENT = /^per-(\d{1,2})s$/
+// `per-2s`, and Seedance 2.6 Flash Extend's `per-2000s` (a row of 2,000 seconds, decided 2026-12-21).
+const PER_SECONDS_SEGMENT = /^per-(\d{1,4})s$/
 
 export interface RoutedPriceId {
   readonly model: string

@@ -1,5 +1,6 @@
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { withWiredSettings } from "@nodaro/shared/nodes"
+import { videoRunSendsPicture } from "@nodaro/shared/model-catalog"
 import { extendSourceEstimateSec, isRoutablePriceId } from "@nodaro/render-rules"
 import { tailExtendRunLevers, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
@@ -65,6 +66,8 @@ export function routedEstimateRun(
     hasStartFrame: flags.hasStartFrame === true,
     hasEndFrame: flags.hasEndFrame === true,
     hasImageRefs: imageRefCount > 0,
+    // Whether it sends a picture (a ratio its model renders only from one, Seedance 2.6's "adaptive").
+    sendsPicture: videoRunSendsPicture({ frame: flags.hasStartFrame === true || flags.hasEndFrame === true, referenceImages: imageRefCount }),
   })
   if (!run) return undefined
   const counts = { imageRefCount, audioRefCount: into("audio") }

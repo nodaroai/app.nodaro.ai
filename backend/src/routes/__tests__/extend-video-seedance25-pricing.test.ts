@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { resolveExtendVideoIdentifier } from "@/routes/extend-video.js"
 import { buildPayload } from "@/services/workflow-engine/payload-builder.js"
 import { CreditsService, STATIC_CREDIT_COSTS, getNodeModelIdentifier } from "@/ee/billing/credits.js"
@@ -14,6 +14,24 @@ import { stampGrokExtendSource } from "@/lib/grok-extend-stamp.js"
 import { GROK_EXTEND_SOURCE_MESSAGE } from "@/lib/grok-extend-source.js"
 import { withLegacyExtensionOutputs, type LegacyOutputJob } from "@/lib/legacy-extension-output.js"
 import type { NodeExecutionState, SimpleEdge, SimpleNode } from "@/services/workflow-engine/types.js"
+import { _resetPluginServicesForTests, setPluginServices } from "@/lib/private-plugins/services-registry.js"
+import type { PluginAlternateRoutesService } from "@/lib/private-plugins/types.js"
+import { isRouteOnlyModel } from "@nodaro/render-rules"
+
+// An Extend Video entry served only by a route (Seedance 2.6 Flash Extend, decided
+// 2026-12-21) runs only where the route serves it: a route that serves every such
+// id, so the three producers below are compared on it like on every other provider.
+beforeAll(() => {
+  const fn = () => undefined
+  setPluginServices({
+    alternateRoutes: {
+      start: fn, poll: fn, platformRoute: fn, platformRouteWanted: () => true,
+      startImage: fn, pollImage: fn, platformRouteImage: fn, platformRouteImageWanted: () => true,
+      servesRouteOnly: (id: string) => isRouteOnlyModel(id),
+    } as unknown as PluginAlternateRoutesService,
+  })
+})
+afterAll(() => _resetPluginServicesForTests())
 
 // ---------------------------------------------------------------------------
 // THREE places name the credit identifier an Extend Video run is priced at:

@@ -6,7 +6,7 @@ import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIM
 import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 import { museVideo2CostUsd } from "./muse-video-2.js"
-import { routeOnlyModelIds } from "@nodaro/render-rules"
+import { ROUTE_ONLY_VIDEO_ENTRIES } from "@nodaro/render-rules"
 
 /**
  * What the default provider bills for ONE send of a routable video model, from
@@ -266,8 +266,9 @@ export const NO_DEFAULT_SEND_COST: Readonly<Record<string, string>> = {
   "gemini-omni-flash-1-2": "its cost follows a source clip's length the body does not carry; not wired yet",
   "grok-imagine-video-1.5": "no per-send cost function of its own yet",
   // Every video model served only by a route (`routeOnly`, decided 2026-12-21), derived from the
-  // catalog's flag: it has no default send at all (lib/route-only-models.ts).
-  ...Object.fromEntries(routeOnlyModelIds("video").map((id) => [id, NO_DEFAULT_SEND])),
+  // catalog's flag: it has no default send at all (lib/route-only-models.ts). The routable ones,
+  // the models that generate: an Extend Video entry is its model's extend, never a routable model.
+  ...Object.fromEntries(ROUTE_ONLY_VIDEO_ENTRIES.map((e) => [e.id, NO_DEFAULT_SEND])),
 }
 
 /** The default provider's cost of this send (USD), or null when it cannot be told (see {@link DefaultSendCost}). */

@@ -1,11 +1,11 @@
 # Edit Image
 > Apply AI-powered image operations including upscaling, background removal, and context-aware editing to an existing image.
 
-> **Note:** This page documents the `edit-image` API endpoint / legacy node. In the editor, this functionality has been split into dedicated nodes: **Upscale Image** (see [upscale-image.md](./upscale-image.md)), **Remove Background** (see [remove-background.md](./remove-background.md)), and **Modify Image** (see [modify-image.md](./modify-image.md)). A saved workflow's Edit Image node loads as one of them by its provider (Nano Banana Edit as Modify Image, Recraft Remove Background as Remove Background, any other as Upscale Image). A Grok Imagine 2 task-chained operation has no node: a workflow run refuses it, so call this endpoint with its `taskId`.
+> **Note:** This page documents the `edit-image` API endpoint / legacy node. In the editor, this functionality has been split into dedicated nodes: **Upscale Image** (see [upscale-image.md](./upscale-image.md)), **Remove Background** (see [remove-background.md](./remove-background.md)), and **Modify Image** (see [modify-image.md](./modify-image.md)). A saved workflow's Edit Image node loads as one of them by its provider (Nano Banana Edit and Muse Image 2 as Modify Image, Recraft Remove Background as Remove Background, any other as Upscale Image). A Grok Imagine 2 task-chained operation has no node: a workflow run refuses it, so call this endpoint with its `taskId`.
 
 ## Overview
 
-Edit Image takes an existing image as input and applies a transformation operation. It supports AI upscaling (Recraft, Topaz and Nodaro Image Upscale), background removal (Recraft), context-aware prompt-based editing (Nano Banana Edit), and the Grok Imagine 2 task-chained operations — a free segment map and region-targeted prompt edits of a prior Grok 2 generation (see [Grok Imagine 2 Task-Chained Editing](#grok-imagine-2-task-chained-editing)). Unlike Generate Image or Image to Image, this node focuses on non-destructive enhancement and utility operations rather than creative generation. The default operation is Recraft Upscale.
+Edit Image takes an existing image as input and applies a transformation operation. It supports AI upscaling (Recraft, Topaz and Nodaro Image Upscale), background removal (Recraft), context-aware prompt-based editing (Nano Banana Edit, Muse Image 2), and the Grok Imagine 2 task-chained operations — a free segment map and region-targeted prompt edits of a prior Grok 2 generation (see [Grok Imagine 2 Task-Chained Editing](#grok-imagine-2-task-chained-editing)). Unlike Generate Image or Image to Image, this node focuses on non-destructive enhancement and utility operations rather than creative generation. The default operation is Recraft Upscale.
 
 ## Configuration
 
@@ -44,6 +44,7 @@ The interactive **Mask Painter** UI (Paint Mask / Edit Mask buttons, brush/erase
 | nodaro-image-upscale | Nodaro Image Upscale | Upscaling at 1x/2x/4x/8x that restores detail and keeps lettering exactly as written. Priced by the output's size; an output past 67,108,864 pixels or 16,384 pixels on a side is refused with a `400 image_too_large` before anything is charged. See [Upscale Image → Nodaro Image Upscale](./upscale-image.md#nodaro-image-upscale). |
 | recraft-remove-bg | Recraft Remove BG | Removes the background and outputs a transparent PNG. No additional configuration needed. |
 | nano-banana-edit | Nano Banana Edit | Context-aware image editing using a text prompt. Supports style presets, negative prompts, aspect ratio, seed, and character/asset references. |
+| muse-image-2-i2i | Muse Image 2 | Meta's picture model editing the source image from a prompt (required): **3 credits**<!-- credits: muse-image-2-i2i --> an edit, the same as on Modify Image. **Auto** (or no ratio) runs at its listed ratio nearest the source photo; it takes no mask, and this endpoint sends the source image alone (Modify Image sends up to 10 images). Served only through the alternate route: where it is not served, the request is refused with `403 model_not_available` before anything is charged. |
 | grok-2-edit | Grok Imagine 2 Edit | Prompt-based edit of a prior Grok 2 generation (`taskId` + `prompt` required). Optional `maskIndexes` restrict the edit to named regions from a segment map. Priced the same as a Grok 2 generation. |
 | grok-2-segment | Grok Imagine 2 Segment Map | **Free.** Named segment-mask map of a prior Grok 2 generation (`taskId` required, no prompt). |
 
@@ -69,7 +70,7 @@ In the editor, this flow is built into the **Generate Image** node: with the gro
 - Use Topaz Upscale for production-quality upscaling at 2x or 4x.
 - Use Nodaro Image Upscale for pictures with text, labels or logos, or for 8x; a small picture costs little because the price follows the output's size.
 - Recraft Remove BG outputs transparent PNGs suitable for compositing workflows.
-- Nano Banana Edit and Grok Imagine 2 Edit are the Edit Image operations that accept a text prompt -- use them for targeted modifications (e.g., "change the sky to sunset", "add a hat to the person").
+- Nano Banana Edit, Muse Image 2 and Grok Imagine 2 Edit are the Edit Image operations that accept a text prompt (and require one) -- use them for targeted modifications (e.g., "change the sky to sunset", "add a hat to the person").
 - Chain Edit Image nodes for multi-step operations: remove background first, then upscale.
 
 ## Common Use Cases

@@ -79,7 +79,9 @@ vi.mock("sharp", () => {
 
 import { VIDEO_GEN_PROVIDERS, videoProviderFoldsLoneEndFrame, videoProviderReferenceSyntax } from "@nodaro/shared/models"
 import { imageBindingFor } from "@nodaro/prompts/assembly"
+import { getModel } from "@nodaro/shared/model-catalog"
 import { KieVideoProvider } from "../video.js"
+import { routeOnlyVideoBody } from "../../route-only/video-request.js"
 
 let provider: KieVideoProvider
 
@@ -105,6 +107,9 @@ beforeEach(() => {
   provider = new KieVideoProvider()
 })
 
+/** A model served only by a route: no KIE send; its one send is the route's request (providers/route-only). */
+const routeOnly = (p: string) => getModel(p)?.routeOnly === true
+
 describe("videoProviderFoldsLoneEndFrame — every provider it names really folds", () => {
   const folding = VIDEO_GEN_PROVIDERS.filter((p) => videoProviderFoldsLoneEndFrame(p))
 
@@ -112,7 +117,18 @@ describe("videoProviderFoldsLoneEndFrame — every provider it names really fold
     expect(folding.length).toBeGreaterThan(0)
   })
 
-  for (const p of folding) {
+  for (const p of folding.filter(routeOnly)) {
+    it(`${p} (served only by a route): its route request makes a lone closing frame the sole reference image`, () => {
+      const built = routeOnlyVideoBody({ model: p, prompt: "the camera settles on the final beat", endFrameUrl: END, duration: 5 })
+      if (!("body" in built)) throw new Error(`uncarried: ${built.uncarried.join(", ")}`)
+      expect(built.body.reference_image_urls).toEqual([END])
+      expect(built.body.last_frame_url).toBeUndefined()
+      expect(built.body.first_frame_url).toBeUndefined()
+      expect(built.body.prompt).toContain(imageBindingFor(videoProviderReferenceSyntax(p)).frame(1, "closing"))
+    })
+  }
+
+  for (const p of folding.filter((id) => !routeOnly(id))) {
     it(`${p}: a lone closing frame becomes the sole reference image, not a half-formed frame pair`, async () => {
       await provider.imageToVideo(undefined, "the camera settles on the final beat", p, 5, END)
       const input = captured()

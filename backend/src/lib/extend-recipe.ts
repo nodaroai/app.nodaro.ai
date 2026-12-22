@@ -79,7 +79,7 @@ export interface TailRecipeStitch {
 
 export interface TailRecipe {
   /** The video model that generates the continuation. */
-  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2" | "happywan" | "happywan-prime" | "muse-video-2"
+  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2-6-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2" | "happywan" | "happywan-prime" | "muse-video-2"
   /**
    * Where the continuation is generated: KIE through the capability router
    * (absent, every Seedance and Kling recipe), or fal's extend endpoint called
@@ -224,6 +224,23 @@ export const TAIL_RECIPES: Record<TailExtendProvider, TailRecipe> = {
     tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
     minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["seedance-2-5-flash-extend"],
     window: TAIL_RECIPE_WINDOWS["seedance-2-5-flash-extend"],
+    startImage: false,
+    referenceTaskType: "extend",
+    prompt: seedance25Prompt,
+    stitch: {
+      fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
+      audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
+    },
+  },
+  // Seedance 2.5 Flash's recipe on Seedance 2.6 Flash (decided 2026-12-21),
+  // served only by a route: the same 10 s window declared as an extension at
+  // "adaptive" (the source's own shape), no start image, the same hard cut.
+  // MP4 only. Its shortest source is the 2 s reference video the route takes.
+  "seedance-2-6-flash-extend": {
+    genModel: "seedance-2-6-flash",
+    tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
+    minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["seedance-2-6-flash-extend"],
+    window: TAIL_RECIPE_WINDOWS["seedance-2-6-flash-extend"],
     startImage: false,
     referenceTaskType: "extend",
     prompt: seedance25Prompt,

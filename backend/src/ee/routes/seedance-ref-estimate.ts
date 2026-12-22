@@ -27,7 +27,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing there; Muse Video 2.0's clips count on the alternate route). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing on either route). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -92,10 +92,9 @@ export function ignoringUnknownTaskType(body: unknown): unknown {
  *
  * MAGI-2 and Muse Video 2.0 (routable models) are priced here too: by the
  * route's quote when an admin routed it, else at the plain row of the output's
- * length, which its reference clips do not change. On the route, MAGI-2 is
- * priced on its output alone; a Muse Video 2.0 run with reference videos is
- * priced on their seconds as well (decided 2026-12-20). A seed is ignored where
- * its route ignores one.
+ * length, which its reference clips do not change. On the route, both are
+ * priced on their output alone (Muse Video 2.0's routed run measured
+ * 2026-12-21). A seed is ignored where its route ignores one.
  */
 export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
@@ -103,7 +102,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     description:
       "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0, Wan 3.0 / Prime and HappyWan / Prime; " +
       "and MAGI-2 and Muse Video 2.0, priced per second of output video on the default provider, where their reference videos do not change the price; " +
-      "on the alternate route MAGI-2 is priced on its output alone and a Muse Video 2.0 run with reference videos on their seconds as well), without creating a job. " +
+      "on the alternate route both are priced on their output alone too), without creating a job. " +
       "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds). " +
       "Clips not produced yet (unknownReferenceVideos) are quoted at the provider's worst case (exact: false; min = the least the run can reserve, whatever their length). Both are reservations: a run whose length the model decides is charged what it makes, which can be below min.",
     security: [{ bearerAuth: [] }],
@@ -142,7 +141,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
       return reply.status(400).send({ error: { code: hdrProblem.code, message: hdrProblem.message } })
     }
     // A routable model whose default route bills no reference clip (MAGI-2, Muse Video 2.0) is priced here too: by its route's
-    // quote when routed (Muse Video 2.0's clips counted there, `routedRunBillsReferenceVideoSeconds`), else its plain row.
+    // quote when routed (its clips not counted there either, `routedRunBillsReferenceVideoSeconds`), else its plain row.
     const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
     if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
       return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MAGI-2, Muse Video 2.0).` } })

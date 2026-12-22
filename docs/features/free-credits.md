@@ -141,8 +141,8 @@ does not cover) is in
 Until an account buys anything, its video runs within these limits:
 
 - **Not available:** every Kling model (generation, motion transfer, lip-sync)
-  except Kling 4.0 Flash and Kling 4.5 Preview, and Seedance 2.5 (including its HD finalize step)
-  except Seedance 2.5 Flash,
+  except Kling 4.0 Flash and Kling 4.5 Preview, Seedance 2.5 (including its HD finalize step)
+  except Seedance 2.5 Flash, and Seedance 2.6 except Seedance 2.6 Flash,
   video upscaling (VEO 1080p / 4K, Topaz), and extending a video.
 - **Kling 4.5 Preview** (`kling-4-5-preview`) allows 3 or 4 seconds at 480p from text or frames under the default limits. HD finalization requires paid access.
 - **Kling 4.0 Flash** (`kling-4-flash`) is open to free
@@ -154,6 +154,13 @@ Until an account buys anything, its video runs within these limits:
   Seedance 2.5 Flash's extend (`seedance-2-5-flash-extend`): extending a video
   is not available on any model (Gemini Omni Flash 1.2's extend,
   `gemini-omni-flash-1-2-extend`, included).
+- **Seedance 2.6 Flash** (`seedance-2-6-flash`), where it is offered (see
+  [Seedance 2.6 and Seedance 2.6 Flash](../nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash)),
+  is open the same way: generating a 4 second clip at 720p, its lowest
+  resolution. Seedance 2.6 itself stays unavailable, and so do Seedance 2.6
+  Flash's extend (`seedance-2-6-flash-extend`) and its edit of a clip in Video
+  to Video (an edit runs at its clip's own length, and free credits take no
+  automatic length).
 - **Every other video model:** clips of **up to 4 seconds**, at the model's
   **lowest resolution** (for example 480p on Seedance 2 Fast, 720p on VEO 3.1
   Lite, 1080p on MAGI-2, its only resolution). A model whose shortest clip is longer than 4 seconds is not

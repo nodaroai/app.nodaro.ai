@@ -14,7 +14,7 @@ vi.mock("@/lib/video-route-policy-store.js", () => ({ updateSettingsRow: async (
 const { appInputsOffered, hiddenRouteChoiceGraphRefusal, hiddenRouteChoiceRunRefusal, refuseIfHiddenRouteChoice } = await import("../route-choice-refusal.js")
 const { routeChoicesFrom, _resetRouteChoicesForTests } = await import("../route-choices.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../private-plugins/services-registry.js")
-const { readLeftOutChoices, ROUTE_HIDDEN_CHOICE_REASON } = await import("@nodaro/render-rules")
+const { readLeftOutChoices, ROUTE_HIDDEN_CHOICE_REASON, routeOnlyModelIds } = await import("@nodaro/render-rules")
 
 const EXCLUSIVE = routeChoicesFrom({ "seedance-2-5": { exclusive: true, cannotServe: { resolution: ["1080p"], aspectRatio: ["21:9"] } } })
 const NONE = routeChoicesFrom({})
@@ -119,8 +119,10 @@ describe("a graph that makes a hidden choice", () => {
     warn.mockRestore()
     _resetRouteChoicesForTests()
     setPluginServices({})
+    // Nothing hidden: the components are read only while the catalog marks a model served only
+    // by a route (one of them may name it), as the shipped catalog does.
     await expect(hiddenRouteChoiceRunRefusal([graph(video({ resolution: "1080p" }))], more)).resolves.toBeNull()
-    expect(more).toHaveBeenCalledTimes(1)
+    expect(more).toHaveBeenCalledTimes(routeOnlyModelIds().length > 0 ? 2 : 1)
   })
 })
 

@@ -15,7 +15,9 @@
  *   - every setting the call leaves unset is filled by the ONE rule admission
  *     reads (`routeRequestSettings`, @nodaro/render-rules), from the model's
  *     own row (`ROUTE_ONLY_VIDEO_ROUTES`), with the length an unset request is
- *     priced at and the voiced reading admission makes;
+ *     priced at, the voiced reading admission makes, and the pictures it
+ *     sends (a ratio the model renders only from a picture, on a call with
+ *     none, is the one it renders: `pictureOnlyAspectRatios`);
  *   - a negative prompt is folded into the prompt as the default request
  *     folds it (`applyVideoNegativePrompt`);
  *   - frames and references are seated as the Seedance input resolver seats
@@ -26,6 +28,7 @@ import { routeRequestSettings } from "@nodaro/render-rules"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { applyVideoNegativePrompt, pricedOutputDurationSec, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { seedanceSentAspect } from "../../lib/seedance-request-shape.js"
+import { videoRequestSendsPicture } from "../../lib/video-request-norm.js"
 import { routeOnlyEntryOf, routeOnlyVideoOptions } from "../../lib/route-only-levers.js"
 import type { ProviderOptions } from "../provider.interface.js"
 
@@ -60,6 +63,10 @@ export function routeOnlyVideoBody(call: RouteOnlyVideoCall): { body: Record<str
   const judged = routeOnlyVideoOptions(entry, call.options)
   if (judged.refused.length > 0) return { uncarried: judged.refused }
   const o = judged.options
+  // Whether the call sends a picture, as admission reads the job: a ratio the
+  // model renders only from one (Seedance 2.6's "adaptive", decided 2026-12-21)
+  // is sent as the one it renders with none (16:9).
+  const pictured = videoRequestSendsPicture({ imageUrl: call.imageUrl, endFrameUrl: call.endFrameUrl, referenceImageUrls: o.referenceImageUrls })
   const asked = routeRequestSettings({
     model: call.model,
     resolution: o.resolution,
@@ -72,6 +79,7 @@ export function routeOnlyVideoBody(call: RouteOnlyVideoCall): { body: Record<str
     voiced: call.voiced === true,
     // The seconds its price id names, read as the hold read them: what an unset length is asked at.
     pricedSec: pricedOutputDurationSec(call.model, call.duration),
+    pictured,
   })
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[call.model] ?? {}) }
   const prompt = applyVideoNegativePrompt(call.prompt ?? "", o.negativePrompt, call.model).prompt ?? ""

@@ -3309,7 +3309,12 @@ A Seedance 2.5 Extend Video run is priced the same way, on its resolution's
 two-second row (`seedance-2-5-extend:<resolution>:per-2s`), at units =
 (seconds of the source sent + seconds added) ÷ 2, and so is a Seedance 2.5
 Flash Extend run, on its own rows (`seedance-2-5-flash-extend:<resolution>:per-2s`,
-480p or 720p). `@nodaro/shared`'s
+480p or 720p). A Seedance 2.6 Flash Extend run, where the alternate route
+serves it, is priced per exact second: its row is the price of 2,000 seconds
+(`seedance-2-6-flash-extend:<resolution>:per-2000s`, 720p or 1080p), at units
+= the billed seconds ÷ 2,000 (`seedance-2-6-flash-extend:720p:per-2000s:0.009u`
+for 8 seconds added to a 10-second source); `seedanceExtendRateSeconds(provider)`
+gives the seconds a provider's row prices. `@nodaro/shared`'s
 `seedanceExtendSourceCreditId(sourcePictureSec, duration, resolution, provider)`
 (`provider` defaults to `seedance-2-5-extend`) builds that identifier for a source whose picture length you have measured, by the
 rule the charge reads; with no known length it names the whole 10-second
@@ -3617,6 +3622,24 @@ so a value the model doesn't support is ignored, never a 400:
   works the same. It has no `draft` (ignored) and takes no seed. On
   `POST /v1/video-to-video` it is an edit model beside `seedance-2-5`,
   `happywan` and `happywan-prime`.
+- **`seedance-2-6`** (Seedance 2.6) and **`seedance-2-6-flash`** (Seedance 2.6
+  Flash) are served only through the alternate route: they run, and are listed
+  by `GET /v1/models`, only on a deployment whose route serves them; anywhere
+  else a request that names one is refused before anything is reserved. Both
+  run **4–30s in one call** (default 8) with native audio, no seed and no
+  `draft`; `seedance-2-6` at **720p / 1080p / 4K** with **30 images / 10 videos
+  / 10 audio** references, `seedance-2-6-flash` at **720p / 1080p** with
+  **10 / 5 / 5**. More references than that is a `400 too_many_references`
+  before anything is reserved. There is no Auto length: `duration: -1` is a
+  `422 route_cannot_take_request` (`reason: "size_or_length"`) before anything
+  is reserved, except on Seedance 2.6 Flash's edit (`POST /v1/video-to-video`,
+  clips of 4–30 s). A start frame forces `adaptive`. `aspectRatio:
+  "adaptive"` (the default) takes the shape of a picture the request sends (its
+  start frame, else its first reference image); a request with no picture (no
+  start or end frame and no `referenceImageUrls`) is sent and made at `16:9`.
+  A run with a reference
+  video is billed on its clips' seconds plus its own, never under 5/3 of its
+  own (see [Seedance 2.6](nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash)).
 - **`minimax-h3`** (MiniMax H3) takes the same reference fields with the
   same 9 / 3 / 3 caps and renders at `resolution: "2K"` (default) or `"768P"`
   (the cheaper per-second rate) — any other resolution value renders and bills
@@ -3912,10 +3935,9 @@ so a value the model doesn't support is ignored, never a 400:
   sent is ignored, never refused); `prompt` up to 30,000 characters, quoted
   text spoken as dialogue. Sound is always made with the picture. A
   `negativePrompt` is dropped. Priced per second of output video
-  (`muse-video-2:<N>s:720p`): reference images, videos and audio do not
-  change the price on the default provider, and on the alternate route a run
-  with reference videos is priced on their seconds as well (decided
-  2026-12-20; `POST /v1/quote` returns the run's own figure). Runs on free
+  (`muse-video-2:<N>s:720p`) on either route: reference images, videos and
+  audio do not change the price (`POST /v1/quote` returns the run's own
+  figure). Runs on free
   credits as a 4 s clip. Not offered by Generate
   Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
@@ -4022,7 +4044,7 @@ for, instead of leaving the model to guess it from the prompt:
   not mean the type was declared. The job's `input_data.referenceTaskType` is
   set only when one was.
 - **`POST /v1/video-to-video`** with `provider: "seedance-2-5"` (or another
-  reference-lane edit model: `seedance-2-5-flash`, `happywan`,
+  reference-lane edit model: `seedance-2-5-flash`, `seedance-2-6-flash`, `happywan`,
   `happywan-prime`) asks for `edit` itself, whatever `referenceTaskType` the
   body carries. On HappyWan the clip is `videoUrl` alone: a
   `referenceVideoUrls` list beside it is the `400 too_many_references` above.
@@ -4175,7 +4197,8 @@ orchestrator already use):
 - **Extend Video: the Seedance providers only, with one seat reserved.** On
   `POST /v1/extend-video` both `connectedReferences` and the flat
   `referenceImageUrls` are accepted when `provider` is `seedance-2-5-extend`
-  (Seedance 2.5), `seedance-2-5-flash-extend` (Seedance 2.5 Flash) or
+  (Seedance 2.5), `seedance-2-5-flash-extend` (Seedance 2.5 Flash),
+  `seedance-2-6-flash-extend` (Seedance 2.6 Flash) or
   `seedance-2-0-extend` (Seedance 2.0) — the only extend
   transports with a reference path; any other extend provider refuses them with
   a 400 rather than silently dropping. The image budget, on both, is the

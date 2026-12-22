@@ -1,6 +1,7 @@
 import {
   normalizeVideoRequestParams,
   videoFrameRateFor,
+  videoRunSendsPicture,
   type ModelInputAdjustment,
 } from "@nodaro/shared/model-catalog"
 import {
@@ -87,6 +88,20 @@ export function videoRequestReferenceMedia(
   }
 }
 
+/**
+ * Whether a video request body sends a picture (`videoRunSendsPicture`): a
+ * start or end frame (`imageUrl`, `startFrameUrl`, `endFrameUrl`) or a
+ * reference image (`referenceImageUrls`). The routes, the workflow run, a
+ * routed run's admission and the send read it.
+ */
+export function videoRequestSendsPicture(body: Readonly<Record<string, unknown>>): boolean {
+  const given = (v: unknown) => typeof v === "string" && v.trim().length > 0
+  return videoRunSendsPicture({
+    frame: given(body.imageUrl) || given(body.startFrameUrl) || given(body.endFrameUrl),
+    referenceImages: Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls.filter(given).length : 0,
+  })
+}
+
 /** A request's length as a number, read the way the pricing helpers read it. */
 function parsedDuration(duration: number | string | undefined): number | undefined {
   const parsed = typeof duration === "string" ? parseInt(duration, 10) : duration
@@ -140,6 +155,12 @@ export function resolveVideoRequestNorm(input: {
    *  frame-rate setting (`videoFrameRateFor`); its long-clip limit can move
    *  the priced and sent length (LTX 2.5 Fast: 10 s at most at 48 / 50 fps). */
   fps?: unknown
+  /** The request sends a picture, a start or end frame or a reference image
+   *  (`videoRunSendsPicture`); omitted: not known. False moves a ratio its
+   *  model renders only from a picture (`pictureOnlyAspectRatios`, Seedance
+   *  2.6's "adaptive") to the one it renders with none, unless a declared
+   *  reference task type set the ratio. */
+  pictured?: boolean
 }): VideoRequestNorm {
   const media = input.referenceMedia
   const task = resolveSeedanceTaskType({
@@ -160,6 +181,8 @@ export function resolveVideoRequestNorm(input: {
     aspectRatio: shape ? shape.aspectRatio : input.aspectRatio,
     resolution: input.resolution,
     draft: input.draft,
+    // A declaration's own shape (an edit's or an extend's source shape) is never moved.
+    ...(input.pictured !== undefined && !shape ? { pictured: input.pictured } : {}),
   })
   const fps = videoFrameRateFor(input.provider, input.fps)
   // A frame rate the model does not render, named on a model that has the

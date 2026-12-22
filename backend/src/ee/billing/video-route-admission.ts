@@ -848,13 +848,16 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   fallsBackToDefault?: (model: string) => boolean
   /** This environment's switches (`routeTaskTypeSwitchesForEveryModel`), read where the estimate starts; absent: every switch off. */
   switches?: RouteTaskTypeSwitches
+  /** The service its admission decides it under: a plugin parent's job type for its child. Absent: the run's own job type. */
+  service?: string
 }): { kind: "route"; credits: number; alsoDefault?: true } | { kind: "default" } | null {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
   const { jobType } = args.run
-  // A node's own run has no parent: its service is its job type. The service's choice comes first,
-  // for no one request (a model kept on the default route is the default's whatever it declares).
-  const service = jobType
+  // A node's own run has no parent: its service is its job type (a parent's child: the parent's). The
+  // service's choice comes first, for no one request (a model kept on the default route is the default's
+  // whatever it declares).
+  const service = args.service ?? jobType
   if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, service, undefined) !== "alternate") return { kind: "default" }
   let credits: number | undefined
   let refusal: RouteCannotTakeRequestError | undefined
@@ -932,9 +935,28 @@ export function listedRoutedNode(args: RoutedNodeEstimateArgs & {
     if (err instanceof RouteCannotTakeRequestError) return { kind: "listed" }
     throw err
   }
-  return candidates.some((clips) => routeTakesRequestTaskType({ jobType, model: parsed.model, input: estimateRunInput(args, clips).input }, args.switches))
+  // A request that names no length the route can price (a generation at Auto length) is never the
+  // route's either: its admission sends it at the model's own length, which no route takes.
+  return candidates.some((clips) => {
+    const { input } = estimateRunInput(args, clips)
+    if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input }, args.switches)) return false
+    return routedRequestNamesLength(admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service: jobType, input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) }))
+  })
     ? { kind: "listed" }
     : { kind: "default" }
+}
+
+/**
+ * Whether a routed request names a length the route can price: a length of
+ * its own (whole seconds), or an edit's, which is its source clip's. A
+ * generation at Auto length names none (it is sent at the model's own length,
+ * -1, with no output seconds): no route quotes it, so its run is never priced
+ * or held on the route (the default provider's, or refused).
+ */
+function routedRequestNamesLength(request: Pick<PluginAlternateRouteRequest, "durationSec" | "outputSec" | "referenceTaskType">): boolean {
+  if (request.referenceTaskType === "edit") return true
+  const sec = request.outputSec ?? request.durationSec
+  return typeof sec === "number" && Number.isFinite(sec) && sec > 0
 }
 
 /**
@@ -965,6 +987,11 @@ export async function routedRefVideoHoldQuote(args: {
   // A clip whose length could not be read (a file that is gone, or not a video): refused, never priced on a guess.
   if (secs.some(Number.isNaN)) throw new RouteCannotTakeRequestError(args.provider, "reference_unreadable", "reference-length-unread")
   try {
+    // A generation at the length the model picks (Auto): what its admission does with the run, never a plan's price.
+    if (sentWithNoLength(args)) {
+      const credits = await autoLengthRoutedCredits({ ...args, durationsSec: secs, unknownClips: 0, service, settings })
+      return credits === null ? null : { hold: credits, expected: credits }
+    }
     const hold = plannedReferencePrice(args, secs, service, settings)
     return { hold, expected: hold }
   } catch (err) {
@@ -1030,9 +1057,9 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   }
   // A model whose routed run bills no reference video (MAGI-2) is priced on its output alone.
   try {
-    // Muse Video 2.0 at the length the model picks (Auto): what its admission does with it, never a plan's price.
-    if (museAtAutoLength(args)) {
-      const credits = await museAutoLengthRoutedCredits({ ...args, service, settings })
+    // A generation at the length the model picks (Auto): what its admission does with it, never a plan's price.
+    if (sentWithNoLength(args)) {
+      const credits = await autoLengthRoutedCredits({ ...args, service, settings })
       const measured = args.durationsSec.filter((d) => Number.isFinite(d) && d > 0).length
       return credits === null ? null : { credits, min: credits, exact: args.unknownClips === 0 && measured === args.durationsSec.length }
     }
@@ -1045,24 +1072,31 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
 }
 
 /**
- * A Muse Video 2.0 request at the length the model picks (Auto). Its admission
- * asks the route that length as the model's own (-1, no output seconds), a
- * request no plan (`quotePlan`) carries, so its estimate is never priced from one.
+ * Whether a reference request is sent to the route naming no length
+ * (`routedRequestNamesLength`): a generation at Auto length. A requested edit
+ * names its clip's length, and stays priced from a plan over its clips'
+ * lengths (a range while a clip is not produced yet).
  */
-function museAtAutoLength(args: { provider: string; duration?: number | string }): boolean {
-  return isMuseVideo2Provider(args.provider) && isAutoVideoDuration(args.duration)
+function sentWithNoLength(args: { duration?: number | string; referenceTaskType?: unknown }): boolean {
+  return isAutoVideoDuration(args.duration) && args.referenceTaskType !== "edit"
 }
 
 /**
- * A Muse Video 2.0 request at Auto length, read as its admission reads it: the
- * run's own request, decided by the route's answer through the consult a
- * workflow node's estimate uses (`estimateRoutedNode`, `consultMeasuredRoute`).
- * The route's figure where it takes the run; null where the run is the
- * default provider's (the default estimate stands), as on a route that falls
- * back to it for a request it declines; the refusal admission gives where it
- * does not. The route takes no Auto length, so such a run is never priced on it.
+ * A routed generation at the length the model picks (Auto), on every routable
+ * model, read as its admission reads it. Its admission asks the route that
+ * length as the model's own (-1, no output seconds), a request no plan
+ * (`quotePlan`) carries, so it is never priced from one: the run's own
+ * request, decided by the route's answer through the consult a workflow
+ * node's estimate uses (`estimateRoutedNode`, `consultMeasuredRoute`), with
+ * the reference task type its run declares on these clips. The route's
+ * figure where it takes the run; null
+ * where the run is the default provider's (the default estimate stands, its
+ * reference seconds counted by the default rule the default hold reads), as
+ * on a route that falls back to it for a request it declines; the refusal
+ * admission gives where it does not. No route takes a generation at Auto
+ * length, so such a run is never priced on it.
  */
-async function museAutoLengthRoutedCredits(args: {
+async function autoLengthRoutedCredits(args: {
   provider: string
   resolution?: string
   duration?: number | string
@@ -1095,12 +1129,14 @@ async function museAutoLengthRoutedCredits(args: {
   if (parsed && parsed.kind !== "draft-finalize" && choices.mayHide(args.provider)) {
     // Each clip's length does not decide a choice: one not produced yet is asked at 1 s.
     const clips = [...args.durationsSec.map((d) => (Number.isFinite(d) && d > 0 ? d : 1)), ...Array.from({ length: args.unknownClips }, () => 1)]
-    refuseHiddenChoice({ jobId: "estimate", priceId: identifier, parsed, jobType: run.jobType as AlternateRouteJobType, parent: null, service: run.jobType, input: estimateRunInput(node, clips).input, choices })
+    refuseHiddenChoice({ jobId: "estimate", priceId: identifier, parsed, jobType: run.jobType as AlternateRouteJobType, parent: null, service: args.service, input: estimateRunInput(node, clips).input, choices })
   }
   const estimate = estimateRoutedNode({
     ...node, settings: args.settings, view: currentRouteView(modelOfPriceId),
     fallsBackToDefault: (model) => choices.fallsBackToDefault(model),
     switches: await routeTaskTypeSwitchesHere([args.provider]),
+    // The service admission decides it under (a plugin parent's child: the parent's job type).
+    service: args.service,
   })
   return estimate?.kind === "route" ? estimate.credits : null
 }

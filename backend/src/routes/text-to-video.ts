@@ -11,7 +11,7 @@ import { effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
 import { noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
 import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
-import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia } from "../lib/video-request-norm.js"
+import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestSendsPicture } from "../lib/video-request-norm.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -178,6 +178,9 @@ export const textToVideoPricing: RoutePricing = {
       referenceTaskType: body?.referenceTaskType,
       referenceMedia: videoRequestReferenceMedia(body ?? {}, req.refVideoDurationsSec),
       fps: body?.fps,
+      // A ratio its model renders only from a picture (Seedance 2.6's
+      // "adaptive", decided 2026-12-21): a run with none sends the one it renders.
+      pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
     req.freeVideoRequest = { provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null }
@@ -401,6 +404,7 @@ export async function handleTextToVideoRequest(req: FastifyRequest, reply: Fasti
     referenceTaskType: requestedTaskType,
     referenceMedia: videoRequestReferenceMedia(parsed.data, req.refVideoDurationsSec),
     fps: parsed.data.fps,
+    pictured: videoRequestSendsPicture(parsed.data),
   })
   // The frame rate leaves `parsed.data`: the job records and queues the
   // RESOLVED one by name below, and nothing for a model without the setting.

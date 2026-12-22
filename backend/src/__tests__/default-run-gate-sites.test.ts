@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
+import { ROUTABLE_VIDEO_MODELS, isRouteOnlyModel } from "@nodaro/render-rules"
 import { getModel } from "@nodaro/shared/model-catalog"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 import { KIE_LIP_SYNC_MODELS, KIE_MOTION_TRANSFER_MODELS, KIE_SPEECH_TO_VIDEO_MODELS, KIE_VIDEO_TO_VIDEO_MODELS } from "../providers/kie/models.js"
@@ -281,7 +281,9 @@ describe("every routable model's runner stops at the gate when its routing keeps
     expect(send.runKieTask).not.toHaveBeenCalled()
   })
 
-  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s: nothing reaches the default upstream, on either lane", async (model) => {
+  // A model served only by a route has no default send to stop: the KIE runners never run it
+  // (providers/route-only, held by route-only-catalog.test.ts and the route-only send tests).
+  it.each(ROUTABLE_VIDEO_MODELS.filter((m) => !isRouteOnlyModel(m)).map((m) => [m]))("%s: nothing reaches the default upstream, on either lane", async (model) => {
     const provider = new KieVideoProvider()
     await expect(provider.imageToVideo("https://cdn.example/frame.png", "a cat walks", model, undefined, undefined, undefined, job("image-to-video"))).rejects.toThrow(CLOSED)
     if ((getModel(model)?.modes as readonly string[] | undefined)?.includes("t2v")) {

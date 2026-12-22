@@ -32,8 +32,10 @@ import {
   routeOnlyCatalogIssues,
   routeOnlyKindOf,
   routeOnlyModelIds,
+  routeOnlyVideoModelOfExtend,
   routeRequestDefaultsOf,
   routedOnlyByPolicy,
+  routedPriceHeadOf,
   routedRunBillsReferenceVideoSeconds,
 } from "@nodaro/render-rules"
 import { ROUTE_ONLY_FIXTURE_IMAGE, ROUTE_ONLY_FIXTURE_VIDEO, ROUTE_ONLY_FIXTURE_VIDEO_ROUTE } from "./helpers/route-only-fixture.js"
@@ -60,6 +62,9 @@ function declaredByDefaultProviders(): ReadonlySet<string> {
 
 const entries = (): ModelCatalogEntry[] => Object.values(MODEL_CATALOG)
 
+/** The video models served only by a route that generate: every one but an Extend Video entry (its only mode `extend`). */
+const generatingRouteOnlyVideo = (): string[] => routeOnlyModelIds("video").filter((id) => MODEL_CATALOG[id]!.modes.join() !== "extend")
+
 describe("the fixtures are installed (the rules below are not vacuous)", () => {
   it("reads both fixture models as served only by a route, each of its kind", () => {
     expect(routeOnlyModelIds()).toEqual(expect.arrayContaining([ROUTE_ONLY_FIXTURE_VIDEO, ROUTE_ONLY_FIXTURE_IMAGE]))
@@ -81,7 +86,7 @@ describe("how the catalog marks a model served only by a route", () => {
   it.each([
     ["the flag on a kind no route carries", { ...base, id: "x", kind: "audio" }, "routeOnly on a audio model"],
     ["the flag beside ownLabel", { ...image, id: "x", ownLabel: true, maker: undefined }, "routeOnly beside ownLabel"],
-    ["a video mode no route send carries", { ...base, id: "x", modes: ["i2v", "t2v", "v2v"] }, "a mode no route send carries yet (v2v)"],
+    ["a video mode no route send carries", { ...base, id: "x", modes: ["i2v", "t2v", "lip-sync"] }, "a mode no route send carries yet (lip-sync)"],
     ["an image mode no route send carries", { ...image, id: "x", modes: ["t2i", "upscale"] }, "a mode no route send carries yet (upscale)"],
     ["a video model with no row of its own", { ...base, id: "x" }, "has no row in ROUTE_ONLY_VIDEO_ROUTES"],
   ])("refuses %s", (_name, entry, issue) => {
@@ -138,14 +143,21 @@ describe("a model served only by a route has no default provider", () => {
 })
 
 describe("everything derived from the flag follows it, and nothing else", () => {
-  it("the routable video table: the listed models plus exactly the video models served only by a route", () => {
+  it("the routable video table: the listed models plus exactly the video models served only by a route that generate", () => {
     const derived = ROUTABLE_VIDEO_MODELS.filter((id) => !LISTED_ROUTABLE_VIDEO_MODEL_IDS.includes(id))
-    expect([...derived].sort()).toEqual([...routeOnlyModelIds("video")].sort())
+    expect([...derived].sort()).toEqual([...generatingRouteOnlyVideo()].sort())
+    // An Extend Video entry is no routable model of its own: its runs are its model's extends.
+    for (const id of routeOnlyModelIds("video").filter((m) => !generatingRouteOnlyVideo().includes(m))) {
+      expect(ROUTABLE_VIDEO_MODELS, id).not.toContain(id)
+      const owner = routeOnlyVideoModelOfExtend(id)
+      expect(owner, id).toBeDefined()
+      expect(routedPriceHeadOf(`${id}:720p:per-2000s:0.009u`), id).toEqual({ model: owner, kind: "extend" })
+    }
     for (const id of LISTED_ROUTABLE_VIDEO_MODEL_IDS) expect(isRouteOnlyModel(id), `${id} is listed and marked`).toBe(false)
   })
 
   it("each derived video row reads the catalog's own statements", () => {
-    for (const id of routeOnlyModelIds("video")) {
+    for (const id of generatingRouteOnlyVideo()) {
       const e = MODEL_CATALOG[id]!
       expect(routedOnlyByPolicy(id), id).toBe(true)
       expect(isRoutablePriceId(id), id).toBe(true)
@@ -155,13 +167,12 @@ describe("everything derived from the flag follows it, and nothing else", () => 
     }
   })
 
-  it("the no-default-send table names every video model served only by a route, and only those, for that reason", () => {
-    for (const id of routeOnlyModelIds("video")) {
-      expect(NO_DEFAULT_SEND_COST[id], id).toBe(NO_DEFAULT_SEND)
-      expect(Object.hasOwn(DEFAULT_SEND_COST, id), id).toBe(false)
-    }
+  it("the no-default-send table names every routable video model served only by a route, and only those, for that reason", () => {
+    for (const id of routeOnlyModelIds("video")) expect(Object.hasOwn(DEFAULT_SEND_COST, id), id).toBe(false)
+    for (const id of generatingRouteOnlyVideo()) expect(NO_DEFAULT_SEND_COST[id], id).toBe(NO_DEFAULT_SEND)
     const named = Object.entries(NO_DEFAULT_SEND_COST).filter(([, why]) => why === NO_DEFAULT_SEND).map(([id]) => id)
-    expect(named.sort()).toEqual([...routeOnlyModelIds("video")].sort())
+    // An Extend Video entry is its model's extend, not a routable model: the table (of routable models) leaves it out.
+    expect(named.sort()).toEqual(generatingRouteOnlyVideo().sort())
   })
 
   it("the house rule's plugin-only ids are the house models and the models served only by a route", () => {
@@ -189,7 +200,7 @@ describe("everything derived from the flag follows it, and nothing else", () => 
   it("its jobs count against one neutral concurrency name, whatever the job, and no other model's do", () => {
     expect(ROUTE_ONLY_MODELS_PROVIDER).toBe("route-only-models")
     for (const e of entries()) {
-      for (const job of ["image-to-video", "text-to-video", "generate-image", "image-to-image"]) {
+      for (const job of ["image-to-video", "text-to-video", "generate-image", "image-to-image", "edit-image", "extend-video"]) {
         expect(primaryProviderOfJob(job, { provider: e.id }) === ROUTE_ONLY_MODELS_PROVIDER, `${job} ${e.id}`).toBe(e.routeOnly === true)
       }
     }

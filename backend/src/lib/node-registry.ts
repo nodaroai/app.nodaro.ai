@@ -119,10 +119,18 @@ function familyIds(...bases: string[]): string[] {
   for (const base of bases) {
     if (typeof STATIC_CREDIT_COSTS[base] === "number") out.push(base)
     const prefix = `${base}:`
-    for (const id of STATIC_CREDIT_IDS) if (id.startsWith(prefix)) out.push(id)
+    for (const id of STATIC_CREDIT_IDS) if (id.startsWith(prefix) && !MANY_SECOND_RATE_ROW.test(id)) out.push(id)
   }
   return [...new Set(out)]
 }
+
+/**
+ * A row that is the price of thousands of seconds (Seedance 2.6's exact
+ * per-second rates, stored as the price of 2,000 seconds, decided 2026-12-21)
+ * is what a run's billed seconds are multiplied by, never a run's price: no
+ * band reads it.
+ */
+const MANY_SECOND_RATE_ROW = /:per-\d{4,}s$/
 
 /** Every priced id matching a shape — for families whose members are generated
  *  (one row per engine × resolution × bucket) rather than named. */

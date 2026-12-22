@@ -37,9 +37,8 @@ interface RoutableVideoModel {
    * seconds as well as its output's. Stated for every model, so a new one
    * says which it is: the Seedance 2.x family's route bills both (as its
    * default route does); MAGI-2's bills its output seconds only (measured
-   * 2026-11-30: reference images, videos and audio add nothing). Muse Video
-   * 2.0's is assumed to bill both until a measurement says otherwise (decided
-   * 2026-12-20), though its default route bills its output alone.
+   * 2026-11-30: reference images, videos and audio add nothing), and so does
+   * Muse Video 2.0's (measured 2026-12-21), as its default route does.
    */
   readonly routedBillsReferenceVideoSeconds: boolean
   /**
@@ -170,12 +169,11 @@ const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>>
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
-  // Muse Video 2.0 (decided 2026-12-19): generation runs only. Its default
-  // route bills its output seconds alone (measured: reference media add
-  // nothing there); a routed run that carries a reference video is assumed
-  // billed on the clips' seconds as well (decided 2026-12-20), so an estimate
-  // reads its clips and its price correction has a key of its own, until a
-  // measurement says otherwise. Offered without a seed (catalog `noSeed`), so a
+  // Muse Video 2.0 (decided 2026-12-19): generation runs only. Both routes
+  // bill its output seconds alone (its default route measured first; its
+  // routed run measured 2026-12-21: a reference video adds nothing), so an
+  // estimate of a routed run never reads its clips and its price correction
+  // keeps the run's own key. Offered without a seed (catalog `noSeed`), so a
   // seed a request carries is ignored, as on MAGI-2. Its request: 720p (the
   // only size), 10 s, sound always on. Its shape is not named: with none asked
   // the clip follows its start frame's measured shape, else 16:9 (the builder's
@@ -186,13 +184,15 @@ const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>>
   // runs on the default provider whatever the routing says — its send declares
   // `extend`, a type this entry does not list (`routeTakesReferenceTaskTypes`),
   // so the default send's gate never asks the route about it.
-  "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference"], stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
+  "muse-video-2": { priceHeads: { "muse-video-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference"], stopFinishesStartedRun: true, requestDefaults: { resolution: "720p", durationSec: 10, sound: true } },
 }
 
 /**
  * Every video model the catalog marks as served only by a route (`routeOnly`,
  * route-only.ts; decided 2026-12-21) is routable by that flag alone, never
- * written out above: its generation runs are priced at its own id; a seed is
+ * written out above: its generation runs are priced at its own id, and its
+ * extends, where its row names an Extend Video entry (`extendId`), at that
+ * entry's id (an extend entry is never routable on its own); a seed is
  * ignored where the catalog offers none (`noSeed`); only a stored decision ever
  * routes it (the legacy consult never offers it, and with no decision it does
  * not run at all, since it has no default request); and what its request asks
@@ -207,7 +207,11 @@ const ROUTE_ONLY_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoMod
   ROUTE_ONLY_VIDEO_ENTRIES.map((e): [string, RoutableVideoModel] => [
     e.id,
     {
-      priceHeads: { [e.id]: "generate" },
+      // Its generations at its own id, and its extends at its Extend Video entry's (its row's `extendId`).
+      priceHeads: {
+        [e.id]: "generate",
+        ...(routeOnlyVideoRouteOf(e.id)?.extendId ? { [routeOnlyVideoRouteOf(e.id)!.extendId!]: "extend" as const } : {}),
+      },
       get routedBillsReferenceVideoSeconds() {
         return routeOnlyVideoRouteOf(e.id)?.billsReferenceVideoSeconds === true
       },
@@ -244,9 +248,8 @@ export function isRoutableVideoModel(model: unknown): model is string {
 /**
  * Whether a ROUTED run of `model` is billed on its reference videos' seconds as
  * well as its output's (`RoutableVideoModel.routedBillsReferenceVideoSeconds`):
- * the Seedance 2.x family, whose clips its default route bills too; Muse Video
- * 2.0, whose default route does not; not MAGI-2, whose route bills its output
- * seconds only. An estimate that may price a
+ * the Seedance 2.x family, whose clips its default route bills too; not MAGI-2
+ * or Muse Video 2.0, whose routes bill their output seconds only. An estimate that may price a
  * routed run reads the run's reference clips only where this is true, and
  * keeps each model's default rule for a run on the default route.
  */

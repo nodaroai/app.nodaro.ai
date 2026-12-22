@@ -6,14 +6,15 @@ import { isVariablePricedModel, type CreditRange } from "@/lib/model-credit-rang
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, aspectRatioOptionsByKind, resolutionOptionsByKind, qualityOptionsByKind, backgroundOptionsByKind, outputFormatOptionsByKind, svgLevelOptionsByKind, normalizeModelInput, TRANSPARENT_OUTPUT_FORMATS, getModel, durationsByMode, modelsWithFeature, isFlux2Model, resolutionsAtAspectRatio, videoEditResolutions, videoAspectRatioThatRenders, type LabeledOption } from "@nodaro/shared/model-catalog"
 import {
-  supportsAutoVideoDuration,
   GVP_SUPPORTED_PROVIDERS,
+  defaultVideoAspectRatio,
   type SunoModel,
 } from "@nodaro/shared/models"
 import { STYLES, stylesForMedia } from "@nodaro/prompts/pickers"
 import { curateEntries } from "@nodaro/prompts/picker-catalogs"
 import {
   menuRowModel,
+  offersAutoLengthGeneration,
   routeOnlyOfferedOnNode,
   IMAGE_GEN_MODELS,
   IMAGE_I2I_MODELS,
@@ -385,7 +386,9 @@ export const VIDEO_DURATION_OPTIONS: Record<string, ReadonlyArray<{ value: numbe
         // Auto rides LAST so `options[0]` stays a real length for every
         // "first option" default; it is a catalog capability, so a new model
         // that declares `autoDuration` gets the option everywhere for free.
-        out[id] = supportsAutoVideoDuration(id)
+        // A model served only by a route accepts Auto on its edit alone, so
+        // its generation menus never offer it (`offersAutoLengthGeneration`).
+        out[id] = offersAutoLengthGeneration(id)
           ? [...options, { value: VIDEO_DURATION_AUTO, label: "Auto" }]
           : options
       }
@@ -464,20 +467,42 @@ export function getAspectRatiosForVideoModel(
 }
 
 /**
- * A model's aspect ratio menu for one run: its ratios less those it renders as
- * another at this size or with a frame (`videoAspectRatioThatRenders`, catalog
- * `limitedAspectRatios`: HappyWan Prime's `UHD` and `DCI`, 4K with no start or
- * end frame only, decided 2026-12-19). `resolution` is the size the node runs
- * at (unset: the model's own); `framed`, whether a start or end frame is sent
- * as one. Every other model's menu is its full list.
+ * A model's aspect ratio menu for one run: its ratios (`all`, by default its
+ * own list) less those it renders as another at this size, with a frame, or
+ * with no picture (`videoAspectRatioThatRenders`: catalog
+ * `limitedAspectRatios`, HappyWan Prime's `UHD` and `DCI`, 4K with no start or
+ * end frame only, decided 2026-12-19; catalog `pictureOnlyAspectRatios`,
+ * Seedance 2.6's "Adaptive", offered only on a run that sends a start or end
+ * frame or a reference image, decided 2026-12-21). `resolution` is the size
+ * the node runs at (unset: the model's own); `framed`, whether a start or end
+ * frame is sent as one; `pictured`, whether a picture is sent
+ * (`videoRunSendsPicture`; unset: not known, which keeps such a ratio). Every
+ * other model's menu is `all`.
  */
 export function getAspectRatiosForVideoRun(
   provider: string,
-  run: { readonly resolution: string | undefined; readonly framed: boolean },
+  run: { readonly resolution: string | undefined; readonly framed: boolean; readonly pictured?: boolean },
+  all: readonly LabeledOption[] = getAspectRatiosForVideoModel(provider),
 ): readonly LabeledOption[] {
-  const all = getAspectRatiosForVideoModel(provider)
-  if (!MODEL_CATALOG[provider]?.limitedAspectRatios) return all
+  const entry = MODEL_CATALOG[provider]
+  if (!entry?.limitedAspectRatios && !entry?.pictureOnlyAspectRatios) return all
   return all.filter((o) => videoAspectRatioThatRenders(provider, o.value, run) === o.value)
+}
+
+/**
+ * The aspect ratio a video node shows for its run: the one it holds, else its
+ * model's own default (`defaultVideoAspectRatio`), as the run renders it
+ * (`videoAspectRatioThatRenders`), so Seedance 2.6's "Adaptive" on a run that
+ * sends no picture shows the 16:9 it is sent and rendered at (decided
+ * 2026-12-21). The ratio the node holds is never rewritten here: a picture
+ * wired again brings "Adaptive" back.
+ */
+export function videoRunAspectRatioShown(
+  provider: string,
+  held: string | undefined,
+  run: { readonly resolution: string | undefined; readonly framed: boolean; readonly pictured?: boolean },
+): string {
+  return videoAspectRatioThatRenders(provider, held || defaultVideoAspectRatio(provider), run)
 }
 
 /**

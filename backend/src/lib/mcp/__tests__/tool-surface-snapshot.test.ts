@@ -137,6 +137,14 @@ const NANO_BANANA_3_EXTRAS_BYTES = 720
 // 150 B less.
 const SPLIT_LAYERS_NO_RATIO_BYTES = -150
 //
+// RAISED 2026-12-21 by three models served only by a route and nothing else:
+// Seedance 2.6, Seedance 2.6 Flash (and its Extend Video entry) and Muse Image 2
+// (and its edit, on `edit_image` too) widen the model lists and the per-model
+// lines the video, extend and image tools already carry; no tool and no argument
+// was added. Measured on the whole list, beside Nano Banana 3's extras:
+// 591_861 − 591_315 = 546 B.
+const ROUTE_ONLY_SEEDANCE_2_6_MUSE_IMAGE_2_BYTES = 546
+//
 // RAISED 2026-09-11 by ONE argument: `reference_video_captions` on
 // `generate_video`. The route (`/v1/text-to-video`) and the SDK have taken
 // `referenceVideoCaptions` since the described-references work; the verb was
@@ -2207,6 +2215,7 @@ export const TOOL_WIRE_BUDGET = {
     GPT_IMAGE_2_5_MODELS_BYTES +
     MUSE_VIDEO_2_MODEL_BYTES +
     MUSE_VIDEO_2_EXTEND_MODEL_BYTES +
+    ROUTE_ONLY_SEEDANCE_2_6_MUSE_IMAGE_2_BYTES +
     NANO_BANANA_3_EXTRAS_BYTES +
     SPLIT_LAYERS_NO_RATIO_BYTES +
     VIDEO_REFERENCE_CAPTIONS_BYTES +

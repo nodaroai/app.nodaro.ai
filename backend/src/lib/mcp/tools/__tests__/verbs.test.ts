@@ -546,7 +546,7 @@ describe("extend_video verb", () => {
     const properties = schema.properties
     // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
     // catalog hides from the docs (`docsHidden`); still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend", "grok-extend"])
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -588,7 +588,7 @@ describe("extend_video verb", () => {
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
     const properties = (tool.inputSchema as { properties: Record<string, { description?: string }> }).properties
     const seedance = EXTEND_REFERENCE_IMAGE_PROVIDERS.join(" / ")
-    expect(seedance).toBe("seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend")
+    expect(seedance).toBe("seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-6-flash-extend / seedance-2-0-extend")
     expect(properties.reference_image_urls.description).toContain(`(${seedance} only`)
     expect(properties.reference_image_urls.description).not.toContain("kling-4-extend")
     expect(properties.generate_audio.description).toContain(`(${seedance} / happywan-extend / happywan-prime-extend / pixverse-v6-extend only`)
@@ -598,8 +598,9 @@ describe("extend_video verb", () => {
     expect(properties.resolution.description).toContain("seedance-2-5-extend / happywan-prime-extend: 480p, 720p, 1080p or 4k")
     expect(properties.resolution.description).toContain("seedance-2-0-extend / happywan-extend: 480p, 720p or 1080p")
     expect(properties.resolution.description).toContain("seedance-2-5-flash-extend: 480p or 720p")
-    expect(properties.duration.description).toContain("seedance-2-5-flash-extend 4–30 seconds (default 8)")
-    expect(properties.resolution.description).toContain("kling-4-extend: 720p or 1080p")
+    expect(properties.duration.description).toContain("seedance-2-5-flash-extend / seedance-2-6-flash-extend 4–30 seconds (default 8)")
+    // Seedance 2.6 Flash Extend (served only by a route, decided 2026-12-21): 720p or 1080p.
+    expect(properties.resolution.description).toContain("seedance-2-6-flash-extend / kling-4-extend: 720p or 1080p")
     // Muse Video 2.0 Extend (decided 2026-12-20): 720p only, 4–30 s, sound always on.
     expect(properties.resolution.description).toContain("muse-video-2-extend: 720p")
     expect(properties.generate_audio.description).not.toContain("muse-video-2-extend")

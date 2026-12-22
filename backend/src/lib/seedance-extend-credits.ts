@@ -1,6 +1,6 @@
 import { isSeedanceExtendPricedBySecondsSent, seedanceExtendPrice, SEEDANCE_EXTEND_4K_SOURCE_CODE, seedanceExtend4kSourceProblem, type SeedanceExtendPrice, type SentPricedSeedanceExtendProvider } from "@nodaro/render-rules"
 import { canonicalVideoProvider, refVideoAspectProblem } from "@nodaro/shared/models"
-import { seedanceExtendAddedSec, seedanceExtendRateCreditId, seedanceExtendSentSec } from "@nodaro/shared/credits"
+import { seedanceExtendAddedSec, seedanceExtendRateCreditId, seedanceExtendRateSeconds, seedanceExtendSentSec } from "@nodaro/shared/credits"
 import {
   GEMINI_OMNI_EXTEND_PROVIDER,
   GEMINI_OMNI_EXTEND_SOURCE_CREDIT_ID,
@@ -42,8 +42,9 @@ export async function seedanceExtendBaseCredits(args: {
 
 /**
  * The BASE (pre-markup) price of an answer of `returnedSec` charged seconds,
- * on its provider's rate row at its resolution (the price of two seconds):
- * that row × the seconds ÷ 2, rounded up once. Muse Video 2.0 Extend's
+ * on its provider's rate row at its resolution (the price of
+ * `seedanceExtendRateSeconds` seconds, two on Muse Video 2.0 Extend): that
+ * row × the seconds ÷ those seconds, rounded up once. Muse Video 2.0 Extend's
  * settlement (decided 2026-12-20): it holds the seconds it sends plus the
  * seconds it adds, and is charged for the seconds its answer holds (the new
  * seconds, and the sent clip's when it comes back with them), never above
@@ -54,7 +55,7 @@ export async function returnedSecondsBaseCredits(args: {
   resolution: unknown
   returnedSec: number
 }): Promise<number> {
-  return unitRateBaseCredits(seedanceExtendRateCreditId(args.resolution, args.provider), args.returnedSec / 2)
+  return unitRateBaseCredits(seedanceExtendRateCreditId(args.resolution, args.provider), args.returnedSec / seedanceExtendRateSeconds(args.provider))
 }
 
 /**
@@ -148,12 +149,13 @@ export type SeedanceExtendSourceStamp =
  * shortest one (`seedanceExtendSourceRefused`, the shared minimum table)
  * before anything is held, as the route does (decided 2026-11-16 for Seedance
  * 2.5 Flash Extend; HappyWan's two on 2026-12-10, under HappyWan's 2 s;
- * Muse Video 2.0's on 2026-12-20, under its 2 s).
+ * Muse Video 2.0's on 2026-12-20, under its 2 s; Seedance 2.6 Flash's on
+ * 2026-12-21, under its 2 s).
  * Seedance 2.5 Extend is not here: its workflow run leaves
  * a source under 1.8 s to the worker, which refuses it before it generates
  * and refunds the hold, as it always has.
  */
-const WORKFLOW_REFUSES_SHORT_SOURCE: ReadonlySet<SentChargedExtendProvider> = new Set(["seedance-2-5-flash-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
+const WORKFLOW_REFUSES_SHORT_SOURCE: ReadonlySet<SentChargedExtendProvider> = new Set(["seedance-2-5-flash-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "seedance-2-6-flash-extend"])
 
 /**
  * A workflow run's measurement of a sent-priced extend's source, before it is

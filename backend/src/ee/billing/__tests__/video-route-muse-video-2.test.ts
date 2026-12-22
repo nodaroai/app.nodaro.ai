@@ -9,19 +9,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  *    prompt as the opening frame; an end frame is not sent;
  *  - always 720p (its one resolution), the snapped whole-second length or Auto;
  *  - a seed it still carries is ignored, never a refusal;
- *  - the hold is the route's quote: without a reference video, the listed row
- *    of its output length (15 credits a second, decided 2026-12-19), reference
- *    images and audio adding nothing; with one, the route is assumed to bill
- *    the clips' seconds as well (decided 2026-12-20), and the run's price
- *    correction is kept under a key of its own;
+ *  - the hold is the route's quote: the listed row of its output length (15
+ *    credits a second, decided 2026-12-19); reference images, audio and
+ *    videos add nothing (the routed run measured 2026-12-21), and the run's
+ *    price correction keeps its own key whatever is wired;
  *  - a request naming no shape follows its start frame's measured shape;
  *  - an Auto length is asked as the model's own (-1), which the route does not
  *    take: such a run never runs on the route, and no estimate prices it
  *    there (each gives admission's answer: the default provider's price, or
  *    its refusal);
- *  - while a clip is not produced yet, the estimates' highest price is never
- *    below what admission holds for any clip lengths the model takes, on a
- *    route that falls back to the default provider and on one that does not.
+ *  - while a clip is not produced yet, the estimate is the output's price,
+ *    exact, and equals what admission holds for any clip lengths the model
+ *    takes, on a route that falls back to the default provider and on one
+ *    that does not.
  */
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -95,9 +95,8 @@ const REF = "https://cdn.example/ref.png"
 const CLIP = "https://cdn.example/clip.mp4"
 const VOICE = "https://cdn.example/voice.mp3"
 /**
- * The route's rule for these tests: 15 credits' worth a second of output, and
- * the same a second of reference video (assumed billed, decided 2026-12-20);
- * reference images and audio add nothing.
+ * The route's rule for these tests, as measured (2026-12-21): 15 credits'
+ * worth a second of output; reference images, audio and videos add nothing.
  */
 const perSecondUsd = creditsToUsd(15)
 const quoted: AltRequest[] = []
@@ -118,7 +117,6 @@ const takesClips = (secs: readonly number[] | undefined, clips: number) => {
   const total = lengths.reduce((a, b) => a + b, 0)
   return lengths.length === clips && lengths.every((d) => Number.isFinite(d) && d > 0) && total <= VIDEO_REF_VIDEO_DURATION_LIMITS["muse-video-2"]!.maxTotalSec!
 }
-const sum = (secs: readonly number[] | undefined) => (secs ?? []).reduce((a, b) => a + b, 0)
 
 /**
  * The route's answer for the model: `exclusive` when it does not fall back to
@@ -139,17 +137,17 @@ function museRoute(answer?: RouteAnswer): RouteService {
     start: async () => ({ taskRef: "t" }),
     poll: async () => ({ state: "running" as const }),
     prices: () => [{ id: "muse-video-2:10s:720p", usd: perSecondUsd * 10 }],
-    // The route's bill: the output's seconds, plus the reference videos' seconds.
+    // The route's bill, as measured: the output's seconds; a reference video adds nothing.
     quote: (req: AltRequest) => {
       quoted.push(req)
       if (!takesLength(req.outputSec) || !takesClips(req.referenceVideoDurationsSec, req.referenceVideoUrls.length)) return null
-      const billed = req.outputSec! + sum(req.referenceVideoDurationsSec)
+      const billed = req.outputSec!
       return { billedSeconds: billed, usd: perSecondUsd * billed }
     },
     quotePlan: (plan: { resolution: string; outputSec: number; referenceVideoDurationsSec: readonly number[] }) => {
       planned.push(plan)
       if (plan.resolution !== "720p" || !takesLength(plan.outputSec) || !takesClips(plan.referenceVideoDurationsSec, plan.referenceVideoDurationsSec.length)) return null
-      const billed = plan.outputSec + sum(plan.referenceVideoDurationsSec)
+      const billed = plan.outputSec
       return { routeId: "r1", billedSeconds: billed, usd: perSecondUsd * billed }
     },
     ...(answer ? { routeChoices: (model: string) => (model === "muse-video-2" ? { exclusive: answer.exclusive, cannotServe: answer.cannotServe ?? {} } : null) } : {}),
@@ -268,16 +266,18 @@ describe("Muse Video 2.0 admission is the routed send", () => {
     expect(quoted.at(-1)).not.toHaveProperty("seed")
   })
 
-  it("worked example: 10 s of output with a 3 s reference video is held as 13 billed seconds, its price correction keyed apart (decided 2026-12-20)", async () => {
+  it("worked example: 10 s of output with a 3 s reference video is held at the 10 s row, the reference video adding nothing (measured 2026-12-21)", async () => {
     const admitted = await admit({ prompt: "dance like @video_1", duration: 10, referenceVideoUrls: [CLIP] }, "text-to-video")
+    // Admission still measures the clip: the route judges the model's 30 s limit by it.
     expect(quoted.at(-1)!.referenceVideoDurationsSec).toEqual([3])
-    // 13 billed seconds: 195, rounded up to the route's step: 200 base, 220 charged at this file's settings.
-    expect(routeUsdToBaseCredits(perSecondUsd * 13)).toBe(200)
-    expect(admitted!.holdCredits).toBe(applyServiceMarkup(200, h.settings as Parameters<typeof applyServiceMarkup>[1], "muse-video-2:10s:720p"))
-    expect(admitted!.holdCredits).toBe(220)
-    expect(admitted!.stamp.factorKey).toBe("muse-video-2:720p:ref:generate")
-    // 30 s with the same clip: 33 billed seconds, 495 rounded up to 500 base, 550 charged.
-    expect((await admit({ prompt: "dance like @video_1", duration: 30, referenceVideoUrls: [CLIP] }, "text-to-video", "muse-video-2:30s:720p"))!.holdCredits).toBe(550)
+    // 10 billed seconds: 150 base, 165 charged at this file's settings.
+    expect(routeUsdToBaseCredits(perSecondUsd * 10)).toBe(150)
+    expect(admitted!.holdCredits).toBe(applyServiceMarkup(150, h.settings as Parameters<typeof applyServiceMarkup>[1], "muse-video-2:10s:720p"))
+    expect(admitted!.holdCredits).toBe(165)
+    // Its price correction is the run's own: no reference second is billed.
+    expect(admitted!.stamp.factorKey).toBe("muse-video-2:720p:noref:generate")
+    // 30 s with the same clip: the 30 s row, 450 base, 495 charged.
+    expect((await admit({ prompt: "dance like @video_1", duration: 30, referenceVideoUrls: [CLIP] }, "text-to-video", "muse-video-2:30s:720p"))!.holdCredits).toBe(495)
   })
 
   it("without a reference video the hold is the listed row and the correction key the run's own: reference images and audio add nothing", async () => {
@@ -370,31 +370,21 @@ const refEstimate = (duration: number, durationsSec: number[], unknownClips: num
 describe.each([
   ["falls back to the default provider", { exclusive: false }],
   ["does not fall back", { exclusive: true }],
-])("Muse Video 2.0 with a clip not measured yet, on a route that %s: the estimate never quotes below what admission holds", (_name, answer) => {
+])("Muse Video 2.0 with a clip not measured yet, on a route that %s: the estimate is what admission holds", (_name, answer) => {
   beforeEach(() => routeWith(answer))
 
-  // 10 s of output beside the clips, held as this file's route bills it: a 1 s clip makes 11 billed seconds
-  // (held at 187), the clips filling 30 s make 40 (held at 660).
+  // 10 s of output beside the clips: held at the 10 s row (165) whatever the clips measure.
   it.each([
-    ["one clip not produced yet", [], 1, { credits: 660, min: 187 }, [[0.5], [1], [4], [10.04], [26], [30]]],
-    ["two clips not produced yet", [], 2, { credits: 660, min: 198 }, [[0.5, 0.5], [1, 1], [4, 10.04], [15, 15], [29, 1], [0.25, 29.75]]],
-    ["a measured 4 s clip and one not produced yet", [4], 1, { credits: 660, min: 253 }, [[4, 0.5], [4, 1], [4, 10.04], [4, 26]]],
-    ["a clip the probe could not read (counted as not measured)", [Number.NaN], 0, { credits: 660, min: 187 }, [[0.5], [1], [4], [26], [30]]],
-  ])("%s: a range up to the clips filling 30 s, at or above every hold", async (_case, durationsSec, unknownClips, expected, realLengths) => {
+    ["one clip not produced yet", [], 1, [[0.5], [1], [4], [10.04], [26], [30]]],
+    ["two clips not produced yet", [], 2, [[0.5, 0.5], [1, 1], [4, 10.04], [15, 15], [29, 1], [0.25, 29.75]]],
+    ["a measured 4 s clip and one not produced yet", [4], 1, [[4, 0.5], [4, 1], [4, 10.04], [4, 26]]],
+    ["a clip the probe could not read (counted as not measured)", [Number.NaN], 0, [[0.5], [1], [4], [26], [30]]],
+  ])("%s: the output's price, exact, which every hold equals", async (_case, durationsSec, unknownClips, realLengths) => {
     const est = await refEstimate(10, durationsSec as number[], unknownClips as number)
-    expect(est).toEqual({ ...expected, exact: false })
-    const measured = (durationsSec as number[]).filter((d) => Number.isFinite(d)).length
-    const holds: number[] = []
+    expect(est).toEqual({ credits: 165, min: 165, exact: true })
     for (const secs of realLengths as number[][]) {
-      const held = await heldFor(secs, 10, "muse-video-2:10s:720p")
-      expect(held, JSON.stringify(secs)).not.toBe("refused")
-      holds.push(held as number)
-      expect(held, JSON.stringify(secs)).toBeLessThanOrEqual(est!.credits)
-      // The range's low end is the run whose clips not produced yet are 1 s each; a shorter clip holds below it.
-      if (secs.slice(measured).every((d) => d >= 1)) expect(held, JSON.stringify(secs)).toBeGreaterThanOrEqual(est!.min)
+      expect(await heldFor(secs, 10, "muse-video-2:10s:720p"), JSON.stringify(secs)).toBe(est!.credits)
     }
-    // The clips filling the model's 30 s in all reach the estimate's highest price.
-    expect(Math.max(...holds)).toBe(est!.credits)
   })
 
   it("a workflow node's run estimate: the most its run can be held at, never a refusal for the clip not produced yet", () => {
@@ -404,7 +394,7 @@ describe.each([
       priceId: "muse-video-2:10s:720p", settings: h.settings as never, view: currentRouteView(),
       fallsBackToDefault: () => !answer.exclusive,
     })
-    expect(est).toEqual({ kind: "route", credits: 660 })
+    expect(est).toEqual({ kind: "route", credits: 165 })
   })
 })
 

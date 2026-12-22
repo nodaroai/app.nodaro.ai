@@ -12,7 +12,7 @@ import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countRefModalityEdges } from "@nodaro/shared/workflow"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
-import { getModel, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
+import { getModel, pictureOnlyAspectRatioAt, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
 import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
@@ -22,7 +22,7 @@ import { tx } from "@/lib/i18n"
 import { shortenLabel } from "./strip-label"
 import { draftLockedResolutions, getQuickConfigs } from "./node-quick-configs"
 import type { GenerateVideoNodeData } from "@/types/nodes"
-import { offersVideoResolution, wiredVideoFrames } from "@/lib/video-start-frame-only"
+import { offersVideoResolution, wiredVideoFrames, wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
 
 /**
  * Single source for the generate-video run-strip derivation: model / aspect /
@@ -84,10 +84,19 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // lever, except the value the node holds: kept (shown as unavailable), never moved — only where the
   // run is judged on that setting (a declared edit or a voiced run is judged by its mode alone).
   const routeData = useMemo(() => ({ ...(data as Record<string, unknown>), provider: currentProvider }), [data, currentProvider])
+  // Whether the run sends a picture (a start or end frame, or a reference
+  // image): a ratio the model renders only from one (Seedance 2.6's
+  // "Adaptive", decided 2026-12-21) is offered only then, and a held one shows
+  // the ratio a run with none renders (never rewritten).
+  const sendsPicture = useWorkflowStore((s) => wiredVideoSendsPicture(nodeId, s.edges ?? []))
+  const pictureRatios = useMemo(
+    () => getAspectRatiosForVideoModel(currentProvider).filter((o) => pictureOnlyAspectRatioAt(currentProvider, o.value, sendsPicture) === o.value),
+    [currentProvider, sendsPicture],
+  )
   const aspectOptions = useMemo(
-    () => (drivingAudio ? [] : offeredRouteOptions("generate-video", routeData, "aspectRatio", getAspectRatiosForVideoModel(currentProvider), data.aspectRatio)),
+    () => (drivingAudio ? [] : offeredRouteOptions("generate-video", routeData, "aspectRatio", pictureRatios, data.aspectRatio)),
     // `availability`: the version the hidden choices are read through.
-    [currentProvider, drivingAudio, data.aspectRatio, routeData, availability],
+    [drivingAudio, data.aspectRatio, routeData, availability, pictureRatios],
   )
   const modelOptions = useMemo(
     () => withoutDeniedModels(VIDEO_GEN_MODELS, { nodeType: "generate-video" }).map((o) => ({
@@ -147,7 +156,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // their inferred type widens to `unknown`-ish when accessed. Coerce to a
   // string at the read boundary; the dropdowns + payload builders all
   // expect strings.
-  const currentAspect: string = (typeof data.aspectRatio === "string" ? data.aspectRatio : undefined) ?? aspectOptions[0]?.value ?? ""
+  const currentAspect: string = pictureOnlyAspectRatioAt(currentProvider, (typeof data.aspectRatio === "string" ? data.aspectRatio : undefined) ?? aspectOptions[0]?.value ?? "", sendsPicture)
   // An UNSET duration/resolution must display the value the node actually
   // renders and bills, which is `durations[0]` / `resolutions[0]` only for the
   // families whose credit-identifier fallback happens to be the first tier.

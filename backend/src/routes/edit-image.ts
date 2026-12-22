@@ -43,6 +43,8 @@ import {
   upscaleFactorsFor,
 } from "@nodaro/shared/credits"
 import { formatZodError } from "../lib/zod-error.js"
+import { editProviderNeedsPrompt } from "../lib/edit-image-prompt.js"
+import { imageToImageAspectRatio } from "../lib/image-auto-aspect.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { jobRunModel } from "../lib/run-model.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
@@ -194,7 +196,7 @@ const IMAGE_SIZE_UNMEASURED_AT_TIER = {
 async function editPromptRequiredPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const body = req.body as Record<string, unknown> | null
   const provider = body?.provider
-  if ((provider === "nano-banana-edit" || provider === "grok-2-edit") && !body?.prompt) {
+  if (editProviderNeedsPrompt(provider) && !body?.prompt) {
     return reply.status(400).send({
       error: {
         code: "validation_error",
@@ -403,10 +405,13 @@ export async function editImageRoutes(app: FastifyInstance) {
     // row records what actually ran. "auto" on a model without a native auto
     // keeps the source photo's shape: `imageUrl`'s size, read from its header
     // (and only in that case), picks the model's nearest ratio.
-    const sourceImage = await sourceImageForAutoAspect(baseProvider, rawAspectRatio, imageUrl)
+    // An edit model whose route takes no edit without a ratio (Muse Image 2's) runs an unset one as
+    // "auto", as on Modify Image (`imageToImageAspectRatio`); every other model keeps its own default.
+    const askedAspectRatio = imageToImageAspectRatio(baseProvider, rawAspectRatio)
+    const sourceImage = await sourceImageForAutoAspect(baseProvider, askedAspectRatio, imageUrl)
     const normalized = resolveNormalizedImageGen({
       provider: baseProvider,
-      aspectRatio: rawAspectRatio,
+      aspectRatio: askedAspectRatio,
       refCount: 0,
       swapToI2i: false,
       sourceImage,

@@ -18,6 +18,7 @@ import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/k
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
 import { tailRecipeSeconds, TAIL_RECIPES } from "../../lib/extend-recipe.js"
+import { videoRequestSendsPicture } from "../../lib/video-request-norm.js"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import type { AlternateRouteJobType } from "../../lib/alternate-route-request.js"
@@ -121,10 +122,13 @@ export function admissionRouteRequest(args: {
   // spelling (`2160p`, `UHD`) as `4k`, so a job input written past the HTTP
   // pre-check quotes and keys its factor exactly as `4k` does; else the input's
   // value, else the model's own default request (`routeRequestDefaultsOf`).
+  // Whether the request sends a picture, as the send reads it: a ratio its model
+  // renders only from one (Seedance 2.6's "adaptive") is asked as sent.
   const asked = routeRequestSettings({
     model: args.model, resolution: i.resolution, duration: i.duration, aspectRatio: i.aspectRatio,
     generateAudio: i.generateAudio, sound: i.sound, draft: i.draft, referenceTaskType: taskType,
     voiced: lipSync || voiced, pricedSec: args.pricedSec,
+    pictured: videoRequestSendsPicture(i),
   })
   const duration = lipSync ? SEEDANCE_LIP_SYNC_SECONDS
     : extend ? tailRecipeSeconds(extend, i.duration)

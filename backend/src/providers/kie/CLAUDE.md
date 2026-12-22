@@ -873,11 +873,10 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
   (`withMeasuredRenderCost`).
 - **Alternate route:** routable (`video-routes.ts`); `museVideo2RoutedBody`
   (`routed-bodies.ts`) is built by admission from the same builder, the frame
-  seated as a reference image the same way on both routes. A routed run with
-  reference videos is assumed billed on their seconds too
-  (`routedBillsReferenceVideoSeconds: true`, decided 2026-12-20, until a
-  measurement says otherwise); the default send's price and cost check above
-  are unchanged.
+  seated as a reference image the same way on both routes. A routed run is
+  billed on its output seconds alone, reference videos included
+  (`routedBillsReferenceVideoSeconds: false`, measured 2026-12-21), as the
+  default send is.
 - **Extend Video** (`muse-video-2-extend`, decided 2026-12-20): a tail recipe
   (`TAIL_RECIPES`): the source's last 10 s (at least 2 s) is sent as
   `previous_video` (`museVideo2PreviousVideoOf`: only for a declared `extend`

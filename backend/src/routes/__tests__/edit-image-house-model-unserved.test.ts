@@ -101,3 +101,45 @@ describe("Nodaro Image Upscale where no plugin serves it", () => {
     expectNothingHeldOrCopied()
   })
 })
+
+describe("Muse Image 2's edit where no route serves it (a model served only by a route)", () => {
+  it("is withheld by the same rule, with no model restriction on", () => {
+    expect(isHouseModelUnserved("muse-image-2-i2i")).toBe(true)
+    expect(modelRestrictionConfigured()).toBe(false)
+  })
+
+  it("/v1/edit-image refuses it with 403 model_not_available before anything is held", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/edit-image",
+      payload: { userId: USER, provider: "muse-image-2-i2i", imageUrl: IMAGE, prompt: "put a hat on the cat" },
+    })
+    expect(res.statusCode).toBe(403)
+    expect(res.json()).toMatchObject({ error: { code: "model_not_available" } })
+    expectNothingHeldOrCopied()
+  })
+
+  it("an edit with no prompt is refused for its missing prompt, before anything is held", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/edit-image",
+      payload: { userId: USER, provider: "muse-image-2-i2i", imageUrl: IMAGE },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toMatchObject({ error: { code: "validation_error", message: "Prompt is required for muse-image-2-i2i provider" } })
+    expectNothingHeldOrCopied()
+  })
+
+  it("MCP edit_image takes the model, asks for its prompt, and gets the route's refusal", async () => {
+    const { registerVerbs } = await import("../../lib/mcp/tools/verbs.js")
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify: app })
+    const noPrompt = await callTool(server, "edit_image", { model: "muse-image-2-i2i", image_url: IMAGE })
+    expect(noPrompt.isError).toBe(true)
+    expect(JSON.stringify(noPrompt.content)).toMatch(/muse-image-2-i2i requires a prompt/)
+    const result = await callTool(server, "edit_image", { model: "muse-image-2-i2i", image_url: IMAGE, prompt: "put a hat on the cat" })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toMatch(/not available/i)
+    expectNothingHeldOrCopied()
+  })
+})

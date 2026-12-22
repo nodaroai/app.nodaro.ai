@@ -152,6 +152,8 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "ltx-2.3-pro": null,
   "seedance-2-5-extend": "url",
   "seedance-2-5-flash-extend": "url",
+  // Served only by a route (catalog `routeOnly`): offered where a deployment's route carries it.
+  "seedance-2-6-flash-extend": "url",
   "seedance-2-0-extend": "url",
   "kling-4-extend": "url",
   "gemini-omni-flash-1-2-extend": "url",

@@ -19,7 +19,7 @@
  * shared routable list fails here until it is.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
+import { ROUTABLE_VIDEO_MODELS, ROUTE_ONLY_VIDEO_ENTRIES } from "@nodaro/render-rules"
 import { getModel } from "@nodaro/shared/model-catalog"
 import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 
@@ -177,7 +177,9 @@ import { imageRouteSendable } from "../kie/image-route-scope.js"
  *   is checked on its routed request and never falls back to the default
  *   provider after that check (alternate-route-routed.test.ts).
  */
-const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's setting"> = {
+/** A model served only by a route (`routeOnly`): it has no default request at all (lib/route-only-models.ts). */
+const NONE = "none: served only by a route"
+const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's setting" | typeof NONE> = {
   "seedance-2": "offered",
   "seedance-2-fast": "offered",
   "seedance-2-mini": "offered",
@@ -196,7 +198,14 @@ const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's se
   "gemini-omni-flash-1-2": "routed only by the admin's setting",
   "grok-imagine-video-1.5": "routed only by the admin's setting",
   "muse-video-2": "routed only by the admin's setting",
+  // Every routable model served only by a route, from the catalog's flag: its one send is the
+  // route's (providers/route-only), driven below on its own.
+  ...Object.fromEntries(ROUTE_ONLY_VIDEO_ENTRIES.map((e) => [e.id, NONE])),
 }
+/** The routable models with a default request, each driven through the KIE runners below. */
+const DEFAULT_SENT = ROUTABLE_VIDEO_MODELS.filter((m) => DEFAULT_REQUEST[m] !== NONE)
+/** The routable models served only by a route. */
+const ROUTE_ONLY_SENT = ROUTABLE_VIDEO_MODELS.filter((m) => DEFAULT_REQUEST[m] === NONE)
 
 const OWN_PROMPT = "a storm rolls over the bay"
 const ROUTE_RESULT = { resultJson: { resultUrls: ["https://kie.example/out.mp4"] }, taskId: "kie-task-1" }
@@ -302,7 +311,7 @@ describe("every routable model is listed with what its default request is", () =
 })
 
 describe("a fallback after the check sends the answered texts, never the job's own", () => {
-  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s", async (model) => {
+  it.each(DEFAULT_SENT.map((m) => [m]))("%s", async (model) => {
     for (const lane of lanesOf(model)) {
       freshJob(lane)
       h.runKieTask.mockClear()
@@ -363,7 +372,7 @@ describe("on Cloud: credits on, the routing setting saved", () => {
   }
   const promptOf = (call: unknown[]) => String((call[1] as Record<string, unknown>).prompt)
 
-  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s: a decided job whose route refuses the answered send ends, refunded; nothing reaches the default provider", async (model) => {
+  it.each(DEFAULT_SENT.map((m) => [m]))("%s: a decided job whose route refuses the answered send ends, refunded; nothing reaches the default provider", async (model) => {
     for (const lane of lanesOf(model)) {
       for (const priceMode of ["platform", undefined] as const) {
         decidedJob(model, lane, priceMode)
@@ -387,7 +396,7 @@ describe("on Cloud: credits on, the routing setting saved", () => {
     }
   }, scaledTimeout(30_000))
 
-  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s: a decided job the route takes is started with the answered prompt", async (model) => {
+  it.each(DEFAULT_SENT.map((m) => [m]))("%s: a decided job the route takes is started with the answered prompt", async (model) => {
     for (const lane of lanesOf(model)) {
       decidedJob(model, lane, "platform")
       const service = {
@@ -405,7 +414,7 @@ describe("on Cloud: credits on, the routing setting saved", () => {
     }
   }, scaledTimeout(30_000))
 
-  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s: a job with no decision takes the default provider with its own request, never checked", async (model) => {
+  it.each(DEFAULT_SENT.map((m) => [m]))("%s: a job with no decision takes the default provider with its own request, never checked", async (model) => {
     for (const lane of lanesOf(model)) {
       freshJob(lane)
       const route = refusingRoute()
@@ -417,6 +426,92 @@ describe("on Cloud: credits on, the routing setting saved", () => {
       expect(h.check, `${model} ${lane}`).not.toHaveBeenCalled()
       expect(route.start, `${model} ${lane}`).not.toHaveBeenCalled()
       expect(h.runKieTask.mock.calls.at(-1)?.[1], `${model} ${lane}`).toEqual(handed.body)
+    }
+  }, scaledTimeout(30_000))
+})
+
+/**
+ * A model served only by a route has no default send: its one send is the
+ * route's (providers/route-only), checked at the route's start like any
+ * routed send. The check's answer reaches the route; a start the route refuses
+ * fails the run, refunded, and nothing ever reaches the default provider.
+ */
+describe("a model served only by a route: the answered texts reach its route, and nothing reaches the default provider", () => {
+  beforeEach(() => {
+    h.credits = true
+    h.routePolicy = { models: {} }
+  })
+
+  /** A route that serves the models served only by a route; `start` as given. */
+  function routeOnlyService(start: () => Promise<unknown>) {
+    const service = {
+      accepts: () => ({ routeId: "route-1" }),
+      start: vi.fn(start),
+      poll: vi.fn(async () => ({ state: "done" as const, resultUrl: "https://route.example/v.mp4", providerCostUsd: 0.4 })),
+      platformRoute: () => ({ routeId: "route-1" }),
+      platformRouteWanted: () => true,
+      servesRouteOnly: () => true,
+      providerName: "routeco",
+    }
+    setPluginServices({ alternateRoutes: service as unknown as PluginAlternateRoutesService })
+    return service
+  }
+
+  async function runRouteOnlyLane(model: string, lane: "image-to-video" | "text-to-video"): Promise<void> {
+    const { RouteOnlyProvider } = await import("../route-only/index.js")
+    const opts: ReconcileOpts = { routeJob: { jobId: JOB, jobType: lane } }
+    const provider = new RouteOnlyProvider()
+    await (lane === "image-to-video"
+      ? provider.imageToVideo("https://cdn.example/frame.png", OWN_PROMPT, model, undefined, undefined, undefined, opts)
+      : provider.textToVideo(OWN_PROMPT, model, undefined, undefined, undefined, opts))
+  }
+  function decidedJob(model: string, lane: "image-to-video" | "text-to-video"): void {
+    freshJob(lane)
+    const input = h.rows[JOB]!.input_data as Record<string, unknown>
+    const stamp = videoRouteStamp(JOB, { route: "alternate", routeId: "route-1", service: lane }, {
+      model, priceId: `${model}:8s:720p`, requestKey: videoRouteRequestKey(input), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform",
+    })
+    // Its run is the route's alone (lib/route-only-models.ts): the price is the platform's.
+    h.rows[JOB] = { ...h.rows[JOB]!, provider_kind: "pre-task", input_data: { ...input, [VIDEO_ROUTE_STAMP_KEY]: stamp } }
+  }
+  const promptOf = (call: unknown[]) => String((call[1] as Record<string, unknown>).prompt)
+
+  it("names the models served only by a route among the routable models", () => {
+    expect(ROUTE_ONLY_SENT.length).toBeGreaterThan(0)
+  })
+
+  it.each(ROUTE_ONLY_SENT.map((m) => [m]))("%s: a decided job the route takes is started with the answered prompt", async (model) => {
+    for (const lane of lanesOf(model)) {
+      decidedJob(model, lane)
+      const service = routeOnlyService(async () => ({ taskRef: "task-1" }))
+      h.runKieTask.mockClear()
+      h.check.mockClear()
+      await runRouteOnlyLane(model, lane)
+      expect(h.check, `${model} ${lane}`).toHaveBeenCalledTimes(1)
+      expect(service.start, `${model} ${lane}`).toHaveBeenCalledOnce()
+      expect(promptOf(service.start.mock.calls[0] as unknown[]), `${model} ${lane}`).toContain("breeze")
+      expect(promptOf(service.start.mock.calls[0] as unknown[]), `${model} ${lane}`).not.toContain("storm")
+      expect(h.runKieTask, `${model} ${lane}`).not.toHaveBeenCalled()
+    }
+  }, scaledTimeout(30_000))
+
+  it.each(ROUTE_ONLY_SENT.map((m) => [m]))("%s: a decided job whose route refuses the answered send fails, refunded; nothing reaches the default provider", async (model) => {
+    for (const lane of lanesOf(model)) {
+      decidedJob(model, lane)
+      const route = routeOnlyService(async () => {
+        throw Object.assign(new Error("no room"), { created: "none" })
+      })
+      h.runKieTask.mockClear()
+      h.check.mockClear()
+      const err = await runRouteOnlyLane(model, lane).catch((e: unknown) => e)
+      const at = `${model} ${lane}`
+      expect(err, at).toBeInstanceOf(Error)
+      expect(isDeterministicJobError(err), at).toBe(true)
+      expect(h.check, at).toHaveBeenCalledTimes(1)
+      expect(route.start.mock.calls.length, at).toBeGreaterThan(0)
+      for (const call of route.start.mock.calls) expect(promptOf(call as unknown[]), at).toContain("breeze")
+      expect(h.runKieTask, at).not.toHaveBeenCalled()
+      expect((h.rows[JOB]!.input_data as Record<string, unknown>).prompt, at).toBe(OWN_PROMPT)
     }
   }, scaledTimeout(30_000))
 })

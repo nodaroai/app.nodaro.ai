@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { MODEL_CATALOG, defaultImageModel, nativeAutoAspectRefusedAt } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, defaultImageModel, nativeAutoAspectRefusedAt, normalizeModelInput } from "@nodaro/shared/model-catalog"
 import { MODIFY_IMAGE_PROVIDERS } from "@nodaro/shared/models"
 import { resolveNormalizedImageGen } from "@nodaro/shared/credits"
 import {
@@ -10,6 +10,8 @@ import {
 } from "../image-auto-aspect.js"
 
 const LISTED = [...UNSET_RATIO_IS_AUTO_EDIT_MODELS]
+/** The listed models with an "auto" of their own; Muse Image 2's edit has none (its photo decides). */
+const NATIVE_AUTO = LISTED.filter((id) => (MODEL_CATALOG[id]?.aspectRatios as readonly string[] | undefined)?.includes("auto"))
 
 describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a MiniMax H3 Image, a Seedream 5.5 or a FLUX 3 Klein edit is 'auto'", () => {
   it("lists exactly the GPT Image 2, 2.5 and 2.6 edit models, MiniMax H3 Image's edit, Seedream 5.5's and FLUX 3 Klein's", () => {
@@ -22,8 +24,10 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
       "gpt-image-2-6-sunburst-i2i",
       "gpt-image-2-i2i",
       "minimax-h3-image-i2i",
+      "muse-image-2-i2i",
       "seedream-5-5-i2i",
     ])
+    expect(LISTED.filter((id) => !NATIVE_AUTO.includes(id))).toEqual(["muse-image-2-i2i"])
     // The platform's edit default is one of them, so a request naming neither
     // a model nor a ratio is covered.
     expect(UNSET_RATIO_IS_AUTO_EDIT_MODELS.has(defaultImageModel("edit"))).toBe(true)
@@ -54,6 +58,26 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
     }
   })
 
+  // Muse Image 2's edit (served only by a route, decided 2026-12-21): its route takes no edit
+  // without a ratio and the model has no "auto", so the photo decides: the listed ratio nearest it.
+  it("Muse Image 2's edit runs an unset ratio at its listed ratio nearest the photo, or 1:1 with no photo read, at one price", () => {
+    const entry = MODEL_CATALOG["muse-image-2-i2i"]!
+    expect(entry.modes).toContain("i2i")
+    expect(entry.aspectRatios as readonly string[]).not.toContain("auto")
+    expect(MODIFY_IMAGE_PROVIDERS as readonly string[]).toContain("muse-image-2-i2i")
+    const asked = imageToImageAspectRatio("muse-image-2-i2i", undefined)
+    expect(asked).toBe("auto")
+    expect(normalizeModelInput("muse-image-2-i2i", { aspectRatio: asked }, { sourceImage: { width: 1080, height: 1920 } }).aspectRatio).toBe("9:16")
+    expect(normalizeModelInput("muse-image-2-i2i", { aspectRatio: asked }, { sourceImage: { width: 1600, height: 1200 } }).aspectRatio).toBe("4:3")
+    expect(normalizeModelInput("muse-image-2-i2i", { aspectRatio: asked }).aspectRatio).toBe("1:1")
+    for (const resolution of [...(entry.resolutions ?? []), undefined]) {
+      const unset = resolveNormalizedImageGen({ provider: "muse-image-2-i2i", resolution, refCount: 1, swapToI2i: false, aspectRatio: undefined })
+      const auto = resolveNormalizedImageGen({ provider: "muse-image-2-i2i", resolution, refCount: 1, swapToI2i: false, aspectRatio: "auto" })
+      expect(auto.identifier).toBe(unset.identifier)
+      expect(auto.resolution).toBe(unset.resolution)
+    }
+  })
+
   it("leaves every other model's unset ratio unset", () => {
     expect(imageToImageAspectRatio("nano-banana-edit", undefined)).toBeUndefined()
     expect(imageToImageAspectRatio("flux-kontext", undefined)).toBeUndefined()
@@ -62,7 +86,7 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
     expect(imageToImageAspectRatio(undefined, undefined)).toBeUndefined()
   })
 
-  it.each(LISTED)("%s is an image-to-image model the route runs, with a native 'auto'", (provider) => {
+  it.each(NATIVE_AUTO)("%s is an image-to-image model the route runs, with a native 'auto'", (provider) => {
     const entry = MODEL_CATALOG[provider]
     expect(entry, provider).toBeDefined()
     expect(entry!.modes).toContain("i2i")
@@ -75,7 +99,7 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
   // The quote is priced before the photo is read and the charge after; the
   // default must not move the price between them, or away from the price of
   // the same request naming "auto".
-  it.each(LISTED)("%s: 'auto' prices exactly as no ratio, at every quality, size and input-image count", (provider) => {
+  it.each(NATIVE_AUTO)("%s: 'auto' prices exactly as no ratio, at every quality, size and input-image count", (provider) => {
     const entry = MODEL_CATALOG[provider]!
     const qualities: (string | undefined)[] = [...(entry.qualities ?? []), undefined]
     const resolutions: (string | undefined)[] = [...(entry.resolutions ?? []), undefined]

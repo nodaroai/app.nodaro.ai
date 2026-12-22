@@ -310,6 +310,8 @@ export {
   videoKeyframesMiddleCap,
   VIDEO_REF_RATE_PROVIDERS,
   billsReferenceVideoSeconds,
+  REF_VIDEO_MIN_BILLED_OUTPUT,
+  refVideoMinBilledSec,
   billsReferenceVideoOnOutputLadder,
   REF_VIDEO_INPUT_PRICE_HEAD,
   billsReferenceVideoInputPart,

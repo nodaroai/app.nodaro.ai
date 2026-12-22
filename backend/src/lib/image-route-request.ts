@@ -227,14 +227,15 @@ export function imageRouteRequestOfInput(
   } else {
     model = str(input.provider)
     const source = str(input.imageUrl)
-    // An edit's ratio becomes a provider-specific size on its send: not carried.
-    if (!source || present(input.aspectRatio)) return null
+    // An edit's ratio becomes a provider-specific size on its send: not carried, except for a model
+    // served only by a route, whose send names it as the request's ratio (lib/route-only-levers.ts).
+    if (!source || (!routeOnly && present(input.aspectRatio))) return null
     images = [source]
   }
   if (!model) return null
   const sentModel = sendModel(model, images.length > 0)
   if (imageChargeSettledFromTask(model, input.quality) || imageChargeSettledFromTask(sentModel, input.quality)) return null
-  const settings = settingsOf(sentModel, { ...input, ...(jobType === "edit-image" ? { aspectRatio: undefined } : {}) })
+  const settings = settingsOf(sentModel, { ...input, ...(jobType === "edit-image" && !routeOnly ? { aspectRatio: undefined } : {}) })
   return {
     jobId,
     jobType,

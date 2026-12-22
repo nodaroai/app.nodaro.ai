@@ -19,6 +19,8 @@ import { autoAspectSourceImageUrl, generateImageMayUsePhotoSize } from "../sourc
 import { migrateLegacyNodeType } from "../normalize-node-types.js"
 import { kieImageModelSent } from "../../../providers/kie/image-edit-sibling.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../../test/house-models.js"
+import { serveEveryPluginOnlyModel } from "../../../__tests__/helpers/route-only-fixture.js"
+import { routeOnlyOfferedOnNode } from "@nodaro/render-rules"
 
 describe("payload-builder-image-collage.test.ts", () => {
   /**
@@ -478,14 +480,23 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
     })
 
     /** NO PROVIDER EVER RECEIVES "auto" IT CANNOT TAKE — every Generate Image model without one. */
-    it("no photo: every model without a native auto is sent today's snapped ratio", () => {
+    it("no photo: every model without a native auto is sent today's snapped ratio", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
-      const failures: string[] = []
-      for (const provider of IMAGE_GEN_PROVIDERS.filter((p) => autoAspectNeedsSourceImage(p, "auto") && !MODEL_CATALOG[p]!.aspectRatios!.includes("auto"))) {
-        const sent = buildPayload(gen({ provider, aspectRatio: "auto" }), "job-1", {}).payload.aspectRatio
-        if (sent === "auto" || sent !== todays(provider)) failures.push(`${provider} → ${String(sent)}`)
+      // Every Generate Image model is built, those served only by a route included: an install whose route serves them.
+      await serveEveryPluginOnlyModel()
+      try {
+        const failures: string[] = []
+        for (const provider of IMAGE_GEN_PROVIDERS.filter((p) => autoAspectNeedsSourceImage(p, "auto") && !MODEL_CATALOG[p]!.aspectRatios!.includes("auto"))) {
+          const sent = buildPayload(gen({ provider, aspectRatio: "auto" }), "job-1", {}).payload.aspectRatio
+          if (sent === "auto" || sent !== todays(provider)) failures.push(`${provider} → ${String(sent)}`)
+        }
+        expect(failures).toEqual([])
+        // Muse Image 2 (served only by a route, 11 ratios, no "auto"): a square, one of its own.
+        expect(todays("muse-image-2")).toBe("1:1")
+        expect(MODEL_CATALOG["muse-image-2"]!.aspectRatios).toContain(buildPayload(gen({ provider: "muse-image-2", aspectRatio: "auto" }), "job-1", {}).payload.aspectRatio)
+      } finally {
+        serveNoHouseModel()
       }
-      expect(failures).toEqual([])
     })
 
     /** GPT Image 2.6 lists "auto" but resolves it from a photo; with none, its own "auto" goes, as before. */
@@ -966,7 +977,8 @@ describe("Scene: only a strict model's ratio is checked; every other model's goe
   })
 
   for (const m of Object.values(MODEL_CATALOG)) {
-    if (m.kind !== "image" || m.strictAspectRatios) continue
+    // A model served only by a route is offered on no Scene (`routeOnlyOfferedOnNode`): its route runs no Scene.
+    if (m.kind !== "image" || m.strictAspectRatios || !routeOnlyOfferedOnNode(m.id, "scene")) continue
     it(`${m.id}: every sendable ratio, with and without a reference`, () => {
       for (const ratio of SENDABLE) {
         expect(scene(m.id, ratio, false), `${ratio} without a reference`).toBe(ratio)

@@ -101,18 +101,42 @@ the request is decided, priced and sent the same way:
   where it is refused, they give the same refusal the run gets.
 - **No seed.** Muse Video 2.0 is offered without one; a seed a request still
   carries is ignored, never a reason to refuse it.
-- **Priced per second of output video, and of reference video.** A run
-  without reference videos is priced on its output seconds; reference images
-  and audio do not change its price. A run that carries reference videos is
-  priced on the route for their seconds as well as the output's (decided
-  2026-12-20): the Run button, run estimates and `/v1/quote` read the clips'
-  lengths. While a clip is not produced yet, the node shows a range: from the
-  run with each such clip 1 second long (or an even share of what the
-  measured clips leave, when that is less) up to the run whose clips fill the
-  30 seconds of reference video it takes in all; a run estimate counts the
-  top of that range. On the default
-  provider its reference videos do not change the price (see
-  [Muse Video 2.0 pricing](../nodes/ai-video/generate-video.md#muse-video-20-pricing)).
+- **Priced per second of output video.** Reference images, videos and audio
+  do not change the price of a Muse Video 2.0 run on the route (measured
+  2026-12-21), as on the default provider (see
+  [Muse Video 2.0 pricing](../nodes/ai-video/generate-video.md#muse-video-20-pricing)):
+  a clip not produced yet never makes its price a range.
+
+## Models served only by the alternate route
+
+**Seedance 2.6**, **Seedance 2.6 Flash** (with its Extend Video choice) and
+**Muse Image 2** have no default provider: only the alternate route runs them.
+
+- **Offered only where the route serves them.** On a deployment whose
+  alternate route serves such a model, it is listed like any other. Anywhere
+  else (Community, Business, or a Cloud deployment without the route) the
+  editor's menus and the model list (`GET /v1/models`, MCP `list_models`)
+  leave it out; a tool's list of accepted model names may still name it, and
+  a saved node, an app input, a tool call or an API call that names it is
+  refused before any credits are held. No routing setting has to be saved
+  for it.
+- **Charged the listed price.** A run is held and charged the price these
+  docs list for it (see
+  [Seedance 2.6 pricing](../nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash)
+  and [Muse Image 2](../nodes/ai-image/generate-image.md)), whatever the
+  route bills for it. Where an admin saves an explicit route choice for the
+  model on this page, it is priced like any other model on the route (below).
+- **No fallback.** A request the route does not take is refused before
+  anything is held, with a reason. A run that fails on the route after its
+  hold fails with its credits returned; it is never sent anywhere else.
+- **What they are run on.** Text to video, a start frame, first and last
+  frames and references (both Seedance 2.6 models); an edit of one clip in
+  Video to Video and an extend in Extend Video (Seedance 2.6 Flash only); a
+  picture from text or references, and an edit of a picture in Modify Image
+  (Muse Image 2). Every other step (a lip sync, Generate Video Pro, Edit
+  Video Pro, a character's or location's picture, an inpaint mask) is
+  refused before anything is held, and so is an **Auto** length on any
+  Seedance 2.6 run but Flash's edit.
 
 ## What a run on the alternate route costs
 
@@ -120,6 +144,13 @@ the request is decided, priced and sent the same way:
   API and MCP show the price of the route chosen right now. The prices
   written in these docs are the default provider's; a model on the
   alternate route can cost less or more than they say.
+- **A generation at Auto length is never priced on the route.** On every
+  model, a run that lets the model pick its length is not taken by the
+  route (an edit, whose length is its clip's, is). Where such a run goes to
+  the default provider, the Run button, run estimates, a published app's
+  price and `/v1/quote` show the default provider's Auto price, its
+  reference videos counted as the default provider counts them; where it is
+  refused, they give the same refusal the run gets.
 - **Held from the route's quote, charged what the route billed.** A run holds
   the route's quote for that request (its length, resolution and measured
   reference clips), plus the same add-ons as on the default route (the
@@ -211,7 +242,7 @@ are returned, as before.
 
 The same holds for an **Extend Video** run whose new seconds are made by one
 of those models through its usual send: today Seedance 2.5, Seedance 2.5
-Flash, Seedance 2.0, HappyWan, HappyWan Prime and Kling 4.0. The Gemini Omni
+Flash, Seedance 2.6 Flash, Seedance 2.0, HappyWan, HappyWan Prime and Kling 4.0. The Gemini Omni
 Flash 1.2 extend is made on a separate provider service that this rule does
 not cover: **Stop** still cancels it and returns its credits.
 

@@ -73,6 +73,10 @@ const DIRECT_API_EXEMPTIONS = new Set<string>([
   // (lib/house-models.ts), never through the provider registry. Derived from
   // the catalog, the one list of them.
   ...Object.values(MODEL_CATALOG).filter((m) => m.ownLabel === true).map((m) => m.id),
+  // The catalog's `routeOnly` models have no default provider: the router hands every call that
+  // names one to providers/route-only by the flag (route-only-exits.test.ts). Derived the same way;
+  // an Extend Video entry (its only mode `extend`) is on none of these lists, so it needs none.
+  ...Object.values(MODEL_CATALOG).filter((m) => m.routeOnly === true && m.modes.join() !== "extend").map((m) => m.id),
   // ── Video upscale ──────────────────────────────────────────────────────
   // VEO upscale uses the special VEO endpoint via workers/handlers/video-ai.ts,
   // NOT the standard KIE jobs/createTask flow. They appear in the route Zod

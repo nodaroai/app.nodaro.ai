@@ -8,7 +8,8 @@
  */
 import { videoStartFrameOnlyProblem, type VideoStartFrameOnlyProblem } from "@nodaro/shared/models"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
-import { referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { videoRunSendsPicture } from "@nodaro/shared/model-catalog"
 import { tx, type TFunction } from "@/lib/i18n"
 
 /** The frames wired into a video node beside its start frame. */
@@ -31,6 +32,26 @@ export function wiredVideoFrames(
     else if (referenceModalityForHandle(e.targetHandle) === "image") inBetweenFrameCount++
   }
   return { hasEndFrame, inBetweenFrameCount }
+}
+
+/**
+ * Whether node `nodeId`'s run sends a picture (`videoRunSendsPicture`), read
+ * off the edges: a start or end frame, or a reference image, is wired.
+ * Seedance 2.6 renders "Adaptive" from one only, and a run with none at 16:9
+ * (`pictureOnlyAspectRatios`, decided 2026-12-21).
+ */
+export function wiredVideoSendsPicture(
+  nodeId: string,
+  edges: ReadonlyArray<{ readonly target: string; readonly targetHandle?: string | null }>,
+): boolean {
+  let frame = false
+  let referenceImages = 0
+  for (const e of edges) {
+    if (e.target !== nodeId) continue
+    if (e.targetHandle != null && FRAME_TARGET_HANDLES.has(e.targetHandle)) frame = true
+    else if (referenceModalityForHandle(e.targetHandle) === "image") referenceImages++
+  }
+  return videoRunSendsPicture({ frame, referenceImages })
 }
 
 /**
