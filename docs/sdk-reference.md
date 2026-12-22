@@ -148,7 +148,7 @@ const client = createClient({
 | `fetch` | `typeof fetch` | no | Custom fetch implementation. Default: `globalThis.fetch`. |
 | `timeoutMs` | `number` | no | Per-request timeout, counted from the start of the request. Default: `60_000`, or `95_000` for a route that may take longer than a minute (see [Time limits](#time-limits)); set, it holds every call. A request that carries a file is not held to the default: see [Upload timing](#upload-timing). Set explicitly, it also holds such a request to a limit from the start, as before. |
 | `uploadStallTimeoutMs` | `number` | no | An upload is cut when none of its bytes have been sent for this long. Default: `60_000`. See [Upload timing](#upload-timing). |
-| `uploadAnswerTimeoutMs` | `number` | no | How long the server has to answer once an upload's last byte is sent. Default: `300_000` (5 minutes; a large video may be remuxed, converted and thumbnailed first). Also the wait for `uploadLarge`'s final step. See [Upload timing](#upload-timing). |
+| `uploadAnswerTimeoutMs` | `number` | no | How long the server has to answer once an upload's last byte is sent. Default: `300_000` (5 minutes; a large video may be remuxed, converted and thumbnailed first). Also the wait for `uploadLarge`'s final step. When it (or the stall limit) cuts an upload, the SDK may then spend up to 2 more minutes asking what became of the file before the call settles (see [the retry key](#upload-retry-key)). See [Upload timing](#upload-timing). |
 | `workspaceId` | `string` | no | The workspace every request acts in, sent as `X-Nodaro-Workspace`. See [`client.withWorkspace`](#clientwithworkspaceworkspaceid). Omit for the caller's personal space. |
 | `clientLabel` | `string` | no | Value sent as the `X-Nodaro-Client` header. Default `sdk/<version>`. The backend records it as the job's origin, so an operator can tell SDK traffic from CLI traffic from browser sessions. `@nodaro/cli` overrides it with `cli/<version>`; set it yourself only if you are building another wrapper. The DEFAULT label is not sent from a browser (the `Origin` header already identifies the app, and Nodaro prefers it) — an explicit `clientLabel` is always sent. |
 
@@ -646,8 +646,19 @@ class NodaroError extends Error {
   readonly code: string    // e.g. "internal_error", "validation_failed"
   readonly status: number  // HTTP status
   readonly details: Readonly<Record<string, unknown>> // the envelope's other fields
+  readonly idempotencyKey?: string // the Idempotency-Key the failed call was sent with (uploads)
 }
 ```
+
+`idempotencyKey` is set on an error thrown by a call that sends an
+`Idempotency-Key` (`uploads.upload`, `uploads.uploadLarge` on its direct
+route): pass it back as that call's `idempotencyKey` to retry without the file
+being stored twice. It is not enumerable, so a logged or serialized error does
+not show it. A failure that is not a `NodaroError` (a `TypeError` from the
+network, an `AbortError` from the upload's own timer) carries it too: read it
+from any error with `idempotencyKeyOf(err)` (exported from `@nodaro/sdk` and
+`@nodaro/sdk/errors`; `undefined` when the error carries none). The error of
+your own `signal`'s abort is yours and is never given the key.
 
 `details` holds every field of the error envelope (`{ error: { code, message, … } }`)
 other than `code` and `message`, as the server sent it — for example a trend
@@ -863,6 +874,33 @@ smaller file.
 - `code = "upload_exceeds_server_budget"`, `status = 413`
 - **Constructor:** `new UploadTooLargeForServerError(message?: string)`
 
+### `class UploadInProgressError extends NodaroError`
+
+HTTP 409 `upload_in_progress`: an upload sent with the same `Idempotency-Key`
+is still running on the server, and nothing new was stored. Thrown by
+[`uploads.byKey`](#bykeykey-options) while it runs. `uploads.upload` waits for
+such an upload itself and throws this only when it is still running after 2
+minutes. **Retryable:** ask again after `retryAfterSec` with `byKey`, or
+send the same file with the same key again; the first upload's file comes
+back once it is stored.
+
+- `code = "upload_in_progress"`, `status = 409`
+- `retryAfterSec?: number` — the answer's `Retry-After` in seconds (else
+  the envelope's `retryAfterSeconds`; `undefined` when it sent neither)
+- **Constructor:** `new UploadInProgressError(message?: string, retryAfterSec?: number)`
+
+### `class IdempotencyKeyReusedError extends NodaroError`
+
+`idempotency_key_reused`: the `Idempotency-Key` was already used for a
+different request. On `POST /v1/upload` (`422`): another file, or a file that
+is no longer available. On a batch route (`422`) or a use-case run (`409`):
+other parameters. **Not retryable with that key:** send the request again with
+a new key (for `uploads.upload`, leave `idempotencyKey` out and the SDK makes
+one).
+
+- `code = "idempotency_key_reused"`, `status` the server's (`422` or `409`)
+- **Constructor:** `new IdempotencyKeyReusedError(message?: string, status?: number)` (`status` defaults to 422)
+
 ### `class WorkflowConflictError extends NodaroError`
 
 HTTP 409, on either of two codes: `workflow_conflict` — an
@@ -1062,7 +1100,8 @@ policy.
 Internal helper that maps `(status, JSON body)` to the right error class and
 throws it. Exported so custom transports can reuse it. Returns `never`.
 `headers` (optional, anything with `get(name)`, such as `Response.headers`) is
-read for `Retry-After` on the retryable upload refusals.
+read for `Retry-After` on the retryable upload refusals and on
+`409 upload_in_progress`.
 
 ```ts
 import { throwFromResponse } from "@nodaro/sdk"
@@ -10152,6 +10191,7 @@ upload(
   options?: {
     onProgress?: (progress: { loaded: number; total: number }) => void
     signal?: AbortSignal
+    idempotencyKey?: string
   },
 ): Promise<UploadResult>
 ```
@@ -10208,7 +10248,93 @@ try {
 | Option | Description |
 |--------|-------------|
 | `onProgress` | Called as the file goes up, with `loaded` (the file's bytes sent so far) and `total` (its size). `loaded` never goes down, and `{ loaded: total, total }` is reported once. It means every byte was sent, not that the upload was accepted: the server may still refuse the file once it has arrived (a full storage, for example), and the call then rejects. The upload has succeeded when the promise resolves. |
-| `signal` | Cancels the upload. The request is aborted and the call rejects with the signal's `reason` (a `DOMException` named `AbortError` when the signal was aborted without one), as the SDK's other requests do. |
+| `signal` | Cancels the upload. The request is aborted and the call rejects with the signal's `reason` (a `DOMException` named `AbortError` when the signal was aborted without one), as the SDK's other requests do. A cancel also stops the recovery below at once. |
+| `idempotencyKey` | The `Idempotency-Key` the upload is sent with: 8–200 characters of letters, digits, `_`, `.`, `:` and `-`. A malformed one is refused with a `TypeError` before anything is sent (no request at all). Without it the SDK makes a new random key for the call. Pass the key of an earlier call that failed (`idempotencyKeyOf(err)`) to send the same file again: if the first call stored it, its file comes back and nothing is stored or counted twice. **One key must only ever carry one file:** keep the key with its file, and when the file changes (the user picks another) drop it and let the SDK make a new one. The server tells files apart by their size only, so a different file of the same size sent with a used key would get the first file back. |
+
+<a id="upload-retry-key"></a>
+**Every upload carries a retry key, and a lost answer is recovered.** The SDK
+sends `upload` (and `uploadLarge` on its direct route) with an
+`Idempotency-Key` header: yours, or a random one it makes per call (from
+`crypto.randomUUID`, else `crypto.getRandomValues`). The SDK never logs it.
+A connection cut near the end of an upload can leave the file stored while
+the answer never arrives. When the upload ends without an answer it can read
+(a network failure or a reset connection, the upload's own stall or answer
+timer, an answer whose body is cut, or a `408` or `5xx` without a specific
+error code: a gateway's page, or the server's own `internal_error`), the SDK asks
+[`GET /v1/uploads/by-key/:key`](#bykeykey-options) instead of sending the file
+again:
+
+- **Stored** (`200`): that file is the upload's result, exactly as a normal
+  answer. The ask carries the size of the file this call sent
+  (`?sentBytes=`): a file stored under the key with another size is never
+  returned; the call throws `IdempotencyKeyReusedError` carrying the key
+  instead (the key carried a different file). A server older than that check
+  ignores the size.
+- **Still running** (`409 upload_in_progress`): it waits the answer's
+  `Retry-After` (held between 0.5 and 30 seconds; 3 when it says none) and
+  asks again, for at most 2 minutes from the lost answer. Past that it throws
+  `UploadInProgressError`.
+- **Not stored** (`404`), a server without the route (`404` or `405`), or any
+  other refusal of the ask: the upload's own failure is thrown, as before,
+  carrying the key. The file is not sent again by itself: a retry of a large
+  file is your decision (send it with the same key).
+- An ask answered by a gateway (or cut by the client's timer) is tried 3 times
+  in all, 2 seconds apart, before the upload's own failure is thrown. An ask
+  that cannot reach the server at all (offline, refused) ends it at once.
+
+When the upload itself is answered `409 upload_in_progress` (you sent it again
+with the key of an upload that is still running), the body is not sent again:
+the SDK waits and asks the same way, and returns the first upload's file. If
+that upload then ends without storing it, the call throws `NotFoundError`
+carrying the key: send the file again with it. A `422 idempotency_key_reused`
+throws `IdempotencyKeyReusedError`. A refusal of the server's own
+(`503 uploads_busy`, `413`, a validation error, ...) is thrown at once, as
+before, nothing asked. Your `signal` stops all of it, and a file the limits
+refuse sends nothing and asks nothing. Every error the call throws once the
+request was made carries the key (`err.idempotencyKey`, `idempotencyKeyOf(err)`).
+
+```ts
+// The key is kept WITH its file: a different file never reuses it.
+let pending: { file: File; key: string } | undefined
+async function send(file: File) {
+  const key = pending?.file === file ? pending.key : undefined // another file: a new key
+  try {
+    const result = await client.uploads.upload(file, { idempotencyKey: key })
+    pending = undefined
+    return result
+  } catch (err) {
+    const used = idempotencyKeyOf(err)
+    // Retry sends this same file with the same key; a key the server says is used up is dropped.
+    pending = used && !(err instanceof IdempotencyKeyReusedError) ? { file, key: used } : undefined
+    throw err
+  }
+}
+```
+
+Against a server older than the key the header is ignored and an upload
+behaves as before; only a lost answer costs one more short `GET`, answered
+`404`, before its error is thrown. On a page whose API is on another origin, a
+key the SDK makes itself is sent only when the deployment's upload limits were
+read for that upload ([`limits()`](#limitsoptions)): a server too old to
+answer them may also be too old to allow the `Idempotency-Key` header across
+origins, and would refuse the upload's preflight. Without them the upload goes
+without a key, exactly as before, and a lost answer is not recovered. Your own
+`idempotencyKey` is always sent.
+
+**Behaviour changes in this release** (the retry key), for code written
+against earlier ones:
+
+- Every `POST /v1/upload` the SDK sends carries an `Idempotency-Key` header
+  (on a cross-origin page, when the limits were read or you gave the key).
+- After a lost answer the SDK makes `GET /v1/uploads/by-key/:key` requests
+  (through the client's `fetch`, as for the limits read): tests that answer
+  every `fetch` with a success, or count `fetch` calls after a failed upload,
+  must answer that address (`404` keeps the old outcome). Only then: an upload
+  that gets its answer makes none.
+- `idempotency_key_reused` (`409` or `422`, any route) is now
+  `IdempotencyKeyReusedError`, and `409 upload_in_progress` is
+  `UploadInProgressError`: both are still `NodaroError` with the same `code`,
+  `status` and `message`.
 
 Where the progress comes from depends on the runtime:
 
@@ -10262,6 +10388,12 @@ answer. How the bytes are counted depends on what the runtime can do:
   limit, derived from the answer allowance: `uploadAnswerTimeoutMs` plus the
   body's size at 16 KB/s (a 100 MB file: about 1 h 50 min; 30 minutes for the
   body when its size cannot be told). Your `signal` still cancels it.
+
+**A lost answer can add up to 2 minutes.** When the stall limit or the
+answer allowance cuts an upload (or its answer is otherwise lost), the SDK
+asks what became of the file ([the retry key](#upload-retry-key)) before the
+call settles: usually one short request, but while the server says the first
+upload is still running, up to 2 minutes more. Your `signal` stops it at once.
 
 A client created with an explicit `timeoutMs` keeps it for uploads as before:
 a limit from the start (restarted by each progress event for a call with
@@ -10326,6 +10458,7 @@ uploadLarge(
     onProgress?: (sentBytes: number, totalBytes: number) => void
     signal?: AbortSignal
     concurrency?: number
+    idempotencyKey?: string
   },
 ): Promise<UploadResult>
 ```
@@ -10377,6 +10510,7 @@ the deployment's limit with `limits()`.
 | `onProgress` | — | Called as the file goes up, with the bytes sent so far and the file's size, counted across every part on the large lane. In a browser it follows the bytes as they are sent, and the requests that carry the file (`POST /v1/upload`, or each part's `PUT`) go out with `XMLHttpRequest`, so a custom `fetch` is not called for them (see `upload`). Elsewhere it is called as parts finish, and once at the end for a file sent through `POST /v1/upload`. The count never goes down (a part sent again counts only once it passes what was already reported), and the file's size is reported once. Reaching it means every byte was sent; the upload has succeeded when the promise resolves. |
 | `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, the server's copy of the parts is aborted. |
 | `concurrency` | `3` | Parts sent at once on the large lane. A part that fails is tried twice more. |
+| `idempotencyKey` | a new random key | As `upload`'s, for a file sent through `POST /v1/upload`, with the same [lost-answer recovery](#upload-retry-key). It is checked whichever lane the file takes (a malformed key is a `TypeError` before anything is sent), but the large lane takes no key: a file sent there goes without one, and a retry of it starts a new upload. |
 
 Timing on the large lane follows one rule for every request that carries the
 file's bytes: each part's `PUT` is cut only when its bytes stop moving for
@@ -10407,6 +10541,39 @@ const result = await client.uploads.uploadLarge(file, {
   onProgress: (sent, total) => console.log(`${Math.round((sent / total) * 100)}%`),
 })
 console.log(result.url)
+```
+
+#### `byKey(key, options?)`
+
+```ts
+byKey(key: string, options?: { signal?: AbortSignal; sentBytes?: number }): Promise<UploadResult | null>
+```
+
+What became of an upload sent with this `Idempotency-Key`
+(`GET /v1/uploads/by-key/:key`), without sending the file again:
+
+| Answer | Result |
+|--------|--------|
+| `200` | The stored file: the same `UploadResult` the upload answers. |
+| `404` | `null`: no file is stored under the key (never received, refused, failed, or no longer available). Send the file again, with the same key. |
+| no such route (an older server: `404` or `405`) | `null` |
+| `409 upload_in_progress` | Throws `UploadInProgressError`, with `retryAfterSec`: ask again then. |
+| `422 idempotency_key_reused` (with `sentBytes`) | Throws `IdempotencyKeyReusedError`: the file stored under the key was sent with another size, so the key carried a different file. |
+
+Pass `sentBytes`, the size in bytes of the file you sent with the key, so a
+key that carried another file never hands that one back: the call then
+throws `IdempotencyKeyReusedError` instead (a server older than that check
+ignores it, and answers as without it). A malformed key, or a `sentBytes`
+that is not a positive whole number, is a `TypeError`, with nothing sent.
+Only your own keys are read: another account's key reads as `null`. `upload` asks this itself when
+its own answer is lost; call it to look up an upload a page reload or a crash
+interrupted (keep the key you passed as `idempotencyKey`). The options type is
+exported as `UploadByKeyOptions`.
+
+```ts
+const stored = await client.uploads.byKey(savedKey, { sentBytes: file.size })
+if (stored) show(stored.url)
+else await client.uploads.upload(file, { idempotencyKey: savedKey })
 ```
 
 #### `uploadJson(json)`
@@ -12821,6 +12988,7 @@ not two.
 ### Uploads
 
 - `UploadResult` — `{ url, assetId, thumbnailUrl, category, filename, mimeType, sizeBytes, r2Key }` (see `upload()` table above)
+- `UploadByKeyOptions` — `uploads.byKey`'s options: `{ signal? }`
 - `ImportUrlResult` — `uploads.importUrl`'s answer: `{ url, thumbnailUrl, assetId, mimeType, sizeBytes, filename, width, height }` (see `importUrl()` table above)
 
 ### Developer apps

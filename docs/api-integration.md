@@ -2208,7 +2208,7 @@ All errors share the same shape:
 | 413 | `export_too_large` | — | `POST /v1/workflows/:id/view-link/export`: the workflow's copy would be over 8 MB. Nothing was saved. See [§ 4i](#4i-a-workflows-view-link). |
 | 422 | `media_bitrate_implausible` | — | The file is far larger than its stated length allows (over 2,500 Mbit/s on average for video, 50 Mbit/s for audio, the first 16 MiB not counted). See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
 | 409 | `upload_in_progress` | `retryAfterSeconds` | (`Retry-After` header) `POST /v1/upload` with an `Idempotency-Key` whose first request is still running, or `GET /v1/uploads/by-key/:key` for such a key. Nothing more is stored or counted. Ask again after that many seconds. See [Direct uploads](#direct-uploads). |
-| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. See [Direct uploads](#direct-uploads). |
+| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. Also `GET /v1/uploads/by-key/:key?sentBytes=N` when the file stored under the key was sent with another size. See [Direct uploads](#direct-uploads). |
 | 500 | `media_record_failed` | — | `POST /v1/upload` with an `Idempotency-Key`: the file could not be added to your Media. Nothing was kept or counted and the key is free: send the file again with the same key. See [Direct uploads](#direct-uploads). |
 | 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 12 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
 | 500 | `upload_failed` | — | `POST /v1/uploads/large/complete`: the file could not be finished after its parts were joined. The stored file was removed and nothing was counted; upload it again. A repeated complete answers the same. |
@@ -5394,6 +5394,14 @@ available): send it again. Only your own keys are read; another account's key
 answers `404`. A malformed key is `400 validation_error`. A client whose
 answer was cut after it sent every byte asks this first and sends the file
 again only on a `404`.
+
+Pass `?sentBytes=N`, the size in bytes of the file you sent with the key, so a
+key you reused for another file never hands back the first one: when the file
+stored under the key was sent with another size, the answer is
+`422 idempotency_key_reused` (the same body as the upload's), never that file.
+Without `sentBytes`, or for a file stored before its sent size was recorded,
+the answer is as above. A `sentBytes` that is not a positive whole number is
+`400 validation_error`. A server older than the parameter ignores it.
 
 **The declared content type does not have to be the canonical one.** The
 server resolves the part's `Content-Type` before validating it: parameters are

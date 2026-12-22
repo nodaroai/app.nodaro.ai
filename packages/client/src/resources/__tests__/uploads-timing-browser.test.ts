@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient, StaticTokenAuth, UPLOAD_MAX_BYTES } from "../../index.js"
 import type { ClientOptions, UploadResult } from "../../index.js"
-import { isLimitsCall, withoutLimits } from "../../__tests__/helpers/limits-calls.js"
+import { isByKeyCall, isLimitsCall, withoutLimits } from "../../__tests__/helpers/limits-calls.js"
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",
@@ -92,8 +92,9 @@ async function firstXhr(): Promise<FakeXhr> {
 beforeEach(() => {
   FakeXhr.instances = []
   vi.stubGlobal("XMLHttpRequest", FakeXhr)
-  // The runtime's fetch must not be used for an upload here.
-  vi.stubGlobal("fetch", vi.fn(async () => json(500, {})))
+  // The runtime's fetch must not be used for an upload here. A lost answer
+  // asks GET /v1/uploads/by-key/:key with it: a server without that route.
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (isByKeyCall(url) ? json(404, { error: "Not Found", statusCode: 404 }) : json(500, {}))))
   vi.useFakeTimers()
 })
 afterEach(() => {
@@ -229,7 +230,7 @@ describe("uploads.upload in a browser, without onProgress", () => {
 describe("an explicit timeoutMs keeps its meaning", () => {
   it("without onProgress: the request goes through fetch, cut that long after the start", async () => {
     // The limits read is answered at once (an older server): the upload's own request is what is timed.
-    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
+    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) || isByKeyCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
       init.signal!.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true })
     }))
     vi.stubGlobal("fetch", fetch)
@@ -242,7 +243,7 @@ describe("an explicit timeoutMs keeps its meaning", () => {
   })
 
   it("and is carried by withWorkspace", async () => {
-    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
+    const fetch = vi.fn((url: string, init: RequestInit) => isLimitsCall(url) || isByKeyCall(url) ? Promise.resolve(json(404, {})) : new Promise<Response>((_resolve, reject) => {
       init.signal!.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true })
     }))
     vi.stubGlobal("fetch", fetch)
@@ -255,14 +256,19 @@ describe("an explicit timeoutMs keeps its meaning", () => {
 
 describe("a client given its own fetch", () => {
   it("still sends an upload without onProgress with XMLHttpRequest, under the stall limit", async () => {
-    const fetch = vi.fn()
+    // Every other request (the limits, the by-key ask after the lost answer): a server without the route.
+    const fetch = vi.fn(async (_url: string) => json(404, {}))
     const caught = browserClient({ fetch: fetch as unknown as typeof globalThis.fetch }).uploads.upload(clip()).catch((e: unknown) => e)
     const xhr = await firstXhr()
     xhr.progress(10, 1250)
     await vi.advanceTimersByTimeAsync(60 * SECOND)
     expect(xhr.aborted).toBe(true)
     expect(((await caught) as DOMException).name).toBe("AbortError")
-    expect(withoutLimits(fetch.mock.calls)).toEqual([])
+    // The by-key ask goes through the client's fetch; the file never does.
+    expect(withoutLimits(fetch.mock.calls).map((call) => String(call[0]))).toEqual([
+      `https://api.example.com/v1/uploads/by-key/${xhr.headers["Idempotency-Key"]}?sentBytes=1000`,
+    ])
+    expect(FakeXhr.instances).toHaveLength(1)
   })
 })
 

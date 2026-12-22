@@ -737,6 +737,33 @@ when its bytes stop moving for a minute, never by how long it takes, so a big
 file on a slow connection finishes. See
 [SDK Reference → client.uploads](./sdk-reference.md#clientuploads).
 
+Every upload carries a retry key (`Idempotency-Key`). When its answer is lost
+(a dropped connection near the end), the SDK asks the server what became of
+the file instead of sending it again, and returns it if it was stored. A
+failure the SDK cannot recover carries the key: pass it back to retry the same
+file without storing it twice.
+
+```ts
+// One key carries one file: it is kept WITH the file and dropped when the file changes.
+let pending: { file: File; key: string } | undefined
+fileInput.onchange = () => { pending = undefined }
+uploadButton.onclick = async () => {
+  const file = fileInput.files![0]!
+  try {
+    const { url } = await client.uploads.upload(file, { idempotencyKey: pending?.file === file ? pending.key : undefined })
+    pending = undefined
+    show(url)
+  } catch (err) {
+    // Retry sends the same file with the same key; a key the server calls used up is dropped.
+    const key = idempotencyKeyOf(err)
+    pending = key && !(err instanceof IdempotencyKeyReusedError) ? { file, key } : undefined
+  }
+}
+```
+
+See [the retry key](./sdk-reference.md#upload-retry-key) and
+`client.uploads.byKey(key)`.
+
 ### Share a result by link
 
 Turn on a view-only link to one of your results (or a session, or a project),

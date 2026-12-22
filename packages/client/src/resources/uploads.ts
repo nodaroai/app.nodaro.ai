@@ -1,8 +1,15 @@
 import type { NodaroClientCore } from "../core.js"
-import { FileTooLargeError, LargeUploadUnavailableError, NodaroError, NotFoundError } from "../errors.js"
+import {
+  FileTooLargeError,
+  LargeUploadUnavailableError,
+  NodaroError,
+  NotFoundError,
+  UploadInProgressError,
+} from "../errors.js"
 import { uploadKindOf } from "../upload-kinds.js"
 import { canReportUploadProgress } from "../xhr-transport.js"
 import { sendCountedBody, UploadClock } from "../upload-transport.js"
+import { UPLOAD_KEY_PATTERN, answerLost, givenUploadKey, malformedKey, recoverUpload, uploadKeyFor, withKey } from "../upload-key.js"
 
 /**
  * The most `POST /v1/upload` takes when the deployment does not say: 500 MB.
@@ -55,6 +62,34 @@ export interface UploadOptions {
   readonly onProgress?: (progress: UploadProgress) => void
   /** Cancels the upload: the request is aborted and the call rejects with the signal's `reason`. */
   readonly signal?: AbortSignal
+  /**
+   * The `Idempotency-Key` to send the upload with: 8–200 characters of
+   * letters, digits, `_`, `.`, `:` and `-` (a malformed one is refused with a
+   * `TypeError` before anything is sent). Without it the SDK makes a new
+   * random key for the call (on a page whose API is on another origin, only
+   * when the deployment's upload limits were read: an older server may not
+   * allow the header there, and the upload then goes without one, as before). Pass the key of an earlier call that failed
+   * (`idempotencyKeyOf(err)`, or `err.idempotencyKey`) to send the same file
+   * again: if the first call stored it, its file comes back and nothing is
+   * stored twice. One key must only ever carry one file: when the file
+   * changes (the user picks another), drop the key and let the SDK make a new
+   * one. See {@link UploadsResource.upload}.
+   */
+  readonly idempotencyKey?: string
+}
+
+/** Options of {@link UploadsResource.byKey}. */
+export interface UploadByKeyOptions {
+  /** Cancels the request: the call rejects with the signal's `reason`. */
+  readonly signal?: AbortSignal
+  /**
+   * The size in bytes of the file you sent with the key. When the file stored
+   * under the key was sent with another size, the call throws
+   * `IdempotencyKeyReusedError` instead of returning that file: the key
+   * carried a different one. A server older than this check ignores it.
+   * Must be a positive whole number (a `TypeError` otherwise, nothing sent).
+   */
+  readonly sentBytes?: number
 }
 
 /** Options of {@link UploadsResource.uploadLarge}. */
@@ -77,6 +112,13 @@ export interface UploadLargeOptions {
   readonly signal?: AbortSignal
   /** Parts sent at once (default 3). */
   readonly concurrency?: number
+  /**
+   * The `Idempotency-Key` for a file sent through `POST /v1/upload`, as
+   * {@link UploadOptions.idempotencyKey} (checked the same way whichever
+   * route the file takes). The large-upload lane takes no key: a file sent
+   * there goes without one, and a retry of it starts a new upload.
+   */
+  readonly idempotencyKey?: string
 }
 
 /** `POST /v1/uploads/large/start`'s answer. */
@@ -381,12 +423,14 @@ export class UploadsResource {
    */
   async upload(file: File, options: UploadOptions = {}): Promise<UploadResult> {
     const { onProgress, signal } = options
-    const { check } = await this.checkBeforeSending(file.type, file.name, signal, (_, c) => c.certain && file.size > c.limitBytes)
+    const given = givenUploadKey(options.idempotencyKey)
+    const { limits, check } = await this.checkBeforeSending(file.type, file.name, signal, (_, c) => c.certain && file.size > c.limitBytes)
     if (check?.certain && file.size > check.limitBytes) throw fileTooLarge(check.kind, file.size, check.limitBytes)
-    if (!onProgress) return this.uploadMultipart(file, undefined, signal, undefined, check)
+    const key = uploadKeyFor(given, this.client.baseUrl, limits !== undefined)
+    if (!onProgress) return this.uploadMultipart(file, undefined, signal, undefined, check, key)
     const total = file.size
     const progress = fileProgress(total, (loaded) => onProgress({ loaded, total }))
-    const result = await this.uploadMultipart(file, undefined, signal, progress.body, check)
+    const result = await this.uploadMultipart(file, undefined, signal, progress.body, check, key)
     progress.done()
     return result
   }
@@ -397,19 +441,84 @@ export class UploadsResource {
     signal: AbortSignal | undefined,
     onUploadProgress: ((loaded: number, total: number) => void) | undefined,
     check: DirectCheck | undefined,
+    key: string | undefined,
   ): Promise<UploadResult> {
     const form = new FormData()
     if (filename !== undefined) form.append("file", file, filename)
     else form.append("file", file)
     try {
-      const res = await this.client.request<{ data: UploadResult }>(
-        "POST",
-        "/v1/upload",
-        { body: form, ...(signal ? { signal } : {}), ...(onUploadProgress ? { onUploadProgress } : {}) },
-      )
+      const res = await this.client.request<{ data: UploadResult }>("POST", "/v1/upload", {
+        body: form,
+        ...(key !== undefined ? { headers: { "Idempotency-Key": key } } : {}),
+        ...(signal ? { signal } : {}),
+        ...(onUploadProgress ? { onUploadProgress } : {}),
+      })
       return res.data
     } catch (err) {
-      throw refusedAsTooLarge(err, file.size, check) ?? err
+      // Sent without a key (see uploadKeyFor): as before, nothing to ask.
+      if (key === undefined) throw refusedAsTooLarge(err, file.size, check) ?? err
+      // The caller's own abort: nothing is asked.
+      if (signal?.aborted) throw withKey(err, key, signal)
+      // The first upload with this key is still running: the body is not sent again.
+      if (err instanceof UploadInProgressError) return await this.recover(key, err, signal, file.size)
+      if (answerLost(err)) return await this.recover(key, err, signal, file.size)
+      throw withKey(refusedAsTooLarge(err, file.size, check) ?? err, key, signal)
+    }
+  }
+
+  /**
+   * What became of an upload sent with this `Idempotency-Key`
+   * (`GET /v1/uploads/by-key/:key`), without sending the file again: its
+   * result (the same as {@link upload}'s) when the file is stored, `null`
+   * when no file is stored under the key (it was never received, was
+   * refused or failed, or is no longer available: send it again, with the
+   * same key), and `null` too from a server without the route. Throws
+   * `IdempotencyKeyReusedError` (422) when `options.sentBytes` is given and
+   * the file stored under the key was sent with another size,
+   * `UploadInProgressError` (409, with `retryAfterSec`) while the first
+   * upload is still running, a `TypeError` for a malformed key (nothing is
+   * sent), and the SDK's other typed errors on the usual statuses. Only the
+   * caller's own keys are read: another account's key reads as `null`.
+   *
+   * {@link upload} asks this itself when its own answer is lost; call it to
+   * look up an upload a page reload or a crash interrupted.
+   */
+  async byKey(key: string, options: UploadByKeyOptions = {}): Promise<UploadResult | null> {
+    if (!UPLOAD_KEY_PATTERN.test(key)) throw malformedKey()
+    const { sentBytes } = options
+    if (sentBytes !== undefined && !(Number.isSafeInteger(sentBytes) && sentBytes > 0)) {
+      throw new TypeError("sentBytes must be a positive whole number of bytes")
+    }
+    return this.readByKey(key, options.signal, undefined, sentBytes)
+  }
+
+  /**
+   * Recovers an upload whose answer was lost, or that was answered 409, by
+   * asking {@link byKey} ({@link recoverUpload}) with the size of the file this
+   * call sent, so a key that carried another file never returns that one.
+   */
+  private recover(key: string, original: unknown, signal: AbortSignal | undefined, sentBytes: number): Promise<UploadResult> {
+    const size = sentBytes > 0 ? sentBytes : undefined
+    return recoverUpload(key, original, signal, (timeoutMs) => this.readByKey(key, signal, Math.min(this.client.timeoutMs, timeoutMs), size))
+  }
+
+  private async readByKey(
+    key: string,
+    signal: AbortSignal | undefined,
+    timeoutMs: number | undefined,
+    sentBytes: number | undefined,
+  ): Promise<UploadResult | null> {
+    try {
+      const res = await this.client.request<{ data?: UploadResult } | undefined>("GET", `/v1/uploads/by-key/${encodeURIComponent(key)}`, {
+        ...(sentBytes !== undefined ? { query: { sentBytes } } : {}),
+        ...(signal ? { signal } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      })
+      return res?.data ?? null
+    } catch (err) {
+      // 404: nothing stored under the key, or (also 405) a server without the route.
+      if (err instanceof NotFoundError || (err instanceof NodaroError && err.status === 405)) return null
+      throw err
     }
   }
 
@@ -473,6 +582,7 @@ export class UploadsResource {
   async uploadLarge(file: Blob & { readonly name?: string }, options: UploadLargeOptions = {}): Promise<UploadResult> {
     const filename = options.filename ?? (file.name && file.name.length > 0 ? file.name : "upload")
     const signal = options.signal
+    const given = givenUploadKey(options.idempotencyKey)
     const { limits, check } = await this.checkBeforeSending(file.type, filename, signal, (l, c) => largeRefuses(l, c, file.size))
     const large = limits?.large
     // Over its direct limit, a kind the lane takes while it is open goes there.
@@ -482,9 +592,10 @@ export class UploadsResource {
     const direct = check ? file.size <= check.limitBytes || (!laneTakes && !check.certain) : file.size <= UPLOAD_MAX_BYTES
     if (direct) {
       const onProgress = options.onProgress
-      if (!onProgress) return this.uploadMultipart(file, filename, signal, undefined, check)
+      const key = uploadKeyFor(given, this.client.baseUrl, limits !== undefined)
+      if (!onProgress) return this.uploadMultipart(file, filename, signal, undefined, check, key)
       const progress = fileProgress(file.size, (sent) => onProgress(sent, file.size))
-      const result = await this.uploadMultipart(file, filename, signal, progress.body, check)
+      const result = await this.uploadMultipart(file, filename, signal, progress.body, check, key)
       progress.done()
       return result
     }

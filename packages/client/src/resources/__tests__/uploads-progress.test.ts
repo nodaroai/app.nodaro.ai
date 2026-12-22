@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createClient, StaticTokenAuth, NodaroError, StorageExceededError, UPLOAD_MAX_BYTES } from "../../index.js"
+import { createClient, StaticTokenAuth, NodaroError, StorageExceededError, UPLOAD_MAX_BYTES, idempotencyKeyOf } from "../../index.js"
 import type { UploadProgress, UploadResult } from "../../index.js"
 import { withoutLimits } from "../../__tests__/helpers/limits-calls.js"
 
@@ -16,6 +16,13 @@ const RESULT: UploadResult = {
 
 const json = (status: number, body: unknown) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response
+
+/** A server without `GET /v1/uploads/by-key/:key` (nor the limits): every fetch is the framework's 404. */
+const olderServer = () => vi.fn(async (_url: string) => json(404, { message: "Route not found", error: "Not Found", statusCode: 404 }))
+
+/** The by-key asks a mocked fetch was given. */
+const byKeyCalls = (fetch: ReturnType<typeof vi.fn>) =>
+  fetch.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("/v1/uploads/by-key/"))
 
 /** A 1000-byte video. */
 const clip = () => new File([new Uint8Array(1000)], "clip.mp4", { type: "video/mp4" })
@@ -108,7 +115,7 @@ describe("uploads.upload without progress, in a browser", () => {
       expect(xhr.method).toBe("POST")
       expect(xhr.url).toBe("https://api.example.com/v1/upload")
       // The runtime sets the multipart Content-Type; the SDK sets none.
-      expect(xhr.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), Authorization: "Bearer t" })
+      expect(xhr.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), "Idempotency-Key": expect.stringMatching(/^sdk-upload-/), Authorization: "Bearer t" })
       expect(xhr.body).toBeInstanceOf(FormData)
       expect([...(xhr.body as FormData).keys()]).toEqual(["file"])
       const sent = (xhr.body as FormData).get("file") as File
@@ -150,7 +157,12 @@ describe("uploads.upload with onProgress, in a browser (XMLHttpRequest)", () => 
 
     expect(xhr.method).toBe("POST")
     expect(xhr.url).toBe("https://api.example.com/v1/upload")
-    expect(xhr.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), "X-Nodaro-Workspace": "ws_1", Authorization: "Bearer t" })
+    expect(xhr.headers).toEqual({
+      "X-Nodaro-Client": expect.stringMatching(/^sdk\//),
+      "X-Nodaro-Workspace": "ws_1",
+      "Idempotency-Key": expect.stringMatching(/^sdk-upload-/),
+      Authorization: "Bearer t",
+    })
     expect(xhr.headers).not.toHaveProperty("Content-Type")
     expect(xhr.body).toBeInstanceOf(FormData)
     expect(((xhr.body as FormData).get("file") as File).name).toBe("clip.mp4")
@@ -193,11 +205,18 @@ describe("uploads.upload with onProgress, in a browser (XMLHttpRequest)", () => 
     expect(progress).toEqual([{ loaded: 1000, total: 1000 }])
   })
 
-  it("rejects with a TypeError, like fetch, when the request gets no answer", async () => {
+  it("rejects with a TypeError, like fetch, when the request gets no answer (and a server without the by-key route stores nothing)", async () => {
     const progress: UploadProgress[] = []
-    const pending = client(vi.fn()).uploads.upload(clip(), { onProgress: (p) => progress.push(p) })
-    ;(await opened(1)).fail()
-    await expect(pending).rejects.toBeInstanceOf(TypeError)
+    const fetch = olderServer()
+    const pending = client(fetch).uploads.upload(clip(), { onProgress: (p) => progress.push(p) })
+    const xhr = await opened(1)
+    xhr.fail()
+    const err = await pending.catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TypeError)
+    // The lost answer was asked about once, with the key the upload carried.
+    expect(byKeyCalls(fetch)).toEqual([`https://api.example.com/v1/uploads/by-key/${xhr.headers["Idempotency-Key"]}?sentBytes=1000`])
+    expect(idempotencyKeyOf(err)).toBe(xhr.headers["Idempotency-Key"])
+    expect(FakeXhr.instances).toHaveLength(1)
     expect(progress).toEqual([])
   })
 
@@ -224,7 +243,7 @@ describe("uploads.upload with onProgress, in a browser (XMLHttpRequest)", () => 
 
   it("the client's timeout aborts a request that stalls, with fetch's AbortError", async () => {
     vi.useFakeTimers()
-    const pending = client(vi.fn(), { timeoutMs: 1000 }).uploads.upload(clip(), { onProgress: () => {} })
+    const pending = client(olderServer(), { timeoutMs: 1000 }).uploads.upload(clip(), { onProgress: () => {} })
     const caught = pending.catch((e: unknown) => e)
     await vi.advanceTimersByTimeAsync(0)
     const xhr = FakeXhr.instances[0]!
@@ -252,7 +271,7 @@ describe("uploads.upload with onProgress, in a browser (XMLHttpRequest)", () => 
 
   it("once the bytes stop, the request is aborted a timeout after the last of them", async () => {
     vi.useFakeTimers()
-    const pending = client(vi.fn(), { timeoutMs: 1000 }).uploads.upload(clip(), { onProgress: () => {} })
+    const pending = client(olderServer(), { timeoutMs: 1000 }).uploads.upload(clip(), { onProgress: () => {} })
     const caught = pending.catch((e: unknown) => e)
     await vi.advanceTimersByTimeAsync(0)
     const xhr = FakeXhr.instances[0]!
@@ -275,7 +294,7 @@ describe("uploads.upload with onProgress where XMLHttpRequest is missing (Node)"
     expect(withoutLimits(fetch.mock.calls)).toHaveLength(1)
     const [, init] = withoutLimits(fetch.mock.calls)[0] as unknown as [string, RequestInit & { headers: Record<string, string> }]
     expect(init.method).toBe("POST")
-    expect(init.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), Authorization: "Bearer t" })
+    expect(init.headers).toEqual({ "X-Nodaro-Client": expect.stringMatching(/^sdk\//), "Idempotency-Key": expect.stringMatching(/^sdk-upload-/), Authorization: "Bearer t" })
     expect(progress).toEqual([{ loaded: 1000, total: 1000 }])
   })
 

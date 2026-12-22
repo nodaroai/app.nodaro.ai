@@ -8,6 +8,10 @@
  * `GET /v1/uploads/limits`, which the SDK reads before an upload, is answered
  * on its own ({@link UploadServerBehaviour.limits}; a server older than the
  * route by default) and counted in `limitsReads`, never in `received`.
+ * `GET /v1/uploads/by-key/:key`, which the SDK asks after an upload's answer
+ * is lost, is answered the same way ({@link UploadServerBehaviour.byKey}; a
+ * server older than the route by default) and its keys are kept in
+ * `byKeyReads`, never in `received`.
  */
 import http from "node:http"
 import type { AddressInfo } from "node:net"
@@ -29,7 +33,25 @@ export interface UploadServerBehaviour {
    * The answer to a request once its body has arrived, in place of the stored
    * file's (`{ data }`); undefined keeps that one.
    */
-  readonly answer?: (upload: ReceivedUpload) => { readonly status: number; readonly body: unknown } | undefined
+  readonly answer?: (upload: ReceivedUpload) => UploadAnswerOverride | undefined
+  /** Cuts the connection, without an answer, once this many bytes of a body have arrived. */
+  readonly resetAfterBytes?: number
+  /** The answer to the n-th (from 1) `GET /v1/uploads/by-key/:key`; a 404 (a server older than the route) when absent. */
+  readonly byKey?: (key: string, n: number, sentBytes: string | null) => ByKeyAnswer
+}
+
+/** An answer in place of the stored file's: a status and JSON body (and headers), or a cut connection. */
+export type UploadAnswerOverride =
+  | { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }
+  | { readonly reset: true }
+
+/** How the server answers one `GET /v1/uploads/by-key/:key`. */
+export interface ByKeyAnswer {
+  readonly status: number
+  readonly body?: unknown
+  readonly headers?: Readonly<Record<string, string>>
+  /** Sends a body that is not JSON (a gateway's page) instead. */
+  readonly text?: string
 }
 
 /** How the server answers `GET /v1/uploads/limits`. */
@@ -61,6 +83,10 @@ export interface UploadServer {
   readonly received: ReceivedUpload[]
   /** How many times `GET /v1/uploads/limits` was asked. */
   readonly limitsReads: { count: number }
+  /** The keys `GET /v1/uploads/by-key/:key` was asked with, in order. */
+  readonly byKeyReads: string[]
+  /** Each of those asks' `sentBytes` query (null when absent), in order. */
+  readonly byKeySentBytes: Array<string | null>
   close(): Promise<void>
 }
 
@@ -78,6 +104,8 @@ export const UPLOAD_ANSWER = {
 export async function startUploadServer(behaviour: UploadServerBehaviour): Promise<UploadServer> {
   const received: ReceivedUpload[] = []
   const limitsReads = { count: 0 }
+  const byKeyReads: string[] = []
+  const byKeySentBytes: Array<string | null> = []
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const later = (ms: number, fn: () => void): void => {
     const t = setTimeout(() => {
@@ -101,6 +129,21 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
       })
       return
     }
+    const address = new URL(req.url ?? "/", "http://127.0.0.1")
+    const byKeyPath = req.method === "GET" ? /^\/v1\/uploads\/by-key\/([^/?]+)$/.exec(address.pathname) : null
+    if (byKeyPath) {
+      const key = decodeURIComponent(byKeyPath[1]!)
+      const sentBytes = address.searchParams.get("sentBytes")
+      byKeyReads.push(key)
+      byKeySentBytes.push(sentBytes)
+      const answer = behaviour.byKey?.(key, byKeyReads.length, sentBytes) ?? {
+        status: 404,
+        body: { message: `Route GET:${req.url} not found`, error: "Not Found", statusCode: 404 },
+      }
+      res.writeHead(answer.status, { "Content-Type": answer.text !== undefined ? "text/html" : "application/json", ...(answer.headers ?? {}) })
+      res.end(answer.text ?? JSON.stringify(answer.body ?? {}))
+      return
+    }
     const startedAt = Date.now()
     const upload: ReceivedUpload = {
       method: req.method ?? "",
@@ -121,6 +164,10 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
       upload.bytes += chunk.length
       upload.arrivals.push(Date.now() - startedAt)
       if (behaviour.keepBody) upload.chunks.push(chunk)
+      if (behaviour.resetAfterBytes !== undefined && upload.bytes >= behaviour.resetAfterBytes) {
+        req.socket.destroy()
+        return
+      }
       req.pause()
       if (behaviour.stallAfterBytes !== undefined && upload.bytes >= behaviour.stallAfterBytes) return
       later(behaviour.tickMs, () => req.resume())
@@ -135,8 +182,12 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
       later(behaviour.answerDelayMs ?? 0, () => {
         if (res.destroyed) return
         const own = behaviour.answer?.(upload)
+        if (own && "reset" in own) {
+          req.socket.destroy()
+          return
+        }
         if (own) {
-          res.writeHead(own.status, { "Content-Type": "application/json" })
+          res.writeHead(own.status, { "Content-Type": "application/json", ...(own.headers ?? {}) })
           res.end(JSON.stringify(own.body))
           return
         }
@@ -153,6 +204,8 @@ export async function startUploadServer(behaviour: UploadServerBehaviour): Promi
     url: `http://127.0.0.1:${port}`,
     received,
     limitsReads,
+    byKeyReads,
+    byKeySentBytes,
     close: async () => {
       for (const t of timers) clearTimeout(t)
       server.closeAllConnections()

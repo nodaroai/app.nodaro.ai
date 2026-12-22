@@ -233,6 +233,18 @@ upload goes out with `XMLHttpRequest` to count its bytes, with or without
 `onProgress`. A client created with an explicit `timeoutMs` keeps it for
 uploads as a limit from the start, as before.
 
+Every upload carries an `Idempotency-Key` (yours, as `idempotencyKey`, or a
+random one per call; on a cross-origin page only once the deployment's limits
+were read). When its answer is lost (a network failure, a reset
+connection, a timeout, a gateway error), the SDK asks
+`GET /v1/uploads/by-key/:key` for at most 2 minutes instead of sending the
+file again, and returns the stored file. Otherwise the failure is thrown as
+before, carrying the key (`idempotencyKeyOf(err)`): pass it back as
+`idempotencyKey` to retry without storing the file twice.
+`uploads.byKey(key)` reads what became of an upload (`null` when nothing is
+stored); `UploadInProgressError` (`409`, with `retryAfterSec`) and
+`IdempotencyKeyReusedError` (use a new key) tell those answers apart.
+
 ## Quick start (browser, Supabase JWT — self-hosted / first-party)
 
 For a frontend talking to a Nodaro deployment you operate: your users log in
@@ -335,7 +347,7 @@ try {
 | `client.reduce` | Fan-in reducer (pick-best, concat, vote, merge…) |
 | `client.promptHelper` | Prompt enhancement / wizard |
 | `client.credits` | Balance + per-model cost lookup |
-| `client.uploads` | Upload a file and get its public URL (`upload`, `uploadLarge` for any size), with `onProgress` and an `AbortSignal` to cancel; read the deployment's upload limits (`limits`); store JSON; import a picture from a link |
+| `client.uploads` | Upload a file and get its public URL (`upload`, `uploadLarge` for any size), with `onProgress`, an `AbortSignal` to cancel and a retry key (`idempotencyKey`); look up an upload by its key (`byKey`); read the deployment's upload limits (`limits`); store JSON; import a picture from a link |
 | `client.library` | Generated-media library |
 | `client.presets` | Node presets: your own (create, update, delete, import, reorder, folders) and the factory catalog; favorites; `needsImage` / `previewUrl` |
 | `client.pickerCatalogs` | Parameter-picker catalog discovery + text→pickers AI Fill (`analyzeText`) |

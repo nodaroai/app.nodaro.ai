@@ -10,6 +10,16 @@ export class NodaroError extends Error {
    */
   public readonly details: Readonly<Record<string, unknown>> = {}
 
+  /**
+   * The `Idempotency-Key` the failed call was sent with, on an error from a
+   * call that sends one (`uploads.upload`, `uploads.uploadLarge` on its direct
+   * route): pass it back as the call's `idempotencyKey` to retry without the
+   * file being stored twice. Not enumerable, so it stays out of a logged or
+   * serialized error. {@link idempotencyKeyOf} reads it from any error,
+   * including a network failure that is not a `NodaroError`.
+   */
+  declare public readonly idempotencyKey?: string
+
   constructor(
     message: string,
     public readonly code: string,
@@ -284,6 +294,49 @@ export class UploadTooLargeForServerError extends NodaroError {
     super(message, "upload_exceeds_server_budget", 413)
     this.name = "UploadTooLargeForServerError"
   }
+}
+
+/**
+ * HTTP 409 `upload_in_progress`: an upload sent with the same
+ * `Idempotency-Key` is still running on the server. Nothing new was stored.
+ * Ask again after `retryAfterSec` (the answer's `Retry-After`) with
+ * `uploads.byKey(key)`, or send the same file with the same key again then:
+ * the first upload's file comes back once it is stored.
+ */
+export class UploadInProgressError extends NodaroError {
+  constructor(
+    message = "An upload with this Idempotency-Key is still running. Ask again in a few seconds.",
+    /** Seconds to wait before asking again, when the server said. */
+    public readonly retryAfterSec?: number,
+  ) {
+    super(message, "upload_in_progress", 409)
+    this.name = "UploadInProgressError"
+  }
+}
+
+/**
+ * `idempotency_key_reused`: the `Idempotency-Key` was already used for a
+ * different request (`POST /v1/upload`: another file, or a file that is no
+ * longer available; a batch route: other parameters). Not retryable with this
+ * key: send the request again with a new key. `status` is the server's: 422 on
+ * an upload or a batch route, 409 on a use-case run.
+ */
+export class IdempotencyKeyReusedError extends NodaroError {
+  constructor(message = "This Idempotency-Key was already used for a different request. Send it with a new key.", status = 422) {
+    super(message, "idempotency_key_reused", status)
+    this.name = "IdempotencyKeyReusedError"
+  }
+}
+
+/**
+ * The `Idempotency-Key` a failed call was sent with, from any error it threw
+ * (a `NodaroError`, a network failure, a timeout); undefined when the error
+ * carries none (the call sends no key, or failed before sending anything).
+ */
+export function idempotencyKeyOf(err: unknown): string | undefined {
+  if ((typeof err !== "object" && typeof err !== "function") || err === null) return undefined
+  const key = (err as { idempotencyKey?: unknown }).idempotencyKey
+  return typeof key === "string" ? key : undefined
 }
 
 /** A `Retry-After` given in seconds, or undefined (absent, an HTTP date, or not a number). */
@@ -721,6 +774,8 @@ interface ApiErrorBody {
 }
 
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
+/** A whole number of seconds, 0 or more, or undefined. */
+const wholeSeconds = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined)
 
 /** A machine code as an older route writes it: lower snake_case, never a sentence or a reason phrase. */
 const BARE_CODE = /^[a-z][a-z0-9_]*$/
@@ -837,6 +892,10 @@ function selectError(status: number, body: ApiErrorBody, headers?: ResponseHeade
   if (status === 409 && code === "app_run_version_changed") {
     throw new AppRunVersionChangedError(message, finite(parsed.runVersion), finite(parsed.appVersion))
   }
+  if (status === 409 && code === "upload_in_progress") {
+    throw new UploadInProgressError(message, retryAfterSeconds(headers) ?? wholeSeconds(envelope.retryAfterSeconds))
+  }
+  if ((status === 409 || status === 422) && code === "idempotency_key_reused") throw new IdempotencyKeyReusedError(message, status)
   if (status === 422 && code === "job_blocked") throw new JobBlockedError(read.message)
   if (status === 422 && code === "media_too_long") throw new MediaTooLongError(read.message)
   if (status === 409 && code === "large_upload_unavailable") throw new LargeUploadUnavailableError(read.message, 409)

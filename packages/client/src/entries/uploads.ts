@@ -13,6 +13,7 @@ export type {
   ImportUrlResult,
   UploadLargeOptions,
   UploadOptions,
+  UploadByKeyOptions,
   UploadProgress,
   UploadLimits,
   UploadKindLimits,

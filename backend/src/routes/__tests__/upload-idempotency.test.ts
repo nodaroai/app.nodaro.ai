@@ -150,6 +150,7 @@ import {
   IDEMPOTENCY_TIMING,
   declaredLengthFits,
   idempotencyRedisKey,
+  keyReusedBody,
   keyedUploadOf,
   readIdempotencyKey,
   setIdempotencyClientForTests,
@@ -773,6 +774,32 @@ describe("GET /v1/uploads/by-key/:key", () => {
     expect(never.json()).toEqual({ error: { code: "not_found", message: expect.any(String) } })
     expect((await app.inject({ method: "GET", url: "/v1/uploads/by-key/short" })).statusCode).toBe(400)
     expect((await app.inject({ method: "GET", url: "/v1/uploads/by-key/bad%20key%20here" })).statusCode).toBe(400)
+  })
+
+  it("with sentBytes: the stored file when it is the size sent, 422 idempotency_key_reused (never the file) when it is not", async () => {
+    const first = await upload(KEY)
+    const same = await app.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=${PNG.length}` })
+    expect(same.statusCode).toBe(200)
+    expect(same.json()).toEqual(first.json())
+    const other = await app.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=${PNG.length + 1}` })
+    expect(other.statusCode).toBe(422)
+    expect(other.json()).toEqual(keyReusedBody())
+    expect(other.body).not.toContain(first.json().data.url)
+    // A key never sent is still 404, whatever the size.
+    expect((await app.inject({ method: "GET", url: "/v1/uploads/by-key/never-sent-01?sentBytes=5" })).statusCode).toBe(404)
+    for (const bad of ["0", "-3", "1.5", "abc"]) {
+      expect((await app.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=${bad}` })).statusCode).toBe(400)
+    }
+  })
+
+  it("with sentBytes, a row that did not record what was sent is answered as before", async () => {
+    await upload(KEY)
+    const id = uploadAssetIdForKey(USER, KEY)
+    const row = h.state.rows.get(id)!
+    const { sent_size_bytes: _dropped, ...rest } = row.metadata as Record<string, unknown>
+    h.state.rows.set(id, { ...row, metadata: rest })
+    const asked = await app.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}?sentBytes=7` })
+    expect(asked.statusCode).toBe(200)
   })
 
   it("Redis down: a stored file is still answered, and an unknown key is 404", async () => {
