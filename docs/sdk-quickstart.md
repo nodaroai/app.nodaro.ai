@@ -727,15 +727,40 @@ const { url } = await client.uploads.upload(file, {
 In a browser the progress follows the bytes as they are sent; in Node,
 `onProgress` is called once, after the upload succeeded. Reaching `total`
 means every byte was sent, not that the file was accepted: the upload is done
-when the promise resolves. A file of any size
-goes through `client.uploads.uploadLarge(file, { onProgress, signal })`: a video
-or audio file over the deployment's direct limit goes straight to storage in
-parts where the large-upload lane is open (anything else over its limit is
-refused before a byte is sent), and its `onProgress(sentBytes, totalBytes)`
-counts every part. An upload is cut only
-when its bytes stop moving for a minute, never by how long it takes, so a big
-file on a slow connection finishes. See
+when the promise resolves. A file over its kind's direct limit is refused
+before a byte is sent. Where the deployment has big files go straight to
+storage (it sends `large.thresholdBytes` in `client.uploads.limits()`), a video
+or audio file over that size, or over its direct limit, goes there in parts
+instead: `upload` chooses that itself, and `onProgress` counts every part.
+`client.uploads.uploadLarge(file, { onProgress, signal })` sends a video or
+audio file over its direct limit that way on any deployment where the
+large-upload lane is open, and a file over 500 MB on a server too old to send
+its limits. An upload is cut only when its
+bytes stop moving for a minute, never by how long it takes, so a big file on a
+slow connection finishes. See
 [SDK Reference → client.uploads](./sdk-reference.md#clientuploads).
+
+A file sent through the lane goes from the browser to the storage host, not to
+the API. The media bucket must allow `PUT` from your page's origin (CORS), and
+a page with a Content Security Policy must allow the host in `connect-src`:
+`(await client.uploads.limits())?.large.uploadOrigin` names it (scheme and host
+only), before any upload.
+
+To pick an upload up again after the page is reloaded, pass a `resume` store:
+the SDK keeps the upload's key in it (only the key, never a token or an
+address), and the same file uploaded again sends only the parts storage does
+not hold yet. A resumable upload that was interrupted (its key saved in the store) stays open on the server,
+holding one of the account's 12 open-upload places until it is finished or
+expires (7 hours); without a store (and without your own `idempotencyKey`) it
+is aborted instead. Use `sessionStorage`: two tabs sharing a `localStorage`
+would share a file's key.
+
+```ts
+import { webStorageResume } from "@nodaro/sdk"
+
+const resume = webStorageResume(sessionStorage)
+const { url } = await client.uploads.upload(file, { resume, onProgress, signal })
+```
 
 Every upload carries a retry key (`Idempotency-Key`). When its answer is lost
 (a dropped connection near the end), the SDK asks the server what became of

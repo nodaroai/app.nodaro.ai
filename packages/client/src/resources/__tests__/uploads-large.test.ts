@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import {
   createClient,
   StaticTokenAuth,
@@ -10,6 +10,16 @@ import {
 } from "../../index.js"
 import type { UploadResult } from "../../index.js"
 import { isLimitsCall, withoutLimits } from "../../__tests__/helpers/limits-calls.js"
+import { LANE_TIMING } from "../../upload-lane.js"
+
+// A part's retries wait (backoff); these tests are about which requests go, not when.
+const WAITS = LANE_TIMING.partRetryWaitsMs
+beforeEach(() => {
+  LANE_TIMING.partRetryWaitsMs = [0, 0]
+})
+afterEach(() => {
+  LANE_TIMING.partRetryWaitsMs = WAITS
+})
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",

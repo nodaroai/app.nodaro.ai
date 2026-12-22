@@ -1,15 +1,16 @@
 import type { NodaroClientCore } from "../core.js"
 import {
   FileTooLargeError,
+  IdempotencyKeyReusedError,
   LargeUploadUnavailableError,
   NodaroError,
   NotFoundError,
   UploadInProgressError,
 } from "../errors.js"
 import { uploadKindOf } from "../upload-kinds.js"
-import { canReportUploadProgress } from "../xhr-transport.js"
-import { sendCountedBody, UploadClock } from "../upload-transport.js"
 import { UPLOAD_KEY_PATTERN, answerLost, givenUploadKey, malformedKey, recoverUpload, uploadKeyFor, withKey } from "../upload-key.js"
+import { sendThroughLane, type LanePhase } from "../upload-lane.js"
+import { resumeIdOf, storeCall, type UploadResumeStore } from "../upload-resume.js"
 
 /**
  * The most `POST /v1/upload` takes when the deployment does not say: 500 MB.
@@ -33,8 +34,8 @@ const LIMITS_MAX_AGE_CAP_SEC = 3600
  * once instead of each asking (and waiting) again.
  */
 const LIMITS_FAILURE_KEEP_SEC = 30
-/** Tries per part: the first, and two retries. */
-const PART_ATTEMPTS = 3
+/** Parts sent at once on the large-upload lane, unless `uploadLarge` is told otherwise. */
+const DEFAULT_PART_CONCURRENCY = 3
 
 /** How much of a file has gone up: its bytes sent so far, and its size. */
 export interface UploadProgress {
@@ -51,8 +52,10 @@ export interface UploadOptions {
    * sent (the request goes out with `XMLHttpRequest`, since `fetch` cannot
    * report upload progress, so a `fetch` given to the client is not called for
    * that request; it still makes the short `GET /v1/uploads/limits` before it). Where `XMLHttpRequest` is missing (Node), it is called once, after
-   * the upload succeeded. The upload is timed the same with or without it: see
-   * {@link UploadsResource.upload}.
+   * the upload succeeded, or, for a file sent through the large-upload lane,
+   * as each part is stored. Parts storage already held when an upload resumes
+   * count as sent from the first call. The count never goes down. The upload
+   * is timed the same with or without it: see {@link UploadsResource.upload}.
    *
    * `{ loaded: total, total }` is reported once. It means every byte was
    * sent, not that the upload was accepted: the server may still refuse the
@@ -60,7 +63,13 @@ export interface UploadOptions {
    * rejects. The upload has succeeded when the returned promise resolves.
    */
   readonly onProgress?: (progress: UploadProgress) => void
-  /** Cancels the upload: the request is aborted and the call rejects with the signal's `reason`. */
+  /**
+   * Cancels the upload: the request is aborted and the call rejects with the
+   * signal's `reason`. On the large-upload lane the open upload is also
+   * aborted on the server (best-effort, waited for at most 10 seconds), unless
+   * `complete` was already sent: the file is then left to finish there, and
+   * {@link UploadsResource.byKey} with the call's key finds it.
+   */
   readonly signal?: AbortSignal
   /**
    * The `Idempotency-Key` to send the upload with: 8–200 characters of
@@ -76,6 +85,27 @@ export interface UploadOptions {
    * one. See {@link UploadsResource.upload}.
    */
   readonly idempotencyKey?: string
+  /**
+   * Opt-in: where to keep this upload's `Idempotency-Key` between page loads,
+   * so that uploading the same file again (same name, size, last-modified time
+   * and first and last 64 KiB) after a reload resumes it instead of starting
+   * over: a large upload sends only the parts storage does not hold yet, and a
+   * file already stored comes back without being sent. The key is saved before
+   * the first byte is sent and cleared once the upload succeeds, is refused in
+   * a way a retry cannot change, or is cancelled while its parts go up; it is
+   * kept when the upload was interrupted, and when it is cancelled after
+   * `complete` was sent or while its start was on its way. With a store that
+   * holds the key (saved by this call, or loaded from it), an interrupted large upload stays open on the server, holding one of the
+   * account's 12 open-upload places until it is finished or expires (7 hours).
+   * An `idempotencyKey` passed here wins over a saved one. Only the key is
+   * written: never a token, a signed address or a credential. A store call
+   * that fails or does not answer within 2 seconds is passed over.
+   * {@link webStorageResume} makes one over `sessionStorage` (prefer it: tabs
+   * sharing a `localStorage` would share a file's key); without it the SDK
+   * writes to no storage. A value without a name and a last-modified time (a
+   * bare `Blob`), or a runtime without `crypto.subtle`, is not resumed.
+   */
+  readonly resume?: UploadResumeStore
 }
 
 /** Options of {@link UploadsResource.byKey}. */
@@ -108,24 +138,20 @@ export interface UploadLargeOptions {
    * has succeeded when the returned promise resolves.
    */
   readonly onProgress?: (sentBytes: number, totalBytes: number) => void
-  /** Cancels the upload; the server's copy of the parts is aborted. */
+  /** Cancels the upload, as {@link UploadOptions.signal}. */
   readonly signal?: AbortSignal
-  /** Parts sent at once (default 3). */
+  /** Parts sent at once on the large-upload lane (default 3). */
   readonly concurrency?: number
   /**
-   * The `Idempotency-Key` for a file sent through `POST /v1/upload`, as
-   * {@link UploadOptions.idempotencyKey} (checked the same way whichever
-   * route the file takes). The large-upload lane takes no key: a file sent
-   * there goes without one, and a retry of it starts a new upload.
+   * The `Idempotency-Key` to send the upload with, whichever route it takes,
+   * as {@link UploadOptions.idempotencyKey}. On the large-upload lane, a call
+   * made again with the key of an interrupted one (`idempotencyKeyOf(err)`)
+   * and the same file resumes it: only the parts storage does not hold yet are
+   * sent.
    */
   readonly idempotencyKey?: string
-}
-
-/** `POST /v1/uploads/large/start`'s answer. */
-interface LargeUploadStart {
-  readonly token: string
-  readonly partSize: number
-  readonly partUrls: readonly string[]
+  /** Opt-in: resume after a page reload, as {@link UploadOptions.resume}. */
+  readonly resume?: UploadResumeStore
 }
 
 /**
@@ -175,6 +201,22 @@ export interface LargeUploadLimits {
   readonly maxBytes: number
   /** The longest file the lane takes, in seconds; its length must be readable. */
   readonly maxDurationSeconds: number
+  /**
+   * When the deployment has clients use the lane on their own: a file of a
+   * lane kind larger than this, or than its kind's `direct` limit when that is
+   * lower, goes through the lane ({@link UploadsResource.upload} does so).
+   * Absent where it has not (and on a server older than the field):
+   * `upload` then never uses the lane, and refuses a file over its direct
+   * limit; only {@link UploadsResource.uploadLarge} sends one through it.
+   */
+  readonly thresholdBytes?: number
+  /**
+   * Where the parts go: the origin (scheme and host only) of every part's
+   * address. A page with a strict Content-Security-Policy must allow it in
+   * `connect-src` before it can send parts. Absent while the lane is closed,
+   * and from a server older than the field.
+   */
+  readonly uploadOrigin?: string
 }
 
 /**
@@ -401,8 +443,21 @@ export class UploadsResource {
    * file when the limits cannot be read (an older server, a failed read, no
    * answer within 10 seconds or the client's `timeoutMs` if shorter; a failed
    * read is kept 30 seconds), is sent unchecked. The server's own refusal of
-   * the file as too large (`400`) is thrown as the same error. `upload` never
-   * uses the large-upload lane: see {@link uploadLarge}.
+   * the file as too large (`400`) is thrown as the same error.
+   *
+   * **The large-upload lane, where the deployment says so.** Only when the
+   * limits send `large.thresholdBytes`, name the file's kind, and the lane is
+   * open and takes the kind (`large.available`, `large.kinds`), a file over the
+   * threshold or over its kind's `direct` limit goes through the lane instead
+   * (straight to storage in parts, as {@link uploadLarge} describes). Such a
+   * file over the lane's own `large.maxBytes` is refused (`FileTooLargeError`
+   * with that limit); one `POST /v1/upload` also takes goes there after all
+   * when the server does not offer the lane (404, or `409
+   * large_upload_unavailable`). On the lane it can also throw what
+   * {@link uploadLarge} throws (`LargeUploadUnavailableError`,
+   * `MediaTooLongError`, `IdempotencyKeyReusedError`, `UploadInProgressError`).
+   * Without the threshold, or without the limits (an older server, a failed
+   * read), `upload` never uses the lane, as before.
    *
    * `options.onProgress` reports the bytes sent as they go up (see
    * {@link UploadOptions}), and `options.signal` cancels the upload.
@@ -422,17 +477,13 @@ export class UploadsResource {
    * start, as before.
    */
   async upload(file: File, options: UploadOptions = {}): Promise<UploadResult> {
-    const { onProgress, signal } = options
-    const given = givenUploadKey(options.idempotencyKey)
-    const { limits, check } = await this.checkBeforeSending(file.type, file.name, signal, (_, c) => c.certain && file.size > c.limitBytes)
-    if (check?.certain && file.size > check.limitBytes) throw fileTooLarge(check.kind, file.size, check.limitBytes)
-    const key = uploadKeyFor(given, this.client.baseUrl, limits !== undefined)
-    if (!onProgress) return this.uploadMultipart(file, undefined, signal, undefined, check, key)
-    const total = file.size
-    const progress = fileProgress(total, (loaded) => onProgress({ loaded, total }))
-    const result = await this.uploadMultipart(file, undefined, signal, progress.body, check, key)
-    progress.done()
-    return result
+    const { onProgress, ...rest } = options
+    return this.send(file, file.name || "upload", {
+      ...rest,
+      unreadLimitsLane: false,
+      ownName: true,
+      ...(onProgress ? { onProgress: (loaded: number, total: number) => onProgress({ loaded, total }) } : {}),
+    })
   }
 
   private async uploadMultipart(
@@ -545,18 +596,47 @@ export class UploadsResource {
    *   the server decides). The lane checks a file's length only once it has
    *   arrived.
    *
+   * A file of a kind the lane takes also goes through it when it is over
+   * `large.thresholdBytes`, if the deployment sends one (as {@link upload}).
+   *
    * When the limits cannot be read (an older server, a failed request) or do
    * not name the file's kind, the choice is by {@link UPLOAD_MAX_BYTES} (500
    * MB): that size or less through `POST /v1/upload`, a bigger file through
    * the lane.
    *
    * Returns the same result as {@link upload}. Parts are sent `concurrency` at
-   * a time (default 3); a part that fails is tried twice more before the
-   * upload fails. `onProgress(sentBytes, totalBytes)` follows the bytes as they
+   * a time (default 3), each sliced from the file as it goes (the file is
+   * never read whole); a part that fails is tried twice more, after 1 and then
+   * 4 seconds, before the upload fails. `onProgress(sentBytes, totalBytes)` follows the bytes as they
    * go up in a browser, across every part, and is called as parts finish
    * elsewhere (once at the end on the small path); see
-   * {@link UploadLargeOptions.onProgress}. Aborting `signal`, or any failure,
-   * aborts the upload on the server (best-effort).
+   * {@link UploadLargeOptions.onProgress}.
+   *
+   * **Sent again, resumed.** The lane's start is sent with the call's
+   * `Idempotency-Key` (the caller's, the `resume` store's, or a new one), so
+   * the server can answer a start sent again with the same key and file with
+   * the same open upload and the parts it already holds, or with the stored
+   * file once it is complete. A part that keeps failing leaves the upload open
+   * when it can be resumed (an `idempotencyKey` you passed, or a `resume`
+   * store): the error carries the key (`idempotencyKeyOf(err)`), and the same
+   * call made again with it sends only the missing parts. An open upload holds
+   * one of the account's 12 open-upload places until it expires (7 hours), so
+   * with a key the SDK made itself and no store it is aborted instead. While another
+   * call with the key is starting or completing (`409`), the start is asked
+   * again within `uploadAnswerTimeoutMs`. A server older than that answer
+   * (no `state` in it) cannot resume: there, as before, a part that keeps
+   * failing aborts the upload on the server (best-effort).
+   *
+   * **Never aborted once `complete` is sent.** An answer to `complete` that
+   * is lost (a dropped connection, a gateway error, the SDK's own timer) or a
+   * `409 upload_completing` is asked again (the server answers a repeated
+   * `complete` with its first result) until `uploadAnswerTimeoutMs` has
+   * passed since the first such answer, so at most twice that from the first
+   * send. Then the last error is thrown, with the key: the parts stay stored,
+   * and a later call with the key, or {@link byKey}, finds the file. A
+   * refusal from `complete` (too long, a full storage) is thrown as it is.
+   * Aborting `signal` before `complete` aborts the upload on the server
+   * (best-effort, at most 10 seconds); after it, nothing is aborted.
    *
    * Sent to the lane without the limits, a file on a deployment without the
    * lane — one that checks every upload's bytes (409
@@ -581,174 +661,151 @@ export class UploadsResource {
    */
   async uploadLarge(file: Blob & { readonly name?: string }, options: UploadLargeOptions = {}): Promise<UploadResult> {
     const filename = options.filename ?? (file.name && file.name.length > 0 ? file.name : "upload")
-    const signal = options.signal
-    const given = givenUploadKey(options.idempotencyKey)
-    const { limits, check } = await this.checkBeforeSending(file.type, filename, signal, (l, c) => largeRefuses(l, c, file.size))
-    const large = limits?.large
-    // Over its direct limit, a kind the lane takes while it is open goes there.
-    const laneTakes = check !== undefined && limits !== undefined && laneTakesKind(limits, check)
-    // A file whose kind the SDK read with its own copy of the server's tables
-    // is never refused here: unless the lane takes it, the server decides.
-    const direct = check ? file.size <= check.limitBytes || (!laneTakes && !check.certain) : file.size <= UPLOAD_MAX_BYTES
-    if (direct) {
-      const onProgress = options.onProgress
-      const key = uploadKeyFor(given, this.client.baseUrl, limits !== undefined)
-      if (!onProgress) return this.uploadMultipart(file, filename, signal, undefined, check, key)
-      const progress = fileProgress(file.size, (sent) => onProgress(sent, file.size))
-      const result = await this.uploadMultipart(file, filename, signal, progress.body, check, key)
-      progress.done()
-      return result
-    }
-    if (check?.certain && large) {
-      // Over its kind's direct limit: the lane, when it is open here and takes the kind.
-      if (!laneTakes) throw fileTooLarge(check.kind, file.size, check.limitBytes)
-      if (file.size > large.maxBytes) throw fileTooLarge(check.kind, file.size, large.maxBytes)
-    }
-    let started: LargeUploadStart
-    try {
-      started = await this.client.request<LargeUploadStart>("POST", "/v1/uploads/large/start", {
-        body: { filename, mimeType: file.type || "application/octet-stream", sizeBytes: file.size },
-        ...(signal ? { signal } : {}),
-      })
-    } catch (err) {
-      if (err instanceof NodaroError && err.status === 404) throw new LargeUploadUnavailableError(undefined, 404)
-      throw err
-    }
-
-    const { token, partSize, partUrls } = started
-    try {
-      await this.sendParts(file, partSize, partUrls, options)
-      // `/complete` reads the stored file's length and makes its poster before
-      // it answers: the same work the small lane does after the last byte.
-      const res = await this.client.request<{ data: UploadResult }>("POST", "/v1/uploads/large/complete", {
-        body: { token },
-        timeoutMs: this.client.uploadAnswerTimeoutMs,
-        ...(signal ? { signal } : {}),
-      })
-      return res.data
-    } catch (err) {
-      // Best-effort, and never under the caller's (possibly aborted) signal.
-      await this.client.request("POST", "/v1/uploads/large/abort", { body: { token } }).catch(() => undefined)
-      throw err
-    }
+    const { onProgress, filename: _, ...rest } = options
+    return this.send(file, filename, {
+      ...rest,
+      // Without the limits, the lane for a file over what `POST /v1/upload` takes.
+      unreadLimitsLane: true,
+      ...(onProgress ? { onProgress } : {}),
+    })
   }
 
   /**
-   * PUT every part, `concurrency` at a time, each tried up to
-   * {@link PART_ATTEMPTS} times. Each part is EXACTLY `partSize` bytes (the
-   * last one the remainder): its URL has that length signed in, so storage
-   * refuses any other. The runtime sets Content-Length from the slice itself.
-   *
-   * Progress is the finished parts' bytes plus, in a browser, the bytes of
-   * the parts on their way; it is reported only when it grows.
+   * The engine of {@link upload} and {@link uploadLarge}: the route by the
+   * limits (see {@link routeOf}), the key (the caller's, the resume store's,
+   * or a new one), then the file through `POST /v1/upload` or the lane.
    */
-  private async sendParts(file: Blob, partSize: number, partUrls: readonly string[], options: UploadLargeOptions): Promise<void> {
-    const total = file.size
-    const concurrency = Math.max(1, Math.floor(options.concurrency ?? 3))
-    const onProgress = options.onProgress
-    // The bytes each part on its way has sent, where the runtime can tell (a browser).
-    const inFlight = onProgress && canReportUploadProgress() ? new Map<number, number>() : undefined
-    let next = 0
-    let sent = 0
-    let reported = 0
-    let failed: unknown
-    const report = (): void => {
-      let now = sent
-      for (const bytes of inFlight?.values() ?? []) now += bytes
-      if (now <= reported) return
-      reported = now
-      onProgress?.(now, total)
-    }
-    const worker = async (): Promise<void> => {
-      while (failed === undefined && next < partUrls.length) {
-        const index = next++
-        const start = index * partSize
-        const part = file.slice(start, Math.min(start + partSize, total))
-        const onPartProgress = inFlight
-          ? (loaded: number) => {
-              inFlight.set(index, Math.min(loaded, part.size))
-              report()
-            }
-          : undefined
-        try {
-          await this.putPart(partUrls[index]!, part, index + 1, options.signal, onPartProgress)
-        } catch (err) {
-          failed ??= err
-          return
-        } finally {
-          inFlight?.delete(index)
-        }
-        sent += part.size
-        report()
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(concurrency, partUrls.length) }, () => worker()))
-    if (failed !== undefined) throw failed
-  }
+  private async send(file: Blob, filename: string, opts: SendOptions): Promise<UploadResult> {
+    const { signal, resume } = opts
+    const given = givenUploadKey(opts.idempotencyKey)
+    const large = opts.unreadLimitsLane
+    const { limits, check } = await this.checkBeforeSending(file.type, filename, signal, (l, c) => routeOf(file.size, l, c, large).kind === "refuse")
+    const route = routeOf(file.size, limits, check, large)
+    if (route.kind === "refuse") throw fileTooLarge(route.kindName, file.size, route.limitBytes)
 
-  private async putPart(
-    url: string,
-    part: Blob,
-    partNumber: number,
-    signal: AbortSignal | undefined,
-    onPartProgress?: (loaded: number) => void,
-  ): Promise<void> {
-    let lastStatus = 0
-    for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
-      signal?.throwIfAborted()
+    const resumeId = resume ? await resumeIdOf(file, signal) : undefined
+    const store = resume && resumeId !== undefined ? { resume, id: resumeId } : undefined
+    const saved = store && given === undefined ? await storeCall(() => store.resume.load(store.id), signal) : undefined
+    const savedKey = typeof saved === "string" && UPLOAD_KEY_PATTERN.test(saved) ? saved : undefined
+    const keyOf = (): string | undefined => given ?? uploadKeyFor(undefined, this.client.baseUrl, limits !== undefined)
+    /** Whether the caller was already shown the whole file as sent. */
+    let shownWhole = false
+    const report = opts.onProgress
+    const onProgress = neverDown(
+      report &&
+        ((sent: number, total: number) => {
+          if (sent >= total) shownWhole = true
+          report(sent, total)
+        }),
+    )
+    /** The last try's route step it failed at (`direct`: `POST /v1/upload`, chosen or fallen back to). */
+    let failedAt: LanePhase | "direct" | undefined
+    const attempt = async (key: string | undefined): Promise<UploadResult> => {
+      // An interrupted large upload stays open (holding one of the account's open-upload slots) only when someone
+      // can resume it: the caller, with its own key, or a later call, through a store the key really reached
+      // (saved now, or the key it was loaded from).
+      let kept = false
+      if (store && key !== undefined) {
+        const saveAnswered = await storeCall(async () => {
+          await store.resume.save(store.id, key)
+          return true
+        }, signal)
+        kept = saveAnswered === true || key === savedKey
+      }
+      const keepOpen = given !== undefined || kept
+      const sent: { phase: LanePhase | "direct" | undefined } = { phase: undefined }
       try {
-        // A try starts from nothing: what an earlier try sent must be sent again.
-        onPartProgress?.(0)
-        const res = await this.sendPart(url, part, signal, onPartProgress)
-        if (res.ok) return
-        lastStatus = res.status
-        // A refusal (expired link, wrong signature) will not change on a retry.
-        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) break
+        const result = await this.sendRoute(route, file, filename, { ...opts, onProgress }, check, key, keepOpen, sent)
+        if (store) await storeCall(() => store.resume.clear(store.id))
+        return result
       } catch (err) {
-        if (signal?.aborted) throw err
-        lastStatus = 0
+        failedAt = sent.phase
+        const phase = sent.phase === "direct" ? undefined : sent.phase
+        // Raced with the signal: a cancel's rejection never waits for the store.
+        if (store && !(key !== undefined && keepsKey(err, signal, phase))) await storeCall(() => store.resume.clear(store.id), signal)
+        throw err
       }
     }
-    throw new NodaroError(`Uploading part ${partNumber} failed${lastStatus ? ` (HTTP ${lastStatus})` : ""}`, "upload_part_failed", lastStatus)
-  }
-  /**
-   * One try of a part: a `PUT` of its bytes to its signed storage address (no
-   * API headers), timed as an upload whatever the client's `timeoutMs` is. A
-   * stall aborts the try with an `AbortError` while `signal` is not aborted,
-   * so {@link putPart} tries it again. Outside a browser the part goes whole:
-   * its address has its exact length signed in.
-   */
-  private async sendPart(
-    url: string,
-    part: Blob,
-    signal: AbortSignal | undefined,
-    onPartProgress: ((loaded: number) => void) | undefined,
-  ): Promise<Response> {
-    const ac = new AbortController()
-    const abort = () => ac.abort(signal?.reason)
-    signal?.addEventListener("abort", abort, { once: true })
-    if (signal?.aborted) abort()
-    const clock = new UploadClock(() => ac.abort(), this.client.uploadStallTimeoutMs, this.client.uploadAnswerTimeoutMs)
+    if (savedKey === undefined) return attempt(keyOf())
     try {
-      ac.signal.throwIfAborted()
-      return await sendCountedBody(
-        { url, method: "PUT", headers: {}, body: part, signal: ac.signal },
-        {
-          clock,
-          fetch: this.client.fetch,
-          // Read by bracket: the client keeps whether it was given a fetch private.
-          ownFetch: this.client["fetchOverride"] === undefined,
-          stream: false,
-          answerMs: this.client.uploadAnswerTimeoutMs,
-          ...(onPartProgress ? { onProgress: onPartProgress } : {}),
-        },
-      )
-    } finally {
-      clock.stop()
-      signal?.removeEventListener("abort", abort)
+      return await attempt(savedKey)
+    } catch (err) {
+      // A saved key already used for another file (the store kept it past its upload): once more, with a new
+      // key, only when nothing of the file went out under it on the lane (its start refused it) and the caller
+      // was not already shown the whole file as sent (progress never sits at 100 % while the file goes again).
+      const nothingSent = failedAt === "direct" || failedAt === "start"
+      if (err instanceof IdempotencyKeyReusedError && nothingSent && !shownWhole && !signal?.aborted) return attempt(keyOf())
+      throw err
     }
   }
 
+  /** The file down its route; a lane chosen by the threshold that this deployment turns out not to offer falls back to `POST /v1/upload`. */
+  private async sendRoute(
+    route: Route,
+    file: Blob,
+    filename: string,
+    opts: SendOptions,
+    check: DirectCheck | undefined,
+    key: string | undefined,
+    keepOpen: boolean,
+    sent: { phase: LanePhase | "direct" | undefined },
+  ): Promise<UploadResult> {
+    if (route.kind !== "lane") {
+      sent.phase = "direct"
+      return this.sendDirect(file, filename, opts, check, key)
+    }
+    try {
+      return await this.sendLane(file, filename, opts, key, keepOpen, (phase) => {
+        sent.phase = phase
+      })
+    } catch (err) {
+      // Nothing was sent yet, and POST /v1/upload takes the file: it goes there instead.
+      if (route.directTakes && sent.phase === "start" && err instanceof LargeUploadUnavailableError && !opts.signal?.aborted) {
+        sent.phase = "direct"
+        return this.sendDirect(file, filename, opts, check, key)
+      }
+      throw err
+    }
+  }
+
+  private async sendDirect(
+    file: Blob,
+    filename: string,
+    opts: SendOptions,
+    check: DirectCheck | undefined,
+    key: string | undefined,
+  ): Promise<UploadResult> {
+    const { onProgress, signal } = opts
+    // `upload` sends the file under its own name, as before.
+    const name = opts.ownName ? undefined : filename
+    if (!onProgress) return this.uploadMultipart(file, name, signal, undefined, check, key)
+    const progress = fileProgress(file.size, (sent) => onProgress(sent, file.size))
+    const result = await this.uploadMultipart(file, name, signal, progress.body, check, key)
+    progress.done()
+    return result
+  }
+
+  private sendLane(
+    file: Blob,
+    filename: string,
+    opts: SendOptions,
+    key: string | undefined,
+    keepOpen: boolean,
+    onPhase: (phase: LanePhase) => void,
+  ): Promise<UploadResult> {
+    const { onProgress, signal } = opts
+    return sendThroughLane<UploadResult>(this.client, {
+      file,
+      filename,
+      mimeType: file.type || "application/octet-stream",
+      key,
+      signal,
+      concurrency: partConcurrency(opts.concurrency),
+      onProgress,
+      keepOpen,
+      onPhase,
+    })
+  }
 
   /**
    * Copy a picture from a web address into your storage
@@ -828,6 +885,15 @@ function maxAgeOf(cacheControl: string | null): number {
   return Math.min(Number(match[1]), LIMITS_MAX_AGE_CAP_SEC)
 }
 
+/** Whether `value` is an origin and nothing more: `scheme://host[:port]`. */
+function originOnly(value: string): boolean {
+  try {
+    return new URL(value).origin === value
+  } catch {
+    return false
+  }
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 const isPositive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
@@ -855,6 +921,8 @@ function parseLimits(body: unknown): UploadLimits | undefined {
     kinds: Object.freeze(strings(lane.kinds)),
     maxBytes: isPositive(lane.maxBytes) ? lane.maxBytes : 0,
     maxDurationSeconds: isPositive(lane.maxDurationSeconds) ? lane.maxDurationSeconds : 0,
+    ...(isPositive(lane.thresholdBytes) ? { thresholdBytes: lane.thresholdBytes } : {}),
+    ...(typeof lane.uploadOrigin === "string" && originOnly(lane.uploadOrigin) ? { uploadOrigin: lane.uploadOrigin } : {}),
   })
   const typeResolution = parseTypeResolution(data.typeResolution)
   return Object.freeze({ direct: Object.freeze(direct), ...(typeResolution ? { typeResolution } : {}), large })
@@ -902,10 +970,93 @@ function laneTakesKind(limits: UploadLimits, check: DirectCheck): boolean {
   return limits.large.available && limits.large.kinds.includes(check.kind)
 }
 
-/** Whether `uploadLarge` would refuse the file before sending it, by these limits. */
-function largeRefuses(limits: UploadLimits, check: DirectCheck, sizeBytes: number): boolean {
-  if (!check.certain || sizeBytes <= check.limitBytes) return false
-  return !laneTakesKind(limits, check) || sizeBytes > limits.large.maxBytes
+/** What {@link UploadsResource.upload} and {@link UploadsResource.uploadLarge} hand their shared engine. */
+interface SendOptions {
+  readonly signal?: AbortSignal
+  readonly idempotencyKey?: string
+  readonly resume?: UploadResumeStore
+  readonly concurrency?: number
+  /** The file's bytes sent so far, and its size. */
+  readonly onProgress?: (sent: number, total: number) => void
+  /** Without readable limits, send a file over {@link UPLOAD_MAX_BYTES} through the lane (`uploadLarge`). */
+  readonly unreadLimitsLane: boolean
+  /** Send the file under its own name on `POST /v1/upload` (`upload`). */
+  readonly ownName?: boolean
+}
+
+/** Where a file goes: `POST /v1/upload`, the lane, or nowhere (refused before a byte is sent). */
+type Route =
+  | { readonly kind: "direct" }
+  /** `directTakes`: `POST /v1/upload` takes the file too (the lane was chosen by the threshold). */
+  | { readonly kind: "lane"; readonly directTakes: boolean }
+  | { readonly kind: "refuse"; readonly kindName: string; readonly limitBytes: number }
+
+/**
+ * The route for a file of `size` bytes. `large` is {@link UploadsResource.uploadLarge}'s choice; `upload` uses
+ * the lane on its own only when the deployment sends `large.thresholdBytes`:
+ *
+ * - the limits name its kind, the lane takes it (open, a lane kind), and either `large` or a threshold is
+ *   set: the lane when it is over `large.thresholdBytes` (or over its kind's direct limit, when that is
+ *   lower or no threshold is sent); a file the lane would refuse as too large stays direct when direct
+ *   takes it;
+ * - over its direct limit otherwise: refused, when the kind was read for certain (else the server decides,
+ *   through `POST /v1/upload`);
+ * - limits unread or the kind unnamed: `POST /v1/upload`, or for `uploadLarge` the lane over
+ *   {@link UPLOAD_MAX_BYTES}, as before.
+ */
+function routeOf(size: number, limits: UploadLimits | undefined, check: DirectCheck | undefined, large: boolean): Route {
+  if (!limits || !check) return large && size > UPLOAD_MAX_BYTES ? { kind: "lane", directTakes: false } : { kind: "direct" }
+  const overDirect = size > check.limitBytes
+  const { thresholdBytes, maxBytes } = limits.large
+  if (laneTakesKind(limits, check) && (large || thresholdBytes !== undefined)) {
+    const threshold = thresholdBytes === undefined ? check.limitBytes : Math.min(thresholdBytes, check.limitBytes)
+    if (size > threshold && (size <= maxBytes || overDirect)) {
+      if (check.certain && size > maxBytes) return { kind: "refuse", kindName: check.kind, limitBytes: maxBytes }
+      return { kind: "lane", directTakes: !overDirect }
+    }
+  }
+  if (overDirect && check.certain) return { kind: "refuse", kindName: check.kind, limitBytes: check.limitBytes }
+  return { kind: "direct" }
+}
+
+/**
+ * Whether a failed upload's key stays in the resume store: the same call made again with it can still finish
+ * the upload. An interruption keeps it; so does the caller's abort once `complete` was sent (the file may be
+ * stored: {@link UploadsResource.byKey} finds it) or while the start was on its way (the server may have opened
+ * the upload under the key). A refusal, or an abort that dropped the upload, clears it.
+ */
+function keepsKey(err: unknown, signal: AbortSignal | undefined, phase: LanePhase | undefined): boolean {
+  if (signal?.aborted) return phase === "complete" || phase === "start"
+  return interrupted(err, signal)
+}
+
+/** `report`, called only with counts above the last: progress never goes down, whatever route or try reports it. */
+function neverDown(report: ((sent: number, total: number) => void) | undefined): ((sent: number, total: number) => void) | undefined {
+  if (!report) return undefined
+  let last = -1
+  return (sent, total) => {
+    if (sent <= last) return
+    last = sent
+    report(sent, total)
+  }
+}
+
+/** Parts sent at once: the caller's figure when it is a finite number (at least 1), else the default. */
+function partConcurrency(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : DEFAULT_PART_CONCURRENCY
+}
+
+/**
+ * Whether a failed upload was interrupted rather than refused: the same call
+ * made again with its key can still finish it, so a resume store keeps the
+ * key. A refusal, or the caller's own abort, is final.
+ */
+function interrupted(err: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted) return false
+  if (answerLost(err)) return true
+  if (!(err instanceof NodaroError)) return false
+  if (err instanceof UploadInProgressError || err.code === "upload_completing" || err.code === "upload_part_failed") return true
+  return err.status === 429 || err.status >= 500
 }
 
 /** The file's kind and its direct limit, when the limits name the kind. */
