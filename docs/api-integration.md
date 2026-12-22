@@ -6612,6 +6612,7 @@ account's runs. The shape, with placeholders for the figures:
 | `storageBytes` | Storage for your media, in bytes. |
 | `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 90 days. `price` is `null` when it cannot be stated right now. |
 | `topUpRange` | `{ min, max, currency }`: any whole amount in this range can be loaded as credits in the app, at the same rate as the packs. |
+| `tax` | `{ label, percent }`: the sales tax added to every price in this answer at checkout (`percent: 18` is 18%). Absent where the deployment adds none. |
 | `stripePublishableKey` | The Stripe publishable key for the in-page payment form (Stripe's embedded Checkout), or `null` where the deployment has none, in which case an app sends the person to the Stripe Checkout page. |
 
 | Status | `error.code` | When |

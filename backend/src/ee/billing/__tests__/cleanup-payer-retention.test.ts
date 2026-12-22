@@ -95,6 +95,7 @@ vi.mock("@/lib/supabase.js", () => ({ supabase: { from: h.from, rpc: h.rpc, auth
 vi.mock("@/lib/config.js", () => ({
   config: {
     EDITION: "cloud",
+    KEEP_USER_MEDIA: false,
     R2_PUBLIC_URL: "https://cdn.example.com",
     R2_ACCOUNT_ID: "test-account",
     R2_ACCESS_KEY_ID: "test-key",
@@ -117,6 +118,7 @@ vi.mock("@/ee/routes/credits.js", () => ({ invalidateBalanceCache: vi.fn() }))
 vi.mock("@/ee/billing/balance-cache.js", () => ({ invalidateBalanceCache: vi.fn() }))
 
 import { cleanupCanceledUserMedia, cleanupFreeUserMedia } from "../cleanup-service.js"
+import { config } from "@/lib/config.js"
 import { mediaKeptByDeploymentPayer } from "../payer-media-retention.js"
 import { __resetDeploymentPayerForTests, __setDeploymentPayerForTests } from "@/lib/deployment-payer.js"
 
@@ -241,6 +243,16 @@ describe.each(SWEEPS)("%s when the profile names a payer this process has not br
     expect(tablesOpened()).toEqual([])
     expectNothingTouched()
     expect(logged(warn)).toMatch(/has not brought it up/)
+  })
+})
+
+describe.each(SWEEPS)("%s without a payer, under KEEP_USER_MEDIA", (_name, sweep) => {
+  afterEach(() => { config.KEEP_USER_MEDIA = false })
+  it("keeps everyone's media and reads nothing", async () => {
+    config.KEEP_USER_MEDIA = true
+    expect(await sweep()).toEqual(ZERO)
+    expect(tablesOpened()).toEqual([])
+    expectNothingTouched()
   })
 })
 

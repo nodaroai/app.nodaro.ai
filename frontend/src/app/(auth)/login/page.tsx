@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { NodaroLogo } from "@/components/nodaro-logo"
 import { useAuth } from "@/hooks/use-auth"
 import { hasCredits, isCloud } from "@/lib/edition"
-import { surfaceAuthMethods, surfaceAuthSsoLabel, surfacePlatformLinks } from "@/lib/surface-selectors"
+import { surfaceAuthMethods, surfaceAuthSsoLabel, surfaceOwnLegalLinks, surfacePlatformLinks } from "@/lib/surface-selectors"
 import { accessibilityStatementShown } from "@/lib/accessibility-statement"
 import { AccessibilityStatementLink } from "@/components/legal/accessibility-statement-link"
 import { complaintsLinkShown } from "@/lib/complaints-page"
@@ -17,6 +17,7 @@ import { FREE_TIER_CREDITS } from "@/lib/pricing-data"
 import { PersonalFreeCreditsOnly } from "@/components/billing/personal-free-credits-only"
 import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "@/lib/runtime-config"
 import { useT } from "@/lib/i18n"
+import { LegalLinks } from "@/components/legal/legal-links"
 import { useDocumentTitle } from "@/components/layout/page-title"
 import { formatNumber } from "@/lib/i18n/format"
 import { isBlockedSignIn, signInErrorKind, type SignInWay } from "@/lib/sign-in-error"
@@ -578,19 +579,9 @@ export default function LoginPage() {
         </div>
       </main>
 
-      {/* The platform legal policies apply only when the deployment shows its links. */}
-      {surfacePlatformLinks() && <footer className="absolute bottom-6 flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
-        <a href="https://nodaro.ai/terms" target="_blank" rel="noopener noreferrer" className="hover:text-muted-foreground transition-colors">
-          {t("legal.terms")}
-        </a>
-        <span>&middot;</span>
-        <a href="https://nodaro.ai/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-muted-foreground transition-colors">
-          {t("legal.privacy")}
-        </a>
-        <span>&middot;</span>
-        <a href="https://nodaro.ai/refund" target="_blank" rel="noopener noreferrer" className="hover:text-muted-foreground transition-colors">
-          {t("legal.refund")}
-        </a>
+      {/* The deployment's own legal pages, or the platform's where it shows the platform's links. */}
+      {(surfacePlatformLinks() || surfaceOwnLegalLinks()) && <footer className="absolute bottom-6 flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
+        <LegalLinks className="hover:text-muted-foreground transition-colors" />
         {accessibilityStatementShown() && (
           <>
             <span aria-hidden="true">&middot;</span>

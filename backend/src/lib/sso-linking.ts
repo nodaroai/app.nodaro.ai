@@ -7,6 +7,7 @@ import type { VerifiedAssertion } from "./sso-assertion.js"
 // in the payer module's own graph (surface-profile.js → config.js) reaches
 // here, so there is no cycle.
 import { deploymentPayerId } from "./deployment-payer.js"
+import { customerSignInIsOperatorsOnly } from "./operators-only.js"
 
 /**
  * The SSO marker key. Stamped into BOTH `user_metadata` (back-compat + B3's
@@ -251,6 +252,18 @@ export async function resolveSsoUser(
         ? (appMetadata.sso_subject as string)
         : null
     if (existingSso === provider.id) {
+      // An operator's address is taken as linked only by the copy its owner
+      // cannot write. Half unlinked (that copy cleared, this one left), the
+      // provider would get a session on an account the operator routes no
+      // longer refuse. Same reasons as the guard on a new link, below.
+      if (
+        (payerId !== null || customerSignInIsOperatorsOnly()) &&
+        operatorAllowlist().has(email) &&
+        appMetadata?.[SSO_APP_METADATA_KEY] !== provider.id
+      ) {
+        console.warn(refusedOperatorAddress(provider.id))
+        return { ok: false, code: "account_exists", message: ACCOUNT_EXISTS_MESSAGE }
+      }
       // For the payer the marker alone is NOT a licence — see the header. Both
       // re-checks run on every assertion, not only the linking one.
       if (isPayer) {
@@ -300,12 +313,12 @@ export async function resolveSsoUser(
     // linked to this provider went through the short-circuit above and still
     // signs in. This guard stops the state being CREATED; refusing an account
     // that is already in it would only lock out a session that works today.
-    // Inert on mainline (with no payer the operator gate degrades to the
-    // ordinary admin check). Env is read FRESH, exactly as
+    // Inert on mainline (where the operator gate degrades to the ordinary
+    // admin check: `moneyIsOperatorsOnly`). Env is read FRESH, exactly as
     // require-platform-operator.ts:67-76 does, so `lib/` needs no `ee/` import
     // — and no `hasAdmin` edition gate either, since nothing admin-shaped is
     // imported.
-    if (payerId !== null && operatorAllowlist().has(email)) {
+    if ((payerId !== null || customerSignInIsOperatorsOnly()) && operatorAllowlist().has(email)) {
       console.warn(refusedOperatorAddress(provider.id))
       return { ok: false, code: "account_exists", message: ACCOUNT_EXISTS_MESSAGE }
     }
@@ -344,7 +357,7 @@ export async function resolveSsoUser(
   // The same rule on the other path: a JIT-provisioned operator account would
   // be born federated, and therefore born unable to reach the routes the
   // allowlist exists for. See the twin guard above for why.
-  if (payerId !== null && operatorAllowlist().has(email)) {
+  if ((payerId !== null || customerSignInIsOperatorsOnly()) && operatorAllowlist().has(email)) {
     console.warn(refusedOperatorAddress(provider.id))
     return { ok: false, code: "account_exists", message: ACCOUNT_EXISTS_MESSAGE }
   }

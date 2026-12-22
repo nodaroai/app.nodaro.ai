@@ -14,6 +14,7 @@ REST-first; the included visual editor is one of many possible clients.
 - **Build a server-side integration** → [API Integration](./api-integration.md) → [OAuth Flow](./oauth-flow.md)
 - **Have your server told when a job finishes, instead of polling** (signed `job.completed` / `job.failed` POSTs, retries, a delivery log; REST, SDK, CLI) → [Webhooks](./webhooks.md)
 - **Let a trusted external identity provider sign users in** (LibreChat-style assertion exchange, or Supabase-native OIDC/SAML) → [External SSO](./sso.md)
+- **Move a hosted deployment from one payer to users who pay for themselves** → [Direct billing](./direct-billing.md)
 - **Run a school or a team on Nodaro Cloud** (workspaces, invitations, join codes, audit — from the app, the [SDK](./sdk-reference.md#clientorganizations), the [CLI](./cli.md#working-in-a-workspace) or [MCP](./mcp/tools.md#workspace-tools)) → [Organizations](./organizations.md)
 - **Build a custom frontend** → [SDK Quickstart](./sdk-quickstart.md) → [SDK Reference](./sdk-reference.md)
 - **Build Nodaro's parameter pickers in your own app** (Mood, Framing, Lens, Voice…) → [Picker Catalogs](./picker-catalogs.md)

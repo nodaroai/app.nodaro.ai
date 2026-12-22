@@ -63,6 +63,29 @@ export function surfacePlatformLinks(): boolean {
   return runtimeSurfaceProfile().brand.platformLinks !== false
 }
 
+export interface SurfaceLegalLink {
+  readonly page: "terms" | "privacy" | "refund"
+  readonly href: string
+}
+
+const LEGAL_PAGES = ["terms", "privacy", "refund"] as const
+
+/**
+ * The legal pages this deployment links: its own where `brand.legalLinks` names
+ * any (one it leaves out is not linked, never the platform's in its place), else
+ * the platform's.
+ */
+export function surfaceLegalLinks(): readonly SurfaceLegalLink[] {
+  const own = runtimeSurfaceProfile().brand.legalLinks
+  if (!own) return LEGAL_PAGES.map((page) => ({ page, href: `https://nodaro.ai/${page}` }))
+  return LEGAL_PAGES.flatMap((page) => (own[page] ? [{ page, href: own[page] }] : []))
+}
+
+/** Whether the deployment names legal pages of its own. */
+export function surfaceOwnLegalLinks(): boolean {
+  return runtimeSurfaceProfile().brand.legalLinks !== undefined
+}
+
 /** All entry points to the workflow template gallery share this gate. */
 export function surfaceTemplatesVisible(): boolean {
   return !surfaceNavHidden("templates") && surfaceTabs(["templates"]).length > 0

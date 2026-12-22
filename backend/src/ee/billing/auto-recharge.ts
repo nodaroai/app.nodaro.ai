@@ -34,6 +34,7 @@ import type { BillingContext } from "../../lib/billing-context.js"
 import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "./load-rate.js"
+import { readSalesTax, taxCentsOn, type SalesTax } from "./sales-tax.js"
 import { purchaseLockOf } from "./payment-guard/linked-lock.js"
 
 /**
@@ -130,6 +131,10 @@ export async function attemptAutoRecharge(userId: string): Promise<void> {
     // An account locked for buying charges nothing on its own either (payment-guard).
     if (await purchaseLockOf(userId)) return
 
+    // Before the claim: a tax that cannot be read charges nothing, and must not
+    // use up the day's attempts either. It throws to the catch below.
+    const tax = await readSalesTax()
+
     // Atomic claim — loses cleanly on cooldown / daily cap / concurrent race.
     const { data: claim, error: claimError } = await supabase.rpc("claim_auto_recharge", {
       p_user_id: userId,
@@ -139,14 +144,14 @@ export async function attemptAutoRecharge(userId: string): Promise<void> {
       ? ((claim[0] as { amount_usd: number })?.amount_usd ?? amountUsd)
       : amountUsd
 
-    await chargeForRecharge(userId, claimedUsd)
+    await chargeForRecharge(userId, claimedUsd, tax)
   } catch (err) {
     // Best-effort by contract — never propagate into the reserve path.
     console.error("[auto-recharge] attempt failed:", userId, err instanceof Error ? err.message : err)
   }
 }
 
-async function chargeForRecharge(userId: string, amountUsd: number): Promise<void> {
+async function chargeForRecharge(userId: string, amountUsd: number, tax: SalesTax | null): Promise<void> {
   const { data: cust } = await supabase
     .from("stripe_customers")
     .select("stripe_customer_id")
@@ -197,11 +202,12 @@ async function chargeForRecharge(userId: string, amountUsd: number): Promise<voi
     .select("email")
     .eq("id", userId)
     .single()
+  const taxCents = taxCentsOn(amountUsd * 100, tax)
   try {
     await stripe.paymentIntents.create(
       {
         customer: cust.stripe_customer_id,
-        amount: amountUsd * 100,
+        amount: amountUsd * 100 + taxCents,
         currency: LOAD_CURRENCY,
         payment_method: paymentMethod,
         off_session: true,
@@ -212,7 +218,9 @@ async function chargeForRecharge(userId: string, amountUsd: number): Promise<voi
           kind: "auto_recharge",
           loadUsd: String(amountUsd),
           credits: String(credits),
+          ...(tax ? { taxCents: String(taxCents) } : {}),
         },
+        ...(tax ? { description: `Credits $${amountUsd} + ${tax.label} ${tax.percent}% $${(taxCents / 100).toFixed(2)}` } : {}),
       },
       { idempotencyKey: `ar_${userId}_${Date.now()}` }
     )

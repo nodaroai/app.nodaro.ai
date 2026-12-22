@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/hooks/use-auth"
+import { LegalLinks } from "@/components/legal/legal-links"
 import { hasCredits } from "@/lib/edition"
 import { getUserEarnings } from "@/lib/api"
 import { purchaseFailureMessage } from "@/lib/purchase-refusal"
@@ -232,32 +233,7 @@ export default function BillingPage() {
 
         {/* Legal links (preserved) */}
         <div className="mt-8 flex items-center justify-center gap-4 text-xs text-muted-foreground">
-          <a
-            href="https://nodaro.ai/terms"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors hover:text-muted-foreground"
-          >
-            {t("pricing.terms")}
-          </a>
-          <span>&middot;</span>
-          <a
-            href="https://nodaro.ai/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors hover:text-muted-foreground"
-          >
-            {t("pricing.privacy")}
-          </a>
-          <span>&middot;</span>
-          <a
-            href="https://nodaro.ai/refund"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors hover:text-muted-foreground"
-          >
-            {t("pricing.refund")}
-          </a>
+          <LegalLinks className="transition-colors hover:text-muted-foreground" />
         </div>
       </div>
     </div>

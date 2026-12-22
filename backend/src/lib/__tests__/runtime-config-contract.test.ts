@@ -109,7 +109,7 @@ describe("the backend's surface projection reaches a reader whole", () => {
       models: { deny: ["veo3"], allow: [] },
       auth: { methods: ["sso"], ssoLabel: "Continue", requireSignIn: true },
       siblings: { apps: [{ label: "Chat", url: "https://chat.example", urlByHost: { "studio.b.example": "https://chat.b.example" } }] },
-      brand: { productName: "Acme", description: "Acme studio", wordmark: "Studio", platformLinks: false, logo: "/brand/logo.svg", favicon: ["/brand/favicon.svg", "/brand/favicon.png"] },
+      brand: { productName: "Acme", description: "Acme studio", wordmark: "Studio", platformLinks: false, legalLinks: { terms: "https://acme.example/terms", privacy: "/legal/privacy", refund: "https://acme.example/refund" }, logo: "/brand/logo.svg", favicon: ["/brand/favicon.svg", "/brand/favicon.png"] },
       locale: { default: "he", picker: true, offered: ["he", "en"] },
       outputs: { allowPublic: false },
       voice: { allowedGenders: ["male"] },

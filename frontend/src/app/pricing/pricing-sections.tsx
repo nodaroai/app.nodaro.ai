@@ -1,6 +1,7 @@
 import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import type { SalesTax } from "@/lib/sales-tax"
 import { CycleToggle } from "./cycle-toggle"
 import { FreeTierStrip } from "./free-tier-strip"
 import { PlanCards } from "./plan-cards"
@@ -12,6 +13,8 @@ import { TopupSection } from "./topup-section"
 export interface PricingSectionsProps {
   /** Every figure the page shows; `null` while it loads or where nothing could be read. */
   readonly figures: PricingFigures | null
+  /** The sales tax added at checkout; undefined where none is. */
+  readonly tax?: SalesTax
   readonly figuresLoading: boolean
   /** What a plan that cannot be bought now says: the server's own words for a refusal, else try again shortly. */
   readonly unpricedNote: string
@@ -116,6 +119,7 @@ export function PricingSections(props: PricingSectionsProps) {
             <TopupSection
               packs={figures?.packs ?? []}
               custom={figures?.custom ?? null}
+              tax={props.tax}
               validityDays={days}
               topupBalance={props.topupBalance}
               loading={props.loadingTopup}
@@ -138,6 +142,7 @@ function PlansArea({ figures, figuresLoading, unpricedNote, signedIn, onSignIn, 
     return (
       <PlanCards
         plans={figures.plans}
+        tax={props.tax}
         recommendedPlanId={figures.recommendedPlanId}
         cycle={props.cycle}
         signedIn={signedIn}

@@ -59,7 +59,7 @@ import {
 } from "../../lib/video-route-policy-store.js"
 import { modelOfPriceId, routeUsdToBaseCredits, routedChargedCredits, routedPriceIdOf } from "../billing/video-route-pricing.js"
 import { requireAdmin } from "../middleware/require-admin.js"
-import { isListedPlatformOperator } from "../middleware/require-platform-operator.js"
+import { isListedPlatformOperator, requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { getChargedPriceTable } from "../billing/credits.js"
 import { defaultChargedForListedId } from "../billing/video-route-default-price.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
@@ -313,7 +313,7 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
     }
   })
 
-  app.put("/v1/admin/video-route", { preHandler: requireAdmin }, async (req, reply) => {
+  app.put("/v1/admin/video-route", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const parsed = putPolicyBody.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     // A build that cannot run a routed job never saves one: the setting would list a price nothing charges.
@@ -394,7 +394,7 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
     }
   })
 
-  app.post("/v1/admin/video-route/revert", { preHandler: requireAdmin }, async (req, reply) => {
+  app.post("/v1/admin/video-route/revert", { preHandler: requirePlatformOperator }, async (req, reply) => {
     try {
       const before = (await readVideoRoutePolicy()).policy
       const after = revertedVideoRoutePolicy(before)
@@ -406,9 +406,9 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
     }
   })
 
-  app.post("/v1/admin/video-route/holds/:jobId", { preHandler: requireAdmin }, decideHold(view))
+  app.post("/v1/admin/video-route/holds/:jobId", { preHandler: requirePlatformOperator }, decideHold(view))
 
-  app.put("/v1/admin/video-route/factors", { preHandler: requireAdmin }, async (req, reply) => {
+  app.put("/v1/admin/video-route/factors", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const parsed = putFactorsBody.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     try {

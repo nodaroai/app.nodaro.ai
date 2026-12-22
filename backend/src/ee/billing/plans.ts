@@ -42,6 +42,7 @@
 
 import type Stripe from "stripe"
 import { config } from "../../lib/config.js"
+import { readSalesTax } from "./sales-tax.js"
 import { getStripe } from "./stripe-client.js"
 import { FIRST_MONTH_COUPONS, PLANS_ON_SALE, STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, TOP_UPS } from "./stripe-config.js"
 import { PLAN_KEYS, pricesOfPlan, type PlanKey, type StripeProduct } from "./stripe-catalog.js"
@@ -142,6 +143,8 @@ export interface BillingPlans {
   topUps: TopUpPack[]
   /** Any whole amount in this range can be loaded as credits, at the same rate as the packs. */
   topUpRange: { min: number; max: number; currency: string }
+  /** The sales tax added to every price here at checkout. Left out where none is added. */
+  tax?: { label: string; percent: number }
 }
 
 export type BillingPlansResult =
@@ -309,9 +312,10 @@ function refresh(): Promise<Snapshot> {
 
 async function readSnapshot(): Promise<Snapshot> {
   const planIds = PLAN_KEYS.flatMap((plan) => pricesOfPlan(STRIPE_PRODUCTS, plan).map(([id]) => id))
-  const [{ prices, incomplete }, coupons] = await Promise.all([readStripePrices([...planIds, ...Object.keys(TOP_UPS)]), readFirstMonthCoupons()])
+  const [{ prices, incomplete }, coupons, tax] = await Promise.all([readStripePrices([...planIds, ...Object.keys(TOP_UPS)]), readFirstMonthCoupons(), readSalesTax()])
   warnOnMisbilledIntervals(prices)
-  return { plans: assemble(prices, coupons.read), readAt: Date.now(), incomplete: incomplete || coupons.incomplete, unreadCoupons: coupons.unread }
+  const plans = { ...assemble(prices, coupons.read), ...(tax ? { tax: { label: tax.label, percent: tax.percent } } : {}) }
+  return { plans, readAt: Date.now(), incomplete: incomplete || coupons.incomplete, unreadCoupons: coupons.unread }
 }
 
 type CouponTable = ReadonlyMap<string, Stripe.Coupon>

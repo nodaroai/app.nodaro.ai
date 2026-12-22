@@ -853,7 +853,10 @@ interface TransactionCompletedData {
   readonly stripeCustomerId: string | null
   readonly subscriptionId: string | null
   readonly lineItems: ReadonlyArray<{ priceId: string }>
+  /** The whole amount paid, in cents, tax included. */
   readonly totalAmount: number
+  /** The sales tax inside it, in cents: credits are sized on the rest. */
+  readonly taxAmount?: number
   readonly metadata: Record<string, string> | null
 }
 
@@ -896,9 +899,10 @@ export async function handleTransactionCompleted(
   // SETTLED amount through the rate function — metadata never sizes a grant,
   // and a tampered/mismatched amount fails loudly instead of granting.
   if (totalCredits === 0 && data.metadata?.kind === "load") {
-    if (data.totalAmount > 0 && data.totalAmount % 100 === 0) {
+    const beforeTax = data.totalAmount - (data.taxAmount ?? 0)
+    if (beforeTax > 0 && beforeTax % 100 === 0) {
       try {
-        totalCredits = creditsForLoadSession(data.totalAmount / 100, data.metadata)
+        totalCredits = creditsForLoadSession(beforeTax / 100, data.metadata)
       } catch (err) {
         console.error(
           "[stripe] transaction.completed: load amount rejected by rate function:",
@@ -910,7 +914,7 @@ export async function handleTransactionCompleted(
       console.error(
         "[stripe] transaction.completed: load session with non-whole-dollar amount:",
         data.transactionId,
-        data.totalAmount
+        beforeTax
       )
     }
   }
@@ -1093,6 +1097,8 @@ export async function handleAutoRechargeSucceeded(
     readonly piId: string
     readonly userId: string | null
     readonly amountReceivedCents: number
+    /** The sales tax inside it, in cents, as this server charged it. */
+    readonly taxCents?: number
   },
   log?: FastifyBaseLogger,
 ): Promise<void> {
@@ -1100,13 +1106,14 @@ export async function handleAutoRechargeSucceeded(
     console.error("[stripe] auto-recharge succeeded without userId metadata:", data.piId)
     return
   }
-  if (data.amountReceivedCents <= 0 || data.amountReceivedCents % 100 !== 0) {
+  const beforeTax = data.amountReceivedCents - (data.taxCents ?? 0)
+  if (!(beforeTax > 0) || beforeTax % 100 !== 0) {
     console.error("[stripe] auto-recharge with non-whole-dollar amount:", data.piId, data.amountReceivedCents)
     return
   }
   let credits: number
   try {
-    credits = creditsForLoadUsd(data.amountReceivedCents / 100)
+    credits = creditsForLoadUsd(beforeTax / 100)
   } catch (err) {
     console.error("[stripe] auto-recharge amount rejected by rate function:", data.piId, (err as Error).message)
     return

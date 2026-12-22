@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify"
 import { checkIsAdmin } from "../../lib/admin-check.js"
-import { deploymentPayerActive } from "../../lib/deployment-payer.js"
+import { moneyIsOperatorsOnly } from "../../lib/operators-only.js"
 import { SSO_APP_METADATA_KEY } from "../../lib/sso-linking.js"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "./require-admin.js"
@@ -31,13 +31,16 @@ import { requireAdmin } from "./require-admin.js"
  *      picks which emails their IdP asserts: they would simply provision
  *      `operator@ours.com` and walk in.
  *
- * INERT ON MAINLINE, BY CONSTRUCTION. With no deployment payer configured
- * there is no customer-run IdP in the trust path and no shared wallet to
- * drain, so this delegates to `requireAdmin` verbatim — Nodaro Cloud,
+ * WHERE IT HOLDS (`lib/operators-only.ts`): under a deployment payer, and on a
+ * deployment without one whose only sign-in is the customer's IdP, unless the
+ * host opens the second to every admin with `ADMINS_MANAGE_BILLING=true`.
+ *
+ * INERT ON MAINLINE, BY CONSTRUCTION. Anywhere else there is no customer-run
+ * IdP alone in the trust path and no shared wallet to drain, so this delegates to `requireAdmin` verbatim — Nodaro Cloud,
  * business and self-hosted behavior is unchanged, which is what makes the
  * gate safe to apply to routes those deployments use every day.
  *
- * FAIL CLOSED. On a payer instance every uncertainty refuses: no allowlist
+ * FAIL CLOSED. Where it holds, every uncertainty refuses: no allowlist
  * configured, an unreadable account, a missing email. "Nobody may mint" is a
  * survivable state; "anyone the customer names may mint" is not.
  */
@@ -49,7 +52,7 @@ const OPERATOR_REQUIRED = {
   error: {
     code: "operator_required",
     message:
-      "This operation is restricted to the platform operator on a deployment-payer instance. " +
+      "This operation is restricted to the platform operator on this deployment. " +
       "Administrator access alone is not sufficient.",
   },
 } as const
@@ -94,7 +97,7 @@ export async function requirePlatformOperator(
   reply: FastifyReply,
 ): Promise<FastifyReply | void> {
   // Mainline: byte-equivalent to the gate these routes carried before.
-  if (!deploymentPayerActive()) {
+  if (!moneyIsOperatorsOnly()) {
     // Its refusal is returned, not dropped: see requireAdmin.
     return requireAdmin(req, reply)
   }
@@ -135,7 +138,7 @@ export async function isPlatformOperator(
 ): Promise<boolean> {
   if (!userId) return false
   if (!(await checkIsAdmin(userId))) return false
-  return !deploymentPayerActive() || operatorAccountAllowed(userId, where, options.quiet === true)
+  return !moneyIsOperatorsOnly() || operatorAccountAllowed(userId, where, options.quiet === true)
 }
 
 /**
@@ -176,7 +179,7 @@ async function operatorAccountAllowed(
   if (allowed.size === 0) {
     if (quiet) return false
     console.error(
-      `[platform-operator] ${route}: REFUSED — a deployment payer is active but neither ` +
+      `[platform-operator] ${route}: REFUSED — only platform operators may do this here, but neither ` +
         "PLATFORM_OPERATOR_EMAILS nor PLATFORM_OWNER_EMAIL is set. Money routes are closed to everyone " +
         "until an operator is configured on the host.",
     )

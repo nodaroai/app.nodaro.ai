@@ -63,11 +63,20 @@ export interface RuntimeSurfaceSibling {
   readonly urlByHost?: Readonly<Record<string, string>>
 }
 
+/** The deployment's own legal pages: a same-site path or an https URL each. */
+export interface RuntimeSurfaceLegalLinks {
+  readonly terms?: string
+  readonly privacy?: string
+  readonly refund?: string
+}
+
 export interface RuntimeSurfaceBrand {
   readonly productName: string
   readonly description?: string
   readonly wordmark?: string
   readonly platformLinks?: boolean
+  /** Shown in place of the platform's own terms, privacy and refund pages; one left out is not linked at all. */
+  readonly legalLinks?: RuntimeSurfaceLegalLinks
   /** A same-site path (`/brand/logo.svg`) or an https URL. */
   readonly logo?: string
   /** The page's icons, each a path on this site (`/brand/favicon.svg`): see `isSameSitePath`. */
@@ -447,6 +456,17 @@ function faviconsOf(value: unknown): string[] | undefined {
   return paths.length ? [...new Set(paths)] : undefined
 }
 
+/** Undefined only where none was given; given but none usable is `{}`: no page is linked. */
+function legalLinksOf(value: unknown): RuntimeSurfaceLegalLinks | undefined {
+  if (value === undefined) return undefined
+  const v = record(value)
+  return {
+    ...optional("terms", isBrandLogoRef(v.terms) ? v.terms : undefined),
+    ...optional("privacy", isBrandLogoRef(v.privacy) ? v.privacy : undefined),
+    ...optional("refund", isBrandLogoRef(v.refund) ? v.refund : undefined),
+  }
+}
+
 function brandOf(value: unknown): RuntimeSurfaceBrand {
   const b = record(value)
   return {
@@ -454,6 +474,7 @@ function brandOf(value: unknown): RuntimeSurfaceBrand {
     ...optional("description", asString(b.description)),
     ...optional("wordmark", asString(b.wordmark)),
     ...optional("platformLinks", asBoolean(b.platformLinks)),
+    ...optional("legalLinks", legalLinksOf(b.legalLinks)),
     ...optional("logo", isBrandLogoRef(b.logo) ? b.logo : undefined),
     ...optional("favicon", faviconsOf(b.favicon)),
   }

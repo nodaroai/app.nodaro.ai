@@ -17,6 +17,7 @@ import { interpolateNodes, useT } from "@/lib/i18n"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
 import { formatNumber } from "@/lib/i18n/format"
+import { SalesTaxNote } from "@/components/sales-tax-note"
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface GetCreditsModalProps {
@@ -206,6 +207,7 @@ export function GetCreditsModal({
               {packs.length === 0 && unpricedNote}
             </div>
           )}
+          <SalesTaxNote tax={plans?.tax} className="block text-xs text-muted-foreground" />
         </div>
       </DialogContent>
     </Dialog>

@@ -29,6 +29,9 @@ const { __setDeploymentPayerForTests, __resetDeploymentPayerForTests } = await i
   "../../../lib/deployment-payer.js"
 )
 
+const { config } = await import("../../../lib/config.js")
+const { __resetSurfaceProfileCacheForTests } = await import("../../../lib/surface-profile.js")
+
 function makeReply() {
   const sent: Array<{ status: number; body: unknown }> = []
   const reply = {
@@ -87,6 +90,59 @@ describe("inert without a deployment payer (mainline must not change)", () => {
     const reply = makeReply()
     await requirePlatformOperator(req() as never, reply as never)
     expect(reply.sent).toHaveLength(0)
+  })
+})
+
+describe("without a payer, where the customer's identity provider is the only sign-in", () => {
+  const theirAdmin = { data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: { sso: "acme" } } }, error: null }
+  const REAL = { profile: process.env.NODARO_SURFACE_PROFILE, open: process.env.ADMINS_MANAGE_BILLING, edition: config.EDITION }
+  const signIn = (methods: string[]) => {
+    process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ auth: { methods, ssoLabel: "Continue" } })
+    __resetSurfaceProfileCacheForTests()
+  }
+  const refused = async () => {
+    const reply = makeReply()
+    await requirePlatformOperator(req() as never, reply as never)
+    return reply.sent[0]?.status
+  }
+  beforeEach(() => {
+    config.EDITION = "cloud"
+    delete process.env.ADMINS_MANAGE_BILLING
+    signIn(["sso"])
+    h.getUserById.mockResolvedValue(theirAdmin)
+  })
+  afterEach(() => {
+    config.EDITION = REAL.edition
+    for (const [k, v] of [["NODARO_SURFACE_PROFILE", REAL.profile], ["ADMINS_MANAGE_BILLING", REAL.open]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    __resetSurfaceProfileCacheForTests()
+  })
+
+  it("the customer's admin is refused, and the operator passes", async () => {
+    expect(await refused()).toBe(403)
+    expect(await isPlatformOperator("u-1", "test")).toBe(false)
+    h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "owner@nodaro.ai", app_metadata: {} } }, error: null })
+    expect(await refused()).toBeUndefined()
+  })
+
+  it("ADMINS_MANAGE_BILLING=true lets every admin through; any other value does not", async () => {
+    process.env.ADMINS_MANAGE_BILLING = "true"
+    expect(await refused()).toBeUndefined()
+    process.env.ADMINS_MANAGE_BILLING = "yes"
+    expect(await refused()).toBe(403)
+  })
+
+  it("the setting never opens a payer's deployment", async () => {
+    process.env.ADMINS_MANAGE_BILLING = "true"
+    __setDeploymentPayerForTests("payer-acct")
+    expect(await refused()).toBe(403)
+  })
+
+  it("where people can also sign in another way, every admin still may", async () => {
+    signIn(["sso", "email"])
+    expect(await refused()).toBeUndefined()
   })
 })
 

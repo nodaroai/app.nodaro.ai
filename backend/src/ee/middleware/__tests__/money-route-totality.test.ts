@@ -69,6 +69,10 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   // Not money, but the same boundary: what the platform's own provider accounts
   // are asked to allow is the platform's call, never a customer's admins'.
   { re: /saveProviderSafetyRow\(/, what: "writes the provider content-filter settings (what the platform's provider accounts are asked to allow)" },
+  // The alternate video route: which route serves a model decides its price, the
+  // factors raise it, and a held settlement charges or releases its run. By
+  // path: these save through the bare `updateSettingsRow(`.
+  { re: /"\/v1\/admin\/video-route/, what: "writes the video route (its prices, factors and held settlements)" },
   // Not money either, but the same boundary: whether the platform checks what it sends to a
   // supplier, and what comes back, is the platform's call. The named write, never a bare
   // `updateSettingsRow(`, which would also catch the video-route PUTs.
@@ -87,6 +91,8 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
  * to-do.
  */
 const EXCLUDED: Record<string, string> = {
+  // Registered twice, never together: with this gate, and, where provider details are hidden, alone and behind the stricter one.
+  "POST /v1/admin/video-route/holds/:jobId": "Its second registration carries onlyPlatformOperators: the operators PLATFORM_OPERATOR_EMAILS names, never the owner fallback, answered not found otherwise.",
   "PUT /v1/admin/video-remake/form-start": "Selects a default engine and style for browser, API or MCP requests. It cannot change prices, run a job or move credits.",
   "PUT /v1/admin/video-remake/defaults": "Sets starting choices for Video Remake on this instance; estimates still use the published prices, and the setting cannot change prices or move credits.",
   "PUT /v1/admin/video-remake/offer": "Sets where Video Remake's listed engines and choices are offered, as the Flash offer route does on the same gate; every run is still estimated and charged at the published prices, and the setting cannot change prices or move credits.",

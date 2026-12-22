@@ -1,8 +1,10 @@
 /**
- * The Stripe prices a deployment sells. Price ids belong to one Stripe mode:
- * the live catalogue below is what a live key sells, id for id, and a test-mode
- * key (sk_test_ or rk_test_: a staging deployment on Stripe's test mode) sells the test catalogue the
- * deployment names in STRIPE_TEST_CATALOG instead.
+ * The Stripe prices a deployment sells. Price ids belong to one Stripe account
+ * and one mode: the live catalogue below is what a live key sells, id for id,
+ * unless the deployment charges through a Stripe account of its own and names
+ * that account's live prices in STRIPE_CATALOG; a test-mode key (sk_test_ or
+ * rk_test_: a staging deployment on Stripe's test mode) sells the test
+ * catalogue the deployment names in STRIPE_TEST_CATALOG instead.
  *
  * Pure: the key and the setting come in as arguments, so stripe-config.ts
  * resolves it once at load and tests can ask it directly.
@@ -12,12 +14,14 @@
  * Starter, Pro and Business are sold, and Basic's and Standard's prices keep
  * renewing for the subscriptions already on them ({@link plansOnSale}).
  *
- * A test catalogue is used only when it is whole: the four long-standing plans
- * with both intervals, distinct price ids, and the packs on the live ladder credit for
- * credit (each pack grants what its live twin grants, so a pack bought in test
- * mode tests the real grant). Anything else keeps the live ids with one
- * warning: test mode cannot sell a live id, so a mistake shows as an
- * unavailable price, never as a wrong charge or a wrong grant.
+ * A deployment's own catalogue (test or live) is used only when it is whole:
+ * the four long-standing plans with both intervals, distinct price ids, and
+ * the packs on the live ladder credit for credit (each pack grants what its
+ * live twin grants: the pack sizes and their dollar amounts are the
+ * platform's, so a pack bought there grants what it is sold as). Anything else
+ * keeps the live ids with one warning: price ids belong to one account and one
+ * mode, so neither test mode nor another account can sell them, and a mistake
+ * shows as an unavailable price, never as a wrong charge or a wrong grant.
  */
 import { z } from "zod"
 
@@ -154,7 +158,7 @@ const product = z.object({ productId: z.string().regex(/^prod_[A-Za-z0-9]+$/), m
 /** Starter in a test catalogue may name no yearly price: it is then sold monthly only. */
 const yearlyOptional = product.extend({ yearly: priceId.nullable().default(null) })
 const couponId = z.string().min(1).max(200)
-const testCatalogSchema = z
+const ownCatalogSchema = z
   .object({
     products: z.object({ basic: product, starter: yearlyOptional.optional(), standard: product, pro: product, business: product }).strict(),
     firstMonth: z.object({ pro: couponId.optional(), business: couponId.optional() }).strict().optional(),
@@ -163,7 +167,7 @@ const testCatalogSchema = z
   })
   .strict()
 
-/** Why a test catalogue cannot be used, or null when it is whole. */
+/** Why a deployment's own catalogue cannot be used, or null when it is whole. */
 function catalogProblem(catalog: StripeCatalog): string | null {
   const ids = [
     ...PLAN_KEYS.flatMap((plan) => pricesOfPlan(catalog.products, plan).map(([id]) => id)),
@@ -177,24 +181,42 @@ function catalogProblem(catalog: StripeCatalog): string | null {
   return null
 }
 
+/** A deployment's own catalogue from its setting: the catalogue, or why it cannot be used. */
+function parseOwnCatalog(raw: string): StripeCatalog | { readonly problem: string } {
+  let catalog: StripeCatalog
+  try {
+    catalog = ownCatalogSchema.parse(JSON.parse(raw)) as StripeCatalog
+  } catch {
+    return { problem: "is not a whole catalogue" }
+  }
+  const problem = catalogProblem(catalog)
+  return problem ? { problem: `cannot be used: ${problem}` } : catalog
+}
+
 export function resolveStripeCatalog(
-  input: { readonly secretKey: string | undefined; readonly testCatalog: string | undefined },
+  input: {
+    readonly secretKey: string | undefined
+    readonly testCatalog: string | undefined
+    /** STRIPE_CATALOG: the live prices of the deployment's own Stripe account. */
+    readonly liveCatalog?: string | undefined
+  },
   warn: (message: string) => void = (message) => console.warn(message),
 ): StripeCatalog {
   // A test-mode key: a secret one (sk_test_) or a restricted one (rk_test_).
-  if (!/^(?:sk|rk)_test_/.test((input.secretKey ?? "").trim())) return LIVE_STRIPE_CATALOG
-  const raw = (input.testCatalog ?? "").trim()
+  const testMode = /^(?:sk|rk)_test_/.test((input.secretKey ?? "").trim())
+  const raw = ((testMode ? input.testCatalog : input.liveCatalog) ?? "").trim()
+  // A live key with no catalogue of its own sells the platform's live catalogue, as always.
+  if (!testMode && !raw) return LIVE_STRIPE_CATALOG
+  const setting = testMode ? "STRIPE_TEST_CATALOG" : "STRIPE_CATALOG"
   const fallBack = (why: string) => {
-    warn(`[stripe] a test-mode key, and ${why}: the live price ids stay, which test mode cannot sell (STRIPE_TEST_CATALOG, docs/deployment.md)`)
+    warn(
+      testMode
+        ? `[stripe] a test-mode key, and ${why}: the live price ids stay, which test mode cannot sell (${setting}, docs/deployment.md)`
+        : `[stripe] ${why}: the platform's live price ids stay, which another Stripe account cannot sell (${setting}, docs/deployment.md)`,
+    )
     return LIVE_STRIPE_CATALOG
   }
-  if (!raw) return fallBack("no STRIPE_TEST_CATALOG")
-  let catalog: StripeCatalog
-  try {
-    catalog = testCatalogSchema.parse(JSON.parse(raw)) as StripeCatalog
-  } catch {
-    return fallBack("STRIPE_TEST_CATALOG is not a whole catalogue")
-  }
-  const problem = catalogProblem(catalog)
-  return problem ? fallBack(`STRIPE_TEST_CATALOG cannot be used: ${problem}`) : catalog
+  if (!raw) return fallBack(`no ${setting}`)
+  const own = parseOwnCatalog(raw)
+  return "problem" in own ? fallBack(`${setting} ${own.problem}`) : own
 }

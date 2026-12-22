@@ -15,6 +15,7 @@
  * `__tests__/stripe-english.test.ts` fails the build on another.
  */
 import type Stripe from "stripe"
+import { readSalesTax, withSalesTax } from "./sales-tax.js"
 import { getStripe } from "./stripe-client.js"
 
 /** The language of every Stripe-written document, and of the Checkout and Portal pages. */
@@ -29,11 +30,14 @@ export async function createStripeCustomer(params: Stripe.CustomerCreateParams):
  * A Checkout session shown in English, so it never writes another language
  * onto the customer. An existing customer is set to English first (one from
  * before this rule may still carry the browser's locale); a failure of that
- * write is logged and never blocks the purchase.
+ * write is logged and never blocks the purchase. The deployment's sales tax,
+ * where it has one, is put on here, so no Checkout can be opened without it;
+ * one that cannot be read opens none (sales-tax.ts).
  */
 export async function createCheckoutSession(params: Stripe.Checkout.SessionCreateParams): Promise<Stripe.Checkout.Session> {
+  const taxed = withSalesTax(params, await readSalesTax())
   if (typeof params.customer === "string") await setCustomerEnglish(params.customer)
-  return getStripe().checkout.sessions.create({ ...params, locale: STRIPE_DOCUMENT_LOCALE })
+  return getStripe().checkout.sessions.create({ ...taxed, locale: STRIPE_DOCUMENT_LOCALE })
 }
 
 /** A Billing Portal session shown in English. */
