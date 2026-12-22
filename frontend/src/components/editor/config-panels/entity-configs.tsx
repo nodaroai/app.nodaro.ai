@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useMemo, useEffect } from "react"
+import { useRef, useMemo, useEffect } from "react"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
@@ -18,8 +18,9 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { useAuth } from "@/hooks/use-auth"
-import { uploadFile } from "@/lib/api"
+import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useCarriedEdges } from "@/hooks/use-carried-edges"
 import { useMediaEditor, MediaEditorModal } from "@/components/editor/media-editor"
 import { AssetPickerConfigButton } from "@/components/editor/asset-picker/asset-picker-config-button"
@@ -140,6 +141,7 @@ export function CharacterConfig({ data, onUpdate, sources, fieldMappings, onMapF
         {/* Video subject (Kling 4.0 / Kling 4.0 Flash): a short clip of this
             character, sent as a subject made from the clip. */}
         <CharacterVideoSubjectField
+          uploadId={nodeId ? `${nodeId}:subject-video` : undefined}
           value={data.subjectVideoUrl}
           onChange={(url) => onUpdate({ subjectVideoUrl: url })}
         />
@@ -166,26 +168,24 @@ export function CharacterConfig({ data, onUpdate, sources, fieldMappings, onMapF
  * server measures the clip and refuses one of the wrong length before
  * anything is charged. Every other model ignores the field.
  */
-function CharacterVideoSubjectField({ value, onChange }: { value: string | undefined; onChange: (url: string) => void }) {
+function CharacterVideoSubjectField({ value, onChange, uploadId }: { value: string | undefined; onChange: (url: string) => void; uploadId?: string }) {
   const t = useT()
-  const { user } = useAuth()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
+  // The clip's upload: its progress, and a failure with Retry, show under the field.
+  const { upload, uploadId: trackedId, isUploading: uploading } = useFileUpload(uploadId)
   const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const clip = value?.trim() ?? ""
 
   const onFile = async (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = ""
     if (!file) return
-    setUploading(true)
     setError(null)
     try {
-      const result = await uploadFile(file, user?.id)
+      const result = await upload(file)
       onChange(result.url)
     } catch (e) {
+      if (isUploadCancelled(e)) return
       setError(withWalletNote(e, e instanceof Error && e.message ? e.message : t("cfgext.entVideoSubjectUploadFailed")))
-    } finally {
-      setUploading(false)
-      if (fileRef.current) fileRef.current.value = ""
     }
   }
 
@@ -209,9 +209,10 @@ function CharacterVideoSubjectField({ value, onChange }: { value: string | undef
           aria-label={t("cfgext.entVideoSubjectUpload")}
           title={t("cfgext.entVideoSubjectUpload")}
         >
-          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+          <Upload className="h-3.5 w-3.5" />
         </Button>
       </div>
+      <UploadStatus uploadId={trackedId} compact />
       <input
         ref={fileRef}
         type="file"
@@ -243,16 +244,14 @@ export function FaceConfig({ data, onUpdate, sources, fieldMappings, onMapField 
   const nodes = useWorkflowStore((s) => s.nodes)
   const edges = useCarriedEdges()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
+  // The media editor shows the picture's upload (its progress, a failure with Retry) itself.
   const faceMediaEditor = useMediaEditor({
     onComplete: async (results) => {
       const result = results[0]
       if (!result) return
       const url = result.processedUrl ?? result.uploadResult.url
       onUpdate({ sourceImageUrl: url })
-      setUploading(false)
     },
-    onCancel: () => setUploading(false),
   })
 
   useEffect(() => {
@@ -314,7 +313,6 @@ export function FaceConfig({ data, onUpdate, sources, fieldMappings, onMapField 
   function handleUploadImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    setUploading(true)
     faceMediaEditor.openEditor([file])
     if (fileInputRef.current) fileInputRef.current.value = ""
   }
@@ -347,8 +345,8 @@ export function FaceConfig({ data, onUpdate, sources, fieldMappings, onMapField 
         <div className="flex gap-1.5">
           <Input id="face-image" value={data.sourceImageUrl} onChange={(e) => onUpdate({ sourceImageUrl: e.target.value })} placeholder={t("cfgext.entUrlOrUploadPlaceholder")} className="flex-1" />
           <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/heic,image/heif" className="hidden" onChange={handleUploadImage} />
-          <Button variant="outline" size="icon" className="shrink-0 h-9 w-9" disabled={uploading} onClick={() => fileInputRef.current?.click()} title={t("cfgext.entUploadFromComputer")} aria-label={t("cfgext.entUploadFromComputer")}>
-            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+          <Button variant="outline" size="icon" className="shrink-0 h-9 w-9" disabled={faceMediaEditor.isOpen} onClick={() => fileInputRef.current?.click()} title={t("cfgext.entUploadFromComputer")} aria-label={t("cfgext.entUploadFromComputer")}>
+            <Upload className="w-4 h-4" />
           </Button>
         </div>
       </div>

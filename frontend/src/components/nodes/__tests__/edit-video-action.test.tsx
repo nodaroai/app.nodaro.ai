@@ -59,7 +59,12 @@ vi.mock("@/hooks/use-estimated-credits", async (importOriginal) => ({
 vi.mock("@/hooks/use-file-upload", () => ({
   useFileUpload: () => ({
     upload: vi.fn(),
+    uploadId: "upload-1",
     isUploading: false,
+    progress: null,
+    failedFile: null,
+    cancel: vi.fn(),
+    retry: vi.fn(),
     uploadError: null,
     clearError: vi.fn(),
     storageExceeded: { exceeded: false, usedBytes: 0, quotaBytes: 0, tier: "" },

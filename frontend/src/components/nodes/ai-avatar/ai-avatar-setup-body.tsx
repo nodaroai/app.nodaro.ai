@@ -71,6 +71,9 @@ export function AiAvatarSetupBody({ nodeId, data, failed = false, failureMessage
     [onUpdate, data.voiceId],
   )
   const openPicker = useCallback((query?: string) => setPicker({ open: true, query }), [])
+  // The portrait's upload: one slot, whichever view picks the file (the empty
+  // card, or Replace on the configured one), so the view it moves to keeps showing it.
+  const portraitUploadId = `${nodeId}:portrait`
 
   const t = useT()
   const readiness = computeAiAvatarReadiness(data, wiring, t)
@@ -94,6 +97,7 @@ export function AiAvatarSetupBody({ nodeId, data, failed = false, failureMessage
         )}
         {view === "image-empty" && (
           <ImageSourceEmpty
+            uploadId={portraitUploadId}
             onUploaded={(url) => onUpdate({ imageUrl: url })}
             onOpenSettings={openSettings}
             onUseCatalog={() => onUpdate({ avatarSource: "avatar" })}
@@ -101,6 +105,7 @@ export function AiAvatarSetupBody({ nodeId, data, failed = false, failureMessage
         )}
         {view === "configured" && (
           <ConfiguredView
+            uploadId={portraitUploadId}
             data={data}
             wiring={wiring}
             onUpdate={onUpdate}

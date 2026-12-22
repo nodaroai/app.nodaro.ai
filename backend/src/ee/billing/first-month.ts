@@ -8,6 +8,7 @@
  * checkout charges what the page said, or neither offers anything.
  */
 import { supabase } from "../../lib/supabase.js"
+import { readSalesTax, taxCentsOn, type SalesTax } from "./sales-tax.js"
 import { firstMonthUnread, readBillingPlans, type FirstMonthPrice, type PlanMoney } from "./plans.js"
 
 /**
@@ -41,11 +42,17 @@ const moneyOf = (amount: number, currency: string): string =>
 /**
  * Both prices in one plain sentence, beside the button that pays: what is charged
  * today, and what the plan renews at. Nobody should meet the full price first on
- * their card's statement.
+ * their card's statement. Where a sales tax is added, both are what the card is
+ * charged, tax included.
  */
-export function firstMonthTerms(first: FirstMonthPrice, monthly: PlanMoney): string {
-  const today = moneyOf(first.amount, monthly.currency)
-  const then = moneyOf(monthly.amount, monthly.currency)
+export function firstMonthTerms(first: FirstMonthPrice, monthly: PlanMoney, tax: SalesTax | null = null): string {
+  const charged = (amount: number): string => {
+    const cents = Math.round(amount * 100)
+    const total = moneyOf((cents + taxCentsOn(cents, tax)) / 100, monthly.currency)
+    return tax ? `${total} (including ${tax.percent}% ${tax.label})` : total
+  }
+  const today = charged(first.amount)
+  const then = charged(monthly.amount)
   return `**You pay ${today} today for your first month. After that, your plan renews automatically at ${then} per month** until you cancel. Cancel before the renewal and you won't be charged ${then}.`
 }
 
@@ -62,5 +69,5 @@ export async function firstMonthFor(userId: string, plan: string, interval: "mon
     return null
   }
   if (await paidForPlanBefore(userId)) return null
-  return { couponId: monthly.firstMonth.couponId, terms: firstMonthTerms(monthly.firstMonth, monthly) }
+  return { couponId: monthly.firstMonth.couponId, terms: firstMonthTerms(monthly.firstMonth, monthly, await readSalesTax()) }
 }

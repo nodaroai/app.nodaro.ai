@@ -4,7 +4,9 @@ import { useState, useRef } from "react"
 import { createPortal } from "react-dom"
 import { X, Upload, ImageIcon, FileText, Loader2 } from "lucide-react"
 import { CachedImage } from "@/components/ui/cached-image"
-import { uploadImage } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { useT, tx } from "@/lib/i18n"
 import type { CharacterDefinition } from "@/types/nodes"
 import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
@@ -29,7 +31,8 @@ export function DefineCharacterModal({
   const [type, setType] = useState<"reference" | "description">("description")
   const [description, setDescription] = useState("")
   const [referenceImageUrl, setReferenceImageUrl] = useState("")
-  const [uploading, setUploading] = useState(false)
+  // The reference picture's upload: its progress with Cancel, or its failure with Retry, shows under the picker.
+  const { upload, uploadId, isUploading: uploading, discard } = useFileUpload()
   const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState("")
   const [initialized, setInitialized] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -51,7 +54,8 @@ export function DefineCharacterModal({
     setType("description")
     setDescription("")
     setReferenceImageUrl("")
-    setUploading(false)
+    // Closing gives up an upload still going, or a failure still waiting.
+    discard()
     setError("")
     setInitialized(false)
   }
@@ -66,15 +70,13 @@ export function DefineCharacterModal({
       setError(tx("entity.selectImageFile"))
       return
     }
-    setUploading(true)
     setError("")
     try {
-      const { url } = await uploadImage(file)
+      const { url } = await upload(file)
       setReferenceImageUrl(url)
     } catch (err) {
-      setError(withWalletNote(err, err instanceof Error ? err.message : tx("pipe.uploadFailed")))
-    } finally {
-      setUploading(false)
+      if (isUploadCancelled(err)) return
+      setError(withWalletNote(err, uploadFailureText(err, file.name)))
     }
   }
 
@@ -207,6 +209,7 @@ export function DefineCharacterModal({
                   )}
                 </button>
               )}
+              <UploadStatus uploadId={uploadId} className="mt-2" />
               <input
                 ref={fileInputRef}
                 type="file"

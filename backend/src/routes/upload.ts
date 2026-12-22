@@ -194,6 +194,10 @@ async function beginKeyedUpload(
     req.log.warn({ err }, "[upload] could not look up the Idempotency-Key's file; going on, the Media id decides")
   }
   if (prior?.kind === "gone") return { answered: refuseUploadRequest(req, reply, 422, keyReusedBody(true)) }
+  // A file the large-upload lane recorded keeps no digest of what was sent: nothing proves a request is the same file.
+  if (prior?.kind === "stored" && prior.sent.sha256 === undefined) {
+    return { answered: refuseUploadRequest(req, reply, 422, keyReusedBody()) }
+  }
   if (prior?.kind === "stored") {
     const fit = declaredLengthFits(declaredLength(req.headers["content-length"]), prior.sent)
     if (fit === "differs") return { answered: refuseUploadRequest(req, reply, 422, keyReusedBody()) }

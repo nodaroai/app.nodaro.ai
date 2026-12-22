@@ -1282,7 +1282,7 @@ curl -s "$BASE/v1/sessions/$SESSION/items" -H "Authorization: Bearer $TOKEN"
 | Route | What it does |
 |-------|--------------|
 | `POST /v1/sessions` | Create. Body: `tool` (required — lowercase letters, digits and dashes, at most 40), `projectId?` (one of your projects), `title?` (at most 200). |
-| `GET /v1/sessions` | Your sessions, newest first. Query: `projectId` (`none`: the sessions with no project), `tool`, `includeArchived=true`, `limit` (1–100, default 50), `cursor`. Each carries `itemCount` (its live items), `removedCount` (its items in the Trash), `coverJobId` and up to four `previewUrls`: the cover's image first when one is set, then its newest completed items. |
+| `GET /v1/sessions` | Your sessions, newest first. Query: `projectId` (`none`: the sessions with no project), `tool`, `includeArchived=true`, `limit` (1–100, default 50), `cursor`. Each carries `itemCount` (its live items), `removedCount` (its items in the Trash), `coverJobId` and up to four `previewUrls`: the cover's image first when one is set, then its newest completed items.  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `GET /v1/sessions/:id` | One session. |
 | `PATCH /v1/sessions/:id` | `title` (`null` = untitled), `archived`, and `coverJobId`: one of the session's items to lead its previews (`404` if it is not an item of this session), or `null` to go back to automatic. A session's **project is fixed** at creation. |
 | `DELETE /v1/sessions/:id` | Deletes the session and its links. Its jobs are kept, and stay in every other session that holds them. |
@@ -1303,6 +1303,17 @@ a workflow are never filed in a session.
 **Moving work between projects:** a session's project is fixed, so an item
 moves to another project by moving into one of its sessions
 (`POST /v1/sessions/:id/items/move`). To keep it in both, import it instead.
+
+`GET /v1/jobs` and `GET /v1/trash` accept up to 50 distinct job types in
+`type`, comma-separated or repeated. A job matching any listed type qualifies.
+
+For video history, pass `videoHistory` (`video`, `remake` or `both`) to the jobs list
+with the session job `type` slugs. This includes matching session jobs **and**
+completed MCP, API, SDK and CLI jobs with a video URL. Remake includes
+`cast-swap` and edits with origin `video-remake`. Use `source` to narrow the
+result. A named project requires a live link. `projectId=none` also includes
+unfiled results. Use `inSession=false` alone for unfiled results. Omit
+`inSession=true` in this mode.
 
 **Where a job is now:** `GET /v1/jobs` takes `projectId=<id>` (the jobs a
 session of that project holds now), `projectId=none` (the jobs a session with
@@ -2207,8 +2218,8 @@ All errors share the same shape:
 | 422 | `share_not_allowed` | — | `POST /v1/workflows/:id/view-link` (or its `/export`) on a workflow in a workspace (`reason: "workspace"`) or on a deployment that does not allow public work (`reason: "sharing_disabled"`). No link was made. See [§ 4i](#4i-a-workflows-view-link). |
 | 413 | `export_too_large` | — | `POST /v1/workflows/:id/view-link/export`: the workflow's copy would be over 8 MB. Nothing was saved. See [§ 4i](#4i-a-workflows-view-link). |
 | 422 | `media_bitrate_implausible` | — | The file is far larger than its stated length allows (over 2,500 Mbit/s on average for video, 50 Mbit/s for audio, the first 16 MiB not counted). See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
-| 409 | `upload_in_progress` | `retryAfterSeconds` | (`Retry-After` header) `POST /v1/upload` with an `Idempotency-Key` whose first request is still running, or `GET /v1/uploads/by-key/:key` for such a key. Nothing more is stored or counted. Ask again after that many seconds. See [Direct uploads](#direct-uploads). |
-| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. Also `GET /v1/uploads/by-key/:key?sentBytes=N` when the file stored under the key was sent with another size. See [Direct uploads](#direct-uploads). |
+| 409 | `upload_in_progress` | `retryAfterSeconds` | (`Retry-After` header) `POST /v1/upload` with an `Idempotency-Key` whose first request is still running, or `GET /v1/uploads/by-key/:key` for such a key (or one whose large upload is being completed); `POST /v1/uploads/large/start` while another start with the key is opening its upload. Nothing more is stored or counted. Ask again after that many seconds. See [Direct uploads](#direct-uploads). |
+| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. Also `GET /v1/uploads/by-key/:key?sentBytes=N` when the file stored under the key was sent with another size, and `POST /v1/uploads/large/start` (or its complete) with a key that names another size or type. See [Direct uploads](#direct-uploads). |
 | 500 | `media_record_failed` | — | `POST /v1/upload` with an `Idempotency-Key`: the file could not be added to your Media. Nothing was kept or counted and the key is free: send the file again with the same key. See [Direct uploads](#direct-uploads). |
 | 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 12 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
 | 500 | `upload_failed` | — | `POST /v1/uploads/large/complete`: the file could not be finished after its parts were joined. The stored file was removed and nothing was counted; upload it again. A repeated complete answers the same. |
@@ -5352,6 +5363,11 @@ for that file) and send its retries with the same key:
   Only a body sent without a `Content-Length` (chunked) is read and its
   bytes compared with the first request's: the same file is answered as
   above, other bytes are `422 idempotency_key_reused`.
+- A key whose file was sent through the large-upload lane
+  (`POST /v1/uploads/large/start`, below) is always
+  `422 idempotency_key_reused` here, whatever the body: that lane keeps no
+  digest of the bytes, so nothing proves a request is the same file. Ask
+  `GET /v1/uploads/by-key/:key` for that file instead.
 - While the first request is still running, a retry is answered
   `409 upload_in_progress` with `Retry-After: 3` (also as
   `retryAfterSeconds` in the body), before its body is read. Ask again after
@@ -5393,7 +5409,11 @@ under the key (it was never received, was refused or failed, or is no longer
 available): send it again. Only your own keys are read; another account's key
 answers `404`. A malformed key is `400 validation_error`. A client whose
 answer was cut after it sent every byte asks this first and sends the file
-again only on a `404`.
+again only on a `404`. It covers the large-upload lane too: a file sent there
+with the key (`POST /v1/uploads/large/start`) is answered the same way once
+recorded, and `409 upload_in_progress` while the lane completes it; an upload
+still open there answers `404`, and starting it again with the key resumes it
+([Sending a start again](#sending-a-start-again-idempotency-key)).
 
 Pass `?sentBytes=N`, the size in bytes of the file you sent with the key, so a
 key you reused for another file never hands back the first one: when the file
@@ -5525,7 +5545,9 @@ everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`)
       "available": true,
       "kinds": ["video", "audio"],
       "maxBytes": 10737418240,
-      "maxDurationSeconds": 1800
+      "maxDurationSeconds": 1800,
+      "thresholdBytes": null,
+      "uploadOrigin": "https://media.example.com"
     }
   }
 }
@@ -5557,6 +5579,17 @@ everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`)
 - `large`: the lane below. `available` is false where it is closed (a
   deployment that checks the bytes of every upload). `maxBytes` and
   `maxDurationSeconds` are the largest and the longest file it takes.
+  `thresholdBytes`, when it is a number, is the size above which a client
+  should send a file of a lane kind through the lane even though
+  `POST /v1/upload` would take it (the smaller of it and the kind's `direct`
+  limit counts); it is `null` where the deployment has not turned that on
+  (`LARGE_UPLOAD_AUTO`, off by default) or the lane is closed, and a client
+  then sends a file through the lane only when its caller asks for it (the
+  SDK's `uploadLarge`). `uploadOrigin` is where the parts go: the scheme and
+  host of every part address, nothing else (no path, no query, nothing
+  signed), or `null` while the lane is closed. A page with a strict
+  `Content-Security-Policy` must allow it in `connect-src` before it can send
+  parts; read it here, ahead of any upload, rather than from a start's answer.
 
 New fields may be added at any level, and new kinds under `direct`; the
 fields above keep their meaning. `401` without a credential. The SDK reads it
@@ -5575,8 +5608,10 @@ server. Media imported this way is limited mainly by **length**: at most
 
 1. `POST /v1/uploads/large/start` with `{ filename, mimeType, sizeBytes }` —
    video and audio only (the type is resolved as above). Answers
-   `{ token, partSize, partUrls }`. Nothing is counted against your storage
-   yet: the quota is only checked here. Refusals:
+   `{ state: "open", token, partSize, partUrls, received: [] }`. Nothing is
+   counted against your storage yet: the quota is only checked here. With an
+   `Idempotency-Key` header (see [Sending a start again](#sending-a-start-again-idempotency-key)
+   below), a start sent again answers the same upload. Refusals:
    - `413 storage_limit_exceeded`: the file would not fit. Same body as
      `POST /v1/upload`.
    - `422 media_too_large`: the file is over 10 GiB.
@@ -5585,6 +5620,9 @@ server. Media imported this way is limited mainly by **length**: at most
    - `429 rate_limited`: more than 60 starts in the current hour.
    - `503 large_upload_busy`: the server cannot count open uploads right now.
      Try again in a moment.
+   - `400 validation_error`: a malformed `Idempotency-Key`.
+   - With a key: `422 idempotency_key_reused`, `409 upload_in_progress` and
+     `409 upload_completing` (below).
 2. Send part *i* — bytes `[(i-1)·partSize, i·partSize)` of the file (the last
    part is the remainder) — as the body of a plain `PUT` to `partUrls[i-1]`.
    Each URL has its part's **exact length** signed in. Storage refuses a part
@@ -5682,9 +5720,55 @@ server. Media imported this way is limited mainly by **length**: at most
    drops the parts it holds. Once complete has been called, abort changes
    nothing: it answers `{ data: { aborted: false, state } }` with `state`
    `completing`, `completed` or `refused`, and the file being recorded is kept.
+   When the server cannot tell whether complete was called, abort changes
+   nothing and answers `503 large_upload_busy` with `Retry-After`.
    An upload that is neither completed nor aborted frees its slot when its
    token expires, and its parts are removed by the storage's expiry rule one
    day later.
+
+##### Sending a start again (`Idempotency-Key`)
+
+`POST /v1/uploads/large/start` takes the same `Idempotency-Key` header as
+`POST /v1/upload` (8–200 characters of `[A-Za-z0-9_.:-]`; one key per file,
+made by the client). The file is then recorded under the Media id derived
+from the key, so one key names one file whichever route carried it, and a
+start sent again with the same key, the same `sizeBytes` and the same type
+never opens a second upload:
+
+- **The upload is still open:** `200` with `state: "open"`, the **same**
+  `token`, fresh `partUrls` for every part (valid for 6 hours, or what is left
+  of the token's 7 when that is less) and `received`: the
+  `{ partNumber, sizeBytes }` of each part storage already holds at its right
+  size. Send only the others, then complete. Nothing is counted: no new
+  open-upload slot and no new start of the hour. This is how a client resumes
+  after losing the start's answer, or after a page reload, holding only its
+  key and the file. An upload whose token has less than 30 minutes left, or
+  that storage no longer holds (aborted, or removed by the storage's expiry
+  rule), is replaced by a new one, which is counted as a start; one whose
+  parts were already joined answers every part as received, and complete
+  finishes it.
+- **The file is recorded:** `200` with `state: "completed"` and `data`, the
+  same `data` complete answered. `GET /v1/uploads/by-key/{key}` answers it
+  too, as it answers a file sent to `POST /v1/upload` with the key.
+- **Complete is running:** `409 upload_completing` (`Retry-After: 3`); ask
+  again. `GET /v1/uploads/by-key/{key}` answers `409 upload_in_progress`
+  meanwhile.
+- **The upload ended with a refusal the same file can never pass** (`422`,
+  such as `media_too_long`): that refusal again. Any other ending (storage
+  full, a failure, an abort) opens a new upload under the key.
+- **Another start with the key is opening its upload right now:**
+  `409 upload_in_progress` (`Retry-After: 3`).
+
+The answers that repeat what the key's upload already has (the resumed
+`open`, `completed`, and the kept `422` refusal) carry
+`Idempotent-Replayed: true`; a browser page can read it, and the `Retry-After`
+of every `409` here (`upload_in_progress`, `upload_completing`, and complete's
+own `409 upload_completing`). The same key with another `sizeBytes` or
+type is `422 idempotency_key_reused`, and so is a key whose file was deleted:
+send that file with a new key. Complete, too, checks the key before it joins
+the parts: when the key's file was already recorded by another upload, it
+answers that file (or `422 idempotency_key_reused` when it is another size or
+kind) and drops this upload's parts, never writing over the recorded file.
 
 The token belongs to the account that started the upload (another account's
 answers `403`). A deployment that checks the bytes of every upload (an upload
@@ -6539,6 +6623,7 @@ account's runs. The shape, with placeholders for the figures:
 | `storageBytes` | Storage for your media, in bytes. |
 | `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 90 days. `price` is `null` when it cannot be stated right now. |
 | `topUpRange` | `{ min, max, currency }`: any whole amount in this range can be loaded as credits in the app, at the same rate as the packs. |
+| `tax` | `{ label, percent }`: the sales tax added to every price in this answer at checkout (`percent: 18` is 18%). Absent where the deployment adds none. |
 | `stripePublishableKey` | The Stripe publishable key for the in-page payment form (Stripe's embedded Checkout), or `null` where the deployment has none, in which case an app sends the person to the Stripe Checkout page. |
 
 | Status | `error.code` | When |

@@ -11,6 +11,7 @@ import { isFromWindow } from "@/lib/popup-message"
 import { FreeCutAiSlot, aiEditAvailable } from "./freecut-ai-slot"
 import { EditCrewStrip } from "./edit-crew-strip"
 import { FREECUT_STUDIO_ACTION, FREECUT_STUDIO_SLOT, NODARO_STUDIO, STUDIO_LAYOUT, STUDIO_SIDE_WIDTH, readStudioAction, readStudioSlot, type StudioSlot } from "./freecut-studio"
+import { UploadStatus } from "@/components/upload/upload-status"
 
 /**
  * Read at RUNTIME, not inlined at build time (#767). The published community
@@ -48,12 +49,14 @@ interface FreeCutEditorModalProps {
   readonly freecutProjectUrl?: string
   readonly additionalAssets?: AdditionalAsset[]
   readonly onExportComplete: (videoBlob: Blob, projectJson?: unknown) => Promise<void>
+  /** The id the export's upload is tracked under: its progress with Cancel, or a failure with Retry, shows while it saves. */
+  readonly uploadId?: string
   readonly onClose: () => void
   readonly onImportRequest?: (accept: string, multiple: boolean) => void
   readonly sendImportFilesRef?: React.MutableRefObject<((files: Array<{ name: string; type: string; size: number; buffer: ArrayBuffer }>) => void) | null>
 }
 
-export function FreeCutEditorModal({ videoUrl, freecutProjectUrl, additionalAssets, onExportComplete, onClose, onImportRequest, sendImportFilesRef }: FreeCutEditorModalProps) {
+export function FreeCutEditorModal({ videoUrl, freecutProjectUrl, additionalAssets, onExportComplete, uploadId, onClose, onImportRequest, sendImportFilesRef }: FreeCutEditorModalProps) {
   const t = useT()
   // The page behind stays out of reach while the editor is open (use-inert-behind.ts).
   const dialogRootRef = useRef<HTMLDivElement>(null)
@@ -412,6 +415,7 @@ export function FreeCutEditorModal({ videoUrl, freecutProjectUrl, additionalAsse
               <>
                 <Loader2 className="w-8 h-8 animate-spin text-white" />
                 <span className="text-sm text-white">{t("mediaed.savingVideo")}</span>
+                {uploadId && <UploadStatus uploadId={uploadId} className="w-72 text-white" />}
               </>
             )}
             {saveState === "done" && (

@@ -6,6 +6,8 @@
  * `@nodaro/sdk`.
  */
 export { UploadsResource, UPLOAD_MAX_BYTES } from "../resources/uploads.js"
+export { webStorageResume } from "../upload-resume.js"
+export type { UploadResumeStore } from "../upload-resume.js"
 
 export type {
   UploadResult,

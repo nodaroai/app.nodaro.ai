@@ -41,7 +41,7 @@ export interface ListTrashParams {
   tool?: string
   /**
    * The job's `input_data.type` (`"generate-image"`, …), like `client.jobs.list`.
-   * One value or several (up to 20). Every filter combines with AND.
+   * One value or several (up to 50). Every filter combines with AND.
    */
   type?: string | readonly string[]
   /** Page size, 1–100 (server default 50). */

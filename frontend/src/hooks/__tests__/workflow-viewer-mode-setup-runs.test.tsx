@@ -54,6 +54,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 
 // The dialog shows the live persona price (react-query); not what this is about.
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 200 }))
+// The Suno voice dialog uploads through useFileUpload, which reads the signed-in user.
+vi.mock("@/hooks/use-auth", async (io) => ({ ...(await io<object>()), useAuth: () => ({ user: { id: "user-1" } }) }))
 // Nor the portrait's price on the Studio's Profile page.
 vi.mock("@/ee/hooks/use-model-credits", () => ({ useModelCredits: () => 4 }))
 

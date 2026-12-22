@@ -5,11 +5,14 @@ import { useTheme } from "next-themes"
 import FilerobotImageEditor, { TABS } from "react-filerobot-image-editor"
 import { useT, type TFunction } from "@/lib/i18n"
 import { useFilerobotA11y } from "./filerobot-a11y"
+import { UploadStatus } from "@/components/upload/upload-status"
 
 interface FilerobotEditorModalProps {
   readonly imageUrl: string
   readonly designStateUrl?: string
   readonly onSaveComplete: (imageBlob: Blob, designState: unknown) => Promise<void> | void
+  /** The id the saved picture's upload is tracked under: its progress with Cancel, or a failure with Retry, shows while it saves. */
+  readonly uploadId?: string
   readonly onClose: () => void
 }
 
@@ -165,6 +168,7 @@ export function FilerobotEditorModal({
   imageUrl,
   designStateUrl,
   onSaveComplete,
+  uploadId,
   onClose,
 }: FilerobotEditorModalProps) {
   const t = useT()
@@ -268,6 +272,13 @@ export function FilerobotEditorModal({
               <span className="text-xs text-green-400">{t("common.saved")}</span>
             </>
           )}
+        </div>
+      )}
+
+      {/* The saved picture's upload: progress with Cancel, or a failure with Retry (the pill above lets clicks through; this does not). */}
+      {saveState === "saving" && uploadId && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-[10001] w-80 rounded-lg bg-black/85 px-3 py-2 text-white shadow-lg">
+          <UploadStatus uploadId={uploadId} />
         </div>
       )}
 

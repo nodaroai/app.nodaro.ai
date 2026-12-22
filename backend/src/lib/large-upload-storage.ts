@@ -109,6 +109,27 @@ function signingClient(): S3Client {
   return signer
 }
 
+/** The origin part addresses are signed for, once known (it depends only on the storage configuration). */
+let partOrigin: Promise<string> | undefined
+
+/**
+ * The origin (scheme and host, nothing else) every part address points at: what a page with a strict
+ * Content-Security-Policy must allow in `connect-src` before it can send parts. Taken from an address
+ * signed by the same client and configuration as the real ones, so it cannot drift from them. Null while
+ * the lane is closed, or when no address can be signed.
+ */
+export async function largeUploadOrigin(): Promise<string | null> {
+  if (!largeUploadLaneOpen()) return null
+  // Signed exactly as a real part is (the same function), for a one-byte part of no upload: only its origin is kept.
+  partOrigin ??= presignLargeUploadParts("origin", "origin", 1, LARGE_UPLOAD_MIN_PART_BYTES, undefined, 1).then(([signed]) => new URL(signed!).origin)
+  try {
+    return await partOrigin
+  } catch {
+    partOrigin = undefined
+    return null
+  }
+}
+
 /** Open a multipart upload for `key`; answers its upload id. */
 export async function createLargeUpload(key: string, mimeType: string): Promise<string> {
   assertLargeUploadLaneOpen()

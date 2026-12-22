@@ -48,6 +48,14 @@ export interface FileReservation {
   /** The record was already there (another run wrote it): give back only what this run counted that the record does not own. */
   afterDuplicate(): Promise<void>
   /**
+   * The record under this file's id names another object. `byDirectRoute`: `POST /v1/upload` wrote it (the
+   * same Idempotency-Key's file, which counted its own bytes). On the ledger the record took this id's
+   * reservation over: what this run counted is returned directly, once, but only when the direct route wrote
+   * the record; a record the lane wrote owns that reservation (as after a duplicate). On the marker this run's
+   * reservation (reserved or adopted) is given back once, whoever wrote the record.
+   */
+  giveBackForOtherRecord(byDirectRoute: boolean): Promise<void>
+  /**
    * Whether removing the file must be decided by `giveBack` (true) rather than by holding the work alone. The
    * ledger always decides (an earlier run's reservation, or this run's whose answer was lost, may exist); the
    * marker decides once this run holds a reservation.
@@ -74,6 +82,9 @@ export function fileReservation(input: ReservationInput): FileReservation {
 function ledgerReservation(input: ReservationInput): FileReservation {
   /** The ledger is not in this database yet: the marker path, from the first answer on. */
   let fallback: FileReservation | null = null
+  /** This run's reserve counted the bytes (not another run's, not a record's). */
+  let countedHere = false
+  let returned = false
   return {
     decidesRemoval: () => (fallback ? fallback.decidesRemoval() : true),
     async reserve() {
@@ -81,6 +92,8 @@ function ledgerReservation(input: ReservationInput): FileReservation {
       const answer = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes)
       switch (answer) {
         case "reserved":
+          countedHere = true
+          return { kind: "ok" }
         case "held":
           return { kind: "ok" }
         case "recorded":
@@ -104,6 +117,12 @@ function ledgerReservation(input: ReservationInput): FileReservation {
     async afterDuplicate() {
       // The Media row took the reservation over: nothing to give back.
       if (fallback) await fallback.afterDuplicate()
+    },
+    async giveBackForOtherRecord(byDirectRoute) {
+      if (fallback) return fallback.giveBackForOtherRecord(byDirectRoute)
+      if (!byDirectRoute || !countedHere || returned) return
+      returned = true
+      await refundStorage(input.userId, input.sizeBytes)
     },
   }
 }
@@ -142,6 +161,12 @@ function markerReservation(input: ReservationInput): FileReservation {
     },
     async afterDuplicate() {
       if (!reservedHere || tag === null) return
+      if (await takeReservation(input.uploadId, tag).catch(() => false)) await refundStorage(input.userId, input.sizeBytes)
+    },
+    async giveBackForOtherRecord() {
+      // The record does not own the marker's reservation: this run's (reserved or adopted) goes back, once
+      // (taking the tag off the marker is what makes it once).
+      if (tag === null) return
       if (await takeReservation(input.uploadId, tag).catch(() => false)) await refundStorage(input.userId, input.sizeBytes)
     },
   }

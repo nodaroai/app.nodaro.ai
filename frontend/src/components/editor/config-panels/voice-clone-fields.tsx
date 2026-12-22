@@ -20,8 +20,12 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "sonner"
-import { uploadRefusalText, uploadAudio, voiceCloneConsentApi } from "@/lib/api"
+import { uploadRefusalText, voiceCloneConsentApi } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
+import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { dialogueReplicaHome, ttsReplicaHome, type ReplicaHome } from "./voice-clone-home"
 import { useT } from "@/lib/i18n"
 import { dialogueTakesReplica, replicaConsentIsYours } from "@/lib/dialogue-direction"
 import { useOneOffCloneWithheld } from "@/lib/voice-clone-availability"
@@ -69,11 +73,13 @@ function CloneUnavailableNotice({ onRemove }: { readonly onRemove: () => void })
 const MAX_MB = Math.round(REPLICA_MAX_BYTES / (1024 * 1024))
 const WAV_ACCEPT = ".wav,audio/wav,audio/x-wav"
 
-function RecordingUpload({ label, hint, url, busy, disabled, removeLabel, testId, onFile, onRemove }: {
+function RecordingUpload({ label, hint, url, busy, uploadId, disabled, removeLabel, testId, onFile, onRemove }: {
   readonly label: string
   readonly hint: string
   readonly url: string
   readonly busy: boolean
+  /** The recording's upload id, for its progress and a failure with Retry. */
+  readonly uploadId: string
   readonly disabled: boolean
   readonly removeLabel: string
   readonly testId: string
@@ -112,30 +118,40 @@ function RecordingUpload({ label, hint, url, busy, disabled, removeLabel, testId
           </Button>
         )}
       </div>
+      <UploadStatus uploadId={uploadId} compact />
     </div>
   )
 }
 
 /**
  * The two recordings, the sentence the consent recording reads, and the
- * consent box. The two uploads and the consent request run one at a time, so
- * each builds its write on the others' finished results. The box waits for
- * both recordings.
+ * consent box. The two uploads and the consent request run one at a time; a
+ * failed upload waiting for Retry lets the other recording go up meanwhile,
+ * so each upload builds its write on the recordings as they are when it
+ * lands. The box waits for both recordings.
  *
  * The box is the viewer's own (decided 2026-11-13): ticking it asks the server
  * for a record of THEIR consent over exactly these two links and stores that
  * record; it shows ticked only for the person it was issued to, so a copy of
  * the node is unticked for anyone else.
  */
-export function ReplicaRecordingsFields({ replica, consent, onChange }: {
+export function ReplicaRecordingsFields({ replica, consent, onChange, home }: {
   readonly replica: TtsReplica | undefined
   readonly consent: unknown
   readonly onChange: (patch: ReplicaPatch) => void
+  /** Where the clone lives (its node, and its speaker): without one, the recordings' uploads write through `onChange`. */
+  readonly home?: ReplicaHome
 }) {
   const t = useT()
   const { user } = useAuth()
   const consentId = useId()
-  const [busy, setBusy] = useState<ReplicaRecording | "consent-record" | null>(null)
+  const [busy, setBusy] = useState<"consent-record" | null>(null)
+  // One upload per recording, each under its own id (its clone's, when it has a home), so one's new upload never
+  // drops the other's failure, and another node's panel never shows this one's.
+  const sourceUpload = useFileUpload(home?.uploadIdOf("source"))
+  const consentUpload = useFileUpload(home?.uploadIdOf("consent"))
+  const uploading = sourceUpload.isUploading || consentUpload.isUploading
+  const working = busy !== null || uploading
   const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const source = replica?.sourceAudioUrl ?? ""
   const consentUrl = replica?.consentAudioUrl ?? ""
@@ -166,14 +182,17 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
       return
     }
     setError(null)
-    setBusy(which)
+    // The clone is fixed when the file is picked: the recording lands in it as it is then (the other recording kept),
+    // whichever node the panel shows by then, and nowhere once it is gone.
+    const place = home?.capture()
+    if (home && !place) return
     try {
-      const { url } = await uploadAudio(file)
-      onChange(withRecording(replica, which, url))
+      const { url } = await (which === "source" ? sourceUpload : consentUpload).upload(file, place ? { target: place.target, retryWhere: place.retryWhere } : {})
+      if (place) place.write(which, url)
+      else onChange(withRecording(replica, which, url))
     } catch (err) {
+      if (isUploadCancelled(err)) return
       setError(withWalletNote(err, uploadRefusalText(err) ?? t("audiocfg.cloneUploadFailed")))
-    } finally {
-      setBusy(null)
     }
   }
 
@@ -183,8 +202,9 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
         label={t("audiocfg.cloneReference")}
         hint={t("audiocfg.cloneReferenceHint", { min: REPLICA_SOURCE_MIN_SEC, max: REPLICA_SOURCE_MAX_SEC, mb: MAX_MB })}
         url={source}
-        busy={busy === "source"}
-        disabled={busy !== null}
+        busy={sourceUpload.isUploading}
+        uploadId={sourceUpload.uploadId}
+        disabled={working}
         removeLabel={t("audiocfg.cloneRemoveReference")}
         testId="clone-reference"
         onFile={(file) => void upload("source", file)}
@@ -195,8 +215,9 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
           label={t("audiocfg.cloneConsentRecording")}
           hint={t("audiocfg.cloneConsentHint", { max: REPLICA_CONSENT_MAX_SEC, mb: MAX_MB })}
           url={consentUrl}
-          busy={busy === "consent"}
-          disabled={busy !== null}
+          busy={consentUpload.isUploading}
+          uploadId={consentUpload.uploadId}
+          disabled={working}
           removeLabel={t("audiocfg.cloneRemoveConsent")}
           testId="clone-consent"
           onFile={(file) => void upload("consent", file)}
@@ -221,7 +242,7 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
         <Checkbox
           id={consentId}
           checked={replicaConsentIsYours(consent, user?.id)}
-          disabled={!source || !consentUrl || busy !== null}
+          disabled={!source || !consentUrl || working}
           onCheckedChange={(v) => void tick(v === true)}
         />
         <Label htmlFor={consentId} className="text-xs font-normal leading-snug">{t("audiocfg.cloneConsentConfirm")}</Label>
@@ -235,10 +256,12 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
  * clones, off by default. Switching it on stores a clone with no recordings yet
  * (`PENDING_REPLICA`); switching it off removes the clone and its consent.
  */
-export function TtsCloneSection({ provider, data, onUpdate }: {
+export function TtsCloneSection({ provider, data, onUpdate, nodeId }: {
   readonly provider: string
   readonly data: { readonly replica?: TtsReplica; readonly replicaConsent?: ReplicaConsentRecord }
   readonly onUpdate: (patch: ReplicaPatch) => void
+  /** The node shown: the recordings' uploads land in its clone. */
+  readonly nodeId?: string
 }) {
   const t = useT()
   const switchId = useId()
@@ -261,15 +284,16 @@ export function TtsCloneSection({ provider, data, onUpdate }: {
           />
         </div>
         <p className="text-[11px] text-muted-foreground">{t("audiocfg.cloneExplainer")}</p>
-        {on && <ReplicaRecordingsFields replica={data.replica} consent={data.replicaConsent} onChange={onUpdate} />}
+        {on && <ReplicaRecordingsFields replica={data.replica} consent={data.replicaConsent} onChange={onUpdate} home={nodeId ? ttsReplicaHome(nodeId) : undefined} />}
       </div>
     </>
   )
 }
 
-function CloneRow({ provider, entry, otherLabels, onRename, onRemove, onChange }: {
+function CloneRow({ provider, entry, otherLabels, onRename, onRemove, onChange, home }: {
   readonly provider: string
   readonly entry: DialogueSpeakerDirection
+  readonly home: ReplicaHome | undefined
   readonly otherLabels: readonly string[]
   readonly onRename: (to: string) => void
   readonly onRemove: () => void
@@ -303,7 +327,7 @@ function CloneRow({ provider, entry, otherLabels, onRename, onRemove, onChange }
         </Button>
       </div>
       {problem && <p className="text-[11px] text-red-500" role="alert">{t(problem === "empty" ? "audiocfg.cloneNameEmpty" : "audiocfg.cloneNameTaken")}</p>}
-      <ReplicaRecordingsFields replica={entry.replica} consent={entry.replicaConsent} onChange={onChange} />
+      <ReplicaRecordingsFields replica={entry.replica} consent={entry.replicaConsent} onChange={onChange} home={home} />
     </section>
   )
 }
@@ -314,12 +338,14 @@ function CloneRow({ provider, entry, otherLabels, onRename, onRemove, onChange }
  * replicaConsent }`; the lines speak with it by its name. Renaming or removing
  * one rewrites its lines in the same write.
  */
-export function DialogueClonesSection({ provider, lines, speakers, onUpdate }: {
+export function DialogueClonesSection({ provider, lines, speakers, onUpdate, nodeId }: {
   readonly provider: string
   /** The lines as the panel shows them (their voices as the run sends them). */
   readonly lines: readonly DialogueLine[]
   readonly speakers: readonly DialogueSpeakerDirection[] | undefined
   readonly onUpdate: (patch: { dialogue?: DialogueLine[]; speakers?: DialogueSpeakerDirection[] | undefined }) => void
+  /** The node shown: each clone's recordings land in its own speaker entry. */
+  readonly nodeId?: string
 }) {
   const t = useT()
   const withheld = useOneOffCloneWithheld()
@@ -362,6 +388,7 @@ export function DialogueClonesSection({ provider, lines, speakers, onUpdate }: {
               onRename={(to) => onUpdate(renameClone(lines, list, label, to))}
               onRemove={() => onUpdate(removeClone(provider, lines, list, label))}
               onChange={(patch) => onUpdate({ speakers: list.map((s) => (s.voice === label ? { ...s, ...patch } : s)) })}
+              home={nodeId ? dialogueReplicaHome(nodeId, list, list.indexOf(entry)) : undefined}
             />
           )
         })}

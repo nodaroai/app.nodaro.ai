@@ -155,10 +155,16 @@ const EXEMPT: readonly Exemption[] = [
     reason: "an upload stores a file (no credits are reserved, no wallet is asked), and the hook rethrows the error to its caller, whose own catch tells it",
   },
   {
-    file: "components/editor/workflow-editor/workflow-editor-main.tsx",
+    file: "lib/media-edit-save.ts",
     call: "toast.error(uploadFailureText(err))",
     count: 2,
     reason: "uploading the edited video or image stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
+    file: "lib/media-edit-save.ts",
+    call: 'writeNodeData(target, () => ({ executionStatus: "failed", errorMessage: uploadFailureText(err), isEditorOpen: false }))',
+    count: 1,
+    reason: "a manual edit's video upload failed: it stores a file, so no credits are reserved and no wallet declines it (written only into the node the editor was opened for)",
   },
   {
     file: "components/editor/config-panels/llm-file-refs.tsx",
@@ -168,9 +174,15 @@ const EXEMPT: readonly Exemption[] = [
   },
   {
     file: "components/editor/config-panels/music-config.tsx",
-    call: "setUploadRefusal(uploadRefusalText(err) ?? null)",
+    call: 'setUploadFailure(uploadRefusalText(err) ?? t("pipe.uploadFailed"))',
     count: 1,
     reason: "uploading a reference recording stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
+    file: "components/editor/config-panels/suno-midi-field.tsx",
+    call: 'setError(uploadRefusalText(err) ?? t("pipe.uploadFailed"))',
+    count: 1,
+    reason: "uploading a MIDI file stores a file: no credits are reserved, so no wallet declines it",
   },
   {
     file: "ee/components/copilot/copilot-attach-button.tsx",

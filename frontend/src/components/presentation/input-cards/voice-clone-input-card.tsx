@@ -13,7 +13,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { useOneOffCloneWithheld } from "@/lib/voice-clone-availability"
 import { useAuth } from "@/hooks/use-auth"
-import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled, uploadTracked } from "@/hooks/use-file-upload"
+import { useUploadTracker } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { uploadRefusalText, voiceCloneConsentApi } from "@/lib/api"
 import { useT } from "@/lib/i18n"
 import { cloneRunProblem, recordingFileProblem, replicaConsentIsYours, withRecording, type ReplicaRecording } from "@/lib/voice-clone"
@@ -72,20 +74,26 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
   const t = useT()
   const { user } = useAuth()
   const withheld = useOneOffCloneWithheld()
-  const { upload } = useFileUpload()
   const d = node.data as unknown as AppCloneInputData
   const nodeId = d.cloneNodeId
   const data = appCloneEffectiveData(d.cloneNodeData, inputValues[nodeId])
   const clones = appClonesOf(d.cloneNodeType, data)
+  // Each recording has its own place: its progress, or its failure with Retry, shows under it.
+  const slotId = (label: string | null, which: ReplicaRecording) => `app-input:${node.id}:${label ?? ""}:${which}`
+  const slotPrefix = `app-input:${node.id}:`
+  // A recording going up holds the card as a request does; a failed one, waiting for Retry, does not.
+  const uploading = useUploadTracker((s) =>
+    Object.entries(s.uploads).some(([id, u]) => id.startsWith(slotPrefix) && u.phase === "uploading"),
+  )
   // The data as last rendered: an upload or a consent request that lands later builds its write on it.
   const latest = useRef(data)
   latest.current = data
-  // One request at a time across the whole card, so each write builds on the others' finished results.
+  // One consent request at a time across the whole card, so each write builds on the others' finished results.
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   const signedIn = !!user
-  const locked = readOnly || !signedIn || busy !== null
+  const locked = readOnly || !signedIn || busy !== null || uploading
 
   function currentLinks(label: string | null): Links {
     const clone = appClonesOf(d.cloneNodeType, latest.current).find((c) => c.label === label)
@@ -111,14 +119,13 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
       return
     }
     setError(null)
-    setBusy(`${label ?? ""}:${which}`)
     try {
-      const { url } = await upload(file)
+      // A failure that can be tried again stays under the recording with Retry; this waits for it.
+      const { url } = await uploadTracked(slotId(label, which), file, user?.id)
       write(label, withRecording(currentLinks(label), which, url))
     } catch (err) {
+      if (isUploadCancelled(err)) return
       setError(withWalletNote(err, uploadRefusalText(err) ?? t("audiocfg.cloneUploadFailed")))
-    } finally {
-      setBusy(null)
     }
   }
 
@@ -155,7 +162,7 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
           links={linksOf(clone.replica)}
           consent={clone.consent}
           userId={user?.id}
-          busy={busy}
+          slotId={(which) => slotId(clone.label, which)}
           locked={locked}
           readOnly={!!readOnly}
           onFile={(which, file) => void addRecording(clone.label, which, file)}
@@ -191,13 +198,14 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
   )
 }
 
-function CloneBlock({ label, links, consent, userId, busy, locked, readOnly, onFile, onRemove, onTick }: {
+function CloneBlock({ label, links, consent, userId, slotId, locked, readOnly, onFile, onRemove, onTick }: {
   /** A dialogue speaker's label; null for a Text to Speech node's one clone. */
   readonly label: string | null
   readonly links: Links
   readonly consent: unknown
   readonly userId: string | undefined
-  readonly busy: string | null
+  /** The id each recording's upload is tracked under. */
+  readonly slotId: (which: ReplicaRecording) => string
   readonly locked: boolean
   readonly readOnly: boolean
   readonly onFile: (which: ReplicaRecording, file: File) => void
@@ -207,7 +215,6 @@ function CloneBlock({ label, links, consent, userId, busy, locked, readOnly, onF
   const t = useT()
   const consentId = useId()
   const sentence = t("audiocfg.cloneConsentSentence")
-  const key = label ?? ""
   const fields = (
     <>
       <RecordingInput
@@ -215,7 +222,7 @@ function CloneBlock({ label, links, consent, userId, busy, locked, readOnly, onF
         label={t("audiocfg.cloneReference")}
         hint={t("audiocfg.cloneReferenceHint", { min: REPLICA_SOURCE_MIN_SEC, max: REPLICA_SOURCE_MAX_SEC, mb: MAX_MB })}
         url={links.sourceAudioUrl}
-        uploading={busy === `${key}:source`}
+        uploadId={slotId("source")}
         locked={locked}
         readOnly={readOnly}
         removeLabel={t("audiocfg.cloneRemoveReference")}
@@ -228,7 +235,7 @@ function CloneBlock({ label, links, consent, userId, busy, locked, readOnly, onF
           label={t("audiocfg.cloneConsentRecording")}
           hint={t("audiocfg.cloneConsentHint", { max: REPLICA_CONSENT_MAX_SEC, mb: MAX_MB })}
           url={links.consentAudioUrl}
-          uploading={busy === `${key}:consent`}
+          uploadId={slotId("consent")}
           locked={locked}
           readOnly={readOnly}
           removeLabel={t("audiocfg.cloneRemoveConsent")}
@@ -267,12 +274,12 @@ function CloneBlock({ label, links, consent, userId, busy, locked, readOnly, onF
   )
 }
 
-function RecordingInput({ testId, label, hint, url, uploading, locked, readOnly, removeLabel, onFile, onRemove }: {
+function RecordingInput({ testId, label, hint, url, uploadId, locked, readOnly, removeLabel, onFile, onRemove }: {
   readonly testId: string
   readonly label: string
   readonly hint: string
   readonly url: string
-  readonly uploading: boolean
+  readonly uploadId: string
   readonly locked: boolean
   readonly readOnly: boolean
   readonly removeLabel: string
@@ -283,6 +290,7 @@ function RecordingInput({ testId, label, hint, url, uploading, locked, readOnly,
   const labelId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
+  const uploading = useUploadTracker((s) => s.uploads[uploadId]?.phase === "uploading")
   const pick = () => { if (!locked) inputRef.current?.click() }
   return (
     <div className="space-y-1.5" data-testid={testId}>
@@ -321,7 +329,7 @@ function RecordingInput({ testId, label, hint, url, uploading, locked, readOnly,
       ) : readOnly ? (
         <p className="text-xs text-muted-foreground">{t("present.noAudio")}</p>
       ) : (
-        <div className={locked && !uploading ? "pointer-events-none opacity-60" : undefined}>
+        <div className={locked ? "pointer-events-none opacity-60" : undefined}>
           <FileDropZone
             isDragOver={isDragOver}
             setIsDragOver={setIsDragOver}
@@ -332,7 +340,7 @@ function RecordingInput({ testId, label, hint, url, uploading, locked, readOnly,
               if (file && !locked) onFile(file)
             }}
             onClick={pick}
-            isUploading={uploading}
+            isUploading={false}
             accept={WAV_ACCEPT}
             fileInputRef={inputRef}
             onFileChange={(file) => { if (!locked) onFile(file) }}
@@ -341,6 +349,7 @@ function RecordingInput({ testId, label, hint, url, uploading, locked, readOnly,
           />
         </div>
       )}
+      {!readOnly && <UploadStatus uploadId={uploadId} compact />}
     </div>
   )
 }

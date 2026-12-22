@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { SalesTaxNote } from "@/components/sales-tax-note"
+import type { SalesTax } from "@/lib/sales-tax"
 import { firstPickedPack, priceText, type PackFigures } from "./pricing-figures"
 
 /**
@@ -23,6 +25,8 @@ interface TopupSectionProps {
   readonly packs: readonly PackFigures[]
   /** Any whole amount in its range, at the packs' rate; `null`: it cannot be quoted. */
   readonly custom: PricingPageCustomAmount | null
+  /** The sales tax added at checkout; undefined where none is. */
+  readonly tax?: SalesTax
   /** How many days the credits are valid, as the platform states it; `null`: not said. */
   readonly validityDays: number | null
   /** Current top-up balance; undefined hides the badge (logged out). */
@@ -32,7 +36,7 @@ interface TopupSectionProps {
   readonly loading?: boolean
 }
 
-export function TopupSection({ packs, custom, validityDays, topupBalance, onLoad, loading }: TopupSectionProps) {
+export function TopupSection({ packs, custom, tax, validityDays, topupBalance, onLoad, loading }: TopupSectionProps) {
   // The pack picked by a press; until then the one the section opens on (the packs may arrive after it mounts).
   const [pickedUsd, setPickedUsd] = useState<number | null>(null)
   const selectedUsd = pickedUsd ?? firstPickedPack(packs)?.price ?? null
@@ -122,6 +126,7 @@ export function TopupSection({ packs, custom, validityDays, topupBalance, onLoad
                 ? t("pricing.creditsValidDays", { days: formatNumber(validityDays) })
                 : null}
           </span>
+          <SalesTaxNote tax={tax} price={effectiveUsd ?? undefined} className="text-sm text-muted-foreground" />
           <button
             type="button"
             disabled={effectiveUsd === null || loading}

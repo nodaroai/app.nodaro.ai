@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { MAX_JOB_LIST_FILTER_VALUES } from "../../job-list-filters.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
 import { mcpInject } from "../internal-request.js"
 import type { RegisterOpts } from "./verbs-image.js"
@@ -53,7 +54,7 @@ export function registerTrashTools(opts: RegisterOpts): void {
         inputSchema: {
           project: z.union([z.literal("none"), z.string().uuid()]).optional().describe("A project's id, or none."),
           tool: z.string().max(40).optional().describe("e.g. create-image."),
-          types: z.array(z.string().min(1).max(100)).min(1).max(20).optional().describe("input_data.type values, e.g. generate-image."),
+          types: z.array(z.string().min(1).max(100)).min(1).max(MAX_JOB_LIST_FILTER_VALUES).optional().describe("input_data.type values, e.g. generate-image."),
           cursor: z.string().max(400).optional().describe("next_cursor from the previous call."),
         },
         annotations: { readOnlyHint: true },

@@ -13,6 +13,8 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { extractReferenceAudio, referenceAudioMediaPatch, useReferenceAudioExtracting } from "@/lib/youtube-audio-extraction"
 import { tickNodeLinkRights, untickNodeLinkRights, useNodeLinkRightsTicked } from "@/lib/node-link-rights"
 import { RightsDeclarationBox } from "@/components/content-rights/rights-declaration-box"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { referenceAudioUploadId } from "@/lib/reference-audio-upload"
 import type { ReferenceAudioData } from "@/types/nodes"
 
 const HANDLES = [
@@ -101,6 +103,8 @@ function ReferenceAudioNodeComponent({ id, data, selected }: NodeProps) {
               {nodeData.sourceType === "youtube" ? "YT" : t("node.sourceFile")}
             </span>
           </div>
+          {/* A file picked in the panel: its progress, or its failure with Retry, shows on the card too. */}
+          <UploadStatus uploadId={referenceAudioUploadId(id)} compact />
           {awaitingRights && youtubeUrl && (
             <RightsDeclarationBox
               checked={rightsTicked}

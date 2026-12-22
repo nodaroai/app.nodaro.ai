@@ -458,3 +458,25 @@ describe("a session's cover (coverJobId)", () => {
     expect(queries("jobs")).toHaveLength(0)
   })
 })
+
+it("lists separate video and remake previews across pages with a cover only in its own mode", async () => {
+  const row = (id: string, type: string, origin = "create-video", removed_at: string | null = null) => ({
+    job_id: id, session_id: SESSION, removed_at,
+    job: { type, origin, status: "completed", thumbnail: "https://cdn/" + id },
+  })
+  db.rpc.mockResolvedValue({ data: [], error: null })
+  db.respond = q => {
+    if (q.table === "generation_sessions") return { data: [{ ...SESSION_ROW, tool: "create-video", cover_job_id: JOB_B }], error: null }
+    if (has(q, "range", 0, 499)) return { data: Array.from({ length: 500 }, (_, i) => row(String(i), "cast-swap")), error: null }
+    return { data: [row(JOB_A, "image-to-video"), row(JOB_B, "trim-video", "video-remake"), row("gone", "cast-swap", "create-video", "then")], error: null }
+  }
+  const res = await app.inject({ method: "GET", url: "/v1/sessions?tool=create-video", headers: { "x-user-id": OWNER } })
+  expect(res.json().data[0].videoModes).toEqual({
+    video: { itemCount: 1, removedCount: 0, previewUrls: ["https://cdn/" + JOB_A] },
+    remake: { itemCount: 501, removedCount: 1, previewUrls: [JOB_B, "0", "1", "2"].map(id => "https://cdn/" + id) },
+  })
+  for (const q of queries("session_items")) {
+    expect(has(q, "eq", "job.user_id", OWNER)).toBe(true)
+    expect(has(q, "is", "job.deleted_at", null)).toBe(true)
+  }
+})

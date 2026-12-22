@@ -5,6 +5,7 @@ import { isBusiness, isCloud } from "./config.js"
 import { readRawSurfaceProfile } from "./surface-profile-raw.js"
 import {
   brandFaviconSchema,
+  brandLegalLinksSchema,
   brandLogoSchema,
   catalogImagesSchema,
   coherentUnitLabels,
@@ -256,7 +257,7 @@ export interface SurfaceProfile {
   auth: { methods: AuthMethod[]; ssoLabel?: string; requireSignIn?: boolean }
   siblings: { apps: SurfaceSibling[] }
   /** `favicon`: the page's icons, paths on this site; boot writes them into index.html's head (tools/build-runtime-config.mjs). */
-  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; logo?: string; favicon?: string[] }
+  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; legalLinks?: { terms?: string; privacy?: string; refund?: string }; logo?: string; favicon?: string[] }
   locale: { default?: string; picker: boolean; offered?: string[] }
   outputs: { allowPublic: boolean }
   voice: { allowedGenders: string[] } // B4c — [] = all genders allowed (narrowing only)
@@ -706,6 +707,7 @@ export const SurfaceProfileSchema: z.ZodType<SurfaceProfile> = z.object({
       description: z.string().optional(),
       wordmark: z.string().optional(),
       platformLinks: z.boolean().optional().catch(false),
+      legalLinks: brandLegalLinksSchema.optional(),
       logo: brandLogoSchema.optional(),
       favicon: brandFaviconSchema.optional(),
     })

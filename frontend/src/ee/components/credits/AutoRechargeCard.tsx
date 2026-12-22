@@ -7,6 +7,7 @@ import { loadTermsOf } from "@/ee/lib/load-terms"
 import { creditUnits } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { SalesTaxNote } from "@/components/sales-tax-note"
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
@@ -199,6 +200,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
         {previewCredits !== null && (
           <span style={{ color: "var(--blg-t2-dim)" }}>= {t("credits.shortByAmount", { n: formatNumber(creditUnits(previewCredits)) })}</span>
         )}
+        {previewCredits !== null && <SalesTaxNote tax={plans?.tax} price={parsedAmount} className="text-sm text-muted-foreground" />}
       </div>
 
       <p style={{ fontSize: 13.5, color: enabled && !valuesValid && !saving ? "var(--blg-warn)" : "var(--blg-good)" }}>

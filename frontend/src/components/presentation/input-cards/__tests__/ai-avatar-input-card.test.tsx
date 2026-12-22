@@ -81,8 +81,9 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 
 // useFileUpload: image-source mode wires the upload control to this hook.
 const mockUpload = vi.fn(async () => ({ url: "https://example.com/uploaded.png" }))
-vi.mock("@/hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ upload: mockUpload, isUploading: false }),
+vi.mock("@/hooks/use-file-upload", async (io) => ({
+  ...(await io<object>()),
+  useFileUpload: () => ({ upload: mockUpload, uploadId: "avatar", isUploading: false, progress: null, failedFile: null, cancel: vi.fn(), retry: vi.fn() }),
 }))
 
 // optimizedImageUrl: pass-through so we can assert the rendered <img src>.

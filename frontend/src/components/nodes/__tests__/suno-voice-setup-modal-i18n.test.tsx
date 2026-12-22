@@ -14,6 +14,8 @@ vi.mock("@/lib/api", () => ({
 
 // The modal reads the live voice price (react-query); this suite checks copy only.
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 200 }))
+// The recordings upload through useFileUpload, which reads the signed-in user.
+vi.mock("@/hooks/use-auth", async (io) => ({ ...(await io<object>()), useAuth: () => ({ user: { id: "user-1" } }) }))
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({ updateNodeData: () => {} }),

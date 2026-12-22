@@ -523,6 +523,24 @@ export const brandLogoSchema = z
     return undefined
   })
 
+/** `brand.legalLinks`: each page held to the logo's rule on its own; a bad one is dropped with a warning, and is then not linked. */
+export const brandLegalLinksSchema = z
+  .unknown()
+  .optional()
+  .transform((v): { terms?: string; privacy?: string; refund?: string } | undefined => {
+    if (v === undefined) return undefined
+    const given = (typeof v === "object" && v !== null && !Array.isArray(v) ? v : {}) as Record<string, unknown>
+    const links: { terms?: string; privacy?: string; refund?: string } = {}
+    for (const page of ["terms", "privacy", "refund"] as const) {
+      if (given[page] === undefined) continue
+      const ref = typeof given[page] === "string" ? given[page].trim() : given[page]
+      if (isBrandLogoRef(ref)) links[page] = ref
+      else console.warn(`[surface-profile] brand.legalLinks.${page} dropped — must be a path on this site ("/…") or an https URL`)
+    }
+    // Given but none usable: none is linked, never the platform's in their place.
+    return links
+  })
+
 /** The most icons `brand.favicon` may list; the platform's own head has three. */
 export const MAX_BRAND_FAVICONS = 4
 

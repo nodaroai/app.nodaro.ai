@@ -13,6 +13,7 @@ import { JOB_STATUSES } from "../job-status.js"
 function recorder() {
   const calls: Array<[string, ...unknown[]]> = []
   const q = {
+    or: (v: string) => (calls.push(["or", v]), q),
     eq: (c: string, v: string) => (calls.push(["eq", c, v]), q),
     in: (c: string, v: readonly string[]) => (calls.push(["in", c, [...v]]), q),
     is: (c: string, v: null) => (calls.push(["is", c, v]), q),
@@ -91,9 +92,21 @@ describe("parseJobListQuery", () => {
     expect(parseJobListQuery({ rating: "meh" }).success).toBe(false)
   })
 
-  it("caps a list at 20 values", () => {
-    const many = Array.from({ length: 21 }, (_, i) => `t${i}`).join(",")
-    expect(parseJobListQuery({ type: many }).success).toBe(false)
+  it("keeps all video types in a single session listing, including legacy edits", () => {
+    const types = [
+      "text-to-video", "image-to-video", "video-to-video", "video-upscale", "extend-video",
+      "video-retake", "video-sfx", "add-captions", "lip-sync", "voice-changer", "dubbing",
+      "face-swap", "remove-audio", "merge-video-audio", "replace-audio", "trim-video",
+      "speed-ramp", "loop-video", "fade-video", "social-media-format", "cast-swap",
+    ]
+    const parsed = parseJobListQuery({ type: types.join(","), limit: "40", inSession: "true", withSessions: "true" })
+    expect(parsed.success && parsed.data).toEqual({ types, inSession: true })
+  })
+
+  it("accepts 50 distinct values and rejects the 51st", () => {
+    const types = Array.from({ length: 50 }, (_, i) => `t${i}`)
+    expect(parseJobListQuery({ type: types }).success).toBe(true)
+    expect(parseJobListQuery({ type: [...types, "extra"] }).success).toBe(false)
   })
 })
 
@@ -234,5 +247,36 @@ describe("ratingsNotAvailable", () => {
     expect(ratingsNotAvailable({ rating: "good" }, { code: "57014", message: "statement timeout" })).toBe(false)
     expect(ratingsNotAvailable({ rating: "good" }, { code: "PGRST200" })).toBe(false)
     expect(ratingsNotAvailable({ favorited: true }, noRatingsEmbed)).toBe(false)
+  })
+})
+
+describe("video history", () => {
+  const types = ["text-to-video", "cast-swap"]
+  it("validates the slugs before building a union filter", () => {
+    for (const params of [{}, { type: "x),id.not.is.null" }, { type: "a", inSession: "true" }]) {
+      expect(parseJobListQuery({ ...params, videoHistory: "both" }).success).toBe(false)
+    }
+    expect(parseJobListQuery({ type: types, videoHistory: "remake", source: "api" })).toEqual({
+      success: true, data: { types, videoHistory: "remake", sources: ["api"] },
+    })
+  })
+  it("keeps named projects inner-joined even for external jobs", () => {
+    const filters = { types, videoHistory: "remake", projectId: OWNER, sources: ["mcp"] } as const
+    expect(jobListFilterSelect(filters)).toContain("!inner(session_id")
+    const { q, calls } = recorder()
+    applyJobListFilters(q, filters, OWNER)
+    expect(calls).toContainEqual(["eq", "live_link.live_session.project_id", OWNER])
+    expect(calls).toContainEqual(["eq", "source", "mcp"])
+    expect(calls).toContainEqual(["or", "input_data->>type.eq.cast-swap,input_data->>origin.eq.video-remake"])
+  })
+  it("includes unfiled results in General without leaking named-only jobs or join data", () => {
+    const filters = { types, videoHistory: "video", projectId: "none" } as const
+    expect(jobListFilterSelect(filters)).toContain("any_link:")
+    const { q, calls } = recorder()
+    applyJobListFilters(q, filters, OWNER)
+    expect(calls).toContainEqual(["or", "live_link.not.is.null,any_link.is.null"])
+    expect(calls).toContainEqual(["is", "any_link.removed_at", null])
+    expect(calls).toContainEqual(["or", expect.stringContaining("source.in.(mcp,api,sdk,cli),status.eq.completed,output_data->>videoUrl.not.is.null")])
+    expect(withoutFilterEmbeds({ id: "x", live_link: [], any_link: [] })).toEqual({ id: "x" })
   })
 })

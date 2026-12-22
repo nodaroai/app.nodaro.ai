@@ -16,9 +16,7 @@ import { useUpstreamUrl } from "@/hooks/use-upstream-url"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
 import { videoNodeSizing } from "./video-node-defaults"
 import { copyToClipboard } from "@/lib/utils"
-import { useFileUpload } from "@/hooks/use-file-upload"
 import { useMediaEditor, MediaEditorModal } from "@/components/editor/media-editor"
-import { StorageExceededModal } from "@/ee/components/credits/StorageExceededModal"
 import { CachedImage } from "@/components/ui/cached-image"
 import type { UploadVideoData, GeneratedResult } from "@/types/nodes"
 import { downloadVideoFile } from "@/lib/video-result-download"
@@ -42,7 +40,6 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
   const playState = nodeData.videoPlayState ?? "loop"
   const shouldPlay = videoAutoplay && playState === "loop"
   const openFreeCut = useWorkflowStore((s) => s.openFreeCut)
-  const { isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
   const mediaEditor = useMediaEditor({
     onComplete: async (uploadResults) => {
       const result = uploadResults[0]
@@ -117,7 +114,6 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    clearError()
     mediaEditor.openEditor([file])
     e.target.value = ""
   }
@@ -128,7 +124,6 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
     setIsDragOver(false)
     const file = e.dataTransfer.files[0]
     if (file && file.type.startsWith("video/")) {
-      clearError()
       mediaEditor.openEditor([file])
     }
   }
@@ -226,7 +221,7 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
           ref={fileInputRef}
         />
         {/* Flush: video result display (when hasFile=true and not uploading) */}
-        {!isUploading && !nodeData.isUploading && hasFile && mode === "upload" && (
+        {!nodeData.isUploading && hasFile && mode === "upload" && (
           <div className="relative w-full h-full group">
             {results.length > 1 && (
               <button
@@ -301,10 +296,10 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
         )}
 
         {/* Padded: all other states (uploading, error, empty upload, URL mode) */}
-        {(isUploading || nodeData.isUploading || !hasFile || mode !== "upload") && (
+        {(nodeData.isUploading || !hasFile || mode !== "upload") && (
           <div className="p-3">
             {/* Uploading state */}
-            {(isUploading || nodeData.isUploading) && (
+            {nodeData.isUploading && (
               <div className="flex flex-col items-center gap-2 py-3">
                 <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
                 <p className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</p>
@@ -315,15 +310,15 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
             )}
 
             {/* Error state */}
-            {!isUploading && !nodeData.isUploading && (uploadError || nodeData.uploadError) && (
+            {!nodeData.isUploading && nodeData.uploadError && (
               <div className="flex items-center gap-1.5 px-2 py-1.5 rounded bg-red-500/10 text-red-400 text-xs">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{uploadError || nodeData.uploadError}</span>
+                <span className="truncate">{nodeData.uploadError}</span>
               </div>
             )}
 
             {/* Upload mode - empty state */}
-            {!isUploading && !nodeData.isUploading && mode === "upload" && !hasFile && (
+            {!nodeData.isUploading && mode === "upload" && !hasFile && (
               <>
                 <button
                   type="button"
@@ -357,7 +352,7 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
             )}
 
             {/* URL mode */}
-            {!isUploading && !nodeData.isUploading && mode === "url" && (
+            {!nodeData.isUploading && mode === "url" && (
               <>
                 <div className="flex items-center gap-1.5">
                   <Link className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -404,13 +399,6 @@ function UploadVideoNodeComponent({ id, data, selected }: NodeProps) {
       />
     )}
 
-    <StorageExceededModal
-      open={storageExceeded.exceeded}
-      onClose={clearStorageExceeded}
-      usedBytes={storageExceeded.usedBytes}
-      quotaBytes={storageExceeded.quotaBytes}
-      tier={storageExceeded.tier}
-    />
 
     <MediaEditorModal editor={mediaEditor} />
     </>

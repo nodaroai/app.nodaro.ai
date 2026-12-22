@@ -17,6 +17,7 @@ import {
   sectionCardSpaced,
   sectionTitle,
 } from "./billing-styles"
+import { SalesTaxNote } from "@/components/sales-tax-note"
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
@@ -71,7 +72,7 @@ export function BuyPacksSection() {
         </span>
       </div>
       <p style={{ ...mutedParagraph, margin: "0 0 20px" }}>
-        {t("billing.packsLandInTopup")}
+        {t("billing.packsLandInTopup")} <SalesTaxNote tax={plans?.tax} />
       </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 14 }}>

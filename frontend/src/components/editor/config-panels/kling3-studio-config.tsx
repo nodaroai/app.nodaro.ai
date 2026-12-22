@@ -2,9 +2,9 @@
 
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { pressable } from "@/lib/pressable"
-import { useState, useCallback, useRef, useEffect, useMemo } from "react"
+import { useState, useCallback, useRef, useEffect, useMemo, useId } from "react"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
-import { ImageIcon, FileText, Plus, Loader2, Trash2, ChevronUp, ChevronDown, Users, X } from "lucide-react"
+import { ImageIcon, FileText, Plus, Trash2, ChevronUp, ChevronDown, Users, X } from "lucide-react"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -20,7 +20,10 @@ import { useClickOutside } from "@/hooks/use-click-outside"
 import { ImageLightbox } from "@/components/ui/image-lightbox"
 import { prefetchModelCredits } from "@/ee/hooks/use-model-credits"
 import { toast } from "sonner"
-import { uploadFile, uploadFailureText } from "@/lib/api"
+import { uploadFailureText } from "@/lib/api"
+import { elementUploadId as elementUploadIdOf, uploadIntoElement } from "@/components/editor/kling3-element-upload"
+import { isUploadCancelled, useUploadTracker } from "@/lib/upload-tracker"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { optimizedImageUrl } from "@/lib/image"
 import type { ImageToVideoData } from "@/types/nodes"
 import { VIDEO_I2V_MODELS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, withoutDeniedModels } from "./model-options"
@@ -72,7 +75,12 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
   const allNodes = useWorkflowStore((s) => s.nodes)
   const [activeTab, setActiveTab] = useState<Kling3Tab>("scene")
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
-  const [uploadingIndex, setUploadingIndex] = useState<number | null>(null)
+  // Each element's upload is tracked under its own id, shown (progress, a failure with Retry) under its buttons.
+  const ownUploadId = useId()
+  const uploadingIds = useUploadTracker((s) =>
+    Object.keys(s.uploads).filter((k) => s.uploads[k]?.phase === "uploading").join("\n"),
+  )
+  const isElementUploading = (index: number) => uploadingIds.split("\n").includes(elementUploadId(index))
   const [workflowDropdownIndex, setWorkflowDropdownIndex] = useState<number | null>(null)
   const [copiedName, setCopiedName] = useState<string | null>(null)
   const workflowDropdownRef = useRef<HTMLDivElement | null>(null)
@@ -149,6 +157,8 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
 
   // Element helpers
   const elements = data.elements ?? []
+  const elementUploadId = (index: number) =>
+    nodeId ? elementUploadIdOf(nodeId, elements, index) : `kling3${ownUploadId}:element-${index}`
 
   const handleAddElement = useCallback(() => {
     onUpdate({ elements: [...elements, { name: "", description: "", type: "image" as const, urls: [] }] })
@@ -170,24 +180,16 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
     })
   }, [elements, onUpdate])
 
-  const handleElementUpload = useCallback(async (elementIndex: number, file: File) => {
-    setUploadingIndex(elementIndex)
+  // The element's node is the one shown when the file is picked: the upload writes there, whichever node the panel shows when it lands.
+  const handleElementUpload = async (elementIndex: number, file: File) => {
+    if (!nodeId) return
     try {
-      const result = await uploadFile(file, user?.id)
-      const detectedType = file.type.startsWith("video/") ? "video" as const : "image" as const
-      onUpdate({
-        elements: elements.map((el, i) =>
-          i === elementIndex
-            ? { ...el, urls: [...el.urls, result.url], type: el.urls.length === 0 ? detectedType : el.type }
-            : el
-        ),
-      })
+      await uploadIntoElement(nodeId, elementIndex, file, user?.id)
     } catch (err) {
+      if (isUploadCancelled(err)) return
       toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
-    } finally {
-      setUploadingIndex(null)
     }
-  }, [elements, onUpdate, user?.id])
+  }
 
   const IMAGE_NODE_TYPES = useMemo(() => new Set([
     "generate-image", "upload-image", "scene", "character", "object", "location", "edit-image", "image-to-image",
@@ -680,14 +682,10 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
                 <button
                   type="button"
                   className="h-7 px-2.5 rounded-lg border border-dashed border-border hover:border-[#ff0073]/50 text-[11px] text-muted-foreground hover:text-primary-ink transition-colors disabled:opacity-40"
-                  disabled={uploadingIndex === i}
+                  disabled={isElementUploading(i)}
                   onClick={() => fileInputRefs.current[i]?.click()}
                 >
-                  {uploadingIndex === i ? (
-                    <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> {t("cfgext.kling3Uploading")}</span>
-                  ) : (
-                    t("cfgext.kling3AddUpload")
-                  )}
+                  {isElementUploading(i) ? t("cfgext.kling3Uploading") : t("cfgext.kling3AddUpload")}
                 </button>
                 <input
                   ref={(ref) => { fileInputRefs.current[i] = ref }}
@@ -742,6 +740,7 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
                   </div>
                 )}
               </div>
+              <UploadStatus uploadId={elementUploadId(i)} compact />
 
               {el.type === "image" && (
                 <p className="text-[11px] text-muted-foreground leading-relaxed">

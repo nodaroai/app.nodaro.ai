@@ -651,8 +651,8 @@ class NodaroError extends Error {
 ```
 
 `idempotencyKey` is set on an error thrown by a call that sends an
-`Idempotency-Key` (`uploads.upload`, `uploads.uploadLarge` on its direct
-route): pass it back as that call's `idempotencyKey` to retry without the file
+`Idempotency-Key` (`uploads.upload`, `uploads.uploadLarge`, on either route):
+pass it back as that call's `idempotencyKey` to retry without the file
 being stored twice. It is not enumerable, so a logged or serialized error does
 not show it. A failure that is not a `NodaroError` (a `TypeError` from the
 network, an `AbortError` from the upload's own timer) carries it too: read it
@@ -1739,7 +1739,7 @@ const { data: items } = await client.sessions.items(session.id)
 | Method | Signature | Notes |
 |--------|-----------|-------|
 | `create` | `create(input: CreateSessionInput): Promise<{ data: GenerationSession }>` | `tool` required (`create-image`, …); `projectId?`, `title?`. |
-| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set). |
+| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `get` | `get(id: string): Promise<{ data: GenerationSession }>` | |
 | `update` | `update(id: string, input: UpdateSessionInput): Promise<{ data: GenerationSession }>` | `title` (`null` = untitled), `archived`, `coverJobId` (one of the session's items, 404 otherwise; `null` = automatic). The project cannot change. |
 | `delete` | `delete(id: string): Promise<{ success: true }>` | Its jobs are kept, and stay in every other session holding them. |
@@ -2047,12 +2047,20 @@ interface ListJobsParams {
 }
 ```
 
+For video history, pass `videoHistory` (`video`, `remake` or `both`) to the jobs list
+with the session job `type` slugs. This includes matching session jobs **and**
+completed MCP, API, SDK and CLI jobs with a video URL. Remake includes
+`cast-swap` and edits with origin `video-remake`. Use `source` to narrow the
+result. A named project requires a live link. `projectId=none` also includes
+unfiled results. Use `inSession=false` alone for unfiled results. Omit
+`inSession=true` in this mode.
+
 Your jobs, newest first (`GET /v1/jobs`), cursor-paginated (`limit` ≤ 100;
 pass `next` back as `cursor`). `status` takes one status or a list (a job
 matching any of them; an unknown status throws a `NodaroError` with code
 `validation_error`, status 400). `type` matches
 the job's `input_data.type` (the route that created it — `"llm-structured"`,
-`"video-analysis"`, …), one value or a list, and `origin` matches
+`"video-analysis"`, …), one value or up to 50 distinct values, and `origin` matches
 `input_data.origin` (the client app that sent it). `source` is the surface that
 created the job (`"mcp"`, `"cli"`, `"sdk"`, `"web"`, `"extension"`, `"app"`,
 `"api"`, `"internal"`), one value or a list: `source: "mcp"` lists what your MCP
@@ -10086,7 +10094,7 @@ const current = plans.find((p) => p.id === effectiveTier) // undefined: pay-as-y
 
 | Method | Returns | Notes |
 |--------|---------|-------|
-| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, stripePublishableKey }`; `offSale` lists plans no longer sold that subscriptions still renew on, and a monthly price may carry `firstMonth` (`{ amount, couponId }`, for an account that never paid for a plan); `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
+| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, tax?, stripePublishableKey }`; `tax` (`{ label, percent }`) is the sales tax added to every price at checkout, absent where there is none; `offSale` lists plans no longer sold that subscriptions still renew on, and a monthly price may carry `firstMonth` (`{ amount, couponId }`, for an account that never paid for a plan); `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
 | `pricingPage()` | `Promise<PricingPage>` | `GET /v1/billing/pricing-page`. **Public**, the same rule as `plans()`; cached for a minute, sent gzipped, 60 requests a minute per address. Everything a pricing page draws in one call: the paid `plans` (prices, price ids, monthly `credits`, `struck` prices — only ever above the actual price — and `features`: watermark, private creations, every model, the video length limit, runs at once, storage), the `freePlan` to compare with, the `packs` and the `customAmount` (`pricingPageCustomCredits` from `@nodaro/shared/pricing-page` computes what an amount buys), the `cardModels` in the administrator's order (with `planPlace` and `packPlace`) and every active model in `tableModels`, each with its `maker`, `kind` (and, for a tool, `resultKind`: what one result of it is, `"image"`, `"video"`, `"audio"` or `null`), `name` and `note` (a wording for every page language plus only the languages worded otherwise: read one with `pricingPageTextIn`), its `setting` (`from`, `PricingPageStartsFrom`: on a request that names no setting charged differently from text and from an image, which one the row prices) and `unit` (a voice model priced by length per minute of voice, its `unit.estimate`, `PricingPageVoiceMinuteEstimate`, saying a minute is 1,000 characters), the `credits` a run is charged, and `perPlan` / `perPack` counts (credits over price, rounded down); the `startingValues` of "What do you make?" (`source` `"usage"` or `"admin"`) and the `facts` the page states. The types (`PricingPage` and its parts) are exported by the SDK. Nodaro Cloud only; `ForbiddenError` (`self_serve_disabled`) and a 503 `NodaroError` (`stripe_not_configured`, `plan_prices_unavailable`, `price_list_unavailable`) as for `plans()`. Field by field: [API integration § 12c](./api-integration.md#12c-plans-and-prices-cloud-edition). |
 | `subscription()` | `Promise<BillingSubscriptionResult>` | `GET /v1/billing/subscription`. `{ data: BillingSubscription \| null, effectiveTier, firstMonthEligible? }` — `firstMonthEligible` says whether the account may take a plan's `firstMonth` price; `data` is `null` when the account never subscribed. `effectiveTier` is the tier its entitlements follow: usually a `BillingPlan` `id`; `"payg"` (no subscription, credits bought); or a tier not on sale, such as `"enterprise"`. Needs a signed-in session, a personal API token without a workflow limit, or an app's OAuth token (a workflow-limited key gets `ForbiddenError`). Nodaro Cloud only. |
 | `surface()` | `Promise<BillingSurface>` | `GET /v1/billing/surface`. Public, every edition: whether the deployment meters usage at all (`providerId` is `"none"` when it does not) and the unit costs display in (`displayUnit`). |
@@ -10162,6 +10170,8 @@ What this deployment's uploads take (`GET /v1/uploads/limits`):
 | `large.kinds` | `string[]` | The kinds the lane takes (`video`, `audio`). |
 | `large.maxBytes` | `number` | The largest file the lane takes. |
 | `large.maxDurationSeconds` | `number` | The longest file the lane takes; its length must be readable. The server checks it only once the file has arrived. |
+| `large.thresholdBytes?` | `number` | When the deployment has clients send big files through the lane on their own: a file of a lane kind over this size (or over its direct limit, if lower) goes through the lane, which `upload` and `uploadLarge` do. Absent when the deployment does not, and on an older server: `upload` then never uses the lane. |
+| `large.uploadOrigin?` | `string` | The origin (scheme and host only) every part is sent to on the lane. A page with a Content Security Policy must allow it in `connect-src` before it sends parts. Absent while the lane is closed, and on an older server. |
 | `typeResolution?` | `{ aliases; uninformative; extensions }` | How the server reads a file's type: other spellings of its types, the declared types that say nothing, and the extension → type map used for those. Absent on an older server. |
 
 Use it to tell people the limit before they pick a file. `upload` and
@@ -10192,6 +10202,7 @@ upload(
     onProgress?: (progress: { loaded: number; total: number }) => void
     signal?: AbortSignal
     idempotencyKey?: string
+    resume?: UploadResumeStore
   },
 ): Promise<UploadResult>
 ```
@@ -10217,8 +10228,38 @@ send its tables, only a file whose declared type a kind lists is refused
 before sending; the server decides the rest. A file of a kind the limits do
 not name, or any file when the limits cannot be read (see `limits()`), is sent
 unchecked. The server's own refusal of the file as too large (`400`) is
-thrown as the same error. `upload` never uses the large-upload lane;
-[`uploadLarge`](#uploadlargefile-options) does.
+thrown as the same error. The same reading is exported as
+`uploadKindOf(type, name, limits.direct, limits.typeResolution)`
+(`@nodaro/sdk/upload-kinds`): `{ kind, certain }`, or `undefined` for a type
+no kind takes, so an app can decide a file's route by the rule `upload` uses.
+
+**A big video or audio file goes through the large-upload lane, where the
+deployment says so.** Only when the limits send `large.thresholdBytes` (the
+deployment's `LARGE_UPLOAD_AUTO`), name the file's kind, and the lane is open
+and takes the kind (`large.available`, `large.kinds`): a file over the
+threshold, or over its kind's `direct` limit, is sent straight to storage in
+parts, exactly as [`uploadLarge`](#uploadlargefile-options) does (resume,
+retries, and the rules after `complete` included). Such a file over the lane's
+own `large.maxBytes` is refused with `FileTooLargeError` and that limit. A
+file `POST /v1/upload` also takes, sent to the lane for the threshold, goes
+through `POST /v1/upload` after all when the server turns out not to offer the
+lane (`404`, or `409 large_upload_unavailable`), or refuses its start for a
+passing reason (`503 large_upload_busy`, `429 too_many_open_uploads` or
+`429 rate_limited`): nothing was sent yet. A file only the lane can take gets
+that error instead. Without
+the threshold, `upload` never uses the lane: a file over its direct limit is
+refused, as before (call `uploadLarge` to send it through the lane). Without
+the limits (an older server, a failed read) `upload` always uses
+`POST /v1/upload`.
+
+**On the lane, `upload` can also throw** what `uploadLarge` throws:
+`LargeUploadUnavailableError`, `MediaTooLongError` (longer than
+`large.maxDurationSeconds`, refused once it arrived), `IdempotencyKeyReusedError`,
+`UploadInProgressError`, and `NodaroError` with `code` `upload_part_failed` or
+`upload_completing`. The parts go from the browser to the storage host, not to
+the API: the media bucket must allow `PUT` from the page's origin (CORS), and a
+page with a Content Security Policy must allow `large.uploadOrigin` in
+`connect-src`.
 
 **Behaviour changes in this release**, for code written against earlier ones:
 
@@ -10249,12 +10290,14 @@ try {
 |--------|-------------|
 | `onProgress` | Called as the file goes up, with `loaded` (the file's bytes sent so far) and `total` (its size). `loaded` never goes down, and `{ loaded: total, total }` is reported once. It means every byte was sent, not that the upload was accepted: the server may still refuse the file once it has arrived (a full storage, for example), and the call then rejects. The upload has succeeded when the promise resolves. |
 | `signal` | Cancels the upload. The request is aborted and the call rejects with the signal's `reason` (a `DOMException` named `AbortError` when the signal was aborted without one), as the SDK's other requests do. A cancel also stops the recovery below at once. |
+| `resume` | Opt-in: an `UploadResumeStore` (`{ load(id), save(id, key), clear(id) }`, each may return a promise) that keeps this upload's `Idempotency-Key` between page loads, under an id made from the file's name, size, last-modified time and a SHA-256 of its first and last 64 KiB (where the runtime has `crypto.subtle`, as a page served over https does; elsewhere the file is not resumed). The key is saved before the first byte is sent, kept when the upload is interrupted (a lost answer, a part that keeps failing, a busy or failing server) and when it is cancelled after `complete` was sent or while the start was on its way, and cleared when it succeeds, is refused, or is cancelled while parts were going up (the upload is then aborted on the server). Uploading the same file again, after a reload, sends it with the saved key: a large upload sends only the parts storage does not hold, and a file already stored comes back without being sent. A saved key the server says belongs to another file (`IdempotencyKeyReusedError`) is dropped and the upload starts again with a new one, unless something already went out under it: on the large-upload lane a `422` from `complete`, or after parts were sent, is thrown, not retried, and so is one from `POST /v1/upload` after `onProgress` already showed the whole file as sent (the error carries the key). A store that throws, or does not answer within 2 seconds, is passed over (so is a file whose id takes longer than that to make: it is not resumed). With a store that holds the key (saved by this call, or the one it was loaded from), an interrupted large upload stays open on the server, holding one of the account's 12 open-upload places until it is finished or expires (7 hours); without one (and without your own `idempotencyKey`) it is aborted. Prefer `sessionStorage`: two tabs sharing a `localStorage` would share a file's key, and the second is answered `409 upload_in_progress` until the first finishes. Only the key is written: never a token, a signed address or a credential. `webStorageResume(sessionStorage)` (or `localStorage`, to resume after the browser is reopened) makes one; without `resume` the SDK writes to no storage. A value without a name and a last-modified time (a bare `Blob`) is not resumed, and an `idempotencyKey` you pass wins over a saved one. |
 | `idempotencyKey` | The `Idempotency-Key` the upload is sent with: 8–200 characters of letters, digits, `_`, `.`, `:` and `-`. A malformed one is refused with a `TypeError` before anything is sent (no request at all). Without it the SDK makes a new random key for the call. Pass the key of an earlier call that failed (`idempotencyKeyOf(err)`) to send the same file again: if the first call stored it, its file comes back and nothing is stored or counted twice. **One key must only ever carry one file:** keep the key with its file, and when the file changes (the user picks another) drop it and let the SDK make a new one. The server tells files apart by their size only, so a different file of the same size sent with a used key would get the first file back. |
 
 <a id="upload-retry-key"></a>
 **Every upload carries a retry key, and a lost answer is recovered.** The SDK
-sends `upload` (and `uploadLarge` on its direct route) with an
-`Idempotency-Key` header: yours, or a random one it makes per call (from
+sends `upload` and `uploadLarge` (on the large lane, with its start: see
+[`uploadLarge`](#uploadlargefile-options)) with an
+`Idempotency-Key` header: yours, the `resume` store's, or a random one it makes per call (from
 `crypto.randomUUID`, else `crypto.getRandomValues`). The SDK never logs it.
 A connection cut near the end of an upload can leave the file stored while
 the answer never arrives. When the upload ends without an answer it can read
@@ -10459,6 +10502,7 @@ uploadLarge(
     signal?: AbortSignal
     concurrency?: number
     idempotencyKey?: string
+    resume?: UploadResumeStore
   },
 ): Promise<UploadResult>
 ```
@@ -10487,6 +10531,10 @@ read from its type and the name it is stored under:
   `RateLimitedError` (`code` `too_many_open_uploads` or `rate_limited`). The
   file is stored exactly as sent. An audio file over its direct limit (50 MB
   by default) takes this lane too.
+- **Over `large.thresholdBytes`, when the deployment sends one**, a kind the
+  lane takes goes through it too, even under its direct limit (a file the lane
+  would refuse as over `large.maxBytes` but `POST /v1/upload` takes goes
+  there).
 - **Otherwise** (an image or document over its limit, the lane closed here, a
   file over the lane's own limit): refused before a byte is sent with
   `FileTooLargeError`, as `upload` does, its `limitBytes` the limit the file
@@ -10508,9 +10556,10 @@ the deployment's limit with `limits()`.
 |--------|---------|-------------|
 | `filename` | the file's own name, else `upload` | The name to store the file under. |
 | `onProgress` | — | Called as the file goes up, with the bytes sent so far and the file's size, counted across every part on the large lane. In a browser it follows the bytes as they are sent, and the requests that carry the file (`POST /v1/upload`, or each part's `PUT`) go out with `XMLHttpRequest`, so a custom `fetch` is not called for them (see `upload`). Elsewhere it is called as parts finish, and once at the end for a file sent through `POST /v1/upload`. The count never goes down (a part sent again counts only once it passes what was already reported), and the file's size is reported once. Reaching it means every byte was sent; the upload has succeeded when the promise resolves. |
-| `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, the server's copy of the parts is aborted. |
-| `concurrency` | `3` | Parts sent at once on the large lane. A part that fails is tried twice more. |
-| `idempotencyKey` | a new random key | As `upload`'s, for a file sent through `POST /v1/upload`, with the same [lost-answer recovery](#upload-retry-key). It is checked whichever lane the file takes (a malformed key is a `TypeError` before anything is sent), but the large lane takes no key: a file sent there goes without one, and a retry of it starts a new upload. |
+| `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, while parts are going up, the upload is also aborted on the server (best-effort, waited for at most 10 s). Once `complete` is sent nothing is aborted: the file is left to finish, `byKey` with the call's key finds it, and a `resume` store keeps the key. Cancelled while the start is on its way, the server may still open the upload: a `resume` store keeps the key so the same file picks it up; without one it is left to expire. |
+| `concurrency` | `3` | Parts sent at once on the large lane (a value that is not a finite number means 3). Each part is sliced from the file as it goes, so at most `concurrency` parts are held at once (the file is never read whole). A part that fails is tried twice more, after 1 s and then 4 s; a refused one (a `4xx` but `408` and `429`) is not. |
+| `idempotencyKey` | the `resume` store's, else a new random key | As `upload`'s. On `POST /v1/upload` with the same [lost-answer recovery](#upload-retry-key); on the large lane it is sent with the start, so a call made again with the key of an interrupted one and the same file resumes it (see below). A malformed key is a `TypeError` before anything is sent. |
+| `resume` | — | As `upload`'s. |
 
 Timing on the large lane follows one rule for every request that carries the
 file's bytes: each part's `PUT` is cut only when its bytes stop moving for
@@ -10524,17 +10573,59 @@ part's size at 16 KB/s). The first call (`start`) is an ordinary request under
 poster, waits `uploadAnswerTimeoutMs`. A file sent through `POST /v1/upload`
 is timed as `upload`.
 
-On the large lane, any failure or a cancel aborts the upload on the server
-(best-effort). A file sent to the lane without the limits (see above) on a
+**Resume on the large lane.** The start (`POST /v1/uploads/large/start`) is
+sent with the call's `Idempotency-Key`. While the upload is open the server
+answers a start sent again with the same key, size and type with the same
+upload and the parts it already holds (`received`), so the call sends only the
+missing ones; once the upload is complete, it answers the stored file, which
+the call returns without sending a byte. A part that keeps failing leaves the
+upload open when it can be resumed (you passed `idempotencyKey`, or a `resume`
+store), and the error carries the key (`idempotencyKeyOf(err)`): call again
+with it to send the rest. An open upload holds one of the account's 12
+open-upload places until it is finished, aborted or expires (7 hours), so with
+a key the SDK made itself and no store it is aborted instead, as before. While another
+call with the same key is starting or completing (`409 upload_in_progress` /
+`upload_completing`), the start is asked again until `uploadAnswerTimeoutMs`
+has passed. The same key with another size or type is
+`IdempotencyKeyReusedError` (422).
+
+**`complete` is never followed by an abort.** Once `complete` is sent, an
+answer that is lost (a dropped connection, a gateway error, the SDK's own
+timer) or a `409 upload_completing` is asked again (the server answers a
+repeated `complete` with its first result), every 2 to 3 seconds, until
+`uploadAnswerTimeoutMs` has passed since the first such answer, so at most
+twice that from the first send. The call then throws the last error, with the
+key: the parts stay stored, and a later call with the key, or `byKey`, finds the
+file. A refusal from `complete` (`MediaTooLongError`, a full storage) is thrown
+as it is.
+
+**On a server older than resume** (its start answers no `state`), the lane
+behaves as before: a part that keeps failing aborts the upload on the server
+(best-effort), and a call made again starts a new upload.
+
+**No "abort when the tab closes".** A page that closes mid-upload cannot send
+an authorized abort reliably (`navigator.sendBeacon` carries no
+`Authorization` header), so the SDK offers none. An upload left open frees its
+place when its token expires (7 hours from its start), and its parts are
+removed a day later; with a `resume` store, the same file uploaded again before
+then picks it up.
+
+**The storage host.** The lane sends each part from the browser straight to the
+storage host, not to the API. A page with a Content Security Policy must allow
+that host in `connect-src`, and the media bucket must allow cross-origin `PUT`
+from the page's origin. `limits()` answers it as `large.uploadOrigin` (scheme
+and host only, the same for every upload on a deployment), so a page can allow
+it before any upload.
+
+A file sent to the lane without the limits (see above) on a
 deployment without the lane throws `LargeUploadUnavailableError` (`code`
 `large_upload_unavailable`). That happens on a deployment that checks every
 upload's bytes (`status` 409) and on an older server (`status` 404). `upload`
 is not tried for such a file, because `POST /v1/upload` would refuse it
 anyway. `StorageExceededError` (413) is
-thrown when the file does not fit in the account's storage. In a browser, the
-large lane needs the storage to allow cross-origin `PUT` from the page's
-origin. The platform's own deployments allow it; a self-hosted install sets it
-up as the deployment guide describes.
+thrown when the file does not fit in the account's storage. The platform's own
+deployments allow the cross-origin `PUT`; a self-hosted install sets it up as
+the deployment guide describes.
 
 ```ts
 const result = await client.uploads.uploadLarge(file, {

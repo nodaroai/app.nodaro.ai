@@ -47,6 +47,9 @@ import { VoiceCloneInputCard } from "../input-cards/voice-clone-input-card"
 import { appCloneInputNode } from "@/lib/app-clone-inputs"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
+import { UploadLaneError } from "@/lib/upload-limits"
+import { useLocaleStore } from "@/lib/locale-store"
+import { useUploadTracker } from "@/lib/upload-tracker"
 
 const EMPTIED = { sourceAudioUrl: "", consentAudioUrl: "" }
 const REF = "https://cdn.example/me.wav"
@@ -240,5 +243,87 @@ describe("one-off clones withheld by the deployment", () => {
     expect(screen.getByTestId("clone-unavailable").textContent).toBe("One-off voice cloning isn't available on this deployment.")
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.queryByTestId("app-clone-reference")).toBeNull()
+  })
+})
+
+describe("a recording's upload: its progress, Cancel, and a failure kept with Retry", () => {
+  afterEach(() => {
+    act(() => useLocaleStore.getState().setLocale("en"))
+    useUploadTracker.setState({ uploads: {}, views: {} })
+  })
+
+  function deferred() {
+    let resolve!: (v: unknown) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+
+  async function chooseReference(card: HTMLElement, file: File) {
+    const input = within(card).getByTestId("app-clone-reference").querySelector<HTMLInputElement>('input[type="file"]')!
+    await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
+    await tick()
+  }
+
+  it("shows a progress bar with Cancel while it goes up; a failure stays with its reason and Retry, and Retry finishes it", async () => {
+    mount("text-to-speech", { replica: EMPTIED })
+    await tick()
+    const card = screen.getByTestId("app-clone-card")
+    const first = deferred()
+    uploadFile.mockReturnValueOnce(first.promise)
+
+    await chooseReference(card, wav())
+    const slot = within(card).getByTestId("app-clone-reference")
+    expect(within(slot).getByRole("progressbar", { name: /me\.wav/ })).toBeTruthy()
+    expect(within(slot).getByRole("button", { name: /^Cancel the upload of / })).toBeTruthy()
+
+    await act(async () => { first.reject(new UploadLaneError("interrupted", "me.wav")) })
+    await tick()
+    expect(within(slot).queryByRole("progressbar")).toBeNull()
+    expect(within(slot).getByRole("alert").textContent).toMatch(/interrupted/)
+    // The card's own banner stays quiet: the failure is shown where the file was picked.
+    expect(within(card).getAllByRole("alert")).toHaveLength(1)
+    expect(values().replica).toBeUndefined()
+
+    uploadFile.mockResolvedValueOnce({ url: REF, thumbnailUrl: null, assetId: null })
+    await act(async () => { fireEvent.click(within(slot).getByRole("button", { name: "Retry the upload of me.wav" })) })
+    await tick()
+    expect(uploadFile).toHaveBeenCalledTimes(2)
+    expect(values().replica).toEqual({ sourceAudioUrl: REF, consentAudioUrl: "" })
+    expect(within(card).queryByRole("alert")).toBeNull()
+  })
+
+  it("Cancel ends the upload with nothing written and nothing to report", async () => {
+    mount("text-to-speech", { replica: EMPTIED })
+    await tick()
+    const card = screen.getByTestId("app-clone-card")
+    uploadFile.mockImplementationOnce((_f: File, _u: unknown, opts: { signal: AbortSignal }) =>
+      new Promise((_res, rej) => opts.signal.addEventListener("abort", () => rej(opts.signal.reason))))
+
+    await chooseReference(card, wav())
+    await act(async () => { fireEvent.click(within(card).getByRole("button", { name: /^Cancel the upload of / })) })
+    await tick()
+    expect(within(card).queryByRole("progressbar")).toBeNull()
+    expect(within(card).queryByRole("alert")).toBeNull()
+    expect(values().replica).toBeUndefined()
+  })
+
+  it("says it in Hebrew", async () => {
+    act(() => useLocaleStore.getState().setLocale("he"))
+    mount("text-to-speech", { replica: EMPTIED })
+    await tick()
+    const card = screen.getByTestId("app-clone-card")
+    const first = deferred()
+    uploadFile.mockReturnValueOnce(first.promise)
+
+    await chooseReference(card, wav())
+    const slot = within(card).getByTestId("app-clone-reference")
+    expect(within(slot).getByRole("progressbar", { name: 'העלאה של הקובץ "me.wav"' })).toBeTruthy()
+    expect(within(slot).getByRole("button", { name: 'ביטול ההעלאה של "me.wav"' })).toBeTruthy()
+
+    await act(async () => { first.reject(new UploadLaneError("interrupted", "me.wav")) })
+    await tick()
+    expect(within(slot).getByRole("alert").textContent).toContain("נקטעה")
+    expect(within(slot).getByRole("button", { name: 'ניסיון חוזר להעלאה של "me.wav"' })).toBeTruthy()
   })
 })

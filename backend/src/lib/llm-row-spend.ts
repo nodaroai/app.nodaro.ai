@@ -33,7 +33,7 @@ export async function rowBilling(jobId: string): Promise<{ ledger?: Record<strin
 /** A served lane named in a ledger's `lanes`, for a figure recorded without per-attempt detail. */
 export function ledgerLane(ledger: Record<string, unknown> | undefined): string {
   const lanes = Array.isArray(ledger?.lanes) ? (ledger.lanes as unknown[]) : []
-  const lane = lanes.find((l) => l === "kie" || l === "direct-gemini" || l === "direct-anthropic")
+  const lane = lanes.find((l) => l === "kie" || l === "direct-gemini" || l === "direct-anthropic" || l === "alternate")
   return typeof lane === "string" ? lane : "kie"
 }
 

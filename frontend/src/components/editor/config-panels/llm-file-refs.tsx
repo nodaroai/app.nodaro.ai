@@ -1,10 +1,13 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { FileText, Loader2, X } from "lucide-react"
+import { FileText, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { UploadStatus } from "@/components/upload/upload-status"
+import { useFileUpload } from "@/hooks/use-file-upload"
 import { useT } from "@/lib/i18n"
-import { uploadFile, uploadRefusalText } from "@/lib/api"
+import { uploadRefusalText } from "@/lib/api"
+import { isUploadCancelled } from "@/lib/upload-tracker"
 import {
   LLM_REFERENCE_FILES_MAX,
   LLM_REFERENCE_FILES_MAX_TOTAL_BYTES,
@@ -34,9 +37,12 @@ export function fileRefName(url: string): string {
 export function LlmFileRefs({
   urls,
   onChange,
+  uploadId,
 }: {
   urls: readonly string[]
   onChange: (urls: string[] | undefined) => void
+  /** The place's upload id (the node's id and this list), for its progress and a failure with Retry. */
+  uploadId?: string
 }) {
   const t = useT()
   const input = useRef<HTMLInputElement>(null)
@@ -46,7 +52,8 @@ export function LlmFileRefs({
   useEffect(() => {
     latest.current = urls
   }, [urls])
-  const [busy, setBusy] = useState(false)
+  // One file goes up at a time, under one id: the pick waits while one is going up.
+  const { upload: uploadTracked, uploadId: trackedId, isUploading: busy } = useFileUpload(uploadId)
   const [error, setError] = useState<string | null>(null)
   const full = urls.length >= LLM_REFERENCE_FILES_MAX
   const mb = Math.round(LLM_REFERENCE_FILES_MAX_TOTAL_BYTES / MB)
@@ -63,14 +70,12 @@ export function LlmFileRefs({
       setError(t("txtcfg.filesTooLarge", { mb }))
       return
     }
-    setBusy(true)
     try {
-      const result = await uploadFile(file)
+      const result = await uploadTracked(file)
       set([...latest.current, result.url])
     } catch (err) {
+      if (isUploadCancelled(err)) return
       setError(uploadRefusalText(err) ?? t("txtcfg.fileUploadFailed"))
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -115,7 +120,6 @@ export function LlmFileRefs({
             }}
           />
           <Button type="button" variant="outline" size="sm" className="h-7 text-xs flex-1" disabled={busy} onClick={() => input.current?.click()}>
-            {busy ? <Loader2 className="w-3 h-3 me-1 animate-spin" /> : null}
             {busy ? t("txtcfg.uploadingFile") : t("txtcfg.uploadPdf")}
           </Button>
           <Button
@@ -133,6 +137,7 @@ export function LlmFileRefs({
           </Button>
         </div>
       )}
+      <UploadStatus uploadId={trackedId} compact />
       {error && <p className="text-[11px] text-red-500" role="alert">{error}</p>}
     </div>
   )

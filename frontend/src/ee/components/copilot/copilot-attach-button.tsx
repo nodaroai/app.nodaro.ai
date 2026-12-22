@@ -12,9 +12,10 @@
  */
 import { UploadTooLargeError } from "@/lib/upload-limits"
 import { useRef, useState } from "react"
-import { Loader2, Paperclip } from "lucide-react"
+import { Paperclip } from "lucide-react"
 import { COPILOT_KEYS as K } from "@/ee/lib/copilot/strings"
-import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { MEDIA_MENTION_KINDS, type CopilotMention } from "@/ee/lib/copilot/types"
 import { useT, type MessageKey } from "@/lib/i18n"
 
@@ -29,7 +30,8 @@ interface CopilotAttachButtonProps {
 export function CopilotAttachButton({ onAttached, disabled }: CopilotAttachButtonProps) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
-  const { upload, isUploading } = useFileUpload()
+  // Its progress with Cancel, or its failure with Retry, shows beside the button.
+  const { upload, uploadId, isUploading } = useFileUpload()
   // The KEY, resolved at render — a language switch re-words a standing error.
   const [error, setError] = useState<MessageKey | null>(null)
   // A file too large to upload says so itself (its name, its size, the limit).
@@ -42,6 +44,8 @@ export function CopilotAttachButton({ onAttached, disabled }: CopilotAttachButto
     try {
       result = await upload(file)
     } catch (err) {
+      // The person cancelled or dismissed it: nothing to tell them.
+      if (isUploadCancelled(err)) return
       // The hook has already recorded the reason; a composer is the wrong place
       // to explain a storage quota, and the library page says it properly.
       setError(K.attachFailed)
@@ -96,12 +100,9 @@ export function CopilotAttachButton({ onAttached, disabled }: CopilotAttachButto
             : "border-border text-[var(--copilot-muted)] hover:text-[var(--copilot-mention)] hover:border-[var(--copilot-strong)]"
         }`}
       >
-        {isUploading ? (
-          <Loader2 className="w-3 h-3 animate-spin" strokeWidth={2} />
-        ) : (
-          <Paperclip className="w-3 h-3" strokeWidth={2} />
-        )}
+        <Paperclip className="w-3 h-3" strokeWidth={2} />
       </button>
+      <UploadStatus uploadId={uploadId} compact className="w-48 min-w-0 shrink" />
     </>
   )
 }

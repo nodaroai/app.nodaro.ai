@@ -28,7 +28,7 @@ vi.mock("@/ee/routes/credits.js", () => ({ invalidateBalanceCache: vi.fn() }))
 // The leaf the consumers read from forwards to the mock above.
 vi.mock("@/ee/billing/balance-cache.js", async () => ({ invalidateBalanceCache: (await import("@/ee/routes/credits.js")).invalidateBalanceCache }))
 
-import { handleAutoRechargeSucceeded, handleAutoRechargeFailed } from "../provision-credits.js"
+import { handleAutoRechargeSucceeded, handleAutoRechargeFailed, handleTransactionCompleted } from "../provision-credits.js"
 
 beforeEach(() => {
   rpcResponses.clear()
@@ -54,6 +54,18 @@ describe("handleAutoRechargeSucceeded", () => {
     rpcResponses.set("grant_topup_credits_idempotent", { data: true, error: null })
     await handleAutoRechargeSucceeded({ piId: "pi_10", userId: "u1", amountReceivedCents: 1000 })
     expect(mockRpc).toHaveBeenCalledWith("grant_topup_credits_idempotent", expect.objectContaining({ p_credits: 3200, p_amount_usd: 10 }))
+  })
+
+  it("with sales tax: credits for the amount before it, the whole amount recorded as paid", async () => {
+    rpcResponses.set("grant_topup_credits_idempotent", { data: true, error: null })
+    await handleAutoRechargeSucceeded({ piId: "pi_t", userId: "u1", amountReceivedCents: 5900, taxCents: 900 })
+    expect(mockRpc).toHaveBeenCalledWith("grant_topup_credits_idempotent", expect.objectContaining({ p_credits: 16500, p_amount_usd: 59 }))
+  })
+
+  it("with sales tax, a load checkout is sized the same way", async () => {
+    rpcResponses.set("grant_topup_credits_idempotent", { data: true, error: null })
+    await handleTransactionCompleted({ transactionId: "pi_l", stripeCustomerId: null, subscriptionId: null, lineItems: [], totalAmount: 5900, taxAmount: 900, metadata: { userId: "u1", kind: "load", loadRate: "starter" } })
+    expect(mockRpc).toHaveBeenCalledWith("grant_topup_credits_idempotent", expect.objectContaining({ p_credits: 16500, p_amount_usd: 59 }))
   })
 
   it("duplicate delivery is a no-op after the claim", async () => {

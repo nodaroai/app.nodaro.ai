@@ -33,6 +33,10 @@ import { engineMessageIsRaw } from "./plugin-engine-failure.js"
  * job's detail (`providerDetailOf`).
  */
 export function userFacingMessage(err: unknown, fallback: string): string {
+  const detail = (err as { internalDetails?: unknown } | null)?.internalDetails
+  if (typeof detail === "string" && (detail === "SOURCE_CHECK_TIMEOUT" || detail.startsWith("SOURCE_CHECK_TIMEOUT | "))) {
+    return "We couldn't finish checking the source video in time. Please try again in a moment."
+  }
   return (
     laneUserMessage(err) ??
     (causedByResourceShortage(err) ? BOX_SHORTAGE_MESSAGE : undefined) ??

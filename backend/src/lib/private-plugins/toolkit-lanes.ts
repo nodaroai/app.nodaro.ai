@@ -151,6 +151,7 @@ export const LLM_MEMBER_LANES: SectionLanes<PluginLlmToolkit> = {
   isKnownModel: { exempt: "a synchronous registry lookup" },
   // A metered reading's call: the slot its side hold took ahead (every
   // metered caller makes its reading through this member).
+  remixShots: { lane: "llm", of: () => ({ provider: "alternate", model: "gpt-6.2-sol" }) },
   completeStructuredMetered: { lane: "llm", of: (req) => llmTarget({ ...req, messages: multimodalMessages(req) }), takesSlotAhead: true },
   completeStructured: { lane: "llm", of: (req: PluginLlmRequest) => llmTarget(req) },
   // The member pins the direct lane unless the caller names one.

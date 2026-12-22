@@ -2,6 +2,8 @@ import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 import { creditUnits } from "@/lib/credit-units"
+import { SalesTaxNote } from "@/components/sales-tax-note"
+import type { SalesTax } from "@/lib/sales-tax"
 import { MONO, PINK } from "./pricing-parts"
 import { checkoutPriceIdOf, cycleOf, everyPlanRunsEveryModel, planFeatureLines, priceText, type PlanFigures } from "./pricing-figures"
 
@@ -16,6 +18,8 @@ const TIER_AUDIENCE_KEY: Readonly<Record<string, MessageKey>> = {
 
 export interface PlanCardsProps {
   readonly plans: readonly PlanFigures[]
+  /** The sales tax added at checkout; undefined where none is. */
+  readonly tax?: SalesTax
   readonly recommendedPlanId: string | null
   readonly cycle: BillingCycle
   readonly signedIn: boolean
@@ -53,7 +57,7 @@ interface PlanCardProps extends PlanCardsProps {
   readonly everyModel: boolean
 }
 
-function PlanCard({ plan, everyModel, recommendedPlanId, cycle, signedIn, currentTierId, loadingTier, subLoading, plansLoading, unpricedNote, buttonLabel, onChoose, featureText }: PlanCardProps) {
+function PlanCard({ plan, tax, everyModel, recommendedPlanId, cycle, signedIn, currentTierId, loadingTier, subLoading, plansLoading, unpricedNote, buttonLabel, onChoose, featureText }: PlanCardProps) {
   const t = useT()
   const annual = cycleOf(plan, cycle) === "annual"
   // The plan the platform marks as recommended (decided on 6 December 2026: said as "Recommended", which is what the answer states).
@@ -141,6 +145,12 @@ function PlanCard({ plan, everyModel, recommendedPlanId, cycle, signedIn, curren
             : plan.yearly.savesPerYear !== null
               ? t("pricing.perYearSaveBadge", { amount: priceText(plan.yearly.price), savings: priceText(plan.yearly.savesPerYear) })
               : t("pricing.perYearBadge", { amount: priceText(plan.yearly.price) })}
+        </div>
+      )}
+      {/* What the card is charged each time: the month's price, or the whole year's. */}
+      {shown && tax && (
+        <div style={{ fontSize: 12.5, color: "var(--blg-t2)", marginTop: 6 }}>
+          <SalesTaxNote tax={tax} price={annual && plan.yearly ? plan.yearly.price : shown.price} />
         </div>
       )}
 

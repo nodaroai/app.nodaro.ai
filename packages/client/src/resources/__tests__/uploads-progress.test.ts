@@ -2,6 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient, StaticTokenAuth, NodaroError, StorageExceededError, UPLOAD_MAX_BYTES, idempotencyKeyOf } from "../../index.js"
 import type { UploadProgress, UploadResult } from "../../index.js"
 import { withoutLimits } from "../../__tests__/helpers/limits-calls.js"
+import { LANE_TIMING } from "../../upload-lane.js"
+
+// A part's retries wait (backoff); these tests are about the bytes and the timers of each try, not that wait.
+const PART_WAITS = LANE_TIMING.partRetryWaitsMs
+beforeEach(() => {
+  LANE_TIMING.partRetryWaitsMs = [0, 0]
+})
+afterEach(() => {
+  LANE_TIMING.partRetryWaitsMs = PART_WAITS
+})
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",

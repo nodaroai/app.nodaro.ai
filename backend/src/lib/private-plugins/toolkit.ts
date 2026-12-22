@@ -2719,6 +2719,10 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
     llm: withMemberSlots<PluginLlmToolkit>("llm", {
       isKnownModel: (modelId: string) => getLlmModel(modelId) !== undefined,
       completeStructuredMetered,
+      remixShots: async input => {
+        const { readRemixShots } = await import("../remix-shot-writer.js")
+        return readRemixShots({ ...input, imageUrls: structuredImageUrls(input.imageUrls) })
+      },
       // Adapts PluginLlmRequest {model, system?, prompt, maxTokens?} to
       // lib/llm-client.ts's LlmRequest and unwraps StructuredLlmOutput<T> to
       // the contract's bare Promise<T>.

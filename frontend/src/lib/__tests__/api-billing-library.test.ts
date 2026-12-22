@@ -707,57 +707,38 @@ describe("changePlan", () => {
 // ---------------------------------------------------------------------------
 
 /** The upload request itself: the server's upload limits are asked first (lib/__tests__/upload-size-check.test.ts). */
-function uploadCall(mock: ReturnType<typeof vi.fn>) {
-  return mock.mock.calls.find((call) => call[0] === "/v1/upload")!
+// The file goes up through the SDK, which sends an upload body by XMLHttpRequest
+// where there is one; these stand-ins answer fetch with real Responses.
+function answerUpload(data: Record<string, unknown>) {
+  vi.stubGlobal("XMLHttpRequest", undefined)
+  const mock = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } })),
+  )
+  vi.stubGlobal("fetch", mock)
+  return mock
 }
 
+const sentForm = (mock: ReturnType<typeof answerUpload>) =>
+  mock.mock.calls.find((call) => String(call[0]).endsWith("/v1/upload"))![1]!.body as FormData
+
 describe("uploadImage", () => {
-  const uploadResponse = {
-    data: {
-      url: "https://r2/file.png",
-      thumbnailUrl: null,
-      assetId: "a1",
-      category: "image",
-      filename: "f.png",
-      mimeType: "image/png",
-      sizeBytes: 1024,
-      metadata: null,
-      r2Key: "key",
-    },
-  }
+  const stored = { url: "https://r2/file.png", thumbnailUrl: null, assetId: "a1", category: "image", filename: "f.png", mimeType: "image/png", sizeBytes: 1024, metadata: null, r2Key: "key" }
 
   it("converts Blob to File and uploads, returning { url }", async () => {
     noSession()
-    const mock = mockFetchJson(uploadResponse)
-    vi.stubGlobal("fetch", mock)
-
-    const blob = new Blob(["pixels"], { type: "image/png" })
-    const result = await uploadImage(blob, "u-img")
-
-    expect(mock).toHaveBeenCalledWith(
-      "/v1/upload",
-      expect.objectContaining({ method: "POST" }),
-    )
-    const formData = uploadCall(mock)[1].body as FormData
-    expect(formData).toBeInstanceOf(FormData)
-    const file = formData.get("file") as File
+    const mock = answerUpload(stored)
+    const result = await uploadImage(new Blob(["pixels"], { type: "image/png" }), "u-img")
+    const file = sentForm(mock).get("file") as File
     expect(file).toBeInstanceOf(File)
     expect(file.name).toBe("crop.png")
-    expect(formData.get("userId")).toBe("u-img")
     expect(result).toEqual({ url: "https://r2/file.png" })
   })
 
   it("passes File directly without conversion", async () => {
     noSession()
-    const mock = mockFetchJson(uploadResponse)
-    vi.stubGlobal("fetch", mock)
-
-    const file = new File(["data"], "photo.jpg", { type: "image/jpeg" })
-    const result = await uploadImage(file, "u-img2")
-
-    const formData = uploadCall(mock)[1].body as FormData
-    const uploadedFile = formData.get("file") as File
-    expect(uploadedFile.name).toBe("photo.jpg")
+    const mock = answerUpload(stored)
+    const result = await uploadImage(new File(["data"], "photo.jpg", { type: "image/jpeg" }), "u-img2")
+    expect((sentForm(mock).get("file") as File).name).toBe("photo.jpg")
     expect(result).toEqual({ url: "https://r2/file.png" })
   })
 })
@@ -767,60 +748,14 @@ describe("uploadImage", () => {
 // ---------------------------------------------------------------------------
 
 describe("uploadAudio", () => {
-  it("uploads audio file and returns { url }", async () => {
+  it("uploads audio file and returns { url }; the server stores it for the signed-in account (no account id in the form)", async () => {
     noSession()
-    const mock = mockFetchJson({
-      data: {
-        url: "https://r2/audio.mp3",
-        thumbnailUrl: null,
-        assetId: "a2",
-        category: "audio",
-        filename: "track.mp3",
-        mimeType: "audio/mpeg",
-        sizeBytes: 2048,
-        metadata: null,
-        r2Key: "audio-key",
-      },
-    })
-    vi.stubGlobal("fetch", mock)
-
-    const file = new File(["audio-data"], "track.mp3", { type: "audio/mpeg" })
-    const result = await uploadAudio(file, "u-aud")
-
-    expect(mock).toHaveBeenCalledWith(
-      "/v1/upload",
-      expect.objectContaining({ method: "POST" }),
-    )
-    const formData = uploadCall(mock)[1].body as FormData
-    expect(formData.get("userId")).toBe("u-aud")
+    const mock = answerUpload({ url: "https://r2/audio.mp3", thumbnailUrl: null, assetId: "a2", category: "audio", filename: "track.mp3", mimeType: "audio/mpeg", sizeBytes: 2048, metadata: null, r2Key: "audio-key" })
+    const result = await uploadAudio(new File(["audio-data"], "track.mp3", { type: "audio/mpeg" }), "u-aud")
+    const form = sentForm(mock)
+    expect((form.get("file") as File).name).toBe("track.mp3")
+    expect(form.get("userId")).toBeNull()
     expect(result).toEqual({ url: "https://r2/audio.mp3" })
-  })
-
-  it("uses getCurrentUserId when userId is not provided", async () => {
-    mockGetSession.mockResolvedValue({
-      data: { session: { access_token: "tok-a", user: { id: "auto-uid" } } },
-    })
-    const mock = mockFetchJson({
-      data: {
-        url: "https://r2/audio2.mp3",
-        thumbnailUrl: null,
-        assetId: "a3",
-        category: "audio",
-        filename: "f.mp3",
-        mimeType: "audio/mpeg",
-        sizeBytes: 512,
-        metadata: null,
-        r2Key: "k2",
-      },
-    })
-    vi.stubGlobal("fetch", mock)
-
-    const file = new File(["data"], "song.mp3", { type: "audio/mpeg" })
-    const result = await uploadAudio(file)
-
-    const formData = uploadCall(mock)[1].body as FormData
-    expect(formData.get("userId")).toBe("auto-uid")
-    expect(result).toEqual({ url: "https://r2/audio2.mp3" })
   })
 })
 

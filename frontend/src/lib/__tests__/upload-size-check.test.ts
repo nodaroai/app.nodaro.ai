@@ -9,9 +9,43 @@ vi.mock("@/lib/supabase", () => ({
   }),
 }))
 
+// The file itself goes up through the SDK (lib/sdk-upload.ts), the real one,
+// whose requests reach the same stand-in routes through the app client's
+// fetch: the global one is the editor's own (its limits read), counted apart.
+// Each test has its own client options, so the SDK client (and the limits it
+// keeps) is a new one per test.
+const sdk = vi.hoisted(() => ({
+  handler: (_path: string): Promise<Response> => Promise.reject(new TypeError("no routes")),
+  calls: [] as string[],
+  options: {} as Record<string, unknown>,
+}))
+vi.mock("@/lib/nodaro-client", async (importOriginal) => {
+  const actual = await importOriginal<object>()
+  return {
+    ...actual,
+    get NODARO_CLIENT_OPTIONS() {
+      return sdk.options
+    },
+  }
+})
+
+function freshSdkOptions(): Record<string, unknown> {
+  return {
+    baseUrl: "",
+    auth: { getToken: () => Promise.resolve("session-token") },
+    fetch: (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]!
+      sdk.calls.push(path)
+      return sdk.handler(path)
+    },
+  }
+}
+
 import {
   StorageExceededError,
   UPLOAD_LIMITS_FAILURE_MEMORY_MS,
+  isFinalUploadFailure,
   getUploadLimits,
   planUpload,
   uploadFailureText,
@@ -20,6 +54,7 @@ import {
 } from "../api"
 import {
   MAY_BE_TOO_LARGE_UNCHECKED_BYTES,
+  UploadLaneError,
   UploadNotSentError,
   UploadRefusedError,
   UploadTooLargeError,
@@ -61,22 +96,38 @@ function fileOf(name: string, type: string, size: number): File {
 const UPLOADED = { data: { url: "https://cdn/f", thumbnailUrl: null, assetId: "a1", category: "video", filename: "f", mimeType: "video/mp4", sizeBytes: 1, metadata: null, r2Key: "k" } }
 
 function json(body: unknown, status = 200) {
-  return { ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) } as unknown as Response
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }
 
-/** fetch stand-in: the limits route and the upload route answer separately. */
-function routes({ limits, upload }: { limits: () => Promise<Response>; upload?: () => Promise<Response> }) {
-  return vi.fn((url: string) => {
-    if (url === "/v1/uploads/limits") return limits()
+/**
+ * fetch stand-in: the limits route and the upload route answer separately.
+ * Returned for the editor's own requests; the SDK's reach the same routes.
+ */
+function routes({ limits, upload, sdkLimits }: { limits: () => Promise<Response>; upload?: () => Promise<Response>; sdkLimits?: () => Promise<Response> }) {
+  const handle = (url: string, own = limits): Promise<Response> => {
+    if (url === "/v1/uploads/limits") return own()
     if (url === "/v1/upload") return (upload ?? (() => Promise.resolve(json(UPLOADED))))()
+    // A lookup of a lost answer by its key: nothing reaches the server either.
+    if (url.startsWith("/v1/uploads/by-key/")) return Promise.reject(new TypeError("Failed to fetch"))
     throw new Error(`unexpected fetch ${url}`)
-  })
+  }
+  sdk.handler = (url) => handle(url, sdkLimits ?? limits)
+  sdk.calls.length = 0
+  sdk.options = freshSdkOptions()
+  return vi.fn((url: string) => handle(url))
 }
 
-const sentUploads = (fetchMock: ReturnType<typeof routes>) => fetchMock.mock.calls.filter(([url]) => url === "/v1/upload").length
+/** Uploads sent (by the SDK); the editor never sends a file itself. */
+const sentUploads = (fetchMock: ReturnType<typeof routes>) =>
+  sdk.calls.filter((url) => url === "/v1/upload").length + fetchMock.mock.calls.filter(([url]) => url === "/v1/upload").length
+/** The editor's own reads of the limits (the SDK reads them for itself too, once per client). */
 const limitRequests = (fetchMock: ReturnType<typeof routes>) => fetchMock.mock.calls.filter(([url]) => url === "/v1/uploads/limits").length
 
 beforeEach(() => {
+  // The SDK sends an upload body by XMLHttpRequest where there is one; these
+  // stand-in routes answer fetch, so it is taken away (lib/__tests__/sdk-upload.test.ts
+  // sends through XMLHttpRequest to real local servers).
+  vi.stubGlobal("XMLHttpRequest", undefined)
   queryClient.clear()
   useLocaleStore.setState({ locale: "en" })
 })
@@ -119,7 +170,10 @@ describe("directUploadCheck", () => {
 describe("parseUploadLimits", () => {
   it("drops a kind with a malformed limit instead of refusing on it", () => {
     const limits = parseUploadLimits({ data: { direct: { video: { maxBytes: "95", mimeTypes: ["video/mp4"] }, image: { maxBytes: 0, mimeTypes: [] }, audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } } } })
-    expect(limits).toEqual({ direct: { audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } } })
+    expect(limits).toEqual({
+      direct: { audio: { maxBytes: 5 * MIB, mimeTypes: ["audio/mpeg"] } },
+      large: { available: false, kinds: [], maxBytes: 0, thresholdBytes: null },
+    })
   })
 
   it("is null for an answer of another shape", () => {
@@ -248,7 +302,8 @@ describe("uploadFile checks the file before sending it", () => {
 
   it("asks once for uploads that start together, and keeps the answer for the next", async () => {
     let answer: (r: Response) => void = () => undefined
-    const fetchMock = routes({ limits: () => new Promise<Response>((resolve) => { answer = resolve }) })
+    const pending = new Promise<Response>((resolve) => { answer = resolve })
+    const fetchMock = routes({ limits: () => pending.then((r) => r.clone()) })
     vi.stubGlobal("fetch", fetchMock)
 
     const together = Promise.all([
@@ -260,7 +315,6 @@ describe("uploadFile checks the file before sending it", () => {
     answer(json(LOWERED))
     await together
     await uploadFile(fileOf("d.mp4", "video/mp4", MIB))
-
     expect(limitRequests(fetchMock)).toBe(1)
     expect(sentUploads(fetchMock)).toBe(4)
   })
@@ -269,7 +323,8 @@ describe("uploadFile checks the file before sending it", () => {
     const limits = vi.fn<() => Promise<Response>>()
       .mockResolvedValueOnce(json({ error: { code: "internal_error" } }, 500))
       .mockResolvedValueOnce(json(LOWERED))
-    const fetchMock = routes({ limits })
+    // The SDK's own read fails too: the file goes up unchecked, and the server decides.
+    const fetchMock = routes({ limits, sdkLimits: () => Promise.resolve(json({ error: { code: "internal_error" } }, 500)) })
     vi.stubGlobal("fetch", fetchMock)
     const start = Date.now()
     const now = vi.spyOn(Date, "now").mockReturnValue(start)
@@ -415,5 +470,47 @@ describe("an upload that got no answer", () => {
     await expect(uploadFile(fileOf("clip.mp4", "video/mp4", MAY_BE_TOO_LARGE_UNCHECKED_BYTES))).rejects.toThrow(
       "clip.mp4 could not be sent. Check your connection and try again.",
     )
+  })
+})
+
+describe("which failures offer a Retry", () => {
+  it("offers it only where trying again can change the outcome", () => {
+    const file = "clip.mp4"
+    const retryable: unknown[] = [
+      new UploadNotSentError(file),
+      new UploadLaneError("interrupted", file),
+      new UploadLaneError("interruptedRetry", file),
+      new UploadLaneError("busy", file),
+      new UploadLaneError("inProgress", file),
+      new UploadRefusedError("x", 0),
+      new UploadRefusedError("x", 408),
+      new UploadRefusedError("x", 429),
+      new UploadRefusedError("x", 500),
+      new UploadRefusedError("x", 503),
+    ]
+    const final: unknown[] = [
+      new UploadTooLargeError({ fileName: file, sizeBytes: 2, limitBytes: 1, kind: "video" }),
+      new StorageExceededError("full", 1, 1, 0, "free"),
+      new UploadRefusedError("Unsupported file type: video/x-matroska", 400),
+      new UploadRefusedError("Not allowed", 401),
+      new UploadRefusedError("Not allowed", 403),
+      new UploadRefusedError("Refused by policy", 422),
+      new UploadLaneError("unavailable", file),
+      new UploadLaneError("tooManyOpen", file),
+      new UploadLaneError("tooLong", file),
+      new Error("anything else"),
+    ]
+    for (const err of retryable) expect([String(err), isFinalUploadFailure(err)]).toEqual([String(err), false])
+    for (const err of final) expect([String(err), isFinalUploadFailure(err)]).toEqual([String(err), true])
+  })
+
+  it("carries the answer's status on a worded refusal of the one-request route", async () => {
+    vi.stubGlobal("fetch", routes({
+      limits: () => Promise.resolve(json(LOWERED)),
+      upload: () => Promise.resolve(json({ error: { code: "validation_error", message: "Unsupported file type: video/x-matroska" } }, 400)),
+    }))
+    const err = await uploadFile(fileOf("clip.mkv", "video/mp4", MIB)).catch((e: unknown) => e)
+    expect(err).toMatchObject({ status: 400 })
+    expect(isFinalUploadFailure(err)).toBe(true)
   })
 })

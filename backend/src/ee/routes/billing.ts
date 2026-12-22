@@ -38,6 +38,7 @@ import { readLiveOrClaimedSubscriptions, readStoredTier } from "../billing/downg
 import { runtimeSurfaceProfile } from "../../lib/surface-profile.js"
 import { deploymentPayerId, payerCoverage } from "../../lib/deployment-payer.js"
 import { byNewest, invoiceDocument, paymentMethodView, receiptDocument, type PurchaseRow } from "../billing/billing-documents.js"
+import { readSalesTax } from "../billing/sales-tax.js"
 import { ensureUserStripeCustomer, stripeCustomerIdOf } from "../billing/stripe-customer.js"
 import { grantPaidPlanChange, invoicePriceLines, notePlanCreditPeak } from "../billing/plan-change-credits.js"
 import { billingCheckoutStatusRoutes } from "./billing-checkout-status.js"
@@ -464,6 +465,8 @@ export async function billingRoutes(app: FastifyInstance) {
       const plan = checkoutMode === "subscription" ? ON_SALE_PRICE_TO_PLAN[priceId] : undefined
       const firstMonth = plan ? await firstMonthFor(userId, plan.plan, plan.interval) : null
 
+      // Read (and kept) before the replaced page is expired: a tax that cannot be read leaves that one usable.
+      await readSalesTax()
       const notReplaced = expireFirst === null ? null : await finishReplacement(userId, expireFirst)
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 
@@ -568,6 +571,8 @@ export async function billingRoutes(app: FastifyInstance) {
         return { success_url: successUrl, cancel_url: cancelUrl }
       }
 
+      // Read (and kept) before the replaced page is expired: a tax that cannot be read leaves that one usable.
+      await readSalesTax()
       const notReplaced = expireFirst === null ? null : await finishReplacement(userId, expireFirst)
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 

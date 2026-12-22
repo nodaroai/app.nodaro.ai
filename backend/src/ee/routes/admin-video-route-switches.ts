@@ -47,6 +47,7 @@ import { readSettingsRowValue, updateSettingsRow } from "../../lib/video-route-p
 import { DEFAULT_RUNTIME_ENV } from "../../lib/runtime-env.js"
 import { listEngineEnvironments } from "../lib/engine-environments.js"
 import { requireAdmin } from "../middleware/require-admin.js"
+import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { audit } from "./admin-trends-lifecycle.js"
 
 /** Every save of the switches is filed under this fixed id (their own, beside the routing policy's). */
@@ -162,7 +163,7 @@ export function registerVideoRouteSwitchesRoutes(app: FastifyInstance): void {
     }
   })
 
-  app.put("/v1/admin/video-routes/switches", { preHandler: requireAdmin }, async (req, reply) => {
+  app.put("/v1/admin/video-routes/switches", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const parsed = putBody.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     let stored: { taskTypes: VideoRouteTaskTypes; retry: VideoRouteRetry }

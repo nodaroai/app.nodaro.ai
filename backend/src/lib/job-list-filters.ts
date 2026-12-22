@@ -42,6 +42,7 @@ import { CHILD_JOB_COLUMN, TRASHED_JOB_COLUMN } from "./public-job-data.js"
 import { NO_PROJECT } from "./generation-sessions-schemas.js"
 
 export interface JobListFilters {
+  readonly videoHistory?: "video" | "remake" | "both"
   readonly statuses?: readonly JobStatus[]
   readonly types?: readonly string[]
   readonly origin?: string
@@ -62,7 +63,7 @@ const LIVE_LINK_SESSION = "live_session"
 const LIVE_LINK_SESSION_EMBED = `${LIVE_LINK_SESSION}:generation_sessions!session_items_session_id_fkey`
 
 /** The most values one list filter takes. */
-export const MAX_JOB_LIST_FILTER_VALUES = 20
+export const MAX_JOB_LIST_FILTER_VALUES = 50
 
 /**
  * A query value given once, repeated (`type=a&type=b`, which Fastify parses
@@ -84,6 +85,7 @@ function listParam<T extends string>(item: z.ZodType<T, string>) {
 }
 
 const jobListQuerySchema = z.object({
+  videoHistory: z.enum(["video", "remake", "both"]).optional(),
   status: listParam(z.enum(JOB_STATUSES)).optional(),
   type: listParam(z.string().max(100)).optional(),
   origin: z.string().max(100).optional(),
@@ -93,6 +95,10 @@ const jobListQuerySchema = z.object({
   projectId: z.union([z.literal(NO_PROJECT), z.string().uuid()]).optional(),
   inSession: z.enum(["true", "false"]).optional(),
 })
+  .refine(q => !q.videoHistory || (q.inSession !== "true" && !!q.type?.length && q.type.every(t => /^[a-z0-9_-]+$/i.test(t))), {
+    message: "videoHistory requires a list of type slugs and cannot be combined with inSession=true",
+    path: ["videoHistory"],
+  })
   // A project's jobs are in a session by definition: "in this project and in
   // no session" asks for nothing, so it is refused rather than answered empty.
   .refine((q) => !(q.projectId && q.inSession === "false"), {
@@ -110,6 +116,7 @@ export function parseJobListQuery(query: unknown): ParsedJobListQuery {
   return {
     success: true,
     data: {
+      ...(parsed.data.videoHistory ? { videoHistory: parsed.data.videoHistory } : {}),
       ...(status && status.length > 0 ? { statuses: status } : {}),
       ...(type && type.length > 0 ? { types: type } : {}),
       ...(origin ? { origin } : {}),
@@ -134,7 +141,12 @@ export function jobListFilterSelect(filters: JobListFilters): string {
   if (filters.rating === "unrated") embeds.push(`${RATINGS_EMBED}(rating)`)
   else if (filters.rating) embeds.push(`${RATINGS_EMBED}!inner(rating)`)
   // A project (or none) needs the link's session; in-session needs the link alone.
-  if (filters.projectId) embeds.push(`${LIVE_LINK_EMBED}!inner(session_id, ${LIVE_LINK_SESSION_EMBED}!inner(project_id))`)
+  if (filters.videoHistory && filters.projectId === NO_PROJECT) {
+    // The first join tests General membership. The second distinguishes an
+    // unfiled result from one filed exclusively in a named project.
+    embeds.push(`${LIVE_LINK_EMBED}(session_id, ${LIVE_LINK_SESSION_EMBED}!inner(project_id))`, "any_link:session_items!session_items_job_id_fkey(session_id)")
+  } else if (filters.videoHistory && !filters.projectId) embeds.push(`${LIVE_LINK_EMBED}(session_id)`)
+  else if (filters.projectId) embeds.push(`${LIVE_LINK_EMBED}!inner(session_id, ${LIVE_LINK_SESSION_EMBED}!inner(project_id))`)
   else if (filters.inSession === true) embeds.push(`${LIVE_LINK_EMBED}!inner(session_id)`)
   else if (filters.inSession === false) embeds.push(`${LIVE_LINK_EMBED}(session_id)`)
   return embeds.map((embed) => `, ${embed}`).join("")
@@ -142,6 +154,7 @@ export function jobListFilterSelect(filters: JobListFilters): string {
 
 /** The slice of the PostgREST filter builder the filters use. */
 type JobListFilterable<Q> = {
+  or: (expression: string) => Q
   eq: (column: string, value: string) => Q
   in: (column: string, values: readonly string[]) => Q
   is: (column: string, value: null) => Q
@@ -163,7 +176,20 @@ export function applyJobListFilters<Q extends JobListFilterable<Q>>(query: Q, fi
   let out = query.is(CHILD_JOB_COLUMN, null).is(TRASHED_JOB_COLUMN, null)
   const { statuses, types, origin, sources, favorited, rating, projectId, inSession } = filters
   if (statuses && statuses.length > 0) out = statuses.length === 1 ? out.eq("status", statuses[0]!) : out.in("status", statuses)
-  if (types && types.length > 0) {
+  if (filters.videoHistory) {
+    // Validate at interpolation too: the OR grammar accepts operators and
+    // nested groups. Only slugs belong in the type list.
+    if (!types?.length || types.some(t => !/^[a-z0-9_-]+$/i.test(t))) throw new Error("Invalid video history types")
+    const external = "source.in.(mcp,api,sdk,cli),status.eq.completed,output_data->>videoUrl.not.is.null"
+    out = out.or(`and(live_link.not.is.null,input_data->>type.in.(${types.join(",")})),and(${external})`)
+    if (projectId === NO_PROJECT) out = out.is("any_link.removed_at", null).or("live_link.not.is.null,any_link.is.null")
+    const type = "input_data->>type"
+    const origin = "input_data->>origin"
+    if (filters.videoHistory === "remake") out = out.or(`${type}.eq.cast-swap,${origin}.eq.video-remake`)
+    if (filters.videoHistory === "video") {
+      out = out.or(`${type}.is.null,${type}.neq.cast-swap`).or(`${origin}.is.null,${origin}.neq.video-remake`)
+    }
+  } else if (types && types.length > 0) {
     out = types.length === 1 ? out.filter("input_data->>type", "eq", types[0]!) : out.in("input_data->>type", types)
   }
   if (origin) out = out.filter("input_data->>origin", "eq", origin)
@@ -178,7 +204,7 @@ export function applyJobListFilters<Q extends JobListFilterable<Q>>(query: Q, fi
     if (rating === "unrated") out = out.is("job_ratings", null)
   }
   // Only LIVE links join: a removed one is in the Trash, not "in" the session.
-  if (projectId || inSession !== undefined) out = out.is(`${LIVE_LINK}.removed_at`, null)
+  if (filters.videoHistory || projectId || inSession !== undefined) out = out.is(`${LIVE_LINK}.removed_at`, null)
   if (projectId === NO_PROJECT) out = out.is(`${LIVE_LINK}.${LIVE_LINK_SESSION}.project_id`, null)
   else if (projectId) out = out.eq(`${LIVE_LINK}.${LIVE_LINK_SESSION}.project_id`, projectId)
   // General: no live link at all (the anti-join).
@@ -188,9 +214,10 @@ export function applyJobListFilters<Q extends JobListFilterable<Q>>(query: Q, fi
 
 /** A listed row without the embeds the filters joined (they are a filtering detail, never output). */
 export function withoutFilterEmbeds<T extends object>(row: T): T {
-  const { gallery_favorites: _favorites, job_ratings: _ratings, live_link: _link, ...rest } = row as T & {
+  const { gallery_favorites: _favorites, job_ratings: _ratings, live_link: _link, any_link: _any, ...rest } = row as T & {
     gallery_favorites?: unknown
     job_ratings?: unknown
+    any_link?: unknown
     live_link?: unknown
   }
   return rest as T

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SalesTaxNote } from "@/components/sales-tax-note"
 import { useT } from "@/lib/i18n"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { loadTermsOf } from "@/ee/lib/load-terms"
@@ -156,6 +157,7 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
                 {t("billingAdmin.cardQuote", { credits: quote.toLocaleString() })}
               </span>
             )}
+            {parsedAmount !== null && <SalesTaxNote tax={plans?.tax} price={parsedAmount} className="text-sm text-muted-foreground" />}
           </div>
 
           {/* Separately labelled facts, never one sentence: they invert around

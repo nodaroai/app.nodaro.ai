@@ -215,10 +215,34 @@ same headers, authorization and errors, so a custom `fetch` given to
 `createClient` is not called for it (only for the short limits read before it).
 In Node `onProgress` is called once, at the end. Reaching `total` means every
 byte was sent, not that the file was accepted: the upload is done when the
-promise resolves. `uploadLarge(file, { onProgress, signal })` takes a file of
-any size, its `onProgress(sentBytes, totalBytes)` counted across every part: a
-video or audio file over the deployment's direct limit goes straight to storage
-in parts.
+promise resolves. Where the deployment sends `large.thresholdBytes`, a video
+or audio file over it, or over its direct limit, goes straight to storage in
+parts (the large-upload lane), and `onProgress` counts every part; without it,
+`upload` refuses a file over its direct limit, as before.
+`uploadLarge(file, { onProgress, signal })` sends a video or audio file over its
+direct limit through the lane wherever it is open, its
+`onProgress(sentBytes, totalBytes)` counted across every part, and also sends a
+file over 500 MB through the lane on a server too old to send its limits.
+
+The lane sends the file's parts from the browser straight to the storage host:
+the media bucket must allow `PUT` from the page's origin, and a page with a
+Content Security Policy must allow the host in `connect-src`.
+`uploads.limits()` names it as `large.uploadOrigin` (scheme and host only).
+
+On the lane, the start carries the upload's `Idempotency-Key`, so a call made
+again with the same key and file sends only the parts storage does not hold
+yet, and returns the stored file once it is complete. A part that fails is
+tried twice more (after 1 s, then 4 s); one that keeps failing leaves the
+upload open when it can be resumed (your own `idempotencyKey`, or a `resume`
+store; it then holds one of the account's 12 open-upload places until it
+expires), else it is aborted, and the error carries the key. Once `complete` is
+sent the upload is never aborted: a lost answer is asked again within
+`uploadAnswerTimeoutMs`. Aborting `signal` while parts go up aborts the upload
+on the server (best-effort). To resume after a page reload, pass
+`resume: webStorageResume(sessionStorage)`: only the key is kept, under the
+file's name, size, last-modified time and a digest of its first and last
+64 KiB (prefer `sessionStorage`: tabs sharing a `localStorage` would share a
+file's key).
 
 `uploads.limits()` reads the deployment's limits (`GET /v1/uploads/limits`:
 per kind of file, the largest one a direct upload takes, and the large lane's).

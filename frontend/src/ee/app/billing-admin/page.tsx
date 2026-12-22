@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom"
 import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SalesTaxNote } from "@/components/sales-tax-note"
 import { useT } from "@/lib/i18n"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { loadTermsOf } from "@/ee/lib/load-terms"
@@ -423,6 +424,7 @@ function CardBlock({ overview }: { overview: DeploymentBillingOverview }) {
             {t("billingAdmin.cardQuote", { credits: formatNumber(quote) })}
           </span>
         )}
+        {quote !== null && parsed !== null && <SalesTaxNote tax={plans?.tax} price={parsed} className="text-sm text-muted-foreground" />}
       </div>
       {terms && (
         <p className="mt-2 text-xs text-muted-foreground">

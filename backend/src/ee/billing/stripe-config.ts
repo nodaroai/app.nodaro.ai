@@ -25,12 +25,17 @@ const GEMINI_OMNI_12_4K_COMPOSITES: readonly string[] = (VIDEO_DURATION_TIERS["g
 
 /**
  * Every price id below comes from the deployment's Stripe catalogue
- * (stripe-catalog.ts): the live one, id for id, unless the deployment runs on a
- * test-mode key with a test catalogue of its own (a staging environment).
+ * (stripe-catalog.ts): the live one, id for id, unless the deployment charges
+ * through a Stripe account of its own (STRIPE_CATALOG) or runs on a test-mode
+ * key with a test catalogue of its own (a staging environment).
  * Read from the environment, not `config`: this module is imported by tests
  * that mock `config` with only the helpers they need.
  */
-const CATALOG = resolveStripeCatalog({ secretKey: process.env.STRIPE_SECRET_KEY, testCatalog: process.env.STRIPE_TEST_CATALOG })
+const CATALOG = resolveStripeCatalog({
+  secretKey: process.env.STRIPE_SECRET_KEY,
+  testCatalog: process.env.STRIPE_TEST_CATALOG,
+  liveCatalog: process.env.STRIPE_CATALOG,
+})
 
 export const STRIPE_PRODUCTS: StripeProducts = CATALOG.products
 

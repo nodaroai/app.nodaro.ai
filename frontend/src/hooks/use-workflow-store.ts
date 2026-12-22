@@ -426,6 +426,13 @@ export interface WorkflowState {
    */
   readonly dirtyEpoch: number
   readonly loadGeneration: number
+  /**
+   * Advances each time another workflow is opened or the open one is closed
+   * (`loadWorkflow`, `clearWorkflow`) — never on a save or a remote update of
+   * the same workflow. Work started for one workflow (an upload that lands
+   * later) checks it to drop its result: node ids repeat across workflows.
+   */
+  readonly openGeneration: number
   readonly saveStatus: SaveStatus
   readonly saveError: string | null
   /**
@@ -1180,6 +1187,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
   needsAutoLayout: false,
   setNeedsAutoLayout: (v) => set({ needsAutoLayout: v }),
   loadGeneration: 0,
+  openGeneration: 0,
   nodeIdMoves: [],
   saveStatus: "idle" as SaveStatus,
   saveError: null,
@@ -2758,6 +2766,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       saveRefusedFor: null,
       needsAutoLayout: positioned.filledCount > 0,
       loadGeneration: state.loadGeneration + 1,
+      openGeneration: state.openGeneration + 1,
       // A swap's id moves belong to the graph they were made on.
       nodeIdMoves: [],
       saveStatus: "idle" as SaveStatus,
@@ -2788,6 +2797,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       selectedNodeId: null,
       isDirty: false,
       loadGeneration: state.loadGeneration + 1,
+      openGeneration: state.openGeneration + 1,
       // A swap's id moves belong to the graph they were made on.
       nodeIdMoves: [],
       saveStatus: "idle" as SaveStatus,

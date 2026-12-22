@@ -19,6 +19,7 @@ import { clientAddress } from "../lib/client-address.js"
 import { ACCESS_BLOCKED_BODY, isUserBlocked } from "../lib/access-blocks.js"
 import { SSO_APP_METADATA_KEY } from "../lib/sso-linking.js"
 import { markHostRequest } from "../lib/job-submission-context.js"
+import { isOperatorSession } from "../lib/operators-only.js"
 import { appTokenScopes } from "../lib/app-token-scopes.js"
 import { isMissingColumnError } from "../lib/postgrest-errors.js"
 
@@ -866,7 +867,9 @@ export function registerAuthHook(app: FastifyInstance): void {
         const marker = (data.user.app_metadata as Record<string, unknown> | undefined)?.[
           SSO_APP_METADATA_KEY
         ]
-        if (!marker) {
+        // Without a payer nobody else could reach the operator routes, which
+        // refuse a marked account: a named operator's own session is let in.
+        if (!marker && !(deploymentPayerId() === null && (await operatorSignedIn(data.user)))) {
           if (isPublic) return
           reply.status(403).send({
             error: {
@@ -904,6 +907,29 @@ export function registerAuthHook(app: FastifyInstance): void {
   // Runs right after the resolution above, for every request it let through
   // (Fastify skips the rest of the chain once a hook has answered).
   app.addHook("preHandler", refuseBlockedCaller)
+}
+
+/**
+ * `isOperatorSession` with the account's stored role; the role is read only for
+ * a confirmed address the host names. An unreadable role is a no.
+ *
+ * Never an account another sign-in reaches: one that still carries the
+ * `user_metadata` copy of the SSO mark, by which the SSO sign-in takes it as
+ * linked (lib/sso-linking.ts), or one Supabase signs in by anything but email.
+ */
+async function operatorSignedIn(user: {
+  readonly id: string
+  readonly email?: string | null
+  readonly email_confirmed_at?: string | null
+  readonly app_metadata?: Record<string, unknown>
+  readonly user_metadata?: Record<string, unknown>
+}): Promise<boolean> {
+  if (user.user_metadata?.[SSO_APP_METADATA_KEY]) return false
+  const providers = user.app_metadata?.providers
+  if (Array.isArray(providers) && providers.some((provider) => provider !== "email")) return false
+  if (!isOperatorSession(user, "admin")) return false
+  const { data } = await supabase.from("profiles").select("role").eq("id", user.id).single()
+  return isOperatorSession(user, (data?.role as string | undefined) ?? null)
 }
 
 /**

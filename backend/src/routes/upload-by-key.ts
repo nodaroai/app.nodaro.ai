@@ -6,20 +6,27 @@ import {
   IDEMPOTENCY_KEY_PATTERN,
   IDEMPOTENCY_TIMING,
   INVALID_KEY_BODY,
+  answered,
   inProgressBody,
   keyReusedBody,
   peekKeyState,
   readKeyedUpload,
   uploadAssetIdForKey,
 } from "../lib/upload-idempotency.js"
+import { peekStartKey } from "../lib/large-upload-start-key.js"
+import { peekCompletion } from "../lib/large-upload-claim.js"
+import { verifyLargeUploadToken } from "../lib/large-upload-token.js"
 
 /**
- * GET /v1/uploads/by-key/:key: what became of a `POST /v1/upload` sent with
- * this `Idempotency-Key` (lib/upload-idempotency.ts), so a client whose answer
- * was cut can ask without sending the file again.
+ * GET /v1/uploads/by-key/:key: what became of an upload sent with this
+ * `Idempotency-Key` — through `POST /v1/upload` (lib/upload-idempotency.ts) or
+ * the large-upload lane (`POST /v1/uploads/large/start`, which records the
+ * file under the same id) — so a client whose answer was cut can ask without
+ * sending the file again.
  *
  *   200 `{ data }`               the file is stored: the upload's own answer;
- *   409 `upload_in_progress`     the first request is still running (`Retry-After`);
+ *   409 `upload_in_progress`     the first request is still running, or the
+ *                                lane is completing the key's upload (`Retry-After`);
  *   404 `not_found`              no file is stored under the key (never sent, refused,
  *                                failed, or no longer available): send it again;
  *   422 `idempotency_key_reused` with `?sentBytes=N`, the file stored under the key
@@ -63,9 +70,10 @@ openApiRegistry.registerPath({
   method: "get",
   path: "/v1/uploads/by-key/{key}",
   description:
-    "What became of a `POST /v1/upload` sent with this `Idempotency-Key`: the stored file (the upload's own answer), " +
-    "`409 upload_in_progress` while the first request is still running (ask again after `Retry-After` seconds), " +
-    "or `404` when no file is stored under the key (send it again). Only the caller's own keys. " +
+    "What became of an upload sent with this `Idempotency-Key`, through `POST /v1/upload` or the large-upload lane " +
+    "(`POST /v1/uploads/large/start`): the stored file (the upload's own answer), " +
+    "`409 upload_in_progress` while the first request is still running or the lane is completing the upload (ask again after `Retry-After` seconds), " +
+    "or `404` when no file is stored under the key (send it again; a large upload still open resumes when started again with the key). Only the caller's own keys. " +
     "With `sentBytes` (the size of the file you sent with the key), a stored file of another size is answered " +
     "`422 idempotency_key_reused` instead: the key carried a different file.",
   security: [{ bearerAuth: [] }],
@@ -81,6 +89,24 @@ openApiRegistry.registerPath({
 })
 
 const NOT_FOUND = { error: { code: "not_found", message: "No upload with this Idempotency-Key is stored." } } as const
+
+/**
+ * Whether the large-upload lane is finishing the upload the key opened (or
+ * opening it): a client that reloaded holds no token to ask with. False when
+ * Redis cannot say.
+ */
+async function laneCompleting(userId: string, key: string): Promise<boolean> {
+  try {
+    const held = await peekStartKey(userId, key)
+    if (held === null) return false
+    if (held.kind === "starting") return true
+    if (held.kind !== "open") return false
+    const payload = verifyLargeUploadToken(held.token)
+    return payload !== null && (await answered(peekCompletion(payload.uploadId)))?.kind === "busy"
+  } catch {
+    return false
+  }
+}
 
 export async function uploadByKeyRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/uploads/by-key/:key", async (req, reply) => {
@@ -109,7 +135,8 @@ export async function uploadByKeyRoutes(app: FastifyInstance): Promise<void> {
     }
     if (stored === null) {
       const state = await peekKeyState(userId, key)
-      if (state !== null && state !== "unavailable" && state.kind === "busy") {
+      const busy = state !== null && state !== "unavailable" && state.kind === "busy"
+      if (busy || (await laneCompleting(userId, key))) {
         return reply
           .status(409)
           .header("retry-after", String(IDEMPOTENCY_TIMING.retryAfterSec))

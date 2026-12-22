@@ -37,7 +37,9 @@ vi.mock("@/components/editor/media-preview-modal", () => ({
 }))
 vi.mock("@/components/ui/cached-image", () => ({ CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => <img src={src} alt={alt} /> }))
 vi.mock("@/components/ui/delete-confirmation-dialog", () => ({ DeleteConfirmationDialog: () => null }))
-vi.mock("@/hooks/use-file-upload", () => ({ useFileUpload: () => ({ upload: vi.fn(), isUploading: false, uploadError: null }) }))
+vi.mock("@/hooks/use-file-upload", () => ({
+  useFileUpload: () => ({ upload: vi.fn(), uploadId: "split", isUploading: false, progress: null, failedFile: null, cancel: vi.fn(), retry: vi.fn(), uploadError: null }),
+}))
 vi.mock("@/hooks/use-result-aspect-ratio", () => ({ useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: vi.fn() }) }))
 vi.mock("@/hooks/use-upstream-image-aspect", () => ({ useUpstreamImageAspect: () => undefined }))
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 94 }))

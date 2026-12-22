@@ -28,6 +28,7 @@ const { mockFrom, mockRpc, tableResponses, rpcResponses, stripeMocks } = vi.hois
     retrieve: vi.fn(),
     pmList: vi.fn(),
     piCreate: vi.fn(),
+    taxRate: vi.fn(),
   }
   return { mockFrom, mockRpc, tableResponses, rpcResponses, stripeMocks }
 })
@@ -36,7 +37,7 @@ vi.mock("@/lib/supabase.js", () => ({
   supabase: { from: mockFrom, rpc: mockRpc },
 }))
 
-const configRef = vi.hoisted(() => ({ enabled: true }))
+const configRef = vi.hoisted(() => ({ enabled: true, taxRate: "" }))
 vi.mock("@/lib/config.js", async (importOriginal) => {
   const actual = (await importOriginal()) as { config: Record<string, unknown> }
   return {
@@ -44,6 +45,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
     config: new Proxy(actual.config, {
       get(t, k) {
         if (k === "AUTO_RECHARGE_ENABLED") return configRef.enabled
+        if (k === "STRIPE_TAX_RATE") return configRef.taxRate
         return (t as Record<string, unknown>)[k as string]
       },
     }),
@@ -55,6 +57,7 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
     customers: { retrieve: stripeMocks.retrieve },
     paymentMethods: { list: stripeMocks.pmList },
     paymentIntents: { create: stripeMocks.piCreate },
+    taxRates: { retrieve: stripeMocks.taxRate },
   }),
 }))
 
@@ -74,6 +77,7 @@ beforeEach(() => {
   rpcResponses.clear()
   vi.clearAllMocks()
   configRef.enabled = true
+  configRef.taxRate = ""
   tableResponses.set("profiles", { data: READY_PROFILE, error: null })
   tableResponses.set("stripe_customers", { data: { stripe_customer_id: "cus_1" }, error: null })
   rpcResponses.set("claim_auto_recharge", {
@@ -97,6 +101,24 @@ describe("attemptAutoRecharge", () => {
     expect(params.payment_method).toBe("pm_default")
     expect(params.metadata.kind).toBe("auto_recharge")
     expect(opts.idempotencyKey).toMatch(/^ar_u1_/)
+  })
+
+  it("adds the deployment's sales tax, and says how much of the charge it is", async () => {
+    configRef.taxRate = "txr_ok"
+    stripeMocks.taxRate.mockResolvedValue({ id: "txr_ok", active: true, inclusive: false, percentage: 18, display_name: "VAT" })
+    await attemptAutoRecharge("u1")
+    const [params] = stripeMocks.piCreate.mock.calls[0]
+    expect(params.amount).toBe(5900)
+    expect(params.metadata.taxCents).toBe("900")
+  })
+
+  it("a sales tax that cannot be read: nothing is charged, and it is no failure of the card", async () => {
+    configRef.taxRate = "txr_down"
+    stripeMocks.taxRate.mockRejectedValue(new Error("down"))
+    await attemptAutoRecharge("u1")
+    expect(stripeMocks.piCreate).not.toHaveBeenCalled()
+    // Neither a failure nor one of the day's attempts.
+    expect(mockRpc).not.toHaveBeenCalled()
   })
 
   it("kill switch off → nothing happens", async () => {

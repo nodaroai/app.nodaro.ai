@@ -42,6 +42,11 @@ describe("firstMonthFor", () => {
     expect(terms).toContain("renews automatically at $59 per month")
     expect(firstMonthTerms({ amount: 47.5, couponId: "c" }, { amount: 129, currency: "USD" })).toContain("$47.50 today")
   })
+  it("with sales tax, the sentence states what the card is charged", () => {
+    const terms = firstMonthTerms({ amount: 47, couponId: "c" }, { amount: 59, currency: "USD" }, { id: "txr_1", label: "VAT", percent: 18 })
+    expect(terms).toContain("$55.46 (including 18% VAT) today")
+    expect(terms).toContain("$69.62 (including 18% VAT) per month")
+  })
   it("is none on yearly billing and on a plan without one", async () => {
     expect(await firstMonthFor("u", "pro", "yearly")).toBeNull()
     expect(await firstMonthFor("u", "starter", "monthly")).toBeNull()

@@ -211,6 +211,11 @@ describe("the platform's mapping, recorded", () => {
     expect(recorded()).toMatchObject({ hook: "request", supplier: "fal", decision: "would_rewrite", textReplaced: false })
   })
 
+  it("identifies incomplete checks caused by the checker deadline", async () => {
+    useChecker(async () => ({ outcome: "skipped", record: { skipReason: "partial:0/3", categories: ["timed-out"] } }))
+    expect(await runContentCheck(input)).toMatchObject({ decision: "skipped", timedOut: true })
+  })
+
   it("skipped", async () => {
     useChecker(async () => ({ outcome: "skipped", record: { skipReason: "reason-a" } }))
     expect((await runContentCheck(input)).decision).toBe("skipped")
@@ -592,6 +597,7 @@ describe("a check that cannot answer, when the checker declares it blocks", () =
     const out = await pending
     expect(out.decision).toBe("blocked")
     expect(signal!.aborted).toBe(true)
+    expect(out.timedOut).toBe(true)
     expect(recorded()).toMatchObject({ checkError: "timed_out" })
   })
 

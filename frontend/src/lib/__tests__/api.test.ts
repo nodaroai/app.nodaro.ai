@@ -251,60 +251,53 @@ describe("generateImage", () => {
 // ---- uploadFile -----------------------------------------------------------
 
 describe("uploadFile", () => {
-  it("sends FormData with file and optional userId", async () => {
+  // The file goes up through the SDK, which sends an upload body by
+  // XMLHttpRequest where there is one; these stand-ins answer fetch.
+  beforeEach(() => vi.stubGlobal("XMLHttpRequest", undefined))
+
+  /** Every route answers `body` with `status`, as a real `Response`. */
+  const answer = (status: number, body: unknown) =>
+    vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })))
+
+  it("sends FormData with the file, under a retry key, with no Content-Type of its own", async () => {
     noSession()
-    const mock = mockFetchJson({ data: { url: "https://r2/file.png", thumbnailUrl: null, assetId: "a1", category: "image", filename: "f.png", mimeType: "image/png", sizeBytes: 1024, metadata: null, r2Key: "key" } })
+    const mock = answer(200, { data: { url: "https://r2/file.png", thumbnailUrl: null, assetId: "a1", category: "image", filename: "f.png", mimeType: "image/png", sizeBytes: 1024, metadata: null, r2Key: "key" } })
     vi.stubGlobal("fetch", mock)
 
     const file = new File(["data"], "test.png", { type: "image/png" })
     const result = await uploadFile(file, "user-1")
 
-    expect(mock).toHaveBeenCalledWith(
-      "/v1/upload",
-      expect.objectContaining({ method: "POST" }),
-    )
     // The upload itself (the limits are asked first: lib/__tests__/upload-size-check.test.ts)
-    const upload = mock.mock.calls.find((call) => call[0] === "/v1/upload")!
-    // Should NOT have Content-Type (browser sets multipart boundary)
-    const headers = upload[1].headers as Record<string, string>
-    expect(headers["Content-Type"]).toBeUndefined()
-    // Body should be FormData
-    const body = upload[1].body as FormData
+    const upload = mock.mock.calls.find((call) => String(call[0]).endsWith("/v1/upload"))!
+    expect(upload[1]?.method).toBe("POST")
+    const headers = new Headers(upload[1]?.headers)
+    // The browser sets the multipart boundary.
+    expect(headers.get("Content-Type")).toBeNull()
+    expect(headers.get("Idempotency-Key")).toMatch(/^[A-Za-z0-9_.:-]{8,200}$/)
+    const body = upload[1]?.body as FormData
     expect(body).toBeInstanceOf(FormData)
     expect(body.get("file")).toBeInstanceOf(File)
-    expect(body.get("userId")).toBe("user-1")
+    // The server stores the file for the signed-in account; no account id is sent in the form.
+    expect(body.get("userId")).toBeNull()
     expect(result.url).toBe("https://r2/file.png")
   })
 
   it("throws StorageExceededError for storage_limit_exceeded", async () => {
     noSession()
-    vi.stubGlobal(
-      "fetch",
-      mockFetchError(413, {
-        error: {
-          code: "storage_limit_exceeded",
-          message: "Limit",
-          usedBytes: 10,
-          quotaBytes: 10,
-          remainingBytes: 0,
-          tier: "free",
-        },
-      }),
-    )
+    vi.stubGlobal("fetch", answer(413, { error: { code: "storage_limit_exceeded", message: "Limit", usedBytes: 10, quotaBytes: 10, remainingBytes: 0, tier: "free" } }))
 
     const file = new File(["x"], "f.png", { type: "image/png" })
-    await expect(uploadFile(file)).rejects.toThrow(StorageExceededError)
+    const err = await uploadFile(file).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(StorageExceededError)
+    expect(err).toMatchObject({ usedBytes: 10, quotaBytes: 10, remainingBytes: 0, tier: "free" })
   })
 
-  it("throws plain Error for other errors", async () => {
+  it("says the server's own words for other errors", async () => {
     noSession()
-    vi.stubGlobal(
-      "fetch",
-      mockFetchError(500, { error: { message: "Server down" } }),
-    )
+    vi.stubGlobal("fetch", answer(422, { error: { code: "unsupported_media", message: "Server refused this file" } }))
 
     const file = new File(["x"], "f.png", { type: "image/png" })
-    await expect(uploadFile(file)).rejects.toThrow("Server down")
+    await expect(uploadFile(file)).rejects.toThrow("Server refused this file")
   })
 })
 

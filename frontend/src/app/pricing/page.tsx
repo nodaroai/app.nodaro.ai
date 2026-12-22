@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react"
 import { hasCredits } from "@/lib/edition"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { useAuth } from "@/hooks/use-auth"
+import { LegalLinks } from "@/components/legal/legal-links"
 import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { openStripePage, startCheckout, startLoadCheckout } from "@/lib/checkout"
 import { BillingPlansError, PlanChangePaymentRequiredError } from "@/lib/api"
@@ -314,6 +315,7 @@ function PricingPlans({
           <PricingEmbed hosted={hosted} tab={atTopup ? "credits" : "plans"}>
             <PricingSections
               figures={figures}
+              tax={plans?.tax}
               figuresLoading={figuresLoading}
               unpricedNote={unpricedNote}
               featureText={featureText}
@@ -345,32 +347,7 @@ function PricingPlans({
               color: "var(--blg-t3-dim)",
             }}
           >
-            <a
-              href="https://nodaro.ai/terms"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "var(--blg-t2-dim)", textDecoration: "none" }}
-            >
-              {t("pricing.terms")}
-            </a>
-            <span>·</span>
-            <a
-              href="https://nodaro.ai/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "var(--blg-t2-dim)", textDecoration: "none" }}
-            >
-              {t("pricing.privacy")}
-            </a>
-            <span>·</span>
-            <a
-              href="https://nodaro.ai/refund"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "var(--blg-t2-dim)", textDecoration: "none" }}
-            >
-              {t("pricing.refund")}
-            </a>
+            <LegalLinks style={{ color: "var(--blg-t2-dim)", textDecoration: "none" }} />
           </div>
         </div>
       </div>

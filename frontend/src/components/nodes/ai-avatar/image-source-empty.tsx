@@ -6,13 +6,16 @@
 
 import { useT } from "@/lib/i18n"
 import { useCallback, type ChangeEvent, type MouseEvent } from "react"
-import { Loader2, Upload, User } from "lucide-react"
+import { Upload, User } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { FIELD_SURFACE, GHOST_BUTTON, KICKER, PINK_LINK } from "./styles"
 import { UPLOAD_FOCUS_RING, UPLOAD_INPUT, openPickerOnKey } from "./upload-input"
 
 interface ImageSourceEmptyProps {
+  /** The id the portrait's upload is tracked under (shown here with its progress, or its failure with Retry). */
+  readonly uploadId: string
   readonly onUploaded: (url: string) => void
   /** Open the settings panel (URL field lives there). */
   readonly onOpenSettings: () => void
@@ -24,9 +27,9 @@ function stop(e: MouseEvent) {
   e.stopPropagation()
 }
 
-export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: ImageSourceEmptyProps) {
+export function ImageSourceEmpty({ uploadId, onUploaded, onOpenSettings, onUseCatalog }: ImageSourceEmptyProps) {
   const t = useT()
-  const { upload, isUploading, uploadError } = useFileUpload()
+  const { upload, isUploading, uploadError } = useFileUpload(uploadId)
 
   const handleFile = useCallback(
     async (e: ChangeEvent<HTMLInputElement>) => {
@@ -37,7 +40,7 @@ export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: I
         const result = await upload(file)
         onUploaded(result.url)
       } catch {
-        // useFileUpload surfaces the error state (uploadError) — shown below.
+        // A cancel says nothing; a failure shows below (the status with Retry, or uploadError for a final one).
       }
     },
     [upload, onUploaded],
@@ -63,11 +66,7 @@ export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: I
             isUploading && "opacity-70 cursor-progress",
           )}
         >
-          {isUploading ? (
-            <Loader2 className="size-6 text-muted-foreground animate-spin" />
-          ) : (
-            <Upload className="size-6 text-muted-foreground" />
-          )}
+          <Upload className="size-6 text-muted-foreground" />
           <span className="text-[12px] text-foreground/85">
             {isUploading ? t("pipe.uploading") : t("node.uploadAPortrait")}
           </span>
@@ -88,6 +87,9 @@ export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: I
           />
         </label>
       </div>
+
+      {/* The upload's progress with Cancel, or its failure with Retry: outside the label, so its buttons never open the picker */}
+      <UploadStatus uploadId={uploadId} compact className="shrink-0" />
 
       <div className="flex items-center gap-2.5 shrink-0">
         <span className="text-[11px] text-muted-foreground">{t("node.preferAReadyMadeAvatar")}</span>

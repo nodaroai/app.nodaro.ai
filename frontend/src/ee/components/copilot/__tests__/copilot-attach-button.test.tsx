@@ -10,8 +10,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const upload = vi.fn()
-vi.mock("@/hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ upload, isUploading: false }),
+vi.mock("@/hooks/use-file-upload", async (io) => ({
+  ...(await io<object>()),
+  useFileUpload: () => ({ upload, uploadId: "attach", isUploading: false, progress: null, failedFile: null, cancel: vi.fn(), retry: vi.fn() }),
 }))
 
 import { CopilotAttachButton } from "../copilot-attach-button"

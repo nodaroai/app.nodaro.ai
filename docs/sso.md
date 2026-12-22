@@ -125,7 +125,7 @@ merely shares the email address**:
 | The account is the deployment's **billing account** and the email is **not** verified | **Rejected** (`403`, `email_unverified`) — an unverified claim never takes the account that holds the deployment's credits. |
 | An **unfederated local account** exists (no `user_metadata.sso`), and `EXTERNAL_SSO_LINK_EXISTING=true` **and** the email is verified | **Linked** — the account is stamped with this provider and signed in. |
 | An **unfederated local account** exists, and the flag is `false` (the default) or the email is unverified | **Rejected** (`403`, `account_exists`). |
-| The address is on the platform-operator allowlist (`PLATFORM_OPERATOR_EMAILS`, or `PLATFORM_OWNER_EMAIL` when that is unset), the deployment names a `billing.payerAccount`, and the address is **not already linked** to this provider — whether it has an account yet or not | **Rejected** (`403`, `account_exists`) — see below. This rule is checked **before** the billing-account rows: a billing account whose address is also on the allowlist is refused, not linked. |
+| The address is on the platform-operator allowlist (`PLATFORM_OPERATOR_EMAILS`, or `PLATFORM_OWNER_EMAIL` when that is unset), the deployment names a `billing.payerAccount` or, without one, sign-in is SSO only (and `ADMINS_MANAGE_BILLING` is not set), and the address is **not already linked** to this provider — whether it has an account yet or not | **Rejected** (`403`, `account_exists`) — see below. This rule is checked **before** the billing-account rows: a billing account whose address is also on the allowlist is refused, not linked. |
 
 Two refusals carry no detail on purpose. `account_exists` and `email_unverified`
 use the **same wording for every account**, so the login form cannot be used to
@@ -137,7 +137,7 @@ account's own auth email differs — and when provisioning loses a race (that on
 carries the message "Could not provision an account for this email.").
 
 The **platform operator's** address is not newly federated on a deployment that
-has a billing account. Those credit-grant routes require an account that is
+has a billing account, or whose only sign-in is SSO. Those credit-grant routes require an account that is
 *not* federated, so adopting the operator's address would not open them — it
 would close them permanently, for the operator's own password session too. An
 operator account that is **already** linked to the provider is unaffected and

@@ -2,7 +2,6 @@ import { CoverButton } from "@/components/ui/cover-button"
 import { useState, useRef, useCallback, useEffect } from "react"
 import { Upload, Link } from "lucide-react"
 import { toast } from "sonner"
-import { useFileUpload } from "@/hooks/use-file-upload"
 import { useLinkImport } from "@/hooks/use-link-import"
 import { useMediaEditor } from "@/components/editor/media-editor"
 import { RightsDeclarationBox } from "@/components/content-rights/rights-declaration-box"
@@ -48,7 +47,6 @@ interface UseMediaUploadOptions {
 
 /** Shared upload logic for image, video, and audio input cards */
 export function useMediaUpload({ mimePrefix, nodeId, isFullscreen, inputValues, onUpdateInput, url }: UseMediaUploadOptions) {
-  const { isUploading } = useFileUpload()
   const [showUrlInput, setShowUrlInput] = useState(false)
   const [urlValue, setUrlValue] = useState("")
   const [isDragOver, setIsDragOver] = useState(false)
@@ -135,7 +133,9 @@ export function useMediaUpload({ mimePrefix, nodeId, isFullscreen, inputValues, 
   return {
     rights,
     effectiveUrl,
-    isUploading: isUploading || linkImport.isImporting,
+    // A picked file uploads in the media editor, which shows its progress, Cancel and Retry;
+    // the card's own spinner stands for a link being imported.
+    isUploading: linkImport.isImporting,
     isDragOver,
     setIsDragOver,
     showUrlInput,
@@ -197,7 +197,7 @@ export function UrlInputRow({
   )
 }
 
-/** Upload spinner shown during file upload */
+/** Spinner for work with no measurable progress (a link being imported); a file's upload shows `<UploadStatus>`. */
 export function UploadSpinner({ size = "md" }: { size?: "sm" | "md" }) {
   const t = useT()
   const dim = size === "sm" ? "w-6 h-6" : "w-8 h-8"

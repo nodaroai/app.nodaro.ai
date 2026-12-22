@@ -1,3 +1,4 @@
+import { config } from "../../lib/config.js"
 import { freshPayerCoverage, payerCoverage } from "../../lib/deployment-payer.js"
 import { runtimeSurfaceProfile } from "../../lib/surface-profile.js"
 
@@ -32,10 +33,18 @@ import { runtimeSurfaceProfile } from "../../lib/surface-profile.js"
  * sweeps without that boot. Failing toward keeping media costs one skipped
  * night. Failing the other way cannot be undone.
  *
- * INERT without a payer: two in-memory checks, no query and no log, and every
+ * A DEPLOYMENT WITHOUT A PAYER MAY KEEP ALL MEDIA TOO: `KEEP_USER_MEDIA=true`
+ * answers first, whatever plan a user is on (a deployment that bills its users
+ * directly and holds their media in storage of its own).
+ *
+ * INERT without either: three in-memory checks, no query and no log, and every
  * sweep takes exactly its previous path.
  */
 export async function mediaKeptByDeploymentPayer(sweep: string): Promise<boolean> {
+  if (config.KEEP_USER_MEDIA) {
+    console.info(`[cleanup] ${sweep}: KEEP_USER_MEDIA is on. Every user's media is kept.`)
+    return true
+  }
   const covered = payerCoverage() !== null
   if (!covered && !runtimeSurfaceProfile().billing.payerAccount) return false
   // Decided. What follows only tells an operator why the sweep did nothing,

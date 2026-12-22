@@ -103,6 +103,30 @@ export function directUploadLimit(category: FileCategory): number {
   return Math.min(uploadKindLimit(category), directUploadCapBytes())
 }
 
+/**
+ * The size above which a client sends a video or audio file through the
+ * large-upload lane on its own, when the deployment turns that on
+ * (`LARGE_UPLOAD_AUTO`): 64 MiB, or the kind's direct limit when that is
+ * lower (a client takes the smaller of the two).
+ */
+export const LARGE_UPLOAD_THRESHOLD_BYTES = 64 * MIB
+
+/**
+ * {@link LARGE_UPLOAD_THRESHOLD_BYTES} while `LARGE_UPLOAD_AUTO` is `on`;
+ * null while it is off (or a test's stand-in settings define none): clients
+ * then use the lane only for a file `POST /v1/upload` cannot take.
+ */
+export function largeUploadThresholdBytes(): number | null {
+  let auto: unknown
+  try {
+    auto = (config as { LARGE_UPLOAD_AUTO?: unknown }).LARGE_UPLOAD_AUTO
+  } catch (err) {
+    if (!isStandInWithoutConfig(err)) throw err
+    return null
+  }
+  return auto === "on" ? LARGE_UPLOAD_THRESHOLD_BYTES : null
+}
+
 /** What `/v1/upload/image` and `/v1/upload/audio` take: their own 50 MB, lowered by the setting. */
 export function legacyDirectUploadLimit(): number {
   return Math.min(LEGACY_UPLOAD_KIND_LIMIT, directUploadCapBytes())

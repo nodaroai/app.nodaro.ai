@@ -108,6 +108,8 @@ export interface BillingPlansResult {
   topUps: BillingTopUp[]
   /** Any whole amount in this range can be loaded as credits, at the same rate as the packs. */
   topUpRange: { min: number; max: number; currency: string }
+  /** The sales tax added to every price here at checkout (`percent`: 18 is 18%). Absent where none is added. */
+  tax?: { label: string; percent: number }
   /** The Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`); `null` when the deployment has none: use the Checkout page. Absent on a server released before it. */
   stripePublishableKey?: string | null
 }

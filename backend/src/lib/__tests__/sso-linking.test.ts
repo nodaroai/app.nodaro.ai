@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { config } from "../config.js"
+import { __resetSurfaceProfileCacheForTests } from "../surface-profile.js"
 
 const state = vi.hoisted(() => ({
   linkExisting: false,
@@ -424,11 +426,43 @@ describe("resolveSsoUser — a platform-operator address is never federated on a
     process.env.PLATFORM_OPERATOR_EMAILS = OPERATOR
     state.payerId = PAYER
     state.profileByEmail = { id: "operator-uuid" }
-    state.userById = { id: "operator-uuid", email: OPERATOR, user_metadata: { sso: "librechat" } }
+    // Linking stamps both copies.
+    state.userById = { id: "operator-uuid", email: OPERATOR, user_metadata: { sso: "librechat" }, app_metadata: { sso: "librechat" } }
 
     const r = await resolveSsoUser(provider, assertion({ email: OPERATOR }))
 
     expect(r).toMatchObject({ ok: true, action: "linked", userId: "operator-uuid" })
+  })
+
+  it("refuses an operator account left half unlinked: only the copy its owner can write still names the provider", async () => {
+    process.env.PLATFORM_OPERATOR_EMAILS = OPERATOR
+    state.payerId = PAYER
+    state.profileByEmail = { id: "operator-uuid" }
+    state.userById = { id: "operator-uuid", email: OPERATOR, user_metadata: { sso: "librechat" }, app_metadata: {} }
+
+    const r = await resolveSsoUser(provider, assertion({ email: OPERATOR }))
+
+    expect(r).toEqual({ ok: false, code: "account_exists", message: expect.any(String) })
+  })
+
+  it("refuses it without a payer too, where sign-in is SSO only", async () => {
+    const realProfile = process.env.NODARO_SURFACE_PROFILE
+    const realEdition = config.EDITION
+    config.EDITION = "cloud"
+    process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ auth: { methods: ["sso"], ssoLabel: "Continue" } })
+    __resetSurfaceProfileCacheForTests()
+    try {
+      process.env.PLATFORM_OPERATOR_EMAILS = OPERATOR
+      state.payerId = null
+      state.profileByEmail = { id: "operator-uuid" }
+      state.userById = { id: "operator-uuid", email: OPERATOR, user_metadata: { sso: "librechat" }, app_metadata: {} }
+      expect(await resolveSsoUser(provider, assertion({ email: OPERATOR }))).toMatchObject({ ok: false, code: "account_exists" })
+    } finally {
+      config.EDITION = realEdition
+      if (realProfile === undefined) delete process.env.NODARO_SURFACE_PROFILE
+      else process.env.NODARO_SURFACE_PROFILE = realProfile
+      __resetSurfaceProfileCacheForTests()
+    }
   })
 
   it("is INERT on mainline: with no payer the allowlist address links exactly as before", async () => {

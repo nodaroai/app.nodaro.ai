@@ -6,7 +6,9 @@ import { X, Scissors, User, MapPin, Box, Loader2, AlertTriangle, Square, Pen, Ch
 import { CachedImage } from "@/components/ui/cached-image"
 import { cropImageElementToBlob, cropPolygonToBlob, polygonBoundingBox } from "@/lib/image-utils"
 import type { Point } from "@/lib/image-utils"
-import { uploadImage, getImageProxyUrl, saveCharacter, saveObject, saveLocation } from "@/lib/api"
+import { getImageProxyUrl, saveCharacter, saveObject, saveLocation } from "@/lib/api"
+import { isUploadCancelled, useFileUpload } from "@/hooks/use-file-upload"
+import { UploadStatus } from "@/components/upload/upload-status"
 import { createClient } from "@/lib/supabase"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { ExtractedReference } from "@/types/nodes"
@@ -80,6 +82,12 @@ export function ExtractReferencesModal({
   const [pending, setPending] = useState<PendingExtraction | null>(null)
   const [references, setReferences] = useState<readonly ExtractedReference[]>(existingReferences)
   const [saving, setSaving] = useState(false)
+  // The cut-out's upload: its progress with Cancel, or a failure with Retry, shows under the form.
+  const { upload, uploadId, discard } = useFileUpload()
+  // Closed: an upload still going is given up, so nothing is added after the dialog is gone.
+  useEffect(() => {
+    if (!isOpen) discard()
+  }, [isOpen, discard])
   const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [nameInput, setNameInput] = useState("")
   const [typeInput, setTypeInput] = useState<"character" | "location" | "object">("character")
@@ -425,7 +433,7 @@ export function ExtractReferencesModal({
         return
       }
 
-      const { url } = await uploadImage(blob)
+      const { url } = await upload(new File([blob], "crop.png", { type: blob.type || "image/png" }))
 
       // Get user ID for database save
       const supabase = createClient()
@@ -492,6 +500,7 @@ export function ExtractReferencesModal({
       setLassoPoints([])
       lassoPointsRef.current = []
     } catch (err) {
+      if (isUploadCancelled(err)) return
       setError(withWalletNote(err, err instanceof Error ? err.message : tx("editor.extractFailed")))
     } finally {
       setSaving(false)
@@ -508,6 +517,7 @@ export function ExtractReferencesModal({
   }
 
   function handleCancelPending() {
+    discard()
     setPending(null)
     setCurrentRect(null)
     setLassoPoints([])
@@ -673,6 +683,7 @@ export function ExtractReferencesModal({
                   {t("common.cancel")}
                 </button>
               </div>
+              <UploadStatus uploadId={uploadId} className="mt-2" />
               {error && (
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-500">
                   <AlertTriangle className="w-3 h-3" /> {error}

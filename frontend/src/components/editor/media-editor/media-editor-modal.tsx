@@ -8,6 +8,7 @@ import { FormatPanel } from "./format-panel"
 import { ASPECT_RATIO_OPTIONS, type MediaEditorState } from "./utils"
 import type { useMediaEditor } from "./use-media-editor"
 import { useT } from "@/lib/i18n"
+import { UploadStatus } from "@/components/upload/upload-status"
 
 type MediaEditorReturn = ReturnType<typeof useMediaEditor>
 
@@ -31,6 +32,7 @@ export function MediaEditorModal({ editor }: MediaEditorModalProps) {
     handleApplyAll,
     handleCancel,
     handleReset,
+    uploadId,
   } = editor
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -198,6 +200,10 @@ export function MediaEditorModal({ editor }: MediaEditorModalProps) {
           )}
         </div>
 
+        <div className="px-6 pb-3 empty:hidden">
+          <UploadStatus uploadId={uploadId} />
+        </div>
+
         {/* Footer */}
         <div className="flex items-center justify-between px-6 py-4 border-t border-white/10 shrink-0">
           <button
@@ -212,7 +218,6 @@ export function MediaEditorModal({ editor }: MediaEditorModalProps) {
             <button
               type="button"
               onClick={handleCancel}
-              disabled={isProcessing}
               className="px-4 py-2 text-sm text-white border border-white/20 rounded-lg hover:bg-white/10 transition-colors disabled:opacity-40"
             >
               {t("common.cancel")}

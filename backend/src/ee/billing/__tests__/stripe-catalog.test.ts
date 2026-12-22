@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 
 /**
  * Which Stripe prices this deployment sells. A live key (or none) is today's
- * catalogue, id for id. A test-mode key sells the test catalogue the
+ * catalogue, id for id, unless the deployment names the live prices of a
+ * Stripe account of its own in STRIPE_CATALOG. A test-mode key sells the test catalogue the
  * deployment names in STRIPE_TEST_CATALOG, checked whole before it is used;
  * anything else falls back to the live ids (which test mode cannot sell, so a
  * mistake shows as "unavailable", never as a wrong charge).
@@ -38,6 +39,34 @@ describe("resolveStripeCatalog", () => {
     expect(LIVE_STRIPE_CATALOG.firstMonth).toEqual({ pro: "9Y2ajGIY", business: "abj62WYq" })
   })
 
+  it("a live key sells the deployment's own live catalogue when it names one", async () => {
+    const { resolveStripeCatalog } = await catalogModule()
+    for (const secretKey of ["sk_live_x", "rk_live_x"]) {
+      const catalog = resolveStripeCatalog({ secretKey, testCatalog: undefined, liveCatalog: JSON.stringify(TEST_CATALOG) })
+      expect(catalog.products.pro.yearly).toBe("price_TestProY")
+      expect(catalog.topUps).toEqual(TEST_CATALOG.topUps)
+    }
+  })
+
+  it("a test-mode key never sells a live catalogue, and a live key never a test one", async () => {
+    const { resolveStripeCatalog, LIVE_STRIPE_CATALOG } = await catalogModule()
+    const warn = vi.fn()
+    expect(resolveStripeCatalog({ secretKey: "sk_test_x", testCatalog: undefined, liveCatalog: JSON.stringify(TEST_CATALOG) }, warn)).toBe(LIVE_STRIPE_CATALOG)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no STRIPE_TEST_CATALOG"))
+    expect(resolveStripeCatalog({ secretKey: "sk_live_x", testCatalog: JSON.stringify(TEST_CATALOG), liveCatalog: "" })).toBe(LIVE_STRIPE_CATALOG)
+  })
+
+  it("a live key with an own catalogue that is not whole keeps the platform's live ids, with a warning", async () => {
+    const { resolveStripeCatalog, LIVE_STRIPE_CATALOG } = await catalogModule()
+    const badLadder = { ...TEST_CATALOG, topUps: { price_TestPack10: 3300, price_TestPack25: 9999, price_TestPack50: 17500, price_TestPack100: 36000 } }
+    for (const liveCatalog of ["{ not json", JSON.stringify(badLadder)]) {
+      const warn = vi.fn()
+      expect(resolveStripeCatalog({ secretKey: "sk_live_x", testCatalog: undefined, liveCatalog }, warn)).toBe(LIVE_STRIPE_CATALOG)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("STRIPE_CATALOG"))
+    }
+  })
+
   it("a test-mode key sells the test catalogue it is given", async () => {
     const { resolveStripeCatalog } = await catalogModule()
     const catalog = resolveStripeCatalog({ secretKey: "sk_test_x", testCatalog: JSON.stringify(TEST_CATALOG) })
@@ -62,6 +91,24 @@ describe("resolveStripeCatalog", () => {
       expect(resolveStripeCatalog({ secretKey: "sk_test_x", testCatalog }, warn)).toBe(LIVE_STRIPE_CATALOG)
       expect(warn).toHaveBeenCalledTimes(1)
     }
+  })
+})
+
+describe("stripe-config under a deployment with a Stripe account of its own", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it("a live key with STRIPE_CATALOG sells that account's prices, every table following it", async () => {
+    vi.resetModules()
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_x")
+    vi.stubEnv("STRIPE_CATALOG", JSON.stringify(TEST_CATALOG))
+    const cfg = await import("../stripe-config.js")
+    expect(cfg.STRIPE_PRODUCTS.basic.monthly).toBe("price_TestBasicM")
+    expect(cfg.ON_SALE_PRICE_TO_PLAN[LIVE_BASIC_MONTHLY]).toBeUndefined()
+    expect(cfg.TOP_UPS).toEqual(TEST_CATALOG.topUps)
+    expect(cfg.getOrgPack("org-10")).toEqual({ priceId: "price_TestPack10", credits: 3300, usd: 10 })
   })
 })
 

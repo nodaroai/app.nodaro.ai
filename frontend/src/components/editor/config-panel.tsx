@@ -487,7 +487,7 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "generate-music": return <GenerateMusicConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "text-to-audio": return <TextToAudioConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "audio-isolation": return <AudioIsolationConfig {...base} data={node.data} />
-    case "text-to-dialogue": return <TextToDialogueConfig {...base} data={node.data} />
+    case "text-to-dialogue": return <TextToDialogueConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "voice-changer": return <VoiceChangerConfig {...base} data={node.data} />
     case "voice-changer-pro": return <VoiceChangerProConfig {...base} data={node.data} />
     case "dubbing": return <DubbingConfig {...base} data={node.data} nodeId={selectedNodeId} />
@@ -511,7 +511,7 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "suno-upload-extend": return <SunoUploadExtendConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "lip-sync": return <LipSyncConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "speech-to-video": return <SpeechToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
-    case "ai-avatar": return <AiAvatarConfig {...base} data={node.data} />
+    case "ai-avatar": return <AiAvatarConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "cinematic-avatar": return <CinematicAvatarConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "motion-transfer": return <MotionTransferConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "transcribe": return <TranscribeConfig {...base} data={node.data} nodeId={selectedNodeId} />

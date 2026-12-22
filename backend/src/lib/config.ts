@@ -279,6 +279,10 @@ export const envSchema = z.object({
     (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
     z.enum(["on", "skip"]).default("on"),
   ),
+  /** `true` keeps every user's media whatever their plan: the free-plan and ended-subscription media cleanups do nothing (ee/billing/payer-media-retention.ts). A deployment whose media sits in storage of its own sets it. Anything but `true` / `false` (any case; blank = unset) refuses to boot: a typo must not silently delete. */
+  KEEP_USER_MEDIA: z
+    .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v), z.enum(["true", "false"]).default("false"))
+    .transform((v) => v === "true"),
   /**
    * Whether a job deleted for good takes its result files with it (the files
    * its output names: its preview, images, thumbnails, audio), each removed
@@ -547,8 +551,12 @@ export const envSchema = z.object({
   STRIPE_PUBLISHABLE_KEY: z.string().default(""),
   /** The frontend build's name for the same key, read when the first is unset. */
   VITE_STRIPE_PUBLISHABLE_KEY: z.string().default(""),
-  /** A test-mode deployment's own Stripe catalogue (JSON; ee/billing/stripe-catalog.ts), read from the environment by stripe-config.ts at load. Used only with an sk_test_ key; a live key always sells the live catalogue. */
+  /** A test-mode deployment's own Stripe catalogue (JSON; ee/billing/stripe-catalog.ts), read from the environment by stripe-config.ts at load. Used only with an sk_test_ key. */
   STRIPE_TEST_CATALOG: z.string().default(""),
+  /** A deployment that charges through a Stripe account of its own: that account's live prices (JSON, the shape of STRIPE_TEST_CATALOG), read by stripe-config.ts at load. Used only with a live key; unset, a live key sells the platform's live catalogue. */
+  STRIPE_CATALOG: z.string().default(""),
+  /** The id (`txr_…`) of the Stripe tax rate added to every price this deployment sells, e.g. VAT (ee/billing/sales-tax.ts). Unset, no tax is added. */
+  STRIPE_TAX_RATE: z.string().default(""),
   /** `true`: refuse to start while any setting holds a live Stripe key (lib/stripe-mode-settings.ts), for a deployment that must stay on Stripe's test mode. */
   STRIPE_REQUIRE_TEST_MODE: z.string().default(""),
   /** Number of parallel browser tabs for Remotion renders. null = Remotion default (50% CPU cores) */
@@ -586,9 +594,19 @@ export const envSchema = z.object({
    * cannot protect spend. ANDed with a non-federated account in
    * `ee/middleware/require-platform-operator.ts`. Empty falls back to
    * PLATFORM_OWNER_EMAIL; empty with no owner set closes those routes to
-   * everyone (fail-closed). INERT on a deployment with no payer configured.
+   * everyone (fail-closed). INERT where every admin may
+   * (lib/operators-only.ts: no payer, and people sign in another way than the
+   * customer's identity provider alone).
    */
   PLATFORM_OPERATOR_EMAILS: z.string().default(""),
+  /**
+   * `true`: on a deployment with no payer whose only sign-in is SSO, every
+   * admin may add credits, change prices, plans and roles. Unset: only the
+   * operators above. Changes nothing under a payer, nor where other sign-ins
+   * exist (every admin may there already). Read fresh from process.env by
+   * lib/operators-only.ts.
+   */
+  ADMINS_MANAGE_BILLING: z.string().default(""),
   /**
    * `true` / `1`: this deployment hides its provider details from everyone
    * who uses it, its own admins included — which provider served a
@@ -935,6 +953,21 @@ export const envSchema = z.object({
         message: "a whole number of MiB from 1 to 500",
       })
       .default(500),
+  ),
+  /**
+   * Whether clients send a video or audio file larger than 64 MiB (or than
+   * its kind's direct limit, when that is lower) through the large-upload lane
+   * on their own (lib/upload-limits.ts `largeUploadThresholdBytes`):
+   * `GET /v1/uploads/limits` then answers `large.thresholdBytes`, and the SDK's
+   * `uploads.upload` follows it. `off` (the default) advertises no threshold:
+   * clients use the lane only for a file `POST /v1/upload` cannot take, as
+   * before. Turn it `on` only once the media bucket takes cross-origin `PUT`
+   * from every uploading page (docs/deployment.md). Blank = unset. Anything
+   * but `on` / `off` (any case) refuses to boot.
+   */
+  LARGE_UPLOAD_AUTO: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
+    z.enum(["on", "off"]).default("off"),
   ),
   /** The preview stop rule (a run stops at a render set to Preview; nothing
    *  downstream runs until Render final). Rollout gate, decided 2026-10-05:

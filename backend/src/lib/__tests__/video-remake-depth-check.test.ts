@@ -99,3 +99,34 @@ it("a changed video is checked even after a cached pass and two videos are both 
   expect(state.run.mock.calls[1][0].items).toContainEqual(expect.objectContaining({ url: source }))
   expect(state.run.mock.calls[2][0].items).toHaveLength(4)
 })
+
+const timedOut = { decision: "skipped", timedOut: true, checkId: "incomplete" }
+const runSource = () => checkWaveSource("parent", "owner", "happywan", source)
+
+it.each([timedOut, { decision: "blocked", timedOut: true, block: { fromCheckError: true } }])("retries the same source once on timeout and uses only the pass", async first => {
+  state.run.mockResolvedValueOnce(first)
+  await expect(runSource()).resolves.toBe("pass-id")
+  expect(state.run).toHaveBeenCalledTimes(2)
+  expect(state.run.mock.calls[0]).toEqual(state.run.mock.calls[1])
+})
+
+it.each([timedOut, { decision: "pass", checkId: null }, { decision: "skipped" }])("stops before preparation without a verified retry", async last => {
+  state.run.mockResolvedValueOnce(timedOut).mockResolvedValueOnce(last)
+  const err = await runSource().catch(e => e)
+  expect(err).toMatchObject({ deterministic: true, internalDetails: "SOURCE_CHECK_TIMEOUT" })
+  const { userFacingMessage } = await import("../user-facing-error.js")
+  expect(userFacingMessage(Object.assign(new Error("Preparation failed"), {
+    internalDetails: err.internalDetails + " | cast-swap prepare: timeout",
+  }), "")).toContain("Please try again")
+  expect(state.run).toHaveBeenCalledTimes(2)
+})
+
+it("never retries a content refusal or converts one to a timeout", async () => {
+  const block = { decision: "blocked", block: { message: "blocked", fromCheckError: false } }
+  state.run.mockResolvedValueOnce(block)
+  await expect(runSource()).rejects.toBeInstanceOf(ContentCheckBlockedError)
+  expect(state.run).toHaveBeenCalledTimes(1)
+  state.run.mockResolvedValueOnce(timedOut).mockResolvedValueOnce(block)
+  await expect(runSource()).rejects.toBeInstanceOf(ContentCheckBlockedError)
+  expect(state.run).toHaveBeenCalledTimes(3)
+})

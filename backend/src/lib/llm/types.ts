@@ -262,7 +262,7 @@ export interface LlmRequest {
  * `direct-gemini`. Distinct from {@link LlmServingLane}, the pricing band
  * (`kie` | `direct`), which cannot tell the two direct APIs apart.
  */
-export type LlmServedLane = "kie" | "direct-gemini" | "direct-anthropic"
+export type LlmServedLane = "kie" | "direct-gemini" | "direct-anthropic" | "alternate"
 
 /**
  * What ONE attempt of a metered LLM call spent, as the settle prices it

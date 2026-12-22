@@ -1,13 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { StorageExceededError, uploadFile } from "@/lib/api"
+import { StorageExceededError, uploadFile, type UploadResult } from "@/lib/api"
 import { SunoMidiField } from "../suno-midi-field"
+import { UploadNotSentError } from "@/lib/upload-limits"
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }))
 vi.mock("@/ee/components/credits/StorageExceededModal", () => ({
   StorageExceededModal: () => <div role="dialog" />,
 }))
-vi.mock("@/lib/api", () => ({ StorageExceededError: class extends Error {}, uploadFile: vi.fn(async () => ({ url: "https://example.com/new.mid" })) }))
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  uploadFile: vi.fn(async () => ({ url: "https://example.com/new.mid" })),
+}))
 
 function midi(name: string, bytes: Uint8Array) {
   const file = new File([new Uint8Array(bytes)], name)
@@ -46,5 +50,33 @@ describe("Suno MIDI input", () => {
     expect(await screen.findByRole("alert")).toBeTruthy()
     expect(uploadFile).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
+  })
+  it("shows the upload's progress, keeps a failure with Retry, and Retry attaches the same file", async () => {
+    let fail: (err: unknown) => void = () => {}
+    vi.mocked(uploadFile)
+      .mockImplementationOnce((_file, _user, options) => new Promise<UploadResult>((_resolve, reject) => {
+        options?.onProgress?.(10, good.byteLength)
+        fail = reject
+      }))
+      .mockImplementationOnce(async () => ({ url: "https://example.com/retried.mid" }) as UploadResult)
+    const onChange = vi.fn()
+    render(<SunoMidiField uploadId="node-1:midi" model="V6_1" custom={false} onChange={onChange} />)
+    const file = midi("song.mid", good)
+    fireEvent.change(screen.getByLabelText("MIDI"), { target: { files: [file] } })
+
+    expect(await screen.findByRole("progressbar", { name: "Uploading song.mid" })).toBeTruthy()
+    expect((screen.getByLabelText("MIDI") as HTMLInputElement).disabled).toBe(true)
+
+    fail(new UploadNotSentError("song.mid"))
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    // The failure waits for the person: the pick is free again, nothing is attached yet.
+    expect((screen.getByLabelText("MIDI") as HTMLInputElement).disabled).toBe(false)
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry the upload of song.mid" }))
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("https://example.com/retried.mid"))
+    expect(vi.mocked(uploadFile).mock.lastCall?.[0]).toBe(file)
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })

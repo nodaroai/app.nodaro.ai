@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { planUpload, processMedia, uploadFailureText, type UploadResult } from "@/lib/api"
 import { useFileUpload } from "@/hooks/use-file-upload"
+import { isUploadCancelled } from "@/lib/upload-tracker"
 import {
   detectMediaType,
   isBrowserPlayable,
@@ -43,7 +44,19 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
   const [isProcessing, setIsProcessing] = useState(false)
   const [isConverting, setIsConverting] = useState(false)
   const [completedResults, setCompletedResults] = useState<MediaEditorResult[]>([])
-  const { upload } = useFileUpload()
+  const { upload, uploadId } = useFileUpload()
+  // The work Upload (or the automatic conversion) started: the crop or
+  // conversion, the upload and the server's processing. Cancel stops all of it.
+  const workRef = useRef<AbortController | null>(null)
+  const startWork = useCallback((): AbortSignal => {
+    workRef.current?.abort()
+    const controller = new AbortController()
+    workRef.current = controller
+    return controller.signal
+  }, [])
+  const endWork = useCallback((signal: AbortSignal) => {
+    if (workRef.current?.signal === signal) workRef.current = null
+  }, [])
 
   // Use ref for files so cleanup always sees the latest array
   const filesRef = useRef(files)
@@ -70,13 +83,14 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
 
   const handleAutoConvert = useCallback(async (editorFile: MediaEditorFile) => {
     setIsConverting(true)
+    const signal = startWork()
     try {
-      const uploadResult = await upload(editorFile.file)
+      const uploadResult = await upload(editorFile.file, { signal })
       const processed = await processMedia({
         sourceUrl: uploadResult.url,
         type: "video",
         format: "mp4",
-      })
+      }, signal)
       const meta = await getVideoMetadata(processed.url)
       setFiles((prev) =>
         prev.map((f) =>
@@ -86,13 +100,14 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
         ),
       )
     } catch (err) {
-      toast.error(uploadFailureText(err, editorFile.file.name), ...walletOfferToastArgs(err))
+      if (!stoppedByCancel(err, signal)) toast.error(uploadFailureText(err, editorFile.file.name), ...walletOfferToastArgs(err))
       setIsOpen(false)
       cleanup()
     } finally {
+      endWork(signal)
       setIsConverting(false)
     }
-  }, [upload, cleanup])
+  }, [upload, cleanup, startWork, endWork])
 
   const openEditor = useCallback(async (inputFiles: File[]) => {
     if (inputFiles.length === 0) return
@@ -166,6 +181,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
   const handleUploadCurrent = useCallback(async () => {
     if (!currentFile) return
     setIsProcessing(true)
+    const signal = startWork()
 
     try {
       let result: MediaEditorResult
@@ -190,8 +206,9 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             dh,
             editorState.format ?? undefined,
           )
+          signal.throwIfAborted()
           const croppedFile = new File([blob], currentFile.file.name, { type: blob.type })
-          const uploadResult = await upload(croppedFile, { edited: true })
+          const uploadResult = await upload(croppedFile, { edited: true, signal })
           result = { uploadResult }
         } else if (editorState.format) {
           const blob = await cropImageCanvas(
@@ -203,15 +220,16 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             currentFile.naturalHeight,
             editorState.format,
           )
+          signal.throwIfAborted()
           const convertedFile = new File([blob], currentFile.file.name, { type: blob.type })
-          const uploadResult = await upload(convertedFile, { edited: true })
+          const uploadResult = await upload(convertedFile, { edited: true, signal })
           result = { uploadResult }
         } else {
-          const uploadResult = await upload(currentFile.file)
+          const uploadResult = await upload(currentFile.file, { signal })
           result = { uploadResult }
         }
       } else {
-        const uploadResult = await upload(currentFile.file)
+        const uploadResult = await upload(currentFile.file, { signal })
         const dw = editorState.displayWidth
         const dh = editorState.displayHeight
         const { crop } = editorState
@@ -243,7 +261,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             processParams.format = editorState.format
           }
 
-          const processed = await processMedia(processParams)
+          const processed = await processMedia(processParams, signal)
           result = { uploadResult, processedUrl: processed.url, processedThumbnailUrl: processed.thumbnailUrl ?? undefined }
         } else {
           result = { uploadResult }
@@ -268,16 +286,20 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
         onComplete(newResults)
       }
     } catch (err) {
-      console.error("[media-editor] Upload failed:", err)
-      toast.error(uploadFailureText(err, currentFile.file.name), ...walletOfferToastArgs(err))
+      if (!stoppedByCancel(err, signal)) {
+        console.error("[media-editor] Upload failed:", err)
+        toast.error(uploadFailureText(err, currentFile.file.name), ...walletOfferToastArgs(err))
+      }
     } finally {
+      endWork(signal)
       setIsProcessing(false)
     }
-  }, [currentFile, editorState, currentIndex, totalFiles, files, completedResults, upload, onComplete, cleanup, handleAutoConvert])
+  }, [currentFile, editorState, currentIndex, totalFiles, files, completedResults, upload, onComplete, cleanup, handleAutoConvert, startWork, endWork])
 
   const handleApplyAll = useCallback(async () => {
     if (!currentFile) return
     setIsProcessing(true)
+    const signal = startWork()
 
     try {
       const allResults = [...completedResults]
@@ -298,15 +320,16 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
               crop.height / (crop.zoom || 1),
               editorState.format ?? undefined,
             )
+            signal.throwIfAborted()
             const croppedFile = new File([blob], file.file.name, { type: blob.type })
-            const uploadResult = await upload(croppedFile, { edited: true })
+            const uploadResult = await upload(croppedFile, { edited: true, signal })
             allResults.push({ uploadResult })
           } else {
-            const uploadResult = await upload(file.file)
+            const uploadResult = await upload(file.file, { signal })
             allResults.push({ uploadResult })
           }
         } else {
-          const uploadResult = await upload(file.file)
+          const uploadResult = await upload(file.file, { signal })
           const { crop: applyCrop } = editorState
           const adw = editorState.displayWidth
           const adh = editorState.displayHeight
@@ -332,7 +355,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             }
             if (editorState.trim) processParams.trim = editorState.trim
             if (editorState.format) processParams.format = editorState.format
-            const processed = await processMedia(processParams)
+            const processed = await processMedia(processParams, signal)
             allResults.push({ uploadResult, processedUrl: processed.url, processedThumbnailUrl: processed.thumbnailUrl ?? undefined })
           } else {
             allResults.push({ uploadResult })
@@ -344,18 +367,27 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
       cleanup()
       onComplete(allResults)
     } catch (err) {
-      console.error("[media-editor] Apply all failed:", err)
-      toast.error(uploadFailureText(err), ...walletOfferToastArgs(err))
+      if (!stoppedByCancel(err, signal)) {
+        console.error("[media-editor] Apply all failed:", err)
+        toast.error(uploadFailureText(err), ...walletOfferToastArgs(err))
+      }
     } finally {
+      endWork(signal)
       setIsProcessing(false)
     }
-  }, [currentFile, editorState, currentIndex, totalFiles, files, completedResults, upload, onComplete, cleanup])
+  }, [currentFile, editorState, currentIndex, totalFiles, files, completedResults, upload, onComplete, cleanup, startWork, endWork])
 
+  // Closing the editor stops what Upload started: the crop or conversion, the upload and its processing.
   const handleCancel = useCallback(() => {
+    workRef.current?.abort()
+    workRef.current = null
     setIsOpen(false)
     cleanup()
     onCancel?.()
   }, [onCancel, cleanup])
+
+  // Leaving the page part that holds the editor stops its work too.
+  useEffect(() => () => workRef.current?.abort(), [])
 
   const handleReset = useCallback(() => {
     setEditorState(DEFAULT_EDITOR_STATE)
@@ -383,7 +415,14 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
     handleApplyAll,
     handleCancel,
     handleReset,
+    /** The upload's id, for `<UploadStatus>` in the editor. */
+    uploadId,
   }
+}
+
+/** Whether `err` ends work the person cancelled (nothing to tell them). */
+function stoppedByCancel(err: unknown, signal: AbortSignal): boolean {
+  return signal.aborted || isUploadCancelled(err)
 }
 
 // --- Helpers ---

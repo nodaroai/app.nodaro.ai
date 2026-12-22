@@ -11,6 +11,7 @@ import { applyJobListFilters, jobListFilterSelect, parseJobListQuery, withoutFil
 function recorder() {
   const calls: Array<[string, ...unknown[]]> = []
   const q = {
+    or: (v: string) => (calls.push(["or", v]), q),
     eq: (c: string, v: string) => (calls.push(["eq", c, v]), q),
     in: (c: string, v: readonly string[]) => (calls.push(["in", c, [...v]]), q),
     is: (c: string, v: null) => (calls.push(["is", c, v]), q),
