@@ -59,6 +59,8 @@ vi.mock("../models.js", async (importOriginal) => {
       "nano-banana-pro": actual.KIE_IMAGE_MODELS["nano-banana-pro"],
       // Nano Banana 3 — the REAL config: its field list, 8K and the background.
       "nano-banana-3": actual.KIE_IMAGE_MODELS["nano-banana-3"],
+      // Nano Banana 3 Upscale — the REAL config: one image_url and a target resolution, nothing else.
+      "nano-banana-3-upscale": actual.KIE_IMAGE_MODELS["nano-banana-3-upscale"],
       "flux": { model: "flux-2/pro-text-to-image", cost: 0.05, inputType: "text-to-image", extraParams: {} },
       // Flux Kontext — the REAL configs: their camelCase `extraParams`
       // (`aspectRatio`, `outputFormat`) are what the aspect-ratio rename is tested against.
@@ -426,6 +428,26 @@ describe("KieImageProvider.editImage", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith("recraft/crisp-upscale", expect.objectContaining({ image: "https://input.png" }), KIE_IMAGE_SEND, undefined, undefined, expect.objectContaining({ modelKey: "recraft-upscale" }))
     expect(result.url).toBe("https://kie.example.com/result.png")
     expect(result.cost).toBe(0.04)
+  })
+
+  it("nano-banana-3-upscale sends one image_url and its target resolution, and nothing else (decided 2026-12-19)", async () => {
+    // Its API takes a picture 16 px a side or more (the 8×8 fixture is refused before the send).
+    const source = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#fff" } }).png().toBuffer()
+    mocks.mockSafeFetch.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => source })
+    for (const [size, kieCredits] of [["2K", 6], ["4K", 9], ["8K", 18]] as const) {
+      mocks.mockRunKieTask.mockClear()
+      const result = await provider.editImage("https://input.png", "ignored prompt", "nano-banana-3-upscale", {
+        resolution: size,
+        upscale_factor: "2",
+        output_format: "png",
+        seed: 7,
+      })
+      const [modelId, input] = mocks.mockRunKieTask.mock.calls[0]!
+      expect(modelId).toBe("nano-banana-3-upscale")
+      expect(input).toEqual({ image_url: "https://input.png", resolution: size })
+      // Its provider cost is KIE's figure at the size sent.
+      expect(result.cost).toBe(kieCredits * 0.005)
+    }
   })
 
   it("includes prompt for nano-banana-edit", async () => {

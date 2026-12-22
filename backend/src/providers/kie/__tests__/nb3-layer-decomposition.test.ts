@@ -36,9 +36,26 @@ beforeEach(() => {
 })
 
 describe("NB3 layer decomposition — the request", () => {
-  it("image and resolution; the prompt only when there is one; no aspect ratio, background or layer count", () => {
+  it("image and resolution; the prompt only when there is one; nothing else when no layer control is set", () => {
     expect(nb3LayerDecompositionInput({ imageUrl: "https://in.png", resolution: "1K" })).toEqual({ image_url: "https://in.png", resolution: "1K" })
     expect(nb3LayerDecompositionInput({ imageUrl: "https://in.jpg", resolution: "8K", prompt: "the logo" })).toEqual({ image_url: "https://in.jpg", resolution: "8K", prompt: "the logo" })
+  })
+
+  it("the layer count and the layer descriptions, each only when set; an empty list is never sent", () => {
+    const layers = ["the street behind the window", "the baker", "the tray of croissants"]
+    expect(nb3LayerDecompositionInput({ imageUrl: "https://in.png", resolution: "2K", numLayers: 3, layerPrompts: layers })).toEqual({
+      image_url: "https://in.png",
+      resolution: "2K",
+      num_layers: 3,
+      layer_prompts: layers,
+    })
+    expect(nb3LayerDecompositionInput({ imageUrl: "https://in.png", resolution: "1K", layerPrompts: [] })).toEqual({ image_url: "https://in.png", resolution: "1K" })
+    expect(nb3LayerDecompositionInput({ imageUrl: "https://in.png", resolution: "1K", numLayers: 5 })).toEqual({ image_url: "https://in.png", resolution: "1K", num_layers: 5 })
+  })
+
+  it("never an aspect ratio, even one a caller slips in (decided 2026-12-21: with one, the model returned the background alone)", () => {
+    const req = { imageUrl: "https://in.png", resolution: "2K", aspectRatio: "16:9", aspect_ratio: "16:9", numLayers: 3 } as unknown as Parameters<typeof nb3LayerDecompositionInput>[0]
+    expect(nb3LayerDecompositionInput(req)).toEqual({ image_url: "https://in.png", resolution: "2K", num_layers: 3 })
   })
 
   it("the resolution enum: 1K, 2K, 4K, 8K; anything else is 1K, any case is read", () => {
@@ -61,6 +78,14 @@ describe("NB3 layer decomposition — the request", () => {
     expect(vi.mocked(createKieTask).mock.calls[0]![3]).toMatchObject({ modelKey: "nano-banana-3-layer-decomposition" })
     expect(r).toMatchObject({ taskId: "t9", baseUrl: URLS[0], baseWidth: 1536, baseHeight: 1024, kieCredits: 16, providerMs: 1200 })
     expect(r.layers).toHaveLength(3)
+  })
+
+  it("sends the layer controls it is given on the task", async () => {
+    vi.mocked(createKieTask).mockResolvedValue({ taskId: "t10" } as never)
+    vi.mocked(pollKieTask).mockResolvedValue({ resultJson: RESULT } as never)
+    await runNb3LayerDecomposition({ imageUrl: "https://in.png", resolution: "4K", numLayers: 4, layerPrompts: ["bg", "a", "b", "c"] })
+    expect(vi.mocked(createKieTask).mock.calls[0]![1]).toEqual({ image_url: "https://in.png", resolution: "4K", num_layers: 4, layer_prompts: ["bg", "a", "b", "c"] })
+    expect(vi.mocked(createKieTask).mock.calls[0]![3]).toMatchObject({ dimensions: { resolution: "4K" } })
   })
 })
 

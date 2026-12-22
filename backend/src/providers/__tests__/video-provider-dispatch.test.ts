@@ -9,6 +9,8 @@ import {
 import { providerRegistry } from "../registry.js"
 import { registerKieProviders } from "../kie/index.js"
 import { registerReplicateProviders } from "../replicate/index.js"
+import { routeOnlyServesCapability } from "../route-only/index.js"
+import { hasNoDefaultProvider } from "../../lib/route-only-models.js"
 
 /**
  * Dispatch-totality guard — every provider id the video routes' Zod enums
@@ -28,7 +30,13 @@ beforeAll(() => {
   registerReplicateProviders()
 })
 
+/**
+ * Whether a run of `model` under `capability` reaches a provider: the one the
+ * router hands a model served only by a route to, by the flag, without walking
+ * the registry (providers/router.ts `routeOnlyExecute`), or a registered one.
+ */
 function dispatchable(capability: "image-to-video" | "text-to-video", model: string): boolean {
+  if (hasNoDefaultProvider(model)) return routeOnlyServesCapability(capability, model)
   return providerRegistry
     .listProviders()
     .some((p) => providerRegistry.supportsModel(p.id, capability, model))

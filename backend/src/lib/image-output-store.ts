@@ -42,8 +42,8 @@ export type StoredImageFormat = Exclude<ImageOutputFormat, "png">
 
 /**
  * The format a job asked for, from its recorded request (`input_data`, written
- * after the catalog snap): `undefined` for PNG or for none, which keep the PNG
- * path. The reconcile cron finalizes from the same row, so a run recovered
+ * after the catalog snap): `undefined` for PNG, for none, or for `auto` (Nano
+ * Banana 3's own pick, which is no file format), which keep the PNG path. The reconcile cron finalizes from the same row, so a run recovered
  * after its worker died is stored the same way.
  */
 export function requestedImageFormat(inputData: Record<string, unknown> | null | undefined): StoredImageFormat | undefined {

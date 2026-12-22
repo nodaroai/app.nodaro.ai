@@ -58,7 +58,7 @@ import { totalmem } from "node:os"
 import { config } from "./config.js"
 import { refuseUploadRequest } from "./upload-refusal.js"
 import { cgroupMemoryLimitBytes } from "../providers/video/ffmpeg-memory.js"
-import { TOKEN_UPLOAD_MAX_BYTES, getSizeLimit, type FileCategory } from "../utils/file-validation.js"
+import { TOKEN_UPLOAD_KINDS, getSizeLimit, type FileCategory } from "../utils/file-validation.js"
 import { faststartBudgetMs, type CopyReservation } from "../utils/faststart.js"
 import { STORAGE_MAX_ATTEMPTS, STORAGE_RETRY_BACKOFF_MAX_MS, storageTransferTimeoutMs } from "./storage-timeouts.js"
 
@@ -71,10 +71,19 @@ export const UPLOAD_BUSY_RETRY_AFTER_SEC = 10
 export const UPLOAD_STALL_MS = 60_000
 
 /**
+ * The largest video an upload route takes by its kind's own limit (500 MB).
+ * Sized from the kinds' own limits, never from the deployment's direct upload
+ * limit (`UPLOAD_DIRECT_MAX_MB`, lib/upload-limits.ts): a lower limit only
+ * makes each request smaller, so the share and the copy allowance below stay
+ * as large and keep the same room for several uploads at once.
+ */
+const MAX_VIDEO_UPLOAD_BYTES = Math.max(...TOKEN_UPLOAD_KINDS.map(getSizeLimit))
+
+/**
  * What the budget counts for one maximum-size video at its peak: the body
  * (500 MB) and a remux copy of up to 110% of it (the faststart size band).
  */
-export const MAX_VIDEO_UPLOAD_COUNTED_BYTES = TOKEN_UPLOAD_MAX_BYTES + Math.ceil(TOKEN_UPLOAD_MAX_BYTES * 1.1)
+export const MAX_VIDEO_UPLOAD_COUNTED_BYTES = MAX_VIDEO_UPLOAD_BYTES + Math.ceil(MAX_VIDEO_UPLOAD_BYTES * 1.1)
 
 /** The largest upload any route takes (video's), from the per-kind limits. */
 const MAX_UPLOAD_BYTES = Math.max(...(["image", "video", "audio", "data", "document"] as const satisfies readonly FileCategory[]).map(getSizeLimit))

@@ -3,13 +3,20 @@ import { renderHook, act, waitFor } from "@testing-library/react"
 import { useMediaEditor } from "../use-media-editor"
 import { detectMediaType } from "../utils"
 
-// The editor hook pulls in the upload/api layer; none of it runs in these tests
-// (we never reach handleUploadCurrent), but the module graph has to resolve.
+// The editor hook pulls in the upload/api layer; these tests never reach
+// handleUploadCurrent. `planUpload` is the size check made when a file is chosen.
+const { planUpload, toastError } = vi.hoisted(() => ({
+  planUpload: vi.fn(),
+  toastError: vi.fn(),
+}))
 vi.mock("@/lib/api", () => ({
   processMedia: vi.fn(),
   uploadFile: vi.fn(),
   StorageExceededError: class extends Error {},
+  planUpload: (file: File) => planUpload(file),
+  uploadFailureText: (err: unknown) => (err instanceof Error ? err.message : "Upload failed"),
 }))
+vi.mock("sonner", () => ({ toast: { error: toastError } }))
 vi.mock("@/hooks/use-file-upload", () => ({
   useFileUpload: () => ({
     upload: vi.fn(),
@@ -20,6 +27,11 @@ vi.mock("@/hooks/use-file-upload", () => ({
     clearStorageExceeded: vi.fn(),
   }),
 }))
+
+beforeEach(() => {
+  planUpload.mockReset().mockResolvedValue({ route: "direct", checked: true })
+  toastError.mockReset()
+})
 
 const AUDIO_DURATION = 42.5
 
@@ -107,6 +119,60 @@ describe("useMediaEditor — audio", () => {
 
     await waitFor(() => expect(result.current.isOpen).toBe(true))
     expect(result.current.currentFile?.duration).toBe(0)
+  })
+})
+
+describe("useMediaEditor — a file too large to upload", () => {
+  // A video or audio file is sent as it is, so one too large is refused when
+  // it is chosen, before any editing; the person is told why.
+  it("is refused before the editor opens, with the refusal's own words", async () => {
+    planUpload.mockResolvedValue({ route: "refused", error: new Error("clip.mp3 is 60 MB. The largest audio file you can upload is 50 MB.") })
+    const { result } = renderHook(() => useMediaEditor({ onComplete: vi.fn() }))
+
+    await act(async () => {
+      await result.current.openEditor([audioFile()])
+    })
+
+    expect(result.current.isOpen).toBe(false)
+    expect(toastError).toHaveBeenCalledWith("clip.mp3 is 60 MB. The largest audio file you can upload is 50 MB.")
+  })
+
+  it("checks the chosen files together, not one after another", async () => {
+    const answers: Array<() => void> = []
+    planUpload.mockImplementation(() => new Promise((resolve) => answers.push(() => resolve({ route: "direct", checked: false }))))
+    const spyMedia = stubMediaElements()
+    try {
+      const { result } = renderHook(() => useMediaEditor({ onComplete: vi.fn() }))
+      let opened: Promise<void> = Promise.resolve()
+      act(() => {
+        opened = result.current.openEditor([audioFile("a.mp3"), audioFile("b.mp3"), audioFile("c.mp3")])
+      })
+      // All three are asked before any answer arrives.
+      await waitFor(() => expect(planUpload).toHaveBeenCalledTimes(3))
+      await act(async () => {
+        answers.forEach((answer) => answer())
+        await opened
+      })
+      await waitFor(() => expect(result.current.isOpen).toBe(true))
+    } finally {
+      spyMedia.mockRestore()
+    }
+  })
+
+  it("leaves an image to be checked when it is sent, after cropping", async () => {
+    planUpload.mockResolvedValue({ route: "refused", error: new Error("too large") })
+    const realImage = globalThis.Image
+    globalThis.Image = class { onload: (() => void) | null = null; naturalWidth = 1; naturalHeight = 1; set src(_v: string) { setTimeout(() => this.onload?.(), 0) } } as unknown as typeof Image
+    try {
+      const { result } = renderHook(() => useMediaEditor({ onComplete: vi.fn() }))
+      await act(async () => {
+        await result.current.openEditor([new File(["x"], "photo.png", { type: "image/png" })])
+      })
+      expect(planUpload).not.toHaveBeenCalled()
+      expect(result.current.isOpen).toBe(true)
+    } finally {
+      globalThis.Image = realImage
+    }
   })
 })
 

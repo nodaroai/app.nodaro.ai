@@ -916,6 +916,26 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  /**
+   * The largest file one upload request may carry, in MiB (lib/upload-limits.ts):
+   * each kind's limit on the buffered upload routes (`POST /v1/upload`, the
+   * older `/v1/upload/image` and `/v1/upload/audio`, the MCP upload link and
+   * page) becomes the smaller of its own (image 25, audio 50, video 500,
+   * document 25) and this. For a deployment behind a proxy that refuses large
+   * request bodies: set it under that proxy's cap. Unset or blank: 500, so no
+   * kind is lowered. A whole number from 1 to 500; anything else refuses to
+   * boot. Never lowers what the server fetches for itself, and never limits
+   * the large-upload lane (its bytes go straight to storage).
+   */
+  UPLOAD_DIRECT_MAX_MB: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || undefined : v),
+    z.coerce
+      .number()
+      .refine((v) => Number.isInteger(v) && v >= 1 && v <= 500, {
+        message: "a whole number of MiB from 1 to 500",
+      })
+      .default(500),
+  ),
   /** The preview stop rule (a run stops at a render set to Preview; nothing
    *  downstream runs until Render final). Rollout gate, decided 2026-10-05:
    *  on in staging, off in production until Render final ships. Off = every

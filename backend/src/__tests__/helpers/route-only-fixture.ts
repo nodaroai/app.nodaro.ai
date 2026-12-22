@@ -1,7 +1,7 @@
 /**
  * Test-only models served only by a route (`routeOnly`, decided 2026-12-21):
- * no shipped catalog entry sets the flag yet, so the mechanism is driven with
- * these. {@link installRouteOnlyFixtures} adds them to the in-memory
+ * the mechanism is driven with these, so its tests hold whatever the shipped
+ * catalog marks. {@link installRouteOnlyFixtures} adds them to the in-memory
  * `MODEL_CATALOG`, and the video model's row to the platform's
  * `ROUTE_ONLY_VIDEO_ROUTES`, and must run BEFORE any module that reads the
  * flag is loaded (the render-rules tables read it when they load), so a test
@@ -75,4 +75,43 @@ export async function installRouteOnlyFixtures(): Promise<void> {
   // Loaded after the catalog holds the fixtures: the render-rules tables read the flag when they load.
   const { ROUTE_ONLY_VIDEO_ROUTES } = await import("@nodaro/render-rules")
   ;(ROUTE_ONLY_VIDEO_ROUTES as Record<string, RouteOnlyVideoRoute>)[ROUTE_ONLY_FIXTURE_VIDEO] = ROUTE_ONLY_FIXTURE_VIDEO_ROUTE
+}
+
+/**
+ * A route service, for `setPluginServices({ alternateRoutes })`, that serves
+ * every model served only by a route (the shipped ones and the fixtures):
+ * what a test of the house rule loads beside its house-model service when it
+ * means "every model only a plugin serves is served". Its members do nothing.
+ */
+export function routeServingEveryRouteOnlyModel(): Record<string, unknown> {
+  const none = async () => ({ state: "running" as const })
+  return {
+    start: async () => ({ taskRef: "unused" }),
+    poll: none,
+    platformRoute: () => null,
+    startImage: async () => ({ taskRef: "unused" }),
+    pollImage: none,
+    platformRouteImage: () => null,
+    servesRouteOnly: () => true,
+  }
+}
+
+/**
+ * Publishes fake plugin services that serve every model only a plugin serves:
+ * every own-label model and every model served only by a route
+ * (`pluginOnlyModelIds`), for a test that builds every catalog model. Nothing
+ * is ever run through them; `setPluginServices({})` undoes it.
+ */
+export async function serveEveryPluginOnlyModel(): Promise<void> {
+  const { setPluginServices } = await import("../../lib/private-plugins/services-registry.js")
+  const { ownLabelModelIds } = await import("../../lib/house-models-served.js")
+  setPluginServices({
+    houseModels: {
+      ids: () => [...ownLabelModelIds()],
+      plan: () => ({ providerCostUsd: 0 }),
+      start: async () => ({ taskRef: "never" }),
+      poll: async () => ({ state: "running" }),
+    },
+    alternateRoutes: routeServingEveryRouteOnlyModel() as never,
+  })
 }

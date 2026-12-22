@@ -4,6 +4,7 @@ import { resolveEffectiveTier } from "@nodaro/shared/credits"
 import { hasCredits } from "../lib/config.js"
 import { deploymentPayerActive } from "../lib/deployment-payer.js"
 import { TIER_STORAGE_LIMITS } from "../ee/billing/stripe-config.js"
+import { directUploadLimit, uploadKindLimit } from "../lib/upload-limits.js"
 
 // ============================================================
 // MIME Type Validation
@@ -54,19 +55,6 @@ const ALL_ALLOWED_TYPES = new Set(
 )
 
 // ============================================================
-// Size Limits (in bytes)
-// ============================================================
-
-const SIZE_LIMITS: Record<string, number> = {
-  image: 25 * 1024 * 1024,   // 25 MB
-  video: 500 * 1024 * 1024,  // 500 MB
-  audio: 50 * 1024 * 1024,   // 50 MB
-  document: 25 * 1024 * 1024, // 25 MB (one LLM call reads up to 6 MB of documents: lib/llm-files.ts)
-}
-
-const DEFAULT_SIZE_LIMIT = 50 * 1024 * 1024 // 50 MB fallback
-
-// ============================================================
 // Types
 // ============================================================
 
@@ -76,6 +64,8 @@ export interface ValidationResult {
   readonly valid: boolean
   readonly error?: string
   readonly category?: FileCategory
+  /** On a size refusal: the limit the file is over, in bytes. */
+  readonly limitBytes?: number
   /** The CANONICAL type the file was accepted as — `resolveUploadMime`'s
    *  output, which may differ from what the client declared (an alias, or a
    *  generic `application/octet-stream` resolved by filename). Callers must
@@ -119,7 +109,7 @@ export interface StorageQuotaResult {
  * An unknown type resolves to itself, so `validateFile` still rejects it with
  * the honest message.
  */
-const MIME_ALIASES: Readonly<Record<string, string>> = {
+export const MIME_ALIASES: Readonly<Record<string, string>> = {
   // audio
   "audio/vnd.dlna.adts": "audio/aac",   // Windows' type for a plain .aac file
   "audio/aacp": "audio/aac",
@@ -159,8 +149,13 @@ const MIME_ALIASES: Readonly<Record<string, string>> = {
   "application/x-pdf": "application/pdf",
 }
 
-/** Declared types that carry no information — the filename decides instead. */
-const UNINFORMATIVE_MIME_TYPES: ReadonlySet<string> = new Set([
+/**
+ * Declared types that carry no information — the filename decides instead.
+ * The SDK keeps a copy, with `MIME_ALIASES` and `EXTENSION_MIME`, to read a
+ * file's kind before sending it (`packages/client/src/upload-kinds.ts`;
+ * `__tests__/upload-kind-parity.test.ts` holds the copies equal).
+ */
+export const UNINFORMATIVE_MIME_TYPES: ReadonlySet<string> = new Set([
   "",
   "application/octet-stream",
   "binary/octet-stream",
@@ -239,6 +234,11 @@ const CATEGORY_LABELS: Readonly<Record<FileCategory, string>> = {
   document: "documents",
 }
 
+/** The types `POST /v1/upload` takes as `category` (`GET /v1/uploads/limits` lists them). */
+export function uploadTypesOf(category: FileCategory): ReadonlyArray<string> {
+  return ALLOWED_MIME_TYPES[category] ?? []
+}
+
 /**
  * The accepted-types sentence, DERIVED from `ALLOWED_MIME_TYPES` rather than
  * hand-written — the hand-written copy had already drifted (it advertised
@@ -303,10 +303,13 @@ export function getExtensionFromMime(mimeType: string): string {
 }
 
 /**
- * Get size limit for a given category
+ * The size limit of a category: image 25 MB, video 500 MB, audio 50 MB,
+ * document 25 MB (lib/upload-limits.ts). It also caps what the server fetches
+ * for itself, so the deployment's direct upload limit (`UPLOAD_DIRECT_MAX_MB`)
+ * never lowers it; the upload routes read `directUploadLimit` instead.
  */
 export function getSizeLimit(category: FileCategory): number {
-  return SIZE_LIMITS[category] ?? DEFAULT_SIZE_LIMIT
+  return uploadKindLimit(category)
 }
 
 /**
@@ -358,6 +361,7 @@ export function validateFile(
       valid: false,
       error: `File too large (${formatBytes(sizeBytes)}). Maximum for ${category}: ${formatBytes(limit)}`,
       category,
+      limitBytes: limit,
       mimeType: resolved,
     }
   }
@@ -609,9 +613,14 @@ export function tokenUploadAccept(kind: TokenUploadKind): string {
   return [...tokenUploadTypes(kind), ...tokenUploadExtensions(kind).map((ext) => `.${ext}`)].join(",")
 }
 
-/** The largest file an MCP upload of `kind` takes: the web upload's limit for that kind (`getSizeLimit`). */
+/**
+ * The largest file an MCP upload of `kind` takes: the web upload's limit for
+ * that kind, lowered by the deployment's `UPLOAD_DIRECT_MAX_MB`
+ * (`directUploadLimit`, lib/upload-limits.ts), since each such upload is one
+ * request to the API.
+ */
 export function tokenUploadLimit(kind: TokenUploadKind): number {
-  return getSizeLimit(kind)
+  return directUploadLimit(kind)
 }
 
 /** The largest file any MCP upload takes: what a lane's body limit is set to, before it knows the kind. */

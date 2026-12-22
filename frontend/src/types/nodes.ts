@@ -2108,6 +2108,11 @@ export type UpscaleImageData = {
   label: string
   provider: UpscaleImageProvider
   upscaleFactor?: string
+  /**
+   * Nano Banana 3 Upscale's target size (2K by default), its one lever and
+   * what it is priced by. On a Topaz node, a legacy value folded into its
+   * factor (`resolveTopazUpscale`).
+   */
   targetResolution?: "2K" | "4K" | "8K"
   fieldMappings: FieldMappings
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"

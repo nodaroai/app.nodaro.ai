@@ -213,7 +213,10 @@ describe("orchestrator pre-run check — a word-less transcript feeding captions
 
   it("scopes the nested load to the workflow owner", async () => {
     await processWorkflowExecution(makeJob({ provider: "whisper" }))
-    expect(mocks.nestedLoads).toEqual([{ id: "wf-child", userId: OWNER }])
+    // Every load of it: the run's own pre-run check reads the components too while the catalog
+    // marks a model served only by a route (lib/route-choice-refusal.ts), so it may be loaded twice.
+    expect(mocks.nestedLoads.length).toBeGreaterThan(0)
+    for (const load of mocks.nestedLoads) expect(load).toEqual({ id: "wf-child", userId: OWNER })
   })
 
   it("runs normally when the nested lane CAN return word timings", async () => {

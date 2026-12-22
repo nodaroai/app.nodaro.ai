@@ -10,6 +10,7 @@
  * keeps them in the copilot store, the home dock in local state), so this
  * reports upward rather than writing anywhere itself.
  */
+import { UploadTooLargeError } from "@/lib/upload-limits"
 import { useRef, useState } from "react"
 import { Loader2, Paperclip } from "lucide-react"
 import { COPILOT_KEYS as K } from "@/ee/lib/copilot/strings"
@@ -31,16 +32,20 @@ export function CopilotAttachButton({ onAttached, disabled }: CopilotAttachButto
   const { upload, isUploading } = useFileUpload()
   // The KEY, resolved at render — a language switch re-words a standing error.
   const [error, setError] = useState<MessageKey | null>(null)
+  // A file too large to upload says so itself (its name, its size, the limit).
+  const [tooLarge, setTooLarge] = useState<string | null>(null)
 
   async function handleFile(file: File): Promise<void> {
     setError(null)
+    setTooLarge(null)
     let result: Awaited<ReturnType<typeof upload>>
     try {
       result = await upload(file)
-    } catch {
+    } catch (err) {
       // The hook has already recorded the reason; a composer is the wrong place
       // to explain a storage quota, and the library page says it properly.
       setError(K.attachFailed)
+      if (err instanceof UploadTooLargeError) setTooLarge(err.message)
       return
     }
     // No id, no mention. The model can only use a file it can NAME to the
@@ -84,7 +89,7 @@ export function CopilotAttachButton({ onAttached, disabled }: CopilotAttachButto
         onClick={() => inputRef.current?.click()}
         disabled={disabled || isUploading}
         aria-label={t(K.attach)}
-        title={t(error ?? K.attach)}
+        title={tooLarge ?? t(error ?? K.attach)}
         className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors disabled:opacity-50 ${
           error
             ? "border-[var(--copilot-strong)] text-[var(--copilot-fail)]"

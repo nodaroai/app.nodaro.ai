@@ -60,8 +60,14 @@ vi.mock("sharp", () => {
 })
 
 const CONVERTING = Object.entries(VIDEO_REF_AUDIO_RULES).filter(([, rule]) => rule?.convertsTo).map(([model]) => model)
-/** The rows the KIE video provider runs (catalog kind `video`), and the rest, each on its own runner. */
-const VIDEO_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind === "video")
+/**
+ * The rows the KIE video provider runs (catalog kind `video`), the video rows
+ * served only by a route (`routeOnly`: no default send, their one send the
+ * routed one, driven here through their own provider), and the rest, each on
+ * its own runner.
+ */
+const VIDEO_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind === "video" && getModel(m)?.routeOnly !== true)
+const ROUTE_ONLY_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind === "video" && getModel(m)?.routeOnly === true)
 const OTHER_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind !== "video")
 const VOICE = "https://cdn.example/voice.m4a"
 const job = (jobType: NonNullable<ReconcileOpts["routeJob"]>["jobType"]): ReconcileOpts => ({ routeJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType } })
@@ -118,6 +124,22 @@ describe("reference audio a model's rule promises to convert is converted on the
       expect(send.runKieTask, `${model} text-to-video sent once`).toHaveBeenCalledTimes(1)
       expect(sentAudio(), `${model} text-to-video`).toEqual([`https://scratch.example/${model}-1.mp3`])
     }
+  })
+
+  // A model served only by a route has no default send: its one send is the
+  // routed one (providers/route-only through the KIE module's `takeRoute`),
+  // whose media go in the route's formats (`routed-media.ts`). Its rule's
+  // promise is kept there: the route is handed the MP3 copy, and KIE nothing.
+  it.each(ROUTE_ONLY_CONVERTING.map((m) => [m]))("%s (served only by a route): an M4A voice reaches the route as the MP3 copy, and nothing reaches KIE", async (model) => {
+    const { RouteOnlyProvider } = await import("../../route-only/index.js")
+    let routed: Record<string, unknown> | undefined
+    send.takeAlternateRoute.mockImplementationOnce(async (args: { routedBody: () => Promise<Record<string, unknown>> }) => {
+      routed = await args.routedBody()
+      return { url: "https://route.example/out.mp4", cost: null }
+    })
+    await new RouteOnlyProvider().textToVideo("sing along", model, 5, undefined, { referenceAudioUrls: [VOICE] }, job("text-to-video"))
+    expect(send.runKieTask, model).not.toHaveBeenCalled()
+    expect(routed?.reference_audio_urls, model).toEqual([`https://scratch.example/${model}-1.mp3`])
   })
 
   it("Wan 3.0, on the same runner as HappyWan, declares no conversion: its clip goes as it came", async () => {

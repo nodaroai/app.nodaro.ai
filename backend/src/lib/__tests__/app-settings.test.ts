@@ -232,6 +232,15 @@ describe("getAppSettings", () => {
     expect((await getAppSettings()).nodaro_motion_no_person).toBeNull()
   })
 
+  it.each(["video_remake_form_start", "video_remake_mcp_start", "video_remake_api_start"] as const)("validates %s independently", async (key) => {
+    const start = { engine: "nodaro-pulse", style: "motion" }
+    for (const value of [start, { ...start, engine: "invalid" }, { ...start, style: null }, null]) {
+      invalidateSettingsCache()
+      mockSelect.mockResolvedValueOnce({ data: [{ key, value }], error: null })
+      expect((await getAppSettings())[key]).toEqual(value === start ? start : null)
+    }
+  })
+
   it("reads where Video Remake offers its listed engines and choices: a bad entry dropped, not an object (or no row, or a failed read) as never saved", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {

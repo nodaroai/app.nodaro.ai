@@ -10,12 +10,25 @@
  * moves a frame count to one a model takes.
  */
 import { z } from "zod"
-import { IMAGE_OUTPUT_FORMAT_VALUES, IMAGE_SVG_LEVEL_VALUES } from "@nodaro/shared/models"
+import { IMAGE_OUTPUT_FORMAT_REQUEST_VALUES, IMAGE_SVG_LEVEL_VALUES, type ImageOutputFormatRequest } from "@nodaro/shared/models"
 import { MASKLESS_OUTPUT_FORMATS } from "@nodaro/shared/model-catalog"
 
+/** The spelling read as `jpeg`: the same file, named by its extension. */
+const IMAGE_OUTPUT_FORMAT_JPG_ALIAS = "jpg"
+
 export const imageFormatFields = {
-  /** The file the run writes: `png` (default), `jpeg`, `webp`, `gif` (animated) or `svg` (vector), on the models that list it. */
-  outputFormat: z.enum(IMAGE_OUTPUT_FORMAT_VALUES).optional(),
+  /**
+   * The file the run writes: `png` (default), `jpeg`, `webp`, `gif` (animated)
+   * or `svg` (vector), on the models that list it, or `auto` (the model's own
+   * pick: Nano Banana 3's default, a JPEG or, with a transparent background, a PNG).
+   * `jpg` is read as `jpeg` here, at the parse, so every step after it (the
+   * snap, the job's inputs, the send) sees `jpeg`, as the catalog's snap and
+   * MCP's `output_format` already read it (decided 2026-12-19).
+   */
+  outputFormat: z
+    .enum([...IMAGE_OUTPUT_FORMAT_REQUEST_VALUES, IMAGE_OUTPUT_FORMAT_JPG_ALIAS])
+    .transform((v): ImageOutputFormatRequest => (v === IMAGE_OUTPUT_FORMAT_JPG_ALIAS ? "jpeg" : v))
+    .optional(),
   /** A GIF's frames (2 to 16, 9 by default). Read only with `outputFormat: "gif"`. */
   gifFrames: z.number().int().min(2).max(16).optional(),
   /** How long each GIF frame shows, in ms (20 to 2000 in steps of 10, 200 by default). Read only with `outputFormat: "gif"`. */

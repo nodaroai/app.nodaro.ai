@@ -16,13 +16,13 @@ import { buildServer, callTool, listTools } from "./_helpers.js"
  * nothing. With nothing listed, every word and every listed id of the tool is
  * what it was before Nodaro Wave.
  */
-const h = vi.hoisted(() => ({ offer: null as unknown }))
+const h = vi.hoisted(() => ({ offer: null as unknown, mcpStart: null as unknown }))
 
 vi.mock("../../../supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("../../../config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../config.js")>()), hasCredits: () => true }))
 vi.mock("../../../app-settings.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../app-settings.js")>()),
-  getAppSettings: async () => ({ video_remake_offer: h.offer }),
+  getAppSettings: async () => ({ video_remake_offer: h.offer, video_remake_mcp_start: h.mcpStart, video_remake_api_start: { engine: "nodaro-prism", style: "precise" } }),
   settingsReadFailed: () => false,
 }))
 
@@ -38,7 +38,7 @@ const LISTED_HERE = { "nodaro-wave": { environments: ["staging"] }, "nodaro-wave
 /** The words from before Nodaro Wave, verbatim. */
 const ENGINE_SENTENCE_BEFORE = 'engine picks the engine: "nodaro-prism" (Nodaro Prism, the default) or "nodaro-pulse" (Nodaro Pulse; no draft); '
 const ENGINE_ARG_BEFORE =
-  'Default "nodaro-prism" (Nodaro Prism). "nodaro-pulse" (Nodaro Pulse): no draft, no Full Quality. Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images) and "nodaro-pulse-flash" (at most 20 s); neither has a draft or Full Quality. Their sizes: see resolution.'
+  'Uses the configured MCP default where offered, otherwise "nodaro-prism" (Nodaro Prism). "nodaro-pulse" (Nodaro Pulse): no draft, no Full Quality. Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images) and "nodaro-pulse-flash" (at most 20 s); neither has a draft or Full Quality. Their sizes: see resolution.'
 
 const QUOTE = { totalCredits: 12, breakdown: { castSwap: 5, seedance: 7, references: 0 }, settlesLower: false }
 const ARGS = { video_url: "https://cdn.example/clip.mp4", roles: [], post_prompt: "make it night" }
@@ -53,6 +53,7 @@ beforeEach(() => {
   }
   process.env.RAILWAY_ENVIRONMENT_NAME = "staging"
   h.offer = null
+  h.mcpStart = null
   _resetPluginSupportsForTests()
 })
 
@@ -122,7 +123,7 @@ describe("video_remake's words name only what is offered here", () => {
     declare(WITH_WAVE)
     h.offer = LISTED_HERE
     const { description, engine } = await tool()
-    expect(description).toContain('engine picks the engine: "nodaro-prism" (Nodaro Prism, the default), "nodaro-pulse" (Nodaro Pulse; no draft) or "nodaro-wave" (Nodaro Wave; no draft, no art style); ')
+    expect(description).toContain('engine picks the engine: "nodaro-prism" (Nodaro Prism; drafts and 3D previs), "nodaro-pulse" (Nodaro Pulse; no draft) or "nodaro-wave" (Nodaro Wave, the default; no draft, no art style); ')
     expect(engine.description).toContain('"nodaro-wave" (Nodaro Wave): no draft, no Full Quality, no art style or Flex.')
     expect(engine.description).toContain('Faster, at its own price: "nodaro-wave-prime" (Nodaro Wave Prime): 480p, 720p or 1080p; no draft or Full Quality.')
     // The Flash words as before, ahead of Prime's.
@@ -138,7 +139,7 @@ describe("video_remake's words name only what is offered here", () => {
       const { description, engine } = await tool()
       expect(description).toContain('engine picks the engine: "nodaro-prism" (Nodaro Prism, the default); ')
       expect(engine.description).toBe(
-        'Default "nodaro-prism" (Nodaro Prism). Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images); it has no draft or Full Quality. Its sizes: see resolution.',
+        'Uses the configured MCP default where offered, otherwise "nodaro-prism" (Nodaro Prism). Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images); it has no draft or Full Quality. Its sizes: see resolution.',
       )
       expect(`${description} ${engine.description}`).not.toMatch(/pulse|wave|prime/i)
     }
@@ -148,7 +149,7 @@ describe("video_remake's words name only what is offered here", () => {
     declare(WITH_WAVE)
     h.offer = { "nodaro-wave": { environments: ["staging"] } }
     const { description, engine } = await tool()
-    expect(description).toContain('"nodaro-wave" (Nodaro Wave; no draft, no art style)')
+    expect(description).toContain('"nodaro-wave" (Nodaro Wave, the default; no draft, no art style)')
     expect(`${description} ${engine.description}`).not.toMatch(/prime/i)
   })
 
@@ -219,6 +220,37 @@ describe("video_remake refuses an engine or choice not offered here, sending not
     const { fastify, calls } = stubFastify()
     refused(await callTool((await tool(fastify)).server, "video_remake", { ...ARGS, engine: "nodaro-wave-prime" }))
     expect(calls).toEqual([])
+  })
+
+  it("advertises and quotes an independently configured MCP selection, falling back only for unavailable defaults", async () => {
+    declare({ ...WITH_WAVE, waveModes: true })
+    h.mcpStart = { engine: "nodaro-pulse", style: "motion" }
+    const { fastify, calls } = stubFastify()
+    const { server, engine } = await tool(fastify)
+    expect(engine.description).toContain('Default "nodaro-pulse" (Nodaro Pulse) in Flex.')
+    await callTool(server, "video_remake", ARGS)
+    expect(calls[0]?.payload).toMatchObject({ engine: "kling-4", style: "motion" })
+    h.mcpStart = { engine: "nodaro-wave", style: "motion" }
+    expect((await tool()).description).toContain("Nodaro Prism, the default")
+  })
+
+  it("pins offered standard Wave in quotes and sends the same style to the run without overriding explicit choices", async () => {
+    declare({ ...WITH_WAVE, waveModes: true })
+    h.offer = { "nodaro-wave": { environments: ["staging"] } }
+    const { fastify, calls } = stubFastify()
+    const { server, description, engine } = await tool(fastify)
+    expect(description).not.toContain("Prime")
+    expect(engine.description).toContain('Default "nodaro-wave" (Nodaro Wave) in Precise.')
+    const quote = await callTool(server, "video_remake", ARGS)
+    expect(quote.structuredContent).toMatchObject({ arguments: { engine: "nodaro-wave", style: "precise", confirm: true } })
+    expect(calls[0]?.payload).toMatchObject({ engine: "happywan", style: "precise" })
+    await callTool((await tool(fastify)).server, "video_remake", { ...ARGS, confirm: true })
+    expect(calls[1]?.payload).toMatchObject({ engine: "happywan", style: "precise" })
+    await callTool((await tool(fastify)).server, "video_remake", { ...ARGS, style: "motion" })
+    expect(calls[2]?.payload).toMatchObject({ engine: "happywan", style: "motion" })
+    await callTool((await tool(fastify)).server, "video_remake", { ...ARGS, engine: "nodaro-pulse" })
+    expect(calls[3]?.payload).toMatchObject({ engine: "kling-4" })
+    expect(calls[3]?.payload).not.toHaveProperty("style")
   })
 
   it("quotes a 45-second Prime Flex part with a custom style alone and native 4K", async () => {

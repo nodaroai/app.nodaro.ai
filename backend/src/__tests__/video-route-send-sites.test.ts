@@ -2,7 +2,14 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
+import { ROUTABLE_VIDEO_MODELS as ALL_ROUTABLE_VIDEO_MODELS, isRouteOnlyModel } from "@nodaro/render-rules"
+
+/**
+ * The routable models with a default send of their own. A model served only by
+ * a route (`routeOnly`) has none: its runs go to providers/route-only, never
+ * through the KIE provider, which lib/__tests__/route-only-exits.test.ts holds.
+ */
+const ROUTABLE_VIDEO_MODELS = ALL_ROUTABLE_VIDEO_MODELS.filter((m) => !isRouteOnlyModel(m))
 import { getModel } from "@nodaro/shared/model-catalog"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 import { alternateRouteRequestOf } from "../lib/alternate-route-request.js"
@@ -359,8 +366,9 @@ describe("every routable model's default send is marked started before its reque
   // frame through image-to-video, or without one through text-to-video with the
   // tail as its reference video and the recipe's declared task type. The extend
   // job is marked before the request goes out, like its model's own runs.
+  // An extend of a model served only by a route sends no default request (route-only-exits.test.ts).
   const FOLLOWED_EXTENDS = Object.entries(TAIL_RECIPES)
-    .filter(([provider]) => followsStartedRunToEnd(provider))
+    .filter(([provider, recipe]) => followsStartedRunToEnd(provider) && !isRouteOnlyModel(recipe.genModel))
     .map(([provider, recipe]) => [provider, recipe] as const)
 
   it("the followed extends are read from the recipe table", () => {

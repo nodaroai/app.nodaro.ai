@@ -81,14 +81,67 @@ export async function readStoredMedia(key: string, readUrl: string, category: "v
   return parseStoredMediaProbe(json, category)
 }
 
+/** The most a poster's ffmpeg run may take, even when nobody waits for it (it then runs after the answer). */
+export const POSTER_RUN_LIMIT_MS = 5 * 60 * 1000
+
 /** The first frame of the stored video as a PNG, read from `readUrl` through the probe guard. */
-export async function storedVideoPoster(readUrl: string): Promise<Buffer> {
+export async function storedVideoPoster(readUrl: string, timeoutMs: number = POSTER_RUN_LIMIT_MS): Promise<Buffer> {
   const dir = await createWorkDir("large-upload-poster")
   try {
     const out = join(dir, "frame.png")
-    await runFfmpegReadingLinks(["-y", "-i", readUrl, "-frames:v", "1", out])
+    await runFfmpegReadingLinks(["-y", "-i", readUrl, "-frames:v", "1", out], timeoutMs)
     return await fs.readFile(out)
   } finally {
     await cleanupWorkDir(dir)
   }
+}
+
+/** The types stored in an ISO base media file (MP4, MOV, M4A), whose index is the `moov` box. */
+const ISO_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "video/mp4",
+  "video/quicktime",
+  "video/x-m4v",
+  "video/3gpp",
+  "audio/mp4",
+  "audio/x-m4a",
+])
+
+/** Where an MP4/MOV keeps its index (`moov`): before the media data, after it, or not found; `n/a` for another format. */
+export type MediaIndexPosition = "start" | "end" | "unknown" | "n/a"
+
+/** At most this many top-level boxes are walked before giving up. */
+const MAX_BOXES = 16
+
+/**
+ * Where the stored file keeps its index, read from its top-level boxes alone:
+ * `start` when `moov` comes before `mdat` (the file plays and seeks at once),
+ * `end` when `mdat` comes first (the first seek fetches the tail). `read`
+ * answers up to `length` bytes from `start` of the stored object; one short
+ * read per box header, never the media data. Only logged (the file is stored
+ * as sent either way): `n/a` for a type that has no such index, `unknown`
+ * when the boxes cannot be followed.
+ */
+export async function storedMediaIndexPosition(
+  mimeType: string,
+  sizeBytes: number,
+  read: (start: number, length: number) => Promise<Buffer>,
+): Promise<MediaIndexPosition> {
+  if (!ISO_MEDIA_TYPES.has(mimeType)) return "n/a"
+  let offset = 0
+  for (let i = 0; i < MAX_BOXES && offset + 8 <= sizeBytes; i++) {
+    const head = await read(offset, 16)
+    if (head.length < 8) return "unknown"
+    const type = head.toString("latin1", 4, 8)
+    if (type === "moov") return "start"
+    if (type === "mdat") return "end"
+    let size = head.readUInt32BE(0)
+    if (size === 1) {
+      if (head.length < 16) return "unknown"
+      size = Number(head.readBigUInt64BE(8))
+    }
+    // 0 = "to the end of the file": neither box came first.
+    if (size < 8) return "unknown"
+    offset += size
+  }
+  return "unknown"
 }

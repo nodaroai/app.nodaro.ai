@@ -2572,6 +2572,8 @@ export interface PluginQueuedJob {
 }
 
 export interface PluginHttpToolkit {
+  /** Check the actual source before a Wave depth render. Only a recorded pass can cover its derived video. */
+  checkWaveSource?(jobId: string, userId: string, model: string, sourceUrl: string): Promise<string | null>
   /** This host stores internalRequest.jobSubmission on the initial job insert. */
   supportsJobSubmissionContext?: true
   /** Applies the same configured service/global markup used by creditGuard to

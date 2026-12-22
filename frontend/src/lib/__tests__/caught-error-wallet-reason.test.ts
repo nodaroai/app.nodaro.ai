@@ -150,9 +150,33 @@ const EXEMPT: readonly Exemption[] = [
   },
   {
     file: "hooks/use-file-upload.ts",
-    call: "setUploadError(message)",
+    call: "setUploadError(uploadFailureText(err, file.name))",
     count: 1,
     reason: "an upload stores a file (no credits are reserved, no wallet is asked), and the hook rethrows the error to its caller, whose own catch tells it",
+  },
+  {
+    file: "components/editor/workflow-editor/workflow-editor-main.tsx",
+    call: "toast.error(uploadFailureText(err))",
+    count: 2,
+    reason: "uploading the edited video or image stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
+    file: "components/editor/config-panels/llm-file-refs.tsx",
+    call: 'setError(uploadRefusalText(err) ?? t("txtcfg.fileUploadFailed"))',
+    count: 1,
+    reason: "uploading a reference file stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
+    file: "components/editor/config-panels/music-config.tsx",
+    call: "setUploadRefusal(uploadRefusalText(err) ?? null)",
+    count: 1,
+    reason: "uploading a reference recording stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
+    file: "ee/components/copilot/copilot-attach-button.tsx",
+    call: "setTooLarge(err.message)",
+    count: 1,
+    reason: "only a file too large to upload, refused before or by the upload, which reserves no credits",
   },
   {
     file: "components/nodes/suno-voice-setup-modal.tsx",

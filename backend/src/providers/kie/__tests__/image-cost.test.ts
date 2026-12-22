@@ -128,11 +128,12 @@ describe("kieImageCostUsd: MiniMax H3 Image", () => {
   })
 })
 
-describe("kieImageCostUsd: Nano Banana 2.1 and Nano Banana 3", () => {
-  it("is KIE's figure per picture by the size sent: 4, 6, 9 and (Nano Banana 3) 18 KIE credits", () => {
+describe("kieImageCostUsd: Nano Banana 2.1, Nano Banana 3 and Nano Banana 3 Upscale", () => {
+  it("is KIE's figure per picture by the size sent: 4, 6, 9 and (Nano Banana 3) 18 KIE credits; the upscale by its target size", () => {
     expect(NANO_BANANA_KIE_CREDITS).toEqual({
       "nano-banana-2-1": { "1K": 4, "2K": 6, "4K": 9 },
       "nano-banana-3": { "1K": 4, "2K": 6, "4K": 9, "8K": 18 },
+      "nano-banana-3-upscale": { "2K": 6, "4K": 9, "8K": 18 },
     })
     for (const [id, sizes] of Object.entries(NANO_BANANA_KIE_CREDITS)) {
       const config = KIE_IMAGE_MODELS[id]!
@@ -142,10 +143,11 @@ describe("kieImageCostUsd: Nano Banana 2.1 and Nano Banana 3", () => {
     }
   })
 
-  it("no size sent, or one the table does not name, keeps the entry's 1K figure, never NaN", () => {
+  it("no size sent, or one the table does not name, keeps the entry's default-size figure (1K; the upscale's 2K), never NaN", () => {
     for (const id of Object.keys(NANO_BANANA_KIE_CREDITS)) {
       const config = KIE_IMAGE_MODELS[id]!
-      expect(config.cost, id).toBe(NANO_BANANA_KIE_CREDITS[id as keyof typeof NANO_BANANA_KIE_CREDITS]["1K"] * KIE_CREDIT_USD)
+      const defaultSize = id === "nano-banana-3-upscale" ? "2K" : "1K"
+      expect(config.cost, id).toBe(NANO_BANANA_KIE_CREDITS[id as keyof typeof NANO_BANANA_KIE_CREDITS][defaultSize] * KIE_CREDIT_USD)
       for (const resolution of [undefined, "1 MP", "constructor", 4]) {
         expect(kieImageCostUsd(id, config, resolution), String(resolution)).toBe(config.cost)
       }

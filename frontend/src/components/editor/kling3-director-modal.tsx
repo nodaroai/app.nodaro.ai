@@ -1,5 +1,7 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { toast } from "sonner"
 import { pressable } from "@/lib/pressable"
 import { useEffect, useCallback, useState, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
@@ -12,7 +14,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useAuth } from "@/hooks/use-auth"
 import { useClickOutside } from "@/hooks/use-click-outside"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
-import { uploadFile } from "@/lib/api"
+import { uploadFile, uploadFailureText } from "@/lib/api"
 import { formatCreditUnits } from "@/lib/credit-units"
 import { optimizedImageUrl } from "@/lib/image"
 import type { GeneratedResult, NodeDataByType, WorkflowNode } from "@/types/nodes"
@@ -329,8 +331,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
         ),
       })
     } catch (err) {
-      // Upload failed silently - user sees no spinner
-      void err
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
     } finally {
       setUploadingIndex(null)
     }

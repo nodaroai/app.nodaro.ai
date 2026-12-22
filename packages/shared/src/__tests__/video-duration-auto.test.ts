@@ -19,6 +19,14 @@ import {
  * collects a deficit, so an Auto run must be PRICED at the longest clip the
  * model can render, on every lane, by default.
  */
+/**
+ * The Seedance 2 family with an Auto length: all of it but Seedance 2.6, which
+ * lists no edit. Seedance 2.6 Flash, served only by a route, takes Auto on its
+ * edit alone (the clip's length); no menu offers it for a generation
+ * (`offersAutoLengthGeneration`, @nodaro/render-rules).
+ */
+const SEEDANCE_2_WITH_AUTO = [...SEEDANCE_2_PROVIDERS].filter((id) => id !== "seedance-2-6")
+
 describe("auto video duration", () => {
   it("is KIE's own sentinel, from a number or a string", () => {
     expect(VIDEO_DURATION_AUTO).toBe(-1)
@@ -27,11 +35,15 @@ describe("auto video duration", () => {
     for (const v of [undefined, null, 0, 1, 8, "8", "auto", NaN]) expect(isAutoVideoDuration(v), String(v)).toBe(false)
   })
 
-  it("is a catalog capability of exactly the Seedance 2 family, HappyWan and Muse Video 2.0", () => {
+  it("is a catalog capability of exactly the Seedance 2 family (but Seedance 2.6), HappyWan and Muse Video 2.0", () => {
     const declared = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true).sort()
     // HappyWan's `duration: -1` (decided 2026-12-09) and Muse Video 2.0's
-    // (decided 2026-12-19); Wan 3.0's is not offered.
-    expect(declared).toEqual([...SEEDANCE_2_PROVIDERS, ...HAPPYWAN_PROVIDERS, "muse-video-2"].sort())
+    // (decided 2026-12-19); Wan 3.0's is not offered, and neither is Seedance
+    // 2.6's: it lists no edit, and no route takes a generation at Auto length
+    // (decided 2026-12-21).
+    expect(declared).toEqual([...SEEDANCE_2_WITH_AUTO, ...HAPPYWAN_PROVIDERS, "muse-video-2"].sort())
+    expect(supportsAutoVideoDuration("seedance-2-6")).toBe(false)
+    expect(supportsAutoVideoDuration("seedance-2-6-flash")).toBe(true)
     expect(supportsAutoVideoDuration("wan-3")).toBe(false)
     for (const id of declared) expect(supportsAutoVideoDuration(id)).toBe(true)
     expect(supportsAutoVideoDuration("kling-3.0")).toBe(false)
@@ -39,7 +51,7 @@ describe("auto video duration", () => {
   })
 
   it("prices at the model's LONGEST clip — the top tier is also the catalog's longest duration", () => {
-    for (const id of SEEDANCE_2_PROVIDERS) {
+    for (const id of SEEDANCE_2_WITH_AUTO) {
       const ceiling = maxVideoDurationSec(id)!
       expect(ceiling, id).toBe(Math.max(...MODEL_CATALOG[id]!.durations!))
       expect(pricedOutputDurationSec(id, VIDEO_DURATION_AUTO), id).toBe(ceiling)

@@ -1,3 +1,4 @@
+import { retiredEditImageNodeType } from "@nodaro/render-rules"
 import { createWorkflowNode } from "@/lib/workflow-node"
 import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
 
@@ -6,7 +7,9 @@ import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
  * node that runs the same operation (restructured 2026-03-30; the split kept,
  * decided 2026-12-01):
  * - `image-to-image` → `modify-image` (the same data fields and handle ids);
- * - `edit-image` by its provider: `nano-banana-edit` → `modify-image`,
+ * - `edit-image` by its provider (`retiredEditImageNodeType`, the rule the
+ *   server's load shares): an edit by a prompt that Modify Image also lists
+ *   (`nano-banana-edit`, `muse-image-2-i2i`) → `modify-image`,
  *   `recraft-remove-bg` → `remove-background`, anything else (the upscalers,
  *   no provider) → `upscale-image`. A Grok task-chained op (`grok-2-edit`,
  *   `grok-2-segment`) has no node of its own: it lands on Upscale Image, whose
@@ -22,9 +25,7 @@ import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
 export function retiredImageNodeTarget(type: string | undefined, provider: unknown): SceneNodeType | undefined {
   if (type === "image-to-image") return "modify-image"
   if (type !== "edit-image") return undefined
-  if (provider === "nano-banana-edit") return "modify-image"
-  if (provider === "recraft-remove-bg") return "remove-background"
-  return "upscale-image"
+  return retiredEditImageNodeType(provider)
 }
 
 export function migrateRetiredImageNodes(nodes: ReadonlyArray<WorkflowNode>): WorkflowNode[] {

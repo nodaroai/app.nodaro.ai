@@ -53,7 +53,6 @@ describe("a node whose run of a model served only by a route its route cannot ca
     ["a lip sync", node("n", "lip-sync", { provider: ROUTE_ONLY_FIXTURE_VIDEO })],
     ["a video edit", node("n", "video-to-video", { provider: ROUTE_ONLY_FIXTURE_VIDEO, prompt: "night" })],
     ["an extend", node("n", "extend-video", { provider: ROUTE_ONLY_FIXTURE_VIDEO })],
-    ["a picture edit", node("n", "edit-image", { provider: ROUTE_ONLY_FIXTURE_IMAGE })],
     ["a Generate Image inpaint (a stored mask)", node("n", "generate-image", { provider: ROUTE_ONLY_FIXTURE_IMAGE, prompt: "a cat", maskUrl: "https://example.com/m.png" })],
     ["a Generate Image edit of a base picture", node("n", "generate-image", { provider: ROUTE_ONLY_FIXTURE_IMAGE, prompt: "a cat", baseImageUrl: "https://example.com/b.png" })],
     ["a masked Modify Image", node("n", "modify-image", { provider: ROUTE_ONLY_FIXTURE_IMAGE, prompt: "a hat", maskUrl: "https://example.com/m.png" })],
@@ -85,6 +84,27 @@ describe("a node whose run of a model served only by a route its route cannot ca
     const edges = [{ source: "p", target: "n", targetHandle: "settings" }]
     expect(refusalOf(n, [provider, n], edges)?.reason).toBe("step_not_offered")
     expect(refusalOf(n, [provider, n], [])).toBeNull()
+  })
+
+  // Seedance 2.6's route takes no reference audio alone (`audioNeedsVisual`, decided 2026-12-21).
+  it("reference audio wired with nothing to see is refused naming it; a frame, a picture or a clip beside it is not", () => {
+    const audio = node("a", "upload-audio", { audioUrl: "https://example.com/voice.mp3" })
+    const picture = node("i", "upload-image", { imageUrl: "https://example.com/i.png" })
+    const clip = node("c", "upload-video", { videoUrl: "https://example.com/c.mp4" })
+    const n = node("n", "generate-video", { provider: "seedance-2-6", prompt: "she sings" })
+    const all = [audio, picture, clip, n]
+    const heard = { source: "a", target: "n", targetHandle: "audioReferences" }
+    expect(refusalOf(n, all, [heard])).toMatchObject({ reason: "setting_not_offered", status: 422, setting: "Reference audio with no picture or video" })
+    for (const seen of [
+      { source: "i", target: "n", targetHandle: "startFrame" },
+      { source: "i", target: "n", targetHandle: "endFrame" },
+      { source: "i", target: "n", targetHandle: "imageReferences" },
+      { source: "c", target: "n", targetHandle: "videoReferences" },
+    ]) {
+      expect(refusalOf(n, all, [heard, seen]), seen.targetHandle).toBeNull()
+    }
+    // A model whose request takes audio alone is not refused for it.
+    expect(refusalOf({ ...n, data: { ...n.data, provider: ROUTE_ONLY_FIXTURE_VIDEO } }, all, [heard])).toBeNull()
   })
 })
 

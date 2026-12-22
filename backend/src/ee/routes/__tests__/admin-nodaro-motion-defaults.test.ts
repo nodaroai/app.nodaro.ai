@@ -18,11 +18,13 @@ vi.mock("@/lib/supabase.js", () => ({
       if (table !== "app_settings") throw new Error(`unexpected table ${table}`)
       const chain = {
         select: () => chain,
-        eq: (_c: string, key: string) => (expect(key).toBe("video_remake_defaults"), chain),
-        maybeSingle: async () => ({ data: h.row, error: null }),
+        eq: (_c: string, key: string) => {
+          expect(["video_remake_defaults", "video_remake_form_start", "video_remake_api_start", "video_remake_mcp_start"]).toContain(key)
+          return { maybeSingle: async () => ({ data: key === "video_remake_defaults" ? h.row : null, error: null }) }
+        },
         upsert: async (row: { key: string; value: unknown }) => {
           h.upserts.push(row)
-          h.row = { value: row.value }
+          if (row.key === "video_remake_defaults") h.row = { value: row.value }
           return { error: null }
         },
       }
@@ -202,5 +204,50 @@ describe("PUT /v1/admin/video-remake/defaults", () => {
     const res = await app.inject({ method: "PUT", url: URL, headers: as, payload: { defaults: { "nodaro-next": { style: "motion" } } } })
     expect(res.statusCode).toBe(400)
     expect(h.upserts).toEqual([])
+  })
+})
+
+describe("new browser forms", () => {
+  const url = "/v1/admin/video-remake/form-start"
+  const start = { engine: "nodaro-wave", style: "precise" }
+  it("stores each client separately and never takes an arbitrary settings key", async () => {
+    const view = (await app.inject({ method: "GET", url: URL, headers: as })).json().data
+    expect([view.formStart, view.mcpStart, view.apiStart]).toEqual([start, start, start])
+    for (const surface of ["mcp", "api", "browser", "unknown"]) {
+      const formStart = { engine: "nodaro-pulse", style: "motion" }
+      const res = await app.inject({ method: "PUT", url, headers: as, payload: { surface, formStart } })
+      expect(res.statusCode).toBe(surface === "unknown" ? 400 : 200)
+    }
+    expect(h.upserts.map((row) => row.key)).toEqual(["video_remake_mcp_start", "video_remake_api_start", "video_remake_form_start"])
+  })
+
+  const save = (formStart: unknown, headers: Record<string, string> = as) =>
+    app.inject({ method: "PUT", url, headers, payload: { formStart } })
+
+  it("keeps the new-form setting apart from run defaults", async () => {
+    const view = await app.inject({ method: "GET", url: URL, headers: as })
+    expect(view.json().data.formStart).toEqual(start)
+    setPluginSupports({ castSwap: { waveModes: true } as never })
+    const flex = { ...start, style: "motion" }
+    const res = await save(flex)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.formStart).toEqual(flex)
+    expect(h.upserts).toMatchObject([{ key: "video_remake_form_start", value: flex }])
+  })
+
+  it("accepts only a base engine and a supported style", async () => {
+    for (const pick of [
+      { ...start, engine: "nodaro-wave-prime" }, { ...start, style: "motion" },
+      { ...start, style: "unknown" }, { ...start, quality: "full" }, {},
+    ]) expect((await save(pick)).statusCode).toBe(400)
+    expect(h.upserts).toHaveLength(0)
+    expect((await save({ engine: "nodaro-prism", style: "motion" })).statusCode).toBe(200)
+  })
+
+  it("requires an administrator", async () => {
+    expect((await save(start, {})).statusCode).toBe(401)
+    h.admin = false
+    expect((await save(start)).statusCode).toBe(403)
+    expect(h.upserts).toHaveLength(0)
   })
 })

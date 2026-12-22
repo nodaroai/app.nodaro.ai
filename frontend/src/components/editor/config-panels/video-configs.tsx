@@ -42,7 +42,7 @@ import type {
   VideoAuditNodeData,
   WorkflowNode,
 } from "@/types/nodes"
-import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, getVideoEditResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, gvpAspectRatioOptions, gvpAspectRatioRunsAs, getAspectRatiosForVideoModel, getAspectRatiosForVideoRun, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
+import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, getVideoEditResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, gvpAspectRatioOptions, gvpAspectRatioRunsAs, getAspectRatiosForVideoModel, getAspectRatiosForVideoRun, videoRunAspectRatioShown, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
 import { isMenuRowWithheld } from "./model-options"
 import {
   SEEDANCE_DRAFT_FINALIZE_PROVIDER,
@@ -54,6 +54,7 @@ import {
   normalizeVideoUpscaleResolution,
   videoUpscaleResolutionsFor,
   videoAspectRatioThatRenders,
+  videoRunSendsPicture,
 } from "@nodaro/shared/model-catalog"
 import { TOPAZ_VIDEO_FPS_CHOICES, TOPAZ_VIDEO_RESOLUTIONS, clampTopazVideoFps, isTopazVideoResolution, NODARO_VIDEO_UPSCALE_PROVIDER, type NodaroVideoUpscaleMode, type TopazVideoResolution } from "@nodaro/shared/models"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtendOfferedResolutions, nodaroVideoUpscaleModeTierOf, seedanceExtendRateCreditId } from "@nodaro/render-rules"
@@ -694,6 +695,13 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   const maxRefImages = data.provider === "grok-i2v" ? 6 : data.provider === "kling-3-omni" ? 7 : 3
 
   const hasEndFrame = connectedImages.some((img) => img.targetHandle === "endFrame")
+  // Whether the run sends a picture (its image, or a reference image):
+  // Seedance 2.6 renders "Adaptive" from one only, and a run with none at
+  // 16:9 (`pictureOnlyAspectRatios`, decided 2026-12-21).
+  const i2vSendsPicture = videoRunSendsPicture({
+    frame: connectedImages.length > 0 || (typeof data.imageUrl === "string" && data.imageUrl.length > 0),
+    referenceImages: connectedRefImages.length,
+  })
 
   if (data.provider === "kling-3.0") {
     return <Suspense fallback={null}><Kling3StudioConfig data={data} onUpdate={onUpdate} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} nodes={nodes} edges={edges} onUpdateNode={onUpdateNode} nodeId={nodeId} /></Suspense>
@@ -1256,8 +1264,9 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
               routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
-              options={SEEDANCE_2_VIDEO_RATIOS}
-              value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
+              // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
+              options={getAspectRatiosForVideoRun(currentI2VProvider, { resolution: data.resolution ?? uiResolutionFill(currentI2VProvider), framed: true, pictured: i2vSendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
+              value={videoRunAspectRatioShown(currentI2VProvider, data.aspectRatio, { resolution: data.resolution ?? uiResolutionFill(currentI2VProvider), framed: true, pictured: i2vSendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
             />
           </MappableField>
@@ -3285,8 +3294,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <AspectRatioSelector
           routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
-          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
-          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? defaultVideoAspectRatio(currentProvider) : undefined)}
+          options={isSeedance2 ? getAspectRatiosForVideoRun(currentProvider, { resolution: data.resolution ?? uiResolutionFill(currentProvider), framed: false, pictured: connectedRefImages.length > 0 }, SEEDANCE_2_VIDEO_RATIOS) : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
+          value={isSeedance2 ? videoRunAspectRatioShown(currentProvider, data.aspectRatio, { resolution: data.resolution ?? uiResolutionFill(currentProvider), framed: false, pictured: connectedRefImages.length > 0 }) : data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || isMuseVideo2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? defaultVideoAspectRatio(currentProvider) : undefined)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
         />
       </MappableField>
@@ -3559,6 +3568,11 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // (`resolveSeedance2Inputs`). HappyWan Prime's UHD and DCI render with none.
   const sendsFrames = connectedImages.some((i) => i.targetHandle === "startFrame" || i.targetHandle === "endFrame")
     && connectedRefImages.length + connectedRefVideos.length + connectedRefAudio.length === 0
+  // Whether the run sends a picture (a start or end frame, a character's or
+  // any other wired image, or a reference image): Seedance 2.6 renders
+  // "Adaptive" from one only, and a run with none at 16:9 (decided 2026-12-21).
+  // Shown, never written: wiring a picture again brings "Adaptive" back.
+  const sendsPicture = connectedImages.length > 0 || connectedRefImages.length > 0
   // Fail-safe (Provider Enum Sync step 12b): a ratio this model renders only at
   // some sizes and with no frame (HappyWan Prime's UHD / DCI: 4K, decided
   // 2026-12-19) moves to the ratio the run renders once the size or a frame
@@ -4334,8 +4348,9 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
-              options={SEEDANCE_2_VIDEO_RATIOS}
-              value={data.aspectRatio || defaultVideoAspectRatio(currentProvider)}
+              // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
+              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
+              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
               disabled={taskTypeLock !== undefined}
             />
@@ -5738,6 +5753,7 @@ export const EditVideoProConfig = memo(EditVideoProConfigImpl)
 const CATALOG_EXTEND_DESCRIPTION: Readonly<Record<CatalogExtendProvider, MessageKey>> = {
   "seedance-2-5-extend": "vidcfg.descSeedanceExtend",
   "seedance-2-5-flash-extend": "vidcfg.descSeedanceExtend",
+  "seedance-2-6-flash-extend": "vidcfg.descSeedanceExtend",
   "seedance-2-0-extend": "vidcfg.descSeedanceExtend",
   "kling-4-extend": "vidcfg.descKlingExtend",
   "gemini-omni-flash-1-2-extend": "vidcfg.descGeminiOmniExtend",

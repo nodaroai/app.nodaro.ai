@@ -175,7 +175,8 @@ import { signUploadToken, uploadProxyRoutes } from "../upload-proxy.js"
 import { uploadHandoffRoutes } from "../upload-handoff.js"
 import { newSession } from "../../lib/mcp/session.js"
 import type { Scope } from "../../lib/scopes.js"
-import { buildServer, callTool } from "../../lib/mcp/tools/__tests__/_helpers.js"
+import { buildServer, callTool, listTools } from "../../lib/mcp/tools/__tests__/_helpers.js"
+import { buildUploadWidget } from "../../lib/mcp/widgets/upload.js"
 import { registerUploadTools } from "../../lib/mcp/tools/upload.js"
 import { resolveEditorMedia } from "../../lib/mcp/editor-media.js"
 import { config } from "../../lib/config.js"
@@ -1277,5 +1278,90 @@ describe("MCP uploads become the person's Media files", () => {
         expect((await put(pathOf(minted.upload_url))).statusCode).toBe(200)
       }, scaledTimeout(20_000))
     })
+  })
+})
+
+/**
+ * The deployment's direct upload limit (`UPLOAD_DIRECT_MAX_MB`, lib/upload-limits.ts)
+ * lowers every MCP upload: the tool descriptions, the upload page and the
+ * widget state the lowered figure and check it before sending, and both lanes
+ * refuse a file over it, from its declared length before the body where one
+ * is declared. Set to 1 MiB here, under every kind's own limit.
+ */
+describe("UPLOAD_DIRECT_MAX_MB lowers every MCP upload and what states it", () => {
+  const CAP = 1024 * 1024
+  let app: FastifyInstance
+  let saved: number
+
+  beforeAll(async () => {
+    saved = config.UPLOAD_DIRECT_MAX_MB
+    config.UPLOAD_DIRECT_MAX_MB = 1
+    app = Fastify({ logger: false, routerOptions: { maxParamLength: 2048 } })
+    await app.register(uploadProxyRoutes)
+    await app.register(uploadHandoffRoutes)
+    await app.ready()
+  })
+  afterAll(async () => {
+    config.UPLOAD_DIRECT_MAX_MB = saved
+    await app.close()
+  })
+  beforeEach(() => {
+    db.assets.length = 0
+    db.puts.length = 0
+    db.redis.clear()
+    db.used = 0
+    db.quota = 100 * CAP
+    db.locks.clear()
+    db.inflight.clear()
+  })
+
+  const webm = (bytes: number) => Buffer.alloc(bytes, 3)
+
+  it("every upload tool's description states the lowered limit, never the kind's own", async () => {
+    const listed = await listTools(tools())
+    const uploadTools = listed.filter((t) => /^(prepare|request)_(image|audio|video)_upload$|^upload_(image|audio|video)_widget$/.test(t.name))
+    expect(uploadTools.length).toBe(9)
+    for (const tool of uploadTools) {
+      expect(tool.description, tool.name).toContain("up to 1 MB.")
+      expect(tool.description, tool.name).not.toMatch(/up to (25|50|500) MB/)
+    }
+  })
+
+  it("the widget and the upload page check and state the lowered limit before sending", async () => {
+    const widget = buildUploadWidget("video")
+    expect(widget).toContain(`var MAX_BYTES = ${CAP};`)
+    expect(widget).toContain(`var LIMIT_TEXT = "1 MB";`)
+    const minted = (await callTool(tools(), "request_video_upload", {})).structuredContent as { upload_page_url: string }
+    const page = await app.inject({ method: "GET", url: pathOf(minted.upload_page_url) })
+    expect(page.body).toContain(`var MAX_BYTES = ${CAP};`)
+    expect(page.body).toContain("A video upload takes mp4, webm, mov, avi or mkv, up to 1 MB.")
+  })
+
+  it("proxy: a video of exactly the limit is taken; one byte more is refused 413 file_too_large naming it", async () => {
+    const prepare = async () =>
+      (await callTool(tools(), "prepare_video_upload", { mime_type: "video/webm" })).structuredContent as { upload_url: string }
+    const over = await app.inject({ method: "PUT", url: pathOf((await prepare()).upload_url), payload: webm(CAP + 1), headers: { "content-type": "video/webm" } })
+    expect(over.statusCode).toBe(413)
+    expect(over.json()).toMatchObject({ error: { code: "file_too_large", message: expect.stringContaining("up to 1 MB.") } })
+    expect(db.puts).toEqual([])
+    const ok = await app.inject({ method: "PUT", url: pathOf((await prepare()).upload_url), payload: webm(CAP), headers: { "content-type": "video/webm" } })
+    expect(ok.statusCode).toBe(200)
+    expect(db.assets).toHaveLength(1)
+  })
+
+  it("upload page: a video of exactly the limit is taken; a form declaring more is refused before its body", async () => {
+    const link = async () => ((await callTool(tools(), "request_video_upload", {})).structuredContent as { upload_page_url: string }).upload_page_url
+    const form = multipart(webm(CAP), "clip.webm", "video/webm")
+    const declaredOver = await app.inject({
+      method: "POST", url: pathOf(await link()), payload: "x",
+      // A declared length the body does not match: a lane that read it would answer a parse error instead.
+      headers: { ...form.headers, "content-length": String(CAP + 64 * 1024) },
+    })
+    expect(declaredOver.statusCode).toBe(413)
+    expect(declaredOver.json()).toMatchObject({ error: { code: "file_too_large", message: expect.stringContaining("up to 1 MB.") } })
+    expect(db.puts).toEqual([])
+    const ok = await app.inject({ method: "POST", url: pathOf(await link()), ...form })
+    expect(ok.statusCode).toBe(200)
+    expect(db.assets).toHaveLength(1)
   })
 })

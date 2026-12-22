@@ -275,21 +275,20 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     }
   })
 
-  // Muse Video 2.0 on the alternate route: a run with reference videos is
-  // assumed billed on their seconds as well as the output's (decided
-  // 2026-12-20), so the route is asked with the clips' lengths, and a clip not
-  // produced yet is a range: from the run with that clip at 1 s to the run
-  // with the clips filling the model's 30 s in all. The route here bills as
-  // a route does: it prices no clip of 0 s, no length outside 4-30 s and no
-  // clips past 30 s in all. A run at Auto length is asked as its admission
-  // asks it, at the model's own length, which the route does not take: it is
-  // never priced on the route.
+  // Muse Video 2.0 on the alternate route: its routed run is billed on its
+  // output seconds alone (measured 2026-12-21: a reference video adds
+  // nothing), so the route is asked with no clip lengths and the estimate is
+  // exact whatever its clips, measured or not produced yet. The route here
+  // bills as the measured route does: the output's seconds; it prices no
+  // length outside 4-30 s and no clips past 30 s in all. A run at Auto length
+  // is asked as its admission asks it, at the model's own length, which the
+  // route does not take: it is never priced on the route.
   describe.each<[string, boolean, { duration: string[] } | undefined]>([
     ["falls back to the default provider", false, undefined],
     ["does not fall back", true, undefined],
     // What the route answers where it does not fall back: the Auto length among the choices it cannot serve.
     ["does not fall back and cannot serve the Auto length", true, { duration: ["auto"] }],
-  ])("Muse Video 2.0 on an alternate route that %s (decided 2026-12-20)", (_name, exclusive, cannotServe) => {
+  ])("Muse Video 2.0 on an alternate route that %s (measured 2026-12-21)", (_name, exclusive, cannotServe) => {
     const CLIP_1 = "https://cdn.example/clip-1.mp4"
     const CLIP_26 = "https://cdn.example/clip-26.mp4"
     const CLIP_30 = "https://cdn.example/clip-30.mp4"
@@ -312,7 +311,8 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
       const takesLength = (sec: number | undefined) => typeof sec === "number" && Number.isInteger(sec) && sec >= 4 && sec <= 30
       const takesClips = (secs: readonly number[] | undefined, clips: number) =>
         (secs ?? []).length === clips && (secs ?? []).every((d) => Number.isFinite(d) && d > 0) && (secs ?? []).reduce((a, b) => a + b, 0) <= 30
-      const billed = (outputSec: number, secs: readonly number[] | undefined) => outputSec + (secs ?? []).reduce((a, b) => a + b, 0)
+      // The measured route's bill: the output's seconds; a reference video adds nothing.
+      const billed = (outputSec: number, _secs: readonly number[] | undefined) => outputSec
       _resetPluginServicesForTests()
       _resetAlternateRoutePricesForTests()
       _resetRouteChoicesForTests()
@@ -332,7 +332,7 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
             const sec = billed(req.outputSec!, req.referenceVideoDurationsSec)
             return { billedSeconds: sec, usd: creditsToUsd(15) * sec }
           },
-          // 15 credits' worth a second of output and of reference video.
+          // 15 credits' worth a second of output.
           quotePlan: (plan) => {
             asked.push({ outputSec: plan.outputSec, referenceVideoDurationsSec: plan.referenceVideoDurationsSec })
             if (!takesLength(plan.outputSec) || !takesClips(plan.referenceVideoDurationsSec, plan.referenceVideoDurationsSec.length)) return null
@@ -359,24 +359,22 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
       return res.json().data as { credits: number; min: number; exact: boolean }
     }
 
-    it("measured clips: the route is asked with their seconds, exact", async () => {
-      // 10 s of output and a 4 s clip: 14 billed seconds, 210 base, 231 charged.
-      expect(await muse(10, [CLIP_4])).toEqual({ credits: 231, min: 231, exact: true })
-      expect(asked.at(-1)).toEqual({ outputSec: 10, referenceVideoDurationsSec: [4] })
+    it("measured clips: the route is asked about the output alone, exact", async () => {
+      // 10 s of output beside a 4 s clip: 10 billed seconds, 150 base, 165 charged.
+      expect(await muse(10, [CLIP_4])).toEqual({ credits: 165, min: 165, exact: true })
+      expect(asked.at(-1)).toEqual({ outputSec: 10, referenceVideoDurationsSec: [] })
     })
 
-    // Each figure is the route's quote of the candidate's billed seconds, charged at this file's settings:
-    // 11 s holds 187, 12 s 198, 15 s 253, 31 s 517, 40 s 660 and 60 s 990.
+    // A clip not produced yet changes nothing: no range, the output's own price, exact; no clip is read or asked.
     it.each([
-      ["one clip not produced yet", 10, [], 1, { credits: 660, min: 187 }, [[1], [30]]],
-      ["two clips not produced yet", 10, [], 2, { credits: 660, min: 198 }, [[1, 1], [29, 1]]],
-      ["a measured 4 s clip and one not produced yet", 10, ["clip-4"], 1, { credits: 660, min: 253 }, [[4, 1], [4, 26]]],
-      ["a clip the probe cannot read, counted as not measured", 10, ["broken"], 0, { credits: 660, min: 187 }, [[1], [30]]],
-    ])("%s: a range, never a clip of 0 s asked", async (_case, duration, named, unknown, expected, candidates) => {
+      ["one clip not produced yet", 10, [], 1],
+      ["two clips not produced yet", 10, [], 2],
+      ["a measured 4 s clip and one not produced yet", 10, ["clip-4"], 1],
+      ["a clip the probe cannot read", 10, ["broken"], 0],
+    ])("%s: the output's price, exact", async (_case, duration, named, unknown) => {
       const urls = (named as string[]).map((n) => (n === "broken" ? BROKEN : CLIP_4))
-      expect(await muse(duration as number, urls, unknown as number)).toEqual({ ...expected, exact: false })
-      const outputSec = duration as number
-      expect(asked).toEqual((candidates as number[][]).map((refs) => ({ outputSec, referenceVideoDurationsSec: refs })))
+      expect(await muse(duration as number, urls, unknown as number)).toEqual({ credits: 165, min: 165, exact: true })
+      expect(asked).toEqual([{ outputSec: duration as number, referenceVideoDurationsSec: [] }])
     })
 
     // What admission does with the run (video-route-muse-video-2.test.ts holds the two equal): where the route

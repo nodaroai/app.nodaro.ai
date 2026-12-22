@@ -6,7 +6,14 @@
 // data on `layerData` — settled on the images stored. A job whose delivery
 // failed, or whose worker died after the provider finished, is finished from
 // its saved task by the reconcile through that same delivery (recover.ts).
-import { layerSplitImagesHeld, layerSplitNb3Resolution, layerSplitPrompt, layerSplitSize } from "@nodaro/render-rules"
+import {
+  layerSplitImagesHeld,
+  layerSplitNb3ImagesHeld,
+  layerSplitNb3Resolution,
+  layerSplitPrompt,
+  layerSplitRunSettings,
+  layerSplitSize,
+} from "@nodaro/render-rules"
 import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { runLayerDecomposition, type LayerDecompositionResult } from "../../providers/kie/layer-decomposition.js"
 import { runNb3LayerDecomposition } from "../../providers/kie/nb3-layer-decomposition.js"
@@ -27,10 +34,20 @@ interface SplitIntoLayersJob {
 /** Nano Banana 3 takes a PNG or JPEG of at most 50 MB: anything else is converted first. */
 const NB3_INPUT = { acceptedFormats: new Set(["png", "jpeg"]), maxBytes: 50 * 1024 * 1024 } as const
 
-/** The provider call of a run's model, with the image it is sent. */
+/** The provider call of a run's model, with the image it is sent. Nano Banana 3's layer count and layer descriptions go only when set; an aspect ratio never (a job queued with one included). */
 async function decompose(settings: LayerSplitSettings, imageUrl: string, prompt: string | undefined, reconcile: Parameters<typeof runLayerDecomposition>[1]): Promise<LayerDecompositionResult> {
-  if (isNb3LayerSplit(settings)) {
-    return runNb3LayerDecomposition({ imageUrl, resolution: layerSplitNb3Resolution(settings.resolution), ...(prompt ? { prompt } : {}) }, reconcile)
+  // Nano Banana 3's controls as the route and the workflow payload send them
+  // (layerSplitRunSettings): the count is the one set, else the number of
+  // descriptions, so what is asked for is what was held.
+  const run = isNb3LayerSplit(settings) ? layerSplitRunSettings(settings) : undefined
+  if (run && "provider" in run) {
+    return runNb3LayerDecomposition({
+      imageUrl,
+      resolution: run.resolution,
+      ...(prompt ? { prompt } : {}),
+      ...(run.numLayers !== undefined ? { numLayers: run.numLayers } : {}),
+      ...(run.layerPrompts ? { layerPrompts: run.layerPrompts } : {}),
+    }, reconcile)
   }
   return runLayerDecomposition({ imageUrl, maxImages: layerSplitImagesHeld(settings.maxLayers), size: layerSplitSize(settings.size), ...(prompt ? { prompt } : {}) }, reconcile)
 }
@@ -41,7 +58,7 @@ export const worker: UnitWorker = async function handleSplitIntoLayers(job, ctx)
   const nb3 = isNb3LayerSplit(settings)
   const modelKey = layerSplitProviderModelKey(settings)
   console.log(nb3
-    ? `[worker] ${descriptor.type} ${ctx.jobId} (Nano Banana 3, ${layerSplitNb3Resolution(settings.resolution)})`
+    ? `[worker] ${descriptor.type} ${ctx.jobId} (Nano Banana 3, ${layerSplitNb3Resolution(settings.resolution)}, up to ${layerSplitNb3ImagesHeld(settings)} images charged)`
     : `[worker] ${descriptor.type} ${ctx.jobId} (size ${layerSplitSize(settings.size)}, up to ${layerSplitImagesHeld(settings.maxLayers)} images)`)
 
   await setJobProgress(job, ctx.jobId, 5)

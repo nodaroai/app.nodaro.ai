@@ -212,11 +212,19 @@ const { url } = await client.uploads.upload(file, {
 In a browser, `onProgress` follows the bytes as they are sent: the request
 goes out with `XMLHttpRequest` (fetch cannot report upload progress), with the
 same headers, authorization and errors, so a custom `fetch` given to
-`createClient` is not called for it. In Node `onProgress` is called once, at
-the end. Reaching `total` means every byte was sent, not that the file was
-accepted: the upload is done when the promise resolves.
-`uploadLarge(file, { onProgress, signal })` takes a file of any size, its
-`onProgress(sentBytes, totalBytes)` counted across every part.
+`createClient` is not called for it (only for the short limits read before it).
+In Node `onProgress` is called once, at the end. Reaching `total` means every
+byte was sent, not that the file was accepted: the upload is done when the
+promise resolves. `uploadLarge(file, { onProgress, signal })` takes a file of
+any size, its `onProgress(sentBytes, totalBytes)` counted across every part: a
+video or audio file over the deployment's direct limit goes straight to storage
+in parts.
+
+`uploads.limits()` reads the deployment's limits (`GET /v1/uploads/limits`:
+per kind of file, the largest one a direct upload takes, and the large lane's).
+`upload` and `uploadLarge` read them too, and refuse a file over its kind's
+limit before sending a byte: `FileTooLargeError` (a `StorageExceededError`
+with `reason: "file_too_large"`), `limitBytes` and `sizeBytes`.
 
 An upload is cut only when its bytes stop moving for `uploadStallTimeoutMs`
 (default 60 s), never by how long it takes, and the server then has
@@ -224,6 +232,18 @@ An upload is cut only when its bytes stop moving for `uploadStallTimeoutMs`
 upload goes out with `XMLHttpRequest` to count its bytes, with or without
 `onProgress`. A client created with an explicit `timeoutMs` keeps it for
 uploads as a limit from the start, as before.
+
+Every upload carries an `Idempotency-Key` (yours, as `idempotencyKey`, or a
+random one per call; on a cross-origin page only once the deployment's limits
+were read). When its answer is lost (a network failure, a reset
+connection, a timeout, a gateway error), the SDK asks
+`GET /v1/uploads/by-key/:key` for at most 2 minutes instead of sending the
+file again, and returns the stored file. Otherwise the failure is thrown as
+before, carrying the key (`idempotencyKeyOf(err)`): pass it back as
+`idempotencyKey` to retry without storing the file twice.
+`uploads.byKey(key)` reads what became of an upload (`null` when nothing is
+stored); `UploadInProgressError` (`409`, with `retryAfterSec`) and
+`IdempotencyKeyReusedError` (use a new key) tell those answers apart.
 
 ## Quick start (browser, Supabase JWT — self-hosted / first-party)
 
@@ -327,7 +347,7 @@ try {
 | `client.reduce` | Fan-in reducer (pick-best, concat, vote, merge…) |
 | `client.promptHelper` | Prompt enhancement / wizard |
 | `client.credits` | Balance + per-model cost lookup |
-| `client.uploads` | Upload a file and get its public URL (`upload`, `uploadLarge` for any size), with `onProgress` and an `AbortSignal` to cancel; store JSON; import a picture from a link |
+| `client.uploads` | Upload a file and get its public URL (`upload`, `uploadLarge` for any size), with `onProgress`, an `AbortSignal` to cancel and a retry key (`idempotencyKey`); look up an upload by its key (`byKey`); read the deployment's upload limits (`limits`); store JSON; import a picture from a link |
 | `client.library` | Generated-media library |
 | `client.presets` | Node presets: your own (create, update, delete, import, reorder, folders) and the factory catalog; favorites; `needsImage` / `previewUrl` |
 | `client.pickerCatalogs` | Parameter-picker catalog discovery + text→pickers AI Fill (`analyzeText`) |

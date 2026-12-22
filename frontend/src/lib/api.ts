@@ -72,6 +72,8 @@ import { continuationRefusalOf } from "@/lib/run-workflow-errors"
 import { dispatchConsentRequired } from "@/lib/consent-required-event"
 import { dispatchAccessBlocked } from "@/lib/access-blocked-event"
 import { trackEvent } from "@/lib/analytics/site-analytics"
+import { queryKeys } from "@/lib/query-keys"
+import { MAY_BE_TOO_LARGE_UNCHECKED_BYTES, UploadNotSentError, UploadRefusedError, UploadTooLargeError, directUploadCheck, parseUploadLimits, serverTooLargeRefusal, type UploadLimits } from "@/lib/upload-limits"
 
 export const API_BASE_URL = ''
 
@@ -4995,10 +4997,120 @@ export interface UploadResult {
   readonly r2Key: string
 }
 
+/** How long the editor keeps the server's upload limits: the server's own `Cache-Control` (5 minutes). */
+const UPLOAD_LIMITS_FRESH_MS = 5 * 60_000
+/** How long an upload waits for the limits before it is sent unchecked. */
+const UPLOAD_LIMITS_WAIT_MS = 4_000
+/**
+ * How long a failed or hung limits request is remembered: meanwhile uploads
+ * go unchecked at once instead of each waiting out the request again.
+ */
+export const UPLOAD_LIMITS_FAILURE_MEMORY_MS = 30_000
+
+async function fetchUploadLimits(): Promise<UploadLimits> {
+  const res = await fetch(`${API_BASE_URL}/v1/uploads/limits`, {
+    headers: await getAuthHeaders(),
+    signal: AbortSignal.timeout(UPLOAD_LIMITS_WAIT_MS),
+  })
+  if (!res.ok) throw new Error(`upload limits: HTTP ${res.status}`)
+  const limits = parseUploadLimits(await res.json())
+  if (!limits) throw new Error("upload limits: unexpected answer")
+  return limits
+}
+
+/**
+ * The server's upload limits (`GET /v1/uploads/limits`), kept for a few
+ * minutes and asked once however many uploads start together. Null when they
+ * cannot be read (an older server, a failed or hung request): the upload is
+ * then sent and the server decides. A failure is remembered for
+ * {@link UPLOAD_LIMITS_FAILURE_MEMORY_MS}, then asked again.
+ */
+export async function getUploadLimits(): Promise<UploadLimits | null> {
+  // Loaded when first asked: this module is imported almost everywhere, the
+  // query client only by what uses it.
+  const queryClient = await import("@/lib/query-client").then((m) => m.queryClient).catch(() => null)
+  if (!queryClient) return null
+  const failedAt = queryClient.getQueryData<number>(queryKeys.uploads.limitsFailedAt())
+  if (failedAt !== undefined && Date.now() - failedAt < UPLOAD_LIMITS_FAILURE_MEMORY_MS) return null
+  try {
+    return await queryClient.fetchQuery({
+      queryKey: queryKeys.uploads.limits(),
+      queryFn: fetchUploadLimits,
+      staleTime: UPLOAD_LIMITS_FRESH_MS,
+      retry: false,
+    })
+  } catch {
+    queryClient.setQueryData(queryKeys.uploads.limitsFailedAt(), Date.now())
+    return null
+  }
+}
+
+export interface UploadOptions {
+  /** The bytes are the picked file after editing in the browser (cropped, converted): said so if refused. */
+  readonly edited?: boolean
+}
+
+export type UploadPlan =
+  | {
+      readonly route: "direct"
+      /** Whether the file was checked against known limits (false: sent unchecked, the server decides). */
+      readonly checked: boolean
+    }
+  | { readonly route: "refused"; readonly error: UploadTooLargeError }
+
+/**
+ * How `uploadFile` sends `file`, decided before a byte of it is sent: in one
+ * request, or not at all when it is larger than its kind's direct limit. The
+ * one place the route is chosen. The limits' answer also describes the
+ * large-upload lane (`large`); a file refused here is the file that lane takes
+ * once the editor sends through it, and this is where that choice goes.
+ */
+export async function planUpload(file: File, options: UploadOptions = {}): Promise<UploadPlan> {
+  const limits = await getUploadLimits()
+  const check = directUploadCheck(file, limits)
+  if (check.ok) return { route: "direct", checked: limits !== null }
+  return {
+    route: "refused",
+    error: new UploadTooLargeError({ fileName: file.name, sizeBytes: check.sizeBytes, limitBytes: check.limitBytes, kind: check.kind, edited: options.edited }),
+  }
+}
+
+/**
+ * What to tell the person about a failed upload when the caller would
+ * otherwise show its own fixed sentence: the sentence of a refusal already
+ * worded for the person (a file too large, a full storage, one that never
+ * reached the server, the server's own refusal). Undefined for anything else.
+ */
+export function uploadRefusalText(err: unknown): string | undefined {
+  return err instanceof UploadTooLargeError ||
+    err instanceof StorageExceededError ||
+    err instanceof UploadNotSentError ||
+    err instanceof UploadRefusedError
+    ? err.message
+    : undefined
+}
+
+/**
+ * A failed upload's message for a place that shows no error of its own: a
+ * worded refusal's sentence, else "{name} could not be uploaded." (or without
+ * a name). Any other error's text is technical (a canvas or a processing step
+ * that failed on the way) and goes to the console, not the screen.
+ */
+export function uploadFailureText(err: unknown, fileName?: string): string {
+  const refusal = uploadRefusalText(err)
+  if (refusal !== undefined) return refusal
+  console.warn("[upload] failed:", err)
+  return fileName ? tx("apiErr.uploadFailedNamed", { name: fileName }) : tx("apiErr.uploadFailedUnnamed")
+}
+
 export async function uploadFile(
   file: File,
   userId?: string,
+  options: UploadOptions = {},
 ): Promise<UploadResult> {
+  const plan = await planUpload(file, options)
+  if (plan.route === "refused") throw plan.error
+
   const formData = new FormData()
   formData.append("file", file)
   if (userId) {
@@ -5006,11 +5118,19 @@ export async function uploadFile(
   }
 
   const authHeaders = await getAuthHeaders()
-  const res = await fetch(`${API_BASE_URL}/v1/upload`, {
-    method: "POST",
-    headers: authHeaders,
-    body: formData,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE_URL}/v1/upload`, {
+      method: "POST",
+      headers: authHeaders,
+      body: formData,
+    })
+  } catch {
+    // No answer at all: a lost connection, or a refusal from something
+    // between that the browser does not let the page read, which a large
+    // file sent unchecked may have met for its size.
+    throw new UploadNotSentError(file.name, { mayBeTooLarge: !plan.checked && file.size > MAY_BE_TOO_LARGE_UNCHECKED_BYTES })
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => null)
     if (err?.error?.code === "storage_limit_exceeded") {
@@ -5022,7 +5142,9 @@ export async function uploadFile(
         err.error.tier ?? "free",
       )
     }
-    throw new Error(apiErrorMessage({ code: err?.error?.code, serverMessage: err?.error?.message, fallbackKey: "pipe.uploadFailed" }))
+    const tooLarge = serverTooLargeRefusal(res.status, err)
+    if (tooLarge) throw new UploadTooLargeError({ fileName: file.name, sizeBytes: file.size, ...tooLarge, edited: options.edited })
+    throw new UploadRefusedError(apiErrorMessage({ code: err?.error?.code, serverMessage: err?.error?.message, fallbackKey: "pipe.uploadFailed" }))
   }
   const json = await res.json()
   return json.data ?? json
@@ -14272,10 +14394,18 @@ export type VideoRemakeDefaults = Partial<Record<NodaroMotionEngine, {
   resolution?: VideoRemakeDefaultResolution
 }>>
 
+export interface VideoRemakeFormStart {
+  engine: NodaroMotionEngine
+  style: "precise" | "motion"
+}
+
 export interface VideoRemakeDefaultsView {
+  formStart?: VideoRemakeFormStart
+  apiStart?: VideoRemakeFormStart
+  mcpStart?: VideoRemakeFormStart
   defaults: VideoRemakeDefaults
   engines: { id: NodaroMotionEngine; name: string }[]
-  /** The styles each engine's default may take (a save of another is refused): Nodaro Wave Precise only. */
+  /** The styles accepted by the running engine package. */
   styles: Partial<Record<NodaroMotionEngine, ("precise" | "motion")[]>>
   resolutions: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
   quality: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
@@ -14283,6 +14413,13 @@ export interface VideoRemakeDefaultsView {
 
 export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsView> {
   return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.loadNodaroMotion")).data
+}
+
+export async function saveVideoRemakeFormStart(formStart: VideoRemakeFormStart, surface: "browser" | "mcp" | "api"): Promise<VideoRemakeFormStart> {
+  return (await apiRequest<{ data: { formStart: VideoRemakeFormStart } }>("/v1/admin/video-remake/form-start", "apiErr.saveNodaroMotion", {
+    method: "PUT",
+    body: { formStart, ...(surface === "browser" ? {} : { surface }) },
+  })).data.formStart
 }
 
 export async function saveVideoRemakeDefaults(defaults: VideoRemakeDefaults): Promise<VideoRemakeDefaultsView> {

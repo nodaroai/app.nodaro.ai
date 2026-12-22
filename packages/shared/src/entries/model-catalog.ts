@@ -144,6 +144,7 @@ export {
   IMAGE_SVG_LEVEL_LABELS,
   IMAGE_GIF_FRAME_SIZE,
   TRANSPARENT_OUTPUT_FORMATS,
+  defaultOutputFormatOf,
   MASKLESS_OUTPUT_FORMATS,
   MODEL_INPUT_ADJUSTMENT_FIELDS,
   creditRangesAll,
@@ -169,6 +170,8 @@ export {
   resolutionsAtAspectRatio,
   resolutionAtAspectRatio,
   videoAspectRatioThatRenders,
+  pictureOnlyAspectRatioAt,
+  videoRunSendsPicture,
   videoEditResolutions,
 } from "../model-catalog.js"
 export type {

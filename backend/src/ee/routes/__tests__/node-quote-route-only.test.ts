@@ -144,6 +144,47 @@ describe("POST /v1/quote on a model served only by a route", () => {
     expect(videoQueue.add).not.toHaveBeenCalled()
   })
 
+  // A model that takes the track as reference audio but no audio alone (Seedance 2.6 and 2.6 Flash,
+  // decided 2026-12-21): a voiced run with no picture would send the track as its only reference.
+  it("a voiced run with no picture, on a model whose route takes no audio alone: the quote and the run give the same 422 naming it, nothing held", async () => {
+    const models = await import("@nodaro/shared/models")
+    const savedAudio = models.VIDEO_AUDIO_CAPABILITY[ROUTE_ONLY_FIXTURE_VIDEO]
+    const savedLimits = models.VIDEO_REF_LIMITS_BY_PROVIDER[ROUTE_ONLY_FIXTURE_VIDEO]
+    models.VIDEO_AUDIO_CAPABILITY[ROUTE_ONLY_FIXTURE_VIDEO] = { mode: "audio_driven", field: "generateAudio" }
+    models.VIDEO_REF_LIMITS_BY_PROVIDER[ROUTE_ONLY_FIXTURE_VIDEO] = { images: 9, videos: 3, audio: 3, ...(savedLimits ?? {}), audioNeedsVisual: true }
+    try {
+      // Reference audio of its own and no picture: the voiced send replaces that audio with the dialogue track.
+      const voiced = {
+        prompt: "she greets the room", provider: ROUTE_ONLY_FIXTURE_VIDEO, duration: 5,
+        referenceAudioUrls: ["https://cdn.example.com/room-tone.mp3"],
+        dialogue: [{ speaker: "Anna", line: "Hello there." }],
+        characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }],
+      }
+      const app = await buildApp()
+      const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "generate-video", params: voiced } })
+      const run = await app.inject({ method: "POST", url: "/v1/generate-video", payload: voiced })
+      expect(run.statusCode, run.body).toBe(422)
+      expect(q.statusCode, q.body).toBe(422)
+      expect(q.json()).toEqual(run.json())
+      expect(q.json()).toMatchObject({ error: { code: "route_cannot_take_request", reason: "setting_not_offered", setting: "Dialogue with no picture" } })
+      expect(insertedJob.row?.job_type).toBe("voiced-video")
+      expect(reserveSpy).not.toHaveBeenCalled()
+
+      // With a picture the track rides beside it: quoted and held.
+      const pictured = { ...voiced, imageUrl: IMAGE }
+      const q2 = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "generate-video", params: pictured } })
+      expect(q2.statusCode, q2.body).toBe(200)
+      const run2 = await app.inject({ method: "POST", url: "/v1/generate-video", payload: pictured })
+      expect(run2.statusCode, run2.body).toBe(200)
+      expect(reserveSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      if (savedAudio) models.VIDEO_AUDIO_CAPABILITY[ROUTE_ONLY_FIXTURE_VIDEO] = savedAudio
+      else delete models.VIDEO_AUDIO_CAPABILITY[ROUTE_ONLY_FIXTURE_VIDEO]
+      if (savedLimits) models.VIDEO_REF_LIMITS_BY_PROVIDER[ROUTE_ONLY_FIXTURE_VIDEO] = savedLimits
+      else delete models.VIDEO_REF_LIMITS_BY_PROVIDER[ROUTE_ONLY_FIXTURE_VIDEO]
+    }
+  })
+
   it("a run its route carries is quoted, and the run is held: no refusal", async () => {
     const params = { prompt: "a fox runs through snow", provider: ROUTE_ONLY_FIXTURE_VIDEO, imageUrl: IMAGE, duration: 5 }
     const app = await buildApp()

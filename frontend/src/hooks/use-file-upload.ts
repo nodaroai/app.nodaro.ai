@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react"
-import { uploadFile, StorageExceededError, type UploadResult } from "@/lib/api"
+import { uploadFile, StorageExceededError, uploadFailureText, type UploadOptions, type UploadResult } from "@/lib/api"
 import { useAuth } from "./use-auth"
 
 export interface StorageExceededState {
@@ -30,13 +30,13 @@ export function useFileUpload() {
   const [storageExceeded, setStorageExceeded] = useState<StorageExceededState>(EMPTY_STORAGE)
 
   const upload = useCallback(
-    async (file: File): Promise<UploadResult> => {
+    async (file: File, options?: UploadOptions): Promise<UploadResult> => {
       setIsUploading(true)
       setUploadError(null)
       setStorageExceeded(EMPTY_STORAGE)
 
       try {
-        const result = await uploadFile(file, user?.id)
+        const result = await uploadFile(file, user?.id, options)
         return result
       } catch (err) {
         if (err instanceof StorageExceededError) {
@@ -48,8 +48,7 @@ export function useFileUpload() {
             tier: err.tier,
           })
         }
-        const message = err instanceof Error ? err.message : "Upload failed"
-        setUploadError(message)
+        setUploadError(uploadFailureText(err, file.name))
         throw err
       } finally {
         setIsUploading(false)

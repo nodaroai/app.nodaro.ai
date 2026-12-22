@@ -14,6 +14,8 @@ The Upload Image node provides a source image to the workflow. Enter a direct UR
 
 Accepts: PNG, JPEG, WebP, GIF, AVIF and HEIC files. A pasted link in one of these formats, up to 20 MB, is copied and opened in **Adjust Image**; any other image link is used as it is.
 
+A chosen file can be up to the server's upload limit for its kind: by default 25 MB, lower where the deployment sets a lower limit (`GET /v1/uploads/limits` states it). The editor checks the file before sending it: a larger one is not uploaded, and a message gives its size and the largest image you can upload. An image is checked after **Adjust Image**, on the size it has then: cropping can make it smaller, and converting it to another format can make it smaller or larger. A refusal then says the size is the one after editing.
+
 ## Adjust Image
 
 Choosing a file, or pasting an image URL, opens an **Adjust Image** step before the upload is committed: crop with an aspect-ratio preset (or freeform), and optionally convert to PNG, JPEG or WebP (under **Advanced**). Cropping happens in the browser, so the uploaded file is already the cropped region.

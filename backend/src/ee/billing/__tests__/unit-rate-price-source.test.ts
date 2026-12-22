@@ -106,7 +106,8 @@ import { motionTransferRateBaseCredits } from "../../../lib/motion-transfer-inpu
 import { videoToVideoClipBaseCredits } from "../../../lib/video-to-video-clip-input.js"
 import { audioIsolationStampedBaseCredits } from "../../../lib/audio-isolation-input.js"
 import { voiceChangerStampedBaseCredits } from "../../../lib/voice-changer-input.js"
-import { lipSyncAudioRateOf, LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, seedanceExtendSentSecondWeight } from "@nodaro/shared/credits"
+import { lipSyncAudioRateOf, LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, seedanceExtendRateSeconds, seedanceExtendSentSecondWeight } from "@nodaro/shared/credits"
+import { refVideoMinBilledSec } from "@nodaro/shared/models"
 import { buildToolkit } from "../../../lib/private-plugins/toolkit.js"
 import { SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
 import { SRC, parseText, walk } from "../../../lib/__tests__/source-ast.js"
@@ -115,7 +116,8 @@ import { SRC, parseText, walk } from "../../../lib/__tests__/source-ast.js"
 const FRACTIONAL_RATE = "trim-video"
 function seedAdminRows(): void {
   rows.clear()
-  for (const rateId of UNIT_QUOTE_RATE_IDS) rows.set(rateId, (STATIC_CREDIT_COSTS[rateId] ?? 0) + 3)
+  // A row that prices many seconds at once (Seedance 2.6 Flash Extend's 2,000) is retuned by 3 a second, so a run moves.
+  for (const rateId of UNIT_QUOTE_RATE_IDS) rows.set(rateId, (STATIC_CREDIT_COSTS[rateId] ?? 0) + 3 * Number(/:per-(\d{3,})s$/.exec(rateId)?.[1] ?? 1))
   rows.set(FRACTIONAL_RATE, 10.5)
 }
 
@@ -260,12 +262,17 @@ const CHARGES: Readonly<Record<string, Charge>> = {
   // and the worker's settlement: Seedance 2.5 (and 2.5 Flash, on its own rows) on a 4.5 s source
   // with 8 s added — (4.5 × the provider's sent-second weight + 8) ÷ 2 units of its resolution's
   // two-second row (6.25 for every provider but HappyWan Prime, whose sent second counts 0.6,
-  // and 0.608 at 4K: `seedanceExtendSentSecondWeight`).
+  // and 0.608 at 4K: `seedanceExtendSentSecondWeight`), never under 5/3 of the 8 s added where the
+  // provider bills that floor (Seedance 2.6 Flash: 14 s: `refVideoMinBilledSec`), Seedance 2.6
+  // Flash on rows of 2,000 seconds (`seedanceExtendRateSeconds`: 14 ÷ 2,000 units, decided 2026-12-21).
   ...Object.fromEntries(
     SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS.flatMap((provider) =>
       Object.entries(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map(([resolution, id]): [string, Charge] => [
         id,
-        { units: (4.5 * seedanceExtendSentSecondWeight(provider, resolution) + 8) / 2, charge: async () => markedUp(id, await seedanceExtendBaseCredits({ provider, duration: 8, resolution, sourcePictureSec: 4.5 })) },
+        {
+          units: Math.max(4.5 * seedanceExtendSentSecondWeight(provider, resolution) + 8, refVideoMinBilledSec(provider, 8)) / seedanceExtendRateSeconds(provider),
+          charge: async () => markedUp(id, await seedanceExtendBaseCredits({ provider, duration: 8, resolution, sourcePictureSec: 4.5 })),
+        },
       ]),
     ),
   ),

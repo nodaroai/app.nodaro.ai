@@ -50,6 +50,8 @@ import {
   IMAGE_QUALITY_OPTIONS,
   defaultQualityFor,
   writesGif,
+  imageFormatFailSafe,
+  type ImageFormatNodeLevers,
   REFERENCE_BOARD_PROVIDER_OPTIONS,
   VIDEO_GEN_MODELS,
   GVP_PROVIDERS,
@@ -90,6 +92,7 @@ import {
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_DUBBING_LANGUAGES,
   SEED_AUDIO_SEPARATION_ID,
+  defaultVideoAspectRatio,
 } from "@nodaro/shared/models"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf } from "@nodaro/render-rules"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
@@ -107,8 +110,10 @@ import {
   getModel,
   videoDurationsAt,
   videoAspectRatioThatRenders,
+  pictureOnlyAspectRatioAt,
 } from "@nodaro/shared/model-catalog"
 import { uiResolutionFill } from "@nodaro/shared/video"
+import { wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
 import { hdrResolutionOptions, staleVideoHdrPatch, videoHdrSnap } from "@/lib/generate-video-provider-snap"
 import { SHEET_TYPES, SHEET_SKINS, type SheetType, type SheetSkin } from "@nodaro/shared/entities"
 import { SCENE3D_LIMITS } from "@nodaro/shared/scene3d"
@@ -192,6 +197,18 @@ export interface QuickConfigControl {
    *  options function a {@link QuickConfigContext}; without it the strip does
    *  not subscribe to the graph at all. */
   readonly needsGraph?: boolean
+  /** The option list and the value shown read the wires INTO the node where
+   *  the strip can see them (the editor): Seedance 2.6 renders "Adaptive" only
+   *  from a wired picture (decided 2026-12-21). Unlike `needsGraph` the control
+   *  stays exposable: an app card, which has no graph, hands the functions no
+   *  {@link QuickConfigContext}, and they treat the wiring as not known. */
+  readonly readsWires?: boolean
+  /** The value the control shows, and judges stale, for the one the node holds
+   *  (or an unset one, as ""), where the run makes another of it: Seedance
+   *  2.6's "Adaptive" with no picture wired is made, and shown, at 16:9. Never
+   *  written: the node keeps what it holds, so wiring a picture brings it back.
+   *  Returns the value as given where the run makes it as held. */
+  readonly shown?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string
   /** Values a stored node may carry that the menu no longer OFFERS: a retired
    *  LLM model, which still runs (on the model that answers it) unless nothing
    *  serves it any more, or a model retired from Lip Sync; a run of one that is
@@ -421,6 +438,8 @@ export function quickConfigSnapPatch(
     return preserve ? undefined : { [control.field]: undefined }
   }
   if (options.some((o) => o.value === value) || isInQuickConfigRange(control, value)) return control.staleFix?.(value, data)
+  // A value the run makes as another the menu offers (`shown`) is not stale: kept, never written.
+  if (control.shown && options.some((o) => o.value === control.shown?.(value, data, ctx))) return undefined
   if (quickConfigRetainedOption(control, value)) return undefined
   const snapped = control.snap?.(value, data, ctx)
   // A fail-safe writes an OPEN option: the first that is not greyed (the
@@ -501,6 +520,22 @@ const lipSyncProviderControl = (): QuickConfigControl => ({
 const upscaleImageProviderControl = (): QuickConfigControl => ({
   ...providerControl(UPSCALE_IMAGE_MODELS),
   write: (value, data) => ({ provider: value, ...(data ? upscaleFactorSnapPatch(value, data) : undefined) }),
+})
+
+/** An image model dropdown on a node that writes a file format (Generate Image,
+ *  Modify Image). The user's choice also writes the config panel's format
+ *  fail-safe for the new model (`imageFormatFailSafe`, Provider Enum Sync 12b):
+ *  a format it does not write is cleared, a GIF's / an SVG's levers move into
+ *  its range, a transparent background becomes auto with a format that cannot
+ *  keep it. A format the new model also writes is kept, as the panel keeps it
+ *  (decided 2026-12-19). The fail-safe snap calls `write` without data and so
+ *  writes the provider alone. */
+const imageFormatProviderControl = (
+  list: ReadonlyArray<{ readonly value: string | number; readonly label: string }>,
+  runsAs?: string,
+): QuickConfigControl => ({
+  ...providerControl(list, runsAs),
+  write: (value, data) => ({ provider: value, ...(data ? imageFormatFailSafe(value, data as ImageFormatNodeLevers) : undefined) }),
 })
 
 /** Text-to-speech model dropdown. The user's choice also clears the voice
@@ -1102,12 +1137,10 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
   // ── Generate Image (bespoke toolbar — model / aspect / resolution) ──
   "generate-image": [
     {
-      field: "provider",
-      ariaLabel: tx("field.model"),
-      icon: Sparkles,
+      // The format the new model does not write is cleared with the choice.
+      ...imageFormatProviderControl(IMAGE_GEN_MODELS),
       // Clearing `providers` on change collapses multi-provider mode to single.
       additionalClear: ["providers"],
-      options: toOptions(IMAGE_GEN_MODELS),
     },
     {
       field: "aspectRatio",
@@ -1170,11 +1203,25 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       ariaLabel: tx("node.aspect"),
       icon: Ratio,
       // A ratio the model renders only at some sizes (HappyWan Prime's UHD /
-      // DCI: 4K) is offered at those sizes only; the strip cannot see the
-      // node's wires, so a frame is left to the config panel and the run.
-      options: (data) => {
+      // DCI: 4K) is offered at those sizes only; a frame is left to the config
+      // panel and the run. A ratio it renders only from a wired picture
+      // (Seedance 2.6's "Adaptive", decided 2026-12-21) is offered only while
+      // one is wired, where the strip sees the wires (`readsWires`); with none
+      // a held one shows the ratio the run makes (16:9), and is kept.
+      readsWires: true,
+      options: (data, ctx) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
-        return getAspectRatiosForVideoRun(provider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), framed: false })
+        return getAspectRatiosForVideoRun(provider, {
+          resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider),
+          framed: false,
+          pictured: ctx ? wiredVideoSendsPicture(ctx.nodeId, ctx.edges) : undefined,
+        })
+      },
+      shown: (value, data, ctx) => {
+        const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
+        const held = value || defaultVideoAspectRatio(provider)
+        const made = pictureOnlyAspectRatioAt(provider, held, ctx ? wiredVideoSendsPicture(ctx.nodeId, ctx.edges) : undefined)
+        return made !== held ? made : value
       },
       // Such a ratio at another size moves to the one the run renders there (16:9); else the first listed.
       snap: (value, data) => {
@@ -1448,7 +1495,7 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
   ],
   // `edit-image` / `image-to-image` are legacy types folded into `modify-image`
   // (not creatable, never mounted) — no quick-config entry; guard test enforces.
-  "modify-image": [providerControl(MODIFY_IMAGE_MODELS, IMAGE_MODEL_ROLE_DEFAULTS.edit)],
+  "modify-image": [imageFormatProviderControl(MODIFY_IMAGE_MODELS, IMAGE_MODEL_ROLE_DEFAULTS.edit)],
   "upscale-image": [upscaleImageProviderControl()],
   "video-to-video": [providerControl(VIDEO_V2V_MODELS, DEFAULT_VIDEO_TO_VIDEO_PROVIDER), v2vResolutionControl(), seedanceDraftControl("v2vResolution", DEFAULT_VIDEO_TO_VIDEO_PROVIDER)],
   // SwitchX (Beeble) — mirrors Generate Video's strip: mode · keyframe (select-only)
@@ -1735,12 +1782,14 @@ function QuickSelect({
   }
   const Icon = control.icon
   // The graph is read only by a control that asks for it (Speaker View's
-  // layouts); every other strip stays off the nodes/edges subscription.
-  const graphNodes = useWorkflowStore((s) => (control.needsGraph ? s.nodes : NO_NODES))
-  const graphEdges = useWorkflowStore((s) => (control.needsGraph ? s.edges : NO_EDGES))
+  // layouts, a ratio read from the wires); every other strip stays off the
+  // nodes/edges subscription.
+  const readsGraph = control.needsGraph === true || control.readsWires === true
+  const graphNodes = useWorkflowStore((s) => (readsGraph ? s.nodes : NO_NODES))
+  const graphEdges = useWorkflowStore((s) => (readsGraph ? s.edges : NO_EDGES))
   const ctx = useMemo<QuickConfigContext | undefined>(
-    () => (control.needsGraph ? { nodeId, nodes: graphNodes, edges: graphEdges } : undefined),
-    [control.needsGraph, nodeId, graphNodes, graphEdges],
+    () => (readsGraph ? { nodeId, nodes: graphNodes, edges: graphEdges } : undefined),
+    [readsGraph, nodeId, graphNodes, graphEdges],
   )
   // An option builder may word its labels by the server's LLM pricing mode (the
   // effort levels): re-resolved when an answer changes it.
@@ -1769,7 +1818,9 @@ function QuickSelect({
   const inRange = (v: string): boolean => isInQuickConfigRange(control, v)
   // Unset field → the control's declared default (e.g. gvp aspect "adaptive"),
   // both for the trigger label and for what reads as selected in the menu.
-  const effectiveValue = value !== "" && value != null ? value : (control.defaultFor?.(data) ?? control.defaultValue ?? "")
+  const heldValue = value !== "" && value != null ? value : (control.defaultFor?.(data) ?? control.defaultValue ?? "")
+  // What the run makes of it, where that differs (`shown`): displayed, never written.
+  const effectiveValue = control.shown ? control.shown(heldValue, data, ctx) : heldValue
 
   // Fail-safe (mirrors the config panels' provider-change snap; valid set is
   // single-sourced from model-options): if the current provider invalidated

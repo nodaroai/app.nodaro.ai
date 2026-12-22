@@ -971,6 +971,8 @@ export {
   SEEDANCE_EXTEND_MIN_SOURCE_SEC,
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_SECONDS,
+  SEEDANCE_EXTEND_RATE_SECONDS_BY_PROVIDER,
+  seedanceExtendRateSeconds,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS,
   isSeedanceExtendPricedBySecondsSent,
   isSeedanceExtendRateCreditId,
@@ -1127,7 +1129,7 @@ export {
   type NodeModelLever,
   type NodeModelPlan,
 } from "./node-model-levers"
-// Split into Layers' run rules: sizes, Max layers, the images a run holds and its credit ids (the node, its route, its worker and its price).
+// Split into Layers' run rules: sizes, Max layers, Nano Banana 3's aspect ratio, layer count and layer descriptions, the images a run holds and its credit ids (the node, its route, its worker and its price).
 export {
   LAYER_SPLIT_DEFAULT_SIZE,
   LAYER_SPLIT_MAX_IMAGES,
@@ -1153,10 +1155,22 @@ export {
   layerSplitNb3CreditId,
   layerSplitNb3CreditIds,
   layerSplitNb3Resolution,
+  layerSplitRunImagesDelivered,
   layerSplitRunImagesHeld,
   layerSplitRunSettings,
   type LayerSplitRunSettings,
+  type LayerSplitNb3RunSettings,
   layerSplitSettledCreditId,
+  LAYER_SPLIT_NB3_LAYERS,
+  LAYER_SPLIT_NB3_LAYER_PROMPTS,
+  layerSplitNb3ImagesHeld,
+  layerSplitNb3LayerPrompts,
+  layerSplitNb3ModelDecides,
+  layerSplitNb3NumLayers,
+  layerSplitNb3Problem,
+  layerSplitNb3ProblemText,
+  type LayerSplitNb3NumLayers,
+  type LayerSplitNb3Problem,
   type LayerSplitModel,
   type LayerSplitNb3Resolution,
   type LayerSplitSize,
@@ -1235,8 +1249,9 @@ export { REPLACE_AUDIO_CREDIT_IDS, REPLACE_AUDIO_LEVERS, REPLACE_AUDIO_MODES, RE
 // Generate 3D Scene's brief limit and the plan check's warning codes, shared by the server and the editor.
 export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "./scene3d-authoring"
 // The video models an alternate route may be chosen for, and the price ids their routed runs are priced on (the one list the server and the editor read).
-export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
-export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
+export { retiredEditImageNodeType } from "./retired-edit-image"
+export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, offersAutoLengthGeneration, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
+export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoModelOfExtend, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
 export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
@@ -1267,6 +1282,7 @@ export {
   routeChoiceModelOfNode,
   routeChoiceRunModelOfNode,
   routeChoiceWiringOfNode,
+  wiringSendsPicture,
   routeDraftOffered,
   routeRequestSettings,
   routeRequestVoiced,

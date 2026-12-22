@@ -18,6 +18,7 @@ import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_E
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEEDREAM_5_5_DEFAULT_RESOLUTION, type Flux3KleinResolution, type KlingImage4Resolution, type Seedream55Resolution } from "@nodaro/shared/model-catalog"
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
+import type { ImageInputLimits } from "./image-input-limits.js"
 
 /** 1 KIE credit = $0.005 USD */
 export const KIE_CREDIT_USD = 0.005
@@ -98,14 +99,17 @@ export const FLUX_3_KLEIN_KIE_HUNDREDTHS: Readonly<Record<Flux3KleinResolution, 
 }
 
 /**
- * What KIE bills for one Nano Banana 2.1 or Nano Banana 3 picture, in KIE
- * credits, by the resolution sent (docs.kie.ai/market/google/nanobanana-2-1,
- * docs.kie.ai/market/google/nano-banana-3). The entries below state the 1K
- * figure; `kieImageCostUsd` (image-cost.ts) records the one sent.
+ * What KIE bills for one Nano Banana 2.1 or Nano Banana 3 picture, or one Nano
+ * Banana 3 upscale, in KIE credits, by the resolution sent
+ * (docs.kie.ai/market/google/nanobanana-2-1, docs.kie.ai/market/google/nano-banana-3,
+ * docs.kie.ai/market/google/nano-banana-3-upscale: by its target size, no 1K).
+ * The entries below state the default size's figure; `kieImageCostUsd`
+ * (image-cost.ts) records the one sent.
  */
-export const NANO_BANANA_KIE_CREDITS: Readonly<Record<"nano-banana-2-1" | "nano-banana-3", Readonly<Record<string, number>>>> = {
+export const NANO_BANANA_KIE_CREDITS: Readonly<Record<"nano-banana-2-1" | "nano-banana-3" | "nano-banana-3-upscale", Readonly<Record<string, number>>>> = {
   "nano-banana-2-1": { "1K": 4, "2K": 6, "4K": 9 },
   "nano-banana-3": { "1K": 4, "2K": 6, "4K": 9, "8K": 18 },
+  "nano-banana-3-upscale": { "2K": 6, "4K": 9, "8K": 18 },
 }
 
 /** Vidu Q4's second KIE endpoint — `runViduQ4` swaps to it whenever a reference
@@ -211,6 +215,21 @@ export interface KieModelConfig {
    * own size. Declare it only from a measured run, with the date.
    */
   maxInputImageSide?: number
+  /**
+   * The largest input picture file, in bytes, this SKU's API takes: a file up
+   * to it is sent as it is, a larger one re-encoded down to it
+   * (`ensureImageForProvider`'s `maxBytes`). Default 10 MB. Declare it from
+   * the SKU's doc, with its URL and fetch date.
+   */
+  maxInputImageBytes?: number
+  /**
+   * The sides, pixel count and shape this SKU's API takes an input picture at
+   * (image-input-limits.ts): a picture over the longest side or the pixel
+   * count, or outside the shape, fails before it is sent, with a sentence
+   * naming the limit, and is never shrunk to fit; one under the shortest side
+   * is enlarged to it. Declare it from the SKU's doc, with its URL and fetch date.
+   */
+  inputImageLimits?: ImageInputLimits
   /** The content-filter settings this SKU exposes (lib/provider-safety.ts applies them; docs/nodes/ states the page). */
   safetyLevers?: readonly SafetyLever[]
   aspectRatioParam?: string    // Non-standard aspect ratio param name (default: "aspect_ratio"; e.g., "ratio")
@@ -238,6 +257,14 @@ export interface KieModelConfig {
    * 2026-12-19): the alternate route serves it at 1K and 2K only.
    */
   routeExcludedResolutions?: readonly string[]
+  /**
+   * Output formats (the request's `outputFormat`) this model writes on this
+   * provider only: a job asking for one is never offered to an image route
+   * (`imageRouteFormatSendable` in image-route-scope.ts, read at the
+   * admission). Nano Banana 3's PNG and WebP (decided 2026-12-19): the
+   * alternate route writes a JPEG and takes no format.
+   */
+  routeExcludedOutputFormats?: readonly string[]
   resolutionMap?: Record<string, string>   // our enum (480p/720p/1080p) → KIE value
   defaultResolution?: string               // KIE resolution value when none supplied
   supportsFastMode?: boolean               // emit pe_fast_mode from options
@@ -529,6 +556,15 @@ const MINIMAX_H3_IMAGE_FORMAT_FIELDS_I2I = {
 // `mask_url`. PNG sends no `output_format` (KIE's default); JPEG sends it.
 // `nsfw_checker` is not sent; an admin's Provider Safety setting adds it after
 // this list, at the client.
+// Nano Banana 3: its schema's fields, by output format. `auto` (its default)
+// sends no `output_format`; PNG, JPEG and WebP send theirs (decided 2026-12-19).
+const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background"] as const
+const NANO_BANANA_3_FORMAT_FIELDS = {
+  auto: NANO_BANANA_3_FIELDS,
+  png: [...NANO_BANANA_3_FIELDS, "output_format"],
+  jpeg: [...NANO_BANANA_3_FIELDS, "output_format"],
+  webp: [...NANO_BANANA_3_FIELDS, "output_format"],
+} as const satisfies Record<string, readonly string[]>
 const SEEDREAM_5_5_FIELDS = ["prompt", "aspect_ratio", "size", "background"] as const
 const SEEDREAM_5_5_FIELDS_I2I = [...SEEDREAM_5_5_FIELDS, "image_urls"] as const
 const SEEDREAM_5_5_FORMAT_FIELDS = {
@@ -673,17 +709,24 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
 
   // Nano Banana 3 — one id for t2i and edit: native aspect_ratio (incl. `auto`
   // and banner ratios), resolution 1K/2K/4K/8K, background auto|opaque|
-  // transparent (transparent writes a PNG), input images via the family's
-  // `image_input` (up to 14). No seed and no output_format in its schema, so
-  // the request is held to its own fields.
+  // transparent, input images via the family's `image_input` (up to 14), and
+  // `output_format` auto|png|jpeg|webp (`auto`, its default, writes a JPEG, or
+  // a PNG with a transparent background; WebP keeps transparency too). No seed
+  // in its schema, so the request is held to its own fields, by format
+  // (NANO_BANANA_3_FORMAT_FIELDS): `auto` is sent as no format at all, the
+  // request every run made before the setting existed (decided 2026-12-19).
   // 4 / 6 / 9 / 18 KIE credits at 1K / 2K / 4K / 8K — the larger sizes via
-  // composite identifiers.
-  // See: docs.kie.ai/market/google/nano-banana-3.md (fetched 2026-12-10)
+  // composite identifiers; the format costs nothing more.
+  // See: docs.kie.ai/market/google/nano-banana-3.md (fetched 2026-12-19)
   "nano-banana-3": {
     model: "nano-banana-3",
     credits: 4,
     cost: 0.02,  // (1K default)
-    inputFields: ["prompt", "image_input", "aspect_ratio", "resolution", "background"],
+    inputFields: NANO_BANANA_3_FIELDS,
+    inputFieldsByFormat: NANO_BANANA_3_FORMAT_FIELDS,
+    // The alternate route writes a JPEG and takes no format: a run asking for
+    // a PNG or a WebP stays here (decided 2026-12-19).
+    routeExcludedOutputFormats: ["png", "webp"],
     // JPEG, PNG or WEBP, but WEBP is refused with an explicit background; the
     // two formats it always takes keep a converted input valid either way.
     acceptedImageFormats: ["jpeg", "png"],
@@ -1393,6 +1436,32 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     // "heif"), or any other non-accepted upload — this SKU answers "image file
     // type not supported" (app-reports §11.3, P5).
     acceptedImageFormats: ["jpeg", "png", "webp"],
+  },
+
+  // Nano Banana 3 Upscale — one PNG or JPEG (`image_url`, up to 50 MB) to a
+  // target `resolution` of 2K, 4K or 8K by pixel area, its composition and
+  // aspect ratio kept. No prompt. The Upscale Image node's `targetResolution`
+  // is sent as its `resolution`, 2K by default (`nanoBanana3UpscaleResolution`).
+  // Its `output_format` is not sent: the provider's `auto` writes a JPEG
+  // (decided 2026-12-19). 6 / 9 / 18 KIE credits at 2K / 4K / 8K
+  // (NANO_BANANA_KIE_CREDITS); no content-filter parameter.
+  // See: docs.kie.ai/market/google/nano-banana-3-upscale.md (fetched 2026-12-19)
+  "nano-banana-3-upscale": {
+    model: "nano-banana-3-upscale",
+    credits: 6,
+    cost: 6 * KIE_CREDIT_USD,  // (2K default)
+    inputType: "image-to-image",
+    imageParam: "image_url",
+    inputFields: ["image_url", "resolution"],
+    // docs.kie.ai/market/google/nano-banana-3-upscale (fetched 2026-12-21):
+    // "Accepted types: PNG, JPEG; max 50 MB" — anything else is re-encoded
+    // first; "Each side 16 to 16,384 px; total pixels at most 8192×8192;
+    // aspect ratio between 1:8 and 8:1" — a picture outside them is refused
+    // before it is sent (decided 2026-12-19).
+    acceptedImageFormats: ["jpeg", "png"],
+    maxInputImageBytes: 50 * 1024 * 1024,
+    inputImageLimits: { minSide: 16, maxSide: 16_384, maxPixels: 8192 * 8192, minAspectRatio: 1 / 8, maxAspectRatio: 8 },
+    extraParams: { resolution: "2K" },
   },
 
   // Topaz image upscale — RETIRED from routing 2026-10-25 (runs on Replicate:
@@ -3349,10 +3418,14 @@ export const LAYER_DECOMPOSITION_MODEL_KEY = "seedream-5-5-layer-decomposition"
 /**
  * Nano Banana 3's layer decomposition (Split into Layers' second model): one
  * image in, a background with the elements removed and one full-canvas
- * transparent PNG per element out; the model decides how many. Sent directly
- * by nb3-layer-decomposition.ts, like the Seedream one. It takes no
- * content-filter parameter. KIE bills each returned image at the resolution
- * sent, at Nano Banana 3's per-image figure (`NANO_BANANA_KIE_CREDITS`).
+ * transparent PNG per layer out. It takes a layer count (3 to 6 with the
+ * background, or auto: the model decides) and layer descriptions (3 to 6, the
+ * background's first), each sent only when set (decided 2026-12-19). Its
+ * `aspect_ratio` is never sent: with it set, the task returned the background
+ * alone and no layers (decided 2026-12-21). Sent directly by nb3-layer-decomposition.ts, like the
+ * Seedream one. It takes no content-filter parameter. KIE bills each returned
+ * image at the resolution sent, at Nano Banana 3's per-image figure
+ * (`NANO_BANANA_KIE_CREDITS`).
  * Doc: https://docs.kie.ai/market/google/nano-banana-3-layer-decomposition (read 2026-12-10).
  */
 export const NB3_LAYER_DECOMPOSITION_WIRE_MODEL = "nano-banana-3-layer-decomposition"

@@ -58,7 +58,8 @@ import {
 } from "../../lib/availability-override.js"
 import { __resetSurfaceProfileCacheForTests } from "../../lib/surface-profile.js"
 import { __resetModelSwitchForTests } from "../../lib/model-switch.js"
-import { ownLabelModelIds } from "../../lib/house-models-served.js"
+import { ownLabelModelIds, pluginOnlyModelIds } from "../../lib/house-models-served.js"
+import { routeOnlyModelIds } from "@nodaro/render-rules"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../test/house-models.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -112,14 +113,14 @@ const SCRAPERS = ["instagram-scrape", "meta-ads-scrape"]
 const hideScrapers = () => __resetAvailabilityOverridesForTests({ nodes: new Set(ALL_NODES.filter((t) => !SCRAPERS.includes(t))) })
 
 describe("GET /v1/surface/availability", () => {
-  // A stock install serves no house model: the catalog's one is hidden, and is
-  // no restriction — it withholds only itself.
+  // A stock install serves no house model and no model served only by a route
+  // (no plugin): each is hidden, and is no restriction — it withholds only itself.
   it("stock deployment: nothing denied but the unserved house model and the models nothing serves, nothing hidden, no restriction, for anyone", async () => {
     for (const who of [USER, ADMIN]) {
       const body = (await get(who)).json()
       expect(body.nodes).toEqual({ denied: [], hiddenFromUsers: [] })
       expect({ ...body.models, denied: [...body.models.denied].sort() }).toEqual({
-        denied: [...ownLabelModelIds(), ...NO_LONGER_SERVED].sort(),
+        denied: [...pluginOnlyModelIds(), ...NO_LONGER_SERVED].sort(),
         restricted: false,
         deniedModes: [],
       })
@@ -132,7 +133,7 @@ describe("GET /v1/surface/availability", () => {
     __resetModelSwitchForTests(["flux-flex"])
     for (const who of [USER, ADMIN]) {
       const body = (await get(who)).json()
-      expect([...body.models.denied].sort()).toEqual(["flux-flex", ...ownLabelModelIds(), ...NO_LONGER_SERVED].sort())
+      expect([...body.models.denied].sort()).toEqual(["flux-flex", ...pluginOnlyModelIds(), ...NO_LONGER_SERVED].sort())
       expect(body.models.restricted).toBe(false)
     }
   })
@@ -141,7 +142,8 @@ describe("GET /v1/surface/availability", () => {
     serveEveryHouseModel()
     try {
       const models = (await get(USER)).json().models
-      expect({ ...models, denied: [...models.denied].sort() }).toEqual({ denied: [...NO_LONGER_SERVED].sort(), restricted: false, deniedModes: [] })
+      // The models served only by a route stay withheld: no route serves them here.
+      expect({ ...models, denied: [...models.denied].sort() }).toEqual({ denied: [...routeOnlyModelIds(), ...NO_LONGER_SERVED].sort(), restricted: false, deniedModes: [] })
     } finally {
       serveNoHouseModel()
     }

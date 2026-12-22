@@ -17,6 +17,9 @@
 // overrides take precedence; in canvas mode the live node.data values are
 // read directly (and updated via the store).
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { uploadFailureText } from "@/lib/api"
+import { toast } from "sonner"
 import { useCallback, useRef } from "react"
 import { User, Upload, Loader2, X } from "lucide-react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -134,8 +137,8 @@ export function AiAvatarInputCard({
       try {
         const result = await upload(file)
         write("imageUrl", result.url)
-      } catch {
-        // useFileUpload surfaces the error state; nothing else to do here.
+      } catch (err) {
+        toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
       }
     },
     [readOnly, upload, write],

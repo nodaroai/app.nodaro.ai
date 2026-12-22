@@ -1,8 +1,11 @@
 /**
- * Split into Layers on Nano Banana 3: the worker sends the image and the
- * resolution to the Nano Banana 3 lane (never Seedream's), delivers every
- * returned layer, and settles per image STORED on the `nano-banana-3-layers`
- * rows — never above the hold (`:x10`, LAYER_SPLIT_NB3_HOLD_IMAGES).
+ * Split into Layers on Nano Banana 3: the worker sends the image, the
+ * resolution and the layer controls set to the Nano Banana 3 lane (never
+ * Seedream's), delivers the returned layers — every one when the model decides
+ * the count, never more than were held for when the run names its layers — and
+ * settles per image STORED on the `nano-banana-3-layers` rows, never above the
+ * hold (its layer count, else its number of descriptions, else `:x10`,
+ * LAYER_SPLIT_NB3_HOLD_IMAGES).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -123,6 +126,53 @@ describe("split-into-layers on Nano Banana 3", () => {
     expect(m.nb3.mock.calls[0]![0]).toEqual({ imageUrl: "https://in.webp", resolution: "1K" })
     await settle(3)
     expect(m.base).toHaveBeenCalledWith("nano-banana-3-layers:1K:x4")
+  })
+
+  it("sends the layer count and the layer descriptions the job carries, never an aspect ratio, and settles never above the count", async () => {
+    const layerPrompts = ["the street", "the baker", "the croissants", "the sign"]
+    await worker(job({ ...NB3, aspectRatio: "4:3", numLayers: 4, layerPrompts }), ctx as never)
+    expect(m.nb3.mock.calls[0]![0]).toEqual({ imageUrl: "https://in.webp", resolution: "2K", numLayers: 4, layerPrompts })
+    // 3 layers returned (4 images): the count asked for.
+    expect(await settle(3)).toBe(88)
+    expect(m.base).toHaveBeenCalledWith("nano-banana-3-layers:2K:x4")
+  })
+
+  it("a layer count of N, and the model returns N + 2 images: only the N held are delivered (the background and the first N - 1 layers), charged the hold", async () => {
+    // Layers 4 = the background and 3 layers; the model returns the background and 5.
+    m.nb3.mockResolvedValue(resultWith(5))
+    await worker(job({ ...NB3, numLayers: 4 }), ctx as never)
+    expect(inputOf().extraImageSets[0].images).toEqual([{ url: "https://kie/l1.png" }, { url: "https://kie/l2.png" }, { url: "https://kie/l3.png" }])
+    const extra = inputOf().extraOutputData({ layers: stored(3) }, { layers: [] }, "https://r2/base.jpg")
+    expect(extra.layerData).toHaveLength(3)
+    expect(await settle(3)).toBe(88)
+    expect(m.base).toHaveBeenLastCalledWith("nano-banana-3-layers:2K:x4")
+    // Even a settle handed more stored layers than were delivered stops at the hold.
+    expect(await settle(5)).toBe(88)
+    // The provider's own bill is recorded for every image it returned (6 at 2K).
+    expect(inputOf().result.cost).toBeCloseTo(6 * 6 * 0.005)
+  })
+
+  it("a layer count of N, and the model returns fewer: all delivered, charged per image stored, the rest of the hold refunded", async () => {
+    // Layers 4 held (4 images, 88); the model returns the background and 1 layer.
+    m.nb3.mockResolvedValue(resultWith(1))
+    await worker(job({ ...NB3, numLayers: 4 }), ctx as never)
+    expect(inputOf().extraImageSets[0].images).toEqual([{ url: "https://kie/l1.png" }])
+    expect(await settle(1)).toBe(44)
+    expect(m.base).toHaveBeenLastCalledWith("nano-banana-3-layers:2K:x2")
+  })
+
+  it("layer descriptions with Layers on auto: held, delivered and charged for their number, never more", async () => {
+    m.nb3.mockResolvedValue(resultWith(6))
+    await worker(job({ ...NB3, layerPrompts: ["the room", "the lamp", "the chair"] }), ctx as never)
+    expect(m.nb3.mock.calls[0]![0]).toMatchObject({ numLayers: 3 })
+    expect(inputOf().extraImageSets[0].images).toHaveLength(2)
+    expect(await settle(2)).toBe(66)
+    expect(m.base).toHaveBeenLastCalledWith("nano-banana-3-layers:2K:x3")
+  })
+
+  it("`auto` and an empty list are never sent", async () => {
+    await worker(job({ ...NB3, aspectRatio: "auto", numLayers: "auto", layerPrompts: [] }), ctx as never)
+    expect(m.nb3.mock.calls[0]![0]).toEqual({ imageUrl: "https://in.webp", resolution: "2K" })
   })
 
   it("a job with no provider stays on Seedream 5.5", async () => {

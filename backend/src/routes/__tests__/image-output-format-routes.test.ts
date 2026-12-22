@@ -112,6 +112,21 @@ describe("POST /v1/generate-image with a format", () => {
     expect(check(payload)).toBe(debit)
   })
 
+  it("`jpg` is read as `jpeg` at the parse: the job, its recorded request and the price see `jpeg`, and nothing is said of it", async () => {
+    for (const provider of ["nano-banana-3", "gpt-image-2-6-flare", "seedream-5-5"]) {
+      const payload = { prompt: "a cup", provider, outputFormat: "jpg" }
+      const { res, body, queued, debit, inputData } = await post("/v1/generate-image", payload)
+      expect(res.statusCode, provider).toBe(200)
+      expect(queued?.outputFormat, provider).toBe("jpeg")
+      expect(inputData?.outputFormat, provider).toBe("jpeg")
+      expect(body.adjustments?.some((a) => a.field === "outputFormat") ?? false, provider).toBe(false)
+      expect(check(payload), provider).toBe(debit)
+    }
+    // Another spelling is still refused by the schema.
+    const { res } = await post("/v1/generate-image", { prompt: "a cup", provider: "nano-banana-3", outputFormat: "JPG" })
+    expect(res.statusCode).toBe(400)
+  })
+
   it("a model with no formats drops the format, says so, and is priced as before", async () => {
     const { queued, body, debit } = await post("/v1/generate-image", { prompt: "a cup", provider: "gpt-image-2-5-flare", outputFormat: "gif", gifFrames: 9 })
     expect(queued?.outputFormat).toBeUndefined()
@@ -171,6 +186,15 @@ describe("POST /v1/image-to-image with a format", () => {
     expect(res.statusCode).toBe(200)
     expect(queued).toMatchObject({ outputFormat: "gif", gifFrames: 4, gifFrameDurationMs: 200 })
     expect(debit).toBe("gpt-image-2-6-flare-i2i:medium:gif-2-8:2ref")
+    expect(checkEdit(payload)).toBe(debit)
+  })
+
+  it("`jpg` is read as `jpeg` on an edit too", async () => {
+    const payload = { imageUrl: "https://cdn.example.com/src.png", prompt: "warmer", provider: "nano-banana-3", outputFormat: "jpg" }
+    const { res, queued, inputData, debit } = await post("/v1/image-to-image", payload)
+    expect(res.statusCode).toBe(200)
+    expect(queued?.outputFormat).toBe("jpeg")
+    expect(inputData?.outputFormat).toBe("jpeg")
     expect(checkEdit(payload)).toBe(debit)
   })
 

@@ -640,6 +640,18 @@ export interface ModelCatalogEntryFields {
    * depends on the ratio.
    */
   limitedAspectRatios?: Readonly<Record<string, { readonly resolutions: readonly string[]; readonly otherwise: string }>>
+  /**
+   * Aspect ratios of `aspectRatios` this video model renders from a picture the
+   * run sends (a start or end frame, or a reference image), each with the ratio
+   * a run that sends no picture is shown, sent and rendered at instead
+   * (decided 2026-12-21, Seedance 2.6 and 2.6 Flash: "adaptive", the shape of
+   * the picture, and 16:9 with none, the shape the route renders such a run
+   * at). An Auto token reads as "adaptive". Read through
+   * `videoAspectRatioThatRenders`, like `limitedAspectRatios`, by the editor's
+   * menu and the value it shows, `normalizeModelInput`, the routes and the
+   * route request. The price never depends on the ratio.
+   */
+  pictureOnlyAspectRatios?: Readonly<Record<string, string>>
   qualities?: readonly string[]
   /**
    * The quality a run renders at when none is named, where that is not the
@@ -662,8 +674,9 @@ export interface ModelCatalogEntryFields {
    */
   backgroundOnlyAtTransparentResolution?: true
   /**
-   * The files this image model can write (`png`, `jpeg`, `webp`, `gif`, `svg`),
-   * the first being what it writes when none is named. Absent: a single format,
+   * The files this image model can write (`png`, `jpeg`, `webp`, `gif`, `svg`,
+   * or `auto`, the model's own pick), the first being what it writes when none
+   * is named (`defaultOutputFormatOf`). Absent: a single format,
    * not a setting, and a value sent is dropped. With `gif` the aspect ratio and
    * size do not apply (a GIF is square, `IMAGE_GIF_FRAME_SIZE` a frame), and a
    * transparent background is only kept with `png` and `webp`
@@ -1052,6 +1065,9 @@ const GPT_IMAGE_2_6_SVG_LEVELS = ["standard", "detailed", "max"] as const
 const IMAGEN4_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const
 const IDEOGRAM_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const
 const SEEDREAM_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] as const
+// Muse Image 2: Seedream's ratios and three more (2:1, 1:2, 9:21), no "auto"
+// (the route takes none: an edit with none is sent at the ratio nearest its picture).
+const MUSE_IMAGE_2_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "2:1", "1:2", "9:21"] as const
 // MiniMax H3 Image: ten fixed ratios at every size, and "auto" — listed last, so
 // a fallback that takes the first ratio never lands on it
 // (docs.kie.ai/market/minimax-h3/text-to-image + image-edit).
@@ -1067,6 +1083,10 @@ const SEEDREAM_5_5_I2I_RATIOS = ["auto", ...SEEDREAM_RATIOS] as const
 // moves it to auto with JPEG), and PNG (its default) or JPEG.
 const SEEDREAM_5_5_BACKGROUNDS = ["auto", "opaque", "transparent"] as const
 const SEEDREAM_5_5_FORMATS = ["png", "jpeg"] as const
+// Nano Banana 3's files (docs.kie.ai/market/google/nano-banana-3 `output_format`):
+// `auto`, its own default, first (IMAGE_OUTPUT_FORMAT_AUTO), then PNG, JPEG and
+// WebP (its `jpg` is the same file as `jpeg`).
+const NANO_BANANA_3_FORMATS = ["auto", "png", "jpeg", "webp"] as const
 // FLUX 3 Klein (docs.kie.ai/market/flux3/klein-text-to-image + klein-edit-image):
 // both endpoints list the same nine ratios, 1:1 first (the text-to-image
 // default). The edit adds "auto", its own default (the first image's shape),
@@ -1087,6 +1107,11 @@ const VIDEO_RATIOS_HVS345 = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const
 // Kept separate from HVS so the
 // wider set can't leak to models that don't support it.
 const VIDEO_RATIOS_SEEDANCE_2 = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"] as const
+// Seedance 2.6 and 2.6 Flash (decided 2026-12-21): the route renders "adaptive"
+// in the shape of the picture the run sends (its start frame, else its first
+// reference image), and a run with no picture at 16:9, so with no picture the
+// menu, the request and the send name 16:9 (`pictureOnlyAspectRatios`).
+const SEEDANCE_2_6_PICTURE_ONLY_RATIOS = { adaptive: "16:9" } as const
 // HappyHorse 1.1 (t2v + ref2v) — the model's full 9-ratio set incl. 4:5/5:4
 // portrait-social and 21:9/9:21 cinematic (docs.kie.ai/market/happyhorse-1-1).
 // Kept separate so the wider set can't leak to models that don't support it.
@@ -1233,6 +1258,11 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
     defaultResolution: "1K",
     backgrounds: NANO_BANANA_3_BACKGROUNDS,
+    // Auto first: a run that names no format sends none, and the model writes
+    // a JPEG, or a PNG when the background is transparent, as every run did
+    // before the setting existed (decided 2026-12-19). PNG, JPEG and WebP are
+    // sent as named; WebP keeps a transparent background. No extra charge.
+    outputFormats: NANO_BANANA_3_FORMATS,
     // Its one image_input list takes 14 images in all, a source or base image
     // counted: a 15th is refused before the hold on every kind of run, never
     // sent to fail at the provider.
@@ -2309,6 +2339,49 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["1K", "2K"],
     pricing: [{ identifier: "seedream-5-flash-i2i", credits: 10, note: "1K / 2K flat" }],
   },
+  // Muse Image 2 — served only by a route (`routeOnly`, decided 2026-12-21):
+  // the platform has no request of its own for it. 1K or 2K at one price,
+  // eleven ratios, and up to 10 reference images at no extra charge. Its
+  // image-to-image sibling edits a picture (Modify Image, Edit Image); the
+  // route takes no "auto" ratio, so an edit with none is sent at the listed
+  // ratio nearest its picture (`autoAspectFromSourceImage`; with no photo
+  // size, the first listed).
+  "muse-image-2": {
+    id: "muse-image-2",
+    kind: "image",
+    modes: ["t2i"] as const,
+    family: "Meta",
+    maker: "meta",
+    label: "Muse Image 2",
+    series: "Muse",
+    description: "Meta Muse Image 2 — pictures at 1K or 2K, same price at either size, in eleven ratios, from text or up to 10 reference images at no extra cost.",
+    useCases: ["realistic", "drafts", "iteration"],
+    features: ["reference-image"],
+    aspectRatios: MUSE_IMAGE_2_RATIOS,
+    resolutions: ["1K", "2K"],
+    noSeed: true,
+    routeOnly: true,
+    pricing: [{ identifier: "muse-image-2", credits: 2, note: "1K / 2K flat, references free" }],
+  },
+  "muse-image-2-i2i": {
+    id: "muse-image-2-i2i",
+    kind: "image",
+    modes: ["i2i"] as const,
+    family: "Meta",
+    maker: "meta",
+    label: "Muse Image 2 (I2I)",
+    series: "Muse",
+    description: "Image-to-image with Muse Image 2 — edits from up to 10 input images at 1K or 2K, same price at either size.",
+    useCases: ["edit", "iteration"],
+    features: ["reference-image"],
+    // No "auto" of its own: "auto" (and an unset ratio, `UNSET_RATIO_IS_AUTO_EDIT_MODELS`) runs at the
+    // listed ratio nearest the source photo, as on every model without a native auto.
+    aspectRatios: MUSE_IMAGE_2_RATIOS,
+    resolutions: ["1K", "2K"],
+    noSeed: true,
+    routeOnly: true,
+    pricing: [{ identifier: "muse-image-2-i2i", credits: 2, note: "1K / 2K flat, input images free" }],
+  },
   // Seedream 5.5 — a different model from Seedream 5 Lite, Pro and Flash, priced
   // by its size (1K and 1.5K the same, 2K dearer, 3K dearer still) and, on an
   // edit, by each input image (the rows are `ee/billing/seedream-5-5-pricing.ts`).
@@ -2719,6 +2792,28 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "nodaro-image-upscale:4K", credits: 10, note: "output up to 16,777,216 pixels (4096 × 4096)" },
       { identifier: "nodaro-image-upscale:8K", credits: 30, note: "output up to 67,108,864 pixels (8192 × 8192)" },
       { identifier: "nodaro-image-upscale", credits: 30, note: "held when the image's size cannot be read before the run; the output's tier is charged" },
+    ],
+  },
+  "nano-banana-3-upscale": {
+    id: "nano-banana-3-upscale",
+    kind: "image",
+    modes: ["upscale"] as const,
+    family: "Google",
+    maker: "google",
+    label: "Nano Banana 3 Upscale",
+    series: "Nano Banana",
+    description: "Upscales one PNG or JPEG to 2K, 4K or 8K while keeping its composition and aspect ratio. No prompt. Priced by the target size.",
+    useCases: ["upscale", "high-res", "utility"],
+    features: ["reference-image"],
+    // Its one lever is the target size, sent as the provider's `resolution`
+    // (docs.kie.ai/market/google/nano-banana-3-upscale): the Upscale Image
+    // node's `targetResolution`, 2K by default (`nanoBanana3UpscaleResolution`).
+    resolutions: ["2K", "4K", "8K"],
+    // The same prices as Nano Banana 3's own rows at these sizes (decided 2026-12-19).
+    pricing: [
+      { identifier: "nano-banana-3-upscale", credits: 22, note: "2K default" },
+      { identifier: "nano-banana-3-upscale:4K", credits: 31, note: "4K" },
+      { identifier: "nano-banana-3-upscale:8K", credits: 61, note: "8K" },
     ],
   },
 }
@@ -3458,6 +3553,102 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "seedance-2-5-flash:8s:720p-ref", credits: 510, note: "8s 720p with reference video" },
       { identifier: "seedance-2-5-flash:30s:480p", credits: 1390, note: "30s 480p (max)" },
       { identifier: "seedance-2-5-flash:30s:720p", credits: 3080, note: "30s 720p (max)" },
+    ],
+  },
+
+  // Seedance 2.6 and 2.6 Flash — served only by a route (`routeOnly`, decided
+  // 2026-12-21): the platform has no request of its own for them, so they run
+  // only where a deployment's route carries them, at the platform's price.
+  // Listed beside 2.5 (no default, preset or role moves to them). From text,
+  // a first frame, first and last frames, or mixed image / video / audio
+  // references, 4–30 s with native sound. Neither generates at an Auto length
+  // (no route takes a generation at Auto length, and a model served only by a
+  // route has nothing to fall back to), and neither offers a draft, MOV output
+  // or a seed. 2.6 renders 720p, 1080p and 4K, takes up to
+  // 30 images / 10 videos / 10 audio clips, and neither edits nor extends a
+  // clip. A run with a reference video is billed on its clips' seconds and its
+  // own, never below 5/3 of its own (`REF_VIDEO_MIN_BILLED_OUTPUT`).
+  "seedance-2-6": {
+    id: "seedance-2-6",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seedance 2.6",
+    series: "Seedance",
+    description: "Seedance 2.6 — 4–30s in one shot with native sound at 720p, 1080p or 4K, from text, a first frame, first and last frames, or up to 30 image / 10 video / 10 audio references.",
+    useCases: ["premium", "narrative", "long-form"],
+    features: ["end-frame", "audio", "reference-image", "video-reference", "reference-to-video"],
+    aspectRatios: VIDEO_RATIOS_SEEDANCE_2,
+    // "Adaptive" only beside a frame; 16:9 with none (decided 2026-12-21).
+    pictureOnlyAspectRatios: SEEDANCE_2_6_PICTURE_ONLY_RATIOS,
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 8,
+    resolutions: ["720p", "1080p", "4k"],
+    noSeed: true,
+    // Served only by a route, which carries no Generate Video Pro segment (decided 2026-12-21).
+    gvpExcluded: "It is served only by a route, which takes no Generate Video Pro segment.",
+    routeOnly: true,
+    pricing: [
+      { identifier: "seedance-2-6", credits: 860, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-6:4s:720p", credits: 430, note: "4s 720p" },
+      { identifier: "seedance-2-6:8s:720p", credits: 860, note: "8s 720p" },
+      { identifier: "seedance-2-6:30s:720p", credits: 3225, note: "30s 720p (max)" },
+      { identifier: "seedance-2-6:8s:720p-ref", credits: 515, note: "8s 720p with reference video" },
+      { identifier: "seedance-2-6:4s:1080p", credits: 1058, note: "4s 1080p" },
+      { identifier: "seedance-2-6:8s:1080p", credits: 2116, note: "8s 1080p" },
+      { identifier: "seedance-2-6:30s:1080p", credits: 7935, note: "30s 1080p (max)" },
+      { identifier: "seedance-2-6:8s:1080p-ref", credits: 1273, note: "8s 1080p with reference video" },
+      { identifier: "seedance-2-6:4s:4k", credits: 1718, note: "4s 4K" },
+      { identifier: "seedance-2-6:8s:4k", credits: 3436, note: "8s 4K" },
+      { identifier: "seedance-2-6:30s:4k", credits: 12885, note: "30s 4K (max)" },
+      { identifier: "seedance-2-6:8s:4k-ref", credits: 2115, note: "8s 4K with reference video" },
+    ],
+  },
+  // Seedance 2.6 Flash — the fast tier of 2.6, served only by a route like it:
+  // 720p or 1080p, up to 10 images / 5 videos / 5 audio clips, and, unlike
+  // 2.6, a clip edited by instruction (Video to Video, one clip of 4–30 s) and
+  // a clip extended (its own Extend Video entry, `seedance-2-6-flash-extend`).
+  "seedance-2-6-flash": {
+    id: "seedance-2-6-flash",
+    kind: "video",
+    // `v2v`: it edits a clip by instruction through the Seedance reference
+    // lane (SEEDANCE_VIDEO_EDIT_PROVIDERS), as Seedance 2.5 Flash does.
+    modes: ["i2v", "t2v", "v2v"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seedance 2.6 Flash",
+    series: "Seedance",
+    description: "Seedance 2.6 Flash — the faster, lower-cost tier of Seedance 2.6: 4–30s with native sound at 720p or 1080p, from text, a first frame, first and last frames, or up to 10 image / 5 video / 5 audio references, and video edits by instruction.",
+    useCases: ["fast", "narrative", "long-form"],
+    features: ["end-frame", "audio", "reference-image", "video-reference", "reference-to-video"],
+    aspectRatios: VIDEO_RATIOS_SEEDANCE_2,
+    // "Adaptive" only beside a frame; 16:9 with none (decided 2026-12-21).
+    pictureOnlyAspectRatios: SEEDANCE_2_6_PICTURE_ONLY_RATIOS,
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 8,
+    // Auto is its edit's length, the clip's own (an edit runs at Auto, as every
+    // Seedance edit does). A generation at Auto is never offered or run: no
+    // route takes one (`offersAutoLengthGeneration`, @nodaro/render-rules).
+    autoDuration: true,
+    referenceTaskTypes: ["reference", "edit", "extend"],
+    // Its edit edits ONE clip, the one sent (more are refused before anything is held).
+    editSource: { minSec: SEEDANCE_EDIT_REF_VIDEO_SEC.min, maxSec: SEEDANCE_EDIT_REF_VIDEO_SEC.max, oneVideo: true },
+    resolutions: ["720p", "1080p"],
+    noSeed: true,
+    // Served only by a route, which carries no Generate Video Pro segment (decided 2026-12-21).
+    gvpExcluded: "It is served only by a route, which takes no Generate Video Pro segment.",
+    routeOnly: true,
+    pricing: [
+      { identifier: "seedance-2-6-flash", credits: 346, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-6-flash:4s:720p", credits: 173, note: "4s 720p" },
+      { identifier: "seedance-2-6-flash:8s:720p", credits: 346, note: "8s 720p" },
+      { identifier: "seedance-2-6-flash:30s:720p", credits: 1295, note: "30s 720p (max)" },
+      { identifier: "seedance-2-6-flash:8s:720p-ref", credits: 206, note: "8s 720p with reference video" },
+      { identifier: "seedance-2-6-flash:4s:1080p", credits: 346, note: "4s 1080p" },
+      { identifier: "seedance-2-6-flash:8s:1080p", credits: 692, note: "8s 1080p" },
+      { identifier: "seedance-2-6-flash:30s:1080p", credits: 2595, note: "30s 1080p (max)" },
+      { identifier: "seedance-2-6-flash:8s:1080p-ref", credits: 412, note: "8s 1080p with reference video" },
     ],
   },
 
@@ -4417,6 +4608,36 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       // charged its own seconds: `seedance-2-5-flash-extend:<res>:per-2s` × (sent + added) ÷ 2.
       { identifier: "seedance-2-5-flash-extend:720p:per-2s:9u", credits: 1152, note: "default run: 8s added at 720p to a source of 10s or more — priced per second sent and added" },
       { identifier: "seedance-2-5-flash-extend:480p:per-2s:9u", credits: 522, note: "8s added at 480p to a source of 10s or more" },
+    ],
+  },
+  // Seedance 2.6 Flash extends ANY video the way Seedance 2.5 Flash does (the
+  // source's last 10 s declared as an extension, sent at the "adaptive" ratio,
+  // no start image), generated on Seedance 2.6 Flash, so it is served only by a
+  // route too (decided 2026-12-21). Its own entry, as every extend's is, at
+  // Flash's 720p / 1080p and 4–30 s. Charged per second of video sent and
+  // added, at its resolution's row, the price of two seconds, never below 5/3
+  // of the seconds added (`REF_VIDEO_MIN_BILLED_OUTPUT`).
+  "seedance-2-6-flash-extend": {
+    id: "seedance-2-6-flash-extend",
+    kind: "video",
+    modes: ["extend"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seedance 2.6 Flash Extend",
+    series: "Seedance",
+    description: "Extend ANY video with Seedance 2.6 Flash: a 4–30s continuation (audio included) of the source's last 10 seconds at 720p or 1080p, joined onto it. Charged per second of video sent and added; the figure is the default run, 8s added at 720p to a source of 10s or more.",
+    useCases: ["extend", "fast"],
+    durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    defaultDuration: 8,
+    resolutions: ["720p", "1080p"],
+    noSeed: true,
+    routeOnly: true,
+    pricing: [
+      // The default run (8 s added to a source of 10 s or more: 18 s sent and
+      // added) at each resolution, priced per exact second (decided
+      // 2026-12-21): 18 ÷ 2,000 of the row that prices 2,000 seconds.
+      { identifier: "seedance-2-6-flash-extend:720p:per-2000s:0.009u", credits: 463, note: "default run: 8s added at 720p to a source of 10s or more — priced per second sent and added" },
+      { identifier: "seedance-2-6-flash-extend:1080p:per-2000s:0.009u", credits: 927, note: "8s added at 1080p to a source of 10s or more" },
     ],
   },
   // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does (decided
@@ -6270,8 +6491,23 @@ export const IMAGE_GIF_FRAME_SIZE = 512
 /** The output formats that take no inpainting mask: the image routes refuse a mask with them (a 400). */
 export const MASKLESS_OUTPUT_FORMATS: readonly string[] = ["gif", "svg"]
 
-/** The output formats that keep a transparent background; with any other a transparent one becomes `auto`. */
-export const TRANSPARENT_OUTPUT_FORMATS: readonly string[] = ["png", "webp"]
+/**
+ * The output formats that keep a transparent background; with any other a
+ * transparent one becomes `auto`. `auto` (Nano Banana 3's default) keeps it:
+ * the model then writes a PNG.
+ */
+export const TRANSPARENT_OUTPUT_FORMATS: readonly string[] = ["png", "webp", "auto"]
+
+/**
+ * The format a model writes when a request names none: its catalog
+ * `outputFormats` first, PNG for a model with no such list or an id the
+ * catalog does not hold. A request naming this format is sent with no format
+ * at all, so it is exactly the request of one naming none. Pure.
+ */
+export function defaultOutputFormatOf(modelId: string | undefined): string {
+  const entry = modelId !== undefined && Object.prototype.hasOwnProperty.call(MODEL_CATALOG, modelId) ? MODEL_CATALOG[modelId] : undefined
+  return entry?.outputFormats?.[0] ?? "png"
+}
 
 /** One correction `normalizeModelInput` made, for disclosure to the user. */
 export interface ModelInputAdjustment {
@@ -6332,6 +6568,12 @@ export interface ModelInputContext {
    * frames are not known here, and only the size is judged.
    */
   framed?: boolean
+  /**
+   * The video run sends a picture (`videoRunSendsPicture`): false runs a ratio
+   * its model renders only from one (`pictureOnlyAspectRatios`) as the ratio
+   * named for it. Absent: not known here, and the ratio is kept.
+   */
+  pictured?: boolean
   /**
    * The person turned HDR on, on this node (the config panel's switch, the
    * run strip's HDR choice): at a size HDR does not render, the size moves up
@@ -6996,7 +7238,7 @@ export function normalizeModelInput(
 
   // A ratio this model takes only at some sizes, or never with a frame
   // (`limitedAspectRatios`): after the size is final (HDR may have moved it).
-  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, context.framed === true, adjustments)
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, { framed: context.framed === true, pictured: context.pictured }, adjustments)
 
   // "auto" at a size where the model's own auto is refused (`nativeAutoAspect`:
   // Seedream 5.5's edit at 3K): the photo's nearest ratio, else its fallback.
@@ -7037,44 +7279,78 @@ function nativeAutoAspectAtRun(
 }
 
 /**
- * `aspectRatio` as a run at `resolution` renders it (`videoAspectRatioThatRenders`),
- * the change said in `adjustments` when a limited ratio moves.
+ * `aspectRatio` as a run at `resolution`, with or without a frame and a
+ * picture (`run`), renders it (`videoAspectRatioThatRenders`), the change said
+ * in `adjustments` when a limited or picture-only ratio moves.
  */
 function limitedAspectRatioAtRun(
   modelId: string,
   m: ModelCatalogEntry,
   aspectRatio: string | undefined,
   resolution: string | undefined,
-  framed: boolean,
+  run: { readonly framed: boolean; readonly pictured: boolean | undefined },
   adjustments: ModelInputAdjustment[],
 ): string | undefined {
   if (aspectRatio === undefined) return undefined
-  const renders = videoAspectRatioThatRenders(modelId, aspectRatio, { resolution, framed })
+  const renders = videoAspectRatioThatRenders(modelId, aspectRatio, { resolution, ...run })
   if (renders === aspectRatio) return aspectRatio
-  const rule = m.limitedAspectRatios![aspectRatio]!
+  const rule = m.limitedAspectRatios?.[aspectRatio]
   adjustments.push({
     field: "aspectRatio",
     from: aspectRatio,
     to: renders,
-    reason: `${m.label} renders "${aspectRatio}" at ${rule.resolutions.map((r) => r.toUpperCase()).join(" or ")} only, with no start or end frame — using "${renders}".`,
+    reason: rule
+      ? `${m.label} renders "${aspectRatio}" at ${rule.resolutions.map((r) => r.toUpperCase()).join(" or ")} only, with no start or end frame — using "${renders}".`
+      : `${m.label} renders "${aspectRatio}" from a start frame or a reference image only, and this run sends none — using "${renders}".`,
   })
   return renders
 }
 
 /**
+ * Whether a video run sends a picture, the `pictured` the ratio rules read: a
+ * start or end frame, or a reference image (a frame the run folds in among its
+ * references is one too). A run that sends none (text only, or reference
+ * clips and audio only) is rendered in no picture's shape.
+ */
+export function videoRunSendsPicture(run: { readonly frame: boolean; readonly referenceImages: number }): boolean {
+  return run.frame || run.referenceImages > 0
+}
+
+/**
+ * `aspectRatio` on a run that sends a picture (`pictured` true,
+ * `videoRunSendsPicture`), sends none (false), or whose inputs are not known
+ * (undefined): a ratio the model renders only from a picture (catalog
+ * `pictureOnlyAspectRatios`, Seedance 2.6's "adaptive", decided 2026-12-21; an
+ * Auto token reads as "adaptive") on a run with none is the ratio named for
+ * it; every other ratio, and any ratio while the inputs are not known, comes
+ * back as it is.
+ */
+export function pictureOnlyAspectRatioAt(provider: string | undefined, aspectRatio: string, pictured: boolean | undefined): string {
+  if (pictured !== false) return aspectRatio
+  const ratios = provider ? MODEL_CATALOG[provider]?.pictureOnlyAspectRatios : undefined
+  if (!ratios) return aspectRatio
+  return ratios[isVideoAutoAspectToken(aspectRatio) ? "adaptive" : aspectRatio] ?? aspectRatio
+}
+
+/**
  * The aspect ratio a run of `provider` renders for the one it asks: the ratio
- * itself, except a ratio the model takes only at some sizes and with no frame
- * (catalog `limitedAspectRatios`, HappyWan Prime's `UHD` and `DCI`: 4K only,
- * decided 2026-12-19) asked at another size (`resolution`, catalog spelling;
- * none, or one not listed, renders the model's unlisted size) or beside a
- * start or end frame (`framed`), which renders its `otherwise` ratio. The ONE
- * rule the request builder, `normalizeModelInput` and the editor's menu read.
+ * itself, except a ratio the model renders only from a picture, on a run that
+ * sends none (`pictured` false, {@link pictureOnlyAspectRatioAt}), and a ratio
+ * the model takes only at some sizes and with no frame (catalog
+ * `limitedAspectRatios`, HappyWan Prime's `UHD` and `DCI`: 4K only, decided
+ * 2026-12-19) asked at another size (`resolution`, catalog spelling; none, or
+ * one not listed, renders the model's unlisted size) or beside a start or end
+ * frame (`framed`; absent: judged as none), which renders its `otherwise`
+ * ratio. The ONE rule the request builder, `normalizeModelInput` and the
+ * editor's menu read.
  */
 export function videoAspectRatioThatRenders(
   provider: string | undefined,
   aspectRatio: string,
-  run: { readonly resolution: string | undefined; readonly framed: boolean },
+  run: { readonly resolution: string | undefined; readonly framed?: boolean; readonly pictured?: boolean },
 ): string {
+  const withoutPicture = pictureOnlyAspectRatioAt(provider, aspectRatio, run.pictured)
+  if (withoutPicture !== aspectRatio) return withoutPicture
   const entry = provider ? MODEL_CATALOG[provider] : undefined
   const rule = entry?.limitedAspectRatios?.[aspectRatio]
   if (!entry || !rule) return aspectRatio
@@ -7161,7 +7437,8 @@ interface NormalizedFormatLevers {
  * default when the file is written and it is not named (so what is sent and
  * priced is what is recorded), and is left out for any other file, a value
  * the canvas keeps on a node for when GIF is chosen again. No format named is
- * the model's own (PNG), and nothing is set.
+ * the model's own (`defaultOutputFormatOf`: PNG, or Nano Banana 3's auto), and
+ * nothing is set.
  */
 function normalizeOutputFormat(
   m: ModelCatalogEntry,
@@ -7400,7 +7677,13 @@ export interface NormalizedVideoRequest {
  */
 export function normalizeVideoRequestParams(
   modelId: string,
-  input: { aspectRatio?: string; resolution?: string; draft?: boolean },
+  input: {
+    aspectRatio?: string
+    resolution?: string
+    draft?: boolean
+    /** The run sends a picture (`videoRunSendsPicture`); undefined: not known (`pictureOnlyAspectRatios` then keeps its ratio). */
+    pictured?: boolean
+  },
 ): NormalizedVideoRequest {
   const m = MODEL_CATALOG[modelId]
   // Seeded from the COERCED tokens, never the raw input: this function's own
@@ -7467,8 +7750,10 @@ export function normalizeVideoRequestParams(
 
   // A ratio the model renders only at some sizes (HappyWan Prime's UHD and
   // DCI, 4K only): judged on the size alone here; the request builder also
-  // judges the frames the run sends.
-  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, false, out.adjustments)
+  // judges the frames the run sends. A ratio it renders only from a picture
+  // (Seedance 2.6's "adaptive") is judged when the caller knows the run's
+  // pictures (`pictured`).
+  out.aspectRatio = limitedAspectRatioAtRun(modelId, m, out.aspectRatio, out.resolution, { framed: false, pictured: input.pictured }, out.adjustments)
 
   return out
 }
@@ -7703,6 +7988,7 @@ export function backgroundOptionsByKind(kind: ModelKind): Record<string, Labeled
 
 /** How an output format is named in a menu. */
 export const IMAGE_OUTPUT_FORMAT_LABELS: Readonly<Record<string, string>> = {
+  auto: "Auto",
   png: "PNG",
   jpeg: "JPEG",
   webp: "WebP",

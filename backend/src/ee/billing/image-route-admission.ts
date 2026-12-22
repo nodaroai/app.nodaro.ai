@@ -78,7 +78,7 @@ import {
   type ImageRouteStamp,
   type SignedImageRouteStamp,
 } from "../../lib/image-route-decision.js"
-import { imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
+import { imageRouteFormatSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
 import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer, type SignedPlatformRunWatch } from "../../lib/platform-run-watch.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -177,11 +177,20 @@ async function readJob(jobId: string, laneJobType?: string): Promise<JobRead | n
   return { jobType: laneJobType ?? row.job_type ?? (typeof input.type === "string" ? input.type : ""), input }
 }
 
-/** The request a job states, when a route may be offered it at all (never at a size kept to the default provider: Seedream 5.5's 3K). */
+/**
+ * The request a job states, when a route may be offered it at all (never at a
+ * size kept to the default provider: Seedream 5.5's 3K; never for a file kept
+ * to it: Nano Banana 3's PNG and WebP).
+ */
 function offeredRequest(jobId: string, job: JobRead): PluginAlternateImageRequest | null {
   if (!isImageRouteJobType(job.jobType)) return null
   const request = imageRouteRequestOfInput(jobId, job.jobType, job.input, kieImageSendModel)
-  return request && imageRouteSendable(request.model) && imageRouteSizeSendable(request.model, request.resolution) ? request : null
+  return request
+    && imageRouteSendable(request.model)
+    && imageRouteSizeSendable(request.model, request.resolution)
+    && imageRouteFormatSendable(request.model, request.outputFormat)
+    ? request
+    : null
 }
 
 function safely<T>(jobId: string, member: string, call: () => T): T | null {

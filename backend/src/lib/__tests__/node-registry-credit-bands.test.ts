@@ -222,6 +222,17 @@ describe("node-registry credit bands are derived from the price table", () => {
     expect(deriveBand("text-to-dialogue")).toBe("2-203")
   })
 
+  it("a row priced as thousands of seconds never widens a band: Seedance 2.6's exact per-second rates (decided 2026-12-21)", () => {
+    const rateRows = Object.keys(STATIC_CREDIT_COSTS).filter((id) => /^seedance-2-6(-flash)?:.*:per-2000s$/.test(id))
+    expect(rateRows.length).toBe(5)
+    for (const type of ["text-to-video", "image-to-video", "generate-video"]) {
+      const ids = CREDIT_BAND_SOURCES[type]!.ids
+      expect(ids.some((id) => rateRows.includes(id)), type).toBe(false)
+      // Their run rows are in the band: the 4K reference ladder's 30 s row is its top.
+      expect(ids, type).toContain("seedance-2-6:30s:4k-ref")
+    }
+  })
+
   it("describe-to-picker advertises its whole ladder, premium-direct included", () => {
     // Repriced 2026-10-20 (migration 546): economy 10 (the Gemini 3.8 Flash
     // default) up to the stated premium-direct 136 — a premium model on the

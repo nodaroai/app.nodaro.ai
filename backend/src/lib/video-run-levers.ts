@@ -44,9 +44,11 @@ export function seedanceDraftField(provider: string | undefined, draft: unknown)
  * A generation lane's request (Generate Video, Image to Video, Text to Video),
  * normalized as the run sends it: an omitted ratio or resolution is the
  * model's UI fill (what an untouched node shows), snapped onto the model's
- * own lists with the priced fills (`resolveVideoRequestNorm`).
+ * own lists with the priced fills (`resolveVideoRequestNorm`). `pictured`: the
+ * run sends a picture (`videoRunSendsPicture`); undefined where its wiring is
+ * not known, which keeps a ratio its model renders only from one.
  */
-export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>): VideoRequestNorm {
+export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>, pictured?: boolean): VideoRequestNorm {
   const problem = kling45Problem(provider, data)
   if (problem) throw new Error(problem)
   return resolveVideoRequestNorm({
@@ -59,6 +61,7 @@ export function videoGenerationRunNorm(provider: string, data: Readonly<Record<s
     // same reading the routes and the KIE runner take, so the length its cap
     // allows is the one priced and sent.
     fps: data.fps,
+    ...(pictured !== undefined ? { pictured } : {}),
   })
 }
 
@@ -159,6 +162,8 @@ export interface VideoRunFrames {
   readonly hasEndFrame: boolean
   /** Reference images wired into the node (they pick the image-to-video lane on a model whose t2v twin cannot carry them). */
   readonly hasImageRefs: boolean
+  /** The run sends a picture (`videoRunSendsPicture`); undefined: its wiring is not known (a ratio its model renders only from one is then left to the run). */
+  readonly sendsPicture?: boolean
 }
 
 /** A video node's run as an estimate knows it: the job type it is held under, and the levers its payload sends. */
@@ -192,12 +197,12 @@ export function videoNodeRunOf(nodeType: string, data: Readonly<Record<string, u
       const keepsLoneEnd = videoProviderTakesLoneEndFrame(selected)
       const startFrame = frames.hasStartFrame || (!keepsLoneEnd && frames.hasEndFrame)
       const mode = resolveVideoModeForInputs(selected, { hasStartFrame: startFrame || (keepsLoneEnd && frames.hasEndFrame), hasImageRefs: frames.hasImageRefs })
-      return generationRun(mode, resolveVideoProviderForMode(selected, mode), data, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd))
+      return generationRun(mode, resolveVideoProviderForMode(selected, mode), data, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd), frames.sendsPicture)
     }
     case "image-to-video":
-      return generationRun("image-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, frames.hasStartFrame, frames.hasEndFrame)
+      return generationRun("image-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, frames.hasStartFrame, frames.hasEndFrame, frames.sendsPicture)
     case "text-to-video":
-      return generationRun("text-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, false, false)
+      return generationRun("text-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, false, false, frames.sendsPicture)
     case "video-to-video": {
       const run = seedanceVideoEditRun(data)
       return run ? { jobType: "text-to-video", provider: run.provider, levers: run.levers, startFrame: false, endFrame: false } : undefined
@@ -221,6 +226,7 @@ function generationRun(
   data: Readonly<Record<string, unknown>>,
   startFrame: boolean,
   endFrame: boolean,
+  sendsPicture: boolean | undefined,
 ): VideoNodeRun {
   const taskType = listedSeedanceTaskType(provider, data.referenceTaskType)
   return {
@@ -228,7 +234,7 @@ function generationRun(
     provider,
     levers: {
       provider,
-      ...videoGenerationRunLevers(provider, data),
+      ...videoGenerationRunLevers(provider, data, videoGenerationRunNorm(provider, data, sendsPicture)),
       ...(taskType ? { referenceTaskType: taskType } : {}),
       // The loop-cut add-on a routed run's hold carries (lib/loop-trim-addon.ts).
       loopTrim: data.loopTrim,

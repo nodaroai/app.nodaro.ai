@@ -22,6 +22,34 @@
  */
 import { resolveTopazUpscale, TOPAZ_UPSCALE_FACTORS } from "./topaz-upscale.js"
 
+/**
+ * Nano Banana 3 Upscale's model id. It takes no factor: one PNG or JPEG goes
+ * to a target size — 2K, 4K or 8K by pixel area, keeping the picture's
+ * composition and aspect ratio — set by the Upscale Image node's
+ * `targetResolution` (the route field the upscalers already share) and sent to
+ * the provider as its `resolution`. No prompt.
+ */
+export const NANO_BANANA_3_UPSCALE_MODEL_ID = "nano-banana-3-upscale"
+
+export type NanoBanana3UpscaleResolution = "2K" | "4K" | "8K"
+
+/** The target sizes Nano Banana 3 Upscale renders at, smallest first (its catalog `resolutions`). */
+export const NANO_BANANA_3_UPSCALE_RESOLUTIONS: readonly NanoBanana3UpscaleResolution[] = ["2K", "4K", "8K"]
+
+/** The size a Nano Banana 3 Upscale request without a valid one renders at (the provider's own default). */
+export const NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION: NanoBanana3UpscaleResolution = "2K"
+
+/**
+ * The target size a Nano Banana 3 Upscale request renders at: a listed size in
+ * any case, anything else the default (2K). The one reading the price id, the
+ * worker's request and the provider cost all use, so the size charged is the
+ * size sent.
+ */
+export function nanoBanana3UpscaleResolution(raw: unknown): NanoBanana3UpscaleResolution {
+  const asked = typeof raw === "string" ? raw.trim().toUpperCase() : ""
+  return NANO_BANANA_3_UPSCALE_RESOLUTIONS.find((r) => r === asked) ?? NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION
+}
+
 /** Nodaro Image Upscale's model id. */
 export const NODARO_IMAGE_UPSCALE_MODEL_ID = "nodaro-image-upscale"
 
@@ -69,16 +97,18 @@ export function upscaleFactorsFor(provider: unknown): readonly UpscaleFactor[] |
 /**
  * The factor a request to `provider` sends: Topaz's through `resolveTopazUpscale`
  * (its legacy `targetResolution` included), Nodaro Image Upscale's through
- * {@link resolveNodaroImageUpscaleFactor}, and any other model's value as
- * given — except a factor only the house model takes ("8"), which is not
- * sent. What the editor's panel snaps a stale value to, and what the editor's
- * Run and the workflow payload send.
+ * {@link resolveNodaroImageUpscaleFactor}, none for Nano Banana 3 Upscale
+ * (its lever is the target size), and any other model's value as given —
+ * except a factor only the house model takes ("8"), which is not sent. What
+ * the editor's panel snaps a stale value to, and what the editor's Run and the
+ * workflow payload send.
  */
 export function resolveUpscaleFactor(
   provider: unknown,
   input: { upscaleFactor?: unknown; targetResolution?: unknown },
 ): string | undefined {
   if (provider === NODARO_IMAGE_UPSCALE_MODEL_ID) return resolveNodaroImageUpscaleFactor(input.upscaleFactor)
+  if (provider === NANO_BANANA_3_UPSCALE_MODEL_ID) return undefined
   if (provider === "topaz-image-upscale") {
     return resolveTopazUpscale({
       upscaleFactor: typeof input.upscaleFactor === "string" ? input.upscaleFactor : undefined,

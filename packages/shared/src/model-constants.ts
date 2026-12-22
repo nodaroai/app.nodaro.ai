@@ -93,6 +93,23 @@ export type ImageBackground = typeof IMAGE_BACKGROUND_VALUES[number]
 export const IMAGE_OUTPUT_FORMAT_VALUES = ["png", "jpeg", "webp", "gif", "svg"] as const
 export type ImageOutputFormat = typeof IMAGE_OUTPUT_FORMAT_VALUES[number]
 
+/**
+ * The output format that leaves the file to the model: Nano Banana 3 writes a
+ * JPEG, or a PNG when its background is transparent. Only a model whose
+ * catalog `outputFormats` lists it takes it, and there it is the default (its
+ * `outputFormats` first), so a request naming no format runs as it always did
+ * (decided 2026-12-19). Not a file format: what is stored is what the bytes are.
+ */
+export const IMAGE_OUTPUT_FORMAT_AUTO = "auto"
+
+/**
+ * The `outputFormat` a request may name on the two image routes, the SDK and
+ * MCP: a file format ({@link IMAGE_OUTPUT_FORMAT_VALUES}) or
+ * {@link IMAGE_OUTPUT_FORMAT_AUTO}. The catalog snap gates each per model.
+ */
+export const IMAGE_OUTPUT_FORMAT_REQUEST_VALUES = [IMAGE_OUTPUT_FORMAT_AUTO, ...IMAGE_OUTPUT_FORMAT_VALUES] as const
+export type ImageOutputFormatRequest = typeof IMAGE_OUTPUT_FORMAT_REQUEST_VALUES[number]
+
 /** The `svgLevel` vocabulary: how much detail an SVG is drawn with, Standard to Max. */
 export const IMAGE_SVG_LEVEL_VALUES = ["standard", "detailed", "max"] as const
 export type ImageSvgLevel = typeof IMAGE_SVG_LEVEL_VALUES[number]
@@ -350,6 +367,8 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // Seedance 2.5 Flash Extend: the sibling extend's ceiling, under Flash's own
   // 20480 with room for the recipe's wrapper and the reference directives.
   "seedance-2-5-flash-extend": 20000,
+  // Seedance 2.6 Flash Extend: its sibling 2.5 Flash Extend's ceiling.
+  "seedance-2-6-flash-extend": 20000,
   "seedance-2-0-extend": 20000,
   // Gemini Omni Flash 1.2 Extend (fal) — 20000 chars, the endpoint's own cap;
   // its prompt is sent as written, so the whole cap is the user's.
@@ -705,6 +724,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "seedream-5-lite",
   "seedream-5-pro",
   "seedream-5-flash",
+  "muse-image-2",
   "minimax-h3-image",
   "seedream-5-5",
   "kling-image-4",
@@ -733,6 +753,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "seedream-5-lite-i2i",
   "seedream-5-pro-i2i",
   "seedream-5-flash-i2i",
+  "muse-image-2-i2i",
   "minimax-h3-image-i2i",
   "seedream-5-5-i2i",
   "kling-image-4-i2i",
@@ -743,6 +764,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "recraft-upscale",
   "topaz-image-upscale",
   "nodaro-image-upscale",
+  "nano-banana-3-upscale",
   // Wan 2.7 — accepts up to 9 optional ref images via input_urls (pure T2I when omitted)
   "wan-2.7",
   // Replicate "Open" (uncensored) image models
@@ -830,6 +852,9 @@ export const REF_IMAGE_MAX_LIMITS: Record<string, number> = {
   "seedream-5-pro-i2i": 16,
   // Flash takes at most 10 `image_urls` (docs.kie.ai/market/seedream/5-flash-image-to-image) — not the family's 16.
   "seedream-5-flash-i2i": 10,
+  // Muse Image 2 (served only by a route): up to 10 images, on its text id and its edit.
+  "muse-image-2": 10,
+  "muse-image-2-i2i": 10,
   // 1 to 16 `image_urls` (docs.kie.ai/market/minimax-h3/image-edit).
   "minimax-h3-image-i2i": 16,
   // Seedream 5.5 takes 1–10 `image_urls` (docs.kie.ai/market/seedream/5-5-image-to-image).
@@ -850,6 +875,7 @@ export const REF_IMAGE_MAX_LIMITS: Record<string, number> = {
   "recraft-upscale": 1,
   "topaz-image-upscale": 1,
   "nodaro-image-upscale": 1,
+  "nano-banana-3-upscale": 1,
   // Replicate Open models — Klein takes an optional single ref; Kontext Multi
   // (multi-image-kontext-pro) is a two-image combiner (input_image_1/2 only);
   // Flux 2 Pro up to 4; Max up to 8.
@@ -1021,6 +1047,8 @@ export const VARIABLE_PRICING_MODELS: Record<string, "quality" | "resolution" | 
   "kling-image-4": "resolution",
   "kling-image-4-i2i": "resolution",
   "topaz-image-upscale": "resolution",
+  // Priced by its target size (`targetResolution`: 2K, 4K or 8K).
+  "nano-banana-3-upscale": "resolution",
   "ideogram-edit": "rendering-speed",
   "ideogram-remix": "rendering-speed",
   "ideogram-v3": "rendering-speed",
@@ -1098,6 +1126,8 @@ export const IMAGE_GEN_PROVIDERS = [
   "seedream-5-lite",
   "seedream-5-pro",
   "seedream-5-flash",
+  // Muse Image 2: served only by a route (catalog `routeOnly`).
+  "muse-image-2",
   "minimax-h3-image",
   "seedream-5-5",
   "kling-image-4",
@@ -1141,6 +1171,7 @@ export const IMAGE_I2I_PROVIDERS = [
   "seedream-5-lite-i2i",
   "seedream-5-pro-i2i",
   "seedream-5-flash-i2i",
+  "muse-image-2-i2i",
   "minimax-h3-image-i2i",
   "seedream-5-5-i2i",
   "kling-image-4-i2i",
@@ -1175,9 +1206,15 @@ export const IMAGE_EDIT_PROVIDERS = [
   "recraft-upscale",
   "recraft-remove-bg",
   "nano-banana-edit",
+  // Muse Image 2's edit, served only by a route (decided 2026-12-21): the same
+  // id and price as on Modify Image; a saved Edit Image node with it loads as
+  // Modify Image.
+  "muse-image-2-i2i",
   "topaz-image-upscale",
   // Nodaro Image Upscale: 1x to 8x, priced by the output's size.
   "nodaro-image-upscale",
+  // Nano Banana 3 Upscale: one picture to a target size of 2K, 4K or 8K, no prompt.
+  "nano-banana-3-upscale",
   // Grok Imagine 2 task-chained ops — a prior grok-2 generation's task_id (NOT
   // an image URL); see the edit-image route for the taskId-vs-imageUrl
   // branching. grok-2-edit: prompt edit of a prior grok-2 generation,
@@ -1218,6 +1255,7 @@ export const UPSCALE_IMAGE_PROVIDERS = [
   "recraft-upscale",
   "topaz-image-upscale",
   "nodaro-image-upscale",
+  "nano-banana-3-upscale",
 ] as const
 export type UpscaleImageProvider = typeof UPSCALE_IMAGE_PROVIDERS[number]
 
@@ -1239,6 +1277,9 @@ export const IMAGE_TO_VIDEO_PROVIDERS = [
   "seedance-2-mini",
   "seedance-2-5",
   "seedance-2-5-flash",
+  // Seedance 2.6 and 2.6 Flash: served only by a route (catalog `routeOnly`).
+  "seedance-2-6",
+  "seedance-2-6-flash",
   "minimax-h3",
   "hailuo-2.3-pro",
   "hailuo-2.3",
@@ -1321,6 +1362,8 @@ export const TEXT_TO_VIDEO_PROVIDERS = [
   "seedance-2-mini",
   "seedance-2-5",
   "seedance-2-5-flash",
+  "seedance-2-6",
+  "seedance-2-6-flash",
   "minimax-h3",
   "wan",
   "hailuo-standard",
@@ -1755,7 +1798,7 @@ export type VideoToVideoProvider = typeof VIDEO_TO_VIDEO_PROVIDERS[number]
  * lane's — there is no second copy to keep in step. (The `SEEDANCE_` names
  * predate HappyWan; renaming them is churn across every surface.)
  */
-export const SEEDANCE_VIDEO_EDIT_PROVIDERS = ["seedance-2-5", "seedance-2-5-flash", "happywan", "happywan-prime"] as const
+export const SEEDANCE_VIDEO_EDIT_PROVIDERS = ["seedance-2-5", "seedance-2-5-flash", "seedance-2-6-flash", "happywan", "happywan-prime"] as const
 export type SeedanceVideoEditProvider = typeof SEEDANCE_VIDEO_EDIT_PROVIDERS[number]
 
 export function isSeedanceVideoEditProvider(provider: string | undefined): provider is SeedanceVideoEditProvider {
@@ -1853,6 +1896,10 @@ export const EXTEND_VIDEO_PROVIDERS = [
   // generated on Seedance 2.5 Flash and priced on its own rows.
   "seedance-2-5-extend",
   "seedance-2-5-flash-extend",
+  // Seedance 2.6 Flash extends the same way as Seedance 2.5 Flash (4–30 s
+  // added, 720p / 1080p), generated on Seedance 2.6 Flash, which is served only
+  // by a route (catalog `routeOnly`), and priced on its own rows.
+  "seedance-2-6-flash-extend",
   "seedance-2-0-extend",
   // Kling 4 extends ANY video the same way (3–30 s added, 720p / 1080p, its
   // sound always on), generated on Kling 4.0 and priced on its own rows.
@@ -1887,8 +1934,8 @@ export const EXTEND_VIDEO_PROVIDERS = [
 export type ExtendVideoProvider = typeof EXTEND_VIDEO_PROVIDERS[number]
 
 /** The Extend Video providers that run on Seedance, one per model. */
-export type SeedanceExtendProvider = Extract<ExtendVideoProvider, "seedance-2-5-extend" | "seedance-2-5-flash-extend" | "seedance-2-0-extend">
-const SEEDANCE_EXTEND_PROVIDERS: readonly SeedanceExtendProvider[] = ["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend"]
+export type SeedanceExtendProvider = Extract<ExtendVideoProvider, "seedance-2-5-extend" | "seedance-2-5-flash-extend" | "seedance-2-6-flash-extend" | "seedance-2-0-extend">
+const SEEDANCE_EXTEND_PROVIDERS: readonly SeedanceExtendProvider[] = ["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "seedance-2-0-extend"]
 
 /**
  * Whether a value is one of the Seedance Extend Video providers. A retired id
@@ -2699,6 +2746,8 @@ export const IMAGE_MASK_MODE: Record<ImageGenProvider, ImageMaskMode> = {
   "seedream-5-lite": "prompt",
   "seedream-5-pro": "prompt",
   "seedream-5-flash": "prompt",
+  // Served only by a route, whose lanes take no mask: a masked run is refused before anything is held.
+  "muse-image-2": "composite",
   "minimax-h3-image": "prompt",
   "seedream-5-5": "prompt",
   "kling-image-4": "prompt",
@@ -2775,6 +2824,8 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   "seedance-2-mini",
   "seedance-2-5",
   "seedance-2-5-flash",
+  "seedance-2-6",
+  "seedance-2-6-flash",
   "minimax-h3",
   "grok-imagine-video-1.5",
   "happyhorse",
@@ -2839,6 +2890,12 @@ export const SEEDANCE_2_PROVIDERS = new Set<string>([
   // own facts (480p/720p, 10/5/5 references, WAV/MP3 reference audio, no
   // draft) live in the per-provider maps, as 2.5's do.
   "seedance-2-5-flash",
+  // Seedance 2.6 and 2.6 Flash — served only by a route (catalog `routeOnly`),
+  // the same capability surface (frames + image/video/audio refs, adaptive
+  // aspect, per-second resolution × video-ref pricing); their own facts (sizes,
+  // reference caps, no draft, the 5/3 billed floor) live in the per-provider maps.
+  "seedance-2-6",
+  "seedance-2-6-flash",
 ])
 
 export function isSeedance2Provider(provider: string | undefined): boolean {
@@ -2851,7 +2908,7 @@ export function isSeedance2Provider(provider: string | undefined): boolean {
  * Generate Video, Generate Video Pro, Edit Video and Lip Sync; Edit Video Pro
  * is a separate decision). Read through {@link isEditVideoProProvider}.
  */
-export const EDIT_VIDEO_PRO_HELD_BACK_PROVIDERS: ReadonlySet<string> = new Set<string>(["seedance-2-5-flash"])
+export const EDIT_VIDEO_PRO_HELD_BACK_PROVIDERS: ReadonlySet<string> = new Set<string>(["seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash"])
 
 /** Whether Edit Video Pro offers this model: a Seedance 2 family member it has not held back. */
 export function isEditVideoProProvider(provider: string | undefined): boolean {
@@ -3773,6 +3830,8 @@ export const SEEDANCE_2_R2V_MAX_AUDIO_SEC_BY_PROVIDER: Record<string, number> = 
   // Seedance 2.5 Flash — the same documented 2-30s per clip, ≤15 MB
   // (docs.kie.ai/market/bytedance/seedance-2-5-flash).
   "seedance-2-5-flash": 30,
+  "seedance-2-6": 30,
+  "seedance-2-6-flash": 30,
   // MiniMax Hailuo 3 — documented hard limit: each reference audio segment
   // 2-15s, ≤15s total (docs.kie.ai/market/minimax-h3/reference-to-video).
   "minimax-h3": 15,
@@ -3852,6 +3911,9 @@ export const VIDEO_REF_AUDIO_RULES: Record<string, RefAudioRule | undefined> = {
   // still refused before anything is held. Seedance 2.5 itself also takes AAC
   // and OGG, so it has no row here.
   "seedance-2-5-flash": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  // Seedance 2.6 and 2.6 Flash (served only by a route): 2–30 s a clip and 30 s together, as 2.5 Flash.
+  "seedance-2-6": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  "seedance-2-6-flash": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 30 },
   // MAGI-2: "Reference audio clips: up to 5 public URLs (MP3 / WAV). Each clip
   // must be 2–30 seconds long, and all reference audio clips together at most
   // 30 seconds" (docs.kie.ai MAGI-2 reference-to-video). A clip in another
@@ -3956,6 +4018,14 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
      */
     requestRefusesOverLimit?: true
     /**
+     * Reference audio rides only beside something to see: a request whose
+     * send would carry audio with no start or end frame, reference image or
+     * reference video (a voiced run's dialogue track counts as its audio) is
+     * refused before anything is held, naming it. Read for a model served only
+     * by a route, whose route takes no audio-alone request (decided 2026-12-21).
+     */
+    audioNeedsVisual?: true
+    /**
      * Cap on ALL materials together (images + videos + characters + audio),
      * when the provider counts them as one budget (Kling 4.0: 15). Absent ⇒
      * no combined cap beyond the per-kind ones — and, for a model declaring
@@ -4026,6 +4096,11 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   "seedance-2-5": { ...SEEDANCE_2_5_REF_LIMITS },
   // Seedance 2.5 Flash — lower caps than 2.5 (10 / 5 / 5).
   "seedance-2-5-flash": { ...SEEDANCE_2_5_FLASH_REF_LIMITS, requestRefusesOverLimit: true },
+  // Seedance 2.6 (30 / 10 / 10) and 2.6 Flash (10 / 5 / 5), served only by a route: a request
+  // over a cap is refused before anything is held (the route takes no trimmed request either),
+  // and so is reference audio with nothing to see (their route has no audio-alone mode).
+  "seedance-2-6": { ...SEEDANCE_2_5_REF_LIMITS, requestRefusesOverLimit: true, audioNeedsVisual: true },
+  "seedance-2-6-flash": { ...SEEDANCE_2_5_FLASH_REF_LIMITS, requestRefusesOverLimit: true, audioNeedsVisual: true },
   // MiniMax Hailuo 3 — identical multimodal caps (9 images / 3 videos / 3
   // audio per docs.kie.ai/market/minimax-h3/reference-to-video). Note: KIE
   // bills input images beyond the first 5 (11 KIE cr each) — see the
@@ -4268,6 +4343,8 @@ export const VIDEO_REF_VIDEO_DURATION_LIMITS: Record<string, RefVideoDurationLim
   // Seedance 2.5 Flash — the same documented bounds: each clip 2-30s, the
   // reference videos ≤30s together (docs.kie.ai/market/bytedance/seedance-2-5-flash).
   "seedance-2-5-flash": { minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  "seedance-2-6": { minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  "seedance-2-6-flash": { minSec: 2, maxSec: 30, maxTotalSec: 30 },
   // MiniMax Hailuo 3 — the provider states the per-clip bound in its own reject
   // text: "content[1].video_url: invalid param: video duration 52838 ms,
   // expected [2000, 15000] ms" (app-reports P4, 2 rows, the same clip retried).
@@ -4629,6 +4706,33 @@ export function billsReferenceVideoSeconds(provider: string | undefined): boolea
 }
 
 /**
+ * The least a run with a reference video bills, as a share of the seconds it
+ * makes (decided 2026-12-21): Seedance 2.6 and 2.6 Flash bill their clips'
+ * seconds and their own, never below 5/3 of their own (a 10 s clip with one
+ * 2 s reference bills 17 s). The extend of a model that has one bills the
+ * same floor on the seconds it adds (Seedance 2.6 Flash Extend). A share
+ * kept as a fraction, so the floor is exact. Any other model has none (the
+ * Seedance 2.5 family's rows bill the clips' seconds and the output's alone).
+ */
+export const REF_VIDEO_MIN_BILLED_OUTPUT: Readonly<Record<string, { readonly num: number; readonly den: number }>> = {
+  "seedance-2-6": { num: 5, den: 3 },
+  "seedance-2-6-flash": { num: 5, den: 3 },
+  "seedance-2-6-flash-extend": { num: 5, den: 3 },
+}
+
+/**
+ * The least billed seconds a reference-video run of `provider` that makes
+ * `outputSec` seconds is charged ({@link REF_VIDEO_MIN_BILLED_OUTPUT}),
+ * rounded up to a whole second; 0 for a model with no floor or no output.
+ * The one reading the hold, the estimate and the settlement share.
+ */
+export function refVideoMinBilledSec(provider: string | undefined, outputSec: number): number {
+  const share = provider !== undefined && Object.hasOwn(REF_VIDEO_MIN_BILLED_OUTPUT, provider) ? REF_VIDEO_MIN_BILLED_OUTPUT[provider] : undefined
+  if (!share || !Number.isFinite(outputSec) || outputSec <= 0) return 0
+  return Math.ceil((share.num * outputSec) / share.den - 1e-9)
+}
+
+/**
  * Video models whose reference-VIDEO runs bill the OUTPUT at the model's own
  * per-second row and the reference clips' seconds as a part of their own: the
  * clips' summed seconds, rounded UP to a whole second, priced on the per-second
@@ -4676,8 +4780,11 @@ export function billsReferenceVideoOnOutputLadder(provider: string | undefined):
  * the model's pick within its range, never a clip's, so it is held at the
  * longest like any automatic length) — except a run that DECLARES an `edit`
  * its model lists (HappyWan, decided 2026-12-09): an edit renders its source
- * clip's own length, like a Seedance edit. False for a model whose output may
- * follow its clip (Seedance 2: an edit renders the clip's own length). The
+ * clip's own length, like a Seedance edit. A video model served only by a
+ * route renders it too unless the run declares an edit (Seedance 2.6 and 2.6
+ * Flash: the route takes an edit only by its declaration). False for a model
+ * whose output may follow its clip (Seedance 2.5: the default provider may make
+ * an undeclared run an edit of the clip, which renders the clip's own length). The
  * reservation's hold, the settlement and the length estimate all read it.
  *
  * @param referenceTaskType the run's declared reference task type, as resolved
@@ -4689,7 +4796,19 @@ export function billsReferenceVideoOnOutputLadder(provider: string | undefined):
 export function refVideoRunRendersRequestedLength(provider: string | undefined, referenceTaskType?: unknown): boolean {
   if (!provider) return false
   if (listedSeedanceTaskType(provider, referenceTaskType) === "edit") return false
-  return VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider) || billsReferenceVideoInputPart(provider)
+  return VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider) || billsReferenceVideoInputPart(provider) || editsOnlyWhenDeclared(provider)
+}
+
+/**
+ * A video model served only by a route that generates (catalog `routeOnly`,
+ * not an Extend Video entry; Seedance 2.6 and 2.6 Flash, decided 2026-12-21):
+ * its route request names each mode, so a run is an edit only when it
+ * declares one, and a reference-video run that declares none renders the
+ * length it asked for, whatever its clips' lengths.
+ */
+function editsOnlyWhenDeclared(provider: string): boolean {
+  const entry = MODEL_CATALOG[provider]
+  return entry?.routeOnly === true && entry.kind === "video" && !(entry.modes.length === 1 && entry.modes[0] === "extend")
 }
 
 /**
@@ -4713,6 +4832,8 @@ export const NATIVE_ADAPTIVE_ASPECT: Record<string, string> = {
   "seedance-2-mini": "adaptive",
   "seedance-2-5": "adaptive",
   "seedance-2-5-flash": "adaptive",
+  "seedance-2-6": "adaptive",
+  "seedance-2-6-flash": "adaptive",
   // Wan 3.0 family: `adaptive` is the enum DEFAULT and KIE documents it as
   // "automatically selects the ratio based on the input media and intent"
   // (docs.kie.ai/market/wan/3-0-video) — i.e. match-the-input, not merely
@@ -4750,6 +4871,10 @@ export const FRAME_MODE_ADAPTIVE_ONLY_ASPECT: ReadonlySet<string> = new Set([
   // first-and-last-frame requests only support `adaptive`"
   // (docs.kie.ai/market/bytedance/seedance-2-5-flash).
   "seedance-2-5-flash",
+  // Seedance 2.6 and 2.6 Flash: the route takes "adaptive" alone with a start
+  // frame or a start and end frame.
+  "seedance-2-6",
+  "seedance-2-6-flash",
 ])
 
 /**
@@ -5211,6 +5336,8 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   "seedance-2-5": { mode: "audio_driven", field: "generateAudio", defaultOn: true },
   // Seedance 2.5 Flash — the same lever, default TRUE on KIE.
   "seedance-2-5-flash": { mode: "audio_driven", field: "generateAudio", defaultOn: true },
+  "seedance-2-6": { mode: "audio_driven", field: "generateAudio", defaultOn: true },
+  "seedance-2-6-flash": { mode: "audio_driven", field: "generateAudio", defaultOn: true },
   // MiniMax Hailuo 3 — multimodal; lip-syncs to reference audio (r2v). The
   // KIE API exposes NO audio on/off parameter (audio is always produced), so
   // there is no toggle field — alwaysOn, like VEO.
@@ -5457,6 +5584,8 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   "seedance-2-mini": "duration+resolution+ref",
   "seedance-2-5": "duration+resolution+ref",
   "seedance-2-5-flash": "duration+resolution+ref",
+  "seedance-2-6": "duration+resolution+ref",
+  "seedance-2-6-flash": "duration+resolution+ref",
   // MiniMax Hailuo 3 — per-second rate at two resolution tiers (2K default /
   // 768P). Duration + resolution form the composite (bare = 2K, ":768p"
   // appended for the cheaper tier); ref-video input seconds + extra input
@@ -5872,6 +6001,8 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   "seedance-2-5": "720p",
   // Seedance 2.5 Flash — KIE's documented default is 720p too (kie/models.ts extraParams).
   "seedance-2-5-flash": "720p",
+  "seedance-2-6": "720p",
+  "seedance-2-6-flash": "720p",
   // Wan 3.0 family — KIE's OWN default is 1080P, but the provider layer pins
   // 720P (normalizeWan3Resolution / WAN_3_DEFAULT_RESOLUTION) so the rendered
   // tier equals the tier the bare identifier bills. This declaration is what
@@ -6104,6 +6235,8 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "seedance-2-5": SEEDANCE_2_5_DURATION_TIERS,
   // Seedance 2.5 Flash — the same 4-30s, one tier per second.
   "seedance-2-5-flash": SEEDANCE_2_5_DURATION_TIERS,
+  "seedance-2-6": SEEDANCE_2_5_DURATION_TIERS,
+  "seedance-2-6-flash": SEEDANCE_2_5_DURATION_TIERS,
   "wan-3": WAN_3_DURATION_TIERS,
   "wan-3-prime": WAN_3_DURATION_TIERS,
   "happywan": HAPPYWAN_DURATION_TIERS,

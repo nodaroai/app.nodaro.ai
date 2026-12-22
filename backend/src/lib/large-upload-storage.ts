@@ -14,6 +14,7 @@ import { config } from "./config.js"
 import { s3, storageClientOptions, withObjectAcl } from "./storage.js"
 import { boundedStorageClientConfig } from "./storage-timeouts.js"
 import { hasUploadPolicies } from "./upload-policy.js"
+import { MEDIA_IMPORT_MAX_BYTES, MEDIA_IMPORT_MAX_SEC } from "./media-import-length.js"
 
 /**
  * The large-upload lane's storage side (decided 2026-11-17): a browser sends a
@@ -67,6 +68,30 @@ export class LargeUploadUnavailableError extends Error {
   }
 }
 
+/**
+ * The biggest file the lane takes: the editor's import ceiling
+ * (`MEDIA_IMPORT_MAX_BYTES`, 10 GiB), the same the direct-file link lane holds.
+ * At most 640 parts of 16 MiB.
+ */
+export const LARGE_UPLOAD_MAX_BYTES = MEDIA_IMPORT_MAX_BYTES
+
+/** The longest file the lane takes: the import length rule (`MEDIA_IMPORT_MAX_SEC`), checked when it completes. */
+export const LARGE_UPLOAD_MAX_DURATION_SEC = MEDIA_IMPORT_MAX_SEC
+
+/** The kinds of file the lane takes. */
+export const LARGE_UPLOAD_KINDS = ["video", "audio"] as const
+export type LargeUploadKind = (typeof LARGE_UPLOAD_KINDS)[number]
+
+/** Whether a file of `category` may take the lane. */
+export function isLargeUploadKind(category: string | null | undefined): category is LargeUploadKind {
+  return LARGE_UPLOAD_KINDS.some((kind) => kind === category)
+}
+
+/** Whether the lane is open on this deployment: closed while any upload policy is registered (as {@link assertLargeUploadLaneOpen} refuses). */
+export function largeUploadLaneOpen(): boolean {
+  return !hasUploadPolicies()
+}
+
 /** Refuse when any upload policy is registered: its check could never see this lane's bytes. */
 export function assertLargeUploadLaneOpen(): void {
   if (hasUploadPolicies()) throw new LargeUploadUnavailableError()
@@ -111,11 +136,26 @@ export function largeUploadPartLength(sizeBytes: number, partSize: number, partN
  * more than it declared. A browser sets Content-Length from the body itself,
  * so a PUT of exactly that slice matches the signature; no other header is
  * signed but `host`.
+ *
+ * `only`: sign just these part numbers (fresh URLs for the parts a resumed
+ * upload still has to send), in the order given; numbers outside the upload
+ * are dropped. `expiresInSec`: how long they stay valid (at most
+ * {@link LARGE_UPLOAD_PART_URL_TTL_SEC}, at least 1 s).
  */
-export async function presignLargeUploadParts(key: string, uploadId: string, sizeBytes: number, partSize: number): Promise<string[]> {
+export async function presignLargeUploadParts(
+  key: string,
+  uploadId: string,
+  sizeBytes: number,
+  partSize: number,
+  only?: readonly number[],
+  expiresInSec: number = LARGE_UPLOAD_PART_URL_TTL_SEC,
+): Promise<string[]> {
   assertLargeUploadLaneOpen()
   const client = signingClient()
-  const numbers = Array.from({ length: largeUploadPartCount(sizeBytes, partSize) }, (_, i) => i + 1)
+  const count = largeUploadPartCount(sizeBytes, partSize)
+  const numbers = only
+    ? only.filter((n) => Number.isInteger(n) && n >= 1 && n <= count)
+    : Array.from({ length: count }, (_, i) => i + 1)
   return Promise.all(
     numbers.map((PartNumber) =>
       getSignedUrl(
@@ -127,7 +167,7 @@ export async function presignLargeUploadParts(key: string, uploadId: string, siz
           PartNumber,
           ContentLength: largeUploadPartLength(sizeBytes, partSize, PartNumber),
         }),
-        { expiresIn: LARGE_UPLOAD_PART_URL_TTL_SEC, signableHeaders: new Set(["content-length"]) },
+        { expiresIn: Math.max(1, Math.min(LARGE_UPLOAD_PART_URL_TTL_SEC, Math.floor(expiresInSec))), signableHeaders: new Set(["content-length"]) },
       ),
     ),
   )
@@ -178,6 +218,20 @@ export async function completeLargeUpload(key: string, uploadId: string, parts: 
 export async function largeUploadObjectSize(key: string): Promise<number | undefined> {
   const res = await s3.send(new HeadObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key }))
   return res.ContentLength
+}
+
+/**
+ * Up to `length` bytes of the finished object from `start` (a ranged read
+ * through the storage client; fewer at the object's end). The lane reads a
+ * few header bytes with it to learn where an MP4/MOV keeps its index.
+ */
+export async function readLargeUploadRange(key: string, start: number, length: number): Promise<Buffer> {
+  const res = await s3.send(
+    new GetObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key, Range: `bytes=${start}-${start + length - 1}` }),
+  )
+  const body = res.Body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined
+  if (!body?.transformToByteArray) return Buffer.alloc(0)
+  return Buffer.from(await body.transformToByteArray())
 }
 
 /** A short-lived presigned GET of the finished object, for the server's own probe and thumbnail. */

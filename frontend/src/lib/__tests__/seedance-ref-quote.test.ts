@@ -273,31 +273,29 @@ describe("seedanceRefQuoteRequest — MAGI-2 (a routable model whose clips move 
   })
 })
 
-// Muse Video 2.0: its default provider bills its output seconds alone, but a
-// run on the alternate route is assumed billed on its reference videos' seconds
-// too (decided 2026-12-20). The server prices both (the plain row unrouted), so
-// its clips are read as a reference-video run's: a clip not produced yet is
-// counted, never left out of a routed run's price.
-describe("seedanceRefQuoteRequest — Muse Video 2.0 (its routed run counts its clips)", () => {
+// Muse Video 2.0: both its routes bill its output seconds alone (its routed run
+// measured 2026-12-21: a reference video adds nothing). Outside a Run its price
+// is the node's own row whatever its clips; a Run asks the server, which may
+// price it on the route, and a clip not produced yet is never counted.
+describe("seedanceRefQuoteRequest — Muse Video 2.0 (its clips never move its price)", () => {
   const gv = (data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider: "muse-video-2", duration: 10, ...data })
   const wires = [edge("clip", "gv", "videoReferences")]
 
-  it("a run with a wired reference video asks the server for the run's own price, with the clip", () => {
+  it("a Run with a wired reference video asks the server for the run's own price; outside a Run, the node's own price", () => {
     const g = gv({ prompt: "dance like this" })
     const key = seedanceRefQuoteKeyFor(g, [upload, g], wires)
     expect(key).toBeDefined()
     expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
       type: "text-to-video", params: { provider: "muse-video-2", duration: 10, referenceVideoUrls: [CLIP] },
     })
-    // Outside a Run too, its clip is priced by the server (the plain row where nothing is routed).
-    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toMatchObject({ provider: "muse-video-2", referenceVideoUrls: [CLIP] })
+    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toBeUndefined()
   })
 
-  it("a clip not produced yet is counted: no run quote, the server prices the range", () => {
+  it("a clip not produced yet is not counted", () => {
     const g = gv()
     const req = seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")], undefined, true)
-    expect(req).toMatchObject({ provider: "muse-video-2", referenceVideoUrls: [], unknownReferenceVideos: 1, routeService: "text-to-video" })
-    expect(req?.runQuote).toBeUndefined()
+    expect(req?.unknownReferenceVideos).toBeUndefined()
+    expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toBeUndefined()
   })
 })
 

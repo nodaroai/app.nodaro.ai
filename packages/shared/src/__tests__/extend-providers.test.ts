@@ -43,6 +43,7 @@ import {
   SEEDANCE_EXTEND_SENT_SECOND_WEIGHT,
   isSeedanceExtendPricedBySecondsSent,
   seedanceExtendUnits,
+  seedanceExtendRateSeconds,
   isSeedanceExtendRateCreditId,
 } from "../seedance-extend-rate.js"
 
@@ -242,8 +243,8 @@ describe("Kling 4 Extend Video provider", () => {
 })
 
 describe("the tail-recipe extend providers", () => {
-  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4, Gemini Omni Flash 1.2, HappyWan, HappyWan Prime and Muse Video 2.0", () => {
-    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
+  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.6 Flash, Seedance 2.0, Kling 4, Gemini Omni Flash 1.2, HappyWan, HappyWan Prime and Muse Video 2.0", () => {
+    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
     expect(isTailExtendProvider("seedance-2-extend")).toBe(false)
     expect(isTailExtendProvider("veo-extend")).toBe(false)
     expect(isTailExtendProvider(undefined)).toBe(false)
@@ -283,7 +284,7 @@ describe("PixVerse V6 Extend Video provider", () => {
 
   it("is a catalog extend provider, as the tail recipes are; VEO, Runway and LTX are not", () => {
     expect(EXTEND_VIDEO_PROVIDERS.filter(isCatalogExtendProvider)).toEqual([
-      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend",
+      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend", "pixverse-v6-extend",
     ])
     for (const p of ["veo-extend", "runway-extend", "ltx-2.3-pro", "seedance-2-extend", "toString", undefined]) {
       expect(isCatalogExtendProvider(p), String(p)).toBe(false)
@@ -291,7 +292,7 @@ describe("PixVerse V6 Extend Video provider", () => {
   })
 
   it("has a sound switch, as Seedance does; Kling 4 and Muse Video 2.0 have none", () => {
-    expect(EXTEND_VIDEO_PROVIDERS.filter(extendHasSoundSwitch)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend"])
+    expect(EXTEND_VIDEO_PROVIDERS.filter(extendHasSoundSwitch)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "seedance-2-0-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend"])
   })
 
   it("offers 1–15 s and 360p–1080p in a catalog entry of its own, its default row first", () => {
@@ -550,7 +551,7 @@ describe("Grok Extend Video provider", () => {
 // Decided 2026-11-16: Seedance 2.5 Flash Extend, priced by the seconds it sends on its own rows.
 describe("seedance-2-5-flash-extend", () => {
   it("is priced by the seconds it sends, on its own rows (480p / 720p), and the published defaults stay Seedance 2.5's", () => {
-    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
+    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend", "happywan-extend", "happywan-prime-extend", "muse-video-2-extend"])
     expect(isSeedanceExtendPricedBySecondsSent("seedance-2-5-flash-extend")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:720p:per-2s")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:1080p:per-2s")).toBe(false)
@@ -733,5 +734,48 @@ describe("withdrawn models", () => {
       expect(MODEL_CATALOG[id], id).toBeDefined()
       expect(MODEL_CATALOG[id]!.docsHidden, id).toBe(true)
     }
+  })
+})
+
+// Decided 2026-12-21: Seedance 2.6 Flash Extend, served only by a route, priced
+// by Seedance 2.5 Flash Extend's rule at 2.6 Flash's own reference-video rate,
+// never under ceil(5/3 × the seconds added).
+describe("seedance-2-6-flash-extend", () => {
+  const P = "seedance-2-6-flash-extend"
+
+  it("is a Seedance tail recipe served only by a route, at 720p and 1080p", () => {
+    expect(isSeedanceExtendProvider(P)).toBe(true)
+    expect(isTailExtendProvider(P)).toBe(true)
+    expect(isSeedanceExtendPricedBySecondsSent(P)).toBe(true)
+    const entry = MODEL_CATALOG[P]!
+    expect(entry.modes).toEqual(["extend"])
+    expect(entry.routeOnly).toBe(true)
+    expect(entry.resolutions).toEqual(["720p", "1080p"])
+    expect(entry.durations).toEqual(range(4, 30))
+  })
+
+  it("is priced on its own rows of 2,000 seconds (per exact second, decided 2026-12-21), a size it does not render priced at its default, 720p", () => {
+    expect(seedanceExtendRateSeconds(P)).toBe(2000)
+    expect(seedanceExtendRateSeconds("seedance-2-5-flash-extend")).toBe(2)
+    expect(isSeedanceExtendRateCreditId(`${P}:720p:per-2000s`)).toBe(true)
+    expect(isSeedanceExtendRateCreditId(`${P}:1080p:per-2000s`)).toBe(true)
+    expect(isSeedanceExtendRateCreditId(`${P}:720p:per-2s`)).toBe(false)
+    expect(isSeedanceExtendRateCreditId(`${P}:480p:per-2000s`)).toBe(false)
+    expect(seedanceExtendRateCreditId("480p", P)).toBe(`${P}:720p:per-2000s`)
+    expect(seedanceExtendRateCreditId("4k", P)).toBe(`${P}:720p:per-2000s`)
+    expect(seedanceExtendRateCreditId("1080p", P)).toBe(`${P}:1080p:per-2000s`)
+    // A 10 s tail sent and 8 s added: 18 billed seconds, 18 ÷ 2,000 of the row.
+    expect(tailExtendCreditId(P)).toBe(`${P}:720p:per-2000s:0.009u`)
+  })
+
+  it("never bills under ceil(5/3 × the seconds added); Seedance 2.5 Flash Extend has no such floor", () => {
+    // 2 s sent + 8 s added = 10 s, under ceil(5/3 × 8) = 14 s.
+    expect(seedanceExtendUnits(2, 8, P)).toBe(14 / 2000)
+    expect(seedanceExtendUnits(2, 8, "seedance-2-5-flash-extend")).toBe(5)
+    // 10 s sent + 8 s added = 18 s, over the floor.
+    expect(seedanceExtendUnits(10, 8, P)).toBe(18 / 2000)
+    // Its shortest source is the 2 s reference video its route takes.
+    expect(seedanceExtendSourceCreditId(1.9, 8, "720p", P)).toBeUndefined()
+    expect(seedanceExtendSourceCreditId(2, 8, "720p", P)).toBe(`${P}:720p:per-2000s:0.007u`)
   })
 })

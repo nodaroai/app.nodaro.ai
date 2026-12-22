@@ -315,7 +315,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     delete selection.language
   }
   const brief = withLook(edit(grid.continuous ?? []), result.look)
-  const writer = target?.shorten ? undefined : beatWriter(JSON.parse(brief), scenes, result.slots)
+  const writer = target?.shorten ? undefined : beatWriter(JSON.parse(brief), scenes, result.slots, result.meta?.durationSec)
   const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations,
     recordedBeats: writer?.recordedBeats })
   const content: LlmContentBlock[] = [

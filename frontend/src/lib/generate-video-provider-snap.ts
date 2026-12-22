@@ -9,7 +9,7 @@ import { hasStaleSeedanceDraft } from "@/components/editor/config-panels/seedanc
 import { hasStaleSeedanceTaskType } from "@/lib/seedance-task-type"
 import { openVideoDuration, openVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
 import { isRouteChoiceUnavailable } from "@/lib/route-choice-options"
-import type { RouteChoiceSetting } from "@nodaro/render-rules"
+import { offersAutoLengthGeneration, type RouteChoiceSetting } from "@nodaro/render-rules"
 import {
   getModel,
   isAutoVideoDuration,
@@ -26,7 +26,6 @@ import {
   isMagi2Provider,
   isMuseVideo2Provider,
   videoDurationCappedAt,
-  supportsAutoVideoDuration,
   videoSourceTrimMaxSec,
   videoTakesHdr,
   videoRunsHdr,
@@ -92,10 +91,11 @@ export function generateVideoProviderSnap(
   }
   const duration = typeof data.duration === "number" ? data.duration : undefined
   const durations = VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? null
-  if (isAutoVideoDuration(duration) && !supportsAutoVideoDuration(provider)) {
+  if (isAutoVideoDuration(duration) && !offersAutoLengthGeneration(provider)) {
     // Auto (-1) is a capability of the model: one that cannot honour it runs and
     // bills its own default, so the Auto is cleared rather than snapped to the
-    // shortest tier.
+    // shortest tier. A model served only by a route takes Auto on its edit
+    // alone (`offersAutoLengthGeneration`), never on a generation.
     updates.duration = undefined
   } else if (durations && duration && !durations.includes(duration)) {
     updates.duration = openVideoDuration(limits, provider, offered("duration", durations))

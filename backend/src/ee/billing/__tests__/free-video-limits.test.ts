@@ -33,8 +33,9 @@ describe("free-credit video limits — blocked models", () => {
     expect(kling.length).toBeGreaterThan(5)
   })
 
-  it("the open list is exactly Kling 4.0 Flash and Seedance 2.5 Flash", () => {
-    expect(FREE_OPEN_VIDEO_MODELS).toEqual(["kling-4-flash", "seedance-2-5-flash", "kling-4-5-preview"])
+  it("the open list is exactly Kling 4.0 Flash, Seedance 2.5 Flash, Seedance 2.6 Flash and Kling 4.5 Preview", () => {
+    // Seedance 2.6 Flash: open like 2.5 Flash, Seedance 2.6 locked like 2.5 (decided 2026-12-21).
+    expect(FREE_OPEN_VIDEO_MODELS).toEqual(["kling-4-flash", "seedance-2-5-flash", "seedance-2-6-flash", "kling-4-5-preview"])
   })
 
   it("Seedance 2.5 Flash is open (decided 2026-11-16) while Seedance 2.5, its HD finalizer and its extend stay locked", () => {
@@ -61,6 +62,22 @@ describe("free-credit video limits — blocked models", () => {
     // Its id alone, without the extend mode, would still be a blocked variant.
     expect(MODEL_CATALOG["seedance-2-5-flash-extend"]!.modes).toEqual(["extend"])
     expect(FREE_BLOCKED_VIDEO_MODELS.some((id) => "seedance-2-5-flash-extend".startsWith(`${id}-`))).toBe(true)
+  })
+
+  // Decided 2026-12-21: as on 2.5, Seedance 2.6 is locked and its Flash tier is open within the limits,
+  // at its own lowest resolution (720p, read from the catalog, never a fixed 480p); its extend stays locked.
+  it("Seedance 2.6 Flash is open at 4 s and 720p, its lowest resolution, while Seedance 2.6 and Seedance 2.6 Flash Extend stay locked", () => {
+    expect(lowestResolution(MODEL_CATALOG["seedance-2-6-flash"]!)).toBe("720p")
+    expect(freeVideoModelRefusal("seedance-2-6-flash", ON)).toBeNull()
+    expect(freeVideoRefusal({ provider: "seedance-2-6-flash", duration: 4, resolution: "720p" }, ON)).toBeNull()
+    expect(freeVideoRefusal({ provider: "seedance-2-6-flash", duration: 8, resolution: "720p" }, ON)).not.toBeNull()
+    expect(freeVideoRefusal({ provider: "seedance-2-6-flash", duration: 4, resolution: "1080p" }, ON)).not.toBeNull()
+    expect(freeVideoRefusal({ provider: "seedance-2-6-flash", duration: VIDEO_DURATION_AUTO, resolution: "720p" }, ON)).not.toBeNull()
+    expect(FREE_BLOCKED_VIDEO_MODELS).toContain("seedance-2-6")
+    expect(freeVideoModelRefusal("seedance-2-6", ON)).not.toBeNull()
+    expect(freeVideoRefusal({ provider: "seedance-2-6", duration: 4, resolution: "720p" }, ON)).not.toBeNull()
+    expect(freeVideoModelRefusal("seedance-2-6-flash-extend", ON)).not.toBeNull()
+    expect(freeVideoModelLock("seedance-2-6-flash-extend", ON)).toMatchObject({ kind: "extend" })
   })
 
   it("Seedance 2.5 Flash runs on free credits within the limits: 4 s at 480p, its lowest resolution", () => {

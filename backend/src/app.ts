@@ -143,6 +143,8 @@ import { UNIT_EE_ROUTES } from "./ee/nodes/_generated/routes.js"
 import { generateMusicRoutes } from "./routes/generate-music.js"
 import { uploadRoutes } from "./routes/upload.js"
 import { largeUploadRoutes } from "./routes/large-upload.js"
+import { uploadLimitsRoutes } from "./routes/upload-limits.js"
+import { uploadByKeyRoutes } from "./routes/upload-by-key.js"
 import { uploadProxyRoutes } from "./routes/upload-proxy.js"
 import { uploadHandoffRoutes } from "./routes/upload-handoff.js"
 import { mediaProcessRoutes } from "./routes/media-process.js"
@@ -833,6 +835,8 @@ export async function buildApp() {
   await app.register(generateMusicRoutes)
   await app.register(uploadRoutes)
   await app.register(largeUploadRoutes)
+  await app.register(uploadLimitsRoutes)
+  await app.register(uploadByKeyRoutes)
   await app.register(uploadProxyRoutes)
   await app.register(uploadHandoffRoutes)
   await app.register(mediaProcessRoutes)

@@ -87,6 +87,13 @@ describe("migrateRetiredImageNodes", () => {
     expect(retiredImageNodeTarget("image-to-image", undefined)).toBe("modify-image")
     expect(retiredImageNodeTarget("edit-image", "nodaro-image-upscale")).toBe("upscale-image")
   })
+
+  it("loads an Edit Image node on an edit model Modify Image also lists as Modify Image, never as an upscale", () => {
+    expect(retiredImageNodeTarget("edit-image", "muse-image-2-i2i")).toBe("modify-image")
+    expect(retiredImageNodeTarget("edit-image", "nano-banana-edit")).toBe("modify-image")
+    // A Modify Image model Edit Image does not take keeps today's target.
+    expect(retiredImageNodeTarget("edit-image", "flux-kontext")).toBe("upscale-image")
+  })
 })
 
 describe("a read-only snapshot (tutorials) loads them too", () => {

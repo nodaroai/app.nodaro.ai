@@ -60,6 +60,8 @@ describe("the lanes its route send carries go ahead", () => {
     ["an image to video run", VIDEO_PRICE, "image-to-video", { prompt: "a cat", imageUrl: FRAME }],
     ["a picture", IMAGE_PRICE, "generate-image", { prompt: "a cat" }],
     ["a picture from pictures", IMAGE_PRICE, "image-to-image", { prompt: "a cat", imageUrls: [FRAME] }],
+    // The edit lane (decided 2026-12-21): its picture and its ratio are carried (lib/image-route-request.ts).
+    ["a picture edit", IMAGE_PRICE, "edit-image", { prompt: "a hat", imageUrl: FRAME, aspectRatio: "16:9" }],
   ])("%s", (_name, priceId, jobType, input) => {
     expect(routeOnlyHoldRefusal({ priceId, jobType, input })).toBeNull()
   })
@@ -80,7 +82,6 @@ describe("every other lane is refused before the hold, as a step it is not run o
     ["a pro run", VIDEO_PRICE, "generate-video-pro"],
     ["a pro edit", VIDEO_PRICE, "edit-video-pro"],
     ["a voiced run on a model that does not take the track as reference audio", VIDEO_PRICE, "voiced-video"],
-    ["a picture edit", IMAGE_PRICE, "edit-image"],
     ["a character's face", IMAGE_PRICE, "generate-face"],
     ["a location's continuation", IMAGE_PRICE, "generate-surround-continuation"],
     ["a job of no known type", IMAGE_PRICE, undefined],

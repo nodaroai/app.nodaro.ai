@@ -18,8 +18,14 @@ import { redis } from "./queue.js"
  * the lane would be unbounded.
  */
 
-export const MAX_OPEN_LARGE_UPLOADS = 3
-export const MAX_LARGE_UPLOAD_STARTS_PER_HOUR = 20
+/**
+ * 12 open uploads: the MCP upload lanes' own in-flight count
+ * (`lib/token-upload-inflight.ts`: the upload widget's 10 files at once, plus
+ * 2), so a batch of large files dropped together fits.
+ */
+export const MAX_OPEN_LARGE_UPLOADS = 12
+/** 60 starts an hour: a full batch started again five times. */
+export const MAX_LARGE_UPLOAD_STARTS_PER_HOUR = 60
 const HOUR_MS = 60 * 60 * 1000
 
 /** The account's open uploads (a sorted set: member = object key, score = expiry ms). */

@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label"
 import { useOneOffCloneWithheld } from "@/lib/voice-clone-availability"
 import { useAuth } from "@/hooks/use-auth"
 import { useFileUpload } from "@/hooks/use-file-upload"
-import { StorageExceededError, voiceCloneConsentApi } from "@/lib/api"
+import { uploadRefusalText, voiceCloneConsentApi } from "@/lib/api"
 import { useT } from "@/lib/i18n"
 import { cloneRunProblem, recordingFileProblem, replicaConsentIsYours, withRecording, type ReplicaRecording } from "@/lib/voice-clone"
 import {
@@ -116,7 +116,7 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
       const { url } = await upload(file)
       write(label, withRecording(currentLinks(label), which, url))
     } catch (err) {
-      setError(withWalletNote(err, err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed")))
+      setError(withWalletNote(err, uploadRefusalText(err) ?? t("audiocfg.cloneUploadFailed")))
     } finally {
       setBusy(null)
     }

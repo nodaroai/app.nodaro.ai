@@ -66,17 +66,17 @@ export const FREE_VIDEO_LIMITS_DEFAULTS: FreeVideoLimits = { enabled: true, maxS
 /** Catalog series whose every model is paid-only. */
 export const FREE_BLOCKED_VIDEO_SERIES: readonly string[] = ["Kling"]
 /** Model ids (and their `<id>-…` variants) that are paid-only. */
-export const FREE_BLOCKED_VIDEO_MODELS: readonly string[] = ["seedance-2-5"]
+export const FREE_BLOCKED_VIDEO_MODELS: readonly string[] = ["seedance-2-5", "seedance-2-6"]
 /**
  * Model ids open to free credits although their SERIES is paid-only (Kling 4.0
  * Flash), or although their id is a `<id>-…` variant of a
- * `FREE_BLOCKED_VIDEO_MODELS` id (Seedance 2.5 Flash). Exact ids, never a
+ * `FREE_BLOCKED_VIDEO_MODELS` id (Seedance 2.5 Flash, Seedance 2.6 Flash). Exact ids, never a
  * prefix: a later variant is judged by its series and its blocked prefix
  * again. An id here still runs only within rule 2 (the lowest resolution, at
  * most `maxSeconds`), and an id LISTED in `FREE_BLOCKED_VIDEO_MODELS` itself is
  * never opened by it.
  */
-export const FREE_OPEN_VIDEO_MODELS: readonly string[] = ["kling-4-flash", "seedance-2-5-flash", "kling-4-5-preview"]
+export const FREE_OPEN_VIDEO_MODELS: readonly string[] = ["kling-4-flash", "seedance-2-5-flash", "seedance-2-6-flash", "kling-4-5-preview"]
 
 /** Why an option is locked. `label` is the catalog's model name (an extension on a provider the catalog does not know: its id). */
 export type FreeVideoLock =

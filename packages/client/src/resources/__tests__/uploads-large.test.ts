@@ -9,6 +9,7 @@ import {
   UPLOAD_MAX_BYTES,
 } from "../../index.js"
 import type { UploadResult } from "../../index.js"
+import { isLimitsCall, withoutLimits } from "../../__tests__/helpers/limits-calls.js"
 
 const RESULT: UploadResult = {
   url: "https://cdn.example.com/uploads/videos/v.mp4",
@@ -54,6 +55,8 @@ function server(opts: {
       if (res.ok) puts.push({ part: n, size: (init.body as Blob).size })
       return res
     }
+    // The limits read: this server is older than the route, so the choice is by UPLOAD_MAX_BYTES.
+    if (isLimitsCall(url)) return json(404, {})
     calls.push(new URL(url).pathname)
     if (url.endsWith("/v1/uploads/large/start")) {
       return opts.start?.() ?? json(200, { token: "tok", partSize: PART, partUrls: [1, 2, 3].map((i) => `https://store.test/part/${i}`) })
@@ -78,7 +81,7 @@ describe("uploads.uploadLarge — a file within 500 MB keeps today's path", () =
     const small = new File([new Uint8Array(10)], "talk.mp4", { type: "video/mp4" })
     await expect(s.client.uploads.uploadLarge(small, { onProgress: (a, b) => progress.push([a, b]) })).resolves.toEqual(RESULT)
     expect(s.calls).toEqual(["/v1/upload"])
-    expect(((s.fetch.mock.calls[0]![1] as { body: FormData }).body.get("file") as File).name).toBe("talk.mp4")
+    expect(((withoutLimits(s.fetch.mock.calls)[0]![1] as { body: FormData }).body.get("file") as File).name).toBe("talk.mp4")
     expect(progress).toEqual([[10, 10]])
   })
 
@@ -99,7 +102,7 @@ describe("uploads.uploadLarge — a file over 500 MB goes straight to storage", 
     const result = await s.client.uploads.uploadLarge(bigFile(), { onProgress: (a, b) => progress.push([a, b]) })
 
     expect(result).toEqual(RESULT)
-    const startInit = s.fetch.mock.calls[0]![1] as { body: string }
+    const startInit = withoutLimits(s.fetch.mock.calls)[0]![1] as { body: string }
     expect(JSON.parse(startInit.body)).toEqual({ filename: "talk.mp4", mimeType: "video/mp4", sizeBytes: BIG })
     expect([...s.puts].sort((a, b) => a.part - b.part)).toEqual([
       { part: 1, size: PART },

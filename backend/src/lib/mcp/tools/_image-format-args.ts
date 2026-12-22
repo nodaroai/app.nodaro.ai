@@ -1,7 +1,8 @@
 /**
  * The output-format arguments of generate_image, modify_image and
  * image_to_image (GPT Image 2.6 writes PNG, JPEG, WebP, an animated GIF or an
- * SVG), and how they become the image routes' body.
+ * SVG; Nano Banana 3 also takes `auto`, its own pick), and how they become the
+ * image routes' body.
  *
  * Kept to the bytes the per-tool wire budget leaves: plain strings and numbers
  * on the wire, normalized here the tool way (never refused for a value): a
@@ -11,10 +12,10 @@
  * on `list_models` (`outputFormats`, `gifFrames`, `svgLevels`).
  */
 import { z } from "zod"
-import { IMAGE_OUTPUT_FORMAT_VALUES, IMAGE_SVG_LEVEL_VALUES } from "@nodaro/shared/models"
+import { IMAGE_OUTPUT_FORMAT_REQUEST_VALUES, IMAGE_SVG_LEVEL_VALUES } from "@nodaro/shared/models"
 
 export const imageFormatArgs = {
-  output_format: z.string().optional().describe("png, jpeg, webp, gif (animated, square) or svg; see outputFormats."),
+  output_format: z.string().optional().describe("png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats."),
   gif_frames: z.number().optional().describe("GIF frames 2-16."),
   gif_frame_duration_ms: z.number().optional().describe("GIF ms per frame 20-2000."),
   svg_level: z.string().optional().describe("standard, detailed or max."),
@@ -35,7 +36,7 @@ export function imageFormatBody(args: {
 }): Record<string, unknown> {
   const asked = typeof args.output_format === "string" ? args.output_format.trim().toLowerCase() : undefined
   const outputFormat = asked === "jpg" ? "jpeg" : asked
-  if (!outputFormat || !(IMAGE_OUTPUT_FORMAT_VALUES as readonly string[]).includes(outputFormat)) return {}
+  if (!outputFormat || !(IMAGE_OUTPUT_FORMAT_REQUEST_VALUES as readonly string[]).includes(outputFormat)) return {}
   const level = typeof args.svg_level === "string" ? args.svg_level.trim().toLowerCase() : undefined
   const gifFrames = within(args.gif_frames, 2, 16)
   const gifFrameDurationMs = within(args.gif_frame_duration_ms, 20, 2000, 10)

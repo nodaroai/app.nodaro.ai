@@ -1,5 +1,6 @@
 import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import { z } from "zod"
+import { actionSlot as slot, isUneditedFullSource, renderObjectDescriptions } from "./video-prompt-object-words.js"
 import { withoutWindow } from "./video-prompt-short-edit.js"
 import { fitsTimeline } from "./video-prompt-duration.js"
 
@@ -20,7 +21,6 @@ type Plan = {
   technique: boolean
 }
 const ms = (seconds: number) => Math.round(seconds * 1000)
-const slot = /\{slot:([a-z0-9-]+)\}/g
 
 // Only a vocal cue immediately introducing quoted words qualifies. A title,
 // a description of an instrumental or a speech layer is not a sung line.
@@ -138,8 +138,9 @@ Use actionChange and lyricChange "" by default. ONLY if the user's top-level ins
 // The public response stays { clips: [{ endMs, prompt }] }. The provider sees
 // the input side of the schema. Its validated output is assembled just once,
 // before storage, without another model pass or a change to past drafts.
-export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: VideoAnalysisResult["slots"]) {
+export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: VideoAnalysisResult["slots"], sourceDurationSec?: number) {
   if (plan.technique !== false || !Number.isSafeInteger(plan.totalMs) || !Number.isInteger(plan.maxSeconds)) return
+  const combineDescriptions = isUneditedFullSource(plan, sourceDurationSec)
   const categories = new Map(slots.map(s => [s.slotId,
     s.source === "wired-location" ? "location" : s.source === "wired-object" ? "object" : "character"] as const))
   const facts = plan.shots.map((shot, index) => {
@@ -210,6 +211,12 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
           })) return fail(`Shot ${b.shot}: give ${f.ids.length} final noun phrases in action slot order, using required reference tokens.`)
           let j = 0
           action = f.action.replace(slot, () => b.names[j++]!) + "."
+          if (combineDescriptions && !f.spoken && !f.lyrics.length) {
+            // Keep the existing handling of actions already written out in the prose.
+            const written = (sentence: string) => b.opening.includes(sentence) || b.direction.includes(sentence)
+            const combined = renderObjectDescriptions(f.action, b.names, categories) + "."
+            if (!written(action) && !written(combined)) action = combined
+          }
         }
         const end = flexible ? b.endMs! : Math.min(f.end, endMs)
         if (typeof end !== "number" || end <= cursor || end > endMs || (i === beats.length - 1 && end !== endMs)) {

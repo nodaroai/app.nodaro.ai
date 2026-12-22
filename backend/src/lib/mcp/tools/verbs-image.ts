@@ -48,6 +48,7 @@ import { registerSplitIntoLayersVerb } from "./verbs-split-into-layers.js"
 import { registerGenerateTextVerb } from "./verbs-generate-text.js"
 import { OVERLAY_MAX_LAYERS } from "../../../providers/image/overlay-contract.js"
 import type { SuggestedPlacement } from "../../../routes/image-overlay-placement.js"
+import { editProviderNeedsPrompt } from "../../edit-image-prompt.js"
 import { OVERLAY_LAYER_KINDS, overlayTextStyleSchema, overlayQrStyleSchema, overlayShapeStyleSchema, overlayImageEffectsSchema, OVERLAY_PLATFORM_IDS, OVERLAY_MAX_VARIANTS, GENERATE_MASK_LIMITS } from "@nodaro/shared/media"
 
 // Used only as `description` hints in the schema below — the actual model
@@ -835,17 +836,19 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
         "  • `recraft-upscale` (default) — high-quality upscale, no prompt needed.\n" +
         "  • `topaz-image-upscale` — Topaz AI upscale (1×/2×/4×).\n" +
         "  • `nodaro-image-upscale` — Nodaro Image Upscale (1×/2×/4×/8×): keeps lettering exactly as written; priced by the output's size; refused past 67,108,864 pixels or 16,384 on a side.\n" +
+        "  • `nano-banana-3-upscale` — Nano Banana 3 Upscale to target_resolution 2K (default), 4K or 8K, priced by it; keeps composition and aspect ratio; writes a JPEG.\n" +
         "  • `recraft-remove-bg` — remove background, returns PNG with transparency.\n" +
         "  • `nano-banana-edit` — AI-guided edit with a prompt (inpainting/outpainting).\n" +
+        "  • `muse-image-2-i2i` — Muse Image 2 prompt edit of the source alone (no mask).\n" +
         "  • `grok-2-segment` — FREE named segment-mask map of a prior grok-2 generation (task_id required). Result masks land as the job's images; segment {index,name} pairs land in the job's output `segments` (read via get_job).\n" +
         "  • `grok-2-edit` — prompt edit of a prior grok-2 generation (task_id + prompt required); optional mask_indexes (from grok-2-segment) restrict the edit to those named regions.",
       inputSchema: {
         image_url: z.string().url().optional().describe("Source image URL (all providers except the task-chained grok ops)."),
         image_asset_id: z.string().optional().describe("Nodaro image job id."),
-        model: z.enum(["recraft-upscale", "topaz-image-upscale", "nodaro-image-upscale", "recraft-remove-bg", "nano-banana-edit", "grok-2-edit", "grok-2-segment"]).optional().describe("Edit operation. Default recraft-upscale."),
+        model: z.enum(["recraft-upscale", "topaz-image-upscale", "nodaro-image-upscale", "nano-banana-3-upscale", "recraft-remove-bg", "nano-banana-edit", "muse-image-2-i2i", "grok-2-edit", "grok-2-segment"]).optional().describe("Edit operation. Default recraft-upscale."),
         upscale_factor: z.enum(UPSCALE_FACTORS).optional().describe("Upscale factor: 1, 2 or 4 for topaz-image-upscale; 1, 2, 4 or 8 for nodaro-image-upscale. Default 2."),
-        target_resolution: z.enum(["2K", "4K", "8K"]).optional().describe("Deprecated for topaz-image-upscale — maps to an upscale factor (2K→2, 4K→4, 8K→4). Prefer upscale_factor."),
-        prompt: z.string().max(2000).optional().describe("Edit prompt (required for nano-banana-edit and grok-2-edit)."),
+        target_resolution: z.enum(["2K", "4K", "8K"]).optional().describe("nano-banana-3-upscale's target size (2K default). Deprecated for topaz-image-upscale — maps to a factor (2K→2, 4K→4, 8K→4); prefer upscale_factor."),
+        prompt: z.string().max(2000).optional().describe("Edit prompt (required for nano-banana-edit, muse-image-2-i2i and grok-2-edit)."),
         task_id: z.string().optional().describe("Task id of a prior grok-2 generation, its output providerTaskId (grok-2-edit / grok-2-segment)."),
         kie_task_id: z.string().optional().describe("Use task_id."),
         mask_indexes: z.array(z.number().int().min(0)).min(1).max(64).optional().describe("grok-2-edit only: segment indexes from a prior grok-2-segment run's output `segments` (pass the returned `index` values verbatim — 0-based) — restricts the edit to those regions."),
@@ -873,7 +876,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
       if (isTaskChained && !taskId) {
         return { content: [{ type: "text" as const, text: `${provider} requires task_id from the original Grok image generation (the generation job's output providerTaskId).` }], isError: true }
       }
-      if ((provider === "nano-banana-edit" || provider === "grok-2-edit") && !args.prompt) {
+      if (editProviderNeedsPrompt(provider) && !args.prompt) {
         return { content: [{ type: "text" as const, text: `${provider} requires a prompt.` }], isError: true }
       }
 

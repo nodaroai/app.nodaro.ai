@@ -240,8 +240,11 @@ describe("auto video duration option", () => {
   it("rides LAST on every model that declares the capability, so options[0] stays a real length", async () => {
     const { VIDEO_DURATION_OPTIONS, getVideoModelCapabilitiesTooltip } = await import("../model-options")
     const { MODEL_CATALOG, VIDEO_DURATION_AUTO } = await import("@nodaro/shared/model-catalog")
-    const capable = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true)
+    const { offersAutoLengthGeneration } = await import("@nodaro/render-rules")
+    // A model served only by a route declares Auto for its edit alone (Seedance 2.6 Flash): no route takes a generation at Auto.
+    const capable = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true && offersAutoLengthGeneration(id))
     expect(capable.length).toBeGreaterThan(0)
+    expect(Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true && !offersAutoLengthGeneration(id))).toEqual(["seedance-2-6-flash"])
     for (const id of capable) {
       const options = VIDEO_DURATION_OPTIONS[id]!
       expect(options.at(-1), id).toEqual({ value: VIDEO_DURATION_AUTO, label: "Auto" })
@@ -389,6 +392,11 @@ describe("GPT Image 2.6's output formats", () => {
 })
 
 describe("imageFormatFailSafe", () => {
+  it("a stored `jpg` is written as `jpeg` where the model writes a JPEG, as every run reads it; cleared where it does not", () => {
+    expect(imageFormatFailSafe("nano-banana-3", { outputFormat: "jpg" })).toEqual({ outputFormat: "jpeg" })
+    expect(imageFormatFailSafe("gpt-image-2-6-flare", { outputFormat: "jpg", background: "transparent" })).toEqual({ outputFormat: "jpeg", background: "auto" })
+    expect(imageFormatFailSafe("gpt-image-2-5-flare", { outputFormat: "jpg" })).toEqual({ outputFormat: undefined })
+  })
   it("leaves a valid node alone and never writes a lever the node does not hold", () => {
     expect(imageFormatFailSafe("gpt-image-2-6-flare", {})).toEqual({})
     expect(imageFormatFailSafe("gpt-image-2-6-flare", { outputFormat: "gif" })).toEqual({})

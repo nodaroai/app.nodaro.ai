@@ -47,6 +47,7 @@ import { RUN_RELEASE_SWEEP, sweepRunReleases } from "../../lib/run-release.js"
  *   sweepEditPlanTmp and sweepEditorFramesTmp, the editor agent's day-old frames)
  * - sweepAbandonedCopilotWorkflows: every hour at :45 (#904)
  * - sweepEndedJobsStoredObjects: every hour at :50 (ended jobs' kept originals)
+ * - returnStaleUploadReservations: daily at 04:50 UTC (large uploads' old storage reservations)
  * - sendStorageWarnings:        daily at 09:00 UTC
  *
  * All jobs are idempotent and wrapped in try/catch to prevent server crashes.
@@ -287,6 +288,24 @@ export function startCleanupCron(): void {
       if (purged > 0) console.log(`[cron] Signup addresses purged: ${purged}`)
     } catch (err) {
       console.error("[cron] Signup address purge failed:", err)
+    }
+  })
+
+  // Large uploads' storage reservations (migration 983) -- daily at 04:50 UTC:
+  // a reservation older than two days is removed, and one never recorded gives
+  // its bytes back. Bounded batches, at most 20 a run.
+  cron.schedule("50 4 * * *", async () => {
+    try {
+      const { returnStaleUploadReservations } = await import("../../lib/upload-storage-ledger.js")
+      let removed = 0
+      for (let i = 0; i < 20; i++) {
+        const batch = await returnStaleUploadReservations(500)
+        removed += batch
+        if (batch < 500) break
+      }
+      if (removed > 0) console.info(`[cron] Stale upload reservations removed: ${removed}`)
+    } catch (err) {
+      console.error("[cron] Stale upload reservation sweep failed:", err)
     }
   })
 

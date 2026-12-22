@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { CachedImage } from "@/components/ui/cached-image"
-import { uploadAudio } from "@/lib/api"
+import { uploadAudio, uploadRefusalText } from "@/lib/api"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { GenerateMusicData, WorkflowEdge } from "@/types/nodes"
@@ -38,6 +38,8 @@ export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, on
   const t = useT()
   const localizeNode = useLocalizeNodeLabel()
   const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "error">("idle")
+  // A refusal with its own sentence (a file too large, a full storage); otherwise "Upload failed".
+  const [uploadRefusal, setUploadRefusal] = useState<string | null>(null)
   const promptSnippets = useSnippetPool("audio", "prompt")
   // Edit⇄Final toggle for the music prompt. Provider-less; key = "prompt".
   const promptFieldMode = usePromptFieldMode(nodeId ?? "", "prompt")
@@ -53,11 +55,13 @@ export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, on
 
   const handleFileUpload = useCallback(async (file: File) => {
     setUploadStatus("uploading")
+    setUploadRefusal(null)
     try {
       const result = await uploadAudio(file)
       onUpdate({ referenceAudioUrl: result.url, referenceSource: "upload" })
       setUploadStatus("idle")
-    } catch {
+    } catch (err) {
+      setUploadRefusal(uploadRefusalText(err) ?? null)
       setUploadStatus("error")
     }
   }, [onUpdate])
@@ -207,7 +211,7 @@ export function GenerateMusicConfig({ data, onUpdate, sources, fieldMappings, on
                   }}
                 />
                 {uploadStatus === "uploading" && <p className="text-xs text-muted-foreground">{t("inputcfg.uploading")}</p>}
-                {uploadStatus === "error" && <p className="text-xs text-red-500">{t("pipe.uploadFailed")}</p>}
+                {uploadStatus === "error" && <p className="text-xs text-red-500">{uploadRefusal ?? t("pipe.uploadFailed")}</p>}
                 {data.referenceSource === "upload" && hasReference && <p className="text-xs text-green-600">{t("cfgext.musicRefUploaded")}</p>}
               </div>
             )}

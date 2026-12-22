@@ -75,6 +75,17 @@ function endAfterBoundedDrain(raw: IncomingMessage, res: ServerResponse): void {
  * so the structured-failure telemetry they would make is made here instead.
  */
 export function refuseUploadRequest(req: FastifyRequest, reply: FastifyReply, status: number, body: unknown): FastifyReply {
+  return answerUploadRequest(req, reply, status, body)
+}
+
+/**
+ * Answer an upload request whose body may still be arriving with any status, a
+ * success included (a retried upload answered with the file its first request
+ * stored, lib/upload-idempotency.ts): the same `Connection: close` and bounded
+ * read of what keeps arriving as {@link refuseUploadRequest}. Headers set on
+ * `reply` before the call are carried over.
+ */
+export function answerUploadRequest(req: FastifyRequest, reply: FastifyReply, status: number, body: unknown): FastifyReply {
   const raw = req.raw
   if (raw.complete) return reply.status(status).header("connection", "close").send(body)
   reply.hijack()

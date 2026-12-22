@@ -38,6 +38,7 @@ import {
   MAX_POLL_ATTEMPTS_LIP_SYNC_LONG,
 } from "./client.js"
 import { ALEPH_SEND, KIE_VIDEO_SEND, LUMA_MODIFY_SEND, RUNWAY_GENERATE_SEND, afterRouteSend, type KieSendCheck } from "./content-check-fields.js"
+import { imageInputSizeProblem, type ImageInputLimits } from "./image-input-limits.js"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
 import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seedance-request-shape.js"
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
@@ -765,6 +766,14 @@ interface ImageConstraints {
   /** The largest file sent, in bytes (default {@link IMAGE_MAX_BYTES}, 10 MB). */
   maxBytes?: number
   /**
+   * The sides, pixel count and shape the model's API takes
+   * (`KieModelConfig.inputImageLimits`, image-input-limits.ts). A picture
+   * outside them is refused with a sentence naming the limit, never resized.
+   * Its shape bounds join `minAspectRatio` / `maxAspectRatio` (those win when
+   * both are set).
+   */
+  inputLimits?: ImageInputLimits
+  /**
    * Re-encode losslessly (WebP if the SKU accepts it, else PNG) rather than to
    * JPEG, falling back to the JPEG ladder only if the lossless result exceeds
    * the size cap. Set by lanes whose product promise is fidelity — image edit
@@ -805,7 +814,8 @@ interface ImageConstraints {
  * - Kling 2.6 motion: min 300px, aspect ratio 2:5–5:2
  * - Hailuo/MiniMax I2V: re-encode to JPEG (drops alpha) — backend 500s on large RGBA PNGs
  * - All KIE I2V: longest side capped (caller passes maxDimension, currently 2048px)
- * - All: max 10 MB (progressive JPEG compression + resize)
+ * - All: max 10 MB (progressive JPEG compression + resize), or the caller's `maxBytes`
+ * - A model's declared input limits (`inputLimits`): refused outside them, never resized
  *
  * Returns the original URL if no processing is needed, or a new R2 URL.
  *
@@ -857,6 +867,16 @@ function planReferencePadding(
     width, height, innerWidth, innerHeight,
     edges: { left, right: width - innerWidth - left, top, bottom: height - innerHeight - top, extendWith: "copy" as const },
   }
+}
+
+/**
+ * A refusal of the picture against a model's declared input limits
+ * (`ImageConstraints.inputLimits`) depends on the picture alone, so a retry
+ * fails the same way: marked final (`lib/deterministic-job-error.ts`), the job
+ * fails and is refunded on its first attempt (decided 2026-12-19).
+ */
+function finalInputRefusal<E extends Error>(err: E): E & { deterministic: true } {
+  return Object.assign(err, { deterministic: true as const })
 }
 
 async function prepareImageForProvider(
@@ -916,22 +936,39 @@ async function prepareImageForProvider(
   // EXIF orientation, so a quarter-turned photo's sides are swapped.
   const shown = displayedSize(width, height, meta.orientation)
 
+  // The model's declared limits on sides and pixels: refused, never resized.
+  const limits = constraints?.inputLimits
+  const sizeProblem = limits ? imageInputSizeProblem(shown.width, shown.height, limits, providerLabel(provider)) : undefined
+  if (sizeProblem) {
+    throw finalInputRefusal(createSanitizedError(
+      `${provider} refuses an input of ${shown.width}×${shown.height} (limits ${JSON.stringify(limits)})`,
+      context,
+      false,
+      false,
+      { userSafeMessage: sizeProblem },
+    ))
+  }
+
   const maxDim = constraints?.maxDimension
-  const min = constraints?.minAspectRatio ?? 0
-  const max = constraints?.maxAspectRatio ?? Infinity
+  // Aspect ratio bounds: the caller's, else the model's declared ones.
+  const minAspectRatio = constraints?.minAspectRatio ?? limits?.minAspectRatio
+  const maxAspectRatio = constraints?.maxAspectRatio ?? limits?.maxAspectRatio
+  const min = minAspectRatio ?? 0
+  const max = maxAspectRatio ?? Infinity
   const ratio = shown.width / shown.height
   const outside = ratio < min || ratio > max
   const padding = outside && constraints?.padReference && !constraints.preserveGeometry
     ? planReferencePadding(shown, min, max, constraints.minDimension ?? 1, maxDim ?? Infinity)
     : undefined
   if (outside && !padding) {
-    throw createSanitizedError(
+    const refusal = createSanitizedError(
       `${provider} requires aspect ratio between ${min.toFixed(1)}:1 and ${max.toFixed(1)}:1 (got ${shown.width}:${shown.height})`,
       context,
       false,
       false,
       { userSafeMessage: pictureShapeSentence(shown.width, shown.height, min, max) },
     )
+    throw limits ? finalInputRefusal(refusal) : refusal
   }
 
   // A picture under the model's minimum side is ENLARGED to it, its shape kept
@@ -942,8 +979,8 @@ async function prepareImageForProvider(
   const sizePlan = planImageSize(padding?.width ?? shown.width, padding?.height ?? shown.height, {
     minSide: constraints?.minDimension,
     maxSide: maxDim,
-    minRatio: constraints?.minAspectRatio,
-    maxRatio: constraints?.maxAspectRatio,
+    minRatio: minAspectRatio,
+    maxRatio: maxAspectRatio,
   }, providerLabel(provider))
   if (sizePlan.kind === "refuse") {
     throw createSanitizedError(

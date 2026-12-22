@@ -230,6 +230,7 @@ export interface VideoRemakeInstructionRun {
   roles: []
   post_prompt: string
   engine: NodaroMotionEngine
+  style?: "motion" | "precise"
   resolution?: VideoRemakeDeliveredSize
   draft?: boolean
   /** Added by `videoRemakeQuote` to the arguments it answers, when the quote is a motion change's. */
@@ -339,7 +340,7 @@ export function castSwapEngineArg(here: VideoRemakeSizesHere | undefined) {
 /** What each engine is beside the others, as `video_remake`'s description names it. Typed over every engine. */
 const WAVE_MODES = "2–45 s in one take (whole or part), Precise or Flex, preset or custom art style including style alone, no draft. 480p Full only, 720p and 1080p Economy or Full, 4K Economy where offered"
 const ENGINE_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
-  "nodaro-prism": "the default",
+  "nodaro-prism": "drafts and 3D previs",
   "nodaro-pulse": "no draft",
   "nodaro-wave": "no draft, no art style",
 }
@@ -378,12 +379,21 @@ const CHOICE_KIND_WORDS: { readonly [kind in VideoRemakeChoiceKind]: (choices: r
 /** The description's sentence on `engine`: the engines offered here, each by its name. */
 function engineSentence(here: VideoRemakeSizesHere | undefined): string {
   const engines = videoRemakeOfferedOf(here).engines
-  return `engine picks the engine: ${orList(engines.map((engine) => `"${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}${engine === "nodaro-prism" ? ", " : "; "}${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_WORDS[engine]})`))}`
+  const selected = here?.start?.engine ?? "nodaro-prism"
+  return "engine picks the engine: " + orList(engines.map((engine) => {
+    const detail = engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_WORDS[engine]
+    const name = NODARO_MOTION_ENGINE_NAMES[engine] + (selected === engine ? ", the default" : "")
+    return `"${engine}" (${name}${engine === "nodaro-prism" && selected === engine ? "" : "; " + detail})`
+  }))
 }
 
 /** The `engine` argument's description: the engines offered here, then their choices offered here, by kind. */
 function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
   const { engines: offered, choices } = engineArgOffered(here)
+  const selected = here?.start
+  const heading = selected
+    ? `Default "${selected.engine}" (${NODARO_MOTION_ENGINE_NAMES[selected.engine]}) in ${selected.style === "motion" ? "Flex" : "Precise"}. Drafts and 3D previs default to "nodaro-prism".`
+    : 'Uses the configured MCP default where offered, otherwise "nodaro-prism" (Nodaro Prism).'
   const engines = offered.filter((engine) => engine !== "nodaro-prism")
   const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_ARG_WORDS[engine]}.`).join("")
   const kinds = [...new Set(choices.map((choice) => choice.kind))]
@@ -391,7 +401,7 @@ function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
     ? ` "nodaro-wave-prime" (${videoRemakeChoiceOf("nodaro-wave-prime").name}) also supports native 4K Full where offered. Check the quote.`
     : CHOICE_KIND_WORDS[kind](choices.filter((choice) => choice.kind === kind))).join("")
   const flash = choices.filter((choice) => choice.kind === "flash").length
-  return `Default "nodaro-prism" (Nodaro Prism).${others}${byKind}${flash === 0 ? "" : flash > 1 ? " Their sizes: see resolution." : " Its sizes: see resolution."}`
+  return `${heading}${others}${byKind}${flash === 0 ? "" : flash > 1 ? " Their sizes: see resolution." : " Its sizes: see resolution."}`
 }
 
 /** The longest custom style a run takes, in characters (the engine's own limit; the route refuses past it). */
@@ -632,19 +642,20 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
   // What the deployment offers decides whether its tools are listed (lib/mcp/tool-needs.ts).
 
   const wave = videoRemakeSizes?.waveModes === true
-  const styleEngines = wave ? (videoRemakeSizes.offered?.choices.includes("nodaro-wave-prime") ? "Prism, Wave or Wave Prime" : "Prism or Wave") : "Nodaro Prism"
+  const prime = wave && videoRemakeSizes.offered?.choices.includes("nodaro-wave-prime")
+  const waveNames = prime ? "Wave and Prime" : "Wave"
+  const styleEngines = wave ? (prime ? "Prism, Wave or Wave Prime" : "Prism or Wave") : "Nodaro Prism"
   server.registerTool(
     "video_remake",
     {
       title: "Video Remake",
       description:
-        "Video Remake: the way to edit, modify, restyle or remake a video " + (wave ? "(normally 4–30 s, Wave and Prime 2–45 s). " : "(a 4–30 s clip). ") +
-        "It keeps the clip's motion, camera, timing and sound and changes what you ask: the cast, a prop, the place, the look or the art style. " +
-        "A prompt alone is enough (`post_prompt`, with `roles: []`); to replace people, pets, products and/or the place, give each role the user's reference images. " +
-        "Or pass loose reference images (`reference_image_urls`, with `roles: []`); `post_prompt` may say who or what each one replaces: Nodaro works out the roles, guesses the ones you left unsaid, and shows them with the price. " +
-        "Also the way to do motion transfer / motion control: it keeps a clip's motion and puts your own cast into it (give each role images of who or what takes its place). " +
-        "Each role names a subject (or the setting) in the video and takes 0–3 images of ONE subject or place; a role with none stays as in the video. " +
-        "By default each person, pet and product's pictures are prepared first (extra credits, about a minute; prepare_references: false skips it). " +
+        "Video Remake: the way to edit, modify, restyle or remake a video " + (wave ? "(normally 4–30 s, " + waveNames + " 2–45 s). " : "(a 4–30 s clip). ") +
+        "Keep motion, camera, timing and sound while changing cast, props, locations or art style. " +
+        "A prompt alone is enough (`post_prompt` with `roles: []`). For motion transfer / motion control, supply your own cast. " +
+        "Each person, pet, product or location role takes 0–3 images of one subject or place. No images keeps the original. " +
+        "Or pass `reference_image_urls` with `roles: []`. Describe replacements in `post_prompt`. Review the inferred roles with the quote. " +
+        "Preparing person, pet and product references costs extra credits and about a minute. Skip with prepare_references: false. " +
         "Without `confirm` it returns the PRICE QUOTE only (nothing is charged): show the credits to the user, and call again with `confirm: true` only once they accept. " +
         "That returns a job id: poll it with wait_for_job. `preview: true` renders 4 s first, a cheaper check of the look. " +
         "Where offered, portion_start + portion_sec run a part of the clip (a source up to 10 min), priced by its length. " +
@@ -657,7 +668,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       // takes an older client's `kling_length` as `motion_length` and ignores `face_masking`
       // (the payload is built field by field). Only the listed keys are in the tool list.
       inputSchema: z.looseObject({
-        video_url: z.string().url().describe(wave ? "Wave and Prime take 2–45 s in one take. Other engines normally take 4–30 s. For a selected part, the source can be up to 10 minutes." : "The source clip, 4–30 s (where offered: 2–30 s, longer whole, or up to 10 min with a part)."),
+        video_url: z.string().url().describe(wave ? waveNames + (prime ? " take" : " takes") + " 2–45 s in one take. Other engines normally take 4–30 s. For a selected part, the source can be up to 10 minutes." : "The source clip, 4–30 s (where offered: 2–30 s, longer whole, or up to 10 min with a part)."),
         roles: z
           .array(
             z.discriminatedUnion("kind", [
@@ -788,7 +799,12 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args) => {
+    async (input) => {
+      // Pin the selection before planning, quoting or confirming. A different engine keeps its own defaults.
+      const draft = input.draft === true || input.quality === "draft"
+      const start = input.clip_kind === "previz" || draft ? undefined : videoRemakeSizes?.start
+      const useStart = start && (input.engine === undefined || input.engine === start.engine)
+      const args = useStart ? { ...input, engine: start.engine, style: input.style ?? start.style } : input
       // A choice: sent as it is (a Flash choice the route admits only where offered: flash_not_offered otherwise);
       // every rule here reads its engine.
       const choice = videoRemakeChoiceFrom(args.engine)
@@ -966,7 +982,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
               // May be left out: the images alone are enough (the engine then places each by what it shows).
               ...(args.post_prompt !== undefined ? { prompt: args.post_prompt } : {}),
               images: sent,
-              ...(engine !== undefined ? { engine } : {}),
+              ...(engine !== undefined ? { engine } : draft ? { engine: CAST_SWAP_ENGINE_WHEN_OMITTED } : {}),
               ...(body.roles.length > 0 ? { roles: body.roles } : {}),
               ...(body.references !== undefined ? { references: body.references } : {}),
               ...(args.preview !== undefined ? { preview: args.preview } : {}),
@@ -1114,6 +1130,9 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
                 args.quality === "full"
                 ? ' quality: "full" is not available for this call: this quote is the default way of making the size.'
                 : ""
+        const pinned = useStart && !plannedAnswer && !quoteFor && (input.engine === undefined || input.style === undefined)
+          ? { ...args, confirm: true, ...(motionRoute?.token ? { motion_route_token: motionRoute.token } : {}) }
+          : undefined
         const imageStyle = customImage !== undefined ? " The image's style is read when the run is confirmed; the price does not depend on it." : ""
         return {
           content: [
@@ -1126,7 +1145,9 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
                   quoteFor?.next ??
                   (plannedAnswer
                     ? "show them which image replaces whom, and once they accept call video_remake again with the returned `arguments` (the planned roles and post_prompt, no reference_image_urls, confirm: true)."
-                    : "call video_remake again with the same arguments and confirm: true once they accept.")
+                    : pinned
+                      ? "once they accept, call video_remake with the returned arguments to keep the quoted engine and style."
+                      : "call video_remake again with the same arguments and confirm: true once they accept.")
                 }${routeRun}`,
             },
           ],
@@ -1148,6 +1169,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
             ...(motionRoute !== undefined ? { motionRoute } : {}),
             confirmed: false,
             ...(plannedAnswer ? { planned: plannedAnswer.planned, arguments: plannedAnswer.arguments } : {}),
+            ...(pinned ? { arguments: pinned } : {}),
             ...(intentMismatch ? { intent: { code: intentMismatch.code, meaning: intentMismatch.meaning } } : {}),
             ...unitFields(),
           },

@@ -15,6 +15,8 @@ import {
   LAYER_SPLIT_MODELS,
   LAYER_SPLIT_NB3_DEFAULT_RESOLUTION,
   LAYER_SPLIT_NB3_HOLD_IMAGES,
+  LAYER_SPLIT_NB3_LAYERS,
+  LAYER_SPLIT_NB3_LAYER_PROMPTS,
   LAYER_SPLIT_NB3_RESOLUTIONS,
   LAYER_SPLIT_PROMPT_MAX,
   LAYER_SPLIT_SIZES,
@@ -42,12 +44,12 @@ export function splitIntoLayersDescription(nodeType: string): string {
     `\`size\` is each image's pixel budget (\`${LAYER_SPLIT_DEFAULT_SIZE}\` default, about one megapixel; \`auto\` keeps the picture's own size, 1K–2K). ` +
     "`prompt` names what to separate (`<bbox>x1 y1 x2 y2</bbox>` marks, 0–1000, allowed); empty, the main elements are found automatically. " +
     "Returns a job_id; read `get_job` / `wait_for_job` `outputData`: `{ imageUrl, layers, layerCount, layersNotSaved, layerData: [{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }] }` — " +
-    "`imageUrl` the base (opaque PNG), `layers` each layer's PNG bottom to top, `layerData` in the same order (`baseUrl`: the base it was cut from). `zIndex` 1 sits on the base, higher is drawn above; " +
+    "`imageUrl` the base (an opaque PNG; on nano-banana-3 usually a JPEG), `layers` each layer's PNG bottom to top, `layerData` in the same order (`baseUrl`: the base it was cut from). `zIndex` 1 sits on the base, higher is drawn above; " +
     "`box` `{ x1, y1, x2, y2 }` is where the layer sits on the base, in the BASE's pixels (`boxNormalized`: the same on a 0–1000 scale); " +
     "`width`/`height` are the layer file's own pixels — a layer is cropped to its element, so scale it to its `box` to put it back. No element found: the base only. " +
     `Price (default run, ${layers.default} layers at ${LAYER_SPLIT_DEFAULT_SIZE}): ${creditHint(nodeType)}. ` +
     "A run holds the price of max_layers + 1 images at its size (2K and auto above 1K and 1.5K) and is charged only for the images it returns. " +
-    `\`model\` nano-banana-3 (default seedream-5.5, all above): \`resolution\` replaces max_layers and size; it picks the layer count, every layer is full-canvas (\`box\` the whole picture, no name), charged per image returned, at most ${LAYER_SPLIT_NB3_HOLD_IMAGES}.`
+    `\`model\` nano-banana-3 (default seedream-5.5, all above): \`resolution\` replaces max_layers and size; \`num_layers\` or \`layer_prompts\` fix the layer count, else it picks; every layer is full-canvas (\`box\` the whole picture, no name), charged per image returned, at most that count (else ${LAYER_SPLIT_NB3_HOLD_IMAGES}).`
   )
 }
 
@@ -67,6 +69,16 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         prompt: z.string().max(LAYER_SPLIT_PROMPT_MAX).optional().describe("What to separate."),
         model: z.enum(LAYER_SPLIT_MODELS).optional().describe("Default seedream-5.5."),
         resolution: z.enum(LAYER_SPLIT_NB3_RESOLUTIONS).optional().describe(`nano-banana-3 only. Default ${LAYER_SPLIT_NB3_DEFAULT_RESOLUTION}.`),
+        num_layers: z
+          .union([z.number().int().min(LAYER_SPLIT_NB3_LAYERS.min).max(LAYER_SPLIT_NB3_LAYERS.max), z.literal("auto")])
+          .optional()
+          .describe("nano-banana-3 only: layers with the background. Default auto."),
+        layer_prompts: z
+          .array(z.string().min(1).max(LAYER_SPLIT_NB3_LAYER_PROMPTS.maxChars))
+          .min(LAYER_SPLIT_NB3_LAYER_PROMPTS.min)
+          .max(LAYER_SPLIT_NB3_LAYER_PROMPTS.max)
+          .optional()
+          .describe("nano-banana-3 only: one per layer, background first; num_layers auto or their count."),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -90,6 +102,8 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         ...(args.size ? { size: args.size } : {}),
         ...(args.model ? { provider: args.model } : {}),
         ...(args.resolution ? { resolution: args.resolution } : {}),
+        ...(args.num_layers !== undefined ? { numLayers: args.num_layers } : {}),
+        ...(args.layer_prompts ? { layerPrompts: args.layer_prompts } : {}),
         ...(prompt ? { prompt } : {}),
         mcp_client: session.clientName,
         userId: session.userId,

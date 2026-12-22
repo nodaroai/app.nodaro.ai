@@ -53,6 +53,8 @@ export {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS,
   SEEDANCE_EXTEND_RATE_SECONDS,
+  SEEDANCE_EXTEND_RATE_SECONDS_BY_PROVIDER,
+  seedanceExtendRateSeconds,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDER,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
@@ -117,9 +119,9 @@ export function extendSourceEstimateSec(
 
 /** What one sent-priced Extend Video run (Seedance 2.5 / 2.5 Flash Extend) is priced at: the rate row, and how many of it. */
 export interface SeedanceExtendPrice {
-  /** The rate row (`<provider>:<resolution>:per-2s`). */
+  /** The rate row (`<provider>:<resolution>:per-2s`; Seedance 2.6 Flash Extend's `per-2000s`). */
   readonly rateId: string
-  /** The rate row's units: (seconds sent + seconds added) ÷ 2. */
+  /** The rate row's units: (seconds sent + seconds added) ÷ the seconds the row prices (`seedanceExtendRateSeconds`). */
   readonly units: number
   /** The seconds of the source sent. */
   readonly sentSec: number

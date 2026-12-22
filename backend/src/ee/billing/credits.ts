@@ -866,6 +866,23 @@ const MUSE_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
 }
 
 /**
+ * Seedance 2.6 Flash Extend's rate rows (decided 2026-12-21; served only by a
+ * route): Seedance 2.5 Flash Extend's rule — the run's seconds sent and added
+ * — at Seedance 2.6 Flash's own reference-video rate per exact second (25.7045
+ * credits a second at 720p, 51.485 at 1080p). The rates are not whole
+ * credits, so each row is the price of 2,000 seconds (`seedanceExtendRateSeconds`)
+ * and a run is the row × its seconds ÷ 2,000, rounded up once: +8 s on a 10 s
+ * tail at 720p is ceil(18 × 25.7045) = 463. A run never bills under
+ * ceil(5/3 × the seconds added) (`refVideoMinBilledSec`, in
+ * `seedanceExtendUnits`). 720p and 1080p, the sizes Flash renders; the same
+ * figures as Flash's reference-video rate rows below.
+ */
+const SEEDANCE_26_FLASH_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
+  "seedance-2-6-flash-extend:720p:per-2000s": 51409,
+  "seedance-2-6-flash-extend:1080p:per-2000s": 102970,
+}
+
+/**
  * Seedance 2.5 Extend's earlier per-length rows, `seedance-2-5-extend:<N>s:<res>`
  * (N = each length the catalog offers, 4–30 s, at 480p / 720p / 1080p). No run
  * of ours is priced on them, but a client built on an earlier `@nodaro/shared`
@@ -1050,6 +1067,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedream-5-pro": 18,           // (basic / 1K default)
   "seedream-5-pro:high": 60,      // high / 2K
   "seedream-5-flash": 10,         // 1K / 2K flat (KIE size lever, no composites)
+  "muse-image-2": 2,              // 1K / 2K flat, references free (served only by a route, decided 2026-12-21)
   // MiniMax H3 Image: by size (1K and 2K the same) and, on an edit, by
   // reference image, both ids (see minimax-h3-image-pricing.ts).
   ...minimaxH3ImageStaticCosts(),
@@ -1139,6 +1157,12 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "nodaro-image-upscale:4K": 10,        // up to 16,777,216 px (4096²)
   "nodaro-image-upscale:8K": 30,        // up to 67,108,864 px (8192²)
   "nodaro-image-upscale": 30,           // the hold
+  // Nano Banana 3 Upscale — by its target size (`targetResolution`, 2K by
+  // default), the same as Nano Banana 3's own rows at those sizes (decided
+  // 2026-12-19). Written to model_pricing by migration 981.
+  "nano-banana-3-upscale": 22,          // 2K default
+  "nano-banana-3-upscale:4K": 31,
+  "nano-banana-3-upscale:8K": 61,
   // Grok Imagine 2 task-chained ops (prior grok-2 task_id, not an image URL)
   "grok-2-edit": 10,
   "grok-2-i2i": 10, // segment(free) + edit chain — same provider cost as t2i              // prompt/region edit ($0.02)
@@ -1179,6 +1203,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedream-5-pro-i2i": 19,       // (basic / 1K default)
   "seedream-5-pro-i2i:high": 60,  // high / 2K
   "seedream-5-flash-i2i": 10,     // 1K / 2K flat (KIE size lever, no composites)
+  "muse-image-2-i2i": 2,          // 1K / 2K flat, input images free (served only by a route, decided 2026-12-21)
   // ── Video Generation (I2V / T2V) ──
   "minimax": 143,                 // (6s, 1080p)
   // `veo3` (VEO 3.1 Quality) and `veo3.1` (VEO 3.1 Fast) were retired by KIE on
@@ -1696,6 +1721,96 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-5-flash:28s:720p-ref": 1790,
   "seedance-2-5-flash:29s:720p-ref": 1850,
   "seedance-2-5-flash:30s:720p-ref": 1920,
+  // ── Seedance 2.6 and 2.6 Flash — served only by a route (catalog `routeOnly`, decided 2026-12-21) ──
+  // One row per second, 4-30s, at each size each model renders: seconds × the
+  // model's credits a second, rounded UP to a whole credit. Seedance 2.6:
+  // 107.5 / 264.5 / 429.5 a second at 720p / 1080p / 4K; Flash: 43.15 / 86.5
+  // at 720p / 1080p. A run with a reference video is priced per exact BILLED
+  // second (decided 2026-12-21: 2.6 64.3175 / 159.1235 / 264.3145; Flash
+  // 25.7045 / 51.485), input + output seconds, never under ceil(5/3 × output)
+  // (`refVideoMinBilledSec`): seedance2RefVideoBaseCredits reads the
+  // `<model>:<res>-ref:per-2000s` row, the price of 2,000 billed seconds (the
+  // rates are not whole credits), × the billed seconds ÷ 2,000, rounded up
+  // once. The `<N>s:<res>-ref` twins are the run ids, each ceil(N × that rate).
+  // The bare ids are the default render (8s 720p). Change these only with
+  // their model_pricing migration.
+  "seedance-2-6:720p-ref:per-2000s": 128635,
+  "seedance-2-6:1080p-ref:per-2000s": 318247,
+  "seedance-2-6:4k-ref:per-2000s": 528629,
+  "seedance-2-6-flash:720p-ref:per-2000s": 51409,
+  "seedance-2-6-flash:1080p-ref:per-2000s": 102970,
+  "seedance-2-6": 860,
+  // seedance-2-6 720p no video ref
+  "seedance-2-6:4s:720p": 430, "seedance-2-6:5s:720p": 538, "seedance-2-6:6s:720p": 645, "seedance-2-6:7s:720p": 753, "seedance-2-6:8s:720p": 860,
+  "seedance-2-6:9s:720p": 968, "seedance-2-6:10s:720p": 1075, "seedance-2-6:11s:720p": 1183, "seedance-2-6:12s:720p": 1290, "seedance-2-6:13s:720p": 1398,
+  "seedance-2-6:14s:720p": 1505, "seedance-2-6:15s:720p": 1613, "seedance-2-6:16s:720p": 1720, "seedance-2-6:17s:720p": 1828, "seedance-2-6:18s:720p": 1935,
+  "seedance-2-6:19s:720p": 2043, "seedance-2-6:20s:720p": 2150, "seedance-2-6:21s:720p": 2258, "seedance-2-6:22s:720p": 2365, "seedance-2-6:23s:720p": 2473,
+  "seedance-2-6:24s:720p": 2580, "seedance-2-6:25s:720p": 2688, "seedance-2-6:26s:720p": 2795, "seedance-2-6:27s:720p": 2903, "seedance-2-6:28s:720p": 3010,
+  "seedance-2-6:29s:720p": 3118, "seedance-2-6:30s:720p": 3225,
+  // seedance-2-6 720p with video ref, per billed second
+  "seedance-2-6:4s:720p-ref": 258, "seedance-2-6:5s:720p-ref": 322, "seedance-2-6:6s:720p-ref": 386, "seedance-2-6:7s:720p-ref": 451, "seedance-2-6:8s:720p-ref": 515,
+  "seedance-2-6:9s:720p-ref": 579, "seedance-2-6:10s:720p-ref": 644, "seedance-2-6:11s:720p-ref": 708, "seedance-2-6:12s:720p-ref": 772, "seedance-2-6:13s:720p-ref": 837,
+  "seedance-2-6:14s:720p-ref": 901, "seedance-2-6:15s:720p-ref": 965, "seedance-2-6:16s:720p-ref": 1030, "seedance-2-6:17s:720p-ref": 1094, "seedance-2-6:18s:720p-ref": 1158,
+  "seedance-2-6:19s:720p-ref": 1223, "seedance-2-6:20s:720p-ref": 1287, "seedance-2-6:21s:720p-ref": 1351, "seedance-2-6:22s:720p-ref": 1415, "seedance-2-6:23s:720p-ref": 1480,
+  "seedance-2-6:24s:720p-ref": 1544, "seedance-2-6:25s:720p-ref": 1608, "seedance-2-6:26s:720p-ref": 1673, "seedance-2-6:27s:720p-ref": 1737, "seedance-2-6:28s:720p-ref": 1801,
+  "seedance-2-6:29s:720p-ref": 1866, "seedance-2-6:30s:720p-ref": 1930,
+  // seedance-2-6 1080p no video ref
+  "seedance-2-6:4s:1080p": 1058, "seedance-2-6:5s:1080p": 1323, "seedance-2-6:6s:1080p": 1587, "seedance-2-6:7s:1080p": 1852, "seedance-2-6:8s:1080p": 2116,
+  "seedance-2-6:9s:1080p": 2381, "seedance-2-6:10s:1080p": 2645, "seedance-2-6:11s:1080p": 2910, "seedance-2-6:12s:1080p": 3174, "seedance-2-6:13s:1080p": 3439,
+  "seedance-2-6:14s:1080p": 3703, "seedance-2-6:15s:1080p": 3968, "seedance-2-6:16s:1080p": 4232, "seedance-2-6:17s:1080p": 4497, "seedance-2-6:18s:1080p": 4761,
+  "seedance-2-6:19s:1080p": 5026, "seedance-2-6:20s:1080p": 5290, "seedance-2-6:21s:1080p": 5555, "seedance-2-6:22s:1080p": 5819, "seedance-2-6:23s:1080p": 6084,
+  "seedance-2-6:24s:1080p": 6348, "seedance-2-6:25s:1080p": 6613, "seedance-2-6:26s:1080p": 6877, "seedance-2-6:27s:1080p": 7142, "seedance-2-6:28s:1080p": 7406,
+  "seedance-2-6:29s:1080p": 7671, "seedance-2-6:30s:1080p": 7935,
+  // seedance-2-6 1080p with video ref, per billed second
+  "seedance-2-6:4s:1080p-ref": 637, "seedance-2-6:5s:1080p-ref": 796, "seedance-2-6:6s:1080p-ref": 955, "seedance-2-6:7s:1080p-ref": 1114, "seedance-2-6:8s:1080p-ref": 1273,
+  "seedance-2-6:9s:1080p-ref": 1433, "seedance-2-6:10s:1080p-ref": 1592, "seedance-2-6:11s:1080p-ref": 1751, "seedance-2-6:12s:1080p-ref": 1910, "seedance-2-6:13s:1080p-ref": 2069,
+  "seedance-2-6:14s:1080p-ref": 2228, "seedance-2-6:15s:1080p-ref": 2387, "seedance-2-6:16s:1080p-ref": 2546, "seedance-2-6:17s:1080p-ref": 2706, "seedance-2-6:18s:1080p-ref": 2865,
+  "seedance-2-6:19s:1080p-ref": 3024, "seedance-2-6:20s:1080p-ref": 3183, "seedance-2-6:21s:1080p-ref": 3342, "seedance-2-6:22s:1080p-ref": 3501, "seedance-2-6:23s:1080p-ref": 3660,
+  "seedance-2-6:24s:1080p-ref": 3819, "seedance-2-6:25s:1080p-ref": 3979, "seedance-2-6:26s:1080p-ref": 4138, "seedance-2-6:27s:1080p-ref": 4297, "seedance-2-6:28s:1080p-ref": 4456,
+  "seedance-2-6:29s:1080p-ref": 4615, "seedance-2-6:30s:1080p-ref": 4774,
+  // seedance-2-6 4k no video ref
+  "seedance-2-6:4s:4k": 1718, "seedance-2-6:5s:4k": 2148, "seedance-2-6:6s:4k": 2577, "seedance-2-6:7s:4k": 3007, "seedance-2-6:8s:4k": 3436,
+  "seedance-2-6:9s:4k": 3866, "seedance-2-6:10s:4k": 4295, "seedance-2-6:11s:4k": 4725, "seedance-2-6:12s:4k": 5154, "seedance-2-6:13s:4k": 5584,
+  "seedance-2-6:14s:4k": 6013, "seedance-2-6:15s:4k": 6443, "seedance-2-6:16s:4k": 6872, "seedance-2-6:17s:4k": 7302, "seedance-2-6:18s:4k": 7731,
+  "seedance-2-6:19s:4k": 8161, "seedance-2-6:20s:4k": 8590, "seedance-2-6:21s:4k": 9020, "seedance-2-6:22s:4k": 9449, "seedance-2-6:23s:4k": 9879,
+  "seedance-2-6:24s:4k": 10308, "seedance-2-6:25s:4k": 10738, "seedance-2-6:26s:4k": 11167, "seedance-2-6:27s:4k": 11597, "seedance-2-6:28s:4k": 12026,
+  "seedance-2-6:29s:4k": 12456, "seedance-2-6:30s:4k": 12885,
+  // seedance-2-6 4k with video ref, per billed second
+  "seedance-2-6:4s:4k-ref": 1058, "seedance-2-6:5s:4k-ref": 1322, "seedance-2-6:6s:4k-ref": 1586, "seedance-2-6:7s:4k-ref": 1851, "seedance-2-6:8s:4k-ref": 2115,
+  "seedance-2-6:9s:4k-ref": 2379, "seedance-2-6:10s:4k-ref": 2644, "seedance-2-6:11s:4k-ref": 2908, "seedance-2-6:12s:4k-ref": 3172, "seedance-2-6:13s:4k-ref": 3437,
+  "seedance-2-6:14s:4k-ref": 3701, "seedance-2-6:15s:4k-ref": 3965, "seedance-2-6:16s:4k-ref": 4230, "seedance-2-6:17s:4k-ref": 4494, "seedance-2-6:18s:4k-ref": 4758,
+  "seedance-2-6:19s:4k-ref": 5022, "seedance-2-6:20s:4k-ref": 5287, "seedance-2-6:21s:4k-ref": 5551, "seedance-2-6:22s:4k-ref": 5815, "seedance-2-6:23s:4k-ref": 6080,
+  "seedance-2-6:24s:4k-ref": 6344, "seedance-2-6:25s:4k-ref": 6608, "seedance-2-6:26s:4k-ref": 6873, "seedance-2-6:27s:4k-ref": 7137, "seedance-2-6:28s:4k-ref": 7401,
+  "seedance-2-6:29s:4k-ref": 7666, "seedance-2-6:30s:4k-ref": 7930,
+  "seedance-2-6-flash": 346,
+  // seedance-2-6-flash 720p no video ref
+  "seedance-2-6-flash:4s:720p": 173, "seedance-2-6-flash:5s:720p": 216, "seedance-2-6-flash:6s:720p": 259, "seedance-2-6-flash:7s:720p": 303, "seedance-2-6-flash:8s:720p": 346,
+  "seedance-2-6-flash:9s:720p": 389, "seedance-2-6-flash:10s:720p": 432, "seedance-2-6-flash:11s:720p": 475, "seedance-2-6-flash:12s:720p": 518, "seedance-2-6-flash:13s:720p": 561,
+  "seedance-2-6-flash:14s:720p": 605, "seedance-2-6-flash:15s:720p": 648, "seedance-2-6-flash:16s:720p": 691, "seedance-2-6-flash:17s:720p": 734, "seedance-2-6-flash:18s:720p": 777,
+  "seedance-2-6-flash:19s:720p": 820, "seedance-2-6-flash:20s:720p": 863, "seedance-2-6-flash:21s:720p": 907, "seedance-2-6-flash:22s:720p": 950, "seedance-2-6-flash:23s:720p": 993,
+  "seedance-2-6-flash:24s:720p": 1036, "seedance-2-6-flash:25s:720p": 1079, "seedance-2-6-flash:26s:720p": 1122, "seedance-2-6-flash:27s:720p": 1166, "seedance-2-6-flash:28s:720p": 1209,
+  "seedance-2-6-flash:29s:720p": 1252, "seedance-2-6-flash:30s:720p": 1295,
+  // seedance-2-6-flash 720p with video ref, per billed second
+  "seedance-2-6-flash:4s:720p-ref": 103, "seedance-2-6-flash:5s:720p-ref": 129, "seedance-2-6-flash:6s:720p-ref": 155, "seedance-2-6-flash:7s:720p-ref": 180, "seedance-2-6-flash:8s:720p-ref": 206,
+  "seedance-2-6-flash:9s:720p-ref": 232, "seedance-2-6-flash:10s:720p-ref": 258, "seedance-2-6-flash:11s:720p-ref": 283, "seedance-2-6-flash:12s:720p-ref": 309, "seedance-2-6-flash:13s:720p-ref": 335,
+  "seedance-2-6-flash:14s:720p-ref": 360, "seedance-2-6-flash:15s:720p-ref": 386, "seedance-2-6-flash:16s:720p-ref": 412, "seedance-2-6-flash:17s:720p-ref": 437, "seedance-2-6-flash:18s:720p-ref": 463,
+  "seedance-2-6-flash:19s:720p-ref": 489, "seedance-2-6-flash:20s:720p-ref": 515, "seedance-2-6-flash:21s:720p-ref": 540, "seedance-2-6-flash:22s:720p-ref": 566, "seedance-2-6-flash:23s:720p-ref": 592,
+  "seedance-2-6-flash:24s:720p-ref": 617, "seedance-2-6-flash:25s:720p-ref": 643, "seedance-2-6-flash:26s:720p-ref": 669, "seedance-2-6-flash:27s:720p-ref": 695, "seedance-2-6-flash:28s:720p-ref": 720,
+  "seedance-2-6-flash:29s:720p-ref": 746, "seedance-2-6-flash:30s:720p-ref": 772,
+  // seedance-2-6-flash 1080p no video ref
+  "seedance-2-6-flash:4s:1080p": 346, "seedance-2-6-flash:5s:1080p": 433, "seedance-2-6-flash:6s:1080p": 519, "seedance-2-6-flash:7s:1080p": 606, "seedance-2-6-flash:8s:1080p": 692,
+  "seedance-2-6-flash:9s:1080p": 779, "seedance-2-6-flash:10s:1080p": 865, "seedance-2-6-flash:11s:1080p": 952, "seedance-2-6-flash:12s:1080p": 1038, "seedance-2-6-flash:13s:1080p": 1125,
+  "seedance-2-6-flash:14s:1080p": 1211, "seedance-2-6-flash:15s:1080p": 1298, "seedance-2-6-flash:16s:1080p": 1384, "seedance-2-6-flash:17s:1080p": 1471, "seedance-2-6-flash:18s:1080p": 1557,
+  "seedance-2-6-flash:19s:1080p": 1644, "seedance-2-6-flash:20s:1080p": 1730, "seedance-2-6-flash:21s:1080p": 1817, "seedance-2-6-flash:22s:1080p": 1903, "seedance-2-6-flash:23s:1080p": 1990,
+  "seedance-2-6-flash:24s:1080p": 2076, "seedance-2-6-flash:25s:1080p": 2163, "seedance-2-6-flash:26s:1080p": 2249, "seedance-2-6-flash:27s:1080p": 2336, "seedance-2-6-flash:28s:1080p": 2422,
+  "seedance-2-6-flash:29s:1080p": 2509, "seedance-2-6-flash:30s:1080p": 2595,
+  // seedance-2-6-flash 1080p with video ref, per billed second
+  "seedance-2-6-flash:4s:1080p-ref": 206, "seedance-2-6-flash:5s:1080p-ref": 258, "seedance-2-6-flash:6s:1080p-ref": 309, "seedance-2-6-flash:7s:1080p-ref": 361, "seedance-2-6-flash:8s:1080p-ref": 412,
+  "seedance-2-6-flash:9s:1080p-ref": 464, "seedance-2-6-flash:10s:1080p-ref": 515, "seedance-2-6-flash:11s:1080p-ref": 567, "seedance-2-6-flash:12s:1080p-ref": 618, "seedance-2-6-flash:13s:1080p-ref": 670,
+  "seedance-2-6-flash:14s:1080p-ref": 721, "seedance-2-6-flash:15s:1080p-ref": 773, "seedance-2-6-flash:16s:1080p-ref": 824, "seedance-2-6-flash:17s:1080p-ref": 876, "seedance-2-6-flash:18s:1080p-ref": 927,
+  "seedance-2-6-flash:19s:1080p-ref": 979, "seedance-2-6-flash:20s:1080p-ref": 1030, "seedance-2-6-flash:21s:1080p-ref": 1082, "seedance-2-6-flash:22s:1080p-ref": 1133, "seedance-2-6-flash:23s:1080p-ref": 1185,
+  "seedance-2-6-flash:24s:1080p-ref": 1236, "seedance-2-6-flash:25s:1080p-ref": 1288, "seedance-2-6-flash:26s:1080p-ref": 1339, "seedance-2-6-flash:27s:1080p-ref": 1391, "seedance-2-6-flash:28s:1080p-ref": 1442,
+  "seedance-2-6-flash:29s:1080p-ref": 1494, "seedance-2-6-flash:30s:1080p-ref": 1545,
   // ── Seedance 2.5 HD (from draft) — the 1080p finalize of a Seedance 2.5 draft
   // (its 4K finish follows these rows) ──
   // Per-second rows over the draft's OUTPUT length (4-30s), same conversion
@@ -2845,6 +2960,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   ...SEEDANCE_25_FLASH_EXTEND_RATE_ROWS,
   ...HAPPYWAN_EXTEND_RATE_ROWS,
   ...MUSE_EXTEND_RATE_ROWS,
+  ...SEEDANCE_26_FLASH_EXTEND_RATE_ROWS,
   ...GEMINI_OMNI_EXTEND_RATE_ROWS,
   // ── Seedance 2.0 Extend — one row per second added (4–15s) × resolution,
   //    held to the seedance-2 reference-video price the same way. ──

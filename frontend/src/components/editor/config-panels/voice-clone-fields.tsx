@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "sonner"
-import { StorageExceededError, uploadAudio, voiceCloneConsentApi } from "@/lib/api"
+import { uploadRefusalText, uploadAudio, voiceCloneConsentApi } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { useT } from "@/lib/i18n"
 import { dialogueTakesReplica, replicaConsentIsYours } from "@/lib/dialogue-direction"
@@ -171,7 +171,7 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
       const { url } = await uploadAudio(file)
       onChange(withRecording(replica, which, url))
     } catch (err) {
-      setError(withWalletNote(err, err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed")))
+      setError(withWalletNote(err, uploadRefusalText(err) ?? t("audiocfg.cloneUploadFailed")))
     } finally {
       setBusy(null)
     }

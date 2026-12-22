@@ -95,6 +95,7 @@ const FREE: ReadonlyMap<string, string> = new Map([
   ["cancelJob", "stops a job"],
   ["discardWorkflowExecution", "stops a run"],
   ["uploadFile", "uploads the person's own file"],
+  ["uploadFailureText", "words a failed upload; sends nothing"],
   ["saveCharacter", "saves an entity row"],
   ["saveCreature", "saves an entity row"],
   ["saveFace", "saves an entity row"],

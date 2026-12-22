@@ -40,6 +40,14 @@ export const queryKeys = {
     seedanceRef: (quoteKey: string) => ["credits", "seedance-ref", quoteKey] as const,
   },
 
+  // What this deployment's uploads take (GET /v1/uploads/limits): the same
+  // for every caller, so not scoped by user.
+  uploads: {
+    limits: () => ["uploads", "limits"] as const,
+    // When the limits last could not be read (a time): uploads go unchecked for a while after.
+    limitsFailedAt: () => ["uploads", "limits-failed-at"] as const,
+  },
+
   // Billing
   billing: {
     all: ["billing"] as const,

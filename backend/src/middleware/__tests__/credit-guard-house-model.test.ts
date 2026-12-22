@@ -40,7 +40,8 @@ vi.mock("@nodaro/shared/model-catalog", async (importOriginal) => {
 import { creditGuard } from "../credit-guard.js"
 import { modelRestrictionConfigured } from "../../lib/surface-deny.js"
 import { setPluginServices } from "../../lib/private-plugins/services-registry.js"
-import type { PluginHouseModelsService } from "../../lib/private-plugins/types.js"
+import type { PluginAlternateRoutesService, PluginHouseModelsService } from "../../lib/private-plugins/types.js"
+import { routeServingEveryRouteOnlyModel } from "../../__tests__/helpers/route-only-fixture.js"
 import { ownLabelModelIds, resetOwnLabelModelIdsForTests } from "../../lib/house-models-served.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
@@ -130,8 +131,12 @@ describe("the house rule withholds only the house model", () => {
   })
 
   it("an install that serves every house model reads no body and never asks runModel", async () => {
-    // Every own-label model: the fixture and the shipped catalog's own.
-    serving([...ownLabelModelIds()])
+    // Every own-label model, the fixture and the shipped catalog's own, and every model served
+    // only by a route (the house rule's plugin-only models, `pluginOnlyModelIds`).
+    setPluginServices({
+      houseModels: { ids: () => [...ownLabelModelIds()], plan: () => ({ providerCostUsd: 0 }), start: async () => ({ taskRef: "r" }), poll: async () => ({ state: "running" }) },
+      alternateRoutes: routeServingEveryRouteOnlyModel() as unknown as PluginAlternateRoutesService,
+    })
     const res = await post({ model: "house-fixture" })
     expect(res.statusCode).toBe(200)
     expect(runModel).not.toHaveBeenCalled()

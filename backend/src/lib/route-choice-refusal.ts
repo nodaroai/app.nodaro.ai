@@ -41,6 +41,7 @@ import {
   routeChoiceAskOf,
   routeChoiceRunModelOfNode,
   routeChoiceWiringOfNode,
+  wiringSendsPicture,
   routedPriceHeadOf,
   routeOnlyModelIds,
   routeRequestVoiced,
@@ -54,7 +55,7 @@ import { imageFormatInputOf, resolveNormalizedImageGen } from "@nodaro/shared/cr
 import { videoRunsHdr } from "@nodaro/shared/models"
 import { SETTINGS_INPUT_CONSUMERS, withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
 import { routeChoicesNow, type RouteChoicesNow } from "./route-choices.js"
-import { routeOnlyHoldRefusal } from "./route-only-gate.js"
+import { routeOnlyHoldRefusal, type RouteOnlySendMedia } from "./route-only-gate.js"
 import { videoNodeRunOf, type VideoNodeRun } from "./video-run-levers.js"
 import { hiddenChoiceRefusal, replyIfRouteRefused, type RouteCannotTakeRequestError } from "./video-route-refusal.js"
 
@@ -86,7 +87,12 @@ function nodeAsRun(node: GraphNode, graph: RouteChoiceGraph): NodeAsRun | null {
   const edges = (graph.edges ?? []).flatMap((e) => (typeof e.target === "string" ? [{ source: e.source ?? undefined, target: e.target, targetHandle: e.targetHandle ?? null }] : []))
   const data = (withWiredSettings({ id: node.id, type, data: node.data ?? {} }, graph.nodes, edges).data ?? {}) as Record<string, unknown>
   const wiring = routeChoiceWiringOfNode({ id: node.id, type, data }, edges, ids)
-  const run = videoNodeRunOf(type, data, { hasStartFrame: wiring.firstFrame === true, hasEndFrame: wiring.lastFrame === true, hasImageRefs: (wiring.referenceImages ?? 0) > 0 })
+  const run = videoNodeRunOf(type, data, {
+    hasStartFrame: wiring.firstFrame === true,
+    hasEndFrame: wiring.lastFrame === true,
+    hasImageRefs: (wiring.referenceImages ?? 0) > 0,
+    sendsPicture: wiringSendsPicture(wiring),
+  })
   return { id: node.id, type, data, edges, wiring, run }
 }
 
@@ -102,17 +108,18 @@ export function nodeRunRouteChoiceAsk(node: GraphNode, graph: RouteChoiceGraph):
   const model = routedPriceHeadOf(run.provider)?.model
   if (!model) return null
   const levers = run.levers
+  // The frames as the run seats them (a lone end frame moves to the start on a model that takes none alone).
+  const seated = { ...wiring, firstFrame: run.startFrame, lastFrame: run.endFrame }
   return {
     model,
     ask: routeChoiceAskOf({
       model,
       lane: run.jobType,
-      // The frames as the run seats them (a lone end frame moves to the start on a model that takes none alone).
-      wiring: { ...wiring, firstFrame: run.startFrame, lastFrame: run.endFrame },
+      wiring: seated,
       referenceTaskType: levers.referenceTaskType,
       draft: levers.draft,
       voiced: routeRequestVoiced(data),
-      settings: nodeRouteRequestSettings(model, { ...levers, dialogue: data.dialogue, characterVoices: data.characterVoices }),
+      settings: nodeRouteRequestSettings(model, { ...levers, dialogue: data.dialogue, characterVoices: data.characterVoices }, wiringSendsPicture(seated)),
     }),
   }
 }
@@ -185,11 +192,23 @@ export function nodeRouteOnlyRefusal(node: GraphNode, graph: RouteChoiceGraph): 
   if (at.run) {
     // The levers its payload carries, and HDR as the payload sends it (only on a run that makes HDR).
     const input = { ...at.run.levers, ...(videoRunsHdr(model, at.data.dynamicRange) ? { dynamicRange: "hdr" } : {}) }
-    return routeOnlyHoldRefusal({ priceId: model, jobType: at.run.jobType, input })
+    return routeOnlyHoldRefusal({ priceId: model, jobType: at.run.jobType, input, media: nodeSendMedia(at) })
   }
   const imageJob = Object.hasOwn(ROUTE_ONLY_IMAGE_NODE_JOBS, at.type) ? ROUTE_ONLY_IMAGE_NODE_JOBS[at.type] : undefined
   if (!imageJob) return routeOnlyHoldRefusal({ priceId: model, jobType: at.type, input: {} })
   return routeOnlyHoldRefusal({ priceId: model, jobType: imageJob, input: imageRunInput(at, model) })
+}
+
+const listed = (v: unknown): boolean => Array.isArray(v) && v.some((u) => typeof u === "string" && u.length > 0)
+
+/** What a node's run sends to hear and to see: its seated frames, its wired references and any the node holds itself. */
+function nodeSendMedia(at: NodeAsRun): RouteOnlySendMedia {
+  const { wiring, data, run } = at
+  return {
+    audio: (wiring.referenceAudios ?? 0) > 0 || listed(data.referenceAudioUrls),
+    visual: run?.startFrame === true || run?.endFrame === true || (wiring.referenceImages ?? 0) > 0 || (wiring.referenceVideos ?? 0) > 0
+      || listed(data.referenceImageUrls) || listed(data.referenceVideoUrls),
+  }
 }
 
 /** The refusal of the first judged node of the first graph whose run of a model served only by a route its route cannot carry; null when none. Nothing is read while the catalog marks no such model. */

@@ -19,7 +19,7 @@
  * and Business) every function here leaves what it is given as it is.
  */
 import { canonicalVideoProvider, explicitFourKOf, SEEDANCE_VIDEO_EDIT_TASK_TYPE, videoToVideoProviderOf } from "@nodaro/shared/models"
-import { getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_RESOLUTION, seedanceDraftFinalizeResolutionOf, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
+import { getModel, pictureOnlyAspectRatioAt, videoRunSendsPicture, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_RESOLUTION, seedanceDraftFinalizeResolutionOf, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { uiAspectRatioFill, uiDurationFill, uiResolutionFill } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER } from "./node-default-models"
@@ -126,6 +126,12 @@ export interface RouteChoiceWiring {
   readonly referenceVideos?: number
   readonly referenceAudios?: number
   readonly keyframes?: number
+}
+
+/** Whether `wiring` sends a picture, a start or end frame or a reference image (`videoRunSendsPicture`); undefined without wiring. */
+export function wiringSendsPicture(wiring: RouteChoiceWiring | undefined): boolean | undefined {
+  if (!wiring) return undefined
+  return videoRunSendsPicture({ frame: wiring.firstFrame === true || wiring.lastFrame === true, referenceImages: wiring.referenceImages ?? 0 })
 }
 
 /** The kinds of input `wiring` carries, in the `input` setting's words. */
@@ -355,6 +361,13 @@ export interface RouteRequestSettingsInput {
   readonly voiced?: boolean
   /** The output seconds its price id names (`:8s:`), used when nothing else gives a length. */
   readonly pricedSec?: number
+  /**
+   * The request sends a picture, a start or end frame or a reference image
+   * (`videoRunSendsPicture`); undefined: not known. False moves a ratio the
+   * model renders only from a picture to the one it renders with none
+   * (`pictureOnlyAspectRatioAt`).
+   */
+  readonly pictured?: boolean
 }
 
 /** What a request asks once every unset setting is filled. */
@@ -375,8 +388,11 @@ export interface RouteRequestSettings {
  * a 4K spelling reads as `4k`; then the request's own value; then the model's
  * own default (`routeRequestDefaultsOf`). A length is the request's, else the
  * model's default, else its price id's. An extend or an edit keeps the
- * source's shape (`adaptive`). Sound is off for a voiced request, else the
- * request's own switch, else the model's default.
+ * source's shape (`adaptive`); any other request's ratio that its model
+ * renders only from a picture, on a request that sends none, is the one the
+ * model renders then (`pictureOnlyAspectRatioAt`, Seedance 2.6's 16:9). Sound is off
+ * for a voiced request, else the request's own switch, else the model's
+ * default.
  */
 export function routeRequestSettings(i: RouteRequestSettingsInput): RouteRequestSettings {
   const asks = routeRequestDefaultsOf(i.model)
@@ -384,7 +400,10 @@ export function routeRequestSettings(i: RouteRequestSettingsInput): RouteRequest
     ? SEEDANCE_DRAFT_RESOLUTION
     : soleResolutionOf(i.model) ?? explicitFourKOf(i.model, i.resolution) ?? textOf(i.resolution) ?? asks.resolution
   const durationSec = secondsOf(i.duration) ?? asks.durationSec ?? i.pricedSec
-  const aspectRatio = i.referenceTaskType === "extend" || i.referenceTaskType === "edit" ? "adaptive" : textOf(i.aspectRatio) ?? asks.aspectRatio
+  const asked = textOf(i.aspectRatio) ?? asks.aspectRatio
+  const aspectRatio = i.referenceTaskType === "extend" || i.referenceTaskType === "edit"
+    ? "adaptive"
+    : asked !== undefined ? pictureOnlyAspectRatioAt(i.model, asked, i.pictured) : undefined
   const generateAudio = i.voiced === true ? false : typeof i.generateAudio === "boolean" ? i.generateAudio : typeof i.sound === "boolean" ? i.sound : asks.sound
   return {
     ...(resolution !== undefined ? { resolution } : {}),
@@ -455,7 +474,12 @@ export function routeChoiceDefaultSec(model: string): number | undefined {
  * when unset (`uiResolutionFill`, `uiAspectRatioFill`, as the payload fills
  * them), then {@link routeRequestSettings}.
  */
-export function nodeRouteRequestSettings(model: string, data: Readonly<Record<string, unknown>>): RouteRequestSettings {
+export function nodeRouteRequestSettings(
+  model: string,
+  data: Readonly<Record<string, unknown>>,
+  /** The node's run sends a picture (`wiringSendsPicture`); undefined: its wiring is not known. */
+  pictured?: boolean,
+): RouteRequestSettings {
   return routeRequestSettings({
     model,
     resolution: data.resolution ?? uiResolutionFill(model),
@@ -467,6 +491,7 @@ export function nodeRouteRequestSettings(model: string, data: Readonly<Record<st
     referenceTaskType: data.referenceTaskType,
     voiced: routeRequestVoiced(data),
     pricedSec: routeChoiceDefaultSec(model),
+    ...(pictured !== undefined ? { pictured } : {}),
   })
 }
 
@@ -503,7 +528,7 @@ export function nodeRouteChoiceAsk(
   if (!model) return {}
   const lane = routeChoiceLaneOfNode(nodeType)
   if (nodeType !== undefined && ROUTE_CHOICE_SETTING_NODE_TYPES.has(nodeType)) {
-    return routeChoiceAskOf({ model, lane, wiring, referenceTaskType: d.referenceTaskType, draft: d.draft, voiced: routeRequestVoiced(d), settings: nodeRouteRequestSettings(model, d) })
+    return routeChoiceAskOf({ model, lane, wiring, referenceTaskType: d.referenceTaskType, draft: d.draft, voiced: routeRequestVoiced(d), settings: nodeRouteRequestSettings(model, d, wiringSendsPicture(wiring)) })
   }
   // The size its finish renders at: 1080p, or a Seedance 2.5 finish at 4K when the node asks for it (decided 2026-12-19).
   if (nodeType === "video-upscale") return { resolution: d.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? seedanceDraftFinalizeResolutionOf(d.targetResolution) : SEEDANCE_DRAFT_FINALIZE_RESOLUTION }

@@ -16,7 +16,7 @@ import { videoRefBilledDurations } from "../lib/gemini-omni-12-source.js"
 import { noteAddon, noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
 import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
 import { noteExpectedBase } from "../lib/price-notes.js"
-import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia } from "../lib/video-request-norm.js"
+import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestSendsPicture } from "../lib/video-request-norm.js"
 import { probeMediaDuration } from "../providers/video/ffmpeg-utils.js"
 import { pricedRefVideoInput, probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../lib/ref-video-probe.js"
 import { probeAndCheckRefAudio } from "../lib/ref-audio-probe.js"
@@ -1046,6 +1046,8 @@ export const generateVideoPricing: RoutePricing = {
       referenceTaskType: body?.referenceTaskType,
       referenceMedia: videoRequestReferenceMedia(body ?? {}, req.refVideoDurationsSec),
       fps: body?.fps,
+      // A ratio its model renders only from a picture (Seedance 2.6's "adaptive", decided 2026-12-21).
+      pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
     req.freeVideoRequest = { provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null }
@@ -1312,6 +1314,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       referenceTaskType: requestedTaskType,
       referenceMedia: videoRequestReferenceMedia(parsed.data, req.refVideoDurationsSec),
       fps: parsed.data.fps,
+      pictured: videoRequestSendsPicture(parsed.data),
     })
     // The frame rate leaves `parsed.data`: the job records and queues the
     // RESOLVED one by name below, and nothing for a model without the setting.

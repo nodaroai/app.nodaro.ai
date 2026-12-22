@@ -49,6 +49,10 @@ export const BITRATE_SLACK_BYTES = 16 * 1024 * 1024
 export const MEDIA_TOO_LONG_MESSAGE =
   "This video is longer than 30 minutes. Media imported into the editor can be at most 30 minutes long — trim it and try again."
 
+/** The same refusal for an audio file (the large-upload lane takes audio too). */
+export const MEDIA_TOO_LONG_AUDIO_MESSAGE =
+  "This audio file is longer than 30 minutes. Media imported into the editor can be at most 30 minutes long — trim it and try again."
+
 /** The refusal for a file over {@link MEDIA_IMPORT_MAX_BYTES}. */
 export const MEDIA_TOO_LARGE_MESSAGE =
   "This file is larger than 10 GB, the most a file imported into the editor can be. Export it smaller and try again."
@@ -107,7 +111,9 @@ export function assertImportableMedia(input: {
   if (durationSec === undefined || !Number.isFinite(durationSec) || durationSec <= 0) {
     throw new MediaImportLengthError("media_unreadable", MEDIA_LENGTH_UNREADABLE_MESSAGE)
   }
-  if (isOverImportLength(durationSec)) throw new MediaImportLengthError("media_too_long", MEDIA_TOO_LONG_MESSAGE)
+  if (isOverImportLength(durationSec)) {
+    throw new MediaImportLengthError("media_too_long", input.kind === "audio" ? MEDIA_TOO_LONG_AUDIO_MESSAGE : MEDIA_TOO_LONG_MESSAGE)
+  }
   if (isBitrateImplausible(input.sizeBytes, durationSec, input.kind)) {
     throw new MediaImportLengthError("media_bitrate_implausible", MEDIA_BITRATE_IMPLAUSIBLE_MESSAGE)
   }

@@ -16,6 +16,11 @@ describe("normalizeLegacyNodeTypes", () => {
     expect(normalizeLegacyNodeTypes([mk("n", "edit-image", { provider: "recraft-remove-bg" })])[0].type).toBe("remove-background")
     expect(normalizeLegacyNodeTypes([mk("n", "edit-image", {})])[0].type).toBe("upscale-image")
   })
+  it("maps an edit-image node on an edit model Modify Image also lists to modify-image, as the editor's load does", () => {
+    expect(normalizeLegacyNodeTypes([mk("n", "edit-image", { provider: "muse-image-2-i2i" })])[0].type).toBe("modify-image")
+    // A Modify Image model Edit Image does not take keeps today's target.
+    expect(normalizeLegacyNodeTypes([mk("n", "edit-image", { provider: "flux-kontext" })])[0].type).toBe("upscale-image")
+  })
   it("maps old collect (no order[]) → reduce but leaves new collect", () => {
     expect(normalizeLegacyNodeTypes([mk("n", "collect", {})])[0].type).toBe("reduce")
     expect(normalizeLegacyNodeTypes([mk("n", "collect", { order: ["a"] })])[0].type).toBe("collect")

@@ -68,7 +68,7 @@ export const FEATURE_ALIASES: readonly FeatureAlias[] = [
   { id: "userSettings", cli: [], routePrefixes: ["/v1/user/settings"], mcpFiles: [] },
   // What this deployment offers the caller (node types, models, worlds); the pickers and the shared header read it.
   { id: "surface", cli: [], routePrefixes: ["/v1/surface"], mcpFiles: [] },
-  { id: "uploads", cli: [], routePrefixes: ["/v1/upload", "/v1/upload-json", "/v1/upload-page", "/v1/upload-proxy"], mcpFiles: ["upload.ts"] },
+  { id: "uploads", cli: [], routePrefixes: ["/v1/upload", "/v1/upload-json", "/v1/upload-page", "/v1/upload-proxy", "/v1/uploads"], mcpFiles: ["upload.ts"] },
   { id: "library", cli: [], routePrefixes: ["/v1/library"], mcpFiles: ["gallery.ts"] },
   { id: "gallery", cli: ["gallery"], routePrefixes: ["/v1/gallery"], mcpFiles: ["gallery.ts"] },
   // Every favorite in one list, and favorite picker options (migration 688). No CLI command yet.

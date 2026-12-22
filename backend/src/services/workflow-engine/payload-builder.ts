@@ -146,6 +146,8 @@ import {
   pixverseExtendQuality,
   resolveTopazUpscale,
   resolveUpscaleFactor,
+  NANO_BANANA_3_UPSCALE_MODEL_ID,
+  nanoBanana3UpscaleResolution,
   resolveNormalizedImageGen,
   imageFormatInputOf,
   sunoMashupCreditId,
@@ -270,7 +272,7 @@ import { composeRecord, unitRecord } from "../../lib/unit-compose.js"
 import { normalizeCollageLabels } from "../../providers/image/collage-badges.js"
 
 // Shared logic from packages/shared — single source of truth
-import { resolveVideoRequestNorm } from "../../lib/video-request-norm.js"
+import { resolveVideoRequestNorm, videoRequestSendsPicture } from "../../lib/video-request-norm.js"
 import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm } from "../../lib/video-run-levers.js"
 import { videoCreditIdOf, type VideoCreditIdArgs } from "../../lib/video-credit-id.js"
 import { LEGACY_VIDEO_NODE_DEFAULT_PROVIDER } from "../../lib/generated-video-length.js"
@@ -4015,17 +4017,23 @@ function buildPayloadOf(
       const topaz = provider === "topaz-image-upscale"
         ? resolveTopazUpscale({ upscaleFactor: data.upscaleFactor as string | undefined, targetResolution })
         : undefined
+      // Nano Banana 3 Upscale: its target size as its run renders it (2K when
+      // none is named), priced and sent alike, as the route does.
+      const sentTargetResolution = provider === NANO_BANANA_3_UPSCALE_MODEL_ID
+        ? nanoBanana3UpscaleResolution(targetResolution)
+        : targetResolution
       return {
         jobName: "edit-image",
         queueName: "video-generation",
-        modelIdentifier: buildCreditModelIdentifier(provider, undefined, undefined, undefined, topaz ? topaz.creditTier : targetResolution),
+        modelIdentifier: buildCreditModelIdentifier(provider, undefined, undefined, undefined, topaz ? topaz.creditTier : sentTargetResolution),
         payload: {
           jobId,
           imageUrl: resolvedInputs.imageUrl,
           provider,
-          // As the edit-image case above: Recraft's own value as given, never an 8.
+          // As the edit-image case above: Recraft's own value as given, never an 8
+          // (none on Nano Banana 3 Upscale, whose lever is its size).
           upscaleFactor: resolveUpscaleFactor(provider, { upscaleFactor: data.upscaleFactor, targetResolution }),
-          targetResolution,
+          targetResolution: sentTargetResolution,
           usageLogId,
         },
       }
@@ -4178,7 +4186,13 @@ function buildPayloadOf(
       // effective request for an untouched node (video-ui-defaults.ts), so
       // normalizing raw `data.*` would erase it (R5). One builder with the
       // estimates that price this run (lib/video-run-levers.ts).
-      const i2vNorm = videoGenerationRunNorm(provider, data)
+      // The pictures it sends: a ratio its model renders only from one
+      // (Seedance 2.6's "adaptive", decided 2026-12-21) is judged on them.
+      const i2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({
+        imageUrl: i2vImageUrl,
+        endFrameUrl: resolvedInputs.endFrameUrl,
+        referenceImageUrls: i2vReferenceImageUrls,
+      }))
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
       // refused before the reservation, never moved to another ratio (decided 2026-12-19).
       const i2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
@@ -4349,7 +4363,8 @@ function buildPayloadOf(
       }
       // See the i2v note above (R5): the ui-fill is the effective request for an
       // untouched node, so it is what gets normalized — never raw `data.*`.
-      const t2vNorm = videoGenerationRunNorm(provider, data)
+      // The pictures it sends (its reference images): a ratio its model renders only from one is judged on them.
+      const t2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({ referenceImageUrls: t2vReferenceImageUrls }))
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
       // refused before the reservation, never moved to another ratio (decided 2026-12-19).
       const t2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
@@ -4741,7 +4756,9 @@ function buildPayloadOf(
       // models (Grok Imagine 1, Wan 2.6/2.7) whose mode variants could declare
       // different lists. And the fill is what gets normalized, never raw
       // `data.*` — normalizing raw data would erase the fill (R5).
-      const gvNorm = videoGenerationRunNorm(resolvedProvider, data)
+      // The pictures it sends: a ratio its model renders only from one
+      // (Seedance 2.6's "adaptive", decided 2026-12-21) is judged on them.
+      const gvNorm = videoGenerationRunNorm(resolvedProvider, data, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }))
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +

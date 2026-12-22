@@ -1,6 +1,8 @@
 // frontend/src/components/editor/media-editor/use-media-editor.ts
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { processMedia, type UploadResult } from "@/lib/api"
+import { toast } from "sonner"
+import { planUpload, processMedia, uploadFailureText, type UploadResult } from "@/lib/api"
 import { useFileUpload } from "@/hooks/use-file-upload"
 import {
   detectMediaType,
@@ -83,7 +85,8 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             : f,
         ),
       )
-    } catch {
+    } catch (err) {
+      toast.error(uploadFailureText(err, editorFile.file.name), ...walletOfferToastArgs(err))
       setIsOpen(false)
       cleanup()
     } finally {
@@ -96,8 +99,21 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
 
     const editorFiles: MediaEditorFile[] = []
 
-    for (const file of inputFiles) {
+    // A video or audio file is sent as it is (its trim and crop are applied
+    // on the server), so one too large to upload is refused now, before any
+    // editing, not after it. An image is cropped here first, so it is checked
+    // when it is sent. The files are checked together (one limits request).
+    const plans = await Promise.all(
+      inputFiles.map((file) => (detectMediaType(file) === "image" ? null : planUpload(file))),
+    )
+
+    for (const [index, file] of inputFiles.entries()) {
       const mediaType = detectMediaType(file)
+      const plan = plans[index]
+      if (plan?.route === "refused") {
+        toast.error(plan.error.message)
+        continue
+      }
       const objectUrl = URL.createObjectURL(file)
       const needsConversion = mediaType === "video" && !isBrowserPlayable(file)
 
@@ -134,6 +150,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
 
       editorFiles.push(info)
     }
+    if (editorFiles.length === 0) return
 
     setFiles(editorFiles)
     setCurrentIndex(0)
@@ -174,7 +191,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             editorState.format ?? undefined,
           )
           const croppedFile = new File([blob], currentFile.file.name, { type: blob.type })
-          const uploadResult = await upload(croppedFile)
+          const uploadResult = await upload(croppedFile, { edited: true })
           result = { uploadResult }
         } else if (editorState.format) {
           const blob = await cropImageCanvas(
@@ -187,7 +204,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
             editorState.format,
           )
           const convertedFile = new File([blob], currentFile.file.name, { type: blob.type })
-          const uploadResult = await upload(convertedFile)
+          const uploadResult = await upload(convertedFile, { edited: true })
           result = { uploadResult }
         } else {
           const uploadResult = await upload(currentFile.file)
@@ -252,6 +269,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
       }
     } catch (err) {
       console.error("[media-editor] Upload failed:", err)
+      toast.error(uploadFailureText(err, currentFile.file.name), ...walletOfferToastArgs(err))
     } finally {
       setIsProcessing(false)
     }
@@ -281,7 +299,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
               editorState.format ?? undefined,
             )
             const croppedFile = new File([blob], file.file.name, { type: blob.type })
-            const uploadResult = await upload(croppedFile)
+            const uploadResult = await upload(croppedFile, { edited: true })
             allResults.push({ uploadResult })
           } else {
             const uploadResult = await upload(file.file)
@@ -327,6 +345,7 @@ export function useMediaEditor({ onComplete, onCancel }: UseMediaEditorOptions) 
       onComplete(allResults)
     } catch (err) {
       console.error("[media-editor] Apply all failed:", err)
+      toast.error(uploadFailureText(err), ...walletOfferToastArgs(err))
     } finally {
       setIsProcessing(false)
     }

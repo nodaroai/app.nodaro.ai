@@ -4,8 +4,9 @@ import type { LayerSplitRunSettings } from "@nodaro/render-rules"
 /**
  * What a run sends: the image and its settings, as the route reads them
  * (backend/src/nodes/split-into-layers/route.ts) — Seedream 5.5's Max layers
- * and size, or Nano Banana 3's `provider` and resolution; the description only
- * when there is one (`layerSplitRunSettings`).
+ * and size, or Nano Banana 3's `provider` and resolution, with its layer
+ * count and layer descriptions when set; the description only when there is
+ * one (`layerSplitRunSettings`).
  */
 export type SplitIntoLayersRequest = { readonly imageUrl: string } & LayerSplitRunSettings
 

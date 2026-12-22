@@ -63,6 +63,26 @@ describe("split-into-layers executor", () => {
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K" }, "user-1")
   })
 
+  it("Nano Banana 3: sends the layer count and the layer descriptions when set (the count their number on Auto), nothing on Auto", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", numLayers: "auto", layerPrompts: ["the room", " the lamp ", "the chair"] }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith(
+      { imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K", numLayers: 3, layerPrompts: ["the room", "the lamp", "the chair"] },
+      "user-1",
+    )
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", numLayers: "auto", layerPrompts: [] }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K" }, "user-1")
+  })
+
+  it("Nano Banana 3: a node saved with an aspect ratio runs without it (decided 2026-12-21: never sent)", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", aspectRatio: "3:2", numLayers: 4 }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K", numLayers: 4 }, "user-1")
+  })
+
+  it("a Seedream node never carries Nano Banana 3's layer controls into a run", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "seedream-5.5", aspectRatio: "16:9", numLayers: 4, layerPrompts: ["a", "b", "c", "d"] }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", maxLayers: 9, size: "1K" }, "user-1")
+  })
+
   it("no image: a toast in the node's name, and the run is refused before any request", async () => {
     const k = kit()
     await expect(executor.execute(node(), k)).rejects.toThrow("No image")

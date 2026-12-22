@@ -92,6 +92,7 @@ const {
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { IMAGE_ROUTE_STAMP_KEY, imageRouteStamp, imageRouteStampOf } = await import("../../../lib/image-route-decision.js")
 const { IMAGE_ROUTE_RUN_KEY } = await import("../../../lib/image-route-request.js")
+const { IMAGE_ROUTE_OUT_OF_SCOPE, imageRouteSendable } = await import("../../../providers/kie/image-route-scope.js")
 const { ROUTE_REFUSAL_MESSAGES, RouteCannotTakeRequestError, isRouteCannotTakeRequestError, routeRefusalBody, routeRefusalFromBody } = await import("../../../lib/video-route-refusal.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
 const { PLATFORM_RUN_WATCH_KEY, payerTagOf, platformRunWatch, platformRunWatchOf } = await import("../../../lib/platform-run-watch.js")
@@ -250,6 +251,44 @@ describe("admitRoutedImage (the route's price)", () => {
     h.job = jobRow({ input_data: { provider: "seedream-5-5", prompt: "a cat", resolution: "2K", aspectRatio: "16:9" } })
     await admitRoutedImage({ jobId: JOB, priceId: "seedream-5-5:2K" })
     expect(acceptsImage.mock.calls[0]![0]).toMatchObject({ model: "seedream-5-5", resolution: "2K" })
+  })
+
+  it("never offers Nano Banana 3 asking for a PNG or a WebP, which the default provider alone writes (decided 2026-12-19); auto, no format and JPEG are offered as before", async () => {
+    for (const outputFormat of ["png", "webp"]) {
+      h.job = jobRow({ input_data: { provider: "nano-banana-3", prompt: "a cat", resolution: "2K", outputFormat } })
+      expect(await admitRoutedImage({ jobId: JOB, priceId: "nano-banana-3:2K" }), outputFormat).toBeNull()
+      expect(await admitPlatformImageRoute({ jobId: JOB, priceId: "nano-banana-3:2K", heldCredits: 22 }), outputFormat).toBeNull()
+    }
+    expect(acceptsImage).not.toHaveBeenCalled()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    expect(h.updates).toEqual([])
+    for (const outputFormat of ["auto", undefined, "jpeg"]) {
+      acceptsImage.mockClear()
+      h.job = jobRow({ input_data: { provider: "nano-banana-3", prompt: "a cat", resolution: "2K", ...(outputFormat ? { outputFormat } : {}) } })
+      await admitRoutedImage({ jobId: JOB, priceId: "nano-banana-3:2K" })
+      const offered = acceptsImage.mock.calls[0]![0]
+      expect(offered, String(outputFormat)).toMatchObject({ model: "nano-banana-3", resolution: "2K" })
+      expect(offered.outputFormat, String(outputFormat)).toBe(outputFormat === "jpeg" ? "jpeg" : undefined)
+    }
+  })
+
+  it("never offers Nano Banana 3 Upscale at any target size: it is out of scope by name (decided 2026-12-19), not only because its size has no request field", async () => {
+    expect(IMAGE_ROUTE_OUT_OF_SCOPE["nano-banana-3-upscale"]).toMatch(/upscale/)
+    expect(imageRouteSendable("nano-banana-3-upscale")).toBe(false)
+    for (const priceId of ["nano-banana-3-upscale", "nano-banana-3-upscale:4K", "nano-banana-3-upscale:8K"]) {
+      expect(imageRoutePriceIdMayRoute(priceId), priceId).toBe(false)
+      expect(await admitRoutedImage({ jobId: JOB, priceId }), priceId).toBeNull()
+      expect(await admitPlatformImageRoute({ jobId: JOB, priceId, heldCredits: 22 }), priceId).toBeNull()
+    }
+    // Asked by price id: nothing is read, nothing asked, nothing stored.
+    expect(h.reads).toBe(0)
+    // Even a job row that names no target size (nothing uncarried in its inputs) is never offered.
+    h.job = jobRow({ job_type: "edit-image", input_data: { provider: "nano-banana-3-upscale", prompt: "", imageUrls: ["https://cdn.example/a.png"] } })
+    expect(await admitRoutedImage({ jobId: JOB, priceId: "nano-banana-3-upscale" })).toBeNull()
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: "nano-banana-3-upscale", heldCredits: 22 })).toBeNull()
+    expect(acceptsImage).not.toHaveBeenCalled()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    expect(h.updates).toEqual([])
   })
 
   it("names the model the send will name: a text-to-image id sent with references is its image-to-image sibling", async () => {

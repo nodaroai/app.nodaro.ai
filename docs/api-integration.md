@@ -1150,8 +1150,10 @@ changed:
   `1:1` when that image's size cannot be read, at the same size and price. A
   named ratio is always sent as named.
 - **`outputFormat`** (`png`, the default, `jpeg`, `webp`, `gif`, `svg`, on the
-  models that list `outputFormats`) is corrected the same way, and so are the
-  levers that follow it:
+  models that list `outputFormats`, or `auto`, Nano Banana 3's default: the
+  model picks the file, a JPEG, or a PNG when the background is transparent;
+  `jpg` is also taken, read as `jpeg`) is corrected the same way, and so are
+  the levers that follow it:
   - With `gif` (2 to 16 square frames of 512×512), `aspectRatio` becomes `1:1`
     and `resolution` is dropped, each reported (an `auto` ratio is not);
     `gifFrames` (2–16, 9 by default) and `gifFrameDurationMs` (20–2000 ms in
@@ -1160,8 +1162,8 @@ changed:
   - With `svg`, `svgLevel` (`standard`, the default, `detailed`, `max`) is
     snapped the same way, and a `background` other than `auto` becomes `auto`
     (an SVG takes no background setting).
-  - A `transparent` background is kept only with `png` and `webp`: with `gif`
-    or `jpeg` it becomes `auto`, reported, and the size is not moved to 1K.
+  - A `transparent` background is kept only with `png`, `webp` and `auto`: with
+    `gif` or `jpeg` it becomes `auto`, reported, and the size is not moved to 1K.
   - A format the model does not write moves to the model's first; a model with
     no formats drops the field. A GIF's or an SVG's levers sent with another
     format are ignored without an adjustment.
@@ -2205,7 +2207,11 @@ All errors share the same shape:
 | 422 | `share_not_allowed` | — | `POST /v1/workflows/:id/view-link` (or its `/export`) on a workflow in a workspace (`reason: "workspace"`) or on a deployment that does not allow public work (`reason: "sharing_disabled"`). No link was made. See [§ 4i](#4i-a-workflows-view-link). |
 | 413 | `export_too_large` | — | `POST /v1/workflows/:id/view-link/export`: the workflow's copy would be over 8 MB. Nothing was saved. See [§ 4i](#4i-a-workflows-view-link). |
 | 422 | `media_bitrate_implausible` | — | The file is far larger than its stated length allows (over 2,500 Mbit/s on average for video, 50 Mbit/s for audio, the first 16 MiB not counted). See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
-| 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 3 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
+| 409 | `upload_in_progress` | `retryAfterSeconds` | (`Retry-After` header) `POST /v1/upload` with an `Idempotency-Key` whose first request is still running, or `GET /v1/uploads/by-key/:key` for such a key. Nothing more is stored or counted. Ask again after that many seconds. See [Direct uploads](#direct-uploads). |
+| 422 | `idempotency_key_reused` | — | `POST /v1/upload`: the `Idempotency-Key` already names another of your files, or a file that is no longer available. With a declared `Content-Length` the file is matched by size (2 KiB either way) and a body of another size is refused before it is read; only a body sent without a length (chunked) is read and its bytes compared. Nothing is stored or counted. Send the file with a new key. Also `GET /v1/uploads/by-key/:key?sentBytes=N` when the file stored under the key was sent with another size. See [Direct uploads](#direct-uploads). |
+| 500 | `media_record_failed` | — | `POST /v1/upload` with an `Idempotency-Key`: the file could not be added to your Media. Nothing was kept or counted and the key is free: send the file again with the same key. See [Direct uploads](#direct-uploads). |
+| 429 | `too_many_open_uploads` | — | `POST /v1/uploads/large/start` while 12 of your large uploads are still open. Complete or abort one; an abandoned one frees itself when its token expires. |
+| 500 | `upload_failed` | — | `POST /v1/uploads/large/complete`: the file could not be finished after its parts were joined. The stored file was removed and nothing was counted; upload it again. A repeated complete answers the same. |
 | 422 | `upload_blocked` | — | An upload policy registered by this deployment refused the upload before it was stored (every byte-carrying ingestion lane: `POST /v1/upload*`, the proxy PUT and the handoff POST). `message` is the deployment's own reason — show it as-is. Nothing was written. Only occurs on deployments that register an upload policy. |
 | 429 | `rate_limited` | — | You've exceeded the per-minute bucket. Back off. |
 | 500 | `internal_error` | — | Server bug or downstream dependency failure. Retry with backoff. When a request is answered this way because a job or a run could not be queued to start, that job or run is failed at once — a job with its credits refunded (the jobs of a batch are refunded and removed: an [image batch](#4g-several-images-in-one-call-count-models), or the candidates or versions of `/v1/generate-character`, `/v1/generate-creature`, `/v1/generate-location`, `/v1/generate-object` and `/v1/video-sfx`) — and its `Idempotency-Key` is freed, so a retry with the same key starts a new job or run. A batch whose jobs only partly started names the running ones in `error.startedJobIds`: follow those, and send the same request with the same key again, which returns them and starts only the rest. In the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job or run (if it then fails, send the request again with a new key), or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new one. The use-case runs (`POST /v1/tighten-episode`, `/v1/episode-chapters`, `/v1/episode-trailer`, `/v1/clip-pack`, `/v1/speaker-layout`, and their `/continue`) do the same: the run's job is failed with its fee refunded and its key freed, so a retry with the same key starts a new run. Only when it is not known whether the queue took the run (the rare unconfirmed case) is the request answered `202` like a started run, with the key kept, so the retry answers that run and never starts a second one beside it. Routes served by the Nodaro Cloud plugin, such as [Video Remake](#13f-video-remake-cloud-edition) and the trend runs that start it, answer a repeated key as their own sections say. |
@@ -3251,7 +3257,7 @@ other model, and on an older server):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `outputFormats` | string[] | The files the model writes (`png`, `jpeg`, `webp`, `gif`, `svg`), its default first: the values `outputFormat` takes. |
+| `outputFormats` | string[] | The files the model writes (`png`, `jpeg`, `webp`, `gif`, `svg`, or `auto`, the model's own pick), its default first: the values `outputFormat` takes. |
 | `gifFrameSize` | number | With `gif` listed: the pixel size of every frame (square). A GIF ignores `aspectRatio` and `resolution`. |
 | `gifFrames` | `{ min, max, default, values? }` | With `gif` listed: the frames `gifFrames` takes, a whole number from `min` to `max`, or one of `values` where the model takes only some. |
 | `gifFrameDurationMs` | `{ min, max, step, default }` | With `gif` listed: how long each frame shows, in ms. |
@@ -3306,7 +3312,12 @@ A Seedance 2.5 Extend Video run is priced the same way, on its resolution's
 two-second row (`seedance-2-5-extend:<resolution>:per-2s`), at units =
 (seconds of the source sent + seconds added) ÷ 2, and so is a Seedance 2.5
 Flash Extend run, on its own rows (`seedance-2-5-flash-extend:<resolution>:per-2s`,
-480p or 720p). `@nodaro/shared`'s
+480p or 720p). A Seedance 2.6 Flash Extend run, where the alternate route
+serves it, is priced per exact second: its row is the price of 2,000 seconds
+(`seedance-2-6-flash-extend:<resolution>:per-2000s`, 720p or 1080p), at units
+= the billed seconds ÷ 2,000 (`seedance-2-6-flash-extend:720p:per-2000s:0.009u`
+for 8 seconds added to a 10-second source); `seedanceExtendRateSeconds(provider)`
+gives the seconds a provider's row prices. `@nodaro/shared`'s
 `seedanceExtendSourceCreditId(sourcePictureSec, duration, resolution, provider)`
 (`provider` defaults to `seedance-2-5-extend`) builds that identifier for a source whose picture length you have measured, by the
 rule the charge reads; with no known length it names the whole 10-second
@@ -3614,6 +3625,24 @@ so a value the model doesn't support is ignored, never a 400:
   works the same. It has no `draft` (ignored) and takes no seed. On
   `POST /v1/video-to-video` it is an edit model beside `seedance-2-5`,
   `happywan` and `happywan-prime`.
+- **`seedance-2-6`** (Seedance 2.6) and **`seedance-2-6-flash`** (Seedance 2.6
+  Flash) are served only through the alternate route: they run, and are listed
+  by `GET /v1/models`, only on a deployment whose route serves them; anywhere
+  else a request that names one is refused before anything is reserved. Both
+  run **4–30s in one call** (default 8) with native audio, no seed and no
+  `draft`; `seedance-2-6` at **720p / 1080p / 4K** with **30 images / 10 videos
+  / 10 audio** references, `seedance-2-6-flash` at **720p / 1080p** with
+  **10 / 5 / 5**. More references than that is a `400 too_many_references`
+  before anything is reserved. There is no Auto length: `duration: -1` is a
+  `422 route_cannot_take_request` (`reason: "size_or_length"`) before anything
+  is reserved, except on Seedance 2.6 Flash's edit (`POST /v1/video-to-video`,
+  clips of 4–30 s). A start frame forces `adaptive`. `aspectRatio:
+  "adaptive"` (the default) takes the shape of a picture the request sends (its
+  start frame, else its first reference image); a request with no picture (no
+  start or end frame and no `referenceImageUrls`) is sent and made at `16:9`.
+  A run with a reference
+  video is billed on its clips' seconds plus its own, never under 5/3 of its
+  own (see [Seedance 2.6](nodes/ai-video/generate-video.md#seedance-26-and-seedance-26-flash)).
 - **`minimax-h3`** (MiniMax H3) takes the same reference fields with the
   same 9 / 3 / 3 caps and renders at `resolution: "2K"` (default) or `"768P"`
   (the cheaper per-second rate) — any other resolution value renders and bills
@@ -3909,10 +3938,9 @@ so a value the model doesn't support is ignored, never a 400:
   sent is ignored, never refused); `prompt` up to 30,000 characters, quoted
   text spoken as dialogue. Sound is always made with the picture. A
   `negativePrompt` is dropped. Priced per second of output video
-  (`muse-video-2:<N>s:720p`): reference images, videos and audio do not
-  change the price on the default provider, and on the alternate route a run
-  with reference videos is priced on their seconds as well (decided
-  2026-12-20; `POST /v1/quote` returns the run's own figure). Runs on free
+  (`muse-video-2:<N>s:720p`) on either route: reference images, videos and
+  audio do not change the price (`POST /v1/quote` returns the run's own
+  figure). Runs on free
   credits as a 4 s clip. Not offered by Generate
   Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
@@ -4019,7 +4047,7 @@ for, instead of leaving the model to guess it from the prompt:
   not mean the type was declared. The job's `input_data.referenceTaskType` is
   set only when one was.
 - **`POST /v1/video-to-video`** with `provider: "seedance-2-5"` (or another
-  reference-lane edit model: `seedance-2-5-flash`, `happywan`,
+  reference-lane edit model: `seedance-2-5-flash`, `seedance-2-6-flash`, `happywan`,
   `happywan-prime`) asks for `edit` itself, whatever `referenceTaskType` the
   body carries. On HappyWan the clip is `videoUrl` alone: a
   `referenceVideoUrls` list beside it is the `400 too_many_references` above.
@@ -4172,7 +4200,8 @@ orchestrator already use):
 - **Extend Video: the Seedance providers only, with one seat reserved.** On
   `POST /v1/extend-video` both `connectedReferences` and the flat
   `referenceImageUrls` are accepted when `provider` is `seedance-2-5-extend`
-  (Seedance 2.5), `seedance-2-5-flash-extend` (Seedance 2.5 Flash) or
+  (Seedance 2.5), `seedance-2-5-flash-extend` (Seedance 2.5 Flash),
+  `seedance-2-6-flash-extend` (Seedance 2.6 Flash) or
   `seedance-2-0-extend` (Seedance 2.0) — the only extend
   transports with a reference path; any other extend provider refuses them with
   a 400 rather than silently dropping. The image budget, on both, is the
@@ -5279,10 +5308,13 @@ text placeholders. This option does not upload images.
 `audio`) stores a file on the instance's media host and returns its URL.
 Accepted audio formats include MP3, WAV, M4A/AAC, OGG, WebM and FLAC
 (`audio/flac` / `audio/x-flac`); size caps are enforced per media type
-(50 MB for audio and for JSON). One exception: a Speaker Frames face-track
+(image 25 MB, audio and JSON 50 MB, video 500 MB, PDF 25 MB), each lowered to
+the deployment's direct upload limit when it sets one (`UPLOAD_DIRECT_MAX_MB`,
+see [deployment](deployment.md)): read the figures that apply with
+`GET /v1/uploads/limits` below. One exception: a Speaker Frames face-track
 file — JSON whose multipart `purpose` field, sent before `file`, is
 `speaker-tracks`, and whose content is a face-track set — is taken up to
-64 MiB, the size a track file may be; a connected self-hosted install sends
+64 MiB, the size a track file may be (lowered the same way); a connected self-hosted install sends
 its track files this way when it relays a Speaker View render. The SDK wraps this as `client.uploads`; MCP clients use
 `prepare_audio_upload` / `request_audio_upload` and friends.
 
@@ -5296,6 +5328,80 @@ for one 500 MB video, never more than half the setting): past that its next
 upload is answered `429 too_many_uploads_in_progress`, also with
 `Retry-After`. A single upload larger than that share is answered
 `413 upload_exceeds_server_budget`, which a retry cannot fix.
+
+**A retry sent with the same `Idempotency-Key` returns the first file.** A
+connection cut near the end of an upload (by a proxy that gives up waiting,
+or by the client) can leave the file stored while the sender saw an error.
+Send each `POST /v1/upload` with an `Idempotency-Key` header (8–200
+characters of letters, digits, `_`, `.`, `:` and `-`, for example a UUID made
+for that file) and send its retries with the same key:
+
+- When the file is already stored under the key, the retry is answered with
+  it, `200` with the same `data` as the first answer and the header
+  `Idempotent-Replayed: true`, before its body is read: nothing is stored or
+  counted against storage a second time. Stop sending when the answer
+  arrives; the connection is then closed, as after a refusal. A client that
+  sees the connection reset before it reads an answer asks
+  `GET /v1/uploads/by-key/:key` (below) instead of guessing.
+- With a declared `Content-Length` the key is matched to the file by size
+  only: the retry's length must be that of the first request, give or take
+  2 KiB for the form's own parts (never the stored size, which a converted
+  image or a rewritten video changes). A body of another size is another
+  file: `422 idempotency_key_reused`, before the body is read; a different
+  file of the same size is not told apart, so use a new key for each file.
+  Only a body sent without a `Content-Length` (chunked) is read and its
+  bytes compared with the first request's: the same file is answered as
+  above, other bytes are `422 idempotency_key_reused`.
+- While the first request is still running, a retry is answered
+  `409 upload_in_progress` with `Retry-After: 3` (also as
+  `retryAfterSeconds` in the body), before its body is read. Ask again after
+  that many seconds.
+- A refusal that depends on the file's bytes alone (an image that cannot be
+  decoded, a `.mid` file that is no MIDI file) is answered again for the
+  same key for 10 minutes, to a retry of the same bytes and without reading
+  them when its length is declared; a different file sent with the key is
+  `422 idempotency_key_reused`, never the old refusal. Every other refusal
+  or failure frees the key at once, so a corrected resend with the same key
+  goes through: an unsupported type or name, a file over its limit, an
+  upload policy's `422 upload_blocked`, `413 storage_limit_exceeded`, a busy
+  server, a failure while storing, and `500 media_record_failed` (the file
+  could not be added to your Media and nothing was kept).
+- In the rare case that the server cannot tell whether the file was added to
+  your Media, the upload is answered `409 upload_in_progress` and nothing is
+  removed: ask again, and the retry (or `GET /v1/uploads/by-key/:key`) finds
+  the file if it was added.
+- A key is yours alone: another account's upload with the same key is its own
+  file. A key whose file is no longer available (removed by retention or
+  restricted) is used up: `422 idempotency_key_reused`; send the file with a
+  new key.
+- A malformed key is refused with `400 validation_error`. Without the header
+  an upload behaves exactly as before. The older `POST /v1/upload/image` and
+  `POST /v1/upload/audio` routes do not take the key (they keep no Media file
+  to answer a retry with); use `POST /v1/upload`.
+
+Two requests racing with the same key never make two Media files or two
+storage charges, even when the server cannot hold the key's in-progress mark:
+the second to finish gives back what it reserved, removes what it stored, and
+is answered with the first one's file (or `422 idempotency_key_reused` when
+its bytes differ).
+
+`GET /v1/uploads/by-key/:key` says what became of an upload sent with a key,
+without sending the file again: `200 { data }` with the stored file (the
+upload's own answer), `409 upload_in_progress` with `Retry-After` while the
+first request is still running, or `404 not_found` when no file is stored
+under the key (it was never received, was refused or failed, or is no longer
+available): send it again. Only your own keys are read; another account's key
+answers `404`. A malformed key is `400 validation_error`. A client whose
+answer was cut after it sent every byte asks this first and sends the file
+again only on a `404`.
+
+Pass `?sentBytes=N`, the size in bytes of the file you sent with the key, so a
+key you reused for another file never hands back the first one: when the file
+stored under the key was sent with another size, the answer is
+`422 idempotency_key_reused` (the same body as the upload's), never that file.
+Without `sentBytes`, or for a file stored before its sent size was recorded,
+the answer is as above. A `sentBytes` that is not a positive whole number is
+`400 validation_error`. A server older than the parameter ignores it.
 
 **The declared content type does not have to be the canonical one.** The
 server resolves the part's `Content-Type` before validating it: parameters are
@@ -5361,8 +5467,10 @@ storage limit (the Community edition) nothing is refused.
 These two routes take the same types and sizes as `POST /v1/upload`, per the
 kind the link was made for, plus Matroska video (`video/x-matroska`, `.mkv`):
 an image of up to 25 MB, an audio file of up to 50 MB, a video of up to
-500 MB (the types are listed under
-[MCP upload tools](mcp/tools.md#upload-tools)). A type no upload takes, SVG
+500 MB, each lowered to the deployment's direct upload limit when it sets one
+(`GET /v1/uploads/limits`; the tools' descriptions, the page and the widget
+state the figure that applies). The types are listed under
+[MCP upload tools](mcp/tools.md#upload-tools). A type no upload takes, SVG
 included, is refused with `400 unsupported_type`, another kind's file with
 `400 wrong_kind`, and a file over its kind's limit with `413 file_too_large` —
 from the declared length before the body is read, or on the bytes otherwise.
@@ -5392,10 +5500,75 @@ kept this way follows the same retention rules as any other upload: on a free
 plan it is removed after 60 days, and deleting it from Media deletes the file,
 even when an earlier generation used it as an input.
 
+#### Upload limits
+
+`GET /v1/uploads/limits` tells a client what this deployment's uploads take,
+so it can check a file before sending a byte and choose how to send it,
+without numbers of its own. Any signed-in caller; the answer is the same for
+everyone and may be cached for 5 minutes (`Cache-Control: private, max-age=300`).
+
+```json
+{
+  "data": {
+    "direct": {
+      "image":    { "maxBytes": 26214400,  "mimeTypes": ["image/png", "image/jpeg", "…"] },
+      "audio":    { "maxBytes": 52428800,  "mimeTypes": ["audio/mpeg", "…"] },
+      "video":    { "maxBytes": 524288000, "mimeTypes": ["video/mp4", "video/webm", "video/quicktime", "video/x-msvideo"] },
+      "document": { "maxBytes": 26214400,  "mimeTypes": ["application/pdf"] }
+    },
+    "typeResolution": {
+      "aliases": { "image/jpg": "image/jpeg", "audio/m4a": "audio/mp4", "…": "…" },
+      "uninformative": ["", "application/octet-stream", "…"],
+      "extensions": { "mp4": "video/mp4", "mov": "video/quicktime", "…": "…" }
+    },
+    "large": {
+      "available": true,
+      "kinds": ["video", "audio"],
+      "maxBytes": 10737418240,
+      "maxDurationSeconds": 1800
+    }
+  }
+}
+```
+
+- `direct.<kind>.maxBytes`: the largest file of that kind `POST /v1/upload`
+  takes in one request: the kind's own limit (above), or the deployment's
+  direct upload limit when that is lower (`UPLOAD_DIRECT_MAX_MB`, set where a
+  proxy in front of the server refuses large request bodies). The figures
+  above are the defaults. The MCP upload links take the same sizes. A file over
+  it is refused with `400 validation_error` ("File too large (…). Maximum for
+  video: … MB"), whose error also carries `reason: "file_too_large"`,
+  `limitBytes`, `sizeBytes` (the least the file can be: its declared length,
+  or what had arrived when reading stopped) and `kind`; the older
+  `/v1/upload/image` and `/v1/upload/audio` add the same fields to their
+  "File too large. Maximum: N MB". Where the limit is below 500 MB, the
+  refusal comes before the file is read when the request declares its length. (A video over 500 MB is answered by the form
+  parser, `413`, as before.)
+- `direct.<kind>.mimeTypes`: the canonical types `POST /v1/upload` takes as
+  that kind. The server also takes their common aliases (`image/jpg`, a type
+  with codec parameters) and resolves a generic or missing type from the file
+  name's extension, so check a file's size against this answer and leave its
+  type to the server.
+- `typeResolution`: how the server reads a file's type, so a client reads a
+  file's kind the same way: `aliases` (other spellings of the types it takes,
+  and the type each is read as), `uninformative` (declared types that say
+  nothing about the file) and `extensions` (for those, a file name's
+  extension, lowercase and without the dot, and the type it is read as).
+- `large`: the lane below. `available` is false where it is closed (a
+  deployment that checks the bytes of every upload). `maxBytes` and
+  `maxDurationSeconds` are the largest and the longest file it takes.
+
+New fields may be added at any level, and new kinds under `direct`; the
+fields above keep their meaning. `401` without a credential. The SDK reads it
+with `client.uploads.limits()`, and its `uploads.upload` and
+`uploads.uploadLarge` check a file against it before sending a byte.
+
 #### Large uploads straight to storage
 
-`POST /v1/upload` holds the whole file on the server and takes at most 500 MB.
-For a long video or audio file there is a second lane, where the bytes go from
+`POST /v1/upload` holds the whole file on the server and takes at most the
+deployment's direct limit for the file's kind (`GET /v1/uploads/limits`; for
+video 500 MB unless the deployment lowers it). The direct limit does not apply
+to this lane. For a long video or audio file there is a second lane, where the bytes go from
 the client **straight to object storage in parts** and never through the API
 server. Media imported this way is limited mainly by **length**: at most
 **30 minutes**. A file may also be at most **10 GB** (10 GiB).
@@ -5407,9 +5580,9 @@ server. Media imported this way is limited mainly by **length**: at most
    - `413 storage_limit_exceeded`: the file would not fit. Same body as
      `POST /v1/upload`.
    - `422 media_too_large`: the file is over 10 GiB.
-   - `429 too_many_open_uploads`: you already have 3 uploads open. An upload
+   - `429 too_many_open_uploads`: you already have 12 uploads open. An upload
      stays open until it is completed or aborted, or its token expires.
-   - `429 rate_limited`: more than 20 starts in the current hour.
+   - `429 rate_limited`: more than 60 starts in the current hour.
    - `503 large_upload_busy`: the server cannot count open uploads right now.
      Try again in a moment.
 2. Send part *i* — bytes `[(i-1)·partSize, i·partSize)` of the file (the last
@@ -5422,12 +5595,37 @@ server. Media imported this way is limited mainly by **length**: at most
    in parallel and in any order, and a failed part can be sent again to the
    same URL. The part URLs stay valid for 6 hours, the token for 7. `partSize`
    is max(16 MiB, ⌈`sizeBytes` / 9,000⌉), so a 10 GiB file is 640 parts.
+
+   To learn which parts storage already holds — to resume an interrupted
+   upload without sending everything again — `POST /v1/uploads/large/parts`
+   with `{ token }`. For an open upload it answers
+   `{ data: { state: "open", partSize, partCount, receivedBytes, received, missing } }`:
+   `received` lists `{ partNumber, sizeBytes }` for each part held at its
+   right size, and `missing` lists `{ partNumber, sizeBytes, url }` for each
+   part still to send, with a fresh part URL signed the same way as at start.
+   It is valid for 6 hours, or for what is left of the upload's token (7 hours
+   from start) when that is less: never past the token. A part held at the wrong size is listed as missing; sending
+   it again replaces it. Once complete has been called it answers
+   `{ data: { state: "completing" } }` while the file is being finished,
+   `{ data: { state: "completed", upload } }` (`upload` is complete's `data`)
+   after, or the refusal that ended the upload. An upload storage no longer
+   holds (aborted, or expired) answers `400 upload_not_found`; a closed lane
+   `409 large_upload_unavailable`. Only the account that started the upload
+   may ask (`403` otherwise).
 3. `POST /v1/uploads/large/complete` with `{ token }` joins the parts, checks
    that the stored size equals `sizeBytes`, and reads the file's length. It
    answers the same `data` as `POST /v1/upload` (`url`, `thumbnailUrl`,
    `assetId`, `category`, `filename`, `mimeType`, `sizeBytes`, `metadata`,
-   `r2Key`), and only now is the file counted against your storage. Refusals
-   (each removes the stored file, and nothing is counted):
+   `r2Key`), and only now is the file counted against your storage. The file
+   becomes one of your Media files, recorded like a file sent to
+   `POST /v1/upload`: `assetId` is fixed when the upload starts, and the name
+   is kept without control characters (empty becomes `upload`); `filename`
+   in the answer is that kept name. The file and its poster are stored in a
+   folder of your own account (`r2Key` is
+   `uploads/<video|audio>/<your account id>/<assetId>.<ext>`), so every
+   place that takes a file of yours, such as adding media to the editor or
+   saving an app's project, takes it. Refusals (each removes the stored file,
+   and nothing is counted):
    - `422 media_too_long`: over 30 minutes.
    - `422 media_unreadable`: its length cannot be read, so it would not play in
      the editor either.
@@ -5435,6 +5633,35 @@ server. Media imported this way is limited mainly by **length**: at most
      length allows, as with a short duration written into a big file's header.
    - `400 size_mismatch`.
    - `413 storage_limit_exceeded`: storage filled up meanwhile.
+   - `500 media_record_failed`: the Media record could not be written; the
+     storage counted for it is given back. This is the one refusal that may
+     keep the stored file: unless the server can confirm that no record names
+     the file, it keeps the file (and what was counted for it) rather than
+     risk deleting one a record names.
+   - `500 upload_failed`: the file could not be finished after its parts were
+     joined.
+
+   Audio is taken the same way as video, at any size up to 10 GiB, and up to
+   30 minutes; a longer audio file is refused with `media_too_long` and a
+   message that says audio.
+
+   **Timing.** Complete answers once the file is recorded. Joining the
+   parts, checking the size and reading the length are given 45 seconds,
+   and the video's poster (its first frame) at most 20 seconds more, so the
+   answer normally comes well within the 100 seconds after which a proxy in
+   front of the server may give up on a silent request. A poster that takes
+   longer is made after the answer: `thumbnailUrl` is then `null`, and the
+   poster is added to the Media file's `metadata.thumbnail_url` (and to the
+   answer of a repeated complete) once it is ready. When joining or reading
+   the length itself takes longer than its 45 seconds, nothing is refused:
+   the work goes on, and the poster is left to after the answer. If your
+   client lost the answer (for example a proxy cut the request), call
+   complete again with the same token: it answers `409 upload_completing`
+   (with `Retry-After: 3`) while the work runs, then the first result. If the
+   server finishing it stopped (a restart), its hold on the upload lapses
+   within 3 minutes and a repeated complete takes the work over from where it
+   stood: parts already joined are not joined again, storage already counted
+   is not counted again, and a file already recorded is answered as it is.
 
    For the bitrate check, the average bitrate is size ÷ length, with the first
    16 MiB of the file not counted (headers, cover art). It may be at most
@@ -5446,24 +5673,35 @@ server. Media imported this way is limited mainly by **length**: at most
 
    `400 upload_incomplete` means parts are missing: send them and complete
    again. Calling complete twice is safe. A repeat answers the first call's
-   result, or `409 upload_completing` while the first is still running, and
-   never stores or counts the file twice. A completed or refused upload frees
-   its open-upload slot; `upload_incomplete` keeps it.
+   result — the file, or the refusal that ended the upload — or
+   `409 upload_completing` while the first is still running, and never stores
+   or counts the file twice. A completed or refused upload frees its
+   open-upload slot; `upload_incomplete` keeps it.
 4. To give up, `POST /v1/uploads/large/abort` with `{ token }`. It is
-   best-effort, answers `{ data: { aborted } }`, and frees the slot. An upload
-   that is neither completed nor aborted frees its slot when its token expires,
-   and its parts are removed by the storage's expiry rule one day later.
+   best-effort, answers `{ data: { aborted } }`, and frees the slot; storage
+   drops the parts it holds. Once complete has been called, abort changes
+   nothing: it answers `{ data: { aborted: false, state } }` with `state`
+   `completing`, `completed` or `refused`, and the file being recorded is kept.
+   An upload that is neither completed nor aborted frees its slot when its
+   token expires, and its parts are removed by the storage's expiry rule one
+   day later.
 
 The token belongs to the account that started the upload (another account's
 answers `403`). A deployment that checks the bytes of every upload (an upload
 policy) cannot see this lane's bytes, so there `start` answers
-`409 large_upload_unavailable` — there, a file within 500 MB goes through
+`409 large_upload_unavailable` (`GET /v1/uploads/limits` answers
+`large.available: false`) — there, a file within the direct limit goes through
 `POST /v1/upload`, and a bigger one cannot be uploaded. A file sent this way is
 stored exactly as sent (no faststart rewrite, no HEIC conversion), so use this
 lane only for what `POST /v1/upload` cannot take. The SDK's
-`client.uploads.uploadLarge(file)` does exactly that: a file of 500 MB or less
-goes through `POST /v1/upload` as before, and only a bigger one through this
-lane (on a server without it, it throws `LargeUploadUnavailableError`).
+`client.uploads.uploadLarge(file)` does exactly that, by the deployment's
+limits (`GET /v1/uploads/limits`): a file within its kind's direct limit goes
+through `POST /v1/upload` as before, and only a video or audio file over it
+through this lane, when `large.available`; any other file over its limit is
+refused before a byte is sent (`FileTooLargeError`, `reason:
+"file_too_large"`). When it cannot read the limits (an older server) it falls
+back to 500 MB as the dividing line, and on a server without the lane it then
+throws `LargeUploadUnavailableError`.
 
 ### Your media library
 
@@ -6765,7 +7003,7 @@ answers
 {"data":{"identifier":"nodaro-image-upscale:2K","reserve":<credits>,"adjustments":[{"code":"output_size","message":"Priced by the output's size: 2,048 × 2,048 (4,194,304 pixels)."}],"warnings":[]}}
 ```
 
-with `reserve` 5<!-- credits: nodaro-image-upscale:2K --> credits, what the run is charged (no `settles_to_actual` warning). The same picture at `"upscaleFactor":"4"` is `nodaro-image-upscale:4K` at 11<!-- credits: nodaro-image-upscale:4K --> credits, and at `"8"` `nodaro-image-upscale:8K` at 33<!-- credits: nodaro-image-upscale:8K --> credits. A picture whose size cannot be read is quoted at the hold, 33<!-- credits: nodaro-image-upscale --> credits, with the warnings `image_size_unmeasured` and `settles_to_actual`: the run is then charged the step of the picture it delivers. The other edit models are quoted at their own price: the background removal and prompt-edit models at their flat price, and the upscaler priced by its factor at the factor's price, or more for a very large output (an `output_size` adjustment says so; `image_size_unmeasured` when its size could not be read before the run).
+with `reserve` 5<!-- credits: nodaro-image-upscale:2K --> credits, what the run is charged (no `settles_to_actual` warning). The same picture at `"upscaleFactor":"4"` is `nodaro-image-upscale:4K` at 11<!-- credits: nodaro-image-upscale:4K --> credits, and at `"8"` `nodaro-image-upscale:8K` at 33<!-- credits: nodaro-image-upscale:8K --> credits. A picture whose size cannot be read is quoted at the hold, 33<!-- credits: nodaro-image-upscale --> credits, with the warnings `image_size_unmeasured` and `settles_to_actual`: the run is then charged the step of the picture it delivers. The other edit models are quoted at their own price: the background removal and prompt-edit models at their flat price, Nano Banana 3 Upscale (`nano-banana-3-upscale`) at its `targetResolution`'s price (2K when none is named: 25<!-- credits: nano-banana-3-upscale --> credits; 4K 35<!-- credits: nano-banana-3-upscale:4K -->; 8K 68<!-- credits: nano-banana-3-upscale:8K -->), and the upscaler priced by its factor at the factor's price, or more for a very large output (an `output_size` adjustment says so; `image_size_unmeasured` when its size could not be read before the run).
 
 **Split into Layers** is quoted at its hold: the most images the run can return (`maxLayers` + 1, the base included) at the size's price. That is the most the run can cost — it is charged only for the images it returns — so the quote carries the warning `settles_to_actual` and a `max_images` adjustment that says how many images it holds.
 
@@ -6779,7 +7017,7 @@ answers
 {"data":{"identifier":"split-into-layers:1k:6","reserve":<credits>,"adjustments":[{"code":"max_images","message":"Priced as the most images the run can return: 6 (5 layers and the base), at the price 1K and 1.5K share."}],"warnings":[{"code":"settles_to_actual","message":"This is the most the run can cost: it is charged only for the images it returns, and the difference is refunded when it finishes."}]}}
 ```
 
-with `reserve` 64<!-- credits: split-into-layers:1k:6 --> credits; a run that returns 3 layers is charged 44<!-- credits: split-into-layers:1k:4 --> and the rest is refunded. With no `maxLayers` the hold is 104<!-- credits: split-into-layers:1k:10 --> credits at 1K, and 179<!-- credits: split-into-layers:2k:10 --> credits at 2K or `auto`. With `"provider": "nano-banana-3"` the hold is 10 images at its `resolution` (`identifier` `nano-banana-3-layers:<resolution>:x10`, 220<!-- credits: nano-banana-3-layers:1K:x10 --> credits at 1K): Nano Banana 3 decides how many layers it returns, and a run is charged per image returned, never more than the hold.
+with `reserve` 64<!-- credits: split-into-layers:1k:6 --> credits; a run that returns 3 layers is charged 44<!-- credits: split-into-layers:1k:4 --> and the rest is refunded. With no `maxLayers` the hold is 104<!-- credits: split-into-layers:1k:10 --> credits at 1K, and 179<!-- credits: split-into-layers:2k:10 --> credits at 2K or `auto`. With `"provider": "nano-banana-3"` the hold is, at its `resolution`, its `numLayers` images when it sets one (the background included), else one image per `layerPrompts` item, else 10 images (`identifier` `nano-banana-3-layers:<resolution>:x<N>`): 220<!-- credits: nano-banana-3-layers:1K:x10 --> credits at 1K with neither, when Nano Banana 3 decides how many layers it returns, and 66<!-- credits: nano-banana-3-layers:1K:x3 --> credits at 1K with `"numLayers": 3` or three `layerPrompts`. A run is charged per image returned, never more than the hold.
 
 ## 13a. Favorites and ratings
 
@@ -7284,9 +7522,9 @@ see The size delivered below), `draft` (off by default; `true` makes a
 use `resolution` + `draft`. The field-by-field shape is in the
 [SDK reference](./sdk-reference.md#clientvideoremake).
 
-**Engines.** `engine` chooses the engine: `"nodaro-prism"` (Nodaro Prism,
-the default when `engine` is left out) or `"nodaro-pulse"` (Nodaro
-Pulse). Prism delivers 720p (the default), 1080p or 4K, makes a 480p draft
+**Engines.** Choose `"nodaro-wave"` (Nodaro Wave, 2–45 seconds where offered),
+`"nodaro-prism"` (Nodaro Prism) or `"nodaro-pulse"` (Nodaro Pulse).
+Omitting `engine` uses the API setting below. Prism delivers 720p (the default), 1080p or 4K, makes a 480p draft
 with `draft: true`, and its Full Quality re-renders a draft's own take at
 1080p. Pulse makes a new take guided by the clip and your images: it delivers
 720p (the default), 1080p or 4K, with no draft (`draft: true` answers
@@ -7304,14 +7542,33 @@ SDK's `estimate()` answers the current id). Each
 engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
-**Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
-quality, and resolution for Prism and Pulse (and Nodaro Wave, where it is
-offered). `GET /v1/video-remake/style-choice`
-returns them in `defaults` by engine ID. Direct runs and estimates, including
-SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
-(`"motion"`); Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
-where both Quality modes are offered. Pass a field explicitly to choose a
-different value, subject to the existing forced-style rules.
+**Browser, MCP and API defaults.** In Admin → Video Remake → Video Remake defaults,
+save an engine and starting style separately for each client. Each starts at
+Nodaro Wave in Precise where offered. An unavailable default falls back to
+Prism and its own run defaults. Drafts and 3D previs use Prism when you omit
+the engine. Explicit choices still follow availability and forced-style rules.
+
+- **API** applies to direct API and SDK requests, including role planning,
+  intent checks, estimates and runs. Planning uses only the engine. An
+  omitted style uses the API starting style when you name the API default
+  engine too. For example, with the initial settings, both an omitted engine
+  and `"engine": "nodaro-wave"` use Wave Precise. Pass `"style": "motion"`
+  for Flex. Send the same explicit choices to quote and run to keep them fixed.
+- **MCP** applies to `video_remake` and to `modify_video` when it quotes a
+  remake. Its selection is independent of the direct API setting.
+- **Browser** applies to new forms. The optional `formStart` from
+  `GET /v1/video-remake/style-choice` describes the browser selection.
+  Engine links, saved drafts and reused runs retain explicit choices.
+
+An admin saves one selection with `PUT /v1/admin/video-remake/form-start`,
+for example `{"surface":"mcp","formStart":{"engine":"nodaro-wave","style":"precise"}}`.
+The surface is `browser` (also when omitted), `mcp` or `api`.
+These settings do not enable engines or change their rates.
+
+**Run defaults.** The per-engine style applies when you pick another engine.
+Quality and resolution defaults apply across clients. Quality applies only
+at sizes with both modes. The browser's `style-choice` response lists these
+in `defaults` with its own selected engine's starting style.
 
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
 and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
@@ -12441,7 +12698,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 | `POST` | `/v1/video-overlay` | 1–20 timed image or video layers over a video, local FFmpeg (`{ videoUrl, layers[]: { imageUrl \| videoUrl (exactly one), sound?: { volume: 0–1 } (a video layer only), start, end?, preset?: card\|corner-badge\|full-frame, corner?, anchor?, x?, y?, width?, height?, fit?: contain\|cover, opacity?, animate?, zIndex? }, outputAspect?: 16:9\|9:16\|1:1\|4:5, baseFit?: cover\|contain, backgroundColor?, baseBox?: { anchor, width, x?, y?, height?, fit? }, layout?: video-bottom\|video-top\|stack-whole\|stack-filled\|pip }`; an explicit box field overrides the preset, neither = a corner badge (bottom-right, or the `corner` it names); `end` omitted = to the end of the video; `animate` defaults on for an image, off for a video). At most 2 video layers; a video layer plays from its first frame at `start` and holds its last frame until its window ends, and is silent unless it has `sound` (mixed with the base's audio under a limiter, as AAC) — with no sound on, the base audio is untouched. `baseBox` places the base (needs `outputAspect`; the uncovered canvas shows `backgroundColor`); `layout` places the base, the first video layer or both — every layout but `pip` needs `outputAspect`, the stacks and `pip` need a video layer, and a stack takes no `baseBox` (400 `validation_error` otherwise). Price: an image-only run is **22 credits**<!-- credits: video-overlay -->; a run with a video layer is **11 credits**<!-- credits-rate: video-overlay:video --> **per started 5 s of the base**, whose length is measured first — over 60 s → 400 `video_overlay_too_long`, unreadable → 400 `invalid_media_duration`, every layer (or a stack's first video layer) starting after its end → 400 `video_overlay_starts_after_end`, before any charge; an image-only run whose layers all start after the end fails at the render and is refunded. 30 requests / minute per user → job; output `{ videoUrl, thumbnailUrl, width, height, durationSec, warnings[] }`. Full reference: [Video Overlay](./nodes/processing-video/video-overlay.md). |
 | `POST` | `/v1/video-depth` | Turn a video into a depth video — near is bright, far is dark (`{ videoUrl, provider?: video-depth-anything\|depth-anything-frames, modelSize?: small\|base\|large, colormap?: grayscale\|turbo\|inferno\|magma\|viridis, resolution?: auto\|360p\|480p\|720p\|1080p, sideBySide? }`; `provider` defaults to `video-depth-anything` and `modelSize` to `large`). `video-depth-anything` honours every lever; `depth-anything-frames` (per frame, may flicker) honours `modelSize` and `colormap` `grayscale` or `inferno` only. A lever the provider does not take is ignored and a colormap it cannot render becomes `grayscale`, so switching providers never fails a request — but every value sent must still be valid (an unknown provider, model size, colormap or resolution is a `400 validation_error`). The clip is measured before anything is created and priced per whole second of its length: `400 video_too_long` over the provider's limit (2,400 frames and at most 300 s for `video-depth-anything`, a clip with no frame rate counted at 30 fps; 80 s for `depth-anything-frames`), `400 video_unreadable` when the clip cannot be read, `400 validation_error` on a malformed body, `403 model_not_available` when this deployment has turned the provider off (an omitted `provider` is checked as the default) — nothing is reserved on any of them. → `{ jobId }`; output `{ videoUrl, thumbnailUrl }`. Full reference: [Video Depth](./nodes/processing-video/video-depth.md). |
 | `POST` | `/v1/generate-mask` | Text-prompted image segmentation (Grounded SAM) → a black-and-white mask image, white = the subject (`{ imageUrl, prompt (1–500 chars, e.g. "the person"), threshold?: 0–1 (default 0.3; lower selects more) }`; a malformed body is a `400 validation_error`). → `{ jobId }`; output `{ maskUrl, imageUrl }` — `maskUrl` is the mask PNG, `imageUrl` the source image passed through unchanged. Price: `GET /v1/credits/model-cost?model=generate-mask`. Full reference: [Generate Mask](./nodes/ai-image/generate-mask.md). |
-| `POST` | `/v1/split-into-layers` | One image → a base picture and separate layers, each element on its own transparent PNG (`{ imageUrl, maxLayers?, size?, prompt?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started — unless the first request was answered `500 internal_error` because its job could not be queued: that job is failed and refunded at once, and the retry starts a new run (in the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job — if that job then fails, send the request again with a new key — or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run); `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug, as on every job-creating route; `imageUrl` an http(s) URL; `maxLayers` 1–99, default 9 — more elements than that merge into fewer layers, none is dropped; `size` `"1K"\|"1.5K"\|"2K"\|"auto"`, default `"1K"` — each image's pixel budget, about one megapixel at 1K, while `"auto"` keeps the picture's own size, between 1K and 2K; `prompt` up to 2,000 characters — what to separate, optionally with `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000); left empty, the main elements are found automatically. A malformed body is a `400 validation_error` before any credits are held). → `{ jobId }`; output `{ imageUrl, layers, layerData, layerCount, layersNotSaved, libraryImages }`: `imageUrl` is the base picture (an opaque PNG), `layers` each layer's file, bottom to top, and `layerData` one `{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }` per layer in the same order, `baseUrl` naming the base picture the layer was cut from (the job's own `imageUrl`). `zIndex` is the stacking order (1 sits on the base, higher is drawn above); `box` (`{ x1, y1, x2, y2 }`, top-left and bottom-right) is where the layer sits on the base, in the BASE's pixels, and `boxNormalized` the same box on a 0–1000 scale of the base's width and height; `width` / `height` are the layer FILE's own pixels — a layer is cropped to its element at about the size's pixel budget, so scale it to its `box` to put it back in place. A run holds the price of the most images it may return (`maxLayers` + 1, the base included) at its size and is charged only for the images it returns (1K and 1.5K are priced alike, 2K and auto alike): the default run holds **104 credits**<!-- credits: split-into-layers:1k:10 -->, 3 layers returned at 1K are **44 credits**<!-- credits: split-into-layers:1k:4 --> (**74 credits**<!-- credits: split-into-layers:2k:4 --> at 2K or auto), and `maxLayers: 5` at 1K holds **64 credits**<!-- credits: split-into-layers:1k:6 -->. A run that finds no element completes with the base only (`layers` empty) at the one-image price. A layer that cannot be saved after a few tries is left out and counted in `layersNotSaved`, and the run is charged only for the images saved; a run whose base picture cannot be saved fails and is refunded. `POST /v1/quote` with `{ "type": "split-into-layers", "params": <this body> }` states a run's hold before it starts ([Run quotes](#run-quotes)). Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md). |
+| `POST` | `/v1/split-into-layers` | One image → a base picture and separate layers, each element on its own transparent PNG (`{ imageUrl, provider?, maxLayers?, size?, resolution?, numLayers?, layerPrompts?, prompt?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started — unless the first request was answered `500 internal_error` because its job could not be queued: that job is failed and refunded at once, and the retry starts a new run (in the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job — if that job then fails, send the request again with a new key — or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run); `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug, as on every job-creating route; `imageUrl` an http(s) URL; `maxLayers` 1–99, default 9 — more elements than that merge into fewer layers, none is dropped; `size` `"1K"\|"1.5K"\|"2K"\|"auto"`, default `"1K"` — each image's pixel budget, about one megapixel at 1K, while `"auto"` keeps the picture's own size, between 1K and 2K; `prompt` up to 2,000 characters — what to separate, optionally with `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000); left empty, the main elements are found automatically; `provider` `"seedream-5.5"` (default) or `"nano-banana-3"`, which takes `resolution` (`"1K"`, default, `"2K"`, `"4K"` or `"8K"`), `numLayers` (3–6, the background included, or `"auto"`, default: the model decides) and `layerPrompts` (3–6 strings of 1–500 characters, one per layer, the background's first; with them `numLayers` is `"auto"` or their number) in place of `maxLayers` and `size`, and returns full-canvas layers with no name, at the picture's own shape (it takes no aspect ratio: an `aspectRatio` in the body is accepted and ignored). A malformed body is a `400 validation_error` before any credits are held). → `{ jobId }`; output `{ imageUrl, layers, layerData, layerCount, layersNotSaved, libraryImages }`: `imageUrl` is the base picture (an opaque PNG on Seedream 5.5; on Nano Banana 3 the background with the elements removed, usually a JPEG), `layers` each layer's file, bottom to top, and `layerData` one `{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }` per layer in the same order, `baseUrl` naming the base picture the layer was cut from (the job's own `imageUrl`). `zIndex` is the stacking order (1 sits on the base, higher is drawn above); `box` (`{ x1, y1, x2, y2 }`, top-left and bottom-right) is where the layer sits on the base, in the BASE's pixels, and `boxNormalized` the same box on a 0–1000 scale of the base's width and height; `width` / `height` are the layer FILE's own pixels — a layer is cropped to its element at about the size's pixel budget, so scale it to its `box` to put it back in place. A run holds the price of the most images it may return (`maxLayers` + 1, the base included) at its size and is charged only for the images it returns (1K and 1.5K are priced alike, 2K and auto alike): the default run holds **104 credits**<!-- credits: split-into-layers:1k:10 -->, 3 layers returned at 1K are **44 credits**<!-- credits: split-into-layers:1k:4 --> (**74 credits**<!-- credits: split-into-layers:2k:4 --> at 2K or auto), and `maxLayers: 5` at 1K holds **64 credits**<!-- credits: split-into-layers:1k:6 -->. A Nano Banana 3 run holds its `numLayers` images, else one per `layerPrompts` item, else 10, at its resolution (**220 credits**<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K with neither, **66 credits**<!-- credits: nano-banana-3-layers:1K:x3 --> with three layers asked for), charged per image returned. A run that finds no element completes with the base only (`layers` empty) at the one-image price. A layer that cannot be saved after a few tries is left out and counted in `layersNotSaved`, and the run is charged only for the images saved; a run whose base picture cannot be saved fails and is refunded. `POST /v1/quote` with `{ "type": "split-into-layers", "params": <this body> }` states a run's hold before it starts ([Run quotes](#run-quotes)). Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md). |
 | `POST` | `/v1/long-image` | One very tall picture from a prompt: a webpage design or a product detail page (`{ mode?, prompt, resolution?, length?, productImageUrls?, styleImageUrl?, subjectImageUrl?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started). `mode` `"webpage"` (default) or `"ecommerce"`; `prompt` 1–20,000 characters; `resolution` `"1K"\|"2K"`, default `"2K"`. A product page (`ecommerce`) takes `productImageUrls`, one to three http(s) links (the first is `@image_1` in the prompt; an entry may be `null` to keep the numbering of the ones after it), and `length` `"short"\|"medium"\|"long"`, default `"medium"`; a webpage design takes an optional `styleImageUrl` (`@style`) and `subjectImageUrl` (`@subject`). Any other `@` before a letter, digit or `_` is sent as the full-width `＠`, which the model does not read as a picture's name. A body that mixes the two modes' fields, has an empty prompt, or is a product page with no product picture is a `400 validation_error` before any credits are held. → `{ jobId }`; output `{ imageUrl, imageMimeType }`: the picture, stored as what it is (PNG or JPEG; one over the stored-image size limit is re-encoded to fit it). A run is charged the price of its mode, length, size and the pictures it sends: a webpage design at 2K with no picture is **296 credits**<!-- credits: long-image:webpage:2K -->, a medium product page at 2K with one product picture **274 credits**<!-- credits: long-image:ecommerce:medium:2K:1ref -->; a run that fails is refunded. `POST /v1/quote` with `{ "type": "long-image", "params": <this body> }` states a run's price before it starts ([Run quotes](#run-quotes)). Full reference: [Long Image](./nodes/ai-image/long-image.md). |
 | `POST` | `/v1/video-mask` | Text-prompted video segmentation (SAM 3.1 / SAM 3) → a black-and-white mask video, white = the subject (`{ videoUrl, prompt (≤500 chars; commas track several subjects), threshold?: 0.05–0.95 (default 0.5), provider?: "sam-3.1" (default) \| "sam-3" (about half the price), holdLastMask?: boolean (default false — frames where the subject is lost, under 0.002 % of the picture, repeat the most recent non-empty mask; frames before the first detection stay empty; the output then carries `heldFrames`), minSubjectHeightPct?: 0–100 (default 0 = off — drops every connected region shorter than that % of the frame height, before holdLastMask; the output then carries `droppedRegions`), maxSubjectHeightPct?: 0–100 (default 0 = off — the mirror: drops regions taller than that %; with both set a region is kept when min ≤ height ≤ max, and min > max is a 400 `validation_error`), zone?: { leftPct?, rightPct?, topPct?, bottomPct? } \| null (each 0–49 % of the frame cut off that side, a side left out is 0; default null = off — keeps only the regions whose bounding-box centre is inside the rectangle left, after the size cuts and before holdLastMask), perShot?: boolean (default false — the clip's scene cuts are found first and each shot is segmented on its own: the subject is detected again after every cut, holdLastMask never crosses a cut, each shot's mask is fitted to that shot's exact frame count; on a clip with no cut it is one shot: the same mask, fitted to the clip's exact frame count), redetectEverySec?: 0 \| 1–10 (default 0 = off — the subject is also detected again every that many seconds: the clip, or each shot with perShot, is sent to the model in pieces of at most that length, a last piece under 8 frames joining the one before; holdLastMask holds across these boundaries; slower — one more request per piece — at the same price; a value between 0 and 1 or above 10 is a 400), objectMasks?: boolean (SAM 3.1 only — also keep each subject's own mask: the mask video and every other output field are made exactly as without it, and the output adds `objects` — one entry per subject the model followed, `{ id, fromFrame, toFrame, frames, viewFrame, viewBox }` (frames 0-based and inclusive, `frames` the ones it has a mask on, `viewFrame` / `viewBox` the frame to look at it on and its bounding box there in % of the frame: its largest box no wider or taller than 40 % of the frame, preferring one clear of the frame's edges and a frame where it is one piece), at most 48, the ones on the most frames, with `objectsOmitted` counting the rest — and `objectMasksUrl`, a gzipped JSON file `{ v: 1, width, height, frames, objects: { "<id>": { "<frame>": "<mask>" } } }` with every subject's own mask on every frame it has one on, as the model answered it: before the size and zone cuts, holdLastMask and the other mask processing; each mask is space-separated (start, length) pairs over the frame's pixels in row-major order with a one-based start, on the mask video's own `width` × `height`; a clip sent in several requests (over 1,800 frames, perShot, redetectEverySec) numbers each request's subjects after the previous request's, so a subject on screen across two requests is two entries; when the model answers without them the job still completes, with `objectMasks: "unavailable"` in its output), maxObjects?: 1–128 (SAM 3.1 only — the most subjects the model follows in one request; left out, the model's own limit of 16; raise it for a clip with more subjects than that); either field with `provider: "sam-3"` is a 400 `validation_error` naming it (whatever its value), before anything is charged; neither changes the price }`). Clips up to 5 minutes at 30 fps (a faster clip counts proportionally longer; over 60 s is segmented in chunks); a clip that can't be read or is over the limit is refused with 400 `invalid_video_duration` / `video_duration_exceeds_limit` before anything is charged. Priced by length: `sam-3.1-video:<n>s` / `sam-3-video:<n>s` for n = 5, 10, 15, 30, 60, 90, 120, 180, 240, 300 (SAM 3.1: 55<!-- credits: sam-3.1-video:5s --> … 3108 credits<!-- credits: sam-3.1-video:300s -->; SAM 3: 28<!-- credits: sam-3-video:5s --> … 1555<!-- credits: sam-3-video:300s -->) → job; output `{ videoUrl, thumbnailUrl, width, height, frames, chunks, shots, coverage, kept, recipe }` (`shots` is 1 unless perShot found cuts; `recipe` is the version of the masking algorithm that made it (`VIDEO_MASK_RECIPE` in `@nodaro/shared/media`), which changes whenever the same clip and settings would give a different mask; `kept` is false only when the size / zone filters left nothing on any frame — read it rather than `coverage`, which is rounded to 4 decimals; with objectMasks it also carries `objects`, `objectsOmitted` and `objectMasksUrl`, or `objectMasks: "unavailable"`). Full reference: [Video Mask](./nodes/ai-video/video-mask.md). |
 | `POST` | `/v1/mask-composite` | A foreground video over a background video through a mask video (white = foreground), local FFmpeg, keyless, **11 credits**<!-- credits-rate: mask-composite --> **per started 5 s of the result** (the video it follows measured first; over 300 s → 400 `video_duration_exceeds_limit`) (`{ foregroundUrl?, backgroundUrl, maskUrl, invertMask?, feather?: 0–20, grow?: -10–10, opacity?: 0–1 (default 1; inside the mask, opacity × fill + (1 − opacity) × background), fill?: video\|pixelate\|blur\|solid (default video; solid = one flat mid grey, #808080), pixelSizePct?: 0.2–10 (default 1.25; block = max(2, round(width × pct ÷ 100)) px), blurStrengthPct?: 0.1–20 (default 2; gaussian sigma = width × pct ÷ 100 px, at most 1024), backgroundFit?: cover\|contain\|stretch, audioSource?: foreground\|background\|mix\|none }`; the result follows the foreground's size, rate and length — the background loops, the mask holds its last frame. `foregroundUrl` is required for `fill: "video"` (400 `validation_error` without it); `pixelate` / `blur` fill the mask with the background itself and `solid` with grey; the three take no foreground (one sent is ignored), follow and are priced on the background, and the result always carries the background's sound (`audioSource` is ignored)) → job; output `{ videoUrl, thumbnailUrl, width, height, durationSec }`. Full reference: [Mask Composite](./nodes/processing-video/mask-composite.md). |

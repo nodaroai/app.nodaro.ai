@@ -552,7 +552,7 @@ describe("POST /v1/extend-video — Kling 4 (kling-4-extend)", () => {
   it("takes no reference images (only the Seedance extend providers do)", async () => {
     const res = await post({ provider: "kling-4-extend", referenceImageUrls: ["https://cdn.example.com/ref.png"] })
     expect(res.statusCode).toBe(400)
-    expect(res.json().error.message).toMatch(/only supported by the Seedance extend providers \(seedance-2-5-extend, seedance-2-5-flash-extend, seedance-2-0-extend\)/)
+    expect(res.json().error.message).toMatch(/only supported by the Seedance extend providers \(seedance-2-5-extend, seedance-2-5-flash-extend, seedance-2-6-flash-extend, seedance-2-0-extend\)/)
     expect(reserveCreditsForJob).not.toHaveBeenCalled()
   })
 

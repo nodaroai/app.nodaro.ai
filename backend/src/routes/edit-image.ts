@@ -32,6 +32,8 @@ import { retiredEditProviderReason } from "../lib/retired-edit-providers.js"
 import { IMAGE_ASPECT_RATIO_VALUES, IMAGE_EDIT_PROVIDERS, IMAGE_EDIT_TARGET_RESOLUTION_VALUES, TASK_CHAINED_EDIT_PROVIDERS, PROMPT_HARD_CEILING } from "@nodaro/shared/models"
 import {
   buildCreditModelIdentifier,
+  NANO_BANANA_3_UPSCALE_MODEL_ID,
+  nanoBanana3UpscaleResolution,
   NODARO_IMAGE_UPSCALE_MODEL_ID,
   resolveNodaroImageUpscaleFactor,
   resolveNormalizedImageGen,
@@ -41,6 +43,8 @@ import {
   upscaleFactorsFor,
 } from "@nodaro/shared/credits"
 import { formatZodError } from "../lib/zod-error.js"
+import { editProviderNeedsPrompt } from "../lib/edit-image-prompt.js"
+import { imageToImageAspectRatio } from "../lib/image-auto-aspect.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { jobRunModel } from "../lib/run-model.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
@@ -130,7 +134,8 @@ export const editImageBody = z.object({
  * only ever refunds a surplus and never collects an upward delta, so
  * `{upscaleFactor:"4"}` would under-charge and `{upscaleFactor:"2",
  * targetResolution:"8K"}` would over-charge. Every other provider passes
- * `targetResolution` through verbatim.
+ * `targetResolution` through verbatim (Nano Banana 3 Upscale's is read by
+ * `buildCreditModelIdentifier` as its run reads it: 2K when none is named).
  */
 export function resolveEditImageCreditIdentifier(req: FastifyRequest): string {
   const body = req.body as Record<string, unknown> | null
@@ -191,7 +196,7 @@ const IMAGE_SIZE_UNMEASURED_AT_TIER = {
 async function editPromptRequiredPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const body = req.body as Record<string, unknown> | null
   const provider = body?.provider
-  if ((provider === "nano-banana-edit" || provider === "grok-2-edit") && !body?.prompt) {
+  if (editProviderNeedsPrompt(provider) && !body?.prompt) {
     return reply.status(400).send({
       error: {
         code: "validation_error",
@@ -372,11 +377,22 @@ export async function editImageRoutes(app: FastifyInstance) {
     // rather than a second opinion, and so `input_data` keeps the evidence of
     // what the caller asked for. Nodaro Image Upscale always sends its factor (2
     // when none was given), never the provider's default.
+    // Nano Banana 3 Upscale takes no factor: its lever is the target size,
+    // recorded and sent as the size its run renders (2K when none is named),
+    // the reading its price id takes (`nanoBanana3UpscaleResolution`).
+    const nb3Upscale = baseProvider === NANO_BANANA_3_UPSCALE_MODEL_ID
     const effectiveUpscaleFactor = topaz
       ? topaz.upscaleFactor
       : nodaroImageUpscale
         ? resolveNodaroImageUpscaleFactor(upscaleFactor)
-        : upscaleFactor
+        : nb3Upscale
+          ? undefined
+          : upscaleFactor
+    const effectiveTargetResolution = nb3Upscale ? nanoBanana3UpscaleResolution(targetResolution) : targetResolution
+    if (nb3Upscale) {
+      parsed.data.upscaleFactor = undefined
+      parsed.data.targetResolution = effectiveTargetResolution
+    }
 
     // Aspect-ONLY catalog snap. Billing-neutral on this route (pricing keys on
     // `targetResolution`, which is NOT passed here — see
@@ -389,10 +405,13 @@ export async function editImageRoutes(app: FastifyInstance) {
     // row records what actually ran. "auto" on a model without a native auto
     // keeps the source photo's shape: `imageUrl`'s size, read from its header
     // (and only in that case), picks the model's nearest ratio.
-    const sourceImage = await sourceImageForAutoAspect(baseProvider, rawAspectRatio, imageUrl)
+    // An edit model whose route takes no edit without a ratio (Muse Image 2's) runs an unset one as
+    // "auto", as on Modify Image (`imageToImageAspectRatio`); every other model keeps its own default.
+    const askedAspectRatio = imageToImageAspectRatio(baseProvider, rawAspectRatio)
+    const sourceImage = await sourceImageForAutoAspect(baseProvider, askedAspectRatio, imageUrl)
     const normalized = resolveNormalizedImageGen({
       provider: baseProvider,
-      aspectRatio: rawAspectRatio,
+      aspectRatio: askedAspectRatio,
       refCount: 0,
       swapToI2i: false,
       sourceImage,
@@ -441,7 +460,7 @@ export async function editImageRoutes(app: FastifyInstance) {
       prompt: finalPrompt,
       provider,
       upscaleFactor: effectiveUpscaleFactor,
-      targetResolution,
+      targetResolution: effectiveTargetResolution,
       aspectRatio: parsed.data.aspectRatio,
       negativePrompt: finalNegativePrompt,
       style,

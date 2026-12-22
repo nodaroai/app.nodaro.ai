@@ -414,9 +414,13 @@ export class MediaResource {
    * base. `maxLayers` (1–99, default 9) caps the layers — more elements than
    * that merge into fewer layers, none is dropped; `size` is each image's
    * pixel budget (`1K` default, `auto` keeps the picture's own size between 1K
-   * and 2K); `prompt` names what to separate. A run holds the price of the
-   * most images it may return (`maxLayers` + 1, the base included) and is
-   * charged only for the images it returns: ask that price first with
+   * and 2K); `prompt` names what to separate. With `provider: "nano-banana-3"`,
+   * `resolution`, `numLayers` (3–6, the background included) and
+   * `layerPrompts` (one description per layer, the background's first) take
+   * their place (every image keeps the picture's own shape). A run holds the price of the most images it may return
+   * (`maxLayers` + 1, the base included; Nano Banana 3: `numLayers`, else the
+   * number of `layerPrompts`, else 10) and is charged only for the images it
+   * returns: ask that price first with
    * `client.nodes.quote("split-into-layers", input)` (nothing is started).
    * Poll `jobs.get(jobId)`; the completed job's `output_data` is a
    * {@link SplitIntoLayersOutput}. `sessionId` files the job in one of your
@@ -805,6 +809,8 @@ export type SplitIntoLayersSize = "1K" | "1.5K" | "2K" | "auto"
 export type SplitIntoLayersModel = "seedream-5.5" | "nano-banana-3"
 /** Nano Banana 3's resolution, for every image it returns. */
 export type SplitIntoLayersResolution = "1K" | "2K" | "4K" | "8K"
+/** Nano Banana 3's layer count: the total, the background included (4 = the background and 3 element layers), or `auto` (the default: the model decides). */
+export type SplitIntoLayersLayerCount = 3 | 4 | 5 | 6 | "auto"
 
 /** Per-call options of a media request that starts a job ({@link MediaResource.splitIntoLayers}). */
 export interface MediaRunOptions extends RunNodeOptions {
@@ -874,13 +880,27 @@ export interface SplitIntoLayersInput extends GenerationSessionParams {
   /** The picture to split (an http or https URL). */
   imageUrl: string
   /**
-   * The model, default `seedream-5.5`. `nano-banana-3` takes `resolution` instead of
-   * `maxLayers` and `size`, decides the layer count itself (each layer covers the
-   * whole picture) and is charged per image returned, held for 10.
+   * The model, default `seedream-5.5`. `nano-banana-3` takes `resolution`,
+   * `numLayers` and `layerPrompts` instead of `maxLayers` and `size` (each
+   * layer covers the whole picture, at the picture's own shape) and is charged per image
+   * returned, held for `numLayers`, else the number of `layerPrompts`, else 10
+   * (the model then decides the layer count).
    */
   provider?: SplitIntoLayersModel
   /** Nano Banana 3 only: `1K` (default), `2K`, `4K` or `8K`. */
   resolution?: SplitIntoLayersResolution
+  /**
+   * Nano Banana 3 only: how many layers, the background included (3–6), or
+   * `auto` (default). With `layerPrompts`, `auto` or their number (anything
+   * else is a `400 validation_error`).
+   */
+  numLayers?: SplitIntoLayersLayerCount
+  /**
+   * Nano Banana 3 only: one description per layer, 3–6 of them, each 1–500
+   * characters and not blank — the background's first, then each element
+   * layer's. Sets the layer count when `numLayers` is `auto`.
+   */
+  layerPrompts?: string[]
   /** Seedream 5.5 only. "Max layers", 1–99 (default 9): more elements than this merge into fewer layers; none is dropped. */
   maxLayers?: number
   /** Seedream 5.5 only. Default `1K`. `1K` and `1.5K` are priced alike, as are `2K` and `auto`. */

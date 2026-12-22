@@ -187,7 +187,8 @@ describe("routed price ids", () => {
 
   it("a route ignores a seed only for a model offered without one (its default route drops it too)", () => {
     const ignoring = ROUTABLE_VIDEO_MODELS.filter((m) => routeIgnoresSeed(m))
-    expect(ignoring).toEqual(["magi-2", "kling-4", "kling-4-5-preview", "kling-4-flash", "grok-imagine-video-1.5", "muse-video-2"])
+    // Seedance 2.6 and 2.6 Flash: served only by a route, which takes no seed (decided 2026-12-21).
+    expect(ignoring).toEqual(["magi-2", "kling-4", "kling-4-5-preview", "kling-4-flash", "grok-imagine-video-1.5", "muse-video-2", "seedance-2-6", "seedance-2-6-flash"])
     for (const m of ignoring) expect(MODEL_CATALOG[m]?.noSeed, m).toBe(true)
     expect(routeIgnoresSeed("seedance-2-5")).toBe(false)
     expect(routeIgnoresSeed("wan-3")).toBe(false)

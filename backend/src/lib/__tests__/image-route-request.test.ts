@@ -35,6 +35,14 @@ describe("imageRouteRequestOfInput (admission)", () => {
       .toEqual({ jobId: JOB, jobType: "generate-image", model: "gpt-image-2", prompt: "x", inputImageUrls: [] })
   })
 
+  it("a model's own default format is carried as none: Nano Banana 3's auto, while its PNG is a format of its own", () => {
+    expect(imageRouteRequestOfInput(JOB, "generate-image", { provider: "nano-banana-3", prompt: "x", outputFormat: "auto" }))
+      .toEqual({ jobId: JOB, jobType: "generate-image", model: "nano-banana-3", prompt: "x", inputImageUrls: [] })
+    expect(imageRouteRequestOfInput(JOB, "generate-image", { provider: "nano-banana-3", prompt: "x", outputFormat: "png" })?.outputFormat).toBe("png")
+    expect(imageRouteRequestOfSend({ jobId: JOB, jobType: "generate-image" }, { model: "nano-banana-3", prompt: "x", inputImageUrls: [], settings: { output_format: "png" } }))
+      .toEqual({ request: { jobId: JOB, jobType: "generate-image", model: "nano-banana-3", prompt: "x", inputImageUrls: [], outputFormat: "png" } })
+  })
+
   it("names the model the send will name (the provider's own swap, through `sendModel`)", () => {
     const req = imageRouteRequestOfInput(JOB, "generate-image", { provider: "gpt-image-2", prompt: "x", referenceImageUrls: ["https://cdn.example/r.png"] }, (m, images) => (images ? `${m}-i2i` : m))
     expect(req?.model).toBe("gpt-image-2-i2i")

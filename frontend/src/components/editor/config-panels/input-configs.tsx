@@ -1,5 +1,6 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { useT, tx } from "@/lib/i18n"
 import type { MessageKey } from "@/lib/i18n/en"
 import { useState, useCallback, useRef, useMemo } from "react"
@@ -39,7 +40,7 @@ import {
 import { CachedImage } from "@/components/ui/cached-image"
 import { toast } from "sonner"
 import { spliceDelimitedRows, NO_SPLIT_DELIMITER } from "@nodaro/shared/workflow"
-import { uploadAudio, fetchYouTubeOEmbed } from "@/lib/api"
+import { uploadAudio, fetchYouTubeOEmbed, uploadRefusalText } from "@/lib/api"
 import { extractReferenceAudio, referenceAudioMediaPatch, useReferenceAudioExtracting } from "@/lib/youtube-audio-extraction"
 import { tickNodeLinkRights, untickNodeLinkRights, useNodeLinkRightsTicked } from "@/lib/node-link-rights"
 import { setVideoLinkUrl } from "@/lib/video-link-ingest"
@@ -1278,7 +1279,10 @@ export function ReferenceAudioConfig({ data, onUpdate, nodeId }: ConfigProps<Ref
     try {
       const result = await uploadAudio(file)
       onUpdate({ uploadedFileUrl: result.url, ...referenceAudioMediaPatch(result.url) })
-    } catch {
+    } catch (err) {
+      // The panel's "failed" line says only that; a refusal with its own sentence is said too.
+      const refusal = uploadRefusalText(err)
+      if (refusal) toast.error(refusal, ...walletOfferToastArgs(err))
       onUpdate({ extractionStatus: "failed" })
     } finally {
       setExtracting(false)

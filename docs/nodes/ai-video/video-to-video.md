@@ -6,7 +6,7 @@
 
 The Video to Video node edits an existing video from a text instruction: change the weather, the time of day, an object, a colour grade.
 
-What happens to your clip depends on the model. The edit models (**Seedance 2.5 Edit**, the default, Seedance 2.5 Flash Edit, HappyWan Edit, HappyWan Prime Edit, Wan 2.7 VideoEdit, HappyHorse Edit) change the clip itself. **Wan 2.6** and **Wan 2.6 Flash** do not: they take the subject of your clip and make a new clip of the scene your prompt describes — see [Supported Providers](#supported-providers).
+What happens to your clip depends on the model. The edit models (**Seedance 2.5 Edit**, the default, Seedance 2.5 Flash Edit, Seedance 2.6 Flash Edit, HappyWan Edit, HappyWan Prime Edit, Wan 2.7 VideoEdit, HappyHorse Edit) change the clip itself. **Wan 2.6** and **Wan 2.6 Flash** do not: they take the subject of your clip and make a new clip of the scene your prompt describes — see [Supported Providers](#supported-providers).
 
 **Video Remake is the recommended way to edit, modify, restyle or transfer the motion of a clip.** It keeps the clip's motion, camera and timing and changes what you ask: the cast, a prop, the place, the look (on Nodaro Cloud; elsewhere, where it is offered). Use MCP `video_remake`, the API's `POST /v1/video-remake`, or the SDK's `client.videoRemake.run(…)`. For a restyle (anime, claymation, watercolor, …) give it an art style: `art_style` on MCP, `direction: { "style": "<style id>" }` on the API and the SDK; the style is an id of the `style` picker catalog, on the Nodaro Prism engine. The edit models of this node are for edits by instruction. Over the API, Video Remake's engines are also named providers of this node's route, which answer its price quote: see [Video Remake's engines as providers](#video-remakes-engines-as-providers-api).
 
@@ -269,6 +269,7 @@ Only these two ids are taken. They are choices of the API route alone: the Video
 |----------|---------|-------|
 | **Seedance 2.5 Edit** (`seedance-2-5`) | dynamic — see below | Whole-clip prompt-driven edit; keeps source length + ratio; 30 image / 10 audio references; native audio |
 | **Seedance 2.5 Flash Edit** (`seedance-2-5-flash`) | dynamic — see below | The same edit, faster and lower-cost: 480p / 720p, 10 image / 5 audio references (WAV or MP3), no draft; native audio |
+| **Seedance 2.6 Flash Edit** (`seedance-2-6-flash`) | dynamic — see below | Edits one 4–30 s clip by instruction; keeps its length and ratio; 720p / 1080p; 10 image references; native audio. Served only through the alternate route, so offered only where it serves it |
 | **HappyWan Edit** (`happywan`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | Edits one 2–45 s clip by instruction; keeps its shape, the model picks the length; 480p / 720p / 1080p; 50 image / 10 audio references; sound on by default |
 | **HappyWan Prime Edit** (`happywan-prime`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | The higher HappyWan tier, the same edit at a higher per-second rate (the clip's seconds at a lower input rate) |
 | **Wan 2.6** (`wan`) | 193 cr<!-- credits: wan --> | Makes a **new** clip featuring the subject of your video, in the scene your prompt describes — it does not edit or restyle the clip; 5 s or 10 s |
@@ -338,6 +339,28 @@ run at the length it will produce plus a small allowance. When the length is
 not known, the price shown is the most the run can cost (a 60-second clip on
 HappyHorse Edit, a 10-second one on Wan 2.7 VideoEdit), marked as an estimate
 (≈).
+
+### Seedance 2.6 Flash Edit
+
+Seedance 2.6 Flash (`seedance-2-6-flash`) edits one clip by instruction the way
+Seedance 2.5 Flash Edit does, with the same fields (Resolution, Generate Audio),
+at **720p or 1080p** and with up to 10 reference images. It is served **only
+through the alternate route** ([Video route](../../features/video-route.md)), so
+it is offered only on a deployment whose route serves it; elsewhere a saved
+node that names it is refused before any credits are held. Its source clip must
+be **4–30 s** long: a shorter clip, or one whose length cannot be read, is
+refused before any credits are held (`422 route_cannot_take_request`,
+`reason: "size_or_length"`). It has no draft. The edit keeps the clip's length
+and ratio.
+
+It is billed like Seedance 2.5 Flash Edit, at Seedance 2.6 Flash's own
+reference-video rate, per exact second (see [Generate Video → Seedance 2.6](generate-video.md#seedance-26-and-seedance-26-flash)):
+the clip's seconds plus the delivered seconds, never fewer than 5/3 of the
+delivered seconds, × the price of a second, rounded up to a whole credit once.
+For example, a 6 s clip edited at 720p into a 6 s clip is billed 12 s at
+Flash's 720p rate: **340**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.006 --> credits;
+at 1080p, **680**<!-- credits: seedance-2-6-flash:1080p-ref:per-2000s@0.006 --> credits.
+The reservation and the refund down to the delivered length work as below.
 
 ### Seedance 2.5 Edit — credits
 

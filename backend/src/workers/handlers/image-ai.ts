@@ -15,8 +15,8 @@ import { runNodaroImageUpscaleJob } from "../../lib/nodaro-image-upscale-lane.js
 import { supabase } from "../../lib/supabase.js"
 import { IMAGE_MASK_MODE, T2I_TO_I2I_VARIANT, TASK_CHAINED_EDIT_PROVIDERS, type ImageGenProvider } from "@nodaro/shared/models"
 import { describeMaskRegion } from "@nodaro/shared/media"
-import { NODARO_IMAGE_UPSCALE_MODEL_ID, resolveTopazUpscale } from "@nodaro/shared/credits"
-import { defaultImageModel, isKlingImage4 } from "@nodaro/shared/model-catalog"
+import { NANO_BANANA_3_UPSCALE_MODEL_ID, NODARO_IMAGE_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution, resolveTopazUpscale } from "@nodaro/shared/credits"
+import { defaultImageModel, defaultOutputFormatOf, isKlingImage4 } from "@nodaro/shared/model-catalog"
 import { EDIT_IMAGE_DEFAULT_PROVIDER, generateImageModelOf } from "./default-models.js"
 import { compositeInpaint, maskBoundingBoxFromUrl, imageDimensions, pasteSourceOutsideMask } from "../../services/inpaint/composite.js"
 
@@ -30,19 +30,21 @@ export const TEXT_TO_IMAGE_MODEL_OF_SIBLING: Readonly<Record<string, string>> = 
 
 /**
  * The output format's provider params, in the provider's own spelling: nothing
- * for PNG (what every image model writes when none is named, so a PNG request
- * is sent exactly as before), the format for any other, and a GIF's frames and
- * speed or an SVG's level only with that format. The provider maps the level to
- * its own setting and sends only what the model's schema takes.
+ * for the model's own default (`defaultOutputFormatOf`: PNG on every model but
+ * Nano Banana 3, whose default is `auto`), so such a request is sent exactly as
+ * one naming no format, the format for any other (Nano Banana 3's PNG
+ * included), and a GIF's frames and speed or an SVG's level only with that
+ * format. The provider maps the level to its own setting and sends only what
+ * the model's schema takes.
  */
 export function outputFormatParams(levers: {
   outputFormat?: string
   gifFrames?: number
   gifFrameDurationMs?: number
   svgLevel?: string
-}): Record<string, unknown> {
+}, model?: string): Record<string, unknown> {
   const { outputFormat } = levers
-  if (!outputFormat || outputFormat === "png") return {}
+  if (!outputFormat || outputFormat === defaultOutputFormatOf(model)) return {}
   return {
     output_format: outputFormat,
     ...(outputFormat === "gif" && levers.gifFrames != null && { frame_count: levers.gifFrames }),
@@ -116,7 +118,7 @@ const handleGenerateImage: HandlerFn = async function handleGenerateImage(job, c
     ...(resolution && { resolution }),
     ...(quality && { quality }),
     ...(background && { background }),
-    ...outputFormatParams({ outputFormat, gifFrames, gifFrameDurationMs, svgLevel }),
+    ...outputFormatParams({ outputFormat, gifFrames, gifFrameDurationMs, svgLevel }, effectiveModel),
     // An inpaint delivers one composited picture, so it never asks for a set.
     ...(imageSetCount != null && imageSetCount > 1 && !maskUrl && { image_set_count: imageSetCount }),
     ...((imageSubjects?.length ?? 0) > 0 && { image_subjects: imageSubjects }),
@@ -262,12 +264,21 @@ const handleEditImage: HandlerFn = async function handleEditImage(job, ctx) {
     )
   }
 
+  // Nano Banana 3 Upscale's lever is its target size, sent as its
+  // `resolution` and always explicit, for the same reason as Topaz's factor:
+  // the size priced (`buildCreditModelIdentifier`) is read the same way.
+  const nb3UpscaleSize = resolvedProvider === NANO_BANANA_3_UPSCALE_MODEL_ID
+    ? nanoBanana3UpscaleResolution(targetResolution)
+    : undefined
+
   const extraParams: Record<string, unknown> = {
     ...(topaz
       ? { upscale_factor: topaz.upscaleFactor }
-      : upscaleFactor
-        ? { upscale_factor: upscaleFactor }
-        : {}),
+      : nb3UpscaleSize
+        ? { resolution: nb3UpscaleSize }
+        : upscaleFactor
+          ? { upscale_factor: upscaleFactor }
+          : {}),
     ...(aspectRatio && { image_size: aspectRatio }),
     ...(negativePrompt && { negative_prompt: negativePrompt }),
     ...(seed != null && { seed }),
@@ -394,7 +405,7 @@ const handleImageToImage: HandlerFn = async function handleImageToImage(job, ctx
     ...(resolution && { resolution }),
     ...(quality && { quality }),
     ...(background && { background }),
-    ...outputFormatParams({ outputFormat, gifFrames, gifFrameDurationMs, svgLevel }),
+    ...outputFormatParams({ outputFormat, gifFrames, gifFrameDurationMs, svgLevel }, resolvedProvider),
     // Kling Image 4.0 names each image by its number: the prompt numbers the
     // references, while the source is sent first.
     ...(isKlingImage4(resolvedProvider) && { image_prompt_order: referenceImageUrls ?? [] }),

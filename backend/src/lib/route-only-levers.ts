@@ -24,8 +24,8 @@ export interface RouteOnlyLever {
   readonly kind: "lever"
   readonly label: string
   readonly offered: (e: ModelCatalogEntry) => boolean
-  /** The values the route request carries; absent: none (the request has no field for it). */
-  readonly carries?: (value: unknown) => boolean
+  /** The values the route request carries for the model `e`; absent: none (the request has no field for it). */
+  readonly carries?: (value: unknown, e: ModelCatalogEntry) => boolean
   /** Whether a model served only by a route may not offer it at all: every value it offers, or some, cannot be carried. */
   readonly mayNotOffer?: true
 }
@@ -81,10 +81,12 @@ export const ROUTE_ONLY_VIDEO_KEYS: Readonly<Record<keyof ProviderOptions, Route
   sound: { kind: "lever", label: "Sound", offered: (e) => has(e, "audio"), carries: always },
   generateAudio: { kind: "lever", label: "Sound", offered: (e) => has(e, "audio"), carries: always },
   draft: { kind: "lever", label: "Draft", offered: (e) => isSeedanceDraftCapable(e.id), carries: always },
+  // Only a mode the model lists is carried (Seedance 2.6 Flash's edit and extend; plain 2.6 lists none, so
+  // it never sends one): any other refuses the run, never sent as a mode the model was not offered.
   referenceTaskType: {
     kind: "lever", label: "Reference mode",
     offered: (e) => (e.referenceTaskTypes?.length ?? 0) > 0,
-    carries: always,
+    carries: (v, e) => typeof v === "string" && (e.referenceTaskTypes as readonly string[] | undefined)?.includes(v) === true,
   },
   outputFormat: { kind: "lever", label: "Output format", offered: (e) => (e.outputFormats?.length ?? 0) > 0, carries: (v) => v === "mp4" || v === "mov" },
   seed: { kind: "lever", label: "Seed", offered: (e) => e.noSeed !== true, mayNotOffer: true },
@@ -124,7 +126,9 @@ export const ROUTE_ONLY_VIDEO_KEYS: Readonly<Record<keyof ProviderOptions, Route
  */
 export const ROUTE_ONLY_IMAGE_KEYS: ReadonlyArray<{ readonly input: string; readonly send: readonly string[]; readonly rule: RouteOnlyKeyRule }> = [
   { input: "resolution", send: ["resolution"], rule: REQUEST },
-  { input: "aspectRatio", send: ["aspect_ratio"], rule: REQUEST },
+  // The edit-image lane sends its ratio as `image_size` (workers/handlers/image-ai.ts handleEditImage); the
+  // route request reads it under the first name (`routeOnlyImageSendSettings`).
+  { input: "aspectRatio", send: ["aspect_ratio", "image_size"], rule: REQUEST },
   { input: "quality", send: ["quality"], rule: { kind: "lever", label: "Quality", offered: (e) => (e.qualities?.length ?? 0) > 0, carries: always } },
   { input: "background", send: ["background"], rule: { kind: "lever", label: "Background", offered: (e) => (e.backgrounds?.length ?? 0) > 0, carries: always } },
   { input: "outputFormat", send: ["output_format"], rule: { kind: "lever", label: "Output format", offered: (e) => (e.outputFormats?.length ?? 0) > 0, carries: (v) => v !== "gif" && v !== "svg" } },
@@ -151,7 +155,9 @@ export const ROUTE_ONLY_IMAGE_KEYS: ReadonlyArray<{ readonly input: string; read
   { input: "taskId", send: [], rule: notOffered("Source task") },
 ]
 
-const IMAGE_BY_SEND: ReadonlyMap<string, RouteOnlyKeyRule> = new Map(ROUTE_ONLY_IMAGE_KEYS.flatMap((k) => k.send.map((s) => [s, k.rule] as const)))
+const IMAGE_BY_SEND: ReadonlyMap<string, { readonly rule: RouteOnlyKeyRule; readonly name: string }> = new Map(
+  ROUTE_ONLY_IMAGE_KEYS.flatMap((k) => k.send.map((s) => [s, { rule: k.rule, name: k.send[0]! }] as const)),
+)
 
 /** The entry of `model`, or undefined for a model the catalog does not mark `routeOnly`. */
 export function routeOnlyEntryOf(model: unknown): ModelCatalogEntry | undefined {
@@ -167,7 +173,7 @@ function judge(rule: RouteOnlyKeyRule | undefined, value: unknown, e: ModelCatal
   if (rule.kind !== "lever") return rule.kind === "media" ? (isSetValue(value) ? "refuse" : "drop") : "keep"
   if (!rule.offered(e)) return "drop"
   if (!isSetValue(value)) return "keep"
-  return rule.carries?.(value) === true ? "keep" : "refuse"
+  return rule.carries?.(value, e) === true ? "keep" : "refuse"
 }
 
 /** A setting a run carries that its model offers but its route request cannot carry, and refuses the run. */
@@ -236,15 +242,19 @@ export function routeOnlyImageInput(e: ModelCatalogEntry, input: Readonly<Record
  * An image send's settings (`extraParams`) as the route request takes them:
  * every key the model does not offer dropped, a key the image handlers do not
  * send (a caller's own extras) dropped too, as the default provider ignores a
- * key it does not know. `refused` as for {@link routeOnlyVideoOptions}.
+ * key it does not know; a kept key under the name the route request reads (a
+ * lane's other name for it, the edit lane's `image_size`, becomes
+ * `aspect_ratio`). `refused` as for {@link routeOnlyVideoOptions}.
  */
 export function routeOnlyImageSendSettings(e: ModelCatalogEntry, settings: Readonly<Record<string, unknown>> | undefined): { settings: Record<string, unknown>; refused: string[] } {
   const kept: Record<string, unknown> = {}
   const refused: string[] = []
   for (const [key, value] of Object.entries(settings ?? {})) {
-    const rule = IMAGE_BY_SEND.get(key)
+    const known = IMAGE_BY_SEND.get(key)
+    const rule = known?.rule
     const verdict = judge(rule, value, e)
-    if (verdict === "keep") kept[key] = value
+    // Two names for one setting: a set value wins over an unset one (a lane sends one of them).
+    if (verdict === "keep" && known && !(Object.hasOwn(kept, known.name) && isSetValue(kept[known.name]))) kept[known.name] = value
     else if (verdict === "refuse") refused.push(rule?.label ?? key)
   }
   return { settings: kept, refused }

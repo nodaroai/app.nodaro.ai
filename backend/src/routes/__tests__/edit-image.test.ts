@@ -785,6 +785,30 @@ describe("POST /v1/edit-image — CHECK === DEBIT", () => {
     expect(inputData.aspectRatio).toBeUndefined()
   })
 
+  it("nano-banana-3-upscale is priced, recorded and sent at its target size, 2K when none is named, and sends no factor", async () => {
+    for (const [asked, id, recorded] of [
+      [undefined, "nano-banana-3-upscale", "2K"],
+      ["2K", "nano-banana-3-upscale", "2K"],
+      ["4K", "nano-banana-3-upscale:4K", "4K"],
+      ["8K", "nano-banana-3-upscale:8K", "8K"],
+    ] as const) {
+      const payload = {
+        imageUrl: "https://r2.nodaro.ai/in.png",
+        userId: VALID_UUID,
+        provider: "nano-banana-3-upscale",
+        upscaleFactor: "2",
+        ...(asked ? { targetResolution: asked } : {}),
+      }
+      const { identifier: debit, inputData } = await debitFor(payload)
+      const check = resolveEditImageCreditIdentifier({ body: payload } as FastifyRequest)
+      expect(check, String(asked)).toBe(debit)
+      expect(check, String(asked)).toBe(id)
+      expect(inputData.targetResolution, String(asked)).toBe(recorded)
+      expect(inputData.upscaleFactor, String(asked)).toBeUndefined()
+      expect(vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1]).toMatchObject({ provider: "nano-banana-3-upscale", targetResolution: recorded, upscaleFactor: undefined })
+    }
+  })
+
   it("resolver does not throw on a non-object body", () => {
     expect(() =>
       resolveEditImageCreditIdentifier({ body: null } as unknown as FastifyRequest),

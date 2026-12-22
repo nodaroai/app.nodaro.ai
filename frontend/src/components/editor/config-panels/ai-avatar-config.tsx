@@ -1,5 +1,8 @@
 "use client"
 
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { uploadFailureText } from "@/lib/api"
+import { toast } from "sonner"
 import { useEffect, useState } from "react"
 import {
   Select,
@@ -112,8 +115,8 @@ export function AiAvatarConfig({
     try {
       const result = await upload(file)
       onUpdate({ imageUrl: result.url })
-    } catch {
-      // useFileUpload surfaces the error state; nothing else to do here.
+    } catch (err) {
+      toast.error(uploadFailureText(err, file.name), ...walletOfferToastArgs(err))
     }
   }
 

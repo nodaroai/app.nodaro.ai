@@ -81,6 +81,36 @@ describe("split_into_layers", () => {
     expect(received.body).toEqual({ imageUrl: "https://cdn.example/poster.png", provider: "nano-banana-3", resolution: "4K", mcp_client: "Claude", userId: "u1" })
   })
 
+  it("model nano-banana-3: posts the layer count and the layer descriptions as the route's fields", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-nb3c" })
+    const layer_prompts = ["the bakery window", "the baker", "the croissants"]
+    await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", model: "nano-banana-3", num_layers: 3, layer_prompts })
+    expect(received.body).toEqual({
+      imageUrl: "https://cdn.example/poster.png",
+      provider: "nano-banana-3",
+      numLayers: 3,
+      layerPrompts: layer_prompts,
+      mcp_client: "Claude",
+      userId: "u1",
+    })
+  })
+
+  // With a ratio, the model returned the background alone (decided 2026-12-21:
+  // no aspect_ratio). A client that still sends one, any value, is not refused:
+  // the call runs and posts no ratio.
+  it.each([["16:9"], ["7:5"]])("an aspect_ratio %s a client still sends is accepted and not posted", async (aspect_ratio) => {
+    const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-nb3r" })
+    const result = await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", model: "nano-banana-3", aspect_ratio, num_layers: 3 })
+    expect(result.isError).toBeUndefined()
+    expect(received.body).toEqual({ imageUrl: "https://cdn.example/poster.png", provider: "nano-banana-3", numLayers: 3, mcp_client: "Claude", userId: "u1" })
+  })
+
+  it("num_layers auto is passed as auto", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-nb3a" })
+    await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", model: "nano-banana-3", num_layers: "auto" })
+    expect(received.body?.numLayers).toBe("auto")
+  })
+
   it("sends no lever it was not given (the route's defaults apply), and no blank prompt", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-sil2" })
     await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", prompt: "   " })
@@ -113,6 +143,12 @@ describe("split_into_layers", () => {
     ["a prompt past 2,000 characters", { prompt: "x".repeat(2001) }],
     ["an unknown model", { model: "nano-banana-2" }],
     ["a resolution the model does not take", { model: "nano-banana-3", resolution: "3K" }],
+    ["num_layers 2", { model: "nano-banana-3", num_layers: 2 }],
+    ["num_layers 7", { model: "nano-banana-3", num_layers: 7 }],
+    ["two layer_prompts", { model: "nano-banana-3", layer_prompts: ["bg", "a"] }],
+    ["seven layer_prompts", { model: "nano-banana-3", layer_prompts: ["1", "2", "3", "4", "5", "6", "7"] }],
+    ["an empty layer prompt", { model: "nano-banana-3", layer_prompts: ["bg", "", "b"] }],
+    ["a layer prompt past 500 characters", { model: "nano-banana-3", layer_prompts: ["bg", "a", "x".repeat(501)] }],
   ])("refuses %s at the schema, before any request", async (_name, extra) => {
     const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "never" })
     const result = await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", ...extra })
@@ -125,8 +161,10 @@ describe("split_into_layers", () => {
     expect(Object.keys((tool?.inputSchema as { properties: Record<string, unknown> }).properties).sort()).toEqual([
       "image_asset_id",
       "image_url",
+      "layer_prompts",
       "max_layers",
       "model",
+      "num_layers",
       "prompt",
       "resolution",
       "size",

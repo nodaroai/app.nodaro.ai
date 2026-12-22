@@ -65,7 +65,7 @@ import { characterContextLookup, sourceCharacterNames, sourceOriginId } from "./
 import { DEFAULT_LABEL_BY_SOURCE, type ConnectedReference, type ReferenceSource } from "@nodaro/shared/types"
 import { characterMentionSlug, entityImageUrl, locationMentionSlug, expandExtraRefsToConnectedReferences, resolveEffectiveSourceType, sourceRefKey } from "@nodaro/shared/entities"
 import { getMaxImagePromptChars, getMaxNegativePromptChars } from "@nodaro/shared/models"
-import { NODARO_IMAGE_UPSCALE_MODEL_ID, resolveTopazUpscale, upscaleFactorsFor } from "@nodaro/shared/credits"
+import { NANO_BANANA_3_UPSCALE_MODEL_ID, NANO_BANANA_3_UPSCALE_RESOLUTIONS, NODARO_IMAGE_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution, resolveTopazUpscale, upscaleFactorsFor } from "@nodaro/shared/credits"
 import { upscaleFactorSnapPatch } from "@/lib/upscale-factor-snap"
 import { entityActiveImageUrl } from "@/lib/entity-output-url"
 import { PromptLengthCounter } from "./prompt-length-counter"
@@ -1973,8 +1973,18 @@ export function UpscaleImageConfig({ data, onUpdate, sources, fieldMappings, onM
     const patch = upscaleFactorSnapPatch(data.provider, data)
     if (patch) onUpdate(patch)
   }, [data.provider, data.upscaleFactor, data.targetResolution, onUpdate])
+  // Fail-safe (Provider Enum Sync 12b): Nano Banana 3 Upscale's lever is its
+  // target size; a stored one it does not list (another spelling, written
+  // straight into the workflow) snaps to the size its run renders
+  // (`nanoBanana3UpscaleResolution`, the reading the price and the request use).
+  useEffect(() => {
+    if (data.provider !== NANO_BANANA_3_UPSCALE_MODEL_ID || data.targetResolution === undefined) return
+    const size = nanoBanana3UpscaleResolution(data.targetResolution)
+    if (size !== data.targetResolution) onUpdate({ targetResolution: size })
+  }, [data.provider, data.targetResolution, onUpdate])
   const isTopaz = data.provider === "topaz-image-upscale"
   const isNodaroImageUpscale = data.provider === NODARO_IMAGE_UPSCALE_MODEL_ID
+  const isNanoBanana3Upscale = data.provider === NANO_BANANA_3_UPSCALE_MODEL_ID
   // The factors the chosen model takes (none for Recraft).
   const factors = upscaleFactorsFor(data.provider)
 
@@ -2012,9 +2022,30 @@ export function UpscaleImageConfig({ data, onUpdate, sources, fieldMappings, onM
         </>
       )}
 
-      {!isTopaz && !isNodaroImageUpscale && (
+      {isNanoBanana3Upscale && (
+        <MappableField field="targetResolution" label={t("field.targetSize")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+          <Select
+            value={nanoBanana3UpscaleResolution(data.targetResolution)}
+            onValueChange={(v) => onUpdate({ targetResolution: v as UpscaleImageData["targetResolution"] })}
+          >
+            <SelectTrigger aria-label={t("field.targetSize")}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {NANO_BANANA_3_UPSCALE_RESOLUTIONS.map((r) => (
+                <SelectItem key={r} value={r}>{r}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </MappableField>
+      )}
+
+      {!isTopaz && !isNodaroImageUpscale && !isNanoBanana3Upscale && (
         <p className="text-xs text-muted-foreground px-1">
           {t("imgcfg.upscaleDesc")}
+        </p>
+      )}
+      {isNanoBanana3Upscale && (
+        <p className="text-xs text-muted-foreground px-1">
+          {t("imgcfg.nanoBanana3UpscaleDesc")}
         </p>
       )}
       {isTopaz && (

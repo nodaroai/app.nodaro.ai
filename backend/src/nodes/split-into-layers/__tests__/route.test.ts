@@ -175,6 +175,79 @@ describe("POST /v1/split-into-layers", () => {
     expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x10", "nano-banana-3-layers:2K:x10", "nano-banana-3-layers:4K:x10", "nano-banana-3-layers:8K:x10", "nano-banana-3-layers:1K:x10"])
   })
 
+  it("Nano Banana 3 with a layer count: holds that many images (the background included) and sends it", async () => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4 } })
+    expect(res.statusCode).toBe(200)
+    expect(m.resolved).toEqual(["nano-banana-3-layers:2K:x4"])
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:2K:x4"])
+    expect(m.queueAdd).toHaveBeenCalledWith("split-into-layers", {
+      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4, model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
+    })
+    expect(m.insertJob.mock.calls[0]![1].input_data).toEqual(expect.objectContaining({ numLayers: 4 }))
+  })
+
+  // With a ratio set, the model returned the background alone (decided
+  // 2026-12-21: never sent). A request that still carries one, any value, runs
+  // as if it had none: same hold, and neither the job nor its queue entry has it.
+  it.each([
+    ["a ratio the model takes", "16:9"],
+    ["a ratio it never took", "7:5"],
+    ["auto", "auto"],
+    ["a value that is not text", 3],
+  ])("Nano Banana 3 with %s in aspectRatio: accepted and ignored, held and queued as without it", async (_name, aspectRatio) => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", aspectRatio, numLayers: 4 } })
+    expect(res.statusCode).toBe(200)
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:2K:x4"])
+    expect(m.queueAdd).toHaveBeenCalledWith("split-into-layers", {
+      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "2K", numLayers: 4, model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
+    })
+    expect(m.insertJob.mock.calls[0]![1].input_data).not.toHaveProperty("aspectRatio")
+  })
+
+  it("Nano Banana 3 with layer descriptions and Layers on auto: holds one image per description and sends their number as the count", async () => {
+    const app = await makeApp()
+    const layerPrompts = ["the street behind the window", " the baker ", "the tray of croissants"]
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: "auto", layerPrompts } })
+    expect(res.statusCode).toBe(200)
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x3"])
+    expect(m.queueAdd.mock.calls[0]![1]).toMatchObject({ numLayers: 3, layerPrompts: ["the street behind the window", "the baker", "the tray of croissants"] })
+    expect(m.queueAdd.mock.calls[0]![1]).not.toHaveProperty("aspectRatio")
+    expect(m.insertJob.mock.calls[0]![1].input_data).toEqual(expect.objectContaining({ numLayers: 3, layerPrompts: ["the street behind the window", "the baker", "the tray of croissants"] }))
+  })
+
+  it("Nano Banana 3 with the layer controls on auto sends the request it always did, holding 10 images", async () => {
+    const app = await makeApp()
+    await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: "auto" } })
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x10"])
+    expect(m.queueAdd.mock.calls[0]![1]).toEqual({ jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "1K", model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1" })
+  })
+
+  it("a Seedream run ignores Nano Banana 3's layer controls: its hold and its job are as before", async () => {
+    const app = await makeApp()
+    await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, maxLayers: 3, aspectRatio: "16:9", numLayers: 5, layerPrompts: ["a"] } })
+    expect(m.reserveIds).toEqual(["split-into-layers:1k:4"])
+    expect(m.queueAdd.mock.calls[0]![1]).toEqual({ jobId: "job-1", imageUrl: IMAGE, maxLayers: 3, size: "1K", model: "seedream-5-5-layer-decomposition", usageLogId: "ul-1" })
+  })
+
+  it.each([
+    ["two layer descriptions", { layerPrompts: ["bg", "a"] }, "layerPrompts", /give 3 to 6/],
+    ["seven layer descriptions", { layerPrompts: ["bg", "a", "b", "c", "d", "e", "f"] }, "layerPrompts", /not 7/],
+    ["a blank layer description", { layerPrompts: ["bg", "  ", "b"] }, "layerPrompts.1", /description 2 is empty/],
+    ["a layer description over 500 characters", { layerPrompts: ["bg", "a", "x".repeat(501)] }, "layerPrompts.2", /longer than 500/],
+    ["a layer count that is not the descriptions' number", { numLayers: 4, layerPrompts: ["bg", "a", "b"] }, "numLayers", /set Layers to auto or to 3/],
+  ])("Nano Banana 3, %s: 400 validation_error naming the field, before the guard holds anything", async (_name, extra, path, message) => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", ...extra } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("validation_error")
+    expect(res.json().error.message).toMatch(message)
+    expect(res.json().error.issues[0].path).toBe(path)
+    expect(m.resolved).toEqual([])
+    expect(m.insertJob).not.toHaveBeenCalled()
+  })
+
   it("an empty description is not sent (the model finds the main elements)", async () => {
     const app = await makeApp()
     await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, prompt: "   " } })
@@ -194,6 +267,10 @@ describe("POST /v1/split-into-layers", () => {
     ["an unknown model", { imageUrl: IMAGE, provider: "nano-banana-2" }],
     ["an unknown resolution", { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "3K" }],
     ["a Nano Banana 3 description over 2,000 characters", { imageUrl: IMAGE, provider: "nano-banana-3", prompt: "x".repeat(2001) }],
+    ["a layer count of 2", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 2 }],
+    ["a layer count of 7", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 7 }],
+    ["a layer count of 3.5", { imageUrl: IMAGE, provider: "nano-banana-3", numLayers: 3.5 }],
+    ["layer descriptions that are not text", { imageUrl: IMAGE, provider: "nano-banana-3", layerPrompts: ["bg", 2, "b"] }],
   ])("%s: 400 validation_error before the guard holds anything", async (_name, payload) => {
     const app = await makeApp()
     const res = await app.inject({ method: "POST", url: URL, payload })

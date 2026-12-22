@@ -105,6 +105,7 @@ import {
   type Seedream55Model,
 } from "./seedream-5-5.js"
 import { VIDEO_DURATION_AUTO } from "./video-duration-auto.js"
+import { NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION, NANO_BANANA_3_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution } from "./upscale-factors.js"
 import { explicitFourKOf } from "./explicit-4k.js"
 import { uiResolutionFill } from "./video-ui-defaults.js"
 import { MODEL_CATALOG, autoAspectNeedsSourceImage, normalizeModelInput, normalizeVideoRequestParams, defaultResolutionFor, type ModelInputAdjustment, type SourceImageSize } from "./model-catalog.js"
@@ -279,6 +280,13 @@ export function buildCreditModelIdentifier(
   // Topaz Image Upscale: 2K is default (no suffix), 4K/8K get composite identifiers
   if (provider === "topaz-image-upscale" && targetResolution && targetResolution !== "2K") {
     return `${provider}:${targetResolution}`
+  }
+  // Nano Banana 3 Upscale: priced by its target size, read as the run sends it
+  // (`nanoBanana3UpscaleResolution`): 2K, its default, is the bare id; 4K and
+  // 8K are composites.
+  if (provider === NANO_BANANA_3_UPSCALE_MODEL_ID) {
+    const size = nanoBanana3UpscaleResolution(targetResolution)
+    return size === NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION ? provider : `${provider}:${size}`
   }
   if (IDEOGRAM_PROVIDERS.has(provider)) {
     if (renderingSpeed === "TURBO") return `${provider}:TURBO`

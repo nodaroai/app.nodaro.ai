@@ -52,7 +52,9 @@ export function aspectRatioForLoraModel(aspectRatio: unknown): string | undefine
  * by its schema (not yet measured on a real run). At 3K Seedream 5.5's
  * provider refuses "auto" and no ratio alike, so there "auto" goes as the
  * ratio nearest the first input image, or 1:1 when its size cannot be read
- * (catalog `nativeAutoAspect`, decided 2026-12-19).
+ * (catalog `nativeAutoAspect`, decided 2026-12-19). Muse Image 2's edit has no
+ * "auto" of its own: "auto" goes as its listed ratio nearest the first input
+ * image, or its first ratio (1:1) when that size cannot be read.
  *
  * Every listed model prices by quality, size and input images, never by
  * ratio, and renders every size at "auto" or at the ratio sent in its place
@@ -69,6 +71,9 @@ export const UNSET_RATIO_IS_AUTO_EDIT_MODELS: ReadonlySet<string> = new Set([
   "minimax-h3-image-i2i",
   "seedream-5-5-i2i",
   "flux-3-klein-i2i",
+  // Muse Image 2's edit (served only by a route, decided 2026-12-21): no "auto" of its own, and its
+  // route takes no edit without a ratio, so an unset one runs at the listed ratio nearest the photo.
+  "muse-image-2-i2i",
 ])
 
 /**
