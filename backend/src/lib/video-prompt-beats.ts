@@ -55,6 +55,12 @@ export function sungWords(content: string) {
   return vocalQuotes(content).map(q => q.words)
 }
 
+// Leave single words, abbreviations at the end of a single token and
+// ellipses alone. Only a full stop following a multiword line qualifies.
+function sentenceStop(words: string) {
+  return /[\p{L}\p{N}]\.$/u.test(words) && /[\p{L}\p{N}]\s+[\p{L}\p{N}]/u.test(words)
+}
+
 // If the writer already sang the line, keep it in place. Restore accent
 // marks from the recording's transcription only inside an identified vocal,
 // never in dialogue or unrelated prose containing one of the words.
@@ -66,12 +72,12 @@ function withLyrics(prose: string, lines: string[]) {
   for (const quote of vocalQuotes(prose, true)) {
     const words = key(quote.words)
     let index = remaining.findIndex(line => key(line) === words)
-    // A writer can put the sentence's comma inside the closing quote.
-    // Prefer a verbatim match when the recorded line itself ends in a comma.
-    const addedComma = index < 0 && words.endsWith(",")
-    if (addedComma) index = remaining.findIndex(line => key(line) === words.slice(0, -1))
+    // Match the recorded punctuation first. A writer can also put the
+    // surrounding sentence's comma or full stop inside a vocal quotation.
+    const mark = index < 0 && (words.endsWith(",") || sentenceStop(words)) ? words.slice(-1) : ""
+    if (mark) index = remaining.findIndex(line => key(line) === words.slice(0, -1))
     if (index < 0) continue
-    text += prose.slice(offset, quote.start) + remaining[index] + (addedComma ? "," : "")
+    text += prose.slice(offset, quote.start) + remaining[index] + mark
     offset = quote.end
     remaining.splice(index, 1)
   }
@@ -86,13 +92,23 @@ function sungPhrase(prose: string, i: number, retained: { shot: number; end: num
   const first = retained[i]!
   if (first.lyrics.length !== 1 || i + 1 === retained.length) return
   const quotes = vocalQuotes(prose, true).map(q => q.words)
-  let phrase = first.lyrics[0]!
-  for (let j = i + 1; j < retained.length && quotes.some(q => q.startsWith(phrase + " ")); j++) {
+  // Allow a comma at the join only. Match each complete recorded fragment
+  // verbatim, retaining the punctuation the singer's direction already has.
+  const start = first.lyrics[0]!
+  let matching = quotes.filter(q => q.startsWith(start)).map(words => ({ words, pos: start.length }))
+  for (let j = i + 1; j < retained.length && matching.length; j++) {
     const next = retained[j]!
     if (next.end > endMs || next.lyrics.length !== 1 || beats[j]!.lyricChange ||
         shots[next.shot - 2]!.source.keepToSec !== shots[next.shot - 1]!.source.keepFromSec) return
-    phrase += " " + next.lyrics[0]!
-    if (quotes.includes(phrase)) return { phrase, last: j }
+    matching = matching.flatMap(({ words, pos }) => {
+      const comma = words.startsWith(", ", pos) && /[\p{L}\p{N}]/u.test(words[pos - 1] ?? "")
+      const part = (comma ? ", " : " ") + next.lyrics[0]!
+      return words.startsWith(part, pos) ? [{ words, pos: pos + part.length }] : []
+    })
+    const exact = matching.find(q => q.words.length === q.pos)
+    if (exact) return { phrase: exact.words, last: j }
+    const sentence = matching.find(q => q.words.length === q.pos + 1 && sentenceStop(q.words))
+    if (sentence) return { phrase: sentence.words, last: j }
   }
 }
 

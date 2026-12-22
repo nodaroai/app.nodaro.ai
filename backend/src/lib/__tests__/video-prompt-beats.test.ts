@@ -215,3 +215,52 @@ it("retains separate chorus lines when only the first has been sung", () => {
   const result = writer.schema.parse(one({ direction: "The vocalist sings “Ring, ring”." }))
   expect(result.clips[0]!.prompt).toContain("Sung words “Gather by the fire”")
 })
+
+describe("punctuation inside an attributed vocal", () => {
+  const adjacent = [scenes[0]!, { ...scenes[1]!, startSec: 6, endSec: 8 }]
+  const shots = [plan.shots[0]!, { ...plan.shots[1]!, source: { keepFromSec: 6, keepToSec: 8 } }]
+  const writer = beatWriter({ ...plan, shots }, adjacent, slots)!
+  const text = (direction: string) => writer.schema.parse(one({ direction })).clips[0]!.prompt
+  it("keeps a sentence stop inside a vocal without repeating the line", () => {
+    const prose = text("A voice sings “l'été est là.”")
+    expect(prose.match(/l'été est là/g)).toHaveLength(1)
+    expect(prose).toContain("Sung words “déjà vu”")
+  })
+  it.each(["", "."])("preserves an added comma only at a complete join with ending %s", end => {
+    const sung = "A voice sings “l'été est là, déjà vu" + end + "”"
+    expect(text(sung)).toContain(sung)
+    expect(text(sung)).not.toContain("Sung words")
+    const skipped = beatWriter(plan, scenes, slots)!
+    expect(skipped.schema.parse(one({ direction: sung })).clips[0]!.prompt).toContain("Sung words “déjà vu”")
+  })
+  it.each(["A sign reads “l'été est là, déjà vu”", "She says “l'été est là.”",
+    "A voice sings “l'été est là, déjà”", "A voice sings “l'été, est là, déjà vu”",
+    "A voice sings “l'été est là, déjà vu again”", "A voice sings “l'été est là...”"])(
+    "preserves both recorded lines when the evidence is incomplete (%s)", direction => {
+      expect(text(direction)).toContain("Sung words “l'été est là”")
+      expect(text(direction)).toContain("Sung words “déjà vu”")
+    })
+  it("never consumes the next lyric across a clip boundary or an explicit edit", () => {
+    const sung = { ...first, direction: "The rider sings “l'été est là, déjà vu.”" }
+    const split = beatWriter({ ...plan, shots, maxSeconds: 2 }, adjacent, slots)!
+    const { clips } = split.schema.parse({ clips: [
+      { intro: "The road.", endMs: 2000, beats: [sung] },
+      { intro: "Dusk.", endMs: 4000, beats: [second] },
+    ] })
+    expect(clips[0]!.prompt).toContain("Sung words “l'été est là”")
+    expect(clips[1]!.prompt).toContain("Sung words “déjà vu”")
+    const instructions = "Change the second line to bonne nuit"
+    const edited = beatWriter({ ...plan, shots, instructions }, adjacent, slots)!
+    const replacement = { ...second, lyricChange: instructions, direction: "She sings “bonne nuit”." }
+    const result = edited.schema.parse({ clips: [{ ...data.clips[0]!, beats: [sung, replacement] }] })
+    expect(result.clips[0]!.prompt).toContain("Sung words “l'été est là”")
+    expect(result.clips[0]!.prompt).not.toContain("Sung words “déjà vu”")
+  })
+  it("does not remove a second performance or mistake a short name for a sentence", () => {
+    const chorus = ["Say hello", "Say hello.", "Dr"].map(words =>
+      ({ mode: "music" as const, content: 'A voice sings “' + words + '”' }))
+    const repeated = beatWriter(plan, [{ ...scenes[0]!, audio: chorus }, scenes[1]!], slots)!
+    const result = repeated.schema.parse(one({ direction: "She sings “Say hello.” Then she sings “Dr.”" }))
+    expect(result.clips[0]!.prompt).toContain("Sung words “Say hello” “Dr”.")
+  })
+})
