@@ -571,6 +571,17 @@ nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--res
                                                          # each; --num-layers is then auto or their number) instead of --max-layers and --size. Each layer
                                                          # covers the whole picture, at the picture's own shape; a run is charged per image returned, held
                                                          # for --num-layers images, else one per --layer-prompt, else 10.
+nodaro media segment-objects <imageUrl> [--object <name>]... [--marked <imageUrl>] [--placement original|centered] [--resolution 1K|2K|4K|8K] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
+                                                         # cuts objects out of one picture: one transparent PNG per object, in the order named. Name
+                                                         # them with --object (repeat it 1-6 times, up to 200 characters each) and/or pass --marked, a
+                                                         # copy of the picture (same width and height) with a red box or circle around each object.
+                                                         # --placement original (default) keeps the picture's shape with the object in place; centered
+                                                         # crops tightly and redraws it. --resolution sets every cutout's size (default 1K); --prompt
+                                                         # (up to 500 characters) adds instructions. The job's output carries imageUrl (the first cutout)
+                                                         # and objects (every cutout saved, in order, the first included). A run holds one cutout per
+                                                         # --object (6 with --marked alone) at its resolution and is charged per cutout returned, never
+                                                         # more. Prices: docs/nodes/ai-image/segment-objects.md; the SDK's nodes.quote states a run's hold
+                                                         # before it starts. --session and --idempotency-key work as on split-layers.
 nodaro media video-overlay <videoUrl> [layerUrls...] [--at <start[-end]>...] [--preset card|corner-badge|full-frame] [--corner top-left|top-right|bottom-left|bottom-right] [--layers-file <path>] [--aspect 16:9|9:16|1:1|4:5] [--base-fit cover|contain] [--background-color <hex>] [--layout video-bottom|video-top|stack-whole|stack-filled|pip] [--base-box <json>] [--watch] [--poll-interval <ms>] [--json]
                                                          # 1-20 timed image or video layers over a video in one local FFmpeg render (no AI). Positional
                                                          # URLs are IMAGE layers: one --at per URL, in order ("3" = from 3 s to the end, "1.2-2.6");

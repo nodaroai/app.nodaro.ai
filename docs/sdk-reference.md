@@ -5231,8 +5231,9 @@ the amount — and starts nothing. Typed for `text-to-video`, `generate-video`,
 `video-to-video`, `video-upscale` (a Seedance 2.5 draft's 1080p finalize is
 priced from the draft), `edit-image`, `switchx` (Relight & Switch) and
 `edit-video-pro` (on Nodaro Cloud); `ai-avatar`, `cinematic-avatar` and
-`lip-sync` take their run bodies as-is, and `split-into-layers` is quotable too and
-takes the body `client.media.splitIntoLayers` takes. Those are the types the
+`lip-sync` take their run bodies as-is, `split-into-layers` is quotable too and
+takes the body `client.media.splitIntoLayers` takes, and `segment-objects` takes
+the body `client.media.segmentObjects` takes. Those are the types the
 platform can quote today (any other rejects with `400 quote_unsupported`). It
 rejects with the run's own `400` / `403` for a body, model or node the run would
 refuse. Cloud only.
@@ -8852,6 +8853,70 @@ const { jobId } = await client.media.splitIntoLayers({ imageUrl: "https://exampl
 ```
 
 Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md).
+
+#### `segmentObjects(input, options?)`
+
+```ts
+segmentObjects(
+  input: {
+    imageUrl: string
+    objects?: string[]                       // 1–6 names, 1–200 characters each: one cutout per name, in order
+    markedImageUrl?: string                  // the picture with each object marked in red (same width and height)
+    placement?: "original" | "centered"      // default "original"
+    resolution?: "1K" | "2K" | "4K" | "8K"   // default "1K"
+    prompt?: string                          // extra instructions, up to 500 characters
+    sessionId?: string                       // one of your sessions: the job is filed in it
+    origin?: string                          // your app's slug, stored on the job
+  },
+  options?: {
+    idempotencyKey?: string                  // sent as the Idempotency-Key header (8+ characters)
+    signal?: AbortSignal
+    timeoutMs?: number
+  },
+): Promise<{ jobId: string; deduped?: true }>
+```
+
+Cut objects out of one picture (`POST /v1/segment-objects`): one transparent PNG
+per object, in the order they are named.
+
+- Name what to cut out in `objects`, and/or pass `markedImageUrl`: a copy of the
+  picture, the same width and height, with a red box or circle around each
+  object. With both, the names describe the marked objects.
+- `placement: "original"` keeps the picture's own shape, with the object where
+  it was and everything else transparent; `"centered"` crops tightly around the
+  object and redraws it, so the cutouts' sizes vary.
+- `resolution` sets the size of every cutout.
+- Neither `objects` nor `markedImageUrl`, more than 6 names, a blank name, a
+  name over 200 characters or a `prompt` over 500 characters is a
+  `400 validation_error`, before any credits are held.
+- `sessionId`, `origin` and `options.idempotencyKey` work as on
+  `splitIntoLayers`.
+
+On Nodaro Cloud a run holds one cutout per name at its resolution (6 with a
+marked image and no names) and is charged per cutout it returns, never more
+than the hold: one cutout at 1K is 22 credits<!-- credits: segment-objects:1K -->,
+three names at 1K hold 66 credits<!-- credits: segment-objects:1K:x3 -->, and a
+marked image alone at 1K holds 132 credits<!-- credits: segment-objects:1K:x6 -->.
+`client.nodes.quote("segment-objects", input)` states a run's hold before it
+starts, and starts nothing.
+
+Poll `jobs.get(jobId)`; the completed job's `output_data` is a
+`SegmentObjectsOutput`:
+
+```ts
+interface SegmentObjectsOutput {
+  imageUrl: string          // the first cutout (a transparent PNG)
+  objects: string[]         // every cutout saved, in the order named, the first included
+  objectsNotSaved?: number  // cutouts returned that could not be saved (0 when all were); the run is charged only for the cutouts saved
+  libraryImages?: Array<{ url: string; name?: string }> // the cutouts after the first as filed in the Library
+}
+```
+
+```ts
+const { jobId } = await client.media.segmentObjects({ imageUrl: "https://example.com/desk.png", objects: ["the red mug", "the laptop"] })
+```
+
+Full reference: [Segment Objects](./nodes/ai-image/segment-objects.md).
 
 #### `replaceAudio(input, options?)`
 

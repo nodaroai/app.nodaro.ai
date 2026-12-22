@@ -1,4 +1,4 @@
-// @test-units-by-name prices only the video run routes it names (text-to-video, generate-video, video-to-video, video-upscale), and lists the quotable types (split-into-layers among them)
+// @test-units-by-name prices only the video run routes it names (text-to-video, generate-video, video-to-video, video-upscale), and lists the quotable types (split-into-layers and segment-objects among them)
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance, type InjectOptions } from "fastify"
 import { z } from "zod"
@@ -769,7 +769,7 @@ describe("POST /v1/quote refusals", () => {
     const res = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "generate-music", params: {} } })
     expect(res.statusCode).toBe(400)
     // The hand-written rows, then each node unit with a quote.ts.
-    expect(res.json().error).toMatchObject({ code: "quote_unsupported", supported: ["text-to-video", "generate-video", "video-to-video", "video-upscale", "edit-image", "ai-avatar", "cinematic-avatar", "still-to-video", "switchx", "lip-sync", "extend-video", "long-image", "split-into-layers", "suno-speech"] })
+    expect(res.json().error).toMatchObject({ code: "quote_unsupported", supported: ["text-to-video", "generate-video", "video-to-video", "video-upscale", "edit-image", "ai-avatar", "cinematic-avatar", "still-to-video", "switchx", "lip-sync", "extend-video", "long-image", "segment-objects", "split-into-layers", "suno-speech"] })
     await app.close()
   })
 

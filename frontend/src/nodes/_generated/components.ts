@@ -8,6 +8,7 @@ import { NodeComponent as unit_episode_trailer } from "../episode-trailer/node" 
 import { NodeComponent as unit_gif_to_video } from "../gif-to-video/node" // unit:gif-to-video
 import { NodeComponent as unit_long_image } from "../long-image/node" // unit:long-image
 import { NodeComponent as unit_remove_audio } from "../remove-audio/node" // unit:remove-audio
+import { NodeComponent as unit_segment_objects } from "../segment-objects/node" // unit:segment-objects
 import { NodeComponent as unit_shot_cuts } from "../shot-cuts/node" // unit:shot-cuts
 import { NodeComponent as unit_speaker_layout } from "../speaker-layout/node" // unit:speaker-layout
 import { NodeComponent as unit_speaker_map } from "../speaker-map/node" // unit:speaker-map
@@ -22,6 +23,7 @@ export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Obje
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
+  "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map

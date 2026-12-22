@@ -55,7 +55,7 @@ import {
   type VideoOverlayOutputAspect,
   type VideoOverlayPresetId,
 } from "@nodaro/shared/video"
-import type { DownloadVideoProgress, CaptionEntry, CaptionSegmentInput, SplitIntoLayersLayerCount, SplitIntoLayersModel, SplitIntoLayersResolution, SplitIntoLayersSize } from "@nodaro/sdk/media"
+import type { DownloadVideoProgress, CaptionEntry, CaptionSegmentInput, SplitIntoLayersLayerCount, SplitIntoLayersModel, SplitIntoLayersResolution, SplitIntoLayersSize, SegmentObjectsPlacement, SegmentObjectsResolution } from "@nodaro/sdk/media"
 
 interface GlobalOpts extends OutputOpts {
   profile?: string
@@ -75,6 +75,28 @@ const SPLIT_LAYERS_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const satisfies rea
 /** Nano Banana 3's layer count (the background included) and its layer descriptions: 3 to 6, each up to 500 characters. */
 const SPLIT_LAYERS_NB3_LAYERS = { min: 3, max: 6 } as const
 const SPLIT_LAYERS_LAYER_PROMPT_MAX = 500
+
+/** `media segment-objects`' levers, as POST /v1/segment-objects takes them (checked here so a bad flag never reaches the API). */
+const SEGMENT_OBJECTS_PLACEMENTS = ["original", "centered"] as const satisfies readonly SegmentObjectsPlacement[]
+const SEGMENT_OBJECTS_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const satisfies readonly SegmentObjectsResolution[]
+/** The objects one run may name (each 1 to 200 characters), and its extra instructions' length. */
+const SEGMENT_OBJECTS_OBJECTS = { min: 1, max: 6, maxChars: 200 } as const
+const SEGMENT_OBJECTS_PROMPT_MAX = 500
+
+/** Why `media segment-objects`' flags would be refused by the API, or null (the route's own rule). */
+function segmentObjectsProblem(objects: readonly string[] | undefined, hasMarked: boolean, prompt: string | undefined): string | null {
+  if (!objects?.length && !hasMarked) return "pass --object (the name of what to cut out, repeatable) or --marked <imageUrl> (a copy of the picture with each object marked in red)"
+  if (objects) {
+    const { max, maxChars } = SEGMENT_OBJECTS_OBJECTS
+    if (objects.length > max) return `--object may be given at most ${max} times, not ${objects.length}`
+    const blank = objects.findIndex((o) => o.trim() === "")
+    if (blank >= 0) return `--object ${blank + 1} is empty`
+    const long = objects.findIndex((o) => o.trim().length > maxChars)
+    if (long >= 0) return `--object ${long + 1} is longer than ${maxChars} characters`
+  }
+  if (prompt !== undefined && prompt.trim().length > SEGMENT_OBJECTS_PROMPT_MAX) return `--prompt must be at most ${SEGMENT_OBJECTS_PROMPT_MAX} characters`
+  return null
+}
 
 /** `--num-layers`: `auto`, or a whole number from 3 to 6; undefined when it is neither. */
 function parseNumLayers(raw: string): SplitIntoLayersLayerCount | undefined {
@@ -1232,6 +1254,63 @@ picture's own shape, and a run holds --num-layers images (else one per --layer-p
           ...(opts.session !== undefined ? { sessionId: opts.session } : {}),
         }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {})
         await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: "split into layers" })
+      } catch (err) {
+        handleError(err)
+      }
+    })
+
+  cmd
+    .command("segment-objects <imageUrl>")
+    .description("cut objects out of one picture — one transparent PNG per object, in the order named — by name and/or a marked copy of the picture")
+    .option("--object <name>", `repeatable: an object to cut out, ${SEGMENT_OBJECTS_OBJECTS.min}–${SEGMENT_OBJECTS_OBJECTS.max} of them, up to ${SEGMENT_OBJECTS_OBJECTS.maxChars} characters each; one cutout per name, in order`, (v: string, prev: string[] | undefined) => [...(prev ?? []), v])
+    .option("--marked <imageUrl>", "a copy of the picture (same width and height) with a red box or circle around each object; with --object too, the names describe the marked objects")
+    .option("--placement <placement>", `${SEGMENT_OBJECTS_PLACEMENTS.join(" | ")} (default original: the picture's shape, the object in place; centered: tightly cropped and redrawn)`)
+    .option("--resolution <res>", `${SEGMENT_OBJECTS_RESOLUTIONS.join(" | ")} (default 1K), for every cutout`)
+    .option("--prompt <text>", `extra instructions, up to ${SEGMENT_OBJECTS_PROMPT_MAX} characters`)
+    .option("--session <id>", "a generation session of yours to file the job in")
+    .option("--idempotency-key <key>", "sent as Idempotency-Key: a retry with the same key answers the job already started")
+    .option("--watch", "poll until the job completes")
+    .option("--poll-interval <ms>", "watch poll interval in ms", (v) => parseInt(v, 10), 2000)
+    .option("--profile <name>")
+    .option("--json")
+    .addHelpText("after", `
+Examples:
+  $ nodaro media segment-objects https://x/desk.png --object "the red mug" --object "the laptop" --watch
+  $ nodaro media segment-objects https://x/desk.png --object "the red mug" --placement centered --resolution 2K --watch --json
+  $ nodaro media segment-objects https://x/desk.png --marked https://x/desk-marked.png --watch
+  $ nodaro media segment-objects https://x/desk.png --object "the lamp" --session <sessionId> --idempotency-key desk-1-lamp
+
+The finished job's output carries \`imageUrl\` (the first cutout) and \`objects\`
+(every cutout saved, in the order named, the first included). A run holds one
+cutout per --object (6 with --marked alone) at its resolution and is charged per
+cutout returned, never more.`)
+    .action(async (imageUrl: string, opts: { object?: string[]; marked?: string; placement?: string; resolution?: string; prompt?: string; session?: string; idempotencyKey?: string } & WatchOpts) => {
+      try {
+        if (opts.placement !== undefined && !(SEGMENT_OBJECTS_PLACEMENTS as readonly string[]).includes(opts.placement)) {
+          warn(`--placement must be one of ${SEGMENT_OBJECTS_PLACEMENTS.join(", ")} (got "${opts.placement}")`)
+          process.exit(1)
+        }
+        if (opts.resolution !== undefined && !(SEGMENT_OBJECTS_RESOLUTIONS as readonly string[]).includes(opts.resolution)) {
+          warn(`--resolution must be one of ${SEGMENT_OBJECTS_RESOLUTIONS.join(", ")} (got "${opts.resolution}")`)
+          process.exit(1)
+        }
+        const problem = segmentObjectsProblem(opts.object, opts.marked !== undefined, opts.prompt)
+        if (problem) {
+          warn(problem)
+          process.exit(1)
+        }
+        const prompt = opts.prompt?.trim()
+        const client = buildClient(opts.profile)
+        const result = await client.media.segmentObjects({
+          imageUrl,
+          ...(opts.object?.length ? { objects: opts.object.map((o) => o.trim()) } : {}),
+          ...(opts.marked !== undefined ? { markedImageUrl: opts.marked } : {}),
+          ...(opts.placement !== undefined ? { placement: opts.placement as SegmentObjectsPlacement } : {}),
+          ...(opts.resolution !== undefined ? { resolution: opts.resolution as SegmentObjectsResolution } : {}),
+          ...(prompt ? { prompt } : {}),
+          ...(opts.session !== undefined ? { sessionId: opts.session } : {}),
+        }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {})
+        await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: "segment objects" })
       } catch (err) {
         handleError(err)
       }

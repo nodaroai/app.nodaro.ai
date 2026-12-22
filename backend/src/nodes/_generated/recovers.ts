@@ -3,9 +3,11 @@
 // @registry-exports recovers: UNIT_RECOVERS
 import type { UnitRecover } from "../kit.js"
 import { recover as unit_long_image } from "../long-image/recover.js" // unit:long-image
+import { recover as unit_segment_objects } from "../segment-objects/recover.js" // unit:segment-objects
 import { recover as unit_split_into_layers } from "../split-into-layers/recover.js" // unit:split-into-layers
 
 export const UNIT_RECOVERS: Readonly<Record<string, UnitRecover>> = Object.assign(Object.create(null), {
   "long-image": unit_long_image, // unit:long-image
+  "segment-objects": unit_segment_objects, // unit:segment-objects
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
 } satisfies Readonly<Record<string, UnitRecover>>)

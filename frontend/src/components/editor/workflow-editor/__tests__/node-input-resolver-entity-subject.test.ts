@@ -29,11 +29,13 @@ import { UNIT_NODE_DEFINITIONS } from "@/lib/unit-definitions"
  * unit declaring "input:entity-subject" since its migration, keeps its outcome
  * (subject) through the capability instead of the legacy list. split-into-layers,
  * a new unit declaring it, splits the wired entity's image (subject).
+ * segment-objects, a new unit declaring it, cuts objects out of the wired
+ * entity's image (subject).
  */
 type Outcome = "subject" | "reference" | "none"
 const LEGACY_ENTITY_SUBJECT_TARGETS = ["ai-avatar", "lip-sync", "motion-transfer", "speech-to-video", "still-to-video"]
 /** Units declaring "input:entity-subject": the same outcome, through the capability. */
-const UNIT_ENTITY_SUBJECT_TARGETS = ["gif-to-video", "split-into-layers"]
+const UNIT_ENTITY_SUBJECT_TARGETS = ["gif-to-video", "segment-objects", "split-into-layers"]
 /** Takes an entity as its image in its own branch, before the entity branch reads the set. */
 const ROUTED_BEFORE_THE_ENTITY_BRANCH = ["image-overlay"]
 /** Targets the entity's image never reaches. */

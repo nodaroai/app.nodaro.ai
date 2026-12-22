@@ -249,6 +249,7 @@ const PINNED_UNREAD: ReadonlyArray<readonly [site: string, types: string]> = [
   ["backend/src/nodes/split-into-layers/route.ts buildJobInputData(descriptor.type)", "split-into-layers, the unit's own node type: its kind is its node's"],
   ["backend/src/nodes/suno-speech/route.ts buildJobInputData(descriptor.type)", "suno-speech, the unit's own node type: its kind is its node's"],
   ["backend/src/nodes/long-image/route.ts buildJobInputData(descriptor.type)", "long-image, the unit's own node type: its kind is its node's"],
+  ["backend/src/nodes/segment-objects/route.ts buildJobInputData(descriptor.type)", "segment-objects, the unit's own node type: its kind is its node's"],
   ["backend/src/routes/suno-add-track.ts buildJobInputData(jobType)", "suno-add-instrumental and suno-add-vocals, the two registerAddTrackRoute(…) calls"],
 ]
 

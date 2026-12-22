@@ -291,6 +291,22 @@ describe("admitRoutedImage (the route's price)", () => {
     expect(h.updates).toEqual([])
   })
 
+  it("never offers Segment Objects (Nano Banana 3 Segment) at any resolution or cutout count: it runs on the default provider only (decided 2026-12-19)", async () => {
+    expect(IMAGE_ROUTE_OUT_OF_SCOPE["nano-banana-3-segment"]).toMatch(/cutouts/)
+    expect(imageRouteSendable("nano-banana-3-segment")).toBe(false)
+    const priceIds = ["segment-objects", ...["1K", "2K", "4K", "8K"].flatMap((r) => [`segment-objects:${r}`, ...[2, 3, 4, 5, 6].map((n) => `segment-objects:${r}:x${n}`)])]
+    for (const priceId of priceIds) {
+      expect(imageRoutePriceIdMayRoute(priceId), priceId).toBe(false)
+      expect(await admitRoutedImage({ jobId: JOB, priceId }), priceId).toBeNull()
+      expect(await admitPlatformImageRoute({ jobId: JOB, priceId, heldCredits: 20 }), priceId).toBeNull()
+    }
+    // Asked by price id: nothing is read, nothing asked, nothing stored.
+    expect(h.reads).toBe(0)
+    expect(acceptsImage).not.toHaveBeenCalled()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    expect(h.updates).toEqual([])
+  })
+
   it("names the model the send will name: a text-to-image id sent with references is its image-to-image sibling", async () => {
     h.job = jobRow({ input_data: { provider: "gpt-image-2", prompt: "x", referenceImageUrls: ["https://cdn.example/r.png"] } })
     await admitRoutedImage({ jobId: JOB, priceId: "gpt-image-2" })

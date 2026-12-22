@@ -15,6 +15,7 @@ export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "au
   ["long-image", "image"], // unit:long-image
   ["gif-to-video", "video"], // unit:gif-to-video
   ["split-into-layers", "image"], // unit:split-into-layers
+  ["segment-objects", "image"], // unit:segment-objects
   ["suno-speech", "audio"], // unit:suno-speech
 ]
 
@@ -71,4 +72,5 @@ export const UNIT_FAN_OUT_EACH: ReadonlyArray<readonly [type: string, handles: {
 // The outputs that carry one run's list of files (handles.outputs[].list), whose wires run the next node once per item by default — producer-types.ts.
 export const UNIT_LIST_PIPS: ReadonlyArray<readonly [type: string, pips: ReadonlyArray<string>]> = [
   ["split-into-layers", ["layers"]], // unit:split-into-layers
+  ["segment-objects", ["objects"]], // unit:segment-objects
 ]

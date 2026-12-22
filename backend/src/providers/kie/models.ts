@@ -3432,6 +3432,23 @@ export const NB3_LAYER_DECOMPOSITION_WIRE_MODEL = "nano-banana-3-layer-decomposi
 export const NB3_LAYER_DECOMPOSITION_MODEL_KEY = "nano-banana-3-layer-decomposition"
 
 /**
+ * Nano Banana 3 Segment (the Segment Objects node): one picture in, one
+ * transparent PNG per named object out, in the names' order. It takes object
+ * names (1 to 6) and/or a marked copy of the picture (a red box or circle
+ * around what to cut), a placement (`original` or `centered`), a resolution
+ * (1K to 8K) and an extra instruction. Sent directly by nb3-segment.ts, like
+ * the layer decomposition: no routing config of its own, so it is no image
+ * model any menu offers and is never offered to an image route (decided
+ * 2026-12-19, image-route-scope.ts). It takes no content-filter parameter. KIE
+ * bills each returned image by its size; the task's own record
+ * (`creditsConsumed`) is what a job records, else Nano Banana 3's per-image
+ * figure at the resolution sent (`NANO_BANANA_KIE_CREDITS`).
+ * Doc: https://docs.kie.ai/market/google/nano-banana-3-segment (read 2026-12-22).
+ */
+export const NB3_SEGMENT_WIRE_MODEL = "nano-banana-3-segment"
+export const NB3_SEGMENT_MODEL_KEY = "nano-banana-3-segment"
+
+/**
  * Kling 4.0's long image (the Long Image node): one very tall picture, a
  * webpage design or a product detail page. No routing config of its own —
  * long-image.ts sends it directly — so it is no image model any menu offers.

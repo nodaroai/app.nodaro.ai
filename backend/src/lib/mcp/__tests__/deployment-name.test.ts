@@ -435,6 +435,7 @@ const NAME_FILES: Readonly<Record<string, { count: number; how: string; funnel?:
   "tools/verbs-generate-text.ts": { count: 4, how: LIST },
   "tools/verbs-image.ts": { count: 14, how: LIST },
   "tools/verbs-scene3d.ts": { count: 1, how: LIST },
+  "tools/verbs-segment-objects.ts": { count: 2, how: LIST },
   "tools/verbs-shot-cuts.ts": { count: 1, how: LIST },
   "tools/verbs-replace-audio.ts": { count: 1, how: REFUSALS },
   "tools/verbs-shot-sequence.ts": { count: 2, how: LIST },

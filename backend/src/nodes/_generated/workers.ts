@@ -5,6 +5,7 @@ import type { UnitWorker } from "../kit.js"
 import { worker as unit_gif_to_video } from "../gif-to-video/worker.js" // unit:gif-to-video
 import { worker as unit_long_image } from "../long-image/worker.js" // unit:long-image
 import { worker as unit_remove_audio } from "../remove-audio/worker.js" // unit:remove-audio
+import { worker as unit_segment_objects } from "../segment-objects/worker.js" // unit:segment-objects
 import { worker as unit_shot_cuts } from "../shot-cuts/worker.js" // unit:shot-cuts
 import { worker as unit_speaker_map } from "../speaker-map/worker.js" // unit:speaker-map
 import { worker as unit_split_into_layers } from "../split-into-layers/worker.js" // unit:split-into-layers
@@ -14,6 +15,7 @@ export const UNIT_WORKERS: Readonly<Record<string, UnitWorker>> = Object.assign(
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
+  "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

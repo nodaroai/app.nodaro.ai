@@ -312,6 +312,9 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   //   - Long Image's picture inputs (the image lane: each picture by its own
   //     input), image producers only. Drift mirror of the registry.
   "productImage1", "productImage2", "productImage3", "styleImage", "subjectImage",
+  //   - Segment Objects' marked copy (the image lane), image producers only.
+  //     Drift mirror of the registry.
+  "marked",
   //   - The UGC video nodes' inputs, read from the rows their pips draw
   //     (ugc-handles.ts). Drift mirror of the registry.
   ...Object.values(UGC_TARGET_HANDLES).flatMap((rows) => rows.map((row) => row.handleId)),

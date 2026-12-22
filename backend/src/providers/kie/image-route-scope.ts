@@ -18,6 +18,8 @@ export const IMAGE_ROUTE_OUT_OF_SCOPE: Readonly<Record<string, string>> = {
   "grok-2-i2i": "a two-task chain (a segment task, then an edit of it): there is no single prepared request to offer",
   // Decided 2026-12-19: the upscale runs on this provider only.
   "nano-banana-3-upscale": "an upscale to a target size: the image request has no field for the size it is asked to reach, and no route runs it",
+  // Decided 2026-12-19: Segment Objects runs on this provider only (sent by nb3-segment.ts, priced on its own `segment-objects` ids).
+  "nano-banana-3-segment": "object cutouts: one transparent PNG per object named or marked, a request the image route has no fields for, and no route runs it",
   // Every task-chained edit: its input is a prior task's id, not an image.
   ...Object.fromEntries([...TASK_CHAINED_EDIT_PROVIDERS].map((id) => [id, "task-chained: its input is a prior task, not an image"])),
 }

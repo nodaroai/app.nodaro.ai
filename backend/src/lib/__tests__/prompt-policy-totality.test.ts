@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { unitRouteFiles } from "../unit-source-files.js"
@@ -43,6 +43,24 @@ const ENGINE = resolve(HERE, "..", "..", "services", "workflow-engine")
 const SRC = resolve(HERE, "..", "..")
 /** A route by its label here: a basename under routes/, or a node unit's route as nodes/<type>/route.ts. */
 const routePath = (label: string): string => (label.startsWith("nodes/") ? resolve(SRC, label) : resolve(ROUTES, label))
+/**
+ * What the candidate heuristic reads for a route: the file itself, and for a
+ * node unit's route also its quote.ts, where a unit declares the body schema
+ * its route parses (and POST /v1/quote prices). A unit route's prompt field
+ * lives there, so reading the route alone would never see it.
+ */
+const candidateSource = (label: string): string => {
+  const route = readFileSync(routePath(label), "utf8")
+  if (!label.startsWith("nodes/")) return route
+  const quote = resolve(dirname(routePath(label)), "quote.ts")
+  return existsSync(quote) ? `${route}\n${readFileSync(quote, "utf8")}` : route
+}
+/** A hooked unit's workflow lane: its payload.ts, which assembles the job the orchestrator runs (absent: no such lane). */
+const unitPayloadPath = (label: string): string | undefined => {
+  if (!label.startsWith("nodes/")) return undefined
+  const payload = resolve(dirname(routePath(label)), "payload.ts")
+  return existsSync(payload) ? payload : undefined
+}
 /** Every route this guard classifies: the routes/ files, plus every node unit's route. */
 const routeLabels = (): string[] => [
   ...readdirSync(ROUTES).filter((f) => f.endsWith(".ts") && !f.endsWith(".schema.ts")),
@@ -58,6 +76,10 @@ const HOOKED_ROUTES: readonly string[] = [
   // Long Image: its route polices the request's prompt; its workflow lane
   // polices in its own payload (a unit's payload runs before the engine's).
   "nodes/long-image/route.ts",
+  // Segment Objects: its extra instructions steer the cutouts (a centered
+  // cutout is redrawn), so its route polices them; its workflow lane polices
+  // in its own payload. The object names are segmentation targets, not policed.
+  "nodes/segment-objects/route.ts",
   "image-to-image.ts",
   "edit-image.ts",
   "generate-surround-continuation.ts",
@@ -97,6 +119,7 @@ const EXCLUDED_ROUTES: Readonly<Record<string, string>> = {
   "generate-music.ts": "polices at the music assembly point (workers/handlers/suno.ts)",
   "suno.ts": "voice-persona routes; every music prompt assembles + polices in workers/handlers/suno.ts",
   "suno-add-track.ts": "Add Vocals / Add Instrumental: the lyrics or direction polices in workers/handlers/suno.ts (runSunoAddTrack)",
+  "nodes/suno-speech/route.ts": "polices at its worker (nodes/suno-speech/worker.ts), as every Suno run does: a Brief's description or a Script's tone, with the policy's vocal gender",
   "pipelines.ts": "film-studio pipeline — assembly lives in the Cloud plugin lane, which polices through tk.prompts.applyPolicies (half (d))",
   "after-effects-ai.ts": "LLM plan lane — structured output, not a media-generation prompt",
   "generate-script.ts": "LLM lane — script text, not a media-generation prompt",
@@ -116,9 +139,11 @@ const EXCLUDED_ROUTES: Readonly<Record<string, string>> = {
 }
 
 /** The same heuristic the exhaustiveness half scans with: a zod prompt-ish
- *  field AND a job insert / queue add in one route file. */
+ *  field AND a job insert / queue add in one route (a unit's route read with
+ *  its quote.ts, `candidateSource`). An insert may name its row type
+ *  (`insertJobIdempotent<{ id: string }>(`). */
 function isCandidate(src: string): boolean {
-  return /(?:\bprompt|voiceDescription)\s*:\s*z\./.test(src) && /(?:insertJob\w*\(|Queue\.add\()/.test(src)
+  return /(?:\bprompt|voiceDescription)\s*:\s*z\./.test(src) && /(?:insertJob\w*(?:<[^>()]*>)?\(|Queue\.add\()/.test(src)
 }
 
 describe("prompt-policy totality — every media-prompt lane polices at its assembly point", () => {
@@ -126,6 +151,9 @@ describe("prompt-policy totality — every media-prompt lane polices at its asse
     for (const f of HOOKED_ROUTES) {
       const src = readFileSync(routePath(f), "utf8")
       expect(src.includes("applyPromptPolicies("), `${f} is classified HOOKED but never calls applyPromptPolicies`).toBe(true)
+      // A unit's workflow lane bypasses its route: its payload polices the same prompt.
+      const payload = unitPayloadPath(f)
+      if (payload) expect(readFileSync(payload, "utf8").includes("applyPromptPolicies("), `${f}'s payload.ts (its workflow lane) never calls applyPromptPolicies`).toBe(true)
     }
   })
 
@@ -136,8 +164,7 @@ describe("prompt-policy totality — every media-prompt lane polices at its asse
 
     const unclassified: string[] = []
     for (const f of routeLabels()) {
-      const src = readFileSync(routePath(f), "utf8")
-      if (!isCandidate(src)) continue
+      if (!isCandidate(candidateSource(f))) continue
       if (!hooked.has(f) && !excluded.has(f)) unclassified.push(f)
     }
     // A new media route must be consciously classified: hook it at its
@@ -151,6 +178,8 @@ describe("prompt-policy totality — every media-prompt lane polices at its asse
     // music assemble in their workers; the DAG assembles in payload-builder.
     expect(readFileSync(resolve(WORKERS, "entity.ts"), "utf8").includes("applyPromptPolicies(")).toBe(true)
     expect(readFileSync(resolve(WORKERS, "suno.ts"), "utf8").includes("applyPromptPolicies(")).toBe(true)
+    // Suno Speech (a node unit) polices at its own worker, as every Suno run does.
+    expect(readFileSync(resolve(SRC, "nodes", "suno-speech", "worker.ts"), "utf8").includes("applyPromptPolicies(")).toBe(true)
     const pb = readFileSync(resolve(ENGINE, "payload-builder.ts"), "utf8")
     expect(pb.includes("withImagePromptPolicy")).toBe(true)
     expect(pb.includes("applyPromptPolicies(")).toBe(true)

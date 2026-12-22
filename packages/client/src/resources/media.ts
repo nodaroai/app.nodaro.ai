@@ -441,6 +441,37 @@ export class MediaResource {
   }
 
   /**
+   * Cut objects out of one picture (`POST /v1/segment-objects`): one
+   * transparent PNG per object, in the order named. Name 1–6 objects in
+   * `objects` (each 1–200 characters), and/or pass `markedImageUrl`, a copy of
+   * the picture (the same width and height) with a red box or circle around
+   * each object; with both, the names describe the marked objects.
+   * `placement` is `original` (default: the picture's shape, the object in
+   * place, the rest transparent) or `centered` (tightly cropped and redrawn);
+   * `resolution` `1K` (default) to `8K`; `prompt` optional extra instructions
+   * (up to 500 characters). A run holds one cutout per name (6 with a marked
+   * image alone) at its resolution and is charged per cutout returned, never
+   * more: ask that price first with
+   * `client.nodes.quote("segment-objects", input)` (nothing is started). Poll
+   * `jobs.get(jobId)`; the completed job's `output_data` is a
+   * {@link SegmentObjectsOutput}. `sessionId` files the job in one of your
+   * sessions; `origin` tags it with your app's slug.
+   *
+   * With `options.idempotencyKey` (sent as the `Idempotency-Key` header, at
+   * least 8 characters) a retry of the same request answers the job it
+   * already started (`deduped: true`) instead of starting and charging a
+   * second one.
+   */
+  segmentObjects(input: SegmentObjectsInput, options: MediaRunOptions = {}): Promise<MediaJobStarted> {
+    return this.client.request<MediaJobStarted>("POST", "/v1/segment-objects", {
+      body: input,
+      ...(options.idempotencyKey ? { headers: { "Idempotency-Key": options.idempotencyKey } } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    })
+  }
+
+  /**
    * Replace a video's music and keep its speech, as one job
    * (`POST /v1/replace-audio`, Nodaro Cloud only): the speech is separated
    * from the rest of the sound, the new music dips under it while someone
@@ -949,6 +980,39 @@ export interface SplitIntoLayersOutput {
   /** Layers the model returned that could not be saved (each is tried a few times first); 0 when every layer was saved. The run is charged only for the images saved. */
   layersNotSaved?: number
   /** Each layer as it was filed in the Library, under its name. */
+  libraryImages?: Array<{ url: string; name?: string }>
+}
+
+/** Where each Segment Objects cutout sits: `original` keeps the picture's shape with the object in place; `centered` crops tightly around it and redraws it. */
+export type SegmentObjectsPlacement = "original" | "centered"
+/** Segment Objects' resolution, for every cutout. */
+export type SegmentObjectsResolution = "1K" | "2K" | "4K" | "8K"
+
+/** Body of {@link MediaResource.segmentObjects} (`POST /v1/segment-objects`), and of its quote (`nodes.quote("segment-objects", …)`). At least one of `objects` and `markedImageUrl`. */
+export interface SegmentObjectsInput extends GenerationSessionParams {
+  /** The picture to cut from (an http or https URL; JPEG or PNG up to 50 MB, another type is converted first). */
+  imageUrl: string
+  /** The objects to cut out, in order: 1–6 names, each 1–200 characters and not blank. One cutout per name, in this order. */
+  objects?: string[]
+  /** A copy of the picture, the same width and height, with a red box or circle around each object to cut out. */
+  markedImageUrl?: string
+  /** Default `original`. */
+  placement?: SegmentObjectsPlacement
+  /** Default `1K`. */
+  resolution?: SegmentObjectsResolution
+  /** Extra instructions for the cutouts (up to 500 characters). */
+  prompt?: string
+}
+
+/** A completed segment-objects job's `output_data`. */
+export interface SegmentObjectsOutput {
+  /** The first cutout (a transparent PNG). */
+  imageUrl: string
+  /** Every cutout saved, in the order the objects were named, the first included. */
+  objects: string[]
+  /** Cutouts the model returned that could not be saved (each is tried a few times first); 0 when every one was saved. The run is charged only for the cutouts saved. */
+  objectsNotSaved?: number
+  /** The cutouts after the first as they were filed in the Library, each under its object's name when the model returned one cutout per name. */
   libraryImages?: Array<{ url: string; name?: string }>
 }
 

@@ -137,6 +137,7 @@
  "get_node_skill scene": "tools: list_models | models: -",
  "get_node_skill scene-count": "tools: list_models | models: -",
  "get_node_skill schedule-trigger": "tools: list_models | models: -",
+ "get_node_skill segment-objects": "tools: list_models segment_objects | models: -",
  "get_node_skill selector": "tools: list_models | models: -",
  "get_node_skill setting": "tools: get_picker_catalog list_models | models: -",
  "get_node_skill shot-cuts": "tools: list_models shot_cuts | models: -",

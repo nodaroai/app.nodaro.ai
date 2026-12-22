@@ -113,9 +113,12 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // stores both takes, which the generic media finalize would cut to one) to 77,
   // and Long Image (a worker unit declaring finalize:own-writer: its picture is
   // stored as what its bytes are, which the generic media finalize does not
-  // know to do for it) to 78.
-  it("has exactly 78 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(78)
+  // know to do for it) to 78, and Segment Objects (a worker unit declaring
+  // finalize:own-writer: the generic media finalize would keep only the first
+  // cutout and settle the hold, losing the other cutouts and the per-cutout
+  // charge) to 79.
+  it("has exactly 79 members", () => {
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(79)
   })
 
   it("denies generate-script and no other entity handler key", () => {

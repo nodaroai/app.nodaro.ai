@@ -3215,6 +3215,21 @@ Needs `workflows:write` and `workflows:execute` · Nodaro Cloud only.
 | `model` | string |  | The music model (see `list_models`). |
 | `client_request_id` | string |  | Optional retry token (8–128 chars of letters, digits, `_ - . :`). If a call times out or the connection drops, reuse the same value when retrying so the run is not started or charged twice; use a fresh value for a genuinely new run. From 8 to 128 characters. |
 
+## `segment_objects`
+
+Needs `workflows:execute`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `image_url` | string (URL) |  | Picture to cut from. |
+| `image_asset_id` | string |  | Picture to cut from, as a Nodaro image job id or an uploaded image's id. |
+| `objects` | string[] |  | The objects to cut out, in order: one cutout per name. From 1 to 6 items. |
+| `marked_image_url` | string (URL) |  | A copy of the picture with what to cut marked in red. |
+| `marked_image_asset_id` | string |  | The marked copy, as a Nodaro image job id or an uploaded image's id. |
+| `placement` | string |  | Default original. One of `original`, `centered`. |
+| `resolution` | string |  | Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
+| `prompt` | string |  | Extra instructions. At most 500 characters. |
+
 ## `select_workspace`
 
 Needs `workspaces:write` · Nodaro Cloud only.

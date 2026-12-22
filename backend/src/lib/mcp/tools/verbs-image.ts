@@ -45,6 +45,7 @@ import { imageToImageLevers, normalizeImageInput, requestedAspectRatio, savedGen
 import { imageToImageAspectRatio } from "../../image-auto-aspect.js"
 import { checkImageLists, presetImageBody, referencesPassedWhole } from "./_image-preset-call.js"
 import { registerSplitIntoLayersVerb } from "./verbs-split-into-layers.js"
+import { registerSegmentObjectsVerb } from "./verbs-segment-objects.js"
 import { registerGenerateTextVerb } from "./verbs-generate-text.js"
 import { OVERLAY_MAX_LAYERS } from "../../../providers/image/overlay-contract.js"
 import type { SuggestedPlacement } from "../../../routes/image-overlay-placement.js"
@@ -958,6 +959,8 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
 
   // ── split_into_layers (Split into Layers) — its own module ──
   registerSplitIntoLayersVerb({ server, session, fastify })
+  // ── segment_objects (Segment Objects) — its own module ──
+  registerSegmentObjectsVerb({ server, session, fastify })
   registerGenerateTextVerb({ server, session, fastify })
 
   // ── image_collage ──

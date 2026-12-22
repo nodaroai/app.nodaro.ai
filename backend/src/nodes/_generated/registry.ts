@@ -8,6 +8,7 @@ import { descriptor as unit_episode_trailer } from "../episode-trailer/descripto
 import { descriptor as unit_gif_to_video } from "../gif-to-video/descriptor.generated.js" // unit:gif-to-video
 import { descriptor as unit_long_image } from "../long-image/descriptor.generated.js" // unit:long-image
 import { descriptor as unit_remove_audio } from "../remove-audio/descriptor.generated.js" // unit:remove-audio
+import { descriptor as unit_segment_objects } from "../segment-objects/descriptor.generated.js" // unit:segment-objects
 import { descriptor as unit_shot_cuts } from "../shot-cuts/descriptor.generated.js" // unit:shot-cuts
 import { descriptor as unit_speaker_layout } from "../speaker-layout/descriptor.generated.js" // unit:speaker-layout
 import { descriptor as unit_speaker_map } from "../speaker-map/descriptor.generated.js" // unit:speaker-map
@@ -22,6 +23,7 @@ export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.as
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
+  "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map

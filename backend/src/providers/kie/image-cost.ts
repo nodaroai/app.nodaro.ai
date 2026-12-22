@@ -165,3 +165,14 @@ export function nb3LayersCostUsd(resolution: unknown, imagesReturned: number): n
   const perImage = byResolution[size] ?? byResolution["1K"]!
   return perImage * Math.max(0, Math.trunc(imagesReturned)) * KIE_CREDIT_USD
 }
+
+/**
+ * Nano Banana 3 Segment (Segment Objects): KIE bills every returned cutout by
+ * the resolution sent. Its own figure is not listed beside the model, so this
+ * is Nano Banana 3's per-image figure at that resolution (the same as the
+ * layer decomposition's), recorded only when the task did not report what it
+ * consumed (`creditsConsumed`, which is preferred).
+ */
+export function nb3SegmentCostUsd(resolution: unknown, imagesReturned: number): number {
+  return nb3LayersCostUsd(resolution, imagesReturned)
+}

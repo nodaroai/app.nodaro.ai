@@ -275,6 +275,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   generate_prompt: runs("/v1/prompt-helper/wizard"),
   enhance_prompt: runs("/v1/prompt-helper/wizard"),
   split_into_layers: runs("/v1/split-into-layers"),
+  segment_objects: runs("/v1/segment-objects"),
   reduce: runs("/v1/reduce"),
 
   // ── Video ───────────────────────────────────────────────────────────────

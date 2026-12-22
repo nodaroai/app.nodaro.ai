@@ -1,0 +1,338 @@
+{
+  "keys": {
+    "apiErr.startSegmentObjects": {
+      "en": "Failed to start Segment Objects",
+      "de": "„Objekte ausschneiden“ konnte nicht gestartet werden",
+      "es": "No se pudo iniciar el recorte de objetos",
+      "he": "התחלת חיתוך האובייקטים נכשלה",
+      "ja": "「オブジェクトを切り抜く」を開始できませんでした",
+      "ko": "객체 잘라내기를 시작하지 못했습니다",
+      "pt-br": "Não foi possível iniciar o recorte de objetos"
+    },
+    "segmentObjects.chooseOrWire": {
+      "en": "Choose or wire an image",
+      "de": "Bild wählen oder verbinden",
+      "es": "Elige o conecta una imagen",
+      "he": "בחרו או חברו תמונה",
+      "ja": "画像を選択または接続",
+      "ko": "이미지를 선택하거나 연결하세요",
+      "pt-br": "Escolha ou conecte uma imagem"
+    },
+    "segmentObjects.drop": {
+      "en": "Drop the image",
+      "de": "Bild ablegen",
+      "es": "Suelta la imagen",
+      "he": "שחררו את התמונה",
+      "ja": "画像をドロップ",
+      "ko": "이미지를 놓으세요",
+      "pt-br": "Solte a imagem"
+    },
+    "segmentObjects.emptyHint": {
+      "en": "Each object you name comes out as its own transparent PNG",
+      "de": "Jedes genannte Objekt wird als eigenes transparentes PNG ausgeschnitten",
+      "es": "Cada objeto que nombres sale como su propio PNG transparente",
+      "he": "כל אובייקט שתציינו יוצא כקובץ PNG שקוף משלו",
+      "ja": "指定したオブジェクトが、それぞれ透明な PNG として切り抜かれます",
+      "ko": "지정한 객체마다 투명한 PNG로 따로 잘려 나옵니다",
+      "pt-br": "Cada objeto que você nomear sai como um PNG transparente próprio"
+    },
+    "segmentObjects.hold": {
+      "en": "A run holds up to {credits} credits — {images} cutouts, one per object named. You are charged for each cutout it returns, and never more than this.",
+      "de": "Eine Ausführung reserviert bis zu {credits} Credits – {images} Ausschnitte, einen pro genanntem Objekt. Berechnet wird jeder zurückgegebene Ausschnitt, aber nie mehr als dieser Betrag.",
+      "es": "Una ejecución reserva hasta {credits} créditos: {images} recortes, uno por objeto nombrado. Se cobra cada recorte que devuelve, y nunca más que esto.",
+      "he": "הרצה משריינת עד {credits} קרדיטים — {images} חיתוכים, אחד לכל אובייקט שצוין. החיוב הוא על כל חיתוך שמתקבל, ולעולם לא יותר מזה.",
+      "ja": "1 回の実行で最大 {credits} クレジットを確保します（切り抜き {images} 枚分：指定したオブジェクト 1 つにつき 1 枚）。返された切り抜き 1 枚ごとに請求され、この額を超えることはありません。",
+      "ko": "실행 한 번에 최대 {credits}크레딧을 확보해 둡니다(잘라낸 이미지 {images}장, 지정한 객체마다 1장). 반환된 이미지마다 청구되며, 이 금액을 넘지 않습니다.",
+      "pt-br": "Uma execução reserva até {credits} créditos — {images} recortes, um por objeto nomeado. Você paga por cada recorte devolvido, e nunca mais do que isso."
+    },
+    "segmentObjects.holdMarked": {
+      "en": "With a marked image and no names, a run holds up to {credits} credits — {images} cutouts, the most one run returns. You are charged for each cutout it returns, and never more than this.",
+      "de": "Mit einem markierten Bild und ohne Namen reserviert eine Ausführung bis zu {credits} Credits – {images} Ausschnitte, das Maximum einer Ausführung. Berechnet wird jeder zurückgegebene Ausschnitt, aber nie mehr als dieser Betrag.",
+      "es": "Con una imagen marcada y sin nombres, una ejecución reserva hasta {credits} créditos: {images} recortes, lo máximo que devuelve una ejecución. Se cobra cada recorte que devuelve, y nunca más que esto.",
+      "he": "עם תמונה מסומנת ובלי שמות, הרצה משריינת עד {credits} קרדיטים — {images} חיתוכים, המקסימום שהרצה אחת מחזירה. החיוב הוא על כל חיתוך שמתקבל, ולעולם לא יותר מזה.",
+      "ja": "マーク付き画像だけで名前がない場合、1 回の実行で最大 {credits} クレジットを確保します（1 回で返される最大数の切り抜き {images} 枚分）。返された切り抜き 1 枚ごとに請求され、この額を超えることはありません。",
+      "ko": "표시된 이미지만 있고 이름이 없으면 실행 한 번에 최대 {credits}크레딧을 확보해 둡니다(한 번에 반환되는 최대 개수인 {images}장). 반환된 이미지마다 청구되며, 이 금액을 넘지 않습니다.",
+      "pt-br": "Com uma imagem marcada e sem nomes, uma execução reserva até {credits} créditos — {images} recortes, o máximo que uma execução devolve. Você paga por cada recorte devolvido, e nunca mais do que isso."
+    },
+    "segmentObjects.objectAdd": {
+      "en": "Add an object",
+      "de": "Objekt hinzufügen",
+      "es": "Añadir un objeto",
+      "he": "הוספת אובייקט",
+      "ja": "オブジェクトを追加",
+      "ko": "객체 추가",
+      "pt-br": "Adicionar um objeto"
+    },
+    "segmentObjects.objectN": {
+      "en": "Object {n}",
+      "de": "Objekt {n}",
+      "es": "Objeto {n}",
+      "he": "אובייקט {n}",
+      "ja": "オブジェクト {n}",
+      "ko": "객체 {n}",
+      "pt-br": "Objeto {n}"
+    },
+    "segmentObjects.objectPlaceholder": {
+      "en": "e.g. the red mug",
+      "de": "z. B. die rote Tasse",
+      "es": "p. ej.: la taza roja",
+      "he": "לדוגמה: הספל האדום",
+      "ja": "例：赤いマグカップ",
+      "ko": "예: 빨간 머그잔",
+      "pt-br": "ex.: a caneca vermelha"
+    },
+    "segmentObjects.objectRemove": {
+      "en": "Remove object {n}",
+      "de": "Objekt {n} entfernen",
+      "es": "Quitar el objeto {n}",
+      "he": "הסרת אובייקט {n}",
+      "ja": "オブジェクト {n} を削除",
+      "ko": "객체 {n} 삭제",
+      "pt-br": "Remover o objeto {n}"
+    },
+    "segmentObjects.objects": {
+      "en": "Objects to cut out",
+      "de": "Auszuschneidende Objekte",
+      "es": "Objetos que recortar",
+      "he": "אובייקטים לחיתוך",
+      "ja": "切り抜くオブジェクト",
+      "ko": "잘라낼 객체",
+      "pt-br": "Objetos a recortar"
+    },
+    "segmentObjects.objectsCount": {
+      "en": "Objects: {n}",
+      "de": "Objekte: {n}",
+      "es": "Objetos: {n}",
+      "he": "אובייקטים: {n}",
+      "ja": "オブジェクト数：{n}",
+      "ko": "객체: {n}",
+      "pt-br": "Objetos: {n}"
+    },
+    "segmentObjects.objectsHint": {
+      "en": "Name up to {max} objects, up to {chars} characters each: one transparent PNG per name, in this order. Or wire a marked image (a copy of the picture with a red box or circle around the object) and leave the names empty; with both, the names describe the marked objects.",
+      "de": "Nenne bis zu {max} Objekte mit je bis zu {chars} Zeichen: ein transparentes PNG pro Name, in dieser Reihenfolge. Oder verbinde ein markiertes Bild (eine Kopie des Bildes mit einem roten Rahmen oder Kreis um das Objekt) und lass die Namen leer; mit beidem beschreiben die Namen die markierten Objekte.",
+      "es": "Nombra hasta {max} objetos, de hasta {chars} caracteres cada uno: un PNG transparente por nombre, en este orden. O conecta una imagen marcada (una copia de la imagen con un recuadro o círculo rojo alrededor del objeto) y deja los nombres vacíos; con ambos, los nombres describen los objetos marcados.",
+      "he": "ציינו עד {max} אובייקטים, עד {chars} תווים כל אחד: קובץ PNG שקוף אחד לכל שם, לפי הסדר הזה. אפשר גם לחבר תמונה מסומנת (עותק של התמונה עם מסגרת או עיגול אדום סביב האובייקט) ולהשאיר את השמות ריקים; כשיש את שניהם, השמות מתארים את האובייקטים המסומנים.",
+      "ja": "オブジェクトは {max} 個まで、各 {chars} 文字まで指定できます。名前ごとに透明な PNG が 1 枚、この順番で返されます。マーク付き画像（オブジェクトを赤い枠や丸で囲んだ画像のコピー）を接続して名前を空欄にすることもできます。両方ある場合、名前はマークしたオブジェクトの説明になります。",
+      "ko": "객체를 최대 {max}개, 각각 최대 {chars}자로 지정하세요. 이름마다 투명한 PNG가 하나씩 이 순서대로 나옵니다. 표시된 이미지(객체 주위에 빨간 상자나 원을 그린 이미지 사본)를 연결하고 이름을 비워 둘 수도 있습니다. 둘 다 있으면 이름이 표시된 객체를 설명합니다.",
+      "pt-br": "Nomeie até {max} objetos, com até {chars} caracteres cada: um PNG transparente por nome, nesta ordem. Ou conecte uma imagem marcada (uma cópia da imagem com um retângulo ou círculo vermelho em volta do objeto) e deixe os nomes vazios; com os dois, os nomes descrevem os objetos marcados."
+    },
+    "segmentObjects.objectsNotSaved": {
+      "en": "{failed} of {total} cutouts could not be saved",
+      "de": "{failed} von {total} Ausschnitten konnten nicht gespeichert werden",
+      "es": "No se pudieron guardar {failed} de {total} recortes",
+      "he": "{failed} מתוך {total} חיתוכים לא נשמרו",
+      "ja": "{total} 件中 {failed} 件の切り抜きを保存できませんでした",
+      "ko": "잘라낸 이미지 {total}개 중 {failed}개를 저장하지 못했습니다",
+      "pt-br": "{failed} de {total} recortes não puderam ser salvos"
+    },
+    "segmentObjects.openObject": {
+      "en": "Open {name}",
+      "de": "{name} öffnen",
+      "es": "Abrir {name}",
+      "he": "פתיחת {name}",
+      "ja": "{name} を開く",
+      "ko": "{name} 열기",
+      "pt-br": "Abrir {name}"
+    },
+    "segmentObjects.pipFirstObject": {
+      "en": "First object",
+      "de": "Erstes Objekt",
+      "es": "Primer objeto",
+      "he": "אובייקט ראשון",
+      "ja": "最初のオブジェクト",
+      "ko": "첫 번째 객체",
+      "pt-br": "Primeiro objeto"
+    },
+    "segmentObjects.pipMarked": {
+      "en": "Marked image",
+      "de": "Markiertes Bild",
+      "es": "Imagen marcada",
+      "he": "תמונה מסומנת",
+      "ja": "マーク付き画像",
+      "ko": "표시된 이미지",
+      "pt-br": "Imagem marcada"
+    },
+    "segmentObjects.pipObjects": {
+      "en": "Objects",
+      "de": "Objekte",
+      "es": "Objetos",
+      "he": "אובייקטים",
+      "ja": "オブジェクト",
+      "ko": "객체",
+      "pt-br": "Objetos"
+    },
+    "segmentObjects.placement": {
+      "en": "Placement",
+      "de": "Platzierung",
+      "es": "Posición",
+      "he": "מיקום",
+      "ja": "配置",
+      "ko": "배치",
+      "pt-br": "Posicionamento"
+    },
+    "segmentObjects.placementCentered": {
+      "en": "Centered",
+      "de": "Zentriert",
+      "es": "Centrado",
+      "he": "ממורכז",
+      "ja": "中央",
+      "ko": "가운데",
+      "pt-br": "Centralizado"
+    },
+    "segmentObjects.placementCenteredHint": {
+      "en": "Each cutout is cropped tightly around its object and redrawn as a cleaner version, so the sizes vary.",
+      "de": "Jeder Ausschnitt wird eng um sein Objekt zugeschnitten und sauberer neu gezeichnet, daher variieren die Größen.",
+      "es": "Cada recorte se ajusta al objeto y se redibuja como una versión más limpia, así que los tamaños varían.",
+      "he": "כל חיתוך נחתך צמוד סביב האובייקט שלו ומצויר מחדש בגרסה נקייה יותר, ולכן הגדלים משתנים.",
+      "ja": "各切り抜きはオブジェクトの周りでぴったりと切り取られ、よりきれいに描き直されるため、サイズはまちまちです。",
+      "ko": "잘라낸 이미지마다 객체에 딱 맞게 잘리고 더 깔끔하게 다시 그려지므로 크기가 제각각입니다.",
+      "pt-br": "Cada recorte é ajustado ao próprio objeto e redesenhado como uma versão mais limpa, por isso os tamanhos variam."
+    },
+    "segmentObjects.placementOriginal": {
+      "en": "In place",
+      "de": "An Ort und Stelle",
+      "es": "En su sitio",
+      "he": "במקום המקורי",
+      "ja": "元の位置",
+      "ko": "원래 위치",
+      "pt-br": "No lugar"
+    },
+    "segmentObjects.placementOriginalHint": {
+      "en": "Each cutout keeps the picture's shape, with the object where it was and everything else transparent.",
+      "de": "Jeder Ausschnitt behält das Format des Bildes, mit dem Objekt an seiner Stelle und allem anderen transparent.",
+      "es": "Cada recorte conserva la forma de la imagen, con el objeto donde estaba y todo lo demás transparente.",
+      "he": "כל חיתוך שומר על צורת התמונה, כשהאובייקט במקומו וכל השאר שקוף.",
+      "ja": "各切り抜きは元の画像の形のままで、オブジェクトは元の位置に置かれ、それ以外は透明になります。",
+      "ko": "잘라낸 이미지마다 원본 이미지의 비율을 유지하고, 객체는 원래 자리에 두며 나머지는 투명하게 됩니다.",
+      "pt-br": "Cada recorte mantém o formato da imagem, com o objeto onde estava e todo o resto transparente."
+    },
+    "segmentObjects.problemBlank": {
+      "en": "Object {n} is empty: fill it in or remove it.",
+      "de": "Objekt {n} ist leer: Fülle es aus oder entferne es.",
+      "es": "El objeto {n} está vacío: complétalo o quítalo.",
+      "he": "אובייקט {n} ריק: מלאו אותו או הסירו אותו.",
+      "ja": "オブジェクト {n} が空です。入力するか削除してください。",
+      "ko": "객체 {n}이(가) 비어 있습니다. 입력하거나 삭제하세요.",
+      "pt-br": "O objeto {n} está vazio: preencha ou remova."
+    },
+    "segmentObjects.problemCount": {
+      "en": "Name at most {max} objects, not {count}.",
+      "de": "Nenne höchstens {max} Objekte, nicht {count}.",
+      "es": "Nombra como máximo {max} objetos, no {count}.",
+      "he": "אפשר לציין עד {max} אובייקטים, לא {count}.",
+      "ja": "オブジェクトは {max} 個までにしてください（現在 {count} 個）。",
+      "ko": "객체는 최대 {max}개까지 지정할 수 있습니다(현재 {count}개).",
+      "pt-br": "Nomeie no máximo {max} objetos, não {count}."
+    },
+    "segmentObjects.problemMarkedEmpty": {
+      "en": "Marked image is wired, but its input made no picture.",
+      "de": "Das markierte Bild ist verbunden, aber sein Eingang hat kein Bild geliefert.",
+      "es": "La imagen marcada está conectada, pero su entrada no generó ninguna imagen.",
+      "he": "התמונה המסומנת מחוברת, אבל הקלט שלה לא יצר תמונה.",
+      "ja": "マーク付き画像は接続されていますが、その入力から画像が作られませんでした。",
+      "ko": "표시된 이미지가 연결되어 있지만 해당 입력에서 이미지가 만들어지지 않았습니다.",
+      "pt-br": "A imagem marcada está conectada, mas a entrada dela não gerou nenhuma imagem."
+    },
+    "segmentObjects.problemMarkedNotImage": {
+      "en": "Marked image is wired to something that is not a picture.",
+      "de": "Das markierte Bild ist mit etwas verbunden, das kein Bild ist.",
+      "es": "La imagen marcada está conectada a algo que no es una imagen.",
+      "he": "התמונה המסומנת מחוברת למשהו שאינו תמונה.",
+      "ja": "マーク付き画像が画像ではないものに接続されています。",
+      "ko": "표시된 이미지가 이미지가 아닌 항목에 연결되어 있습니다.",
+      "pt-br": "A imagem marcada está conectada a algo que não é uma imagem."
+    },
+    "segmentObjects.problemNothingToCut": {
+      "en": "Name at least one object to cut out, or wire a marked image.",
+      "de": "Nenne mindestens ein Objekt zum Ausschneiden oder verbinde ein markiertes Bild.",
+      "es": "Nombra al menos un objeto que recortar o conecta una imagen marcada.",
+      "he": "ציינו לפחות אובייקט אחד לחיתוך, או חברו תמונה מסומנת.",
+      "ja": "切り抜くオブジェクトを 1 つ以上指定するか、マーク付き画像を接続してください。",
+      "ko": "잘라낼 객체를 하나 이상 지정하거나 표시된 이미지를 연결하세요.",
+      "pt-br": "Nomeie pelo menos um objeto a recortar ou conecte uma imagem marcada."
+    },
+    "segmentObjects.problemPromptTooLong": {
+      "en": "The extra instructions are longer than {max} characters.",
+      "de": "Die zusätzlichen Anweisungen sind länger als {max} Zeichen.",
+      "es": "Las instrucciones adicionales tienen más de {max} caracteres.",
+      "he": "ההוראות הנוספות ארוכות מ־{max} תווים.",
+      "ja": "追加の指示が {max} 文字を超えています。",
+      "ko": "추가 지시가 {max}자를 넘습니다.",
+      "pt-br": "As instruções extras têm mais de {max} caracteres."
+    },
+    "segmentObjects.problemTooLong": {
+      "en": "Object {n} is longer than {max} characters.",
+      "de": "Objekt {n} ist länger als {max} Zeichen.",
+      "es": "El objeto {n} tiene más de {max} caracteres.",
+      "he": "אובייקט {n} ארוך מ־{max} תווים.",
+      "ja": "オブジェクト {n} が {max} 文字を超えています。",
+      "ko": "객체 {n}이(가) {max}자를 넘습니다.",
+      "pt-br": "O objeto {n} tem mais de {max} caracteres."
+    },
+    "segmentObjects.prompt": {
+      "en": "Extra instructions (optional)",
+      "de": "Zusätzliche Anweisungen (optional)",
+      "es": "Instrucciones adicionales (opcional)",
+      "he": "הוראות נוספות (אופציונלי)",
+      "ja": "追加の指示（任意）",
+      "ko": "추가 지시(선택 사항)",
+      "pt-br": "Instruções extras (opcional)"
+    },
+    "segmentObjects.promptPlaceholder": {
+      "en": "e.g. keep the shadow under the mug",
+      "de": "z. B. den Schatten unter der Tasse behalten",
+      "es": "p. ej.: conserva la sombra bajo la taza",
+      "he": "לדוגמה: להשאיר את הצל שמתחת לספל",
+      "ja": "例：マグカップの下の影は残す",
+      "ko": "예: 머그잔 아래 그림자는 남겨 두기",
+      "pt-br": "ex.: manter a sombra embaixo da caneca"
+    },
+    "segmentObjects.replaceImage": {
+      "en": "Replace image",
+      "de": "Bild ersetzen",
+      "es": "Reemplazar imagen",
+      "he": "החלפת התמונה",
+      "ja": "画像を置き換え",
+      "ko": "이미지 교체",
+      "pt-br": "Substituir imagem"
+    },
+    "segmentObjects.resolution": {
+      "en": "Resolution",
+      "de": "Auflösung",
+      "es": "Resolución",
+      "he": "רזולוציה",
+      "ja": "解像度",
+      "ko": "해상도",
+      "pt-br": "Resolução"
+    },
+    "segmentObjects.resolutionHint": {
+      "en": "The size of every cutout. A larger size costs more per cutout.",
+      "de": "Die Größe jedes Ausschnitts. Eine größere Auflösung kostet mehr pro Ausschnitt.",
+      "es": "El tamaño de cada recorte. Un tamaño mayor cuesta más por recorte.",
+      "he": "הגודל של כל חיתוך. גודל גדול יותר עולה יותר לכל חיתוך.",
+      "ja": "各切り抜きのサイズです。サイズが大きいほど、1 枚あたりの料金が上がります。",
+      "ko": "잘라낸 이미지 각각의 크기입니다. 크기가 클수록 장당 비용이 높아집니다.",
+      "pt-br": "O tamanho de cada recorte. Um tamanho maior custa mais por recorte."
+    },
+    "segmentObjects.uploading": {
+      "en": "Uploading image…",
+      "de": "Bild wird hochgeladen…",
+      "es": "Subiendo imagen…",
+      "he": "מעלה תמונה…",
+      "ja": "画像をアップロード中…",
+      "ko": "이미지 업로드 중…",
+      "pt-br": "Enviando imagem…"
+    }
+  },
+  "labels": {
+    "Segment Objects": {
+      "de": "Objekte ausschneiden",
+      "es": "Recortar objetos",
+      "he": "חיתוך אובייקטים",
+      "ja": "オブジェクトを切り抜く",
+      "ko": "객체 잘라내기",
+      "pt-br": "Recortar objetos"
+    }
+  }
+}
