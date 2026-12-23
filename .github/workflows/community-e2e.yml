@@ -21,19 +21,23 @@ name: Community E2E
 # Deliberately secret-free (compose defaults only), so it also runs on fork PRs
 # from the public mirror.
 #
-# SECOND LANE (#648): after the keyless contracts pass, internal pushes and
-# manual dispatches ALSO walk the bring-your-own-key SUCCESS path — the
-# configuration most self-hosters actually run (their own KIE key), the
-# quickstart's documented happy path. The probe PASTES the key through
+# WHERE IT RUNS (decided 2026-12-23). `e2e` builds from source on pull requests
+# and pushes, reads no secret and runs on a home runner: several jobs share that
+# machine, so there each run has its own compose project, image tag and network,
+# publishes no host port (tools/community-e2e.home.yml) and removes only what is
+# its own. Fork pull requests, and everything when CI_HOME_BUILD_ENABLED is not
+# `true`, run on GitHub. `published` runs nightly and by hand, against the
+# PUBLISHED image, on GitHub: it opens the alert issue and may read a secret.
+#
+# SECOND LANE (#648), in `published`: after the keyless contracts pass it ALSO
+# walks the bring-your-own-key SUCCESS path — the configuration most self-hosters
+# actually run (their own KIE key). The probe PASTES the key through
 # /v1/setup/provider-keys (the in-app path — encrypted at rest, no .env, no
-# restart), waits for the worker's refresh, and submits one REAL Z-Image
-# generation (cheapest model, under a cent of provider spend per run), follows
-# it to `completed`, and asserts the media landed in the install's own MinIO.
-# That is hot registration end to end. This lane needs the
-# COMMUNITY_E2E_KIE_KEY secret (a low-budget kie.ai key); when the secret is
-# absent — every fork, and this repo until someone configures it — the lane
-# no-ops and the job stays green on the keyless contracts alone. It never runs
-# on pull_request, so PR runs stay fully secret-free and spend nothing.
+# restart), waits for the worker's refresh, submits one REAL Z-Image generation
+# (under a cent), follows it to `completed`, and asserts the media landed in the
+# install's own MinIO. It needs the COMMUNITY_E2E_KIE_KEY secret (a low-budget
+# kie.ai key); while that is absent the lane no-ops and the job stays green on
+# the keyless contracts alone.
 
 on:
   pull_request:
@@ -46,6 +50,7 @@ on:
       - "frontend/**"
       - "packages/**"
       - "supabase/migrations/**"
+      - "tools/community-e2e.home.yml"
       - "tools/community-smoke.mjs"
       - "tools/supervise-no-process-probe.sh"
       - ".github/workflows/community-e2e.yml"
@@ -60,6 +65,7 @@ on:
       - "frontend/**"
       - "packages/**"
       - "supabase/migrations/**"
+      - "tools/community-e2e.home.yml"
       - "tools/community-smoke.mjs"
       - "tools/supervise-no-process-probe.sh"
       - ".github/workflows/community-e2e.yml"
@@ -79,7 +85,6 @@ concurrency:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   e2e:
@@ -89,12 +94,15 @@ jobs:
     # the mirror's main/dev are fast-forwards of commits this job already
     # cleared here, so building the image again there is ~20 minutes of runner
     # for zero added signal.
-    if: github.event_name != 'push' || github.repository == 'nodaroai/app.nodaro.ai-internal'
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'push' && github.repository == 'nodaroai/app.nodaro.ai-internal'
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-latest' }}
     # The first run on a cold buildx cache compiles the whole image (frontend +
     # backend + pinned ffmpeg); cached runs are far quicker. Sized for the cold
     # case so a cache miss is not read as a hang.
     timeout-minutes: 40
+    env:
+      COMPOSE_PROJECT_NAME: community-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+      NODARO_IMAGE: nodaro-community:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       # DISK. The hosted runner's root filesystem holds everything this job
       # writes: the buildx builder's state (every layer of a mode=max build),
@@ -108,6 +116,7 @@ jobs:
       # the load, and prints `df` at each point so a future failure shows the
       # disk instead of a storage 500.
       - name: Free runner disk
+        if: runner.environment == 'github-hosted'
         shell: bash
         run: |
           echo "== disk before =="
@@ -132,32 +141,108 @@ jobs:
         with:
           persist-credentials: false
 
+      # A home machine has Docker without Compose, and its Docker is shared: say
+      # which files make the stack, and clear what a killed run left behind (its
+      # own `down` never ran). No run lasts two hours; nothing newer is touched.
+      - uses: docker/setup-compose-action@v1
+        if: runner.environment == 'self-hosted'
+        with:
+          version: v2.40.3
+      - name: Set up the stack for this machine
+        env:
+          HOME_RUNNER: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          if [ "$HOME_RUNNER" != true ]; then
+            echo "COMPOSE_FILE=docker-compose.community.yml" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "COMPOSE_FILE=docker-compose.community.yml:tools/community-e2e.home.yml" >> "$GITHUB_ENV"
+          cache="$HOME/.cache/nodaro-community-e2e/$RUNNER_NAME"
+          mkdir -p "$cache"
+          rm -rf "$cache/next"
+          echo "BUILD_CACHE=$cache" >> "$GITHUB_ENV"
+          old=$(( $(date +%s) - 7200 ))
+          for project in $(docker ps -a --filter label=com.docker.compose.project --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^community-e2e-' || true); do
+            first=$(docker ps -aq --filter "label=com.docker.compose.project=$project" | tail -n 1)
+            created=$(date -d "$(docker inspect -f '{{.Created}}' "$first" 2>/dev/null)" +%s 2>/dev/null || date +%s)
+            [ "$created" -lt "$old" ] || continue
+            echo "removing the leftover stack $project"
+            docker compose -p "$project" down -v --remove-orphans || true
+          done
+
       - uses: docker/setup-buildx-action@v3
+        id: buildx
+        with:
+          # A home machine's cores are shared: the build takes four, as on GitHub.
+          driver-opts: ${{ runner.environment == 'self-hosted' && 'cpu-quota=400000' || '' }}
+      # The machine's own name lookup stalls for a minute or two under load. This
+      # job's builder asks public servers first; nothing else on it is changed.
+      - name: Give the builder its own name servers
+        if: runner.environment == 'self-hosted'
+        env:
+          BUILDER: buildx_buildkit_${{ steps.buildx.outputs.name }}0
+        run: |
+          docker exec "$BUILDER" sh -c '{ printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n"; cat /etc/resolv.conf; } > /tmp/resolv.conf && cat /tmp/resolv.conf > /etc/resolv.conf && grep nameserver /etc/resolv.conf'
 
       # Single-arch and loaded into the local daemon — this is a test artifact,
       # not a release. The multi-arch push-by-digest build lives in
       # community-image.yml and runs only on the public mirror.
       - name: Build the community image
-        if: github.event_name != 'schedule'
+        id: build
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         uses: docker/build-push-action@v6
         with:
           context: .
           load: true
-          tags: nodaro-community:ci
+          tags: ${{ env.NODARO_IMAGE }}
           build-args: |
             VITE_API_URL=http://localhost:3000
             VITE_EDITION=community
             VITE_SUPABASE_URL=http://localhost:3000/supabase
             VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzU0Nzg0MDAwLCJleHAiOjIwNzAxNDQwMDB9.Z1_aDD7opHbwv6f8yrHK0ptlIM2tg1ulhXsggLuDyqo
-          cache-from: type=gha,scope=community-e2e
-          cache-to: type=gha,mode=max,scope=community-e2e
+          # GitHub's cache on GitHub; at home the machine's own disk, one copy per
+          # runner (the home line is slow, and two jobs must not write one copy).
+          cache-from: ${{ runner.environment == 'github-hosted' && 'type=gha,scope=community-e2e' || format('type=local,src={0}/now', env.BUILD_CACHE) }}
+          cache-to: ${{ runner.environment == 'github-hosted' && 'type=gha,mode=max,scope=community-e2e' || format('type=local,mode=max,dest={0}/next', env.BUILD_CACHE) }}
+      # Once more at home, where the line drops a download now and then: after a
+      # wait, because a stall lasts longer than an immediate second try. What was
+      # built stays in the builder, so only the failed part runs again; a real
+      # build error fails here too. Same inputs as above.
+      - name: Wait before building again
+        if: runner.environment == 'self-hosted' && steps.build.outcome == 'failure'
+        run: sleep 120
+      - name: Build it again after a failed download
+        if: runner.environment == 'self-hosted' && steps.build.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.NODARO_IMAGE }}
+          build-args: |
+            VITE_API_URL=http://localhost:3000
+            VITE_EDITION=community
+            VITE_SUPABASE_URL=http://localhost:3000/supabase
+            VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzU0Nzg0MDAwLCJleHAiOjIwNzAxNDQwMDB9.Z1_aDD7opHbwv6f8yrHK0ptlIM2tg1ulhXsggLuDyqo
+          # GitHub's cache on GitHub; at home the machine's own disk, one copy per
+          # runner (the home line is slow, and two jobs must not write one copy).
+          cache-from: ${{ runner.environment == 'github-hosted' && 'type=gha,scope=community-e2e' || format('type=local,src={0}/now', env.BUILD_CACHE) }}
+          cache-to: ${{ runner.environment == 'github-hosted' && 'type=gha,mode=max,scope=community-e2e' || format('type=local,mode=max,dest={0}/next', env.BUILD_CACHE) }}
+
+      # Replaced, never added to: a local cache only grows otherwise.
+      - name: Keep this build's cache
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -d "$BUILD_CACHE/next" ]; then
+            rm -rf "$BUILD_CACHE/now"
+            mv "$BUILD_CACHE/next" "$BUILD_CACHE/now"
+          fi
 
       # The image is in the daemon and the gha cache export finished inside
       # the build step, so the builder's local cache is dead weight on the
       # disk MinIO is about to share. Never `-a` on the daemon-side prune:
       # nodaro-community:ci has no container yet, so -a would delete it.
       - name: Release the build cache
-        if: github.event_name != 'schedule'
+        if: runner.environment == 'github-hosted'
         run: |
           echo "== disk after the build =="
           df -h /
@@ -176,13 +261,11 @@ jobs:
       # image predates the check until a release, and keys-check then skips
       # (the nightly's path).
       - name: Supabase key check refuses the public defaults in production
-        if: github.event_name != 'schedule'
         env:
-          NODARO_IMAGE: nodaro-community:ci
           PUBLIC_URL: https://studio.example.com
         run: |
           set -u
-          dc() { docker compose -f docker-compose.community.yml "$@"; }
+          dc() { docker compose "$@"; }
           if out=$(dc run --rm --no-deps keys-check 2>&1); then
             echo "$out"
             echo "::error::the public default keys were accepted in production"
@@ -229,11 +312,10 @@ jobs:
       # keep trying, and to start the program again once a start is allowed.
       # Built image only: the published image predates it until a release.
       - name: A program that dies with no process free is started again
-        if: github.event_name != 'schedule'
         run: |
           docker run --rm --entrypoint sh \
             -v "$PWD/tools/supervise-no-process-probe.sh:/probe.sh:ro" \
-            nodaro-community:ci /probe.sh
+            "$NODARO_IMAGE" /probe.sh
 
       # The published compose file verbatim, so this tests the file users
       # actually run. --no-build pins it to the image built above; every other
@@ -243,19 +325,23 @@ jobs:
       # ERROR branch here: with the default (app.nodaro.ai) and
       # COMMUNITY_CONNECT_ENABLED now on in production, every CI run would
       # otherwise mint a real DCR client on the production cloud.
-      - name: Pull the published community image (nightly)
-        if: github.event_name == 'schedule'
-        run: docker pull ghcr.io/nodaroai/nodaro-community:latest
       - name: Boot the community stack
         env:
-          # Push/PR: the image built above. Nightly: the published one.
-          NODARO_IMAGE: ${{ github.event_name == 'schedule' && 'ghcr.io/nodaroai/nodaro-community:latest' || 'nodaro-community:ci' }}
           NODARO_CLOUD_URL: http://127.0.0.1:9
         run: |
-          docker compose -f docker-compose.community.yml up -d --wait --wait-timeout 420 --no-build
+          docker compose up -d --wait --wait-timeout 420 --no-build
 
       - name: Run the community contract probe
-        run: node tools/community-smoke.mjs http://localhost:3000 --strict-keyless
+        env:
+          HOME_RUNNER: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          if [ "$HOME_RUNNER" != true ]; then
+            exec node tools/community-smoke.mjs http://localhost:3000 --strict-keyless
+          fi
+          # Inside the app container's network: no port is published here.
+          docker run --rm --network "container:$(docker compose ps -q nodaro)" \
+            -v "$PWD:/repo:ro" -w /repo node:22-slim \
+            node tools/community-smoke.mjs http://localhost:3000 --strict-keyless
 
       # The proxy is one of the programs start.sh keeps running. On 2026-11-25
       # it was the one program started bare: it died, nothing started it again,
@@ -265,13 +351,12 @@ jobs:
       # the whole container would cut every running job). Built image only:
       # the published image predates the supervised proxy until a release.
       - name: The proxy is started again when it dies
-        if: github.event_name != 'schedule'
         run: |
           set -u
-          dc() { docker compose -f docker-compose.community.yml "$@"; }
+          dc() { docker compose "$@"; }
           cid=$(dc ps -q nodaro)
           started=$(docker inspect -f '{{.State.StartedAt}}' "$cid")
-          curl -sf --max-time 5 http://localhost:3000/health > /dev/null \
+          dc exec -T nodaro curl -sf --max-time 5 http://localhost:3000/health > /dev/null \
             || { echo "::error::the stack does not answer before the proxy is ended"; exit 1; }
           # The image has no ps: find the proxy by its name under /proc. The
           # quoted script is the container's shell's to expand, not this one's.
@@ -280,7 +365,7 @@ jobs:
             || { echo "::error::no proxy process was found in the container"; exit 1; }
           back=""
           for i in $(seq 1 30); do
-            if curl -sf --max-time 3 http://localhost:3000/health > /dev/null; then back=$i; break; fi
+            if dc exec -T nodaro curl -sf --max-time 3 http://localhost:3000/health > /dev/null; then back=$i; break; fi
             sleep 1
           done
           [ -n "$back" ] || { echo "::error::the pages did not answer within 30 s of the proxy dying"; exit 1; }
@@ -290,15 +375,55 @@ jobs:
           [ "$(docker inspect -f '{{.State.StartedAt}}' "$cid")" = "$started" ] \
             || { echo "::error::the container was restarted instead of the proxy being started again in place"; exit 1; }
 
+      # Without this a failure is a red X and nothing else — the stack is gone
+      # by the time anyone looks.
+      - name: Dump stack logs on failure
+        if: failure()
+        run: |
+          df -h /
+          docker system df
+          docker compose ps
+          docker compose logs --no-color --tail 400
+
+      - name: Tear down
+        if: always()
+        run: |
+          docker compose down -v --remove-orphans
+          docker image rm -f "$NODARO_IMAGE" > /dev/null 2>&1 || true
+
+  published:
+    name: Community Edition E2E (published image)
+    # On the public mirror too, where the minutes are free; the alert is ours only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      issues: write
+    env:
+      COMPOSE_FILE: docker-compose.community.yml
+      NODARO_IMAGE: ghcr.io/nodaroai/nodaro-community:latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Pull the published community image
+        run: docker pull "$NODARO_IMAGE"
+      # NODARO_CLOUD_URL: as in the job above.
+      - name: Boot the community stack
+        env:
+          NODARO_CLOUD_URL: http://127.0.0.1:9
+        run: docker compose up -d --wait --wait-timeout 420 --no-build
+      - name: Run the community contract probe
+        run: node tools/community-smoke.mjs http://localhost:3000 --strict-keyless
+
       # ── BYO-key success lane (#648) ──────────────────────────────────────
-      # Gate first: internal pushes/dispatches only (never pull_request — PR
-      # runs must stay secret-free), and only when the low-budget key secret
-      # exists. The secret is referenced ONLY in the gate and the keyed boot
+      # Gate first: only when the low-budget key secret exists. The secret is referenced ONLY in the gate and the keyed boot
       # below — job-wide env would leak it into the KEYLESS boot above via
       # compose's ${KIE_API_KEY:-} passthrough and fail --strict-keyless.
       - name: BYO-key lane gate
         id: keyed_gate
-        if: github.event_name != 'pull_request' && github.repository == 'nodaroai/app.nodaro.ai-internal'
+        if: github.event_name != 'pull_request'
         env:
           KIE_API_KEY: ${{ secrets.COMMUNITY_E2E_KIE_KEY }}
         run: |
@@ -329,8 +454,8 @@ jobs:
         run: |
           df -h /
           docker system df
-          docker compose -f docker-compose.community.yml ps
-          docker compose -f docker-compose.community.yml logs --no-color --tail 400
+          docker compose ps
+          docker compose logs --no-color --tail 400
 
       # Nightly only: a broken PUBLISHED image must not fail silently (the
       # same one-issue-per-outage pattern as mirror-to-public).
@@ -352,4 +477,4 @@ jobs:
 
       - name: Tear down
         if: always()
-        run: docker compose -f docker-compose.community.yml down -v
+        run: docker compose down -v

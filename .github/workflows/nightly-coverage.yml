@@ -30,7 +30,7 @@ jobs:
     name: Frontend Coverage
     # The public mirror receives this file with dev and main; it runs only here.
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_HOME_BUILD_ENABLED == 'true' && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 90
     continue-on-error: true
     steps:
@@ -43,7 +43,8 @@ jobs:
         timeout-minutes: 3
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
       - name: Pin npm 11
         timeout-minutes: 2
@@ -98,7 +99,7 @@ jobs:
     name: Backend Coverage
     # The public mirror receives this file with dev and main; it runs only here.
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_HOME_BUILD_ENABLED == 'true' && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 90
     continue-on-error: true
     # Same job env as Backend Tests in ci.yml.
@@ -118,7 +119,8 @@ jobs:
         timeout-minutes: 3
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
       # The real-ffmpeg e2e tests run against the production-pinned build,
       # installed exactly as Backend Tests does (see ci.yml for why not apt).

@@ -137,7 +137,7 @@ test("only dev's own code ever really applies: a push to dev, or a manual run on
 
 test("staging takes migrations in dev's merge order: one numbered below the newest applied is applied too, not a red run; production's push is unchanged", () => {
   assert.match(workflow, /run: supabase db push --include-all \$\{DRY_RUN:\+--dry-run\}/)
-  const migrate = ci.slice(ci.indexOf("  migrate:"), ci.indexOf("  changeset-guard:"))
+  const migrate = ci.slice(ci.indexOf("  migrate:"), ci.indexOf("\n  characterize:\n"))
   assert.match(migrate, /run: supabase db push\n/)
   assert.doesNotMatch(migrate, /--include-all/)
 })

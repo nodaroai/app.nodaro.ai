@@ -23,17 +23,25 @@ test("the lockfile pins one Playwright: a single version of the runner and its t
 
 test("the job installs that Playwright's browsers, downloading them only when its cache has none", () => {
   assert.ok(job, "ci.yml has the agent-dialog-browser job")
-  assert.match(job, /^    runs-on: ubuntu-24\.04$/m)
+  // At home on the machine that keeps the browsers; on GitHub, the named image Playwright knows.
+  assert.match(job, /^    runs-on: \$\{\{ .+ && fromJSON\('\["home-ci","itaypc"\]'\) \|\| 'ubuntu-24\.04' \}\}$/m)
   // Its token reads the repository and nothing else (the workflow's default also lets it write to pull requests).
   assert.match(job, /^    permissions:\n {6}contents: read\n {4}steps:$/m)
   assert.match(job, /require\('\.\/package-lock\.json'\)\.packages\['node_modules\/@playwright\/test'\]\.version/)
   const key = "key: playwright-browsers-\\$\\{\\{ runner\\.os \\}\\}-\\$\\{\\{ steps\\.playwright\\.outputs\\.version \\}\\}-chromium-webkit-firefox\\n"
-  assert.match(job, new RegExp(`id: browsers\\n {8}uses: actions/cache/restore@v4\\n {8}with:\\n {10}path: ~/\\.cache/ms-playwright\\n {10}${key}`))
-  assert.match(job, /if: steps\.browsers\.outputs\.cache-hit != 'true'\n {8}run: npx playwright install --with-deps chromium webkit firefox\n/)
+  assert.match(job, new RegExp(`id: browsers\\n {8}if: runner\\.environment == 'github-hosted'\\n {8}uses: actions/cache/restore@v4\\n {8}with:\\n {10}path: ~/\\.cache/ms-playwright\\n {10}${key}`))
+  assert.match(job, /if: runner\.environment == 'github-hosted' && steps\.browsers\.outputs\.cache-hit != 'true'\n {8}run: npx playwright install --with-deps chromium webkit firefox\n/)
   // A fresh download is saved before the check runs: a run that finds a broken dialog still leaves the next one warm.
-  assert.match(job, new RegExp(`if: steps\\.browsers\\.outputs\\.cache-hit != 'true'\\n {8}uses: actions/cache/save@v4\\n {8}with:\\n {10}path: ~/\\.cache/ms-playwright\\n {10}${key}`))
+  assert.match(job, new RegExp(`if: runner\\.environment == 'github-hosted' && steps\\.browsers\\.outputs\\.cache-hit != 'true'\\n {8}uses: actions/cache/save@v4\\n {8}with:\\n {10}path: ~/\\.cache/ms-playwright\\n {10}${key}`))
   assert.ok(job.indexOf("actions/cache/save@v4") < job.indexOf("npm run test:agent-dialog"))
   assert.match(job, /if: steps\.browsers\.outputs\.cache-hit == 'true'\n {8}run: npx playwright install-deps chromium webkit firefox\n/)
+  // A home machine is shared: no apt, no clean-up of other jobs' browsers, and a port of its own.
+  const home = job.split(/\n(?=      - )/).find((step) => step.includes("on a home machine"))
+  assert.match(home, /if: runner\.environment == 'self-hosted'\n/)
+  assert.match(home, /PLAYWRIGHT_SKIP_BROWSER_GC: "1"/)
+  assert.doesNotMatch(home, /--with-deps|install-deps/)
+  assert.match(home, /AGENT_DIALOG_PORT=/)
+  assert.match(read("frontend/playwright.agent-dialog.config.ts"), /const PORT = Number\(process\.env\.AGENT_DIALOG_PORT \|\| 4329\)/)
   assert.match(job, /run: npm run test:agent-dialog\n {8}working-directory: frontend\n/)
 })
 
