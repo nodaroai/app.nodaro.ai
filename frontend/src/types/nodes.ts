@@ -8655,7 +8655,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "generate-image",
     label: "Generate Image",
     category: "ai",
-    inputs: ["prompt", "negative", "references", "assets", "elements", "look", "settings"],
+    inputs: ["prompt", "negative", "references", "videoReference", "assets", "elements", "look", "settings"],
     outputs: ["image"],
     width: 220,
     defaultData: { label: "Generate Image", prompt: "", provider: "gpt-image-2", style: "", aspectRatio: "16:9", negativePrompt: "", fieldMappings: {} },
@@ -8699,7 +8699,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "modify-image",
     label: "Modify Image",
     category: "ai",
-    inputs: ["image", "mask", "cinematography"],
+    inputs: ["image", "mask", "videoReference", "cinematography"],
     outputs: ["image"],
     width: 260,
     defaultData: {

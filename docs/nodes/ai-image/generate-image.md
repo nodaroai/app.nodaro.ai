@@ -38,13 +38,14 @@ Generate Image is the primary text-to-image node. It accepts a text prompt (with
 
 **Inputs (Handles v2.1):**
 
-The Generate Image node has 7 typed input handles on its left edge (color-coded pips), stacked from the bottom up: Prompt (closest to the corner) → Negative → References → Assets → Elements → Look → Settings. Click any handle pip to manage connections (jump to, disconnect, add new). Drag from a handle as usual to wire upstream nodes.
+The Generate Image node has 8 typed input handles on its left edge (color-coded pips), stacked from the bottom up: Prompt (closest to the corner) → Negative → References → Video Reference → Assets → Elements → Look → Settings. Click any handle pip to manage connections (jump to, disconnect, add new). Drag from a handle as usual to wire upstream nodes.
 
 | Handle | Color | Accepts | Description |
 |--------|-------|---------|-------------|
 | `prompt` | blue | Text producers (Text Prompt, AI Writer, Generate Script, Combine Text, Image-to-Text, Generate Text) + all parameter pickers (as `{Label}` variable sources) | Main prompt text. Picker values are also available as `{Picker Label}` in the prompt regardless of wiring — variable substitution is workflow-wide. |
 | `negative` | red | Text producers | "Avoid" string — what the model should not generate. Useful for sharing one negative across many Generate Image nodes. |
 | `references` | pink | Image producers (Upload Image, Generate Image, Edit Image, Image-to-Image, Modify Image, Upscale, Remove Background) | Reference images for the provider. **Order matters** — provider semantics depend on the order of refs. |
+| `videoReference` | violet | Video producers (Upload Video, Video URL, any node that makes a video) | One video the model reads as a reference — Nano Banana 3 only. See [Video reference](#video-reference-nano-banana-3). |
 | `assets` | light pink | Identity nodes (Character, Location, Object, Face) | Identity-locked refs with `@mention` expansion and canonical descriptions. (Renamed from `subjects` in v2.1.) |
 | `elements` | indigo | "Subject / Object" family pickers (Person, Pose, Animal, Vehicle, Weapon, Furniture, Material, Held-Prop, Styling, Instrumentation) | Pickers wired here tail-append their value to the prompt at execution time. |
 | `look` | indigo | "Look" + "Camera" family pickers (Style, Lens, Lighting, Color Look, Framing, Camera Format, Photographer, Aesthetic, Era, Photo Genre, Mood, Atmosphere, Backdrop, Exposure Settings, Render Quality, Composition Effects, Post-Process Effects, Tone, Camera Motion, Temporal, Transition, Character FX) | Pickers wired here tail-append their value to the prompt — same runtime path as the legacy `cinematography` handle. |
@@ -85,7 +86,7 @@ The migration runs on the frontend (`loadWorkflow`) plus three defensive backend
 | nano-banana-pro | Nano Banana Pro | Higher detail, production-ready images | Same as Nano Banana |
 | nano-banana-2 | Nano Banana 2 | Updated Nano Banana with web grounding. Superseded by Nano Banana 2.1 (`nano-banana-2-1`); still available. | Same as Nano Banana |
 | nano-banana-2-1 | Nano Banana 2.1 | Google's high-efficiency image model — improved visual quality, prompt adherence, character consistency and text rendering; up to 10 reference images. 1K / 2K / 4K at **11<!-- credits: nano-banana-2-1 --> / 22<!-- credits: nano-banana-2-1:2K --> / 33 credits**<!-- credits: nano-banana-2-1:4K -->. | auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4, 21:9, 4:1, 1:4, 8:1, 1:8 |
-| nano-banana-3 | Nano Banana 3 | Google's newest Nano Banana for generation and editing — up to 14 reference images, a transparent or opaque background, and output up to 8K. 1K / 2K / 4K / 8K at **22<!-- credits: nano-banana-3 --> / 25<!-- credits: nano-banana-3:2K --> / 35<!-- credits: nano-banana-3:4K --> / 68 credits**<!-- credits: nano-banana-3:8K -->. Prompts up to 20,000 characters. | auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4, 21:9, 4:1, 1:4, 8:1, 1:8 |
+| nano-banana-3 | Nano Banana 3 | Google's newest Nano Banana for generation and editing — up to 14 reference images and [one video as a reference](#video-reference-nano-banana-3), a transparent or opaque background, and output up to 8K. 1K / 2K / 4K / 8K at **22<!-- credits: nano-banana-3 --> / 25<!-- credits: nano-banana-3:2K --> / 35<!-- credits: nano-banana-3:4K --> / 68 credits**<!-- credits: nano-banana-3:8K -->. Prompts up to 20,000 characters. | auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4, 21:9, 4:1, 1:4, 8:1, 1:8 |
 | nano-banana-2-lite | Nano Banana 2 Lite | Fast, low-cost 1K drafts and iteration (Gemini 3.1 Flash-Lite). Flat **11 credits**<!-- credits: nano-banana-2-lite --> per image — no resolution tiers. | auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4, 21:9, 4:1, 1:4, 8:1, 1:8 |
 | grok | Grok | Creative and stylized imagery | 1:1, 16:9, 9:16, 3:2, 2:3 |
 | grok-2 | Grok Imagine 2 | Latest Grok (Imagine Image 2.0) — expressive, high-contrast imagery, priced the same as Grok v1. Generations can chain into the **free** Grok segment map and region-targeted edits (see [Edit Image](./edit-image.md#grok-imagine-2-task-chained-editing)). Attach ONE reference image and it auto-routes through Grok's segment-map → image-edit chain (`grok-2-i2i`, same 11-credit<!-- credits: grok-2-i2i --> price) — the result preserves the reference's composition while applying your prompt. Extra references beyond the first are ignored. | 1:1, 16:9, 9:16, 3:2, 2:3 |
@@ -261,6 +262,31 @@ belong together.
 - Not offered: a seed, a negative prompt (it is written into the prompt as
   "Avoid: ..."), a choice of file format. Long pages (webpage designs, product
   pages) are a different Kling model, not part of this one.
+
+### Video reference (Nano Banana 3)
+
+Nano Banana 3 also reads one video as a reference, beside reference images or
+alone: wire it into the **Video Reference** input. The video must be a file —
+MP4, MOV or WebM, up to 10 minutes and 100 MB, whose file records its length.
+For a YouTube video, put its link in a [Video URL](../input/youtube-video.md)
+node and wire that in: the node saves the video as a file. Or upload the video
+with an Upload Video node. The video costs nothing extra: the price is the
+image's own.
+
+A run that cannot use the video is refused before anything is charged, with a
+message saying why:
+
+- the node's model takes no video ("Nano Banana 2 takes no video reference;
+  only Nano Banana 3 does. Remove the video or choose Nano Banana 3."), or, on
+  a node set to several models, any of them takes none;
+- more than one video is wired;
+- a YouTube or other video site's page reaches it as a link, not a file;
+- the file is not an MP4, MOV or WebM video, records no length, runs over 10
+  minutes or is over 100 MB (checked on the server).
+
+The settings panel says what the model takes while a video is wired, or why
+the run will be refused. On the API the field is `referenceVideoUrls` (one
+link), and in MCP `reference_video_url`.
 
 ### More images than a model takes
 

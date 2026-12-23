@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n"
 import { memo, useState, Suspense } from "react"
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry"
 import { Position, type NodeProps } from "@xyflow/react"
-import { ImageIcon, Loader2, AlertCircle, ShieldAlert, X, Scissors, LayoutGrid, Expand, Download, Link, Type, Pencil, Aperture, Minus, Users, Sparkles, RotateCcw, SlidersHorizontal } from "lucide-react"
+import { ImageIcon, Loader2, AlertCircle, ShieldAlert, X, Scissors, LayoutGrid, Expand, Download, Link, Type, Pencil, Aperture, Minus, Users, Sparkles, RotateCcw, SlidersHorizontal, Film } from "lucide-react"
 import { HandleWithPopover, HANDLE_COLORS, TEXT_HANDLE_COLOR } from "./handle-with-popover"
 import { isValidGenerateImageConnection } from "@/lib/generate-image-handles"
 import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types"
@@ -19,6 +19,7 @@ const isPickerType = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_PROMPT     = (t: string) => isValidGenerateImageConnection("prompt",     t, isPickerType)
 const ACCEPTS_NEGATIVE   = (t: string) => isValidGenerateImageConnection("negative",   t, isPickerType)
 const ACCEPTS_REFERENCES = (t: string) => isValidGenerateImageConnection("references", t, isPickerType)
+const ACCEPTS_VIDEO_REF  = (t: string) => isValidGenerateImageConnection("videoReference", t, isPickerType)
 const ACCEPTS_ASSETS     = (t: string) => isValidGenerateImageConnection("assets",     t, isPickerType)
 const ACCEPTS_ELEMENTS   = (t: string) => isValidGenerateImageConnection("elements",   t, isPickerType)
 const ACCEPTS_LOOK       = (t: string) => isValidGenerateImageConnection("look",       t, isPickerType)
@@ -395,10 +396,11 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
         { id: "prompt",     type: "target", position: Position.Left,  customStyle: { top: handleTop(24),  left: '-29px' }, external: true },
         { id: "negative",   type: "target", position: Position.Left,  customStyle: { top: handleTop(56),  left: '-29px' }, external: true },
         { id: "references", type: "target", position: Position.Left,  customStyle: { top: handleTop(88),  left: '-29px' }, external: true },
-        { id: "assets",     type: "target", position: Position.Left,  customStyle: { top: handleTop(120), left: '-29px' }, external: true },
-        { id: "elements",   type: "target", position: Position.Left,  customStyle: { top: handleTop(152), left: '-29px' }, external: true },
-        { id: "look",       type: "target", position: Position.Left,  customStyle: { top: handleTop(184), left: '-29px' }, external: true },
-        { id: SETTINGS_INPUT_HANDLE, type: "target", position: Position.Left, customStyle: { top: handleTop(216), left: '-29px' }, external: true },
+        { id: "videoReference", type: "target", position: Position.Left, customStyle: { top: handleTop(120), left: '-29px' }, external: true },
+        { id: "assets",     type: "target", position: Position.Left,  customStyle: { top: handleTop(152), left: '-29px' }, external: true },
+        { id: "elements",   type: "target", position: Position.Left,  customStyle: { top: handleTop(184), left: '-29px' }, external: true },
+        { id: "look",       type: "target", position: Position.Left,  customStyle: { top: handleTop(216), left: '-29px' }, external: true },
+        { id: SETTINGS_INPUT_HANDLE, type: "target", position: Position.Left, customStyle: { top: handleTop(248), left: '-29px' }, external: true },
         { id: "image",      type: "source", position: Position.Right, customStyle: { top: '24px',          right: '-29px' }, external: true },
       ]}
     >
@@ -416,7 +418,9 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
       </div>
     </BaseNode>
     {/* Generate Image v2.1 — typed handle pips stacked from bottom-up:
-        Prompt → Negative → References → Assets → Elements → Look → Settings.
+        Prompt → Negative → References → Video Reference → Assets → Elements → Look → Settings.
+        Video Reference: one video the model reads (Nano Banana 3); a run on a
+        model that takes none is refused before anything is held. 
         Prompt is the primary (closest to bottom-left). "Look" + "Elements"
         replace the single legacy "Style"; "Assets" replaces "Subjects" —
         accepts split by registry family so the popup mirrors the picker
@@ -425,11 +429,12 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
     <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="prompt"     type="target" position={Position.Left}  label="Prompt"     color={TEXT_HANDLE_COLOR} icon={<Type />}      side="left"  top={handleTop(24)}  accepts={ACCEPTS_PROMPT} />
     <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="negative"   type="target" position={Position.Left}  label="Negative"   color={HANDLE_COLORS.negative} icon={<Minus />}     side="left"  top={handleTop(56)}  accepts={ACCEPTS_NEGATIVE} />
     <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="references" type="target" position={Position.Left}  label="References" color={HANDLE_COLORS.image} icon={<ImageIcon />} side="left"  top={handleTop(88)}  orderMatters accepts={ACCEPTS_REFERENCES} />
-    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="assets"     type="target" position={Position.Left}  label="Assets"     color={HANDLE_COLORS.identity} icon={<Users />}     side="left"  top={handleTop(120)} orderMatters accepts={ACCEPTS_ASSETS} />
-    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="elements"   type="target" position={Position.Left}  label="Elements"   color={HANDLE_COLORS.look} icon={<Sparkles />}  side="left"  top={handleTop(152)} accepts={ACCEPTS_ELEMENTS} />
-    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="look"       type="target" position={Position.Left}  label="Look"       color={HANDLE_COLORS.look} icon={<Aperture />}  side="left"  top={handleTop(184)} accepts={ACCEPTS_LOOK} />
+    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="videoReference" type="target" position={Position.Left} label="Video Reference" color={HANDLE_COLORS.video} icon={<Film />} side="left" top={handleTop(120)} accepts={ACCEPTS_VIDEO_REF} />
+    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="assets"     type="target" position={Position.Left}  label="Assets"     color={HANDLE_COLORS.identity} icon={<Users />}     side="left"  top={handleTop(152)} orderMatters accepts={ACCEPTS_ASSETS} />
+    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="elements"   type="target" position={Position.Left}  label="Elements"   color={HANDLE_COLORS.look} icon={<Sparkles />}  side="left"  top={handleTop(184)} accepts={ACCEPTS_ELEMENTS} />
+    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="look"       type="target" position={Position.Left}  label="Look"       color={HANDLE_COLORS.look} icon={<Aperture />}  side="left"  top={handleTop(216)} accepts={ACCEPTS_LOOK} />
     {/* Settings: the Aspect Ratio / Provider nodes, one input for all; the node lists what is wired as chips. */}
-    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId={SETTINGS_INPUT_HANDLE} type="target" position={Position.Left} label="Settings" color={HANDLE_COLORS.look} icon={<SlidersHorizontal />} side="left" top={handleTop(216)} accepts={ACCEPTS_SETTINGS} />
+    <HandleWithPopover nodeId={id} nodeType="generate-image" handleId={SETTINGS_INPUT_HANDLE} type="target" position={Position.Left} label="Settings" color={HANDLE_COLORS.look} icon={<SlidersHorizontal />} side="left" top={handleTop(248)} accepts={ACCEPTS_SETTINGS} />
     {/* Output image shares the References color (#22D3EE) — both are "image" type. */}
     <HandleWithPopover nodeId={id} nodeType="generate-image" handleId="image"      type="source" position={Position.Right} label="Image"      color={HANDLE_COLORS.image} icon={<ImageIcon />} side="right" top="24px" />
     {activeUrl && (

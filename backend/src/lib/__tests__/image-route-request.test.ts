@@ -121,6 +121,26 @@ describe("a mask the route may not take", () => {
   })
 })
 
+// A video reference (decided 2026-12-23) is never offered to the route: the
+// neutral request has no field for it, at admission or at the send.
+describe("a video reference", () => {
+  const VIDEO = "https://cdn.example/clip.mp4"
+  it("is not offered at admission, on either image job", () => {
+    expect(imageRouteRequestOfInput(JOB, "generate-image", { provider: "nano-banana-3", prompt: "x", referenceVideoUrls: [VIDEO] })).toBeNull()
+    expect(imageRouteRequestOfInput(JOB, "image-to-image", { provider: "nano-banana-3", prompt: "x", imageUrl: "https://cdn.example/s.png", referenceVideoUrls: [VIDEO] })).toBeNull()
+  })
+
+  it("is not carried at the send", () => {
+    expect(imageRouteRequestOfSend({ jobId: JOB, jobType: "generate-image" }, { model: "nano-banana-3", prompt: "x", inputImageUrls: [], settings: { resolution: "1K", video_url: VIDEO } }))
+      .toEqual({ uncarried: ["video_url"] })
+  })
+
+  it("without one the same request is offered", () => {
+    expect(imageRouteRequestOfInput(JOB, "generate-image", { provider: "nano-banana-3", prompt: "x" })).toMatchObject({ model: "nano-banana-3" })
+    expect(imageRouteRequestOfInput(JOB, "generate-image", { provider: "nano-banana-3", prompt: "x", referenceVideoUrls: [] })).toMatchObject({ model: "nano-banana-3" })
+  })
+})
+
 describe("imageRouteRequestOfSend (the send)", () => {
   const job = { jobId: JOB, jobType: "image-to-image" }
   it("maps the carried upstream settings onto the request", () => {

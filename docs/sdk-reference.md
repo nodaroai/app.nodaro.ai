@@ -236,6 +236,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/generate-character-asset` | 95 s |
 | `POST /v1/generate-character-motion` | 95 s |
 | `POST /v1/generate-creature-asset` | 95 s |
+| `POST /v1/generate-image` | 95 s |
 | `POST /v1/generate-object-asset` | 95 s |
 | `POST /v1/generate-video` | 95 s |
 | `POST /v1/image-critic` | 95 s |

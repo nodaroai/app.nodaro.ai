@@ -11,7 +11,7 @@
  * Explicit fields still win; saved defaults still apply to a call with no preset.
  */
 import type { McpSession } from "../session.js"
-import { isAutoAspectToken } from "@nodaro/shared/model-catalog"
+import { imageVideoReferenceModels, isAutoAspectToken } from "@nodaro/shared/model-catalog"
 import { DEFAULT_REQUEST_IMAGE_LIMIT, refusesImagesOverLimitOn } from "@nodaro/shared/models"
 import { normalizeImageInput } from "../normalize.js"
 import { structuredReferenceListLimit } from "../../image-input-limit.js"
@@ -62,6 +62,23 @@ export function checkImageLists(args: Record<string, unknown>, models: readonly 
 }
 
 /** True when `reference_image_urls` is passed on whole: some model the call runs refuses a request over its limit. */
+/**
+ * `reference_video_url` on generate_image, modify_image and image_to_image
+ * (decided 2026-12-23): one video the model reads as a reference, on the
+ * models whose catalog entry declares it. The route checks the rest — a model
+ * that takes none, a mask beside it, a video site's page, the file — and
+ * refuses before anything is held, saying why.
+ */
+export const REFERENCE_VIDEO_URL_DESCRIPTION =
+  `One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), ${imageVideoReferenceModels().join(", ")} only, not with mask_url. ` +
+  "Not a YouTube or other site's page: upload the file (request_video_upload)."
+
+/** The route body's video reference for a call's `reference_video_url`. */
+export function referenceVideoBody(args: Record<string, unknown>): { referenceVideoUrls?: string[] } {
+  const url = args.reference_video_url
+  return typeof url === "string" && url.length > 0 ? { referenceVideoUrls: [url] } : {}
+}
+
 export function referencesPassedWhole(models: readonly string[]): boolean {
   return models.some((model) => refusesImagesOverLimitOn(model, "request"))
 }
@@ -149,6 +166,8 @@ export async function presetImageBody(
   return {
     body: {
       ...built,
+      // Not a preset lever: the call's own, as without a preset.
+      ...referenceVideoBody(args),
       // Applied here, so the route sees no `presetId` to record.
       sourcePresetId: presetId,
       mcp_client: session.clientName,

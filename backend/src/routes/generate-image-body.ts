@@ -13,7 +13,7 @@ import { imageBatchFields, imageBatchIssues } from "../lib/image-batch.js"
 import { imageFormatFields, maskFormatConflict } from "../lib/image-format-schema.js"
 import { presetIdSchema, presetVariablesSchema } from "../lib/presets/generate-image-preset-hook.js"
 import { IMAGE_GEN_PROVIDERS, FLUX_LORA_CHARACTER_MODEL_ID, IMAGE_ASPECT_RATIO_VALUES, IMAGE_RESOLUTION_VALUES, IMAGE_QUALITY_VALUES, IMAGE_BACKGROUND_VALUES, IMAGE_RENDERING_SPEED_VALUES, PROMPT_HARD_CEILING, DEFAULT_REQUEST_IMAGE_LIMIT, MAX_REQUEST_IMAGE_LIMIT, requestImageLimit } from "@nodaro/shared/models"
-import { defaultImageModel, getModel, isKlingImage4, pricedSentImages } from "@nodaro/shared/model-catalog"
+import { defaultImageModel, getModel, IMAGE_VIDEO_REFERENCE_MAX, isKlingImage4, pricedSentImages } from "@nodaro/shared/model-catalog"
 import { imageInputLimitProblem, structuredReferenceListLimit } from "../lib/image-input-limit.js"
 import { generateImageRunModelOfBody } from "../lib/generate-image-run-model.js"
 import { connectedReferenceSchema, describedReferenceSchema, DESCRIBED_REFERENCE_LIMIT } from "../lib/connected-reference-schema.js"
@@ -130,6 +130,11 @@ export const generateImageBody = z.object({
   // The bound is the largest limit any model has; `parseGenerateImageRequest`
   // holds each model to its own.
   referenceImageUrls: z.array(safeUrlSchema).max(MAX_REQUEST_IMAGE_LIMIT).optional(),
+  // One video the model reads as a reference (Nano Banana 3, decided
+  // 2026-12-23): a link to the file itself, never a YouTube page. Bounded at
+  // the most any model takes; the route's preHandler refuses, before the
+  // credit check, a run that cannot use it (`lib/image-video-reference.ts`).
+  referenceVideoUrls: z.array(safeUrlSchema).max(IMAGE_VIDEO_REFERENCE_MAX).optional(),
   // ─── WI-1b structured inputs (all optional; ADDITIVE) ────────────────────
   // When ANY of these is present, the route is in "structured mode": it
   // assembles the flat prompt + reference URLs server-side via the shared

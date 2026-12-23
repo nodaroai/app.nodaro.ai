@@ -317,6 +317,7 @@ const HANDLE_LABELS_HE: Record<string, string> = {
   "Video": "וידאו",
   "Video + Audio": "וידאו ואודיו",
   "Video Refs": "סרטוני רפרנס",
+  "Video Reference": "סרטון רפרנס",
   "Video or Audio": "וידאו או אודיו",
   "Audio or Video": "אודיו או וידאו",
   "Voices": "קולות",

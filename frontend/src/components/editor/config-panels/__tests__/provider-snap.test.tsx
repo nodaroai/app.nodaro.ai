@@ -709,6 +709,45 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
     expect(getByTestId("masked-edit-note")).toBeTruthy()
   })
 
+  it("nano-banana-3 with a mask says it takes no video reference", () => {
+    const data = baseModifyImageData({ provider: "nano-banana-3", maskUrl: "https://example.com/mask.png" })
+    const { getByTestId } = render(<ModifyImageConfig {...commonProps(vi.fn<OnUpdate>(), data)} />)
+    expect(getByTestId("masked-edit-note").textContent).toContain("no video reference with a mask")
+  })
+
+  // A wired Video Reference (decided 2026-12-23): the panel says what the model
+  // takes, or why the Run will be refused before anything is sent.
+  describe("the video reference note", () => {
+    const VIDEO_EDGE = { id: "ev", source: "uv", target: "n1", targetHandle: "videoReference" }
+
+    it("on Nano Banana 3: one file, its formats, length and size", () => {
+      const props = commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "nano-banana-3" }))
+      const { getByTestId } = render(<ModifyImageConfig {...props} edges={[VIDEO_EDGE]} />)
+      expect(getByTestId("video-reference-note").textContent).toBe(
+        "Nano Banana 3 reads the wired video as a reference: one video file (MP4, MOV, WebM), up to 10 minutes and 100 MB.",
+      )
+    })
+
+    it("beside a mask on Modify Image: the run is refused, and says why", () => {
+      const props = commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "nano-banana-3", maskUrl: "https://example.com/mask.png" }))
+      const { getByTestId } = render(<ModifyImageConfig {...props} edges={[VIDEO_EDGE]} />)
+      expect(getByTestId("video-reference-note").textContent).toContain("cannot use a video together with a mask")
+    })
+
+    it("on a model that takes no video, on either node: names the model and the one that does", () => {
+      const mod = render(<ModifyImageConfig {...commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "gpt-image-2-6-flare-i2i" }))} edges={[VIDEO_EDGE]} />)
+      expect(mod.getByTestId("video-reference-note").textContent).toMatch(/takes no video reference; only Nano Banana 3 does/)
+      mod.unmount()
+      const gen = render(<GenerateImageConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateImageData({ provider: "gpt-image-2" }))} edges={[VIDEO_EDGE]} />)
+      expect(gen.getByTestId("video-reference-note").textContent).toMatch(/takes no video reference; only Nano Banana 3 does/)
+    })
+
+    it("no note without a wired video", () => {
+      const { queryByTestId } = render(<GenerateImageConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateImageData({ provider: "nano-banana-3" }))} />)
+      expect(queryByTestId("video-reference-note")).toBeNull()
+    })
+  })
+
   it("no note without a mask, or on a mask model whose mask limits nothing", () => {
     for (const data of [
       baseModifyImageData({ provider: "nano-banana-3" }),

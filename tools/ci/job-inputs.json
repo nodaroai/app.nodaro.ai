@@ -751,6 +751,7 @@
         "backend/src/lib/image-source-probe.ts",
         "backend/src/lib/image-source-size.ts",
         "backend/src/lib/image-transparency.ts",
+        "backend/src/lib/image-video-reference.ts",
         "backend/src/lib/import-gate.ts",
         "backend/src/lib/import-source-policy.ts",
         "backend/src/lib/import-via.ts",

@@ -22,7 +22,7 @@ import { llmComplete } from "../lib/llm-client.js"
 import { MODIFY_IMAGE_PROVIDERS, IMAGE_ASPECT_RATIO_VALUES, IMAGE_RESOLUTION_VALUES, IMAGE_QUALITY_VALUES, IMAGE_BACKGROUND_VALUES, IMAGE_RENDERING_SPEED_VALUES, IMAGE_PROMPT_MAX, PROMPT_HARD_CEILING, MAX_REQUEST_IMAGE_LIMIT, requestImageLimit } from "@nodaro/shared/models"
 import { IMAGE_TO_IMAGE_ATTACH_COLUMNS } from "@nodaro/shared/entities"
 import { resolveNormalizedImageGen } from "@nodaro/shared/credits"
-import { defaultImageModel, sourceImageSizeNeeded, type SourceImageSize, imageToImageSentImages } from "@nodaro/shared/model-catalog"
+import { defaultImageModel, IMAGE_VIDEO_REFERENCE_MAX, sourceImageSizeNeeded, type SourceImageSize, imageToImageSentImages } from "@nodaro/shared/model-catalog"
 import { formatZodError } from "../lib/zod-error.js"
 import {
   ASSET_DESCRIPTION_MODEL,
@@ -33,6 +33,7 @@ import {
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { isFilledText, llmProviderOf, rawBodyOf } from "../lib/concurrency-lanes/live-routes.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
+import { imageVideoReferencePreHandler } from "../lib/image-video-reference.js"
 
 export const imageToImageBody = z.object({
   imageUrl: safeUrlSchema,
@@ -65,6 +66,10 @@ export const imageToImageBody = z.object({
   renderingSpeed: z.enum(IMAGE_RENDERING_SPEED_VALUES).optional(),
   guidanceScale: z.number().min(0).max(30).optional(),
   maskUrl: safeUrlSchema.optional(),
+  // One video the model reads as a reference (Nano Banana 3, decided
+  // 2026-12-23): a link to the file itself, never a YouTube page, and never
+  // beside `maskUrl` on a model that refuses both (`refuseUnusableVideoReference`).
+  referenceVideoUrls: z.array(safeUrlSchema).max(IMAGE_VIDEO_REFERENCE_MAX).optional(),
   // Character Studio Identity Foundation (v2): per-asset description, capped
   // at 1000 chars. When the studio path runs (attachToCharacterId set) and
   // this field is absent, the route asks Claude Sonnet for a one-sentence
@@ -156,10 +161,23 @@ export async function readImageSourceSize(req: FastifyRequest): Promise<void> {
   req.imageSourceSize = (await probeImageDisplaySize(body.imageUrl)) ?? null
 }
 
+/**
+ * A video reference the run cannot use (a model that takes none, more than one
+ * video, a mask beside it on a model that refuses both, a YouTube page, a file
+ * it cannot read) is refused before the credit check, with the rule's sentence
+ * (decided 2026-12-23). The model is the one the handler runs: the named one,
+ * else the edit default for the ratio.
+ */
+const refuseUnusableVideoReference = imageVideoReferencePreHandler({
+  runModels: (_body, req) => [resolveImageToImageRunModel(req)],
+  masked: (body) => isMasked(body.maskUrl),
+})
+
 export async function imageToImageRoutes(app: FastifyInstance) {
   app.post("/v1/image-to-image", { config: { slowRoute: true },
     preHandler: [
       readImageSourceSize,
+      refuseUnusableVideoReference,
       creditGuard(resolveImageToImageCreditIdentifier, { runModel: resolveImageToImageRunModel }),
       // The lane last, and only for a request that will make the LLM call.
       laneGuard("llm", {
@@ -412,6 +430,8 @@ export async function imageToImageRoutes(app: FastifyInstance) {
       renderingSpeed,
       guidanceScale,
       maskUrl,
+      // Sent as the model's `video_url` (the worker sends it only to a model that takes one).
+      ...(parsed.data.referenceVideoUrls?.length ? { referenceVideoUrls: parsed.data.referenceVideoUrls } : {}),
       attachToCharacterId: parsed.data.attachToCharacterId,
       attachToColumn: parsed.data.attachToColumn,
       attachName: parsed.data.attachName,

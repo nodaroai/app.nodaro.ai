@@ -7,14 +7,14 @@
  * renamed from `subjects` → `assets`. Legacy edge handles (`style`,
  * `cinematography`, `subjects`) are migrated on load by source type.
  */
-import { DYNAMIC_PRODUCER_TYPES, IMAGE_PRODUCER_TYPES, SETTINGS_INPUT_HANDLE, settingsInputAccepts } from "@nodaro/shared/nodes"
+import { DYNAMIC_PRODUCER_TYPES, IMAGE_PRODUCER_TYPES, SETTINGS_INPUT_HANDLE, VIDEO_PRODUCER_TYPES, settingsInputAccepts } from "@nodaro/shared/nodes"
 import { SCRAPE_NODE_TYPES } from "./scrape-node-types"
 import { UNIT_NODE_DEFINITIONS } from "./unit-definitions"
 import { composeSet, unitTextSources } from "./unit-compose"
 // @registry-enumerates TEXT_PRODUCER_TYPES carries every node unit whose first output is text
 
 // + the Settings input (Aspect Ratio / Provider), one input for all.
-export const GENERATE_IMAGE_INPUT_HANDLES = ["prompt", "negative", "references", "assets", "elements", "look", SETTINGS_INPUT_HANDLE] as const
+export const GENERATE_IMAGE_INPUT_HANDLES = ["prompt", "negative", "references", "videoReference", "assets", "elements", "look", SETTINGS_INPUT_HANDLE] as const
 
 export type GenerateImageInputHandle = typeof GENERATE_IMAGE_INPUT_HANDLES[number]
 
@@ -206,6 +206,10 @@ export function isValidGenerateImageConnection(
       return TEXT_PRODUCER_TYPES.has(sourceNodeType) || DYNAMIC_PRODUCER_TYPES.has(sourceNodeType)
     case "references":
       return IMAGE_PRODUCER_TYPES.has(sourceNodeType) || DYNAMIC_PRODUCER_TYPES.has(sourceNodeType)
+    case "videoReference":
+      // One video the model reads as a reference (Nano Banana 3, decided 2026-12-23):
+      // an upload, the Video URL node's saved file, any video a node makes.
+      return VIDEO_PRODUCER_TYPES.has(sourceNodeType) || DYNAMIC_PRODUCER_TYPES.has(sourceNodeType)
     case "assets":
       return IDENTITY_TYPES.has(sourceNodeType)
     case "subjects":

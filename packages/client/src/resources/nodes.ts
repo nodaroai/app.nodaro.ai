@@ -394,6 +394,18 @@ export interface GenerateImageParams extends StructuredReferenceParams, Generati
   seed?: number
   /** Flat reference image URLs — appended after `connectedReferences`. */
   referenceImageUrls?: string[]
+  /**
+   * One video the model reads as a reference beside the prompt and images, on
+   * the models whose `videoReference` (from `models.list`) says so
+   * (`nano-banana-3`): an MP4, MOV or WebM file of up to 100 MB and 10 minutes
+   * that records its length, as a public http(s) URL to the file itself. A
+   * YouTube or other page link is refused: give its video through the Video
+   * URL node or as an uploaded file. Refused with `400` before anything is
+   * charged on a model that takes no video (with `models`, every one must take
+   * it), with more than one video, or for a file it cannot use. Costs nothing
+   * extra.
+   */
+  referenceVideoUrls?: string[]
   negativePrompt?: string
   /**
    * Cinematic direction as catalog IDS — the route renders the wording. Two

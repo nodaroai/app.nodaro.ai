@@ -115,6 +115,8 @@ export function runImageGeneration(
     svgLevel?: string
     imageSetCount?: number
     referenceCharacters?: ReadonlyArray<import("@/lib/reference-characters").ReferenceCharacter>
+    /** A video the model reads as a reference (Nano Banana 3). */
+    referenceVideoUrls?: readonly string[]
   },
 ): Promise<string> {
   return pollJobWithNodeUpdate(
@@ -173,6 +175,8 @@ export function runModifyImage(
     guidanceScale?: number
     maskUrl?: string
     style?: string
+    /** A video the model reads as a reference (Nano Banana 3). */
+    referenceVideoUrls?: readonly string[]
   },
 ): Promise<string> {
   return pollJobWithNodeUpdate(

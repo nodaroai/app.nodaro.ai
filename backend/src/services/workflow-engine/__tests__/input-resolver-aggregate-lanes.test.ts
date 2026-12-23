@@ -79,6 +79,25 @@ describe("backend input-resolver — group/collect lane routing", () => {
     expect(r.prompt).toBeUndefined()
   })
 
+  it("out-video → generate-image / modify-image videoReference lands in referenceVideoUrls (decided 2026-12-23)", () => {
+    for (const type of ["generate-image", "modify-image"]) {
+      const { nodes, edges } = collectOf("video")
+      const target = node("t", type)
+      const all = [...nodes, target]
+      const r = resolveNodeInputs(target, [...edges, edge("c", "t", "out-video", "videoReference")], NO_STATES, all)
+      expect(r.referenceVideoUrls, type).toEqual(["https://cdn/a.mp4"])
+      expect(r.videoUrl, type).toBeUndefined()
+    }
+  })
+
+  it("an upload's video on videoReference lands in referenceVideoUrls, by the reference handle map", () => {
+    const up = node("u", "upload-video", { url: "https://cdn/clip.mp4" })
+    const target = node("t", "generate-image")
+    const r = resolveNodeInputs(target, [edge("u", "t", null, "videoReference")], NO_STATES, [up, target])
+    expect(r.referenceVideoUrls).toEqual(["https://cdn/clip.mp4"])
+    expect(r.videoUrl).toBeUndefined()
+  })
+
   it("out-video → trim-video lands in videoUrl", () => {
     const { nodes, edges } = collectOf("video")
     const target = node("t", "trim-video")

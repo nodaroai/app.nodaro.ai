@@ -1306,6 +1306,7 @@ Needs `workflows:execute`.
 | `reference_image_urls` | string[] or string |  | Reference images (URLs or Nodaro asset ids; up to 14, 16 on GPT Image 2.6 or MiniMax H3, 10 on Seedream 5.5 or FLUX 3 Klein with base_image_url) for identity / style / composition — use when the output must match a person, character or product. An array; a lone URL or JSON array is coerced. |
 | `base_image_url` | string (URL) |  | Image to edit; the masked region is regenerated and composited back over it. Enables inpaint. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Requires base_image_url. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `strength` | number |  | How much the prompt overrides the base image (0=subtle, 1=full repaint). Provider-dependent. From 0 to 1. |
 | `guidance_scale` | number |  | Guidance scale (provider-dependent). From 0 to 20. |
 | `structured` | object |  | Path-1 structured fields composed into the final prompt. |
@@ -2055,6 +2056,7 @@ Needs `workflows:execute`.
 | `negative_prompt` | string |  | At most 5000 characters. |
 | `seed` | integer |  | At least 0. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
@@ -2584,6 +2586,7 @@ Needs `workflows:execute`.
 | `aspect_ratio` | string |  | Aspect ratio. 'auto' keeps the photo's shape on every model. Variations and unsupported values fall back. |
 | `negative_prompt` | string |  | At most 2000 characters. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `structured` | object |  |  |
 | `structured.person` | object |  |  |
 | `structured.person.age` | integer |  | From 0 to 120. |

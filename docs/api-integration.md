@@ -1209,6 +1209,31 @@ changed:
     alternate route. Until this release a `maskUrl` sent with `nano-banana-3`
     was ignored, so a saved node or API call that already sends one now runs
     as a masked edit, with these rules.
+- **`referenceVideoUrls`** on `/v1/generate-image` and `/v1/image-to-image`:
+  one public link to a video file the model reads as a reference, on the
+  models whose `GET /v1/models` entry carries `videoReference` (today
+  `nano-banana-3` only), beside reference images or alone. The file must be an
+  MP4, MOV or WebM video of up to 10 minutes and 100 MB whose file records its
+  length (a YouTube or other video site's page is not a file: the Video URL
+  node saves such a video as one, or upload it). The video costs nothing
+  extra. Before anything is reserved the server checks what the request
+  states, then reads the file once, and answers with a message saying why
+  when the request cannot use it. A `400`:
+  `video_reference_not_supported` (the model, or with `models` any of them,
+  takes no video; this comes first, whatever else is wrong),
+  `too_many_video_references` (more than one link),
+  `video_reference_with_mask` (a `maskUrl` beside it on
+  `/v1/image-to-image`), `video_reference_page_link`,
+  `invalid_video_reference_url` (not a public http(s) link),
+  `media_link_bad_host` (a host that does not exist or is not public),
+  `media_link_not_a_file` (the link is not a media file),
+  `video_reference_format`, `video_reference_no_duration`,
+  `video_reference_too_long`, `video_reference_too_large`,
+  `video_reference_no_picture` or `video_reference_unreadable` (the file could
+  not be read). A `503` that is worth retrying when the file could not be read
+  just now: `source_unreachable`, `probe_timeout` or `probe_unavailable`. A
+  request with a video always runs on the model's default provider. A workflow
+  run checks the same before the node's credits are held.
 - The per-model option lists are in `GET /v1/models`; a workflow saved through
   the API or MCP is corrected the same way at write time — except `auto` on a
   generate-image, image-to-image, modify-image or edit-image node, which is
@@ -3248,6 +3273,7 @@ naming none lands on. Their capability sheets say so, with these fields
 |---|---|---|
 | `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2, 2.1 and 3 (`nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
 | `resolutionsByAspectRatio` | `{ [ratio]: string[] }` | The aspect ratios at which the model renders fewer sizes than `resolutions`, each with the sizes it renders there, spelled as in `resolutions`. A ratio not listed renders every entry of `resolutions`. A request for a size its ratio does not render runs, and is charged, at the largest size the ratio renders at or below it, and the response's `adjustments` say so ([4d](#4d-parameter-corrections-adjustments)). |
+| `videoReference` | `{ maxVideos, maxBytes, maxSec, formats, noMask? }` | An image model that reads a video as a reference (`referenceVideoUrls`): how many it takes, the largest file in bytes and the longest in seconds, the containers (`mp4`, `mov`, `webm`), and `noMask: true` when it takes no video beside a mask. Nano Banana 3: `{ "maxVideos": 1, "maxBytes": 100000000, "maxSec": 600, "formats": ["mp4", "mov", "webm"], "noMask": true }`. |
 | `transparentResolution` | string | The one size a transparent background (`background: "transparent"`) renders at. A transparent request at another size runs, and is charged, at this one, reported in `adjustments`. |
 | `backgroundOnlyAtTransparentResolution` | `true` | The model takes a background setting only at `transparentResolution`: at any other size none is sent, so `opaque` there renders as `auto` (reported in `adjustments`). |
 

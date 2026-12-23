@@ -18,6 +18,8 @@ import {
   transcribeTargetLanguageOf,
 } from "@nodaro/shared/nodes";
 import { manualReferenceImages } from "@nodaro/shared/workflow";
+import { imageRunModels } from "@/lib/image-video-reference-text";
+import { FLUX_LORA_CHARACTER_MODEL_ID } from "@nodaro/shared/models";
 import { referenceCharactersForRun } from "@/lib/reference-characters";
 import { toast } from "sonner";
 import { namesUserDirectionRef } from "@/lib/user-direction-refs";
@@ -462,7 +464,7 @@ import {
   getUpstreamDuration,
   runWireDurationReader,
 } from "@/lib/upstream-duration";
-import { editPlanIssueText, nodeRunError, nodeRunText } from "@/components/editor/workflow-editor/node-run-message";
+import { editPlanIssueText, nodeRunError, nodeRunText, videoReferenceRunError } from "@/components/editor/workflow-editor/node-run-message";
 import { startFrameOnlyText } from "@/lib/video-start-frame-only";
 import { hdrResolutionText } from "@/lib/video-hdr";
 import { catalogModelLabel } from "@/lib/catalog-model-text";
@@ -1973,6 +1975,18 @@ function executeNodeCore(
             ...(referenceCharacters.length > 0 && { referenceCharacters }),
           }
         : undefined;
+    // A wired video reference (decided 2026-12-23): a run that cannot use it —
+    // a model of the run takes none, more than one, a video site's page — is
+    // refused here, before anything is sent, with the route's own rule.
+    const videoRefusal = videoReferenceRunError(imgData.label, {
+      models: imageRunModels(imgData as Record<string, unknown>, internalLora ? FLUX_LORA_CHARACTER_MODEL_ID : providerKey),
+      videoUrls: inputs.referenceVideoUrls,
+    });
+    if (videoRefusal) {
+      toast.error(videoRefusal);
+      return Promise.reject(new Error("The wired video reference cannot be used"));
+    }
+    const referenceVideoUrls = inputs.referenceVideoUrls?.length ? inputs.referenceVideoUrls : undefined;
     return runImageGeneration(
       node.id,
       result.prompt,
@@ -1996,7 +2010,7 @@ function executeNodeCore(
         : undefined,
       internalLora,
       idempotencyKey,
-      inpaint,
+      referenceVideoUrls ? { ...inpaint, referenceVideoUrls } : inpaint,
     );
   }
 
@@ -2047,7 +2061,8 @@ function executeNodeCore(
     let orderedImageUrls: string[] = inputs.referenceImageUrls ?? [];
     if (modData.connectedMediaOrder?.length && orderedImageUrls.length > 1) {
       const imageSourceNodes = edges
-        .filter((e) => e.target === node.id)
+        // The Video Reference wire carries a video, never the photo or a reference image.
+        .filter((e) => e.target === node.id && e.targetHandle !== "videoReference")
         .map((e) => nodes.find((n) => n.id === e.source))
         .filter(Boolean) as WorkflowNode[];
       const idToUrl = new Map<string, string>();
@@ -2166,6 +2181,20 @@ function executeNodeCore(
     }
     if (!maskUrl) maskUrl = modData.maskUrl;
 
+    // A wired video reference (decided 2026-12-23): refused before anything is
+    // sent when the run cannot use it — a model that takes none (Nano Banana
+    // Edit's own endpoint included), more than one, beside a mask, a video
+    // site's page. The route's own rule.
+    const videoRefusal = videoReferenceRunError(modData.label, {
+      models: imageRunModels(modData as Record<string, unknown>, provider),
+      videoUrls: inputs.referenceVideoUrls,
+      masked: Boolean(maskUrl),
+    });
+    if (videoRefusal) {
+      toast.error(videoRefusal);
+      return Promise.reject(new Error("The wired video reference cannot be used"));
+    }
+
     setUserPromptTemplate(modData.prompt?.trim() || undefined);
     return runModifyImage(
       node.id,
@@ -2191,6 +2220,7 @@ function executeNodeCore(
         guidanceScale: modData.guidanceScale,
         maskUrl,
         style: styleBypass ? undefined : modData.style,
+        ...(inputs.referenceVideoUrls?.length ? { referenceVideoUrls: inputs.referenceVideoUrls } : {}),
       },
     );
   }

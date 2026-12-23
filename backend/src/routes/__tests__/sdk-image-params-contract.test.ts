@@ -209,8 +209,8 @@ describe("the job-creating params carry the session fields; split-image (no job)
   })
 })
 
-describe("GenerateImageParams' inpaint fields are optional generate-image body keys", () => {
-  it.each(["baseImageUrl", "maskUrl", "strength", "guidanceScale"])("%s", (key) => {
+describe("GenerateImageParams' inpaint fields and video reference are optional generate-image body keys", () => {
+  it.each(["baseImageUrl", "maskUrl", "strength", "guidanceScale", "referenceVideoUrls"])("%s", (key) => {
     expect(propertyNames("GenerateImageParams").has(key)).toBe(true)
     expect(Object.keys(generateImageBody.shape)).toContain(key)
     expect(isOptionalInSdk("GenerateImageParams", key)).toBe(true)

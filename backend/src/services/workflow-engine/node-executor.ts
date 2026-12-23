@@ -113,7 +113,7 @@ import {
   isHandleInputWired,
   type ComponentMetadata,
 } from "@nodaro/shared/apps"
-import { resolveNodeRefs } from "@nodaro/shared/workflow"
+import { getEffectiveProviders, resolveNodeRefs } from "@nodaro/shared/workflow"
 import { billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { ugcFailure, ugcKeptOutputs } from "@nodaro/shared/ugc"
@@ -130,6 +130,7 @@ import { isImageRouteJobType } from "../../lib/image-route-request.js"
 import { videoUtilityChargeBaseCredits } from "../../lib/video-utility-credits.js"
 import { stampVideoUtilityLength, videoUtilityMeasuredBaseCredits, videoUtilityReserveUnits } from "../../lib/video-utility-length.js"
 import { stampVideoSfxDuration, videoSfxReserveId } from "../../lib/video-sfx-duration.js"
+import { imageVideoReferenceRefusal } from "../../lib/image-video-reference.js"
 import { seedAudioReserveId, stampSeedAudioInput } from "../../lib/seed-audio-input.js"
 import { aiAvatarReserveId, stampAiAvatarAudioLength } from "../../lib/ai-avatar-audio-length.js"
 import { stampVideoDepthInput, videoDepthReserveId } from "../../lib/video-depth-input.js"
@@ -2682,6 +2683,24 @@ async function executeWorkerNode(
     const err = new Error(editSizeProblem) as Error & { errorCode?: string }
     err.errorCode = "validation_error"
     throw err
+  }
+
+  // 2a''. An image run's video reference (Nano Banana 3, decided 2026-12-23):
+  // the DAG twin of the image routes' preHandler, through the SAME core check —
+  // what the run states (payload-builder judged it already) and then the file,
+  // read once (container, length, size, picture), before anything is reserved.
+  if ((jobName === "generate-image" || jobName === "image-to-image") && Array.isArray(payload.referenceVideoUrls) && payload.referenceVideoUrls.length > 0) {
+    const imageRunModel = (typeof payload.model === "string" && payload.model.length > 0 ? payload.model : payload.provider) as string | undefined
+    const videoRefusal = await imageVideoReferenceRefusal({
+      models: [...(getEffectiveProviders(node.data as Record<string, unknown>) ?? []), imageRunModel],
+      videoUrls: payload.referenceVideoUrls.filter((u): u is string => typeof u === "string"),
+      masked: jobName === "image-to-image" && typeof payload.maskUrl === "string" && payload.maskUrl.length > 0,
+      onProbeFailure: (err) => console.warn("[node-executor] image video reference: ffprobe failed; refusing the run:", err),
+    })
+    if (videoRefusal) {
+      await supabase.from("jobs").delete().eq("id", jobId)
+      throw Object.assign(new Error(videoRefusal.message), { errorCode: videoRefusal.code })
+    }
   }
 
   // 2b. Reference-video duration gate — the DAG twin of the routes'

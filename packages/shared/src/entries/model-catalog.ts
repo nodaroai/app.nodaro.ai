@@ -197,6 +197,16 @@ export type {
   TtsDirectionSheet,
   TtsSettingLever,
 } from "../model-catalog.js"
+export type { ImageVideoReferenceFormat, ImageVideoReferenceSpec } from "../model-catalog.js"
+// A video as a reference for an image model (Nano Banana 3): the one refusal rule.
+export {
+  IMAGE_VIDEO_REFERENCE_MAX,
+  imageVideoReferenceLimit,
+  imageVideoReferenceModels,
+  imageVideoReferenceOf,
+  imageVideoReferenceProblem,
+} from "../image-video-reference.js"
+export type { ImageVideoReferenceFile, ImageVideoReferenceProblem, ImageVideoReferenceProblemCode } from "../image-video-reference.js"
 export type { TtsNamedVoice, GeminiTtsVoiceGroup } from "../gemini-tts.js"
 // Speech-model capability lookups (derive from `ModelCatalogEntry.tts` above).
 export {

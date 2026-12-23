@@ -127,6 +127,7 @@ import { runSeedAudio } from "../seed-audio.js"
 import { runLongImage } from "../long-image.js"
 import { runLayerDecomposition } from "../layer-decomposition.js"
 import { runPixverseExtend } from "../pixverse-extend.js"
+import { imageVideoReferenceOf } from "@nodaro/shared/model-catalog"
 
 /** The addresses every lane is given: a picture, a video and a sound, each a kind by its extension. */
 const PIC = (n: string) => `https://media.example/${n}.png`
@@ -317,6 +318,9 @@ async function driveEveryLane(image: KieImageProvider, video: KieVideoProvider):
     await drive(`image:${id}`, () => image.generateImage("a quiet harbor", references, id, { negative_prompt: "no text", mask_url: PIC("mask") }, {}))
     await drive(`image-t2i:${id}`, () => image.generateImage("a quiet harbor", undefined, id, {}, {}))
     await drive(`image-edit:${id}`, () => image.editImage(PIC("source"), "make it blue", id, { mask_url: PIC("mask") }, {}))
+    // A video reference, on every model that takes one (no other is ever sent one: the
+    // worker refuses it), without a mask (a model that takes one refuses both).
+    if (imageVideoReferenceOf(id)) await drive(`image-video:${id}`, () => image.generateImage("a quiet harbor", references, id, { video_url: VID("image-video") }, {}))
   }
   // Videos from a frame (and its end frame, references of every kind), and from text.
   const refs = { referenceImageUrls: [PIC("v-ref-1"), PIC("v-ref-2")], referenceVideoUrls: [VID("v-ref")], referenceAudioUrls: [SND("v-voice")], negativePrompt: "no blur" }

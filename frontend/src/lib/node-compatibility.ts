@@ -124,7 +124,8 @@ export const HANDLE_COMPATIBILITY: Record<string, readonly string[]> = {
   // `videoReferences` is generate-video's only video input (video-to-video refs);
   // without it, dragging a video output onto canvas dropped generate-video from
   // the Add Node popup and resolveTargetHandle fell back to a phantom "in".
-  video: ["video", "video1", "video2", "video3", "video4", "media", "background", "ref-video", "videoReferences", "in"],
+  // `videoReference`: Generate Image's and Modify Image's one video reference (decided 2026-12-23).
+  video: ["video", "video1", "video2", "video3", "video4", "media", "background", "ref-video", "videoReferences", "videoReference", "in"],
   audio: ["audio", "audio1", "audio2", "audio3", "audio4", "audio5", "ref-audio", "media"],
   "silent-video": ["video", "video1", "video2", "video3", "video4", "media"],
   // Dragging from a video-only INPUT lists the nodes with a video output, not every node.
@@ -259,6 +260,8 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   // — so every newly-registered typed handle must be listed here too.
   //   - Generate Video media cluster + elements picker handle.
   "startFrame", "endFrame", "imageReferences", "videoReferences", "audioReferences", "elements",
+  //   - videoReference: Generate Image's and Modify Image's one video reference.
+  "videoReference",
   //   - look: Generate Video + Video Retake look-picker handle.
   "look",
   //   - negative: text-only negative-prompt handle on Generate Video /

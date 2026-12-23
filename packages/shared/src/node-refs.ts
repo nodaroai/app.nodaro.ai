@@ -116,7 +116,18 @@ export const REFERENCE_HANDLE_MAP: Record<string, "referenceImageUrls" | "refere
   "imageReferences": "referenceImageUrls",
   "videoReferences": "referenceVideoUrls",
   "audioReferences": "referenceAudioUrls",
+  // Generate Image's and Modify Image's one video reference (Nano Banana 3,
+  // decided 2026-12-23) — the same resolved-input key as a video's clips.
+  "videoReference": "referenceVideoUrls",
 }
+
+/**
+ * The image nodes that take a video reference (the `videoReference` handle,
+ * decided 2026-12-23): a video wired in reaches `referenceVideoUrls` by every
+ * route a wire can take (a group's or a list's video lane included), never the
+ * single `videoUrl` a video consumer reads.
+ */
+export const IMAGE_VIDEO_REFERENCE_NODE_TYPES: ReadonlySet<string> = new Set(["generate-image", "modify-image"])
 
 /** The three reference modalities a reference handle can carry. */
 export type ReferenceModality = "image" | "video" | "audio"

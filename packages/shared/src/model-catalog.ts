@@ -342,6 +342,23 @@ export function modelMakerOf(entry: Pick<ModelCatalogEntry, "maker" | "ownLabel"
   return isModelMakerId(entry.maker) ? { id: entry.maker, name: MODEL_MAKERS[entry.maker].name } : undefined
 }
 
+/** A file an image model reads as its video reference, by container. */
+export type ImageVideoReferenceFormat = "mp4" | "mov" | "webm"
+
+/** The video an image model takes as a reference (`ModelCatalogEntryFields.videoReference`). */
+export interface ImageVideoReferenceSpec {
+  /** The most videos one run takes. */
+  readonly maxVideos: number
+  /** The largest file, in bytes. */
+  readonly maxBytes: number
+  /** The longest video, in seconds. */
+  readonly maxSec: number
+  /** The files it reads, by container. */
+  readonly formats: readonly ImageVideoReferenceFormat[]
+  /** Not taken together with an inpainting mask of the model's own (the served twin of `maskedEdit.noVideo`). */
+  readonly noMask?: true
+}
+
 /** Every field of a catalog entry but who it is offered under (`maker` / `ownLabel`, {@link ModelCatalogEntry}). */
 export interface ModelCatalogEntryFields {
   id: string
@@ -565,12 +582,27 @@ export interface ModelCatalogEntryFields {
    *  - `maxInputImages`: the most input images, the source counted, below the
    *    model's own request limit (`requestImageLimit` with `masked`); a run
    *    over it is refused before anything is held, as over the model's limit.
+   *  - `noVideo`: a masked request takes no video reference (`videoReference`,
+   *    whose `noMask` serves the same fact); a run given both is refused
+   *    before anything is held (`imageVideoReferenceProblem`).
    * The provider holds the request it sends to the same rules. Nano Banana 3
    * (docs.kie.ai/market/google/nano-banana-3.md, read 2026-12-19): "auto",
-   * no `transparent` or `opaque`, 13 images against 14. Never served by
-   * `GET /v1/models` or MCP `list_models`.
+   * no `transparent` or `opaque`, 13 images against 14, no `video_url`. Never
+   * served by `GET /v1/models` or MCP `list_models`.
    */
-  maskedEdit?: { readonly aspectRatio?: string; readonly noBackground?: true; readonly maxInputImages?: number }
+  maskedEdit?: { readonly aspectRatio?: string; readonly noBackground?: true; readonly maxInputImages?: number; readonly noVideo?: true }
+  /**
+   * One video an image model takes as a reference beside its prompt and input
+   * images (Nano Banana 3, decided 2026-12-23; docs.kie.ai/market/google/nano-banana-3.md,
+   * read 2026-12-23): how many, the files it reads, the largest and the
+   * longest, and whether it takes one with an inpainting mask. A run that
+   * cannot use the video it is given (a model without this field, more videos,
+   * another kind of file, a file that does not record its length, past either
+   * limit, a mask beside it) is refused before anything is held, by one rule
+   * on every surface (`imageVideoReferenceProblem`). No extra charge (decided
+   * 2026-12-23). Served by `GET /v1/models` and MCP `list_models`.
+   */
+  videoReference?: ImageVideoReferenceSpec
   resolutions?: readonly string[]
   /**
    * Sizes of `resolutions` a run gets only by naming them: never the size
@@ -1270,7 +1302,7 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "google",
     label: "Nano Banana 3",
     series: "Nano Banana",
-    description: "Google's newest Nano Banana for generation and editing — up to 14 references, a transparent or opaque background, and output up to 8K. Its edits take an inpainting mask (up to 13 images with one; the result keeps the photo's shape).",
+    description: "Google's newest Nano Banana for generation and editing — up to 14 references, one video as a reference, a transparent or opaque background, and output up to 8K. Its edits take an inpainting mask (up to 13 images with one, and no video; the result keeps the photo's shape).",
     useCases: ["realistic", "character", "typography", "high-res"],
     // The mask goes to the model as its own on an edit (`/v1/image-to-image`,
     // Modify Image); Generate Image's inpaint keeps the composite every model has.
@@ -1278,8 +1310,14 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     aspectRatios: NANO_BANANA_3_RATIOS,
     // Its schema with `mask_url`: `aspect_ratio` must be "auto", `background`
     // neither transparent nor opaque, and `image_input` at most 13 (decided
-    // 2026-12-19: no extra charge, the size and price stay the run's own).
-    maskedEdit: { aspectRatio: "auto", noBackground: true, maxInputImages: 13 },
+    // 2026-12-19: no extra charge, the size and price stay the run's own); and
+    // no `video_url` beside it.
+    maskedEdit: { aspectRatio: "auto", noBackground: true, maxInputImages: 13, noVideo: true },
+    // Its `video_url`: one MP4, MOV or WebM file of up to 100 MB and 10 minutes
+    // that records its length, never with `mask_url` (decided 2026-12-23: no
+    // extra charge; a YouTube video comes in through the Video URL node, which
+    // downloads it, never as a page link).
+    videoReference: { maxVideos: 1, maxBytes: 100_000_000, maxSec: 600, formats: ["mp4", "mov", "webm"], noMask: true },
     resolutions: ["1K", "2K", "4K", "8K"],
     // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
     defaultResolution: "1K",

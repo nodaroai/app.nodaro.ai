@@ -589,8 +589,10 @@ const MINIMAX_H3_IMAGE_FORMAT_FIELDS_I2I = {
 // sends no `output_format`; PNG, JPEG and WebP send theirs (decided 2026-12-19).
 // `mask_url` with every format: a caller's mask, converted (`maskFormat`), and
 // never sent beside a `background` or a ratio other than "auto" (`maskedEdit`).
-// `video_url` is not sent.
-const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background", "mask_url"] as const
+// `video_url`: the one video a run sends as a reference (the catalog's
+// `videoReference`, decided 2026-12-23), a link to the file itself, never
+// beside `mask_url` (`maskedEdit.noVideo`).
+const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background", "mask_url", "video_url"] as const
 const NANO_BANANA_3_FORMAT_FIELDS = {
   auto: NANO_BANANA_3_FIELDS,
   png: [...NANO_BANANA_3_FIELDS, "output_format"],
