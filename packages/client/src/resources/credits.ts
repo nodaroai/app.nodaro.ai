@@ -60,9 +60,9 @@ export interface UserBalance {
    * account has not claimed its signup credits yet (the offer is not taken
    * until it does: no run is covered meanwhile). `allowedDelivered`:
    * the runs it covers by the size delivered (a 4-second preview at 720p on
-   * Nodaro Prism or Nodaro Pulse), present only where the deployment's engine
+   * Nodaro Prism, Nodaro Pulse or Nodaro Wave, or at 480p on Nodaro Wave), present only where the deployment's engine
    * delivers resolutions; `allowed`: the same runs by the engine's size
-   * (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without
+   * (Nodaro Prism and Nodaro Wave at 480p, Nodaro Pulse at 720p), for an engine without
    * delivered resolutions — offer only those while this is present. A run the offer would
    * have to cover outside them, or whose estimate (`expectedCredits`) is at or above the
    * offer's price limit, is refused (402 `first_remake_option_locked`); the estimate's
@@ -106,9 +106,9 @@ export interface UserBalance {
 /** `UserBalance.firstRemakeOffer`. */
 export interface FirstRemakeOfferState {
   status: "available" | "in_use" | "needs_claim"
-  allowed: Array<{ engine: "nodaro-prism" | "nodaro-pulse"; resolution: "480p" | "720p"; preview: true }>
+  allowed: Array<{ engine: "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"; resolution: "480p" | "720p"; preview: true }>
   /** The covered runs by the size delivered; absent where the deployment's engine does not deliver resolutions. */
-  allowedDelivered?: Array<{ engine: "nodaro-prism" | "nodaro-pulse"; resolution: "720p"; preview: true }>
+  allowedDelivered?: Array<{ engine: "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"; resolution: "480p" | "720p"; preview: true }>
 }
 
 /** `UserBalance.allowance` — a deployment with a single payer: the caller's own allowance, in credits. */

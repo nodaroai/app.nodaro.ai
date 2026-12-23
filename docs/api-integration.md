@@ -8032,6 +8032,11 @@ are its own limits where it takes less than its engine:
 A server from before it leaves `choices` out: offer the Flash choices `flash`
 answers, and no other.
 
+**What Nodaro Tools lists.** `toolsShown` (`{ engines, choices }`) names the
+engines and choices Nodaro's own Tools pages list. It does not limit your runs:
+every engine in `engines`, and every choice with `offered: true`, can be named
+whatever it says. Left out, Tools lists everything offered.
+
 **Style.** `style` says how the run follows the clip: `"precise"` follows the
 clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
@@ -8602,7 +8607,7 @@ Refusals, all before anything is charged (bodies are
 | `401` | `unauthorized` | No authenticated user. |
 | `402` | `insufficient_credits` | Your credits cannot cover the run (`POST /v1/video-remake` only; with a `privacyCredits` in the quote, the hold plus it). In a workspace the cap that refused it may answer instead: `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. An account that never bought anything is not refused for that: the [free-credit video limits](features/free-credits.md#video-on-free-credits) do not apply to a Video Remake run or its Full Quality. An account that may still take its [first Remake on us](#first-remake-on-us) is not refused either when the run is one the offer covers. |
 | `402` | `first_remake_in_progress` | Any run, on any route, while your [first Remake on us](#first-remake-on-us) covers part of a run still going: your credits are held for it. Start the run again once it has finished. |
-| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
+| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism, Nodaro Pulse or Nodaro Wave, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
 | `404` | `not_found` | `sessionId` names a session you may not use (`POST /v1/video-remake` only). |
 | `409` | `resolution_unavailable` | A `resolution` the engine choice offers that this request cannot have (both routes): choose a smaller one. |
 | `422` | `job_blocked` | The request was blocked by the job policy (`POST /v1/video-remake` only). |
@@ -8621,12 +8626,13 @@ little above when a step settles lower than its hold). A direct
 run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
 
 - **The runs it covers:** a 4-second preview (`preview: true`) delivered at
-  720p, on Nodaro Prism or on Nodaro Pulse (`resolution: "720p"`, or left out).
-  A Nodaro Prism draft preview (`draft: true`, 480p) is covered too. Where the
+  720p, on Nodaro Prism, Nodaro Pulse or Nodaro Wave (`resolution: "720p"`, or
+  left out). A Nodaro Prism draft preview (`draft: true`, 480p) and a Nodaro Wave
+  preview at 480p are covered too; Nodaro Wave Prime and the Flash choices are not. Where the
   deployment's engine does not deliver resolutions yet (an empty `resolutions`
   in the style choice), and on a trend whose page does not say
   `deliveredResolution`, `resolution` is the engine's size and the covered runs
-  are Nodaro Prism at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
+  are Nodaro Prism and Nodaro Wave at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
   art style and every extra step, as long as the run stays under the price limit below.
 - **Only a run estimated at under 800 credits<!-- credits: n/a -->.** The
   estimate's `expectedCredits` (the "about" figure shown for the run) must be
@@ -8639,7 +8645,7 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   finishes uses the offer, also when your credits paid all of it (the offer
   then covered nothing). A first run your credits can pay is paid with them,
   as any run.
-- **A Full run on Nodaro Prism at 720p is not covered.** The offer covers the
+- **A Full run on Nodaro Prism or Nodaro Wave at 720p is not covered.** The offer covers the
   Economy run (`quality` left out, or `"economy"`): a request that names
   `quality: "full"` there is answered as any other run the offer does not
   cover (`402 first_remake_option_locked`).
@@ -9018,7 +9024,7 @@ with their OWN codes and fixed messages; the engine's message and any
 | `400` | `raw_reference_token` | `details` contains `{image:`, `{video:` or `{audio:`. |
 | `400` | `resolution_unsupported` | (a trend with `deliveredResolution`) The size is not delivered for the trend's engine choice on this deployment right now. |
 | `402` | `insufficient_credits` | Your credits (or a workspace cap: `budget_exceeded`, `member_cap_exceeded`, `user_allowance_exceeded`) cannot cover the run. Passed on as the engine gave it. |
-| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
+| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism or Nodaro Wave at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on any of them), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
 | `409` | `resolution_unavailable` | (a trend with `deliveredResolution`) The size is offered but cannot be made for this run right now: choose a smaller one, or try again later. |
 | `413` | `storage_limit_exceeded` | Your storage is full. |
 | `422` | `job_blocked` | The job policy blocked the run. |

@@ -223,6 +223,8 @@ import {
   type VideoRemakeChoiceKind,
 } from "@nodaro/shared/models"
 import { videoRemakeOfferedIn, type VideoRemakeOffered } from "../../lib/cast-swap-engines.js"
+import { namedRuntimeEnv } from "../../lib/runtime-env.js"
+import { toolsShownOf, type ToolsShownAnswer } from "../../lib/video-remake-tools-shown.js"
 import { getAppSettings, settingsReadFailed } from "../../lib/app-settings.js"
 import { engineTakesStyleChoice, styleChoices } from "../../lib/nodaro-motion-style.js"
 import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
@@ -381,6 +383,8 @@ function answer(
   motionRoute: VideoRemakeMotionRouteLive | null,
   defaults?: VideoRemakeDefaults,
   formStart?: VideoRemakeFormStart,
+  /** What Nodaro Tools shows of it (lib/video-remake-tools-shown.ts); null: everything offered, and no key in the answer. */
+  toolsShown?: ToolsShownAnswer | null,
 ) {
   const here = offered.engines
   const styles = onlyOffered(withEngineStyleFacts(engines), here)
@@ -412,6 +416,7 @@ function answer(
     longClips: clipLength.longClips ? { maxSourceSec: clipLength.longClips.maxSourceSec } : null,
     // Only where the engine says: "not said" is no key at all, never `live: false`.
     ...(motionRoute ? { motionRoute: { live: motionRoute.live } } : {}),
+    ...(toolsShown ? { toolsShown: { engines: [...toolsShown.engines], choices: [...toolsShown.choices] } } : {}),
   }
 }
 
@@ -473,6 +478,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       motionRoute,
       offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality, offered.engines),
       configuredStart(settings, "browser"),
+      toolsShownOf(settings.video_remake_tools_shown, offered, namedRuntimeEnv()),
     ),
   )
 }

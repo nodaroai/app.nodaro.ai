@@ -58,6 +58,7 @@ export function offerRuns(over: Readonly<Record<string, boolean>> = {}): Record<
  * and no note is shown, and the page reads as it did before the section.
  */
 const DEFAULT_ROUTES: Readonly<Record<string, Route>> = {
+  "GET /v1/admin/video-remake/tools-shown": () => ({ body: { data: { ids: [], environments: [] } } }),
   "GET /v1/admin/video-remake/offer": () => ({
     body: {
       data: {

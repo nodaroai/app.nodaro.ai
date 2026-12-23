@@ -350,7 +350,7 @@ describe("the run's fee reservation", () => {
         body: {
           error: {
             code: "first_remake_option_locked",
-            message: "Your first Remake on us covers a 4-second preview with Nodaro Prism at 480p or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
+            message: "Your first Remake on us covers a 4-second preview with Nodaro Prism or Nodaro Wave at 480p, or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
           },
           required: 900,
           balance: 300,

@@ -14681,6 +14681,32 @@ export async function saveVideoRemakeOffer(offer: VideoRemakeOffer): Promise<Vid
   ).data
 }
 
+/** What Nodaro Tools shows, per environment: the ids. */
+export type VideoRemakeToolsShown = Record<string, string[]>
+
+export interface VideoRemakeToolsShownView {
+  /** Every engine and choice, in order. */
+  ids: Array<{ id: string; name: string; type: "engine" | "choice" }>
+  /** Each environment: the ids Tools shows there, and whether each id is offered there. */
+  environments: Array<{ id: string; shown: string[]; offered: Record<string, boolean> }>
+}
+
+const ADMIN_VIDEO_REMAKE_TOOLS_SHOWN = "/v1/admin/video-remake/tools-shown"
+
+export async function fetchVideoRemakeToolsShown(): Promise<VideoRemakeToolsShownView> {
+  return (await apiRequest<{ data: VideoRemakeToolsShownView }>(ADMIN_VIDEO_REMAKE_TOOLS_SHOWN, "apiErr.loadNodaroMotion")).data
+}
+
+/** Saves the whole setting (it replaces the row). Never changes what the API or the MCP tools offer. */
+export async function saveVideoRemakeToolsShown(shown: VideoRemakeToolsShown): Promise<VideoRemakeToolsShownView> {
+  return (
+    await apiRequest<{ data: VideoRemakeToolsShownView }>(ADMIN_VIDEO_REMAKE_TOOLS_SHOWN, "apiErr.saveNodaroMotion", {
+      method: "PUT",
+      body: { shown },
+    })
+  ).data
+}
+
 // ---- Admin: Video Remake's 3D previz clips (/v1/admin/video-remake/previz, admin-nodaro-motion-previz.ts) ----
 
 /** The saved setting. `enabled` left out: the deployment's default. */
