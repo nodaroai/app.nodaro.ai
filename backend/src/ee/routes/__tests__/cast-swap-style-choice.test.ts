@@ -454,6 +454,21 @@ describe("planRoles: whether roles can be planned from the prompt", () => {
 describe("previz: whether a run may state a 3D previz clip", () => {
   const read = async () => (await app.inject({ method: "GET", url: URL })).json().previz
 
+  it("names the engines a previz clip runs on once the engine declares previzWave: left out before it, and while previz is not true", async () => {
+    const engines = async () => (await app.inject({ method: "GET", url: URL })).json().previzEngines
+    h.previz = { enabled: true }
+    setPluginSupports({ castSwap: { ...CS, previz: true } })
+    expect(await engines()).toBeUndefined()
+    // Nodaro Wave not offered here: never named.
+    setPluginSupports({ castSwap: { ...CS, previz: true, previzWave: true } })
+    expect(await engines()).toEqual(["nodaro-prism"])
+    h.previz = { enabled: false }
+    expect(await engines()).toBeUndefined()
+    h.previz = { enabled: true }
+    setPluginSupports({ castSwap: { ...CS, previzWave: true } })
+    expect(await engines()).toBeUndefined()
+  })
+
   it("answers false for an engine that does not declare castSwap.previz, whatever is saved, without reading the settings for it", async () => {
     h.previz = { enabled: true }
     for (const castSwap of [CS, { ...CS, previz: false }, { ...CS, shotLock: true, styleOnly: true }]) {

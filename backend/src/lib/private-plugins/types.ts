@@ -6385,6 +6385,10 @@ export interface PluginSupports {
    *   the host refuses such a body before the engine sees it
    *   (lib/cast-swap-previz-gate.ts; lib/nodaro-motion-previz.ts
    *   `engineTakesPreviz`).
+   * - `previzWave`: such a clip runs on Nodaro Wave too (Wave and Wave
+   *   Prime), beside Nodaro Prism. Additive-optional: absent ⇒ Nodaro Prism
+   *   alone, and the engine answers `previz_needs_prism` for any other
+   *   (`enginesTakingPreviz`).
    * - `shotLock`: an ordinary DIRECT run's prompt carries the `shotLock`
    *   part while the admin's per-engine setting says "on"
    *   (`tk.settings.nodaroMotionShotLock()`), and the prompt-parts route
@@ -6697,6 +6701,7 @@ export interface PluginSupports {
     readonly planRolesPreviz?: boolean
     readonly planRolesReview?: boolean
     readonly previz?: boolean
+    readonly previzWave?: boolean
     readonly shotLock?: boolean
     readonly shotLockRunTypes?: boolean
     /** The retired admin-only flash-model test (engines ≤ 0.503.0): read by nothing. */

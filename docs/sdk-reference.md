@@ -3140,7 +3140,7 @@ if (out.partial) console.warn(out.partial.message) // the video covers only the 
 **A forced style** (`styleChoice()`, `VideoRemakeStyleChoice`): Nodaro may fix
 an engine's style for everyone as Motion, and every `run()` and `estimate()` on it then
 uses that style whatever `style` says. `styleChoice()` answers
-`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption, "nodaro-wave"?: VideoRemakeStyleChoiceOption }, choices?: { [engine]?: VideoRemakeChoiceOption[] }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
+`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption, "nodaro-wave"?: VideoRemakeStyleChoiceOption }, choices?: { [engine]?: VideoRemakeChoiceOption[] }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, previzEngines?: VideoRemakeEngine[], roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
 each engine `"user"` (the caller chooses), `"precise"` or `"flex"`
 (`style: "motion"`, fixed as above). `"precise"` changes no request: Nodaro's
 own apps run Precise on that engine and hide their style control, and every
@@ -3165,7 +3165,9 @@ them and Nodaro offers it on this deployment; an older server leaves it out
 (read it as `false`). `previz` is one boolean too: whether a run may state
 that its clip is a 3D previz here (A 3D previz clip, below), `true` only where
 the engine takes such a clip and Nodaro accepts it on this deployment; an
-older server leaves it out (read it as `false`). `planRolesPreviz` is one
+older server leaves it out (read it as `false`). `previzEngines?` comes with
+it: the engines such a run may name, `"nodaro-prism"` and, where it takes one,
+`"nodaro-wave"` (left out: Nodaro Prism alone). `planRolesPreviz` is one
 boolean as well: whether such a clip's roles can be planned
 (`planRoles({ clipKind: "previz" })`, below), `true` only where the engine
 plans them and both `planRoles` and `previz` are `true`; an older server

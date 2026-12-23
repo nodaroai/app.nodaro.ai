@@ -412,6 +412,17 @@ describe("Wave modes on a capable package", () => {
   })
 })
 
+describe("Wave's previz prompt, on a package whose Wave takes a 3D previz clip", () => {
+  it("is listed and previewed, asking the engine for a Wave previz run", async () => {
+    setPluginSupports({ castSwap: { ...CAST_SWAP_ALL, previz: true, previzWave: true } as never })
+    const got = await app.inject({ method: "GET", url: "/v1/admin/video-remake/prompt-parts", headers: as })
+    expect(got.json().data.previzEngines).toEqual(["nodaro-prism", "nodaro-wave"])
+    const preview = await app.inject({ method: "POST", url: "/v1/admin/video-remake/prompt-parts/preview", headers: as, payload: { engine: "nodaro-wave", style: "previz" } })
+    expect(preview.statusCode, preview.body).toBe(200)
+    expect(h.promptCalls.at(-1)).toMatchObject({ engine: "happywan", clipKind: "previz" })
+  })
+})
+
 describe("prompt parts without waveModes: Wave takes its Precise prompt only", () => {
   const row = ROWS.find((r) => r.path.endsWith("/prompt-parts"))!
 

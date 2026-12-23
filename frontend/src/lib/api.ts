@@ -14370,6 +14370,8 @@ export interface NodaroMotionPromptPartsView {
   engines: Array<{ id: NodaroMotionEngine; name: string; internal: AdminTrendEngine }>
   /** The keys this environment's engine shows: the styles, `styleOnly` while it runs style-only runs, and `previz` while it takes a 3D previz clip. */
   styles: NodaroMotionPromptPartsKey[]
+  /** The engines whose previz prompt can be shown and saved here; absent from an older server: Nodaro Prism alone. */
+  previzEngines?: NodaroMotionEngine[]
 }
 
 const ADMIN_NODARO_MOTION_PROMPT_PARTS = "/v1/admin/video-remake/prompt-parts"

@@ -146,6 +146,7 @@ describe("GET /v1/admin/video-remake/prompt-parts", () => {
         { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
       ],
       styles: ["precise", "motion"],
+      previzEngines: [],
     })
   })
 

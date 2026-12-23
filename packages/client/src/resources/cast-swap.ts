@@ -466,7 +466,7 @@ export interface VideoRemakeParams {
    * What the clip is (see {@link VideoRemakeClipKind}). `"previz"` says it is
    * a 3D previz: the clip is then RENDERED into the run's look instead of
    * edited. Only where {@link VideoRemakeResource.styleChoice} answers
-   * `previz` true, on Nodaro Prism, never as a draft; refusals:
+   * `previz` true, on an engine its `previzEngines` names, never as a draft; refusals:
    * {@link VideoRemakePrevizRefusalCode}. Left out, or `"footage"`: an
    * ordinary clip, the run as before. The job records it in
    * `input_data.clipKind`.
@@ -702,7 +702,8 @@ export interface VideoRemakePrevizOptions {
  *
  * - `previz_not_available` (403): a 3D previz clip is not accepted here (see
  *   {@link VideoRemakeStyleChoice.previz}); send an ordinary clip;
- * - `previz_needs_prism` (400): it runs on Nodaro Prism only;
+ * - `previz_needs_prism` (400): the engine named takes no such clip; name one of
+ *   {@link VideoRemakeStyleChoice.previzEngines};
  * - `previz_not_for_trends` (400): never on a trend run;
  * - `previz_no_draft` (400): it has no draft; run it at 480p, 720p or 1080p;
  * - `previz_role_needs_locator` (400): a role with pictures has no `name`;
@@ -1428,6 +1429,12 @@ export interface VideoRemakeStyleChoice {
    * refused 403 `previz_not_available`).
    */
   previz?: boolean
+  /**
+   * The engines a 3D previz clip runs on here, of those offered: Nodaro Prism,
+   * and Nodaro Wave where it takes one. Absent beside `previz` `true`: Nodaro
+   * Prism alone.
+   */
+  previzEngines?: VideoRemakeEngine[]
   /**
    * Whether a person role may keep its own face from the video here (the Face
    * chip, `face: "original"` on a {@link VideoRemakePersonRole}): one answer

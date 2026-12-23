@@ -233,7 +233,7 @@ import { customStyleEnabled, engineTakesCustomStyle } from "../../lib/nodaro-mot
 import { customStyleOfferedByDefault } from "../../lib/nodaro-motion-custom-style-default.js"
 import { engineTakesPlanRoles, engineTakesPlanRolesPreviz, planRolesEnabled } from "../../lib/nodaro-motion-plan-roles.js"
 import { planRolesOfferedByDefault } from "../../lib/nodaro-motion-plan-roles-default.js"
-import { engineTakesPreviz, previzEnabled } from "../../lib/nodaro-motion-previz.js"
+import { engineTakesPreviz, enginesTakingPreviz, previzEnabled } from "../../lib/nodaro-motion-previz.js"
 import { previzOfferedByDefault } from "../../lib/nodaro-motion-previz-default.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { engineTakesRoleFace } from "../../lib/cast-swap-role-face.js"
@@ -368,6 +368,8 @@ function answer(
   maps: Record<"styleOnly" | "preciseArtStyle" | "preciseArtStyleAlone" | "customStyle", Record<NodaroMotionEngine, boolean>>,
   planRoles: boolean,
   previz: boolean,
+  /** The engines such a run may name (`enginesTakingPreviz`); answered only with `previz` and beyond Nodaro Prism (left out: Prism alone), those offered here. */
+  previzEngines: readonly NodaroMotionEngine[],
   roleFace: boolean,
   /** The engine plans a previz clip's roles (`castSwap.planRolesPreviz`); answered only with `planRoles` and `previz`. */
   takesPlanRolesPreviz: boolean,
@@ -404,6 +406,7 @@ function answer(
     planRoles,
     planRolesPreviz: takesPlanRolesPreviz && planRoles && previz,
     previz,
+    ...(previz && previzEngines.some((engine) => engine !== "nodaro-prism") ? { previzEngines: previzEngines.filter((engine) => here.includes(engine)) } : {}),
     roleFace,
     flash: withPreviousEngineIds(onlyOffered(flash, here)),
     resolutions: onlyOfferedChoices(resolutions, offered),
@@ -440,7 +443,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
   const motionRoute = engineMotionRoute(castSwap)
   // What the answer says without the settings: people choose the style, no custom style, no roles planned from the prompt, no 3D previz clip.
   const withoutSettings = () =>
-    answer(videoRemakeOfferedIn(null, castSwap), styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
+    answer(videoRemakeOfferedIn(null, castSwap), styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, [], roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
   if (!castSwap) {
     return reply.header("Cache-Control", `public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`).send(withoutSettings())
   }
@@ -469,6 +472,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       },
       takesPlanRoles && planRolesEnabled(settings.nodaro_motion_plan_roles, planRolesOfferedByDefault()),
       takesPreviz && previzEnabled(settings.nodaro_motion_previz, previzOfferedByDefault()),
+      enginesTakingPreviz(castSwap),
       roleFace,
       engineTakesPlanRolesPreviz(castSwap),
       flashOfferedEngines(settings, castSwap),

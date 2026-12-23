@@ -8316,7 +8316,7 @@ with the same `clipKind` and `previz`.
 ```
 
 Such a plan is refused as a run refuses such a clip, with the same codes:
-`403 previz_not_available`, `400 previz_needs_prism` (Nodaro Pulse), `400
+`403 previz_not_available`, `400 previz_needs_prism` (an engine `previzEngines` does not list), `400
 previz_needs_clip_kind` (`previz` without `clipKind: "previz"`), `400
 previz_role_needs_locator` (a role you already have has pictures and no name)
 and `400 previz_not_for_trends`. Where `planRolesPreviz` is not `true`, send no
@@ -8414,7 +8414,8 @@ included, has nothing to change and is refused with `400 roles_keep_everything`.
 `previz: true` (one boolean, not per engine: `true` only where the engine
 takes such a clip and Nodaro accepts it on this deployment; a server from
 before it leaves it out, read that as `false`), a run and its estimate take
-`clipKind: "previz"`. It says the clip is a 3D previz: simple untextured
+`clipKind: "previz"` on the engines `previzEngines` lists: Nodaro Prism, and
+Nodaro Wave where it takes one (left out: Nodaro Prism alone). It says the clip is a 3D previz: simple untextured
 ("clay") models moved and filmed as the video to make will be. Nothing detects
 it; you state it. Such a clip is not edited: its camera, rhythm, blocking and
 motion are followed, and its look is not. It is rendered into the run's art
@@ -8459,7 +8460,7 @@ It runs on Nodaro Prism only, never as a draft, and has no Full Quality (run
 it again at the resolution you need). The job keeps `clipKind` and `previz`
 in `input_data`. Refusals, on the run and the estimate: `403
 previz_not_available` (not accepted here: send an ordinary clip), `400
-previz_needs_prism` (Nodaro Pulse), `400 previz_not_for_trends`, `400
+previz_needs_prism` (an engine `previzEngines` does not list), `400 previz_not_for_trends`, `400
 previz_no_draft`, `400 previz_role_needs_locator` (a role with pictures and no
 name) and `400 previz_needs_clip_kind` (`previz` without `clipKind:
 "previz"`); a Full Quality asked of such a run answers `409

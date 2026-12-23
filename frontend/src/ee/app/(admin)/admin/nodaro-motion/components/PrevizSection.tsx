@@ -28,7 +28,7 @@ export const PREVIZ_SWITCH_NAME = `${PREVIZ_HEADING} ${PREVIZ_SWITCH_LABEL}`
 
 /** The switch's hint: what it does, and this deployment's default. */
 export function previzSwitchHint(enabledByDefault: boolean): string {
-  return `People can say that their clip is a 3D previz (untextured stand-in models): the engine then renders it into the look they chose, or into real-world footage, instead of editing it. Nodaro Prism only. This deployment's default: ${enabledByDefault ? "on" : "off"}.`
+  return `People can say that their clip is a 3D previz (untextured stand-in models): the engine then renders it into the look they chose, or into real-world footage, instead of editing it. It runs on Nodaro Prism, and on Nodaro Wave where this environment's engine takes it. This deployment's default: ${enabledByDefault ? "on" : "off"}.`
 }
 
 /** Said where this environment's engine takes no 3D previz clip. */
