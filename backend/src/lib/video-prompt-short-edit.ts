@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fitsTimeline } from "./video-prompt-duration.js"
+import { withGuide, type GuideSegment, type ReferenceGuide } from "./video-prompt-guide.js"
 
 export const shortEditDirection = `
 Smart shorten overrides source timing and coverage instructions. All shot, exit, frame, audio and tracking times are SOURCE observations only. Select a chronological subset (keep every beat when needed for a linked sequence) and allocate new durations on the output clock. Never compress every beat proportionally. Preserve the hook, essential action, contact, reveal and ending. Drop repetition and setup first. Omit dialogue when needed, keeping whole sentences where possible. Preserve retained words, speakers, delivery, music, effects and sync. No invented events or dialogue. Honor explicit creative instructions within the timing and output constraints.
@@ -18,7 +19,7 @@ export function withoutWindow(text: string, from: number, to: number) {
 // lyrics back into an abbreviated beat after the writer has cut them.
 export function shortEditSchema(plan: {
   instructions?: string; totalMs: number; maxSeconds: number; shots: { exit?: { edit?: string } }[]
-}, approaches: ReadonlySet<number> = new Set()) {
+}, approaches: ReadonlySet<number> = new Set(), guide?: ReferenceGuide) {
   // Edges are zero-based, beat numbers are one-based. A cut or a
   // selection splice ends the chain. Independent montage shots can go.
   const directed = typeof plan.instructions === "string" && plan.instructions.trim()
@@ -29,7 +30,7 @@ export function shortEditSchema(plan: {
   const beat = z.object({ shot: z.number().int().positive(), endMs, direction: text,
     ...(directed ? { cutInstruction: z.string().trim().optional() } : {}) })
   const clip = z.object({ endMs, intro: text, beats: z.array(beat).min(1) })
-  return z.object({ clips: z.array(clip).min(1) }).transform(({ clips }, ctx) => {
+  return z.object({ ...guide?.shape, clips: z.array(clip).min(1) }).transform(({ clips, ...rest }, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message })
       return z.NEVER
@@ -40,7 +41,8 @@ export function shortEditSchema(plan: {
     }
     let previous = 0
     let cursor = 0
-    const output = []
+    const output: { endMs: number; prompt: string }[] = []
+    const segments: GuideSegment[] = []
     for (const { endMs, intro, beats } of clips) {
       const local = (ms: number) => Math.round((ms - start) / 100) / 10
       const start = cursor
@@ -61,12 +63,13 @@ export function shortEditSchema(plan: {
         const continuous = i > 0 && b.shot === previous + 1 &&
           plan.shots[previous - 1]?.exit?.edit === "continue same take without a cut"
         prompt += (continuous ? " " : "\n\n") + window + (window ? withoutWindow(b.direction, from, to) : b.direction)
+        segments.push({ startMs: cursor, endMs: b.endMs, text: b.direction })
         previous = b.shot
         cursor = b.endMs
       }
       if (cursor !== endMs) return fail("The final beat must end at the clip endMs.")
       output.push({ endMs, prompt })
     }
-    return { clips: output }
+    return withGuide(guide, output, (rest as { references?: unknown }).references, segments, fail)
   })
 }

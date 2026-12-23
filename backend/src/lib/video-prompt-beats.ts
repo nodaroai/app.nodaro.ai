@@ -3,6 +3,7 @@ import { z } from "zod"
 import { actionSlot as slot, isUneditedFullSource, renderObjectDescriptions } from "./video-prompt-object-words.js"
 import { withoutWindow } from "./video-prompt-short-edit.js"
 import { fitsTimeline } from "./video-prompt-duration.js"
+import { slotCategory, withGuide, type GuideSegment, type ReferenceCategory, type ReferenceGuide } from "./video-prompt-guide.js"
 
 type Scene = VideoAnalysisResult["scenes"][number]
 type Shot = {
@@ -137,12 +138,10 @@ function usesShotClock(direction: string, from: number, to: number) {
   return true
 }
 
-type Category = "character" | "location" | "object"
-
 // Preserve only a standalone actor-led clause from the tokenized observation.
 // Never interpolate a saved label, a resolved description or camera guesses.
 // Ambiguous fragments stay in the writer's normal visual evidence.
-function actionClause(scene: Scene, categories: Map<string, Category>) {
+function actionClause(scene: Scene, categories: Map<string, ReferenceCategory>) {
   const text = scene.visual ?? ""
   const actor = Array.from(text.matchAll(slot)).find(m => categories.get(m[1]!) === "character")
   if (!actor || actor.index === undefined) return
@@ -160,7 +159,8 @@ function actionClause(scene: Scene, categories: Map<string, Category>) {
   return { action, ids }
 }
 
-const draft = (flexible: boolean) => z.object({
+const draft = (flexible: boolean, guide?: ReferenceGuide) => z.object({
+  ...guide?.shape,
   clips: z.array(z.object({
     endMs: z.number().int(),
     intro: z.string().trim().min(1),
@@ -182,14 +182,14 @@ For a whole beat with a recorded action, the app inserts that sentence between o
 For each recorded lyric on an intact beat, include it once in direction immediately after the performer and verb (sings “…” or lip-syncs “…”). Use a background vocalist when no visible performance is established. Keep any concurrent dialogue distinct. Place speech and sound in chronological order. If speech or preparation precedes the recorded action, put it in opening BEFORE the inserted sentence. Never describe the result of the inserted action in opening. Keep only subsequent details in direction. Do not restart a completed action. When a clip boundary divides a beat, write ONLY the retained action and supported audio yourself on each side. No full-beat sentence or lyric is inserted on either side. For a missing or split action use names [].
 Use actionChange and lyricChange "" by default. ONLY if the user's top-level instructions explicitly replace or remove that action or those sung words, quote the exact relevant instruction in the corresponding field, and write the requested result in the prose instead. An appearance or identity change alone never removes an action or song. If a raw modifier or pronoun inside the recorded action itself conflicts with the requested edit, preserve the physical action with the updated wording in direction and quote the requested edit in actionChange. Never include edit explanations, tokens from the analysis, or earlier identities in the prose.`
 
-// The public response stays { clips: [{ endMs, prompt }] }. The provider sees
+// The public response is { clips: [{ endMs, prompt }] }, with the reference
+// guide beside it when placeholders were requested. The provider sees
 // the input side of the schema. Its validated output is assembled just once,
 // before storage, without another model pass or a change to past drafts.
-export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: VideoAnalysisResult["slots"], sourceDurationSec?: number) {
+export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: VideoAnalysisResult["slots"], sourceDurationSec?: number, guide?: ReferenceGuide) {
   if (plan.technique !== false || !Number.isSafeInteger(plan.totalMs) || !Number.isInteger(plan.maxSeconds)) return
   const combineDescriptions = isUneditedFullSource(plan, sourceDurationSec)
-  const categories = new Map(slots.map(s => [s.slotId,
-    s.source === "wired-location" ? "location" : s.source === "wired-object" ? "object" : "character"] as const))
+  const categories = new Map(slots.map(s => [s.slotId, slotCategory(s)] as const))
   const facts = plan.shots.map((shot, index) => {
     const scene = scenes[index]
     const start = ms(shot.startSec)
@@ -225,7 +225,7 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
   const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
   const pacing = flexible ? `
 For this single retimed clip set an absolute endMs for every beat, strictly increasing to the exact target. Keep every shot. Redistribute time among these same beats for contact, natural speech and a readable ending. Map observed frames and actions into their revised beat, keeping their order. Use only the new times in prose. Do not scale the clip again.` : ""
-  const schema = draft(flexible).transform(({ clips }, ctx) => {
+  const schema = draft(flexible, guide).transform(({ clips, ...rest }, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message })
       return z.NEVER
@@ -234,6 +234,7 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
       return fail(`Use increasing endMs up to ${limit.maxSeconds}s per clip ending at ${limit.endMs}ms. Use one clip if it fits.`)
     }
     const output: { endMs: number; prompt: string }[] = []
+    const segments: GuideSegment[] = []
     let start = 0
     for (const { endMs, intro, beats } of clips) {
       const retained = facts.filter(f => f.start < endMs && f.end > start)
@@ -253,9 +254,12 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
         if (whole && f.action && f.ids && !b.actionChange) {
           if (b.names.length !== f.ids.length || b.names.some((name, j) => {
             const category = categories.get(f.ids![j]!)!
+            const token = guide?.placeholderAt(f.ids![j]!, f.shot)
+            if (token) return name !== "@" + token
             if (plan.references?.includes(category)) return !new RegExp(`^@${category}_[1-9]\\d*$`).test(name)
             return /[{}\r\n]/.test(name)
-          })) return fail(`Shot ${b.shot}: give ${f.ids.length} final noun phrases in action slot order, using required reference tokens.`)
+          })) return fail(`Shot ${b.shot}: give ${f.ids.length} final noun phrases in action slot order, using required reference tokens${
+            guide ? ": " + f.ids.map(id => guide.placeholderAt(id, f.shot)).map(t => t ? "@" + t : "a noun phrase").join(", ") : ""}.`)
           let j = 0
           action = f.action.replace(slot, () => b.names[j++]!) + "."
           if (combineDescriptions && !f.spoken && !f.lyrics.length) {
@@ -271,6 +275,7 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
         }
         const from = Math.round((cursor - start) / 100) / 10
         const to = Math.round((end - start) / 100) / 10
+        const beatStart = cursor
         cursor = end
         const window = beats.length > 1 && to > from ? `${from}s–${to}s` : ""
         const alreadyWritten = action && (b.opening.includes(action) || b.direction.includes(action))
@@ -291,13 +296,14 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
           if (joined) sungThrough = joined.last
           text = withLyrics(prose, joined ? [joined.phrase] : f.lyrics)
         }
+        segments.push({ startMs: beatStart, endMs: end, text })
         const sameTake = i > 0 && retained[i - 1]!.continuous
         prompt += (sameTake ? " " : "\n\n") + [window, window ? withoutWindow(text, from, to) : text].filter(Boolean).join(" ")
       }
       output.push({ endMs, prompt })
       start = endMs
     }
-    return { clips: output }
+    return withGuide(guide, output, (rest as { references?: unknown }).references, segments, fail)
   })
   return { schema, recordedBeats, pacing }
 }

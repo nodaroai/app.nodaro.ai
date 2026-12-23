@@ -69,7 +69,10 @@ export interface LlmStructuredJobOutput<T = unknown> {
 export type AnalyzeVideoInput = ({ videoUrl: string; youtubeUrl?: never } | { youtubeUrl: string; videoUrl?: never }) & {
   /** Smart requires a subscription. Choose Lite without a plan. */
   llmModel?: "smart" | "lite"
+  /** Smart only. Also record how each person, place or object looks when that changes between scenes. */
   variations?: boolean
+  /** With `variations`: a lasting visible state, such as soaked or muddy, counts as a look of its own. */
+  stateLooks?: boolean
   musicVideo?: boolean
   translateSpeechToEnglish?: boolean
   translateOnScreenTextToEnglish?: boolean
@@ -90,6 +93,26 @@ export interface VideoAnalysisPromptsInput {
 export interface VideoAnalysisPromptSet {
   /** Absolute end times on the output timeline, in milliseconds. */
   clips: { endMs: number; prompt: string }[]
+  /** Present when `references` was requested: what each `@token` in the prompts stands for. */
+  references?: VideoAnalysisPromptReference[]
+}
+
+/** One look of one person, place or object. Each look has a token of its own. */
+export interface VideoAnalysisPromptReference {
+  /** Written `@token` in the prompts. */
+  token: string
+  name: string
+  category: "character" | "location" | "object"
+  /** The token this is another look of. Make its picture from that one. */
+  base?: string
+  /** A complete description of this one state, ready to make a picture from. */
+  description: string
+  /** Zero-based indexes into `clips`. Empty for a base that only its other looks need. */
+  clips: number[]
+  /** Where it appears on the output timeline, in milliseconds. */
+  spans: [number, number][]
+  /** The entity, and its non-default look, in the analysis. */
+  source?: { slotId: string; variationId?: string }
 }
 
 export class LlmResource {

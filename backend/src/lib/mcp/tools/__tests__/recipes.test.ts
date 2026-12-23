@@ -343,7 +343,7 @@ describe("video understanding and recreation", () => {
       offset = next
     }
     for (const choice of ["Smart", "Lite", "ranges", "target_seconds", "references", "max_seconds", "instructions",
-      "analysis_job_id", "prompt_quote_credits", "full source duration", "combined selected source seconds", "free-only", "@character_1"]) {
+      "analysis_job_id", "prompt_quote_credits", "full source duration", "combined selected source seconds", "free-only", "output.references"]) {
       expect(text).toContain(choice)
     }
   })

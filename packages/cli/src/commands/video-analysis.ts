@@ -43,14 +43,17 @@ export function videoAnalysisCommand() {
     .addOption(new Option("--quality <tier>").choices(["smart", "lite"]).default("smart"))
     .option("--youtube", "treat the URL as a page link")
     .option("--focus <text>", "analysis focus")
-    .action((url: string, opts: Flags & { quality: "smart" | "lite"; youtube?: boolean; focus?: string }) =>
+    .option("--looks", "record changes of clothes, hair or styling between scenes (Smart only)")
+    .option("--state-looks", "with --looks, also a lasting state such as soaked or muddy")
+    .action((url: string, opts: Flags & { quality: "smart" | "lite"; youtube?: boolean; focus?: string; looks?: boolean; stateLooks?: boolean }) =>
       submit(opts, client => client.llm.analyzeVideo({
         ...(opts.youtube ? { youtubeUrl: url } : { videoUrl: url }), llmModel: opts.quality, analysisFocus: opts.focus,
+        ...(opts.looks || opts.stateLooks ? { variations: true } : {}), ...(opts.stateLooks ? { stateLooks: true } : {}),
       })))
   runFlags(cmd.command("prompts <analysisJobId>").description("write prompts for the whole video or selected ranges"))
     .requiredOption("--quote-credits <n>", "confirmed prompt quote, or 0 for a free prompt only", integer)
     .option("--range <start:end>", "source seconds, repeat in chronological order", ranges)
-    .addOption(new Option("--use-refs <categories...>", "numbered reference placeholders").choices(["character", "location", "object"]))
+    .addOption(new Option("--use-refs <categories...>", "named references for these categories, with a guide to each").choices(["character", "location", "object"]))
     .option("--target-seconds <n>", "total output seconds", integer)
     .option("--max-seconds <n>", "maximum seconds per clip (2–45)", integer)
     .option("--instructions <text>", "creative instructions")

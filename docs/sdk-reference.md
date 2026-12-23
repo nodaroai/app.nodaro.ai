@@ -13575,8 +13575,11 @@ const { jobId } = await client.llm.videoAnalysisPrompts({
 ```
 
 Confirm the current quote for the 25 selected seconds before submitting.
-Omit ranges for the full source, references to skip numbered placeholders,
+Omit ranges for the full source, references to skip placeholders,
 target duration to preserve length and the clip limit for automatic splitting.
 Poll `client.jobs.getStatus(jobId)` until completed and read
-`data.output_data.output.clips`. See the [API controls](api-integration.md#write-video-analysis-prompts)
+`data.output_data.output.clips`. With `references`, `output.references`
+(`VideoAnalysisPromptReference[]`) names and describes each `@token`, one per
+look. To record looks, analyze with Smart, `variations: true` and optionally
+`stateLooks: true`. See the [API controls](api-integration.md#write-video-analysis-prompts)
 for limits and quote errors. Types are available from `@nodaro/sdk/llm`.

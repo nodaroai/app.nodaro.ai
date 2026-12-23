@@ -5326,10 +5326,43 @@ portion without automatically repeating the full action or lyric.
 editable placeholders for selected details. In the prompt writer input,
 set `technique` to `false` and include an optional `references` array of
 distinct values from `character`, `location` and `object`. For example,
-`["character", "object"]` requests a prompt like “`@character_1` walks through
-a train station and opens `@object_1`.” The station stays in the description.
-Multiple characters use `@character_1`, `@character_2` and so on. These are
-text placeholders. This option does not upload images.
+`["character", "object"]` requests a prompt like “`@protagonist` walks through
+a train station and opens `@leather-suitcase`.” The station stays in the
+description. These are text placeholders. This option does not upload images.
+
+The result then has `references` beside `clips`. It says what each token stands for:
+
+```json
+{
+  "clips": [{ "endMs": 8000, "prompt": "… The same man, now @protagonist-soaked, climbs out …" }],
+  "references": [
+    { "token": "protagonist", "name": "Protagonist", "category": "character",
+      "description": "Man in his thirties, curly brown hair, navy raincoat …",
+      "clips": [0], "spans": [[0, 5000]], "source": { "slotId": "protagonist" } },
+    { "token": "protagonist-soaked", "name": "Protagonist soaked", "category": "character",
+      "base": "protagonist", "description": "The same man, hair flat and dripping, navy raincoat dark with water …",
+      "clips": [0], "spans": [[5000, 8000]],
+      "source": { "slotId": "protagonist", "variationId": "alt-1" } }
+  ]
+}
+```
+
+- Tokens are lowercase names (`a-z`, `0-9`, `-`), written `@token` in the prompts.
+- A person, place or object whose look changes has one reference per look.
+  `base` is the token of the look seen first. Make that picture first, then
+  edit it into the others, so the person stays the same.
+- `description` covers one look completely and follows your `instructions`.
+- `clips` holds zero-based indexes into `clips`. `spans` holds start and end
+  times in milliseconds on the output timeline.
+- A `base` is listed even when only its other looks appear, with empty
+  `clips` and `spans`.
+- `source` points at the analysis slot and look. It is absent for something
+  the analysis did not list.
+
+Looks come from a Smart analysis run with `variations: true`. Add
+`stateLooks: true` to that request to also separate a lasting state, such as
+soaked or muddy. Without them each reference has a single look. Prompt sets
+written before this change keep numbered tokens and have no `references`.
 
 ### Direct uploads
 
