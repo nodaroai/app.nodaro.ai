@@ -93,8 +93,13 @@ import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
 import { answeredTextsMayExist, jobRequestTextReplaced } from "./content-check-replaced.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
 import { seedanceDraftFinalizeResolutionOfCreditId } from "@nodaro/shared/model-catalog"
+import { routedReadDeadline } from "./route-finish-budget.js"
 
-/** How long the worker reads a running task before leaving it to the recovery. */
+/**
+ * How long the worker reads a running task before leaving it to the recovery,
+ * per attempt. A route-made draft's 4K finish reads for one longer window from
+ * its task's start instead (lib/route-finish-budget.ts, decided 2026-12-22).
+ */
 export const ALTERNATE_ROUTE_BUDGET_MS = 20 * 60_000
 /** The read cadence when the plugin names none, and its bounds when it does. */
 export const ALTERNATE_ROUTE_POLL_MS = 10_000
@@ -736,7 +741,9 @@ function nextPollMs(polled: PluginAlternateRoutePoll | undefined): number {
 
 async function pollToResult(service: PluginAlternateRoutesService, polling: Polling): Promise<ProviderResult | SendDefault | null> {
   let p = polling
-  const deadline = Date.now() + ALTERNATE_ROUTE_BUDGET_MS
+  // A route-made draft's 4K finish: one window from its task's start, whichever
+  // attempt reads (lib/route-finish-budget.ts); every other run: 20 minutes from now.
+  const deadline = routedReadDeadline(p.routed, alternateRouteRecordOf(p.inputData)?.at, Date.now(), ALTERNATE_ROUTE_BUDGET_MS)
   let readFailures = 0
   let unreadableReads = 0
   let doneWithoutResultNoted = false

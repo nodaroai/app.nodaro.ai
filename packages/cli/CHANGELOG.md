@@ -1,5 +1,21 @@
 # @nodaro/cli
 
+## 1.61.0
+
+### Minor Changes
+
+- 73c334a: Segment Objects: cut named or marked objects out of one picture, one transparent PNG per object. Adds `client.media.segmentObjects` (and `nodes.quote("segment-objects", …)`), the `nodaro media segment-objects` command, and the node's output contract rows (its first cutout and its list of cutouts).
+
+### Patch Changes
+
+- Updated dependencies [1a2883a]
+- Updated dependencies [5ceb905]
+- Updated dependencies [bbf3c80]
+- Updated dependencies [73c334a]
+- Updated dependencies [381b47a]
+  - @nodaro/shared@3.94.0
+  - @nodaro/sdk@2.98.0
+
 ## 1.60.0
 
 ### Minor Changes

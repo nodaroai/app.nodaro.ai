@@ -2201,6 +2201,15 @@ const VEO_EXTEND_LITE_BYTES = 42
 // and on this change's: 589_438 B, then 589_619 B, 181 B more, with no headroom before it (dev's list sat exactly on
 // its budget), so none after it either. No tool reaches the per-tool budget.
 const HAPPYWAN_PRIME_4K_HDR_BYTES = 181
+// RAISED by one NEW tool, `segment_objects` (verbs-segment-objects.ts, decided 2026-12-19: the Segment Objects
+// node's verb — objects named and/or marked on a copy of one picture cut out as one transparent PNG each, with the
+// output's shape and the one-cutout charged price in its description), and nothing else. Registered beside
+// `split_into_layers` and gated like it (no credits gate: the route is core), so BOTH the cloud/all AND the
+// community/all fixtures move by exactly that name. Measured from the tool's own definition as tools/list serves it
+// (cloud, all scopes): 2_893 B, with 244 B of headroom before it, which this keeps. No tool reaches the per-tool
+// budget. The price figure is a row's charged credits, so a reprice that changes its digit count moves this by that
+// many bytes.
+const SEGMENT_OBJECTS_TOOL_BYTES = 2_893
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2481,7 +2490,8 @@ export const TOOL_WIRE_BUDGET = {
     MCP_UPLOADS_MEDIA_BYTES +
     MCP_UPLOAD_LIMITS_BYTES +
     VEO_EXTEND_LITE_BYTES +
-    HAPPYWAN_PRIME_4K_HDR_BYTES,
+    HAPPYWAN_PRIME_4K_HDR_BYTES +
+    SEGMENT_OBJECTS_TOOL_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }

@@ -1,5 +1,16 @@
 # @nodaro/shared
 
+## 3.94.0
+
+### Minor Changes
+
+- 5ceb905: Nano Banana 3 takes an inpainting mask on its edits: `nano-banana-3` joins `I2I_MASK_SUPPORT` and lists the `mask` feature in its catalog entry. A new catalog field, `maskedEdit`, declares what a model takes beside its own mask (Nano Banana 3: the `auto` ratio, no background setting, at most 13 input images), and `normalizeModelInput` applies it when `context.masked` is set. `requestImageLimit` takes `{ masked }` and returns the lower limit for such a model. The SDK's `ImageToImageParams.maskUrl` documentation names Nano Banana 3 and its rules. Until now a `maskUrl` sent with `nano-banana-3` on an edit was ignored: a saved node or API call that already sends one now runs as a masked edit (the ratio follows the picture, the background setting is not applied, 13 images at most).
+- 73c334a: Segment Objects: cut named or marked objects out of one picture, one transparent PNG per object. Adds `client.media.segmentObjects` (and `nodes.quote("segment-objects", …)`), the `nodaro media segment-objects` command, and the node's output contract rows (its first cutout and its list of cutouts).
+
+### Patch Changes
+
+- 1a2883a: `MODEL_CATALOG` pricing rows: Kling 4.5 Preview (`kling-4-5-preview`) and its draft finish (`kling-4-5-preview-hd`) cost more. A 4-second clip at 480p is charged 132 credits (was 99), and a 5-second clip at 1080p, or the 1080p finish of a 5-second draft, 616 credits (was 495).
+
 ## 3.93.0
 
 ### Minor Changes

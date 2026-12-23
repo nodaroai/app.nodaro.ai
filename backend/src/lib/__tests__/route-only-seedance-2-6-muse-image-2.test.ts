@@ -27,6 +27,7 @@ import { routeOnlyVideoBody, type RouteOnlyVideoCall } from "../../providers/rou
 import { alternateRouteRequestOf, type AlternateRouteJobType } from "../alternate-route-request.js"
 import { admissionRouteRequest, seatedLikeTheProvider } from "../../ee/billing/video-route-request.js"
 import { billedRefVideoSeconds } from "../../ee/billing/seedance2-ref-video-credits.js"
+import { resolveVideoRequestNorm, videoRequestReferenceMedia } from "../video-request-norm.js"
 
 const JOB = "44444444-4444-4444-8444-444444444444"
 const FRAME = "https://media.example/jobs/j-1/start.png"
@@ -259,6 +260,32 @@ describe("the shape of a run that sends no picture: 16:9, shown, asked and sent 
     }
     // Seedance 2.5 is unchanged.
     expect(routeRequestSettings({ model: "seedance-2-5", aspectRatio: "adaptive", pictured: false }).aspectRatio).toBe("adaptive")
+  })
+
+  // An edit or an extend keeps its clip's own shape, landscape or portrait: the
+  // no-picture rule is a generation's, never theirs (decided 2026-12-22).
+  it("the routes' normalization: a declared edit or extend with no picture keeps \"adaptive\" and discloses no move", () => {
+    const run = (sec: number, referenceTaskType: string, duration: number) => resolveVideoRequestNorm({
+      provider: "seedance-2-6-flash", aspectRatio: "adaptive", resolution: "720p", duration, referenceTaskType,
+      referenceMedia: videoRequestReferenceMedia({ referenceVideoUrls: [CLIP] }, [sec]), pictured: false,
+    })
+    // A landscape clip and a portrait one alike: the shape is the clip's, so "adaptive" is sent.
+    for (const sec of [4, 9.5, 30]) {
+      const edit = run(sec, "edit", -1)
+      expect(edit.referenceTaskType).toBe("edit")
+      expect(edit.aspectRatio, `edit of ${sec} s`).toBe("adaptive")
+      expect(edit.adjustments.filter((a) => a.field === "aspectRatio"), `edit of ${sec} s`).toEqual([])
+    }
+    const extend = run(6, "extend", 5)
+    expect(extend.referenceTaskType).toBe("extend")
+    expect(extend.aspectRatio).toBe("adaptive")
+    expect(extend.adjustments.filter((a) => a.field === "aspectRatio")).toEqual([])
+    // A generation that sends no picture is still made at 16:9, and says so: an undeclared run, and a declared reference.
+    for (const referenceTaskType of ["auto", "reference"]) {
+      const generation = run(6, referenceTaskType, 8)
+      expect(generation.aspectRatio, referenceTaskType).toBe("16:9")
+      expect(generation.adjustments.map((a) => a.field), referenceTaskType).toContain("aspectRatio")
+    }
   })
 
   it("the body: a picture keeps \"adaptive\" (a frame, a lone end frame, a reference image, a frame beside a clip); none sends 16:9", () => {

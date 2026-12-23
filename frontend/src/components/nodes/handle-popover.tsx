@@ -29,6 +29,7 @@ import { resolveTeleportOrigin } from "@nodaro/render-rules"
 import { optimizedImageUrl } from "@/lib/image"
 import { getHandleConnectionLimit, seedance2ImagePoolSlotsConsumed, wiredEndFrames } from "@/lib/handle-limits"
 import { withWiredSettings } from "@nodaro/shared/nodes"
+import { nodeIsMasked } from "@nodaro/shared/workflow"
 import { TARGET_HANDLE_ACCEPTS, getTargetHandlesAccepting } from "@/lib/target-handle-registry"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isTileGridPickerType } from "@/lib/picker-handles"
@@ -504,6 +505,7 @@ export function HandlePopover({
             ? seedance2ImagePoolSlotsConsumed(edges, nodeId)
             : 0,
         ...(handleId === "imageReferences" ? { wiredEndFrames: wiredEndFrames(edges, nodeId) } : {}),
+        ...(consumerAsRun ? { masked: nodeIsMasked(nodeId, consumerAsRun.data as Record<string, unknown>, edges) } : {}),
       })
     : null
   const overflowFrom = handleLimit && enriched.length > handleLimit.limit ? handleLimit.limit : null
@@ -573,7 +575,7 @@ export function HandlePopover({
                   {enriched.map((c, i) => (
                     <Fragment key={c.edgeId}>
                       {overflowFrom !== null && i === overflowFrom && (
-                        <OverflowDivider providerLabel={handleLimit!.providerLabel} />
+                        <OverflowDivider providerLabel={handleLimit!.providerLabel} refused={handleLimit!.overflowRefused === true} />
                       )}
                       <SortableConnectionRow
                         connection={c}
@@ -598,7 +600,7 @@ export function HandlePopover({
               {enriched.map((c, i) => (
                 <Fragment key={c.edgeId}>
                   {overflowFrom !== null && i === overflowFrom && (
-                    <OverflowDivider providerLabel={handleLimit!.providerLabel} />
+                    <OverflowDivider providerLabel={handleLimit!.providerLabel} refused={handleLimit!.overflowRefused === true} />
                   )}
                   <ConnectionRow
                     connection={c}
@@ -880,14 +882,14 @@ function CandidateRow({ candidate, direction, onJump, onConnect }: CandidateRowP
 
 // ─── Model-max overflow divider ────────────────────────────────────────────
 
-function OverflowDivider({ providerLabel }: { providerLabel: string }) {
+function OverflowDivider({ providerLabel, refused }: { providerLabel: string; refused: boolean }) {
   const t = useT()
   return (
     <li
       aria-hidden
       className="pointer-events-none px-1.5 py-1 text-[11px] uppercase tracking-wide text-muted-foreground border-t border-dashed border-border/70 mt-1"
     >
-      {t("handle.beyondProviderMax", { provider: providerLabel })}
+      {t(refused ? "handle.beyondProviderMaxRefused" : "handle.beyondProviderMax", { provider: providerLabel })}
     </li>
   )
 }

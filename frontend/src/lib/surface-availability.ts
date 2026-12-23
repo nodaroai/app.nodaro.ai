@@ -70,6 +70,8 @@ let fetched: {
   modelModes: ReadonlySet<string>
   /** Per model, the values of each setting it is not offered right now (`models.hiddenChoices`, backend lib/route-choices.ts). */
   klingPreview?: { draft?: boolean; silent?: boolean }
+  /** False where this deployment's alternate route makes the Seedance 2.5 drafts and does not finish them at 4K (`models.seedanceDraftFinish4k`). */
+  seedanceDraftFinish4k?: boolean
   hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
   /** Per model, the task types the alternate route is switched on to take here (`models.routeTaskTypes`, backend lib/video-route-task-type-switches.ts). */
   routeTaskTypes: ReadonlyMap<string, ReadonlySet<string>>
@@ -197,7 +199,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { klingPreview?: { draft?: boolean; silent?: boolean }; denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
+      models?: { klingPreview?: { draft?: boolean; silent?: boolean }; seedanceDraftFinish4k?: unknown; denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
@@ -217,6 +219,8 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       modelModes: toSet(json.models?.deniedModes),
       // A server that predates the field (or hides nothing) offers every choice.
       klingPreview: json.models?.klingPreview,
+      // Only an explicit false withholds the 4K finish: a server that predates the field offers it.
+      ...(json.models?.seedanceDraftFinish4k === false ? { seedanceDraftFinish4k: false } : {}),
       hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
       // A server that predates the field (or switches nothing on): every switch off.
       routeTaskTypes: answerRouteTaskTypes(json.models?.routeTaskTypes),
@@ -310,6 +314,8 @@ export function __resetSurfaceAvailabilityForTests(
     modelModes?: string[]
     /** `models.hiddenChoices`; defaults to none. */
     klingPreview?: { draft?: boolean; silent?: boolean }
+    /** `models.seedanceDraftFinish4k`; defaults to offered. */
+    seedanceDraftFinish4k?: boolean
     hiddenChoices?: Record<string, RouteHiddenChoices>
     /** `models.routeTaskTypes`; defaults to none. */
     routeTaskTypes?: Record<string, string[]>
@@ -327,6 +333,7 @@ export function __resetSurfaceAvailabilityForTests(
         modelsRestricted: next.modelsRestricted ?? false,
         modelModes: new Set(next.modelModes ?? []),
         klingPreview: next.klingPreview,
+        ...(next.seedanceDraftFinish4k === false ? { seedanceDraftFinish4k: false } : {}),
         hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
         routeTaskTypes: answerRouteTaskTypes(next.routeTaskTypes ?? {}),
         ugcClipCeilingSec: answerCeilingSec(next.ugcClipCeilingSec),
@@ -524,6 +531,18 @@ export function servedUgcClipCeilingSec(): number | undefined {
  */
 export function klingPreviewOffered(control: "draft" | "silent"): boolean {
   return fetched?.klingPreview?.[control] === true
+}
+
+/**
+ * Whether the 4K finish of a Seedance 2.5 draft is withheld here (decided
+ * 2026-12-22): only where the answer says so (`models.seedanceDraftFinish4k`
+ * false: this deployment's alternate route makes the Seedance 2.5 drafts and
+ * does not finish them at 4K, so the server refuses such a finish before any
+ * hold). Before the answer lands, after a failed read, and from a server that
+ * predates the field, it is offered, as before.
+ */
+export function seedanceDraftFinish4kWithheld(): boolean {
+  return fetched?.seedanceDraftFinish4k === false
 }
 
 export function routeHiddenChoicesOf(model: string | null | undefined): RouteHiddenChoices | null {

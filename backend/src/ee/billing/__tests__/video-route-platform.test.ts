@@ -639,16 +639,16 @@ describe("Kling Preview on a fixed-price route", () => {
   it("keeps the platform price and the selected supplier on a draft", async () => {
     const routeId = "rt:kling-4-5-preview:draft:480p:n"
     platformRoute.mockReturnValueOnce({ routeId })
-    const admitted = await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 121 })
+    const admitted = await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 165 })
     expect(platformRoute).toHaveBeenCalledWith(expect.objectContaining({
       request: expect.objectContaining({ model: provider, draft: true, durationSec: 5 }),
-      chargedCredits: 121,
+      chargedCredits: 165,
     }))
     expect(admitted).toMatchObject({ routeId, priceMode: "platform" })
   })
   it("releases the hold if a draft cannot be served", async () => {
     platformRoute.mockReturnValueOnce(null)
-    expect(isRouteCannotTakeRequestError(await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 121 }))).toBe(true)
+    expect(isRouteCannotTakeRequestError(await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 165 }))).toBe(true)
     expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
   })
 })

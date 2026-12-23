@@ -191,9 +191,21 @@ describe("maskFormat / maskEditRedrawsOutside (a mask in a form of the model's o
   const declaring = (pick: (c: KieModelConfig) => unknown) =>
     Object.entries(KIE_IMAGE_MODELS).filter(([, c]) => pick(c)).map(([id]) => id).sort()
 
-  it("is declared on GPT Image 2.6 Flare's and Sunburst's edits, and on nothing else", () => {
-    expect(declaring((c) => c.maskFormat)).toEqual(["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i"])
+  it("is declared on GPT Image 2.6 Flare's and Sunburst's edits and on Nano Banana 3, and on nothing else", () => {
+    expect(declaring((c) => c.maskFormat)).toEqual(["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "nano-banana-3"])
+    expect(KIE_IMAGE_MODELS["nano-banana-3"]!.maskFormat).toBe("white-edits-png")
+    // Measured on GPT Image 2.6 only: Nano Banana 3's result is its own.
     expect(declaring((c) => c.maskEditRedrawsOutside)).toEqual(["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i"])
+  })
+
+  it("names the edited image of a model whose mask is sized to it (a mask is fitted to that list's first)", () => {
+    for (const id of declaring((c) => c.maskFormat)) {
+      const config = KIE_IMAGE_MODELS[id]!
+      expect(config.imageParam, id).toBeDefined()
+      for (const fields of Object.values(config.inputFieldsByFormat ?? {})) {
+        if (fields.includes("mask_url")) expect(fields, id).toContain(config.imageParam)
+      }
+    }
   })
 
   // generateImage converts the mask; the editImage lane forwards mask_url as it is.
@@ -206,7 +218,7 @@ describe("maskFormat / maskEditRedrawsOutside (a mask in a form of the model's o
     for (const id of declaring((c) => c.maskFormat)) {
       const byFormat = KIE_IMAGE_MODELS[id]!.inputFieldsByFormat!
       for (const format of ["png", "jpeg", "webp"]) expect(byFormat[format]).toContain("mask_url")
-      for (const format of ["gif", "svg"]) expect(byFormat[format]).not.toContain("mask_url")
+      for (const format of ["gif", "svg"]) expect(byFormat[format] ?? []).not.toContain("mask_url")
       for (const format of Object.keys(byFormat)) expect(byFormat[format]).not.toContain("markup")
     }
   })

@@ -55,7 +55,7 @@ import { buildAdjacency, isValidWorkflowConnection, workflowConnectionProblem } 
 import { nodeRect, connectedNodePosition } from "@/lib/find-free-position"
 import { pickEdgeAccent } from "@/lib/edge-accent"
 import { getEdgeTypeColor } from "@/lib/edge-type-color"
-import { getHandleConnectionLimit } from "@/lib/handle-limits"
+import { getHandleConnectionLimit, handleTakesNothing } from "@/lib/handle-limits"
 import { panDelta, PAN_STEP_PX } from "@/lib/canvas-navigation"
 import { getFocusedNodeMedia } from "@/lib/focused-node-media"
 const SearchModal = lazy(() => import("./search-modal").then(m => ({ default: m.SearchModal })))
@@ -1227,7 +1227,7 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
       const targetHandleLimit = edge.targetHandle
         ? getHandleConnectionLimit(targetNode ? withWiredSettings(targetNode, nodes, edges) : undefined, edge.targetHandle)
         : null
-      const disabledByProvider = targetHandleLimit?.limit === 0
+      const disabledByProvider = handleTakesNothing(targetHandleLimit)
       const unusedPromptReason = unusedPromptEdges.get(edge.id)
       const unusedPromptRef = unusedPromptReason !== undefined
 

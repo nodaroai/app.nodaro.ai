@@ -150,7 +150,8 @@ describe("another model is untouched by the format levers", () => {
   it("a mask is sent only by a model with a maskFormat, never with a GIF or an SVG", () => {
     for (const [id, config] of Object.entries(KIE_IMAGE_MODELS)) {
       for (const [format, fields] of Object.entries(config.inputFieldsByFormat ?? {})) {
-        const sendsMask = config.maskFormat !== undefined && ["png", "jpeg", "webp"].includes(format)
+        // "auto" is a run that names no format (Nano Banana 3's row).
+        const sendsMask = config.maskFormat !== undefined && ["png", "jpeg", "webp", "auto"].includes(format)
         expect(fields.includes("mask_url"), `${id} ${format}`).toBe(sendsMask)
       }
     }

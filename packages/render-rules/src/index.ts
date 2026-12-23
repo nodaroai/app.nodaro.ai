@@ -1176,6 +1176,35 @@ export {
   type LayerSplitSize,
   type LayerSplitTier,
 } from "./layer-split"
+// Segment Objects' run rules: object names, placement, resolution, the marked image, the cutouts a run holds and its credit ids (the node, its route, its worker and its price).
+export {
+  OBJECT_SEGMENT_DEFAULT_PLACEMENT,
+  OBJECT_SEGMENT_DEFAULT_RESOLUTION,
+  OBJECT_SEGMENT_MAX_OBJECTS,
+  OBJECT_SEGMENT_OBJECTS,
+  OBJECT_SEGMENT_PLACEMENTS,
+  OBJECT_SEGMENT_PROMPT_MAX,
+  OBJECT_SEGMENT_RESOLUTIONS,
+  objectSegmentCreditId,
+  objectSegmentCreditIds,
+  objectSegmentHoldCreditId,
+  objectSegmentImagesHeld,
+  objectSegmentObjects,
+  objectSegmentPlacement,
+  objectSegmentProblem,
+  objectSegmentProblemPath,
+  objectSegmentProblemText,
+  objectSegmentPrompt,
+  objectSegmentResolution,
+  objectSegmentRunSettings,
+  objectSegmentSettledCreditId,
+  objectSegmentWiredMarkedImage,
+  type ObjectSegmentMarkedProblem,
+  type ObjectSegmentPlacement,
+  type ObjectSegmentProblem,
+  type ObjectSegmentResolution,
+  type ObjectSegmentRunSettings,
+} from "./object-segment"
 // Long Image's modes, sizes, picture inputs and credit ids (route, payload, worker, panel, Run, price.ee.ts).
 export {
   LONG_IMAGE_DEFAULT_LENGTH,

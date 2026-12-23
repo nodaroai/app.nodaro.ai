@@ -201,7 +201,7 @@ const READS_AS_GIVEN: ReadonlyArray<readonly [string, readonly string[]]> = [
   ]],
   ["images (and GIFs), never a kept video original", [
     "image-collage", "image-overlay", "still-to-video", "slideshow", "gif-to-video", "generate-image", "edit-image",
-    "image-to-image", "reference-board", "split-into-layers", "long-image",
+    "image-to-image", "reference-board", "split-into-layers", "long-image", "segment-objects",
   ]],
   ["a provider's generation: what it sends a model is as today, and its delivery is kept as the original by the store", [
     "image-to-video", "voiced-video", "text-to-video", "speech-to-video", "ai-avatar", "cinematic-avatar",

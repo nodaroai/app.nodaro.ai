@@ -39,6 +39,9 @@ const switches = vi.hoisted(() => ({ on: new Set<string>() }))
 vi.mock("@/lib/video-route-task-types.js", () => ({
   videoRouteTakesTaskTypeHere: async (model: string, taskType: string) => switches.on.has(`${model}:${taskType}`),
 }))
+/** The routing settings of a model (`video_route_policy`): nothing routed unless a test routes one. */
+const routing = vi.hoisted(() => ({ policy: { models: {} } as unknown }))
+vi.mock("@/ee/billing/video-route-settings.js", () => ({ getVideoRouteSettings: async () => ({ video_route_policy: routing.policy }) }))
 // surfaceGateOpen() must be true for the profile case below.
 vi.mock("@/lib/config.js", () => ({
   config: { EDITION: "cloud" },
@@ -63,6 +66,8 @@ import { routeOnlyModelIds } from "@nodaro/render-rules"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../test/house-models.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { setPluginServices, _resetPluginServicesForTests } from "../../lib/private-plugins/services-registry.js"
+import type { PluginAlternateRouteRequest, PluginAlternateRoutesService } from "../../lib/private-plugins/types.js"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
 import { WITHDRAWN_MODEL_IDS } from "@nodaro/shared/models"
 
@@ -100,6 +105,8 @@ afterEach(async () => {
   transparent.available = true
   switches.on = new Set()
   clearUgcClipCeiling()
+  routing.policy = { models: {} }
+  _resetPluginServicesForTests()
 })
 
 const get = (userId?: string) =>
@@ -311,5 +318,62 @@ describe("GET /v1/surface/availability — worlds", () => {
     __resetAvailabilityOverridesForTests({ nodes: new Set(ALL_NODES.filter((t) => t !== "voice-changer-pro")) })
     expect((await worldsOf(USER)).find((w) => w.id === "voice")?.enabled).toBe(false)
     expect((await worldsOf(ADMIN)).find((w) => w.id === "voice")?.enabled).toBe(true)
+  })
+})
+
+/**
+ * `models.seedanceDraftFinish4k` (decided 2026-12-22): false only where this
+ * deployment's Seedance 2.5 drafts are made on the alternate route and that
+ * route finishes them at 1080p but not at 4K, so the editor withholds the 4K
+ * finish the server would refuse. Absent everywhere else.
+ */
+describe("GET /v1/surface/availability — a Seedance 2.5 draft's 4K finish", () => {
+  /** A route that makes Seedance 2.5 drafts (`draftsOnRoute`) and finishes them at `finishes`. */
+  const route = (finishes: readonly string[], draftsOnRoute = true) => {
+    const accepts = vi.fn((req: PluginAlternateRouteRequest) =>
+      req.kind === "draft-finalize" && req.model === "seedance-2-5" && finishes.includes(req.resolution ?? "") ? { routeId: "route-1" } : null)
+    setPluginServices({
+      alternateRoutes: {
+        accepts, start: vi.fn(), poll: vi.fn(), prices: () => [],
+        platformRouteDrafts: draftsOnRoute,
+        platformRouteWanted: (model: string) => draftsOnRoute && model === "seedance-2-5",
+      } as unknown as PluginAlternateRoutesService,
+    })
+    return accepts
+  }
+
+  it("a route that makes the drafts and finishes them at 1080p only: false, for everyone", async () => {
+    const accepts = route(["1080p"])
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models.seedanceDraftFinish4k).toBe(false)
+    // Asked as the admission asks: a finish of a route-made draft, at 4K, then at 1080p.
+    expect(accepts).toHaveBeenCalledWith(expect.objectContaining({ jobType: "video-upscale", kind: "draft-finalize", model: "seedance-2-5", resolution: "4k", draft: false }))
+  })
+
+  it("a route that finishes its drafts at 4K: absent", async () => {
+    route(["1080p", "4k"])
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("a route that takes no finish at all keeps its own refusal: absent", async () => {
+    route([])
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("drafts made on the default provider here (the route does not take them): absent, so a default draft keeps its 4K", async () => {
+    route(["1080p"], false)
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("drafts sent to the route by the routing policy for both generation lanes: false", async () => {
+    route(["1080p"], false)
+    routing.policy = { models: { "seedance-2-5": { route: "alternate" } } }
+    expect((await get(USER)).json().models.seedanceDraftFinish4k).toBe(false)
+    // One lane left on the default provider: its drafts keep their 4K.
+    routing.policy = { models: { "seedance-2-5": { route: "alternate", services: { "text-to-video": "default" } } } }
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("no route loaded: absent", async () => {
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
   })
 })

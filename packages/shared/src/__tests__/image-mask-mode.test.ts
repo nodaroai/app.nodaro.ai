@@ -17,13 +17,20 @@ describe("IMAGE_MASK_MODE", () => {
 })
 
 describe("I2I_MASK_SUPPORT (the image-to-image models that take a mask of their own)", () => {
-  it("lists GPT Image 2.6 Flare and Sunburst edits beside Ideogram Edit and FLUX Fill", () => {
+  it("lists GPT Image 2.6 Flare and Sunburst edits and Nano Banana 3 beside Ideogram Edit and FLUX Fill", () => {
     expect([...I2I_MASK_SUPPORT].sort()).toEqual([
       "flux-fill",
       "gpt-image-2-6-flare-i2i",
       "gpt-image-2-6-sunburst-i2i",
       "ideogram-edit",
+      "nano-banana-3",
     ])
+  })
+
+  // Generate Image's inpaint is not where a model's own mask is sent: Nano
+  // Banana 3 keeps its prompt tier there.
+  it("leaves Nano Banana 3's Generate Image inpaint on its prompt tier", () => {
+    expect(IMAGE_MASK_MODE["nano-banana-3"]).toBe("prompt")
   })
 
   it("leaves out the GPT Image edits that take no mask", () => {

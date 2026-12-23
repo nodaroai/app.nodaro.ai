@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 
 describe("image_to_image mask_url", () => {
-  for (const model of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i"]) {
+  for (const model of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "nano-banana-3"]) {
     it(`${model}: the mask reaches the route`, async () => {
       const { fastify, received } = stubRoute("POST", "/v1/image-to-image", { jobId: "j-mask" })
       const server = buildServer()
@@ -48,7 +48,7 @@ describe("image_to_image mask_url", () => {
     })
   }
 
-  for (const model of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit"]) {
+  for (const model of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit", "nano-banana-3"]) {
     it(`modify_image on ${model}: the mask reaches the route`, async () => {
       const { fastify, received } = stubRoute("POST", "/v1/image-to-image", { jobId: "j-mod-mask" })
       const server = buildServer()

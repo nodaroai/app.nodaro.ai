@@ -447,6 +447,7 @@ const NODE_DATA_INPUTS = [
   // whether the import should skip it as the scene's result (NODE_DATA_NOT_INPUT) is open.
   "scene composite_video_url",
   "scene referenceUrls",
+  "segment-objects imageUrl",
   "shot-cuts videoUrl",
   "site-capture url",
   "split-into-layers imageUrl",

@@ -4,8 +4,9 @@
  * declares one (its own mode), so a run that declares none renders the length
  * it asked for, whatever its clips' lengths. Its hold, its quote and its
  * length estimate all read that length; only a declared Flash edit follows
- * its clip. (Seedance 2.5, which the default provider may turn into an edit
- * on its own, keeps holding the longer of the two.)
+ * its clip, and it is billed on that clip alone, in and out, whatever length
+ * comes back (decided 2026-12-22). (Seedance 2.5, which the default provider
+ * may turn into an edit on its own, keeps holding the longer of the two.)
  */
 import { describe, expect, it } from "vitest"
 import { refVideoRunRendersRequestedLength } from "@nodaro/shared/models"
@@ -62,9 +63,15 @@ describe("a reference-video run that declares no edit renders its requested leng
     expect(referenceClipOutputSec(provider, 8, 8, [30], referenceTaskType)).toBe(8)
   })
 
-  it("a declared Flash edit still follows its clip (Auto: the clip rounded up plus a second)", () => {
+  it("a declared Flash edit may render its clip's length (Auto: the clip rounded up plus a second), and is billed on the clip alone, in and out", () => {
+    // The length the steps after it are quoted on.
     expect(seedance2RefVideoHeldOutputSec({ provider: "seedance-2-6-flash", outputDurationSec: 15, requestedDuration: -1, referenceTaskType: "edit", durationsSec: [12.2] })).toBe(14)
     expect(referenceClipOutputSec("seedance-2-6-flash", 15, -1, [12.2], "edit")).toBe(14)
+    // The seconds it is held, quoted and charged on: 12.2 in and 12.2 out, never the 14 s it may render (decided 2026-12-22).
+    const held = seedance2RefVideoBaseCreditsFromDurations({ provider: "seedance-2-6-flash", resolution: "1080p", outputDurationSec: 15, requestedDuration: -1, referenceTaskType: "edit", durationsSec: [12.2] })
+    expect(held).toBe(seedance2RefVideoBaseCredits({ provider: "seedance-2-6-flash", resolution: "1080p", outputDurationSec: 12.2, inputVideoDurationSec: 12.2 }))
+    expect(seedance2RefVideoQuote({ provider: "seedance-2-6-flash", resolution: "1080p", duration: -1, durationsSec: [12.2], unknownClips: 0, referenceTaskType: "edit", charge }))
+      .toEqual({ credits: held, min: held, exact: true })
   })
 
   it("Seedance 2.5 keeps holding the longer of the two", () => {

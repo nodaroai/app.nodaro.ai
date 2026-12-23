@@ -84,6 +84,11 @@
  * stitch follows it. Its leaf sums the run's steps' kill ceilings around the
  * run's own poll budget, for a followed recipe only
  * (`providers/video/extend-video-budget.ts`); every other extend declares none.
+ * video-upscale joins with the alternate route's 4K finish of a draft it made
+ * (decided 2026-12-22): its route reads it for one window of up to 100 minutes
+ * from the task's start, past the 90-minute default with the steps after it.
+ * Its leaf declares the window plus those steps' kill ceilings, for that finish
+ * only (`lib/route-finish-budget.ts`); every other upscale declares none.
  * Pure: imports only the budget leaves, the units' budget leaves (the
  * aggregate imports each unit's budget.ts and nothing else), the pure compose
  * helper and the engine's constants.
@@ -96,6 +101,7 @@ import { silenceDetectJobBudgetMs } from "../providers/audio/silence-detect-budg
 import { speakerFramesJobBudgetMs } from "../providers/video/speaker-frames-budget.js"
 import { speakerViewJobBudgetMs } from "../providers/video/speaker-view-budget.js"
 import { splitMediaJobBudgetMs } from "../providers/video/split-media-plan.js"
+import { videoUpscaleJobBudgetMs } from "./route-finish-budget.js"
 import { UNIT_BUDGETS } from "../nodes/_generated/budgets.js"
 import type { UnitBudget } from "../nodes/kit.js"
 import { composeRecord } from "./unit-compose.js"
@@ -120,6 +126,7 @@ const LEGACY_JOB_BUDGETS: Record<string, JobBudgetFn> = {
   "speaker-frames": speakerFramesJobBudgetMs,
   "speaker-view": speakerViewJobBudgetMs,
   "split-media": splitMediaJobBudgetMs,
+  "video-upscale": videoUpscaleJobBudgetMs,
 }
 
 /** The legacy rows and every worker unit's budget.ts, under its type (its job

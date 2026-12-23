@@ -551,6 +551,26 @@ export interface ModelCatalogEntryFields {
    * With the photo's size unknown, the size asked is kept.
    */
   maskEditMatchesSource?: true
+  /**
+   * What the provider takes beside an inpainting mask of this model's own (the
+   * `"mask"` feature), where it limits a masked request more than an unmasked
+   * one. Declared from the provider's own schema, read under `context.masked`
+   * only (an edit that sends the mask: Modify Image, `/v1/image-to-image`):
+   *  - `aspectRatio`: the one ratio a masked request takes. Any other is sent
+   *    as it (`normalizeModelInput`, the change reported; a request naming none
+   *    is sent it too, never the provider config's own default).
+   *  - `noBackground`: a masked request takes no background setting; one asked
+   *    is not sent (`transparent` and `opaque` reported, `auto` is what the
+   *    model does anyway).
+   *  - `maxInputImages`: the most input images, the source counted, below the
+   *    model's own request limit (`requestImageLimit` with `masked`); a run
+   *    over it is refused before anything is held, as over the model's limit.
+   * The provider holds the request it sends to the same rules. Nano Banana 3
+   * (docs.kie.ai/market/google/nano-banana-3.md, read 2026-12-19): "auto",
+   * no `transparent` or `opaque`, 13 images against 14. Never served by
+   * `GET /v1/models` or MCP `list_models`.
+   */
+  maskedEdit?: { readonly aspectRatio?: string; readonly noBackground?: true; readonly maxInputImages?: number }
   resolutions?: readonly string[]
   /**
    * Sizes of `resolutions` a run gets only by naming them: never the size
@@ -1250,10 +1270,16 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "google",
     label: "Nano Banana 3",
     series: "Nano Banana",
-    description: "Google's newest Nano Banana for generation and editing — up to 14 references, a transparent or opaque background, and output up to 8K.",
+    description: "Google's newest Nano Banana for generation and editing — up to 14 references, a transparent or opaque background, and output up to 8K. Its edits take an inpainting mask (up to 13 images with one; the result keeps the photo's shape).",
     useCases: ["realistic", "character", "typography", "high-res"],
-    features: ["reference-image"],
+    // The mask goes to the model as its own on an edit (`/v1/image-to-image`,
+    // Modify Image); Generate Image's inpaint keeps the composite every model has.
+    features: ["reference-image", "mask"],
     aspectRatios: NANO_BANANA_3_RATIOS,
+    // Its schema with `mask_url`: `aspect_ratio` must be "auto", `background`
+    // neither transparent nor opaque, and `image_input` at most 13 (decided
+    // 2026-12-19: no extra charge, the size and price stay the run's own).
+    maskedEdit: { aspectRatio: "auto", noBackground: true, maxInputImages: 13 },
     resolutions: ["1K", "2K", "4K", "8K"],
     // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
     defaultResolution: "1K",
@@ -3261,9 +3287,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultResolution: "1080p",
     noSeed: true,
     pricing: [
-      { identifier: "kling-4-5-preview", credits: 450, note: "5s 1080p" },
-      { identifier: "kling-4-5-preview:4s:480p", credits: 90, note: "4s 480p" },
-      { identifier: "kling-4-5-preview:45s:1080p", credits: 3990, note: "45s 1080p" },
+      { identifier: "kling-4-5-preview", credits: 560, note: "5s 1080p" },
+      { identifier: "kling-4-5-preview:4s:480p", credits: 120, note: "4s 480p" },
+      { identifier: "kling-4-5-preview:45s:1080p", credits: 4980, note: "45s 1080p" },
     ],
   },
   "kling-4-5-preview-hd": {
@@ -3276,7 +3302,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Kling",
     description: "Render your Kling 4.5 Preview draft at 1080p once within seven days.",
     useCases: ["upscale", "high-res"],
-    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 450, note: "5s 1080p" }],
+    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 560, note: "5s 1080p" }],
   },
   // Kling 4.0 Flash — ONE id over KIE's two Flash endpoints, picked by what is
   // wired (backend kie/kling4.ts): a start frame alone runs on
@@ -6948,6 +6974,49 @@ function normalizeImageSetCount(
 }
 
 /**
+ * The ratio and background a masked edit on `m` is sent with (its catalog
+ * `maskedEdit`): the one ratio it takes, whether or not one was named, and no
+ * background setting. A ratio or a `transparent` / `opaque` background the
+ * request named is reported; `auto` is what the model does anyway. The size,
+ * and so the price, is the request's own.
+ */
+function maskedEditInput<T extends { aspectRatio?: string; background?: string }>(
+  m: ModelCatalogEntry,
+  rule: NonNullable<ModelCatalogEntry["maskedEdit"]>,
+  input: T,
+  adjustments: ModelInputAdjustment[],
+): T {
+  let { aspectRatio, background } = input
+  if (rule.aspectRatio !== undefined) {
+    const named = typeof aspectRatio === "string" && aspectRatio.trim() !== ""
+    const same = named && (sameOptionValue(aspectRatio!, rule.aspectRatio) || (isAutoAspectToken(aspectRatio) && isAutoAspectToken(rule.aspectRatio)))
+    if (named && !same) {
+      adjustments.push({
+        field: "aspectRatio",
+        from: aspectRatio!,
+        to: rule.aspectRatio,
+        reason: isAutoAspectToken(rule.aspectRatio)
+          ? `A masked edit on ${m.label} keeps the photo's shape — using "${rule.aspectRatio}".`
+          : `A masked edit on ${m.label} takes only the "${rule.aspectRatio}" aspect ratio — using it.`,
+      })
+    }
+    aspectRatio = rule.aspectRatio
+  }
+  if (rule.noBackground === true && background !== undefined) {
+    if (background.trim() !== "" && background.trim().toLowerCase() !== "auto") {
+      adjustments.push({
+        field: "background",
+        from: background,
+        to: undefined,
+        reason: `A masked edit on ${m.label} takes no background setting — the "${background}" background was not sent.`,
+      })
+    }
+    background = undefined
+  }
+  return { ...input, aspectRatio, background }
+}
+
+/**
  * Coerce a model's parameters into a combination the model actually accepts.
  *
  * The correcting twin of `validateModelInput`. Validation is right when a
@@ -7001,6 +7070,10 @@ export function normalizeModelInput(
   const m = MODEL_CATALOG[modelId]
   const adjustments: ModelInputAdjustment[] = []
   if (!m) return { ...input, adjustments }
+
+  // A masked edit on a model whose own mask limits the request (`maskedEdit`)
+  // first: every rule below sees the ratio and background it is sent with.
+  if (context.masked === true && m.maskedEdit) input = maskedEditInput(m, m.maskedEdit, input, adjustments)
 
   const out: NormalizedModelInput = { ...input, adjustments }
   out.imageSetCount = normalizeImageSetCount(m, input.imageSetCount, context.masked === true || context.imageSetMasked === true, adjustments)

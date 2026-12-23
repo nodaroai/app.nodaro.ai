@@ -37,6 +37,7 @@ const snapshot: Snapshot = JSON.parse(readFileSync(join(__dirname, "..", "node-d
  * `adminOnly` in code, so it is listed here rather than skipped.
  */
 const AWAITING_DOCS_PAGE: Readonly<Record<string, string>> = {
+  "segment-objects": "new node (decided 2026-12-19): its page is in docs/nodes/ai-image/segment-objects.md and reaches the docs site with the next release",
 }
 
 const hasPage = (type: string) => type in NODE_DOCS_SECTIONS || type in NODE_DOCS_ALIASES

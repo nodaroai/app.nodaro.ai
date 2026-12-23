@@ -2054,7 +2054,7 @@ Needs `workflows:execute`.
 | `aspect_ratio` | string |  |  |
 | `negative_prompt` | string |  | At most 5000 characters. |
 | `seed` | integer |  | At least 0. |
-| `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i; others ignore it. Not with GIF or SVG. |
+| `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
 | `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
@@ -2583,7 +2583,7 @@ Needs `workflows:execute`.
 | `svg_level` | string |  | standard, detailed or max. |
 | `aspect_ratio` | string |  | Aspect ratio. 'auto' keeps the photo's shape on every model. Variations and unsupported values fall back. |
 | `negative_prompt` | string |  | At most 2000 characters. |
-| `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i; others ignore it. Not with GIF or SVG. |
+| `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
 | `structured` | object |  |  |
 | `structured.person` | object |  |  |
 | `structured.person.age` | integer |  | From 0 to 120. |
@@ -3214,6 +3214,21 @@ Needs `workflows:write` and `workflows:execute` · Nodaro Cloud only.
 | `vocal_gender` | string |  |  |
 | `model` | string |  | The music model (see `list_models`). |
 | `client_request_id` | string |  | Optional retry token (8–128 chars of letters, digits, `_ - . :`). If a call times out or the connection drops, reuse the same value when retrying so the run is not started or charged twice; use a fresh value for a genuinely new run. From 8 to 128 characters. |
+
+## `segment_objects`
+
+Needs `workflows:execute`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `image_url` | string (URL) |  | Picture to cut from. |
+| `image_asset_id` | string |  | Picture to cut from, as a Nodaro image job id or an uploaded image's id. |
+| `objects` | string[] |  | The objects to cut out, in order: one cutout per name. From 1 to 6 items. |
+| `marked_image_url` | string (URL) |  | A copy of the picture with what to cut marked in red. |
+| `marked_image_asset_id` | string |  | The marked copy, as a Nodaro image job id or an uploaded image's id. |
+| `placement` | string |  | Default original. One of `original`, `centered`. |
+| `resolution` | string |  | Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
+| `prompt` | string |  | Extra instructions. At most 500 characters. |
 
 ## `select_workspace`
 

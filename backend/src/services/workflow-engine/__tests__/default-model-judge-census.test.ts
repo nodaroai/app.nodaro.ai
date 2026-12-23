@@ -56,6 +56,8 @@ const JOB_JUDGE_EXEMPT: Readonly<Record<string, string>> = {
   "generate-mask": OUTSIDE_CATALOG,
   // KIE's seedream-5-5-layer-decomposition, which has no catalog entry.
   "split-into-layers": OUTSIDE_CATALOG,
+  // KIE's nano-banana-3-segment, which has no catalog entry.
+  "segment-objects": OUTSIDE_CATALOG,
   // KIE's ai-music-api/speech, which has no catalog entry.
   "suno-speech": OUTSIDE_CATALOG,
   // Kling 4.0's long image (kling-4-0/long-image), which has no catalog entry.

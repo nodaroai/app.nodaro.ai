@@ -99,6 +99,21 @@ export const FLUX_3_KLEIN_KIE_HUNDREDTHS: Readonly<Record<Flux3KleinResolution, 
 }
 
 /**
+ * What KIE bills for one second of Kling 4.5 Preview, in tenths of a KIE
+ * credit, by output size: 11.8 at 480p and 44.2 at 1080p, the same from text,
+ * from a frame and for a draft's 1080p finish (KIE's price list, read
+ * 2026-12-23). `kling45CostUsd` (default-send-cost.ts) records it as the job's
+ * provider cost, the `kling-4-5-preview` entries below state its 5 s 1080p
+ * figure, and the credit rows are built from it
+ * (ee/billing/kling-45-preview-pricing.ts): a rate change is this one edit
+ * plus the migration that reprices the rows.
+ */
+export const KLING_45_PREVIEW_KIE_TENTHS_PER_SEC: Readonly<Record<"480p" | "1080p", number>> = {
+  "480p": 118,
+  "1080p": 442,
+}
+
+/**
  * What KIE bills for one Nano Banana 2.1 or Nano Banana 3 picture, or one Nano
  * Banana 3 upscale, in KIE credits, by the resolution sent
  * (docs.kie.ai/market/google/nanobanana-2-1, docs.kie.ai/market/google/nano-banana-3,
@@ -309,8 +324,22 @@ export interface KieModelConfig {
    * (white = change) into it, a grey level becoming a partial transparency.
    * The mask is sent only with the output formats whose field list names
    * `mask_url` (`inputFieldsByFormat`).
+   * `"white-edits-png"` ⇒ a PNG, white = the area to change, black = kept, the
+   * DISPLAYED size of the first input image (its EXIF orientation applied):
+   * a caller's mask is always re-encoded as an opaque grey PNG at that size,
+   * whatever file it came as (Generate Mask can hand back a JPEG).
+   * With either, what the model takes beside a mask (a ratio, a background, a
+   * count of images) is its catalog entry's `maskedEdit`, which the provider
+   * holds the request to before sending it.
    */
-  maskFormat?: "alpha-transparent-edits"
+  maskFormat?: "alpha-transparent-edits" | "white-edits-png"
+  /**
+   * An inpainting mask on this model is sent to this provider only: a job
+   * carrying one is never offered to an image route (`imageRouteMaskSendable`
+   * in image-route-scope.ts, read at the admission). Nano Banana 3 (decided
+   * 2026-12-19): its mask edit runs on KIE only.
+   */
+  routeExcludesMask?: true
   /**
    * MODEL FACT: a masked edit redraws the whole picture, outside the mask too
    * (closely, but not the source's own pixels). A run that sent a caller's
@@ -558,7 +587,10 @@ const MINIMAX_H3_IMAGE_FORMAT_FIELDS_I2I = {
 // this list, at the client.
 // Nano Banana 3: its schema's fields, by output format. `auto` (its default)
 // sends no `output_format`; PNG, JPEG and WebP send theirs (decided 2026-12-19).
-const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background"] as const
+// `mask_url` with every format: a caller's mask, converted (`maskFormat`), and
+// never sent beside a `background` or a ratio other than "auto" (`maskedEdit`).
+// `video_url` is not sent.
+const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background", "mask_url"] as const
 const NANO_BANANA_3_FORMAT_FIELDS = {
   auto: NANO_BANANA_3_FIELDS,
   png: [...NANO_BANANA_3_FIELDS, "output_format"],
@@ -730,6 +762,16 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     // JPEG, PNG or WEBP, but WEBP is refused with an explicit background; the
     // two formats it always takes keep a converted input valid either way.
     acceptedImageFormats: ["jpeg", "png"],
+    // Its input images, the edited one first: where a mask is sized from, and
+    // what the request counts as sent.
+    imageParam: "image_input",
+    // An edit's inpainting mask as its own `mask_url` (docs fetched
+    // 2026-12-19): a PNG, white = the area to change, at the first image's
+    // displayed size. Beside it the request sends "auto" and no background,
+    // and at most 13 images (the catalog's `maskedEdit`).
+    maskFormat: "white-edits-png",
+    // A masked edit runs on KIE only (decided 2026-12-19).
+    routeExcludesMask: true,
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
 
@@ -2121,8 +2163,9 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
 
   "kling-4-5-preview": {
     model: "kling-4.5-preview/image-to-video",
-    credits: 177,
-    cost: 0.885,
+    // 5 s at 1080p (KLING_45_PREVIEW_KIE_TENTHS_PER_SEC above); runKling45 records the run's own length and size.
+    credits: (5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10,
+    cost: ((5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10) * KIE_CREDIT_USD,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
     extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,
@@ -2601,8 +2644,9 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
 
   "kling-4-5-preview": {
     model: "kling-4.5-preview/text-to-video",
-    credits: 177,
-    cost: 0.885,
+    // 5 s at 1080p (KLING_45_PREVIEW_KIE_TENTHS_PER_SEC above); runKling45 records the run's own length and size.
+    credits: (5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10,
+    cost: ((5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10) * KIE_CREDIT_USD,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
     extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,
@@ -3430,6 +3474,23 @@ export const LAYER_DECOMPOSITION_MODEL_KEY = "seedream-5-5-layer-decomposition"
  */
 export const NB3_LAYER_DECOMPOSITION_WIRE_MODEL = "nano-banana-3-layer-decomposition"
 export const NB3_LAYER_DECOMPOSITION_MODEL_KEY = "nano-banana-3-layer-decomposition"
+
+/**
+ * Nano Banana 3 Segment (the Segment Objects node): one picture in, one
+ * transparent PNG per named object out, in the names' order. It takes object
+ * names (1 to 6) and/or a marked copy of the picture (a red box or circle
+ * around what to cut), a placement (`original` or `centered`), a resolution
+ * (1K to 8K) and an extra instruction. Sent directly by nb3-segment.ts, like
+ * the layer decomposition: no routing config of its own, so it is no image
+ * model any menu offers and is never offered to an image route (decided
+ * 2026-12-19, image-route-scope.ts). It takes no content-filter parameter. KIE
+ * bills each returned image by its size; the task's own record
+ * (`creditsConsumed`) is what a job records, else Nano Banana 3's per-image
+ * figure at the resolution sent (`NANO_BANANA_KIE_CREDITS`).
+ * Doc: https://docs.kie.ai/market/google/nano-banana-3-segment (read 2026-12-22).
+ */
+export const NB3_SEGMENT_WIRE_MODEL = "nano-banana-3-segment"
+export const NB3_SEGMENT_MODEL_KEY = "nano-banana-3-segment"
 
 /**
  * Kling 4.0's long image (the Long Image node): one very tall picture, a

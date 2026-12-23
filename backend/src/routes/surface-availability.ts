@@ -15,6 +15,7 @@ import {
 import { viewerForUser } from "../lib/availability-viewer.js"
 import { routeChoicesNow } from "../lib/route-choices.js"
 import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-ceiling-registry.js"
+import { draftFinishRequest, routeRefusesFinishSize } from "../lib/route-draft-finish.js"
 
 /** Only expose optional controls when both generation lanes accept them.
  * accepts is a local capability check. No task is submitted. */
@@ -36,6 +37,35 @@ async function klingPreviewControls() {
         referenceImageUrls: [], referenceAudioUrls: [], referenceVideoUrls: [],
       }))
     return { klingPreview: { draft: offered(true), silent: offered(false) } }
+  } catch { return {} }
+}
+
+/**
+ * Whether a Seedance 2.5 draft is finished at 4K here (decided 2026-12-22):
+ * `{ seedanceDraftFinish4k: false }` only where this deployment's Seedance
+ * 2.5 drafts are made on the alternate route (its platform-priced routing
+ * takes drafts, or the policy sends both generation lanes to it) and that
+ * route finishes them at 1080p but not at 4K — the server refuses such a
+ * finish by name before anything is held (lib/route-draft-finish.ts, the one
+ * reading both use). Nothing otherwise, so every other answer is the one it
+ * always was. `accepts` is a local capability check: no task is started.
+ */
+async function seedanceDraftFinishControls() {
+  if (!hasCredits()) return {}
+  try {
+    const route = getPluginServices().alternateRoutes
+    if (!route?.prices) return {}
+    const model = "seedance-2-5"
+    const { getVideoRouteSettings } = await import("../ee/billing/video-route-settings.js")
+    const { video_route_policy: policy } = await getVideoRouteSettings(model)
+    const fixed = route.platformRouteDrafts === true && route.platformRouteWanted?.(model) === true
+    const draftsOnRoute = fixed || (["text-to-video", "image-to-video"] as const).every((jobType) => videoRouteChoiceFor(policy, model, jobType, undefined) === "alternate")
+    if (!draftsOnRoute) return {}
+    const witness = draftFinishRequest({
+      jobId: "availability", model, parent: null, service: "video-upscale",
+      draftRouteTaskRef: "availability", size: "4k", outputSec: 8,
+    })
+    return routeRefusesFinishSize(route, witness) ? { seedanceDraftFinish4k: false } : {}
   } catch { return {} }
 }
 
@@ -104,6 +134,10 @@ const switchedOnHere = (): Promise<Record<string, string[]>> =>
  * and Prime's edit): the editor's quotes read the shared rule
  * (`routeTakesReferenceTaskType`) with these switches, so a switched-on edit is
  * priced as the route's, as its run is held. Present only where one is on.
+ *
+ * `models.seedanceDraftFinish4k` is false where a Seedance 2.5 draft made here
+ * cannot be finished at 4K (`seedanceDraftFinishControls`): the editor then
+ * withholds Video Upscale's Seedance 2.5 HD 4K. Absent everywhere else.
  */
 export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
   app.get("/v1/surface/availability", async (req, reply) => {
@@ -117,7 +151,7 @@ export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
         denied: effectiveDeniedNodeTypes(viewer),
         hiddenFromUsers: viewer.admin ? nodesHiddenFromUsers() : [],
       },
-      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...await klingPreviewControls(), ...routeTaskTypes, ...ugcCeiling },
+      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...await klingPreviewControls(), ...await seedanceDraftFinishControls(), ...routeTaskTypes, ...ugcCeiling },
       webScrapeSources: {
         denied: effectiveDeniedWebScrapeSources(viewer),
         hiddenFromUsers: viewer.admin ? webScrapeSourcesHiddenFromUsers() : [],

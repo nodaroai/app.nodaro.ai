@@ -7,7 +7,7 @@ import {
   hasOwnRequestImageLimit,
   refusesImagesOverLimitOn,
 } from "@nodaro/shared/models"
-import { structuredReferenceListLimit } from "../image-input-limit.js"
+import { imageInputLimitProblem, structuredReferenceListLimit } from "../image-input-limit.js"
 
 /**
  * How many `connectedReferences` / `referenceOrder` entries one image request
@@ -56,5 +56,29 @@ describe("structuredReferenceListLimit", () => {
         isKlingImage4(model) ? KLING_IMAGE_4_MAX_PICTURES : hasOwnRequestImageLimit(model) ? MAX_REQUEST_IMAGE_LIMIT : DEFAULT_REQUEST_IMAGE_LIMIT,
       )
     }
+  })
+})
+
+// Nano Banana 3 takes 13 images beside its own mask, 14 without (its catalog
+// `maskedEdit`, decided 2026-12-19): refused before the hold on both kinds of run.
+describe("imageInputLimitProblem with a mask", () => {
+  it.each(["request", "workflow"] as const)("refuses a masked Nano Banana 3 %s with 14 images, saying how many to remove", (run) => {
+    expect(imageInputLimitProblem("nano-banana-3", 13, run, { masked: true })).toBeNull()
+    expect(imageInputLimitProblem("nano-banana-3", 14, run, { masked: true })).toEqual({
+      code: "validation_error",
+      message: "Nano Banana 3 takes at most 13 input images with a mask, the source image included, and this run would send 14: remove 1.",
+    })
+  })
+
+  it("keeps 14 without a mask, and its own message over that", () => {
+    expect(imageInputLimitProblem("nano-banana-3", 14, "request")).toBeNull()
+    expect(imageInputLimitProblem("nano-banana-3", 15, "request")?.message).toBe(
+      "Nano Banana 3 takes at most 14 input images, the source or base image included, and this run would send 15: remove 1.",
+    )
+  })
+
+  it("leaves a model whose limit a mask does not move as it was", () => {
+    expect(imageInputLimitProblem("gpt-image-2-6-flare-i2i", 16, "request", { masked: true })).toBeNull()
+    expect(imageInputLimitProblem("gpt-image-2-6-flare-i2i", 17, "request", { masked: true })?.message).not.toMatch(/with a mask/)
   })
 })

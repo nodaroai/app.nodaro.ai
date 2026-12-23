@@ -158,8 +158,8 @@ export function resolveVideoRequestNorm(input: {
   /** The request sends a picture, a start or end frame or a reference image
    *  (`videoRunSendsPicture`); omitted: not known. False moves a ratio its
    *  model renders only from a picture (`pictureOnlyAspectRatios`, Seedance
-   *  2.6's "adaptive") to the one it renders with none, unless a declared
-   *  reference task type set the ratio. */
+   *  2.6's "adaptive") to the one it renders with none, unless the request
+   *  declares an edit or an extend (it keeps its clip's shape). */
   pictured?: boolean
 }): VideoRequestNorm {
   const media = input.referenceMedia
@@ -176,13 +176,17 @@ export function resolveVideoRequestNorm(input: {
     && (task.aspectRatio !== input.aspectRatio || task.duration !== parsedDuration(input.duration))
     ? { aspectRatio: task.aspectRatio, duration: task.duration }
     : undefined
+  // A declared edit or extend keeps its clip's own shape ("adaptive"), whether
+  // the declaration moved the ratio or the request already asked for it: the
+  // rule for a run with no picture (16:9 on Seedance 2.6) is a generation's,
+  // never an edit's or an extension's (decided 2026-12-22).
+  const keepsClipShape = task.taskType === "edit" || task.taskType === "extend"
 
   const norm = normalizeVideoRequestParams(input.provider, {
     aspectRatio: shape ? shape.aspectRatio : input.aspectRatio,
     resolution: input.resolution,
     draft: input.draft,
-    // A declaration's own shape (an edit's or an extend's source shape) is never moved.
-    ...(input.pictured !== undefined && !shape ? { pictured: input.pictured } : {}),
+    ...(input.pictured !== undefined && !keepsClipShape ? { pictured: input.pictured } : {}),
   })
   const fps = videoFrameRateFor(input.provider, input.fps)
   // A frame rate the model does not render, named on a model that has the

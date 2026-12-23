@@ -143,6 +143,26 @@ describe("media resource", () => {
     expect(JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)).toEqual({ imageUrl: "https://x/poster.png" })
   })
 
+  it("segmentObjects() POSTs /v1/segment-objects with the body verbatim, the idempotency key as its header, and returns { jobId }", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-objects" }))
+    const c = make(fetchMock)
+    const body = { imageUrl: "https://x/desk.png", objects: ["the red mug", "the laptop"], placement: "centered" as const, resolution: "2K" as const }
+    const out = await c.media.segmentObjects(body, { idempotencyKey: "seg-key-0001" })
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/segment-objects")
+    const init = fetchMock.mock.calls[0][1] as { method: string; body: string; headers: Record<string, string> }
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual(body)
+    expect(init.headers["Idempotency-Key"]).toBe("seg-key-0001")
+    expect(out.jobId).toBe("j-objects")
+  })
+
+  it("segmentObjects() sends a marked image alone when no object is named", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-objects2" }))
+    const c = make(fetchMock)
+    await c.media.segmentObjects({ imageUrl: "https://x/desk.png", markedImageUrl: "https://x/desk-marked.png" })
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)).toEqual({ imageUrl: "https://x/desk.png", markedImageUrl: "https://x/desk-marked.png" })
+  })
+
   it("replaceAudio() POSTs /v1/replace-audio with the body verbatim and returns { jobId }", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-replace" }))
     const c = make(fetchMock)

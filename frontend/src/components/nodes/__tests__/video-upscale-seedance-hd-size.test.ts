@@ -10,9 +10,10 @@
  * Kling 4.5 Preview HD and the VEO upscales have one size: no control, and a
  * stale value is cleared.
  */
-import { describe, it, expect } from "vitest"
+import { afterEach, describe, it, expect } from "vitest"
 import { getQuickConfigs, quickConfigChoicePatch, quickConfigOptionValue, quickConfigSnapPatch, resolveQuickConfigOptions } from "../node-quick-configs"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
+import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 
 const resolution = () => getQuickConfigs("video-upscale").find((c) => c.field === "targetResolution")!
 const provider = () => getQuickConfigs("video-upscale").find((c) => c.field === "provider")!
@@ -75,5 +76,46 @@ describe("moving a node into Seedance 2.5 HD", () => {
     for (const next of ["topaz", "veo-1080p", "veo-4k", "kling-4-5-preview-hd", "nodaro-video-upscale", undefined]) {
       expect(videoUpscaleProviderSwitchPatch(next, { provider: "topaz" }), String(next)).toBeUndefined()
     }
+  })
+})
+
+/**
+ * Where the alternate route makes this deployment's Seedance 2.5 drafts and
+ * does not finish them at 4K (`models.seedanceDraftFinish4k` false, decided
+ * 2026-12-22), the server refuses a 4K finish before any hold: the strip
+ * leaves 4K out, and a node that holds it keeps it, greyed with why, never
+ * moved. Every other answer offers 4K as before.
+ */
+describe("Seedance 2.5 HD's 4K where the route here does not finish drafts at 4K", () => {
+  afterEach(() => __resetSurfaceAvailabilityForTests(null))
+  const withheld = () => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], seedanceDraftFinish4k: false })
+
+  it("left out of the strip; 1080p stays", () => {
+    withheld()
+    expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd" }).map((o) => o.value)).toEqual(["1080p"])
+    expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd", targetResolution: "1080p" }).map((o) => o.value)).toEqual(["1080p"])
+  })
+
+  it("a node that holds 4K keeps it, greyed with why, and the fail-safe never moves it", () => {
+    withheld()
+    const held = { provider: "seedance-2-5-hd", targetResolution: "4k" }
+    const options = resolveQuickConfigOptions(resolution(), held)
+    expect(options.map((o) => o.value)).toEqual(["1080p", "4k"])
+    expect(options[1]).toMatchObject({ value: "4k", disabled: true })
+    expect(options[1]!.reason).toBeTruthy()
+    expect(snap("4k", held)).toBeUndefined()
+  })
+
+  it("another provider's 4K is untouched (Topaz, Nodaro Video Upscale)", () => {
+    withheld()
+    expect(resolveQuickConfigOptions(resolution(), { provider: "topaz" }).map((o) => o.value)).toContain("4k")
+    expect(resolveQuickConfigOptions(resolution(), { provider: "nodaro-video-upscale" }).some((o) => o.value === "4k" && !o.disabled)).toBe(true)
+  })
+
+  it("with no such answer (none yet, an older server, a route that finishes at 4K): 4K offered", () => {
+    __resetSurfaceAvailabilityForTests({ nodes: [], models: [] })
+    expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd" }).map((o) => o.value)).toEqual(["1080p", "4k"])
+    __resetSurfaceAvailabilityForTests(null)
+    expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd" }).map((o) => o.value)).toEqual(["1080p", "4k"])
   })
 })

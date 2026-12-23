@@ -6,4 +6,5 @@
 
 export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly max?: { readonly field: string; readonly default: number }; readonly take?: string }> = [
   { type: "split-into-layers", pip: "layers", from: "generatedLayerUrls", max: { field: "maxLayers", default: 9 }, take: "base" }, // unit:split-into-layers
+  { type: "segment-objects", pip: "objects", from: "generatedObjectUrls", take: "object" }, // unit:segment-objects
 ]

@@ -38,7 +38,8 @@ import {
   type RouteChoiceWiringEdge,
   type RouteHiddenChoices,
 } from "@nodaro/render-rules"
-import { klingPreviewOffered, routeHiddenChoicesOf } from "./surface-availability"
+import { seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
+import { klingPreviewOffered, routeHiddenChoicesOf, seedanceDraftFinish4kWithheld } from "./surface-availability"
 
 /** The setting a node-data field writes (one table, shared with the server's app input lists). */
 export { ROUTE_CHOICE_FIELD_SETTINGS, routeSettingOfField } from "@nodaro/render-rules"
@@ -172,3 +173,18 @@ export function routeDraftLeverOffered(provider: string | undefined): boolean {
  * the node's model is not offered right now, which the node does not hold.
  */
 export const HIDDEN_ROUTE_ROW = "\u0000route-choice-hidden"
+
+/**
+ * The row lock of a Seedance 2.5 draft's finish size (Video Upscale's
+ * Seedance 2.5 HD, decided 2026-12-22), read like {@link routeChoiceRowLock}:
+ * 4K where it is withheld here (`seedanceDraftFinish4kWithheld`: this
+ * deployment's alternate route makes the Seedance 2.5 drafts and does not
+ * finish them at 4K, so the server refuses such a finish by name before
+ * anything is held) — {@link HIDDEN_ROUTE_ROW} when the node does not hold it,
+ * `unavailableText` when it does (kept, greyed, never moved). Null for 1080p,
+ * and for 4K wherever it is offered.
+ */
+export function seedanceDraftFinishRowLock(size: unknown, stored: unknown, unavailableText: string): string | null {
+  if (seedanceDraftFinalizeResolutionOf(size) !== "4k" || !seedanceDraftFinish4kWithheld()) return null
+  return seedanceDraftFinalizeResolutionOf(stored) === "4k" ? unavailableText : HIDDEN_ROUTE_ROW
+}

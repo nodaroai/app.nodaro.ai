@@ -4677,12 +4677,16 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   needs no cast. `ImageToImageParams` requires `imageUrl` and `prompt`; its
 >   `maskUrl` (white = the area to change, on every model) is sent to the
 >   model as its own mask, so only `ideogram-edit`, `flux-fill`,
->   `gpt-image-2-6-flare-i2i` and `gpt-image-2-6-sunburst-i2i` use it
->   (`I2I_MASK_SUPPORT`). On GPT Image 2.6 the rest of the picture is kept
->   exactly as it was: the source is pasted back outside the mask, and the
->   result is the source's size; the run keeps the photo's shape and is
->   rendered and priced at the size nearest the photo (`adjustments` says so).
->   A mask costs nothing extra.
+>   `gpt-image-2-6-flare-i2i`, `gpt-image-2-6-sunburst-i2i` and
+>   `nano-banana-3` use it (`I2I_MASK_SUPPORT`). On GPT Image 2.6 the rest of
+>   the picture is kept exactly as it was: the source is pasted back outside
+>   the mask, and the result is the source's size; the run keeps the photo's
+>   shape and is rendered and priced at the size nearest the photo
+>   (`adjustments` says so). On Nano Banana 3 the run keeps the photo's shape
+>   (`aspectRatio` `"auto"`), sends no `background`, and takes at most 13
+>   images, the source included; the size and price are the run's own
+>   (`adjustments` names a ratio or background it did not send). A mask costs
+>   nothing extra.
 > - `EditImageParams` is one of two forms: `imageUrl` for every provider except
 >   the Grok task ops, or `taskId` plus `provider: "grok-2-edit" |
 >   "grok-2-segment"` (a prior Grok 2 generation's task id, its job's
@@ -5231,8 +5235,9 @@ the amount — and starts nothing. Typed for `text-to-video`, `generate-video`,
 `video-to-video`, `video-upscale` (a Seedance 2.5 draft's 1080p finalize is
 priced from the draft), `edit-image`, `switchx` (Relight & Switch) and
 `edit-video-pro` (on Nodaro Cloud); `ai-avatar`, `cinematic-avatar` and
-`lip-sync` take their run bodies as-is, and `split-into-layers` is quotable too and
-takes the body `client.media.splitIntoLayers` takes. Those are the types the
+`lip-sync` take their run bodies as-is, `split-into-layers` is quotable too and
+takes the body `client.media.splitIntoLayers` takes, and `segment-objects` takes
+the body `client.media.segmentObjects` takes. Those are the types the
 platform can quote today (any other rejects with `400 quote_unsupported`). It
 rejects with the run's own `400` / `403` for a body, model or node the run would
 refuse. Cloud only.
@@ -8853,6 +8858,70 @@ const { jobId } = await client.media.splitIntoLayers({ imageUrl: "https://exampl
 
 Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md).
 
+#### `segmentObjects(input, options?)`
+
+```ts
+segmentObjects(
+  input: {
+    imageUrl: string
+    objects?: string[]                       // 1–6 names, 1–200 characters each: one cutout per name, in order
+    markedImageUrl?: string                  // the picture with each object marked in red (same width and height)
+    placement?: "original" | "centered"      // default "original"
+    resolution?: "1K" | "2K" | "4K" | "8K"   // default "1K"
+    prompt?: string                          // extra instructions, up to 500 characters
+    sessionId?: string                       // one of your sessions: the job is filed in it
+    origin?: string                          // your app's slug, stored on the job
+  },
+  options?: {
+    idempotencyKey?: string                  // sent as the Idempotency-Key header (8+ characters)
+    signal?: AbortSignal
+    timeoutMs?: number
+  },
+): Promise<{ jobId: string; deduped?: true }>
+```
+
+Cut objects out of one picture (`POST /v1/segment-objects`): one transparent PNG
+per object, in the order they are named.
+
+- Name what to cut out in `objects`, and/or pass `markedImageUrl`: a copy of the
+  picture, the same width and height, with a red box or circle around each
+  object. With both, the names describe the marked objects.
+- `placement: "original"` keeps the picture's own shape, with the object where
+  it was and everything else transparent; `"centered"` crops tightly around the
+  object and redraws it, so the cutouts' sizes vary.
+- `resolution` sets the size of every cutout.
+- Neither `objects` nor `markedImageUrl`, more than 6 names, a blank name, a
+  name over 200 characters or a `prompt` over 500 characters is a
+  `400 validation_error`, before any credits are held.
+- `sessionId`, `origin` and `options.idempotencyKey` work as on
+  `splitIntoLayers`.
+
+On Nodaro Cloud a run holds one cutout per name at its resolution (6 with a
+marked image and no names) and is charged per cutout it returns, never more
+than the hold: one cutout at 1K is 22 credits<!-- credits: segment-objects:1K -->,
+three names at 1K hold 66 credits<!-- credits: segment-objects:1K:x3 -->, and a
+marked image alone at 1K holds 132 credits<!-- credits: segment-objects:1K:x6 -->.
+`client.nodes.quote("segment-objects", input)` states a run's hold before it
+starts, and starts nothing.
+
+Poll `jobs.get(jobId)`; the completed job's `output_data` is a
+`SegmentObjectsOutput`:
+
+```ts
+interface SegmentObjectsOutput {
+  imageUrl: string          // the first cutout (a transparent PNG)
+  objects: string[]         // every cutout saved, in the order named, the first included
+  objectsNotSaved?: number  // cutouts returned that could not be saved (0 when all were); the run is charged only for the cutouts saved
+  libraryImages?: Array<{ url: string; name?: string }> // the cutouts after the first as filed in the Library
+}
+```
+
+```ts
+const { jobId } = await client.media.segmentObjects({ imageUrl: "https://example.com/desk.png", objects: ["the red mug", "the laptop"] })
+```
+
+Full reference: [Segment Objects](./nodes/ai-image/segment-objects.md).
+
 #### `replaceAudio(input, options?)`
 
 Nodaro Cloud only. Keep a video's speech and replace its music — or replace all its sound — as one job (`POST /v1/replace-audio`): the speech is separated from the rest of the sound, the new music dips under it while someone talks, and the mix replaces the video's sound, as long as the video.
@@ -11975,7 +12044,9 @@ users), so it is never shared-cached. Signed out, the answer is a user's.
 
 | Method | Endpoint | Notes |
 |--------|----------|-------|
-| `availability()` | `GET /v1/surface/availability` | `SurfaceAvailability`: `{ nodes: { denied, hiddenFromUsers }, models: { denied, restricted, deniedModes, hiddenChoices?, ugcClipCeilingSec? }, webScrapeSources: { denied, hiddenFromUsers }, worlds }`. `hiddenFromUsers` is empty for anyone but an admin. `models.restricted` is `true` when the deployment restricts models (a profile `models.allow` / `models.deny`, or a models override that leaves a model off); a model an admin switched off is denied without being a restriction. An older server omits it: read that as `false`. `models.deniedModes` names the modes of an offered model the deployment cannot run, each `<model id>:<mode>` (`nodaro-video-upscale:transparent` where Nodaro Video Upscale's Transparent mode cannot run: a request with no `mode` then runs Sharp, and an explicit Transparent is refused); an older server omits it: read that as none. `models.hiddenChoices` (Cloud edition only) names, per model id, the values of each setting the model is not offered right now (`SurfaceHiddenChoices`: `mode`, `input`, `resolution`, `duration`, `aspectRatio`, `sound`, `referenceTaskType`, each a list of values as text: a length in whole seconds or `auto`, sound `on` or `off`); do not offer them, as a request that makes one is refused with `route_cannot_take_request` (reason `choice_not_offered`). Present only where some model hides something. `models.ugcClipCeilingSec` is the longest clip, in seconds, of the video models the deployment renders UGC Clip with: the length an estimate made before a run plans each UGC clip at. It is present only where the deployment names those models. When it is absent, the length is the longest clip any video model can make. `worlds` lists every world (`SurfaceAvailabilityWorld`: `{ id, enabled }`) in the deployment's display order: `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app`, `studio`; a newer server may add one. A world is `enabled` when the deployment lets it through and every node type it runs is available to the caller. |
+| `availability()` | `GET /v1/surface/availability` | `SurfaceAvailability`: `{ nodes: { denied, hiddenFromUsers }, models: { denied, restricted, deniedModes, hiddenChoices?, ugcClipCeilingSec?, seedanceDraftFinish4k? }, webScrapeSources: { denied, hiddenFromUsers }, worlds }`. `hiddenFromUsers` is empty for anyone but an admin. `models.restricted` is `true` when the deployment restricts models (a profile `models.allow` / `models.deny`, or a models override that leaves a model off); a model an admin switched off is denied without being a restriction. An older server omits it: read that as `false`. `models.deniedModes` names the modes of an offered model the deployment cannot run, each `<model id>:<mode>` (`nodaro-video-upscale:transparent` where Nodaro Video Upscale's Transparent mode cannot run: a request with no `mode` then runs Sharp, and an explicit Transparent is refused); an older server omits it: read that as none. `models.hiddenChoices` (Cloud edition only) names, per model id, the values of each setting the model is not offered right now (`SurfaceHiddenChoices`: `mode`, `input`, `resolution`, `duration`, `aspectRatio`, `sound`, `referenceTaskType`, each a list of values as text: a length in whole seconds or `auto`, sound `on` or `off`); do not offer them, as a request that makes one is refused with `route_cannot_take_request` (reason `choice_not_offered`). Present only where some model hides something. `models.ugcClipCeilingSec` is the longest clip, in seconds, of the video models the deployment renders UGC Clip with: the length an estimate made before a run plans each UGC clip at. It is present only where the deployment names those models. When it is absent, the length is the longest clip any video model can make. `worlds` lists every world (`SurfaceAvailabilityWorld`: `{ id, enabled }`) in the deployment's display order: `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app`, `studio`; a newer server may add one. A world is `enabled` when the deployment lets it through and every node type it runs is available to the caller. |
+
+`models.seedanceDraftFinish4k` is `false` only where a Seedance 2.5 draft made on this deployment cannot be finished at 4K (its drafts are made on a route that finishes them at 1080p only): leave 4K out of a `seedance-2-5-hd` finish then, since such a finish is refused with `route_cannot_take_request` before anything is held; it is absent everywhere else.
 
 ```ts
 // The shared header shows only the worlds this person can use.

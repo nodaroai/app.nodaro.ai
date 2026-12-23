@@ -25,6 +25,7 @@ const mocks = {
   addCaptions: vi.fn(),
   videoMask: vi.fn(),
   splitIntoLayers: vi.fn(),
+  segmentObjects: vi.fn(),
   nodesRun: vi.fn(),
   jobsGet: vi.fn(),
 }
@@ -48,6 +49,7 @@ vi.mock("../../client.js", () => ({
       addCaptions: mocks.addCaptions,
       videoMask: mocks.videoMask,
       splitIntoLayers: mocks.splitIntoLayers,
+      segmentObjects: mocks.segmentObjects,
     },
     nodes: { run: mocks.nodesRun },
     jobs: { get: mocks.jobsGet },
@@ -124,6 +126,35 @@ describe("media generate-mask command", () => {
     await runCmd("media", "generate-mask", "https://x/photo.png", "the person", "--watch", "--poll-interval", "1")
     expect(mocks.jobsGet).toHaveBeenCalledWith("j-mask")
     expect(vi.mocked(success)).toHaveBeenCalledWith(expect.stringContaining("completed"))
+  })
+})
+
+describe("media segment-objects command", () => {
+  it("sends the image, each --object in order, --placement and --resolution to client.media.segmentObjects", async () => {
+    mocks.segmentObjects.mockResolvedValueOnce({ jobId: "j-objects" })
+    await runCmd("media", "segment-objects", "https://x/desk.png", "--object", "the red mug", "--object", " the laptop ", "--placement", "centered", "--resolution", "2K", "--json")
+    expect(mocks.segmentObjects).toHaveBeenCalledWith({ imageUrl: "https://x/desk.png", objects: ["the red mug", "the laptop"], placement: "centered", resolution: "2K" }, {})
+    expect(vi.mocked(emit)).toHaveBeenCalledWith({ jobId: "j-objects" }, expect.anything())
+  })
+
+  it("sends a --marked image alone, files the job in --session and sends --idempotency-key as the request's Idempotency-Key", async () => {
+    mocks.segmentObjects.mockResolvedValueOnce({ jobId: "j-objects" })
+    await runCmd("media", "segment-objects", "https://x/desk.png", "--marked", "https://x/desk-marked.png", "--session", "s-1", "--idempotency-key", "desk-1-mug", "--json")
+    expect(mocks.segmentObjects).toHaveBeenCalledWith({ imageUrl: "https://x/desk.png", markedImageUrl: "https://x/desk-marked.png", sessionId: "s-1" }, { idempotencyKey: "desk-1-mug" })
+  })
+
+  it.each([
+    ["neither --object nor --marked", [], "--object"],
+    ["seven --object", Array.from({ length: 7 }, (_, i) => ["--object", `thing ${i}`]).flat(), "at most 6"],
+    ["a blank --object", ["--object", "a", "--object", " "], "--object 2 is empty"],
+    ["an --object past 200 characters", ["--object", "x".repeat(201)], "--object 1"],
+    ["a --prompt past 500 characters", ["--object", "a", "--prompt", "x".repeat(501)], "--prompt"],
+    ["an unknown --placement", ["--object", "a", "--placement", "left"], "--placement"],
+    ["an unknown --resolution", ["--object", "a", "--resolution", "3K"], "--resolution"],
+  ])("refuses %s before calling the API", async (_name, flags, message) => {
+    await expect(runCmd("media", "segment-objects", "https://x/desk.png", ...flags)).rejects.toThrow("process.exit(1)")
+    expect(vi.mocked(warn)).toHaveBeenCalledWith(expect.stringContaining(message))
+    expect(mocks.segmentObjects).not.toHaveBeenCalled()
   })
 })
 

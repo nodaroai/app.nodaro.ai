@@ -1168,6 +1168,7 @@ describe("handler liveness budget ⇔ job-budget registry (the orchestrator's nu
   // registry where that handler is tested.
   const HANDLED_ELSEWHERE: Readonly<Record<string, string>> = {
     "extend-video": "video-ai.ts, held in extend-task-resume.test.ts and extend-video-budget.test.ts",
+    "video-upscale": "video-ai.ts, held in video-upscale-seedance-draft.test.ts",
   }
 
   // A node unit's budget IS the registry's row (its budget.ts, composed under

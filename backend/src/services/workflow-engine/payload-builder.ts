@@ -3952,7 +3952,13 @@ function buildPayloadOf(
       if (modTooShort) throw new Error(modTooShort.message)
       // The source and its references past what FLUX 3 Klein takes: refused, as
       // on the route. Every other model's workflow run sends its first images.
-      const modTooMany = imageInputLimitProblem(provider, imageToImageSentImages(provider, i2iMainImage, i2iResult.referenceImageUrls), "workflow")
+      // A mask the model takes as its own can lower the limit (Nano Banana 3: 13).
+      const modTooMany = imageInputLimitProblem(
+        provider,
+        imageToImageSentImages(provider, i2iMainImage, i2iResult.referenceImageUrls),
+        "workflow",
+        { masked: Boolean(resolvedInputs.maskUrl || data.maskUrl) },
+      )
       if (modTooMany) throw new Error(modTooMany.message)
 
       return {

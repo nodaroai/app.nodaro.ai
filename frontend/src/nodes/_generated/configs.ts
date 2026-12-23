@@ -9,6 +9,7 @@ import { ConfigPanel as unit_episode_trailer } from "../episode-trailer/config" 
 import { ConfigPanel as unit_gif_to_video } from "../gif-to-video/config" // unit:gif-to-video
 import { ConfigPanel as unit_long_image } from "../long-image/config" // unit:long-image
 import { ConfigPanel as unit_remove_audio } from "../remove-audio/config" // unit:remove-audio
+import { ConfigPanel as unit_segment_objects } from "../segment-objects/config" // unit:segment-objects
 import { ConfigPanel as unit_shot_cuts } from "../shot-cuts/config" // unit:shot-cuts
 import { ConfigPanel as unit_speaker_layout } from "../speaker-layout/config" // unit:speaker-layout
 import { ConfigPanel as unit_speaker_map } from "../speaker-map/config" // unit:speaker-map
@@ -23,6 +24,7 @@ export const UNIT_CONFIGS: { readonly [K in keyof UnitNodeDataByType]?: UnitConf
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
+  "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map

@@ -97,12 +97,14 @@ export const imageToImageBody = z.object({
 const imageToImageRequest = imageToImageBody.superRefine((data, ctx) => {
   // No model named: the limit of the default the handler will run it on.
   const model = data.provider ?? defaultImageModel("edit", data.aspectRatio)
-  const limit = requestImageLimit(model)
+  // A mask the model takes as its own can lower the limit (Nano Banana 3: 13).
+  const masked = isMasked(data.maskUrl)
+  const limit = requestImageLimit(model, { masked })
   const sent = imageToImageSentImages(model, data.imageUrl, data.referenceImageUrls)
   if (sent > limit) {
     // A model with a request image limit of its own says how many to remove
     // (`imageInputLimitProblem`); a model held to the default keeps its message.
-    const message = imageInputLimitProblem(model, sent, "request")?.message ?? `This model takes at most ${limit} input images, imageUrl included`
+    const message = imageInputLimitProblem(model, sent, "request", { masked })?.message ?? `This model takes at most ${limit} input images, imageUrl included`
     ctx.addIssue({ code: "custom", path: ["referenceImageUrls"], message })
   }
   const maskConflict = maskFormatConflict(data)
@@ -120,10 +122,11 @@ const imageToImageRequest = imageToImageBody.superRefine((data, ctx) => {
 function oversizedReferencesProblem(body: unknown, error: z.ZodError): { code: "validation_error"; message: string } | null {
   const onReferences = error.issues.every((issue) => issue.path.length === 1 && issue.path[0] === "referenceImageUrls")
   if (!onReferences || !error.issues.some((issue) => issue.code === "too_big")) return null
-  const raw = body as { provider?: unknown; aspectRatio?: unknown; referenceImageUrls?: unknown } | null
+  const raw = body as { provider?: unknown; aspectRatio?: unknown; referenceImageUrls?: unknown; maskUrl?: unknown } | null
   if (!raw || !Array.isArray(raw.referenceImageUrls)) return null
   const model = typeof raw.provider === "string" ? raw.provider : defaultImageModel("edit", typeof raw.aspectRatio === "string" ? raw.aspectRatio : undefined)
-  return imageInputLimitProblem(model, imageToImageSentImages(model, (raw as { imageUrl?: unknown }).imageUrl, raw.referenceImageUrls as string[]), "request")
+  const masked = isMasked(raw.maskUrl)
+  return imageInputLimitProblem(model, imageToImageSentImages(model, (raw as { imageUrl?: unknown }).imageUrl, raw.referenceImageUrls as string[]), "request", { masked })
 }
 
 const IDENTITY_PRESERVE_SUFFIX =

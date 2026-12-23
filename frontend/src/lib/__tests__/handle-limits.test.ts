@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
   getHandleConnectionLimit,
+  handleTakesNothing,
   seedance2ImagePoolSlotsConsumed,
   wiredEndFrames,
 } from "../handle-limits"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS, requestImageLimit } from "@nodaro/shared/models"
+import { getModel } from "@nodaro/shared/model-catalog"
 
 describe("getHandleConnectionLimit (generate-video)", () => {
   it("returns endFrame cap 1 for providers in PROVIDERS_WITH_END_FRAME", () => {
@@ -326,6 +328,48 @@ describe("getHandleConnectionLimit — Seedance 2 imageReferences shared budget"
     expect(
       getHandleConnectionLimit(kling, "imageReferences", { seedance2ImagePoolConsumed: 3 })?.limit,
     ).toBe(7)
+  })
+})
+
+// Modify Image with Nano Banana 3's own mask (its catalog `maskedEdit`,
+// decided 2026-12-19): the photo and its references stop at the masked limit.
+describe("getHandleConnectionLimit (modify-image image, with a mask)", () => {
+  const node = (data: Record<string, unknown>) =>
+    ({ id: "m", type: "modify-image", data }) as unknown as WorkflowNode
+  const maskedMax = getModel("nano-banana-3")!.maskedEdit!.maxInputImages!
+
+  it("holds a masked Nano Banana 3 edit to the catalog's masked limit, the photo included", () => {
+    expect(maskedMax).toBeLessThan(requestImageLimit("nano-banana-3"))
+    // A painted mask, read off the node.
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3", maskUrl: "https://x/m.png" }), "image")?.limit).toBe(maskedMax)
+    // A wired mask, as the popover reports it from the edges.
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3" }), "image", { masked: true })).toMatchObject({ limit: maskedMax, providerLabel: "Nano Banana 3", overflowRefused: true })
+  })
+
+  it("leaves room only for what the node does not already send: its attached images and its reference image count in the same total", () => {
+    const attached = [{ url: "https://x/a.png", description: "" }, { url: "https://x/b.png", description: "" }, { url: "", description: "" }]
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3", maskUrl: "https://x/m.png", extraRefs: attached }), "image")?.limit).toBe(maskedMax - 2)
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3", extraRefs: attached, referenceImageUrl: "https://x/r.png" }), "image", { masked: true })?.limit).toBe(maskedMax - 3)
+    const many = Array.from({ length: maskedMax + 2 }, (_, i) => ({ url: `https://x/${i}.png`, description: "" }))
+    const full = getHandleConnectionLimit(node({ provider: "nano-banana-3", maskUrl: "https://x/m.png", extraRefs: many }), "image")
+    expect(full?.limit).toBe(0)
+    // Full, not unused: the canvas does not dim the photo's edge as an input the model ignores.
+    expect(handleTakesNothing(full)).toBe(false)
+  })
+
+  it("dims only a handle the model takes nothing on", () => {
+    expect(handleTakesNothing({ limit: 0, providerLabel: "X", isMultiProviderMin: false })).toBe(true)
+    expect(handleTakesNothing({ limit: 0, providerLabel: "X", isMultiProviderMin: false, overflowRefused: true })).toBe(false)
+    expect(handleTakesNothing({ limit: 3, providerLabel: "X", isMultiProviderMin: false })).toBe(false)
+    expect(handleTakesNothing(null)).toBe(false)
+  })
+
+  it("sets no limit without a mask, on a model whose mask lowers nothing, or on another handle", () => {
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3" }), "image")).toBeNull()
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3", maskUrl: "https://x/m.png" }), "image", { masked: false })).toBeNull()
+    expect(getHandleConnectionLimit(node({ provider: "gpt-image-2-6-flare-i2i", maskUrl: "https://x/m.png" }), "image")).toBeNull()
+    expect(getHandleConnectionLimit(node({ provider: "nano-banana-3", maskUrl: "https://x/m.png" }), "mask")).toBeNull()
+    expect(getHandleConnectionLimit(node({}), "image", { masked: true })).toBeNull()
   })
 })
 

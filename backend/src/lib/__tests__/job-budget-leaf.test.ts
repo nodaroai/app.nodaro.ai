@@ -115,3 +115,15 @@ describe("the split-media budget leaf", () => {
     expect(registry.BUDGETED_JOB_NAMES).toContain("split-media")
   })
 })
+
+// Video Upscale's budget (a route-made draft's 4K finish) is the leaf the
+// route's read loop shares; the mocks above throw on storage, supabase, config
+// and ffmpeg, so the registry reaching it proves it pure.
+describe("the route-finish budget leaf", () => {
+  it("the registry reaches Video Upscale's budget without loading storage, supabase, config or ffmpeg", async () => {
+    const leaf = await import("../route-finish-budget.js")
+    const registry = await import("../job-budget.js")
+    expect(typeof leaf.videoUpscaleJobBudgetMs).toBe("function")
+    expect(registry.BUDGETED_JOB_NAMES).toContain("video-upscale")
+  })
+})

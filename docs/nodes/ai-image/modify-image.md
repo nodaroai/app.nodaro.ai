@@ -23,7 +23,7 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 
 **Inputs:**
 - `image` — source image from an upstream node (required).
-- `mask` — *optional* inpainting mask (white = edit, black = preserve). Shown, and sent, on the models that take a mask: GPT Image 2.6 Flare and Sunburst (the default included), Ideogram Edit and FLUX Fill. Wire one from a [Generate Mask](./generate-mask.md) or [Paint Mask](./paint-mask.md) node, or paint in place with the Mask Painter in the settings panel.
+- `mask` — *optional* inpainting mask (white = edit, black = preserve). Shown, and sent, on the models that take a mask: GPT Image 2.6 Flare and Sunburst (the default included), Nano Banana 3, Ideogram Edit and FLUX Fill. Wire one from a [Generate Mask](./generate-mask.md) or [Paint Mask](./paint-mask.md) node, or paint in place with the Mask Painter in the settings panel.
 
 **Outputs:**
 - `image` — the modified image URL.
@@ -35,6 +35,17 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 - **A mask costs nothing extra:** the edit is priced as the same edit without one at that size, and the mask is not counted as an input image.
 - **Grey is a partial change**, so a soft brush edge stays soft.
 - **PNG, JPEG or WebP only:** a mask with Format GIF or SVG is refused before anything is charged.
+
+### Masks on Nano Banana 3
+
+- **The mask goes to the model as its own.** Nano Banana 3 edits the area painted white and keeps the black area; the mask is sent as a PNG at the photo's size as it is displayed (a phone photo's orientation applied), whatever file and size it was painted or generated at. Grey is sent as it is, so a soft brush edge stays soft.
+- **The shape follows the photo.** With a mask the edit always runs at Auto, keeping the photo's shape, whatever Aspect Ratio is set. The size set (1K, 2K, 4K or 8K) is kept, and so is its price.
+- **No background setting with a mask.** A Transparent or Opaque background is not sent with a mask (the API and MCP answers name it in their adjustments); the settings panel says so under the mask.
+- **Up to 13 images with a mask**, the photo included (14 without one). A run with more is refused before anything is charged, saying how many to remove, here and in a workflow run alike.
+- **A mask costs nothing extra:** the edit is priced as the same edit without one, and the mask is not counted as an input image.
+- **Runs on its default provider only.** A masked Nano Banana 3 edit is never sent through an alternate route.
+- The result is the image the model returns: unlike GPT Image 2.6, nothing is pasted back outside the mask.
+- **A node saved with a mask now uses it.** Until this release a mask on a Nano Banana 3 Modify Image node was ignored; a saved node that carries one now runs as a masked edit, with the rules above (the shape follows the photo, no background setting, up to 13 images).
 
 ## Supported Providers
 
@@ -62,7 +73,8 @@ Seedream 5.5 (10 images), GPT Image 2.6 Flare and Sunburst and MiniMax H3
 Image (16 each) count the source too. Run on this node with more images than
 that is refused before anything is charged, saying how many to remove; in a
 workflow run they send their first 10 or 16 and leave the rest out. FLUX 3
-Klein and Kling Image 4.0 (10 images) refuse in both. See [Image to Image](./image-to-image.md#supported-providers).
+Klein and Kling Image 4.0 (10 images) and Nano Banana 3 (14 images, 13 with a
+mask) refuse in both. See [Image to Image](./image-to-image.md#supported-providers).
 
 ## Pricing
 

@@ -128,7 +128,7 @@ vi.mock("../../../lib/storage.js", async (importOriginal) => ({
 
 import sharp from "sharp"
 import { KieError } from "../client.js"
-import { KieImageProvider } from "../image.js"
+import { KieImageProvider, displayedGreyMask } from "../image.js"
 import { getMaxImagePromptChars } from "@nodaro/shared/models"
 import { GPT_IMAGE_2_KIE_CREDITS, KIE_CREDIT_USD, KIE_IMAGE_MODELS } from "../models.js"
 
@@ -1034,6 +1034,200 @@ describe("GPT Image 2.6 masks (models.ts `maskFormat`: transparent = change)", (
       await provider.generateImage("make it green", [SOURCE], "gpt-image-2-6-flare-i2i", { background: "auto" })
       expect(sentInput().background).toBe("auto")
     })
+  })
+})
+
+describe("Nano Banana 3 masks (models.ts `maskFormat` \"white-edits-png\", the catalog's `maskedEdit`)", () => {
+  // Its schema (docs fetched 2026-12-19): `mask_url` a PNG, the size of the
+  // first `image_input` image as displayed, white = edit; with it the ratio
+  // must be "auto", no transparent or opaque background, 13 images at most.
+  const SOURCE = "https://src.example/photo.png"
+  const MASK = "https://x/mask.png"
+  const PREPARED = "https://cdn.example.com/prepared-mask.png"
+  let source8x6: Buffer // 8 wide, 6 tall: the image the mask is fitted to
+  let maskRgba: Buffer // 8x6 RGBA: column 0 white, column 1 grey 128, the rest black; alpha 0 on row 0
+  let maskJpeg4: Buffer // 4x4 JPEG, all white: a Generate Mask result, another size
+  let rotatedJpeg: Buffer // stored 8x4, EXIF orientation 6: displayed 4x8
+
+  beforeAll(async () => {
+    source8x6 = await sharp({ create: { width: 8, height: 6, channels: 3, background: "#3366cc" } }).png().toBuffer()
+    const raw = Buffer.alloc(8 * 6 * 4)
+    for (let y = 0; y < 6; y++) {
+      for (let x = 0; x < 8; x++) {
+        const i = (y * 8 + x) * 4
+        const grey = x === 0 ? 255 : x === 1 ? 128 : 0
+        raw[i] = grey
+        raw[i + 1] = grey
+        raw[i + 2] = grey
+        raw[i + 3] = y === 0 ? 0 : 255
+      }
+    }
+    maskRgba = await sharp(raw, { raw: { width: 8, height: 6, channels: 4 } }).png().toBuffer()
+    maskJpeg4 = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).jpeg().toBuffer()
+    rotatedJpeg = await sharp({ create: { width: 8, height: 4, channels: 3, background: "#808080" } }).jpeg().withMetadata({ orientation: 6 }).toBuffer()
+  })
+
+  const serve = (files: Record<string, Buffer>) => {
+    mocks.mockSafeFetch.mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => files[url] ?? source8x6,
+    }))
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    serve({ [MASK]: maskRgba, "https://x/mask.jpg": maskJpeg4 })
+    mocks.mockRunKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://result.png"] } })
+    mocks.mockUploadBufferToR2.mockResolvedValue(PREPARED)
+  })
+
+  const sentModel = () => mocks.mockRunKieTask.mock.calls[0]![0] as string
+  const sentInput = () => mocks.mockRunKieTask.mock.calls[0]![1] as Record<string, unknown>
+  const uploadedMask = () => mocks.mockUploadBufferToR2.mock.calls.find(([, key]) => String(key).includes("prepared-mask")) as [Buffer, string, string]
+  // The grey level of a one-channel PNG (sharp decodes to sRGB unless asked).
+  const greyAt = async (png: Buffer, x: number, y: number) => {
+    const { data, info } = await sharp(png).extractChannel(0).raw().toBuffer({ resolveWithObject: true })
+    return data[y * info.width + x]
+  }
+
+  it("the golden body: the converted mask beside image_input, \"auto\" and the size, nothing else", async () => {
+    const refs = ["https://ref.example/1.png", "https://ref.example/2.png"]
+    const result = await provider.generateImage("give her a red wool hat", [SOURCE, ...refs], "nano-banana-3", {
+      resolution: "2K", aspect_ratio: "auto", mask_url: MASK,
+    })
+    expect(sentModel()).toBe("nano-banana-3")
+    expect(sentInput()).toEqual({
+      prompt: "give her a red wool hat",
+      image_input: [SOURCE, ...refs],
+      aspect_ratio: "auto",
+      resolution: "2K",
+      mask_url: PREPARED,
+    })
+    // Nothing is pasted back: the result is the model's own.
+    expect(result.maskEditSourceUrl).toBeUndefined()
+  })
+
+  it("sends an opaque one-channel grey PNG, white = edit as painted, alpha ignored", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK })
+    const [buffer, key, contentType] = uploadedMask()
+    expect(key).toMatch(/prepared-mask.*\.png$/)
+    expect(contentType).toBe("image/png")
+    const meta = await sharp(buffer).metadata()
+    expect(meta.format).toBe("png")
+    expect([meta.width, meta.height]).toEqual([8, 6])
+    expect(meta.channels).toBe(1)
+    expect(meta.hasAlpha).toBe(false)
+    expect(await greyAt(buffer, 0, 3)).toBe(255) // white: edit
+    expect(await greyAt(buffer, 1, 3)).toBe(128) // grey: a soft edge stays soft
+    expect(await greyAt(buffer, 5, 3)).toBe(0) // black: kept
+    expect(await greyAt(buffer, 0, 0)).toBe(255) // a transparent pixel reads as its grey, as the composite reads it
+    expect(await greyAt(buffer, 5, 0)).toBe(0)
+  })
+
+  it("re-encodes a JPEG mask as a PNG at the source's size", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: "https://x/mask.jpg" })
+    const [buffer] = uploadedMask()
+    const meta = await sharp(buffer).metadata()
+    expect(meta.format).toBe("png")
+    expect([meta.width, meta.height]).toEqual([8, 6])
+    expect(meta.hasAlpha).toBe(false)
+    expect(await greyAt(buffer, 7, 5)).toBeGreaterThan(250)
+    expect(sentInput().mask_url).toBe(PREPARED)
+  })
+
+  it("re-encodes a mask already the right size and format too (never the caller's file as it is)", async () => {
+    const exact = await sharp({ create: { width: 8, height: 6, channels: 3, background: "#fff" } }).png().toBuffer()
+    serve({ "https://x/exact.png": exact })
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: "https://x/exact.png" })
+    expect(uploadedMask()).toBeDefined()
+    expect(sentInput().mask_url).toBe(PREPARED)
+  })
+
+  it("sizes the mask to a phone photo as it is sent: turned upright (EXIF orientation 6: stored 8x4, shown 4x8)", async () => {
+    // The input step turns an orientation-tagged photo upright and stores a
+    // copy (its metadata is never forwarded): the mask follows that copy.
+    const files: Record<string, Buffer> = { [MASK]: maskRgba, [SOURCE]: rotatedJpeg }
+    serve(files)
+    mocks.mockUploadBufferToR2.mockImplementation(async (buffer: Buffer, key: string) => {
+      const url = key.includes("prepared-mask") ? PREPARED : `https://cdn.example.com/upright-${Object.keys(files).length}.jpg`
+      files[url] = buffer
+      return url
+    })
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK })
+    const sentSource = (sentInput().image_input as string[])[0]!
+    expect(sentSource).not.toBe(SOURCE)
+    const shown = await sharp(files[sentSource]!).metadata()
+    expect([shown.width, shown.height]).toEqual([4, 8])
+    // The mask is fitted to the image actually sent, read from its own URL.
+    expect(mocks.mockSafeFetch.mock.calls.map(([url]) => String(url))).toContain(sentSource)
+    const [buffer] = uploadedMask()
+    const meta = await sharp(buffer).metadata()
+    expect([meta.width, meta.height]).toEqual([shown.width, shown.height])
+  })
+
+  it("reads a source that still carries its orientation as displayed", async () => {
+    const mask = await displayedGreyMask(rotatedJpeg, maskRgba)
+    const meta = await sharp(mask).metadata()
+    expect([meta.width, meta.height]).toEqual([4, 8])
+    expect(meta.channels).toBe(1)
+    expect(meta.hasAlpha).toBe(false)
+  })
+
+  it("turns an orientation-tagged mask upright before sizing it", async () => {
+    // Stored 6 wide x 8 tall, white on its left third; orientation 6 shows it 8 wide x 6 tall, white on top.
+    const raw = Buffer.alloc(6 * 8)
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 6; x++) raw[y * 6 + x] = x < 2 ? 255 : 0
+    const taggedMask = await sharp(raw, { raw: { width: 6, height: 8, channels: 1 } }).jpeg({ quality: 100 }).withMetadata({ orientation: 6 }).toBuffer()
+    const mask = await displayedGreyMask(source8x6, taggedMask)
+    const meta = await sharp(mask).metadata()
+    expect([meta.width, meta.height]).toEqual([8, 6])
+    expect(await greyAt(mask, 4, 0)).toBeGreaterThan(200) // top row: painted
+    expect(await greyAt(mask, 4, 5)).toBeLessThan(50) // bottom row: kept
+  })
+
+  it("sends \"auto\" when no ratio is named, never the config's 16:9", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK, resolution: "1K" })
+    expect(sentInput().aspect_ratio).toBe("auto")
+  })
+
+  it("sends \"auto\" over a ratio a caller sent past the routes", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK, aspect_ratio: "16:9" })
+    expect(sentInput().aspect_ratio).toBe("auto")
+  })
+
+  it.each(["transparent", "opaque", "auto"])("sends no background beside the mask (%s), and never the opaque one an opaque photo gets on GPT Image 2.6", async (background) => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK, background, output_format: "png" })
+    expect(sentInput()).not.toHaveProperty("background")
+    expect(sentInput()).toMatchObject({ output_format: "png", mask_url: PREPARED })
+  })
+
+  it("never sends more than 13 images with a mask, the source kept first", async () => {
+    const images = Array.from({ length: 14 }, (_, i) => `https://img.example/${i}.png`)
+    await provider.generateImage("a red hat", images, "nano-banana-3", { mask_url: MASK })
+    const sent = sentInput().image_input as string[]
+    expect(sent).toHaveLength(13)
+    expect(sent[0]).toBe(images[0])
+    expect(sent).not.toContain(images[13])
+  })
+
+  it("drops strays a worker may pass along", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", {
+      mask_url: MASK, seed: 7, strength: 0.4, guidance_scale: 6, quality: "high", negative_prompt: "blur", video_url: "https://v.mp4",
+    })
+    expect(Object.keys(sentInput()).sort()).toEqual(["aspect_ratio", "image_input", "mask_url", "prompt", "resolution"])
+  })
+
+  it("without a mask: no conversion, and the ratio and background asked are sent as before", async () => {
+    await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { aspect_ratio: "16:9", background: "transparent", output_format: "png" })
+    expect(sentInput()).toEqual({ prompt: "a red hat", image_input: [SOURCE], aspect_ratio: "16:9", resolution: "1K", background: "transparent", output_format: "png" })
+    expect(mocks.mockUploadBufferToR2).not.toHaveBeenCalled()
+  })
+
+  it("text to image with a stray mask and no image: no mask is sent", async () => {
+    await provider.generateImage("a red hat", undefined, "nano-banana-3", { mask_url: MASK })
+    expect(sentInput()).not.toHaveProperty("mask_url")
+    expect(sentInput().aspect_ratio).toBe("16:9")
   })
 })
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { KIE_IMAGE_MODELS } from "../models.js"
-import { imageModelFixedUncarried, imageRouteFormatSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable } from "../image-route-scope.js"
+import { imageModelFixedUncarried, imageRouteFormatSendable, imageRouteMaskSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable } from "../image-route-scope.js"
 import { CARRIED_SEND_KEYS } from "../../../lib/image-route-request.js"
 
 /**
@@ -86,5 +86,27 @@ describe("imageRouteFormatSendable", () => {
       .map(([id]) => id)
     expect(declaring).toEqual(["nano-banana-3"])
     for (const format of ["png", "jpeg", "webp", "gif"]) expect(imageRouteFormatSendable("gpt-image-2-6-flare", format), format).toBe(true)
+  })
+})
+
+/**
+ * Nano Banana 3's mask edit runs on its default provider only (decided
+ * 2026-12-19): a job carrying a mask is never offered to a route. Without a
+ * mask it is offered as before, and every other model's mask is as before.
+ */
+describe("imageRouteMaskSendable", () => {
+  it("never offers a masked Nano Banana 3 job; offers it without a mask", () => {
+    expect(imageRouteMaskSendable("nano-banana-3", "https://cdn.example/mask.png")).toBe(false)
+    for (const mask of [undefined, "", "  "]) expect(imageRouteMaskSendable("nano-banana-3", mask), String(mask)).toBe(true)
+  })
+
+  it("only Nano Banana 3 keeps its mask off the route", () => {
+    const declaring = Object.entries(KIE_IMAGE_MODELS as Readonly<Record<string, { routeExcludesMask?: true }>>)
+      .filter(([, c]) => c.routeExcludesMask === true)
+      .map(([id]) => id)
+    expect(declaring).toEqual(["nano-banana-3"])
+    for (const model of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "nano-banana-pro", "not-a-model"]) {
+      expect(imageRouteMaskSendable(model, "https://cdn.example/mask.png"), model).toBe(true)
+    }
   })
 })

@@ -263,6 +263,18 @@ function isSeedanceEdit(req: FastifyRequest): boolean {
   return isSeedanceVideoEditProvider((req.body as Record<string, unknown> | undefined)?.provider as string | undefined)
 }
 
+/**
+ * The job type a /v1/video-to-video run is held under: a Seedance edit runs
+ * as the reference lane's own `text-to-video` job (`handleTextToVideoRequest`,
+ * which the handler hands it to by this same test), any other model as a
+ * `video-to-video` job. `POST /v1/quote` reads it (`RoutePricing.heldJobType`),
+ * so a quote asks the hold's route-only gate the question the run's job row
+ * answers.
+ */
+function videoToVideoHeldJobType(req: FastifyRequest): "text-to-video" | "video-to-video" {
+  return isSeedanceEdit(req) ? "text-to-video" : "video-to-video"
+}
+
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
 /**
@@ -418,6 +430,7 @@ export const videoToVideoPricing: RoutePricing = {
     const provider = runProvider(req)
     return isClipPricedV2vProvider(provider) ? clipCreditId(req) : provider
   },
+  heldJobType: videoToVideoHeldJobType,
   opts: {
     routedVideoInput: (body, req) => {
       const parsed = textToVideoBody.safeParse(body)
@@ -440,8 +453,8 @@ export async function videoToVideoRoutes(app: FastifyInstance) {
     preHandler: [...videoToVideoPricing.prechecks, creditGuard(videoToVideoPricing.modelResolver, videoToVideoPricing.opts)],
   }, async (req, reply) => {
     // A Seedance edit's body was rewritten by the first pre-check; the
-    // reference lane's handler takes it from here.
-    if (isSeedanceEdit(req)) return handleTextToVideoRequest(req, reply)
+    // reference lane's handler takes it from here, as its own job type.
+    if (videoToVideoHeldJobType(req) === "text-to-video") return handleTextToVideoRequest(req, reply)
     const parsed = videoToVideoBody.safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({

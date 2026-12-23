@@ -684,6 +684,72 @@ describe("a draft finalize on the route that made the draft", () => {
   })
 })
 
+/**
+ * A 4K finish of a draft the route made (decided 2026-12-22): sent at 4K, and
+ * read for one window from its task's start (lib/route-finish-budget.ts), since
+ * its render runs far past the 20 minutes a routed read otherwise gets and only
+ * its worker can finish it. A 1080p finish reads as before.
+ */
+describe("a 4K finish on the route that made the draft", () => {
+  const MIN = 60_000
+  const finishStamp = (priceId: string) => videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "video-upscale" }, { model: "seedance-2-5", priceId, requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 30, factor: 1, factorKey: "seedance-2-5:4k:noref:draft-finalize", priceMode: "platform", outputSec: 30, draftRouteTaskRef: "draft-ref-1" })
+  /** Running until `doneAfterMs` from the first read, then done with its file. */
+  const runsFor = (doneAfterMs: number) => {
+    let first: number | undefined
+    return vi.fn(async () => {
+      first ??= Date.now()
+      return Date.now() - first >= doneAfterMs
+        ? { state: "done" as const, resultUrl: "https://out.example/4k.mp4", providerCostUsd: 0.42 }
+        : { state: "running" as const, nextPollMs: 60_000 }
+    })
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it("is sent at 4K with the signed reference and length", async () => {
+    const s = service()
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = finishStamp("seedance-2-5-hd:30s:4k")
+    expect(await finalizeRoutedDraft("j-1")).toMatchObject({ url: "https://out.example/v.mp4" })
+    expect(s.start.mock.calls[0]![0]).toBe("route-1")
+    expect(s.start.mock.calls[0]![1]).toMatchObject({ kind: "draft-finalize", jobType: "video-upscale", model: "seedance-2-5", draft: false, resolution: "4k", draftRouteTaskRef: "draft-ref-1", outputSec: 30 })
+  })
+
+  it("keeps reading past 20 minutes and delivers a render that takes an hour", async () => {
+    vi.useFakeTimers()
+    const s = service({ poll: runsFor(60 * MIN) })
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = finishStamp("seedance-2-5-hd:30s:4k")
+    const p = finalizeRoutedDraft("j-1")
+    await vi.advanceTimersByTimeAsync(61 * MIN)
+    expect(await p).toMatchObject({ url: "https://out.example/4k.mp4" })
+    expect(s.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("a 1080p finish still leaves the run at 20 minutes, as before", async () => {
+    vi.useFakeTimers()
+    service({ poll: runsFor(60 * MIN) })
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = finishStamp("seedance-2-5-hd:30s")
+    const p = failure(finalizeRoutedDraft("j-1"))
+    await vi.advanceTimersByTimeAsync(21 * MIN)
+    expect((await p).name).toBe("AlternateRoutePendingError")
+  })
+
+  it("a re-pick reads only to the window counted from the task's start, never a new one", async () => {
+    vi.useFakeTimers()
+    const s = service({ poll: vi.fn(async () => ({ state: "running" as const, nextPollMs: 60_000 })) })
+    const input = job().input_data as Record<string, unknown>
+    input[VIDEO_ROUTE_STAMP_KEY] = finishStamp("seedance-2-5-hd:30s:4k")
+    // Started 95 minutes ago: 5 minutes of its 100-minute window are left.
+    input[ALTERNATE_ROUTE_KEY] = { state: "running", at: Date.now() - 95 * MIN, routeId: "route-1", taskRef: "task-7", routed: true, send: 1 }
+    Object.assign(job(), { provider_kind: "alternate-route", provider_task_id: "alt:task-7" })
+    let settled = false
+    const p = failure(finalizeRoutedDraft("j-1")).finally(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(4 * MIN)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect((await p).name).toBe("AlternateRoutePendingError")
+    expect(s.start).not.toHaveBeenCalled()
+  })
+})
+
 describe("a failed read is never read as 'not routed'", () => {
   it("a settings read that failed still reads the job, and its decision runs it on the route", async () => {
     const s = service()

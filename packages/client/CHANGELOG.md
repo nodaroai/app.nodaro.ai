@@ -1,5 +1,21 @@
 # @nodaro/sdk
 
+## 2.98.0
+
+### Minor Changes
+
+- bbf3c80: `SurfaceAvailability.models` gains the optional `seedanceDraftFinish4k`. It is `false` where a Seedance 2.5 draft made on the deployment cannot be finished at 4K, because its drafts are made on a route that finishes them at 1080p only: do not offer 4K for a `seedance-2-5-hd` finish then, as such a finish is refused with `route_cannot_take_request` (reason `choice_not_offered`). It is absent everywhere else, where the 4K finish is offered.
+- 73c334a: Segment Objects: cut named or marked objects out of one picture, one transparent PNG per object. Adds `client.media.segmentObjects` (and `nodes.quote("segment-objects", …)`), the `nodaro media segment-objects` command, and the node's output contract rows (its first cutout and its list of cutouts).
+- 381b47a: List video history by mode and read separate Video and Remake counts and covers for shared sessions.
+
+### Patch Changes
+
+- 5ceb905: Nano Banana 3 takes an inpainting mask on its edits: `nano-banana-3` joins `I2I_MASK_SUPPORT` and lists the `mask` feature in its catalog entry. A new catalog field, `maskedEdit`, declares what a model takes beside its own mask (Nano Banana 3: the `auto` ratio, no background setting, at most 13 input images), and `normalizeModelInput` applies it when `context.masked` is set. `requestImageLimit` takes `{ masked }` and returns the lower limit for such a model. The SDK's `ImageToImageParams.maskUrl` documentation names Nano Banana 3 and its rules. Until now a `maskUrl` sent with `nano-banana-3` on an edit was ignored: a saved node or API call that already sends one now runs as a masked edit (the ratio follows the picture, the background setting is not applied, 13 images at most).
+- Updated dependencies [1a2883a]
+- Updated dependencies [5ceb905]
+- Updated dependencies [73c334a]
+  - @nodaro/shared@3.94.0
+
 ## 2.97.0
 
 ### Minor Changes

@@ -8,6 +8,7 @@ import { definition as unit_episode_trailer } from "../episode-trailer/definitio
 import { definition as unit_gif_to_video } from "../gif-to-video/definition.generated" // unit:gif-to-video
 import { definition as unit_long_image } from "../long-image/definition.generated" // unit:long-image
 import { definition as unit_remove_audio } from "../remove-audio/definition.generated" // unit:remove-audio
+import { definition as unit_segment_objects } from "../segment-objects/definition.generated" // unit:segment-objects
 import { definition as unit_shot_cuts } from "../shot-cuts/definition.generated" // unit:shot-cuts
 import { definition as unit_speaker_layout } from "../speaker-layout/definition.generated" // unit:speaker-layout
 import { definition as unit_speaker_map } from "../speaker-map/definition.generated" // unit:speaker-map
@@ -20,6 +21,7 @@ import type { EpisodeTrailerData as unit_episode_trailer_data } from "../episode
 import type { GifToVideoData as unit_gif_to_video_data } from "../gif-to-video/types" // unit:gif-to-video
 import type { LongImageData as unit_long_image_data } from "../long-image/types" // unit:long-image
 import type { RemoveAudioData as unit_remove_audio_data } from "../remove-audio/types" // unit:remove-audio
+import type { SegmentObjectsData as unit_segment_objects_data } from "../segment-objects/types" // unit:segment-objects
 import type { ShotCutsData as unit_shot_cuts_data } from "../shot-cuts/types" // unit:shot-cuts
 import type { SpeakerLayoutData as unit_speaker_layout_data } from "../speaker-layout/types" // unit:speaker-layout
 import type { SpeakerMapData as unit_speaker_map_data } from "../speaker-map/types" // unit:speaker-map
@@ -34,6 +36,7 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_gif_to_video, // unit:gif-to-video
   unit_long_image, // unit:long-image
   unit_remove_audio, // unit:remove-audio
+  unit_segment_objects, // unit:segment-objects
   unit_shot_cuts, // unit:shot-cuts
   unit_speaker_layout, // unit:speaker-layout
   unit_speaker_map, // unit:speaker-map
@@ -50,6 +53,7 @@ export type UnitNodeType =
   | "gif-to-video" // unit:gif-to-video
   | "long-image" // unit:long-image
   | "remove-audio" // unit:remove-audio
+  | "segment-objects" // unit:segment-objects
   | "shot-cuts" // unit:shot-cuts
   | "speaker-layout" // unit:speaker-layout
   | "speaker-map" // unit:speaker-map
@@ -65,6 +69,7 @@ export type UnitNodeDataByType = {
   "gif-to-video": unit_gif_to_video_data // unit:gif-to-video
   "long-image": unit_long_image_data // unit:long-image
   "remove-audio": unit_remove_audio_data // unit:remove-audio
+  "segment-objects": unit_segment_objects_data // unit:segment-objects
   "shot-cuts": unit_shot_cuts_data // unit:shot-cuts
   "speaker-layout": unit_speaker_layout_data // unit:speaker-layout
   "speaker-map": unit_speaker_map_data // unit:speaker-map
@@ -76,5 +81,6 @@ export type UnitNodeDataByType = {
 // Each unit's app fields (unit.json appFields) against its data type (types.ts): a value it does not take fails typecheck at its line.
 export type UnitAppFieldsChecked = [
   UnitAppFieldsFit<unit_long_image_data, typeof unit_long_image.appFields>, // unit:long-image
+  UnitAppFieldsFit<unit_segment_objects_data, typeof unit_segment_objects.appFields>, // unit:segment-objects
   UnitAppFieldsFit<unit_split_into_layers_data, typeof unit_split_into_layers.appFields>, // unit:split-into-layers
 ]

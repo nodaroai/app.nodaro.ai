@@ -55,6 +55,12 @@ export function sungWords(content: string) {
   return vocalQuotes(content).map(q => q.words)
 }
 
+// Leave single words, abbreviations at the end of a single token and
+// ellipses alone. Only a full stop following a multiword line qualifies.
+function sentenceStop(words: string) {
+  return /[\p{L}\p{N}]\.$/u.test(words) && /[\p{L}\p{N}]\s+[\p{L}\p{N}]/u.test(words)
+}
+
 // If the writer already sang the line, keep it in place. Restore accent
 // marks from the recording's transcription only inside an identified vocal,
 // never in dialogue or unrelated prose containing one of the words.
@@ -64,9 +70,14 @@ function withLyrics(prose: string, lines: string[]) {
   let offset = 0
   let text = ""
   for (const quote of vocalQuotes(prose, true)) {
-    const index = remaining.findIndex(line => key(line) === key(quote.words))
+    const words = key(quote.words)
+    let index = remaining.findIndex(line => key(line) === words)
+    // Match the recorded punctuation first. A writer can also put the
+    // surrounding sentence's comma or full stop inside a vocal quotation.
+    const mark = index < 0 && (words.endsWith(",") || sentenceStop(words)) ? words.slice(-1) : ""
+    if (mark) index = remaining.findIndex(line => key(line) === words.slice(0, -1))
     if (index < 0) continue
-    text += prose.slice(offset, quote.start) + remaining[index]
+    text += prose.slice(offset, quote.start) + remaining[index] + mark
     offset = quote.end
     remaining.splice(index, 1)
   }
@@ -81,14 +92,49 @@ function sungPhrase(prose: string, i: number, retained: { shot: number; end: num
   const first = retained[i]!
   if (first.lyrics.length !== 1 || i + 1 === retained.length) return
   const quotes = vocalQuotes(prose, true).map(q => q.words)
-  let phrase = first.lyrics[0]!
-  for (let j = i + 1; j < retained.length && quotes.some(q => q.startsWith(phrase + " ")); j++) {
+  // Allow a comma at the join only. Match each complete recorded fragment
+  // verbatim, retaining the punctuation the singer's direction already has.
+  const start = first.lyrics[0]!
+  let matching = quotes.filter(q => q.startsWith(start)).map(words => ({ words, pos: start.length }))
+  for (let j = i + 1; j < retained.length && matching.length; j++) {
     const next = retained[j]!
     if (next.end > endMs || next.lyrics.length !== 1 || beats[j]!.lyricChange ||
         shots[next.shot - 2]!.source.keepToSec !== shots[next.shot - 1]!.source.keepFromSec) return
-    phrase += " " + next.lyrics[0]!
-    if (quotes.includes(phrase)) return { phrase, last: j }
+    matching = matching.flatMap(({ words, pos }) => {
+      const comma = words.startsWith(", ", pos) && /[\p{L}\p{N}]/u.test(words[pos - 1] ?? "")
+      const part = (comma ? ", " : " ") + next.lyrics[0]!
+      return words.startsWith(part, pos) ? [{ words, pos: pos + part.length }] : []
+    })
+    const exact = matching.find(q => q.words.length === q.pos)
+    if (exact) return { phrase: exact.words, last: j }
+    const sentence = matching.find(q => q.words.length === q.pos + 1 && sentenceStop(q.words))
+    if (sentence) return { phrase: sentence.words, last: j }
   }
+}
+
+// Some directions count from each shot's start even when the displayed
+// window uses clip time. Label only a clear sequence inside this shot that
+// cannot be on the clip clock. Never convert or round the writer's numbers.
+function usesShotClock(direction: string, from: number, to: number) {
+  if (from <= 0 || to - from <= 0.5) return false
+  const cues = Array.from(direction.matchAll(/\b(?:at|by|around|near)\s+(?:(?:about|roughly|approximately)\s+)?(\d+(?:\.\d+)?)s\b/gi))
+  if (cues.length < 2 || cues.length !== direction.match(/\d+(?:\.\d+)?s\b/gi)?.length) return false
+  // Do not reinterpret dialogue, printed clocks, durations, callbacks or
+  // prose that already specifies its own time origin.
+  const unquoted = direction.replace(/"[^"]*"|“[^”]*”|«[^»]*»|‘[^’]*’|(?:^|\s)'[^']*'(?=\s|$|[,.!?])/g, "")
+  if (unquoted.match(/\d+(?:\.\d+)?s\b/gi)?.length !== cues.length ||
+    /\d+:\d+|\d+(?:\.\d+)?\s*(?:secs?|seconds?|ms)\b/i.test(direction) ||
+    /\b(?:timecodes?|timestamps?|countdown|timer|subtitles?|duration|relative|absolute|offsets?|since|local)\b/i.test(direction) ||
+    /\b(?:replays?|flashbacks?|recalls?|recaps?|repeats?|earlier|previous|prior|previously|from the start|after the cut)\b/i.test(direction) ||
+    /\b(?:into|before) (?:this |the )?(?:shot|clip|scene|cut)\b/i.test(direction)) return false
+  let last = 0
+  for (const cue of cues) {
+    const time = Number(cue[1])
+    // Leave a margin at the boundary for approximate times like "around 5s".
+    if (time <= last || time >= from - 0.5 || time > to - from) return false
+    last = time
+  }
+  return true
 }
 
 type Category = "character" | "location" | "object"
@@ -102,8 +148,9 @@ function actionClause(scene: Scene, categories: Map<string, Category>) {
   if (!actor || actor.index === undefined) return
   const before = text.slice(0, actor.index).trim()
   if (before && !/[,:;.!?]$/.test(before)) return
+  // A time like 0.5s or .5s can precede another action and its required nouns.
   const action = text.slice(actor.index)
-    .split(/\s+(?:as|while|before|until) (?:the )?(?:camera|lens)\b|[.!?;\n]/i, 1)[0]!.trim().replace(/,$/, "")
+    .split(/\s+(?:as|while|before|until) (?:the )?(?:camera|lens)\b|[!?;\n]|\.(?!\d)/i, 1)[0]!.trim().replace(/,$/, "")
   const predicate = action.slice(actor[0].length).trim()
   if (action.length > 320 || !/^(?:[a-z]+ly )?[a-z]{2,}s\b/.test(predicate) ||
       /\b(?:is|was|has|wears|appears|looks like|camera|lens|zoom|lighting|grade|mood|cut to|frame fills)\b/i.test(predicate)) return
@@ -230,9 +277,14 @@ For this single retimed clip set an absolute endMs for every beat, strictly incr
         // A summary can include a reaction that follows the dialogue. Keep
         // it out of the sequence when the writer gives explicit timing.
         const timedSpeech = f.spoken && /\b\d+(?:\.\d+)?s\b/.test(b.direction)
-        const prose = action && !alreadyWritten && timedSpeech
-          ? `Action overview — ${action} Timing — ${[b.opening, b.direction].filter(Boolean).join(" ")}`
-          : [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
+        const relative = combineDescriptions && whole && !!window && !b.actionChange && !b.lyricChange &&
+          !/\d+(?:\.\d+)?s\b/i.test(b.opening + " " + action) && usesShotClock(b.direction, from, to)
+        const timing = relative ? "Timing from the start of this shot — " : ""
+        const inserted = alreadyWritten ? "" : action
+        const prose = inserted && timedSpeech
+          ? `Action overview — ${inserted} ${timing || "Timing — "}${[b.opening, b.direction].filter(Boolean).join(" ")}`
+          : [b.opening, relative && inserted ? "Action overview — " + inserted : inserted, timing + b.direction]
+            .filter(Boolean).join(" ")
         let text = prose
         if (whole && f.lyrics.length && !b.lyricChange && i > sungThrough) {
           const joined = sungPhrase(prose, i, retained, beats, plan.shots, endMs)

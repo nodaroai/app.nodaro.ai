@@ -1,6 +1,6 @@
 ---
-generated_at: 2026-11-27T15:50:40.627Z
-generated_from: 4162b88591
+generated_at: 2026-12-22T18:12:55.523Z
+generated_from: 29536625ce
 ---
 
 # Nodaro Workflow Editor — General Patterns
@@ -212,6 +212,7 @@ Call `get_node_skill(<type>)` for the full schema of any node type:
 - `scene` — Scene
 - `scene-count` — Scene Count
 - `schedule-trigger` — Schedule Trigger
+- `segment-objects` — Segment Objects
 - `selector` — Selector
 - `setting` — Setting
 - `shot-cuts` — Shot Cuts

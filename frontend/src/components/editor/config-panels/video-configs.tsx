@@ -135,7 +135,7 @@ import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
 import { klingPreviewOffered } from "@/lib/surface-availability"
-import { routeChoiceRowLock, routeSoundSwitch } from "@/lib/route-choice-options"
+import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinishRowLock } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
@@ -2603,9 +2603,11 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {/* The sizes its draft is finished at, from the catalog (`videoUpscaleResolutionsFor`). */}
+              {/* The sizes its draft is finished at, from the catalog (`videoUpscaleResolutionsFor`);
+                  4K withheld where the route that makes this deployment's drafts does not finish
+                  them at 4K (decided 2026-12-22): left out, or kept greyed on a node that holds it. */}
               {videoUpscaleResolutionsFor(provider).map((r) => (
-                <SelectItem key={r} value={r}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</SelectItem>
+                <LockableSelectItem key={r} value={r} locked={seedanceDraftFinishRowLock(r, data.targetResolution, t("routeChoice.unavailable"))}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</LockableSelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -4349,8 +4351,9 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
-              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
-              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: sendsPicture })}
+              // A declared edit or extend keeps its clip's shape: that rule is a generation's (decided 2026-12-22).
+              options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
+              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
               disabled={taskTypeLock !== undefined}
             />

@@ -1166,7 +1166,10 @@ export class NodesResource {
    * `"split-into-layers"` takes the body `client.media.splitIntoLayers` takes
    * (`SplitIntoLayersInput`), and its `reserve` is the hold: `maxLayers` + 1
    * images at the size's price (Nano Banana 3: `numLayers`, else the number of
-   * `layerPrompts`, else 10 images at the resolution's price).
+   * `layerPrompts`, else 10 images at the resolution's price);
+   * `"segment-objects"` takes the body `client.media.segmentObjects` takes
+   * (`SegmentObjectsInput`), and its `reserve` is the hold: one cutout per
+   * name (6 with a marked image alone) at the resolution's price.
    *
    * @param type    Node type slug, as for {@link run}.
    * @param params  The run body.

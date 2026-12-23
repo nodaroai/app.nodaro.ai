@@ -23,6 +23,7 @@ import { shortenLabel } from "./strip-label"
 import { draftLockedResolutions, getQuickConfigs } from "./node-quick-configs"
 import type { GenerateVideoNodeData } from "@/types/nodes"
 import { offersVideoResolution, wiredVideoFrames, wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
+import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
 
 /**
  * Single source for the generate-video run-strip derivation: model / aspect /
@@ -87,8 +88,12 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // Whether the run sends a picture (a start or end frame, or a reference
   // image): a ratio the model renders only from one (Seedance 2.6's
   // "Adaptive", decided 2026-12-21) is offered only then, and a held one shows
-  // the ratio a run with none renders (never rewritten).
-  const sendsPicture = useWorkflowStore((s) => wiredVideoSendsPicture(nodeId, s.edges ?? []))
+  // the ratio a run with none renders (never rewritten). A run that declares
+  // an edit or an extend keeps its clip's shape: that rule is a generation's
+  // (decided 2026-12-22), so it is not applied to one (as the config panel).
+  const wiredPicture = useWorkflowStore((s) => wiredVideoSendsPicture(nodeId, s.edges ?? []))
+  const taskTypeAsRun = useSeedanceTaskTypeAsRun(nodeId, currentProvider, data.duration as number | string | undefined, data as Record<string, unknown>)
+  const sendsPicture = taskTypeAsRun.taskType === "edit" || taskTypeAsRun.taskType === "extend" ? undefined : wiredPicture
   const pictureRatios = useMemo(
     () => getAspectRatiosForVideoModel(currentProvider).filter((o) => pictureOnlyAspectRatioAt(currentProvider, o.value, sendsPicture) === o.value),
     [currentProvider, sendsPicture],

@@ -1,6 +1,8 @@
 "use client"
 
 import { ImageSetField } from "./image-set-field"
+import { MaskedEditNote } from "./masked-edit-note"
+import { nodeIsMasked } from "@nodaro/shared/workflow"
 import { nodeAspectRatio } from "@nodaro/shared/nodes"
 import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
 import { useLocalizedCatalog } from "@/hooks/use-localized-entry"
@@ -1751,6 +1753,7 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
               </button>
             )}
             <p className="text-[11px] text-muted-foreground">{t("imgcfg.maskHint")}</p>
+            <MaskedEditNote provider={currentProvider} masked={nodeIsMasked(nodeId ?? "", data as Record<string, unknown>, edges)} />
           </div>
           {sourceImageUrl && (
             <Suspense fallback={null}>

@@ -51,9 +51,18 @@ the default provider unless the alternate route is chosen for it.
   others were refused.
 - **Follow-ups stay on their route.** A Seedance 2.5 draft is finalized on
   the provider that made it, at 1080p or 4K. A draft the alternate route
-  made is finalized at 4K only where the route finishes its drafts at 4K;
-  elsewhere a 4K finish is refused before anything is held (a choice not
-  offered), never sent at 1080p or to the default provider.
+  made is finalized on the route, at 4K too where the route finishes its
+  drafts at 4K. A 4K finish renders far longer than other runs (a 4 s
+  draft's took about eight and a half minutes; a 30 s draft's is estimated
+  from that one measurement at about an hour, not yet measured), so its run
+  is read for up to 100 minutes
+  from the start of its render, whichever attempt of the job is reading,
+  and its workflow node's time limits grow to match. Where the route does
+  not finish its drafts at 4K, a 4K finish is refused before anything is
+  held (a choice not offered), never sent at 1080p or to the default
+  provider, and where this deployment's Seedance 2.5 drafts are made on
+  such a route the editor leaves the 4K finish out
+  (`models.seedanceDraftFinish4k` of `GET /v1/surface/availability`).
 
 ## MAGI-2 on the alternate route
 
