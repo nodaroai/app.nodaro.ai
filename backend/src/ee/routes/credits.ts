@@ -314,7 +314,11 @@ export async function creditsRoutes(app: FastifyInstance) {
     // cannot differ and a unit change reaches the next read.
     const cached = externalWalletActive() ? null : getCachedBalance(userId)
     if (cached) {
-      return { data: withBalanceDisplay(cached as UserBalance, userId) }
+      const previous = cached as UserBalance
+      if (!previous.freeGrantState && !previous.welcomeOffer || await signupGrantsEnabled()) {
+        return { data: withBalanceDisplay(previous, userId) }
+      }
+      invalidateBalanceCache(userId)
     }
 
     try {

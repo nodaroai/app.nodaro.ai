@@ -301,6 +301,7 @@ export interface AppSettings {
    */
   metered_sweep_return_unknown_cost?: boolean
   signup_grant_enabled?: boolean
+  signup_grant_monthly_limit?: number
   /**
    * Which route each routable video model takes, per service
    * (video-route-policy.ts). Absent / null = never saved: every model on the
@@ -636,6 +637,12 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === videoRoutePriceFactorsKey()) {
       settings.video_route_price_factors = parseVideoRoutePriceFactors(row.value)
+      continue
+    }
+    if (row.key === "signup_grant_monthly_limit") {
+      if (row.value !== "unlimited") {
+        settings.signup_grant_monthly_limit = Number.isSafeInteger(row.value) && row.value >= 0 ? row.value : 0
+      }
       continue
     }
     if (row.key === "signup_grant_enabled") {

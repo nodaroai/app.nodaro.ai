@@ -235,10 +235,10 @@ describe("selfServe:false — the users may not buy", () => {
 // ---------------------------------------------------------------------------
 
 describe("GET /v1/billing/plans follows checkout's rule", () => {
-  it("mainline: everyone, cached publicly as before", async () => {
+  it("mainline: everyone, without caching a live offer", async () => {
     const res = await app.inject({ method: "GET", url: "/v1/billing/plans" })
     expect(res.statusCode).toBe(200)
-    expect(res.headers["cache-control"]).toBe("public, max-age=300")
+    expect(res.headers["cache-control"]).toBe("no-store")
   })
 
   it("every answer varies by Authorization: who asks can change it, whatever host reaches the route", async () => {

@@ -10,6 +10,19 @@ first-purchase bonuses. It leaves existing balances and purchases intact.
 Eligible accounts, including those created during the pause, can claim once
 the offer resumes. The email opt-in setting is saved separately.
 
+### Monthly limit
+
+**Monthly signup credit limit** sets the total across all accounts. A blank
+field means unlimited. The counter includes automatic, welcome and first-purchase
+credits already issued this month, even before you set the limit. Taking
+credits back does not restore room. Existing balances are unaffected.
+
+If the next full grant would exceed the budget, the offer pauses. With a limit
+of 1,000 credits<!-- credits: n/a -->, three full grants of 300 credits<!-- credits: n/a -->
+leave 100 credits<!-- credits: n/a --> unused. No partial grants are made.
+The counter resets at midnight on the first of each month in Israel. A manual
+pause stays in effect until you turn the switch back on.
+
 ## When the welcome offer is on
 
 While a deployment has the welcome offer switched on, the grant waits for

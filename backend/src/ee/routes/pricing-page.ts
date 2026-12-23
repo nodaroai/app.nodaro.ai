@@ -81,7 +81,7 @@ export async function pricingPageRoutes(app: FastifyInstance): Promise<void> {
     }
     const read = await readPricingPage()
     if (!read.ok) return reply.status(503).header("Cache-Control", "no-store").send({ error: { code: read.code, message: FAILURES[read.code] } })
-    const cache = runtimeSurfaceProfile().billing.selfServe ? "public, max-age=60" : "private, max-age=60"
+    const cache = runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=60"
     const body = encodedOf(read.page)
     reply.header("Cache-Control", cache).type("application/json; charset=utf-8")
     if (takesGzip(req.headers["accept-encoding"])) return reply.header("Content-Encoding", "gzip").send(body.gzip)

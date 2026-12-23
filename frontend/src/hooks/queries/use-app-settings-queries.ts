@@ -30,6 +30,8 @@ export interface AppSettings {
   readonly consent_text?: string
   readonly consent_version?: number
   readonly signup_grant_enabled?: boolean
+  readonly signup_grant_monthly_limit?: number
+  readonly signupCreditBudget?: { monthStart: string; issued: number; grant: number }
   /** Welcome credits opt-in switch (Cloud-only). Absent on non-cloud. */
   readonly welcome_offer_enabled?: boolean
   /** Free credits per organisation (Cloud-only): other accounts a company domain may hold, and extra public mail providers. */

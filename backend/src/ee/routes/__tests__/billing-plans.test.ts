@@ -196,9 +196,9 @@ describe("GET /v1/billing/plans — public", () => {
     expect(packs).toEqual([...packs].sort((a, b) => a - b))
   })
 
-  it("is cacheable by anyone: it is the same answer for every caller", async () => {
+  it("does not cache an offer past its monthly limit", async () => {
     const res = await getPlans()
-    expect(res.headers["cache-control"]).toBe("public, max-age=300")
+    expect(res.headers["cache-control"]).toBe("no-store")
   })
 
   it("names each plan after its id", async () => {
