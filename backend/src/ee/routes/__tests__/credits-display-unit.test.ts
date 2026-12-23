@@ -29,6 +29,11 @@ const h = vi.hoisted(() => ({
   state: { payerActive: false, payerId: null as string | null, wallet: false },
 }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/lib/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../lib/config.js")>()
   return {

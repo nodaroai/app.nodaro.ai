@@ -1,4 +1,5 @@
-import { getAppSettings, settingsReadFailed } from "../../lib/app-settings.js"
+import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
+import { getAppSettings } from "../../lib/app-settings.js"
 import { deploymentPayerActive } from "../../lib/deployment-payer.js"
 
 /**
