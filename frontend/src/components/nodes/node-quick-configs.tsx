@@ -112,9 +112,11 @@ import {
   videoDurationsAt,
   videoAspectRatioThatRenders,
   pictureOnlyAspectRatioAt,
+  isAutoVideoDuration,
 } from "@nodaro/shared/model-catalog"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
+import { seedanceClipKeptInGraph, type SeedanceClipKept } from "@/lib/seedance-task-type"
 import { hdrResolutionOptions, staleVideoHdrPatch, videoHdrSnap } from "@/lib/generate-video-provider-snap"
 import { SHEET_TYPES, SHEET_SKINS, type SheetType, type SheetSkin } from "@nodaro/shared/entities"
 import { SCENE3D_LIMITS } from "@nodaro/shared/scene3d"
@@ -217,6 +219,11 @@ export interface QuickConfigControl {
    *  written: the node keeps what it holds, so wiring a picture brings it back.
    *  Returns the value as given where the run makes it as held. */
   readonly shown?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string
+  /** Why the run itself fixes this setting right now (a Seedance edit keeps
+   *  its clip's shape and length), already localized; undefined while it does
+   *  not. The control then shows the value the run takes (`shown`), fixed,
+   *  with the reason on hover. Never written: the node keeps what it holds. */
+  readonly fixedReason?: (data: Record<string, unknown>, ctx?: QuickConfigContext) => string | undefined
   /** Values a stored node may carry that the menu no longer OFFERS: a retired
    *  LLM model, which still runs (on the model that answers it) unless nothing
    *  serves it any more, or a model retired from Lip Sync; a run of one that is
@@ -469,6 +476,18 @@ export function quickConfigSnapWrite(control: QuickConfigControl, next: string):
 export function quickConfigOptionValue(control: QuickConfigControl, v: string): unknown {
   return control.write ? control.write(v)[control.field] : coerceQuickConfigValue(control, v)
 }
+
+/** A Generate Video node's ratio and length while its run's Edit or Extend
+ *  holds (`seedanceClipKept`), read from the graph the strip sees; undefined
+ *  without one (an app card: the wiring is not known). */
+const generateVideoClipKept = (data: Record<string, unknown>, ctx: QuickConfigContext | undefined): SeedanceClipKept | undefined =>
+  ctx
+    ? seedanceClipKeptInGraph({ nodeId: ctx.nodeId, provider: typeof data.provider === "string" ? data.provider : "seedance-2-fast", data, nodes: ctx.nodes, edges: ctx.edges })
+    : undefined
+
+/** Why such a run fixes the setting: the config panel's own note. */
+const clipKeptReason = (kept: SeedanceClipKept | undefined): string | undefined =>
+  kept ? tx(kept.taskType === "edit" ? "vidcfg.seedanceTaskTypeEditLocked" : "vidcfg.seedanceTaskTypeExtendLocked") : undefined
 
 /**
  * Greys the options the free-credit video limits would refuse (the account
@@ -1248,17 +1267,23 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       // (Seedance 2.6's "Adaptive", decided 2026-12-21) is offered only while
       // one is wired, where the strip sees the wires (`readsWires`); with none
       // a held one shows the ratio the run makes (16:9), and is kept.
+      // A run whose Edit or Extend holds keeps its clip's shape (decided
+      // 2026-12-22): the picture rule is a generation's, so the menu lists
+      // "Adaptive" and the control shows it, fixed, as the config panel does.
       readsWires: true,
       options: (data, ctx) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
         return getAspectRatiosForVideoRun(provider, {
           resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider),
           framed: false,
-          pictured: ctx ? wiredVideoSendsPicture(ctx.nodeId, ctx.edges) : undefined,
+          pictured: ctx && !generateVideoClipKept(data, ctx) ? wiredVideoSendsPicture(ctx.nodeId, ctx.edges) : undefined,
         })
       },
+      fixedReason: (data, ctx) => clipKeptReason(generateVideoClipKept(data, ctx)),
       shown: (value, data, ctx) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
+        const kept = generateVideoClipKept(data, ctx)
+        if (kept) return kept.aspectRatio
         const held = value || defaultVideoAspectRatio(provider)
         const made = pictureOnlyAspectRatioAt(provider, held, ctx ? wiredVideoSendsPicture(ctx.nodeId, ctx.edges) : undefined)
         return made !== held ? made : value
@@ -1275,7 +1300,11 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       ariaLabel: tx("field.duration"),
       icon: Clock,
       numeric: true,
-      options: (data) => {
+      // An edit runs at its clip's own length (Auto), whatever the node holds:
+      // shown, fixed, as the config panel does (where the menu lists no Auto,
+      // Seedance 2.6 Flash's, it is added for the fixed control to name).
+      readsWires: true,
+      options: (data, ctx) => {
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
         // A model whose long clips render only at some resolutions and frame
         // rates (catalog `longClipLimit`, LTX 2.5 Fast) offers only the lengths
@@ -1283,12 +1312,23 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
         const offered = getModel(provider)?.longClipLimit
           ? videoDurationsAt(provider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), fps: data.fps })
           : undefined
-        return withFreeVideoLocks(
+        const listed = withFreeVideoLocks(
           getDurationsForVideoModel(provider)
             .filter((o) => !offered || offered.includes(o.value))
             .map((o) => ({ value: String(o.value), label: o.label })),
           (v, limits) => lockedVideoDuration(limits, provider, Number(v)),
         )
+        const kept = generateVideoClipKept(data, ctx)?.duration
+        if (kept === undefined || listed.some((o) => o.value === String(kept))) return listed
+        return [...listed, { value: String(kept), label: isAutoVideoDuration(kept) ? tx("vidcfg.durationAuto") : `${kept}s` }]
+      },
+      fixedReason: (data, ctx) => {
+        const kept = generateVideoClipKept(data, ctx)
+        return kept?.duration !== undefined ? clipKeptReason(kept) : undefined
+      },
+      shown: (value, data, ctx) => {
+        const kept = generateVideoClipKept(data, ctx)?.duration
+        return kept !== undefined ? String(kept) : value
       },
       // On such a model a stored length past the limit moves to the NEAREST one
       // it renders there (16 s at 1440p → 10 s), the server's own move; every
@@ -1863,6 +1903,7 @@ function QuickSelect({
   const heldValue = value !== "" && value != null ? value : (control.defaultFor?.(data) ?? control.defaultValue ?? "")
   // What the run makes of it, where that differs (`shown`): displayed, never written.
   const effectiveValue = control.shown ? control.shown(heldValue, data, ctx) : heldValue
+  const fixedReason = control.fixedReason?.(data, ctx)
 
   // Fail-safe (mirrors the config panels' provider-change snap; valid set is
   // single-sourced from model-options): if the current provider invalidated
@@ -1925,9 +1966,9 @@ function QuickSelect({
               writeValue(v)
             }}
             onOpenChange={onOpenChange}
-            disabled={disabled || wiredFrom !== undefined}
+            disabled={disabled || wiredFrom !== undefined || fixedReason !== undefined}
           >
-            <SelectTrigger className={ghostTriggerClass} aria-label={control.ariaLabel} title={wiredFrom !== undefined ? t("node.fromSource", { source: wiredFrom }) : control.ariaLabel}>
+            <SelectTrigger className={ghostTriggerClass} aria-label={control.ariaLabel} title={wiredFrom !== undefined ? t("node.fromSource", { source: wiredFrom }) : fixedReason ?? control.ariaLabel}>
               {Icon && <Icon />}
               <SelectValue placeholder={shownLabel}>{shownLabel}</SelectValue>
             </SelectTrigger>

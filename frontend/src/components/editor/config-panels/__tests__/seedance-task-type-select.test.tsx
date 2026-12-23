@@ -108,7 +108,7 @@ describe("task type predicates", () => {
       seedanceTaskTypePanelState({
         provider: opts.provider ?? "seedance-2-5", value, hasReferenceVideo: opts.hasReferenceVideo ?? true,
         referenceVideoCount: opts.referenceVideoCount ?? (opts.hasReferenceVideo === false ? 0 : 1),
-        asRun: { taskType: asRun.taskType, duration: asRun.duration ?? 5 },
+        asRun: { taskType: asRun.taskType, duration: asRun.duration ?? 5, aspectRatio: undefined },
       })
     expect(state("edit", { taskType: "edit", duration: -1 })).toStrictEqual({ lock: "edit", note: "edit" })
     expect(state("extend", { taskType: "extend", duration: 8 })).toStrictEqual({ lock: "extend", note: "extend" })

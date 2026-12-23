@@ -43,7 +43,7 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 - **The shape follows the photo.** With a mask the edit always runs at Auto, keeping the photo's shape, whatever Aspect Ratio is set. The size set (1K, 2K, 4K or 8K) is kept, and so is its price.
 - **No background setting with a mask.** A Transparent or Opaque background is not sent with a mask (the API and MCP answers name it in their adjustments); the settings panel says so under the mask.
 - **No video with a mask.** Nano Banana 3 takes a video reference or a mask, not both: a run with both is refused before anything is charged.
-- **Up to 13 images with a mask**, the photo included (14 without one). A run with more is refused before anything is charged, saying how many to remove, here and in a workflow run alike.
+- **Up to 13 images with a mask**, the photo included (14 without one). A run with more is refused before anything is charged, saying how many to remove, here and in a workflow run alike. The node's Image input counts what the run sends: the photo and the images wired in, the node's own reference image, its attached characters and images, and every image a wired character or location adds. It marks the connections past the limit as refused; when one connection sends several images, the mark falls after the number of connections that fit.
 - **A mask costs nothing extra:** the edit is priced as the same edit without one, and the mask is not counted as an input image.
 - **Runs on its default provider only.** A masked Nano Banana 3 edit is never sent through an alternate route.
 - The result is the image the model returns: unlike GPT Image 2.6, nothing is pasted back outside the mask.

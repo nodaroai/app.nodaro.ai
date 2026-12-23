@@ -27,7 +27,7 @@
  * editor prices with until that quote is in.
  */
 import { listedSeedanceTaskType } from "@nodaro/shared/models"
-import { seedanceTaskTypeAsRun, wiredReferenceVideoSec } from "@nodaro/render-rules"
+import { seedanceTaskTypeAsRun, wiredReferenceVideoSec, type SeedanceTaskTypeAsRun } from "@nodaro/render-rules"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /**
@@ -94,4 +94,60 @@ export function wiredReferenceVideoSecKey(
 export function referenceVideoSecOfKey(key: string): Array<number | undefined> {
   const parsed = JSON.parse(key) as Array<number | null>
   return parsed.map((sec) => (typeof sec === "number" ? sec : undefined))
+}
+
+/**
+ * What a video generation node SHOWS for its ratio and length while its run's
+ * Edit or Extend holds ({@link seedanceTaskTypeAsRun}): an edit runs in its
+ * clip's own shape and at its clip's own length (Auto), an extend in its clip's
+ * shape at a length the node still sets. Display only — the stored values are
+ * kept, and the run moves them — so the config panel and both run strips show
+ * these values, fixed, and say why (the panel's note under "Use the reference
+ * video as"). Undefined while neither holds: the controls show what the node
+ * holds and stay editable.
+ */
+export interface SeedanceClipKept {
+  readonly taskType: "edit" | "extend"
+  /** The ratio the run is sent at: the clip's own shape. */
+  readonly aspectRatio: string
+  /** The length an edit runs at (Auto: the clip's own); undefined on an extend, whose length the node sets. */
+  readonly duration: number | undefined
+}
+
+export function seedanceClipKept(asRun: SeedanceTaskTypeAsRun): SeedanceClipKept | undefined {
+  if ((asRun.taskType !== "edit" && asRun.taskType !== "extend") || asRun.aspectRatio === undefined) return undefined
+  const length = typeof asRun.duration === "string" ? parseInt(asRun.duration, 10) : asRun.duration
+  return {
+    taskType: asRun.taskType,
+    aspectRatio: asRun.aspectRatio,
+    duration: asRun.taskType === "edit" && typeof length === "number" && !Number.isNaN(length) ? length : undefined,
+  }
+}
+
+/**
+ * {@link seedanceClipKept} for a node in a graph (the clips wired into it, as
+ * the node's price reads them). A node without the setting reads no graph.
+ */
+export function seedanceClipKeptInGraph(args: {
+  readonly nodeId: string
+  readonly provider: string
+  readonly data: Readonly<Record<string, unknown>>
+  readonly nodes: ReadonlyArray<WorkflowNode>
+  readonly edges: ReadonlyArray<WorkflowEdge>
+}): SeedanceClipKept | undefined {
+  const { provider, data } = args
+  if (listedSeedanceTaskType(provider, data.referenceTaskType) === undefined) return undefined
+  const duration = typeof data.duration === "number" || typeof data.duration === "string" ? data.duration : undefined
+  const referenceVideoSec = wiredReferenceVideoSec(args.nodeId, args.nodes, args.edges)
+  return seedanceClipKept(seedanceTaskTypeAsRun({ provider, duration, data, referenceVideoSec }))
+}
+
+/**
+ * A fixed length menu's entries with the length the run takes added where the
+ * menu does not list it (Seedance 2.6 Flash lists no Auto: it takes Auto on an
+ * edit alone), so the fixed control can name it. The added entry is never
+ * picked: the control is fixed while it shows.
+ */
+export function withShownDuration(offered: readonly number[], shown: number | undefined): readonly number[] {
+  return shown === undefined || offered.includes(shown) ? offered : [...offered, shown]
 }

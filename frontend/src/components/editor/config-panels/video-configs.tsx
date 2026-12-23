@@ -91,6 +91,7 @@ import { ModelDescriptionHint } from "./model-description-hint"
 import { ModelSelectOption } from "./model-select-option"
 import { SeedanceDraftToggle, SeedanceDraftResolutionHint, isSeedanceDraftOn, hasStaleSeedanceDraft } from "./seedance-draft-toggle"
 import { SeedanceTaskTypeSelect, SeedanceExtendAutoLengthHint, seedanceTaskTypePanelState, hasStaleSeedanceTaskType } from "./seedance-task-type-select"
+import { seedanceClipKept, withShownDuration } from "@/lib/seedance-task-type"
 import { useWiredSettingField } from "./wired-settings-context"
 import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
 import { generateVideoProviderSnap, hdrResolutionOptions, videoHdrSnap } from "@/lib/generate-video-provider-snap"
@@ -3610,6 +3611,10 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     asRun: taskTypeAsRun,
   })
   const taskTypeLock = taskTypeState.lock
+  // The ratio and length the fixed controls show while the run's Edit or
+  // Extend holds: the run's own (the clip's shape; an edit's Auto length),
+  // never the stored values the run moves.
+  const clipKept = taskTypeLock ? seedanceClipKept(taskTypeAsRun) : undefined
   // A size the model renders a new clip at but never edits at (HappyWan Prime's
   // 4K, decided 2026-12-19): with "The video to edit" set and a clip connected
   // the menu leaves it out, and a stored one moves to the largest size an edit
@@ -4086,13 +4091,15 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration as number) ? data.duration : allowedDurations[0])}
+            // An edit runs at its clip's own length (Auto), whatever the node
+            // holds: the fixed select shows that, never the stored length.
+            value={String(clipKept?.duration ?? (allowedDurations.includes(data.duration as number) ? data.duration : allowedDurations[0]))}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
             disabled={(isGeminiOmni && connectedRefVideos.length > 0) || taskTypeLock === "edit"}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {allowedDurations.map((d) => (
+              {withShownDuration(allowedDurations, clipKept?.duration).map((d) => (
                 <LockableSelectItem key={d} value={String(d)} locked={freeDurLock(String(d))}>{isAutoVideoDuration(d) ? t("vidcfg.durationAuto") : t("vidcfg.nSeconds", { n: d })}</LockableSelectItem>
               ))}
             </SelectContent>
@@ -4112,9 +4119,13 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       {isGeminiOmni && connectedRefVideos.length > 0 && (
         <p className="text-[11px] text-muted-foreground">{t("vidcfg.durationAutoFromClip")}</p>
       )}
+      {/* Read from the length the select shows: an edit runs at Auto
+          whatever the node holds, so its Auto line shows where the model
+          offers Auto (Seedance 2.5, not 2.6 Flash, whose edit is not held
+          and refunded that way). */}
       {extendAutoSeconds !== undefined ? (
         <SeedanceExtendAutoLengthHint seconds={extendAutoSeconds} />
-      ) : isAutoVideoDuration(data.duration) && allowedDurations?.includes(data.duration as number) && (
+      ) : isAutoVideoDuration(clipKept?.duration ?? data.duration) && allowedDurations?.includes((clipKept?.duration ?? data.duration) as number) && (
         <p className="text-[11px] text-muted-foreground">{t("vidcfg.durationAutoHint")}</p>
       )}
       {!drivingAudioRun && allowedDurations && allowedDurations.length === 1 && (
@@ -4364,7 +4375,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
               // A declared edit or extend keeps its clip's shape: that rule is a generation's (decided 2026-12-22).
               options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
-              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
+              // While it holds, the fixed menu shows the shape the run keeps (the clip's), never the stored ratio.
+              value={clipKept?.aspectRatio ?? videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
               disabled={taskTypeLock !== undefined}
             />
@@ -4474,10 +4486,18 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames })}
-              value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
+              // A HappyWan edit keeps its clip's shape (it runs at "adaptive",
+              // `resolveSeedanceTaskType`): shown fixed, as Seedance's is.
+              value={clipKept?.aspectRatio ?? ((data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider))}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
+              disabled={taskTypeLock !== undefined}
             />
           </MappableField>
+          {/* This block shows no task-type select, so the line under Seedance's
+              select that says why the ratio and length are fixed is said here. */}
+          {taskTypeLock === "edit" && (
+            <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.seedanceTaskTypeEditLocked")}</p>
+          )}
           {videoTakesHdr(currentProvider) && !editsClip && (
             <div className="space-y-1">
               <div className="flex items-center gap-2 px-1">

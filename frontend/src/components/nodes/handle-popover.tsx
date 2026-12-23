@@ -35,7 +35,9 @@ import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isTileGridPickerType } from "@/lib/picker-handles"
 import { Workflow } from "lucide-react"
 import type { ReactNode } from "react"
-import { NODE_DEF_MAP, type WorkflowNode } from "@/types/nodes"
+import { NODE_DEF_MAP, type WorkflowNode, type WorkflowEdge } from "@/types/nodes"
+import type { CharacterDef } from "@nodaro/shared/types"
+import { modifyImageSentImages } from "@/components/editor/workflow-editor/modify-image-sent-images"
 import { cn } from "@/lib/utils"
 import { audioReferencesLabel } from "@/lib/audio-reference-handles"
 import { useT } from "@/lib/i18n"
@@ -131,6 +133,9 @@ export function HandlePopover({
   const setHoveredEdgeId = useWorkflowStore((s) => s.setHoveredEdgeId)
   const reorderHandleEdges = useWorkflowStore((s) => s.reorderHandleEdges)
   const disconnectAllHandleEdges = useWorkflowStore((s) => s.disconnectAllHandleEdges)
+  const characterDefinitions = useWorkflowStore((s) => s.characterDefinitions)
+  const userPromptTemplates = useWorkflowStore((s) => s.userPromptTemplates)
+  const flowPromptTemplates = useWorkflowStore((s) => s.flowPromptTemplates)
   // Roving tabindex for sortable grips. When a user keyboard-reorders a
   // row, focus stays on the moved grip (React preserves DOM via key=
   // edgeId) — we move the tab-stop with it instead of having it return
@@ -497,7 +502,25 @@ export function HandlePopover({
   // the cap fn only applies it for the folding families.
   // The limit of the model the node RUNS: a Provider wired into its Settings
   // input sets it, so the caps follow that model rather than the stored one.
-  const consumerAsRun = consumerNode ? withWiredSettings(consumerNode as WorkflowNode, nodes, edges) : undefined
+  // Memoized on the graph: for a node that takes wired settings
+  // `withWiredSettings` returns a new object on every call, and the Modify
+  // Image count below (the whole request assembly) keys on it, so it reruns
+  // only when the graph changes, never on a plain re-render. React Flow's
+  // `getNode` returns the node object itself, which changes with the graph.
+  const consumerAsRun = useMemo(
+    () => (consumerNode ? withWiredSettings(consumerNode as WorkflowNode, nodes, edges) : undefined),
+    [consumerNode, nodes, edges],
+  )
+  const consumerMasked = consumerAsRun ? nodeIsMasked(nodeId, consumerAsRun.data as Record<string, unknown>, edges) : false
+  // Modify Image's image input with a mask: the images its run sends beyond
+  // one per row, read from the run's own request (the shared assembly), so an
+  // attached character or the several images of a wired Character count as
+  // the route counts them. Only computed while the popover is open on it.
+  const imagesBesideRows = useMemo(() => {
+    if (direction !== "target" || handleId !== "image" || consumerAsRun?.type !== "modify-image" || !consumerMasked) return undefined
+    const sent = modifyImageSentImages(consumerAsRun, nodes as WorkflowNode[], edges as WorkflowEdge[], characterDefinitions as readonly CharacterDef[], { userPromptTemplates, flowPromptTemplates })
+    return sent - enriched.length
+  }, [direction, handleId, consumerAsRun, consumerMasked, nodes, edges, characterDefinitions, userPromptTemplates, flowPromptTemplates, enriched.length])
   const handleLimit = direction === "target"
     ? getHandleConnectionLimit(consumerAsRun, handleId, {
         seedance2ImagePoolConsumed:
@@ -505,7 +528,8 @@ export function HandlePopover({
             ? seedance2ImagePoolSlotsConsumed(edges, nodeId)
             : 0,
         ...(handleId === "imageReferences" ? { wiredEndFrames: wiredEndFrames(edges, nodeId) } : {}),
-        ...(consumerAsRun ? { masked: nodeIsMasked(nodeId, consumerAsRun.data as Record<string, unknown>, edges) } : {}),
+        ...(consumerAsRun ? { masked: consumerMasked } : {}),
+        ...(imagesBesideRows !== undefined ? { imagesBesideRows } : {}),
       })
     : null
   const overflowFrom = handleLimit && enriched.length > handleLimit.limit ? handleLimit.limit : null

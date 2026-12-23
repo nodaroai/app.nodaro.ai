@@ -6,6 +6,7 @@ import {
   buildAppliedConfigPatch,
   selectSettings,
   useResultGenerationSettings,
+  useResultJobInput,
   type ResultGenerationSettings,
 } from "@/hooks/use-result-generation-settings"
 import type { Job } from "@/lib/api"
@@ -236,5 +237,27 @@ describe("useResultGenerationSettings — backend-id guard", () => {
     await waitFor(() =>
       expect(mockGetJobStatus).toHaveBeenCalledWith("f96a99d2-bc45-4bc5-8196-cd7927ff845b"),
     )
+  })
+})
+
+describe("useResultJobInput — one reading of the job that made a result", () => {
+  beforeEach(() => vi.clearAllMocks())
+  const JOB = "f96a99d2-bc45-4bc5-8196-cd7927ff845b"
+  const namesOf = (input: Readonly<Record<string, unknown>>) => input.objects as string[] | undefined
+
+  it("reads the job's recorded input through the caller's select", async () => {
+    mockGetJobStatus.mockResolvedValue({ input_data: { objects: ["the mug", "the laptop"] } } as unknown as Job)
+    const { result } = renderHook(() => useResultJobInput(JOB, namesOf), { wrapper })
+    await waitFor(() => expect(result.current).toEqual(["the mug", "the laptop"]))
+    expect(mockGetJobStatus).toHaveBeenCalledWith(JOB)
+  })
+
+  it("is undefined, and asks nothing, for a synthetic or missing job id", async () => {
+    for (const id of ["image-edit-1781549390289", undefined]) {
+      const { result } = renderHook(() => useResultJobInput(id, namesOf), { wrapper })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(result.current).toBeUndefined()
+    }
+    expect(mockGetJobStatus).not.toHaveBeenCalled()
   })
 })

@@ -14,13 +14,13 @@
  * payload builder and the config panel, so the three cannot drift.
  */
 
-import { describe, it, expect, vi } from "vitest"
+import { afterEach, describe, it, expect, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
 
-const store = vi.hoisted(() => ({ updateNodeData: vi.fn(), edges: [] as Array<{ id: string; source: string; target: string; targetHandle: string }> }))
+const store = vi.hoisted(() => ({ updateNodeData: vi.fn(), nodes: [] as Array<Record<string, unknown>>, edges: [] as Array<{ id: string; source: string; target: string; targetHandle: string; sourceHandle?: string }> }))
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ updateNodeData: store.updateNodeData, runSingleNode: () => {}, edges: store.edges }),
+    selector({ updateNodeData: store.updateNodeData, runSingleNode: () => {}, nodes: store.nodes, edges: store.edges }),
 }))
 
 import { useGenerateVideoStripModel } from "../use-generate-video-strip-model"
@@ -208,5 +208,56 @@ describe("useGenerateVideoStripModel — a size picked beside HDR", () => {
     store.updateNodeData.mockClear()
     strip({ provider: "happywan-prime", resolution: "4k" }).onResolutionChange("1080p")
     expect(store.updateNodeData).toHaveBeenCalledWith("n1", { resolution: "1080p" })
+  })
+})
+
+/**
+ * A declared Edit that holds runs in its clip's own shape and at its clip's own
+ * length (decided 2026-12-22): the strip shows that, fixed with the config
+ * panel's reason, where it showed the stored (or default 16:9) ratio and the
+ * stored length the run does not use. Nothing is written.
+ */
+describe("useGenerateVideoStripModel — a declared edit shows the clip's shape and length", () => {
+  const CLIP = "https://cdn.example/clip.mp4"
+  const wireClip = (sec: number) => {
+    store.nodes = [{ id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip", url: CLIP, generatedResults: [{ url: CLIP, duration: sec }] } }]
+    store.edges = [{ id: "e-clip", source: "clip", target: "n1", sourceHandle: "video", targetHandle: "videoReferences" }]
+  }
+  afterEach(() => {
+    store.nodes = []
+    store.edges = []
+  })
+  const EDIT_LINE = "Edit keeps the video's own shape and length."
+
+  it("Seedance 2.6 Flash edit with a 6 s clip: Adaptive and Auto, both fixed, nothing written", () => {
+    wireClip(6)
+    store.updateNodeData.mockClear()
+    for (const held of [{ aspectRatio: "16:9", duration: 8 }, {}]) {
+      const s = strip({ provider: "seedance-2-6-flash", referenceTaskType: "edit", ...held })
+      expect(s.currentAspect, JSON.stringify(held)).toBe("adaptive")
+      expect(s.aspectShort).toBe("Adaptive")
+      expect(s.currentDuration).toBe(-1)
+      expect(s.durationShort).toBe("Auto")
+      expect(s.fixedFields.get("aspectRatio")).toBe(EDIT_LINE)
+      expect(s.fixedFields.get("duration")).toBe(EDIT_LINE)
+    }
+    expect(store.updateNodeData).not.toHaveBeenCalled()
+  })
+
+  it("an extend fixes the shape only; a 3 s clip (no edit) or no clip fixes nothing", () => {
+    wireClip(6)
+    const extend = strip({ provider: "seedance-2-5", referenceTaskType: "extend", aspectRatio: "16:9", duration: 8 })
+    expect(extend.currentAspect).toBe("adaptive")
+    expect(extend.fixedFields.get("aspectRatio")).toBe("Extend keeps the video's own shape.")
+    expect(extend.fixedFields.has("duration")).toBe(false)
+    expect(extend.currentDuration).toBe(8)
+    wireClip(3)
+    const notEdit = strip({ provider: "seedance-2-6-flash", referenceTaskType: "edit", aspectRatio: "16:9", duration: 8 })
+    expect(notEdit.currentAspect).toBe("16:9")
+    expect(notEdit.currentDuration).toBe(8)
+    expect(notEdit.fixedFields.size).toBe(0)
+    store.nodes = []
+    store.edges = []
+    expect(strip({ provider: "seedance-2-6-flash", referenceTaskType: "edit", duration: 8 }).fixedFields.size).toBe(0)
   })
 })

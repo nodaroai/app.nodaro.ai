@@ -36,6 +36,13 @@ export interface HandleConnectionCounts {
   /** Whether the node carries a mask, painted or wired (`nodeIsMasked`, which
    *  needs the edges). Absent = only a painted mask (`data.maskUrl`) counts. */
   readonly masked?: boolean
+  /** Modify Image's image input: the images its run sends beyond one per row
+   *  wired into that input — the node's own reference image, its attached
+   *  characters and images, and the extra images a wired Character or
+   *  Location adds — read from the run's own request
+   *  (`modifyImageSentImages` minus the rows, which needs the graph). Absent =
+   *  only the node's attached images and reference image count. */
+  readonly imagesBesideRows?: number
 }
 
 /** Which of the node's start / end frame handles are wired. */
@@ -221,8 +228,11 @@ export function getHandleConnectionLimit(
   // Banana 3, decided 2026-12-19) is held to that while the node carries a
   // mask, painted or wired: a masked run past it is refused before anything
   // is held. The number is the routes' own (`requestImageLimit`), less the
-  // images the node sends that do not come through this input (its attached
-  // images and its reference image), which count in the same total.
+  // images the run sends beyond one per wired row (`imagesBesideRows`, read
+  // from the run's own request), which count in the same total: the rows fit
+  // exactly when the request does. When one row sends several images (a
+  // wired Character or Location), the line falls after the row count that
+  // fits in total, not at the row whose images cross it.
   if (node.type === "modify-image" && handleId === "image") {
     const data = node.data as { provider?: string; extraRefs?: ReadonlyArray<{ url?: string }>; referenceImageUrl?: string } | undefined
     const provider = data?.provider
@@ -232,8 +242,9 @@ export function getHandleConnectionLimit(
     if (!masked || maskedLimit >= requestImageLimit(provider)) return null
     const attached = (data?.extraRefs ?? []).filter((r) => typeof r?.url === "string" && r.url.length > 0).length
     const manual = typeof data?.referenceImageUrl === "string" && data.referenceImageUrl.length > 0 ? 1 : 0
+    const beside = counts?.imagesBesideRows ?? attached + manual
     return {
-      limit: Math.max(0, maskedLimit - attached - manual),
+      limit: Math.max(0, maskedLimit - beside),
       providerLabel: catalogModelLabel(provider),
       isMultiProviderMin: false,
       overflowRefused: true,

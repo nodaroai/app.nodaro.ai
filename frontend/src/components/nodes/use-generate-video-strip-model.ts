@@ -12,7 +12,7 @@ import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countRefModalityEdges } from "@nodaro/shared/workflow"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
-import { getModel, pictureOnlyAspectRatioAt, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
+import { getModel, isAutoVideoDuration, pictureOnlyAspectRatioAt, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
 import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
@@ -24,6 +24,7 @@ import { draftLockedResolutions, getQuickConfigs } from "./node-quick-configs"
 import type { GenerateVideoNodeData } from "@/types/nodes"
 import { offersVideoResolution, wiredVideoFrames, wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
 import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
+import { seedanceClipKept } from "@/lib/seedance-task-type"
 
 /**
  * Single source for the generate-video run-strip derivation: model / aspect /
@@ -94,6 +95,17 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   const wiredPicture = useWorkflowStore((s) => wiredVideoSendsPicture(nodeId, s.edges ?? []))
   const taskTypeAsRun = useSeedanceTaskTypeAsRun(nodeId, currentProvider, data.duration as number | string | undefined, data as Record<string, unknown>)
   const sendsPicture = taskTypeAsRun.taskType === "edit" || taskTypeAsRun.taskType === "extend" ? undefined : wiredPicture
+  // While that Edit or Extend holds, the strip shows the run's own shape (and
+  // an edit's own length, Auto), fixed, as the config panel does: never the
+  // stored values, which the run moves (and keeps on the node).
+  const clipKept = seedanceClipKept(taskTypeAsRun)
+  const keptReason = clipKept ? tx(clipKept.taskType === "edit" ? "vidcfg.seedanceTaskTypeEditLocked" : "vidcfg.seedanceTaskTypeExtendLocked") : undefined
+  const fixedFields = useMemo(() => {
+    const fixed = new Map<string, string>()
+    if (keptReason !== undefined) fixed.set("aspectRatio", keptReason)
+    if (keptReason !== undefined && clipKept?.duration !== undefined) fixed.set("duration", keptReason)
+    return fixed
+  }, [keptReason, clipKept?.duration])
   const pictureRatios = useMemo(
     () => getAspectRatiosForVideoModel(currentProvider).filter((o) => pictureOnlyAspectRatioAt(currentProvider, o.value, sendsPicture) === o.value),
     [currentProvider, sendsPicture],
@@ -120,10 +132,15 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
       ? videoDurationsAt(currentProvider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(currentProvider), fps: data.fps })
       : undefined
     const lengths = getDurationsForVideoModel(currentProvider).filter((o) => !offered || offered.includes(o.value))
-    return offeredRouteOptions("generate-video", routeData, "duration", lengths, data.duration)
+    const listed = offeredRouteOptions("generate-video", routeData, "duration", lengths, data.duration)
       .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoDuration(freeVideoLimits, currentProvider, o.value) }))
+    // An edit's own length (Auto) where the menu lists none (Seedance 2.6
+    // Flash takes Auto on an edit alone): added so the fixed lever names it.
+    const kept = clipKept?.duration
+    if (kept === undefined || listed.some((o) => o.value === kept)) return listed
+    return [...listed, { value: kept, label: isAutoVideoDuration(kept) ? tx("vidcfg.durationAuto") : `${kept}s`, locked: null }]
     // `availability`: the version the hidden choices are read through.
-  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability])
+  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability, clipKept?.duration])
   // What is wired beside the start frame (primitives, so the strip re-renders
   // only when they change): a tier that takes a start frame only (Grok Imagine
   // Video 1.5 at 1080p) is offered only while nothing else would be sent.
@@ -161,7 +178,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // their inferred type widens to `unknown`-ish when accessed. Coerce to a
   // string at the read boundary; the dropdowns + payload builders all
   // expect strings.
-  const currentAspect: string = pictureOnlyAspectRatioAt(currentProvider, (typeof data.aspectRatio === "string" ? data.aspectRatio : undefined) ?? aspectOptions[0]?.value ?? "", sendsPicture)
+  const currentAspect: string = clipKept?.aspectRatio ?? pictureOnlyAspectRatioAt(currentProvider, (typeof data.aspectRatio === "string" ? data.aspectRatio : undefined) ?? aspectOptions[0]?.value ?? "", sendsPicture)
   // An UNSET duration/resolution must display the value the node actually
   // renders and bills, which is `durations[0]` / `resolutions[0]` only for the
   // families whose credit-identifier fallback happens to be the first tier.
@@ -172,6 +189,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // DAG payload builder and the config-panel fail-safe use, so the strip, the
   // panel, the credit badge and the wire cannot drift apart.
   const currentDuration: number | undefined =
+    clipKept?.duration ??
     (typeof data.duration === "number" ? data.duration : undefined) ??
     uiDurationFill(currentProvider) ??
     durationOptions[0]?.value
@@ -243,6 +261,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     durationOptions,
     currentDuration,
     durationShort,
+    fixedFields,
     resolutionOptions,
     currentResolution,
     resolutionShort,
