@@ -2218,6 +2218,7 @@ describe("video_analysis verb", () => {
         "youtube_url",
         "quality",
         "variations",
+        "state_looks",
         "music_video",
         "translate_speech_to_english",
         "translate_on_screen_text_to_english",
@@ -2251,6 +2252,22 @@ describe("video_analysis verb", () => {
     }
     expect(pricing).toContain(`${smart.join("/")} credits`)
     expect(pricing).toMatch(/\bSmart\b/)
+  })
+
+  it("sends stateLooks only beside variations", async () => {
+    for (const [args, expected] of [
+      [{ variations: true, state_looks: true }, true],
+      [{ state_looks: true }, undefined],
+      [{ variations: true, state_looks: true, quality: "lite" }, undefined],
+      [{ variations: true }, undefined],
+    ] as const) {
+      const { fastify, received } = stubRoute("POST", "/v1/video-analysis", { jobId: "j-va-sl" })
+      const server = buildServer()
+      registerVerbs({ server, session: executeSession(), fastify })
+      await callTool(server, "video_analysis", { video_url: "https://a/clip.mp4", ...args })
+      expect(received.body?.videoUrl).toBe("https://a/clip.mp4")
+      expect(received.body?.stateLooks).toBe(expected)
+    }
   })
 
   it("omits musicVideo entirely when music_video is absent or false", async () => {

@@ -1057,6 +1057,8 @@ export async function generateImage(
     imageSetCount?: number
     /** Which character each reference came from, so the route can send a character's views as one named subject (Kling Image 4.0). */
     referenceCharacters?: ReadonlyArray<import("@/lib/reference-characters").ReferenceCharacter>
+    /** A video the model reads as a reference (Nano Banana 3); the route refuses one a model cannot use, before anything is held. */
+    referenceVideoUrls?: readonly string[]
   },
 ): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { prompt }
@@ -1127,6 +1129,7 @@ export async function generateImage(
   if (inpaint?.svgLevel) body.svgLevel = inpaint.svgLevel
   if (inpaint?.imageSetCount != null && inpaint.imageSetCount > 1) body.imageSetCount = inpaint.imageSetCount
   if (inpaint?.referenceCharacters && inpaint.referenceCharacters.length > 0) body.referenceCharacters = inpaint.referenceCharacters
+  if (inpaint?.referenceVideoUrls && inpaint.referenceVideoUrls.length > 0) body.referenceVideoUrls = [...inpaint.referenceVideoUrls]
   return apiJson("/v1/generate-image", {
     body,
     workflowId: true,
@@ -1287,6 +1290,8 @@ export async function imageToImage(
      *  + identity-preserve suffix to the prompt (non-studio path; studio
      *  path is unaffected — see backend route). Requires attachToCharacterId. */
     injectCharacterContext?: boolean
+    /** A video the model reads as a reference (Nano Banana 3); the route refuses one a model cannot use, before anything is held. */
+    referenceVideoUrls?: readonly string[]
   }
 ): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { imageUrl, prompt }
@@ -1317,6 +1322,7 @@ export async function imageToImage(
   if (options?.attachToColumn) body.attachToColumn = options.attachToColumn
   if (options?.attachName) body.attachName = options.attachName
   if (options?.injectCharacterContext) body.injectCharacterContext = true
+  if (options?.referenceVideoUrls && options.referenceVideoUrls.length > 0) body.referenceVideoUrls = [...options.referenceVideoUrls]
   return apiJson("/v1/image-to-image", {
     body,
     workflowId: true,
@@ -1353,6 +1359,8 @@ export async function modifyImage(
     attachToCharacterId?: string
     attachToColumn?: "expressions" | "poses" | "angles" | "body_angles" | "lighting_variations"
     attachName?: string
+    /** A video the model reads as a reference (Nano Banana 3, on /v1/image-to-image). */
+    referenceVideoUrls?: readonly string[]
   }
 ): Promise<{ jobId: string }> {
   // nano-banana-edit routes through /v1/edit-image
@@ -14669,6 +14677,32 @@ export async function saveVideoRemakeOffer(offer: VideoRemakeOffer): Promise<Vid
     await apiRequest<{ data: VideoRemakeOfferView }>(ADMIN_VIDEO_REMAKE_OFFER, "apiErr.saveNodaroMotion", {
       method: "PUT",
       body: { offer },
+    })
+  ).data
+}
+
+/** What Nodaro Tools shows, per environment: the ids. */
+export type VideoRemakeToolsShown = Record<string, string[]>
+
+export interface VideoRemakeToolsShownView {
+  /** Every engine and choice, in order. */
+  ids: Array<{ id: string; name: string; type: "engine" | "choice" }>
+  /** Each environment: the ids Tools shows there, and whether each id is offered there. */
+  environments: Array<{ id: string; shown: string[]; offered: Record<string, boolean> }>
+}
+
+const ADMIN_VIDEO_REMAKE_TOOLS_SHOWN = "/v1/admin/video-remake/tools-shown"
+
+export async function fetchVideoRemakeToolsShown(): Promise<VideoRemakeToolsShownView> {
+  return (await apiRequest<{ data: VideoRemakeToolsShownView }>(ADMIN_VIDEO_REMAKE_TOOLS_SHOWN, "apiErr.loadNodaroMotion")).data
+}
+
+/** Saves the whole setting (it replaces the row). Never changes what the API or the MCP tools offer. */
+export async function saveVideoRemakeToolsShown(shown: VideoRemakeToolsShown): Promise<VideoRemakeToolsShownView> {
+  return (
+    await apiRequest<{ data: VideoRemakeToolsShownView }>(ADMIN_VIDEO_REMAKE_TOOLS_SHOWN, "apiErr.saveNodaroMotion", {
+      method: "PUT",
+      body: { shown },
     })
   ).data
 }

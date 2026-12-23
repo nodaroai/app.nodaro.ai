@@ -236,6 +236,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/generate-character-asset` | 95 s |
 | `POST /v1/generate-character-motion` | 95 s |
 | `POST /v1/generate-creature-asset` | 95 s |
+| `POST /v1/generate-image` | 95 s |
 | `POST /v1/generate-object-asset` | 95 s |
 | `POST /v1/generate-video` | 95 s |
 | `POST /v1/image-critic` | 95 s |
@@ -9706,7 +9707,7 @@ Throws `UnauthorizedError` (401) when signed out.
 | `allowance` | `BalanceAllowance \| null?` | Deployment-payer instances only: `{ granted, remaining, enforced }`, the caller's own allowance in credits — the figure to show there, since `total` is the personal balance, which does not fund runs on such a deployment. `enforced: false` means it is shown, not enforced. `null` for the billing account itself or when it could not be read (never 0). Absent elsewhere. |
 | `display` | `BalanceDisplay?` | On a deployment that shows its own unit instead of credits: the same figures converted by the server. Render these as they are; never convert credits yourself. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). |
 | `freeVideoLimits` | `FreeVideoLimits?` | `{ enabled, maxSeconds }`, present only while the free-credit video limits apply to this account: it never paid (no credit pack, no paid plan) and the deployment has them on. Absent = nothing is locked. See [Locking video options on free credits](#locking-video-options-on-free-credits). |
-| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
+| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p, Nodaro Wave at 480p and 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism and Nodaro Wave at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
 
 **`BalanceDisplay`:** `unit` (the unit's label), `decimals` (the places its
 figures carry, 0–4), then `total`, `subscription`, `topup`, `dailySpent`,
@@ -13575,8 +13576,11 @@ const { jobId } = await client.llm.videoAnalysisPrompts({
 ```
 
 Confirm the current quote for the 25 selected seconds before submitting.
-Omit ranges for the full source, references to skip numbered placeholders,
+Omit ranges for the full source, references to skip placeholders,
 target duration to preserve length and the clip limit for automatic splitting.
 Poll `client.jobs.getStatus(jobId)` until completed and read
-`data.output_data.output.clips`. See the [API controls](api-integration.md#write-video-analysis-prompts)
+`data.output_data.output.clips`. With `references`, `output.references`
+(`VideoAnalysisPromptReference[]`) names and describes each `@token`, one per
+look. To record looks, analyze with Smart, `variations: true` and optionally
+`stateLooks: true`. See the [API controls](api-integration.md#write-video-analysis-prompts)
 for limits and quote errors. Types are available from `@nodaro/sdk/llm`.

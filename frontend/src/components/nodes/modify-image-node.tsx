@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo, useState, useEffect } from "react"
 import { Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react"
-import { Layers, Loader2, AlertCircle, X, Settings, LayoutGrid, Expand, Download, ImageIcon, Link, Pencil, Aperture } from "lucide-react"
+import { Layers, Loader2, AlertCircle, X, Settings, LayoutGrid, Expand, Download, ImageIcon, Link, Pencil, Aperture, Film } from "lucide-react"
 import { HandleWithPopover, HANDLE_COLORS } from "./handle-with-popover"
 import { isValidModifyImageConnection } from "@/lib/image-producer-handles"
 import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types"
@@ -32,6 +32,7 @@ import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 const isPickerType = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_IMAGE          = (t: string) => isValidModifyImageConnection("image",          t, isPickerType)
 const ACCEPTS_MASK           = (t: string) => isValidModifyImageConnection("mask",           t, isPickerType)
+const ACCEPTS_VIDEO_REF      = (t: string) => isValidModifyImageConnection("videoReference", t, isPickerType)
 const ACCEPTS_CINEMATOGRAPHY = (t: string) => isValidModifyImageConnection("cinematography", t, isPickerType)
 
 function ModifyImageNodeComponent({ id, data, selected }: NodeProps) {
@@ -125,7 +126,8 @@ function ModifyImageNodeComponent({ id, data, selected }: NodeProps) {
       handles={[
         { id: "image",          type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 24px)', left: '-29px' }, external: true },
         ...(supportsMask ? [{ id: "mask", type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 56px)', left: '-29px' }, external: true }] : []),
-        { id: "cinematography", type: "target", position: Position.Left,  customStyle: { top: `calc(100% - ${supportsMask ? 88 : 56}px)`, left: '-29px' }, external: true },
+        { id: "videoReference", type: "target", position: Position.Left,  customStyle: { top: `calc(100% - ${supportsMask ? 88 : 56}px)`, left: '-29px' }, external: true },
+        { id: "cinematography", type: "target", position: Position.Left,  customStyle: { top: `calc(100% - ${supportsMask ? 120 : 88}px)`, left: '-29px' }, external: true },
         { id: "image",          type: "source", position: Position.Right, customStyle: { top: '24px', right: '-29px' }, external: true },
       ]}
     >
@@ -227,7 +229,9 @@ function ModifyImageNodeComponent({ id, data, selected }: NodeProps) {
     {supportsMask && (
       <HandleWithPopover nodeId={id} nodeType="modify-image" handleId="mask"         type="target" position={Position.Left}  label="Mask"           color={HANDLE_COLORS.mask} icon={<Layers />}    side="left"  top="calc(100% - 56px)" accepts={ACCEPTS_MASK} />
     )}
-    <HandleWithPopover nodeId={id} nodeType="modify-image" handleId="cinematography" type="target" position={Position.Left}  label="Cinematography" color={HANDLE_COLORS.look} icon={<Aperture />}  side="left"  top={`calc(100% - ${supportsMask ? 88 : 56}px)`} accepts={ACCEPTS_CINEMATOGRAPHY} />
+    {/* One video the model reads as a reference (Nano Banana 3, decided 2026-12-23); a run that cannot use it is refused before anything is held. */}
+    <HandleWithPopover nodeId={id} nodeType="modify-image" handleId="videoReference" type="target" position={Position.Left}  label="Video Reference" color={HANDLE_COLORS.video} icon={<Film />} side="left"  top={`calc(100% - ${supportsMask ? 88 : 56}px)`} accepts={ACCEPTS_VIDEO_REF} />
+    <HandleWithPopover nodeId={id} nodeType="modify-image" handleId="cinematography" type="target" position={Position.Left}  label="Cinematography" color={HANDLE_COLORS.look} icon={<Aperture />}  side="left"  top={`calc(100% - ${supportsMask ? 120 : 88}px)`} accepts={ACCEPTS_CINEMATOGRAPHY} />
     <HandleWithPopover nodeId={id} nodeType="modify-image" handleId="image"          type="source" position={Position.Right} label="Image"          color={HANDLE_COLORS.image} icon={<ImageIcon />} side="right" top="24px" />
     {activeUrl && (
       <MediaPreviewModal

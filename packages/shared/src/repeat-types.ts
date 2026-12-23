@@ -47,7 +47,7 @@ export function getEffectiveRepeatCount(nodeData: Record<string, unknown>): numb
 
 /** Read providers array from node data. Returns the array only when it has 2+
  *  entries; one provider is equivalent to single-provider mode. */
-function getEffectiveProviders(nodeData: Record<string, unknown>): readonly string[] | undefined {
+export function getEffectiveProviders(nodeData: Record<string, unknown>): readonly string[] | undefined {
   const raw = nodeData.providers as readonly unknown[] | undefined
   if (!raw || raw.length < 2) return undefined
   const cleaned = raw.filter((p): p is string => typeof p === "string" && p.length > 0)

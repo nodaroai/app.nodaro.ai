@@ -1521,6 +1521,13 @@ export interface VideoRemakeStyleChoice {
    * route such requests without saying so. Treat absent as `live: true`.
    */
   motionRoute?: VideoRemakeMotionRouteLive
+  /**
+   * The engines and per-run choices Nodaro's own Tools pages list, of those
+   * offered here. It never limits a run: every engine in
+   * {@link VideoRemakeStyleChoice.engines} can still be named. Absent: Tools
+   * lists everything offered.
+   */
+  toolsShown?: { engines: VideoRemakeEngine[]; choices: VideoRemakeChoiceId[] }
 }
 
 /**

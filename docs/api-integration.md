@@ -1209,6 +1209,31 @@ changed:
     alternate route. Until this release a `maskUrl` sent with `nano-banana-3`
     was ignored, so a saved node or API call that already sends one now runs
     as a masked edit, with these rules.
+- **`referenceVideoUrls`** on `/v1/generate-image` and `/v1/image-to-image`:
+  one public link to a video file the model reads as a reference, on the
+  models whose `GET /v1/models` entry carries `videoReference` (today
+  `nano-banana-3` only), beside reference images or alone. The file must be an
+  MP4, MOV or WebM video of up to 10 minutes and 100 MB whose file records its
+  length (a YouTube or other video site's page is not a file: the Video URL
+  node saves such a video as one, or upload it). The video costs nothing
+  extra. Before anything is reserved the server checks what the request
+  states, then reads the file once, and answers with a message saying why
+  when the request cannot use it. A `400`:
+  `video_reference_not_supported` (the model, or with `models` any of them,
+  takes no video; this comes first, whatever else is wrong),
+  `too_many_video_references` (more than one link),
+  `video_reference_with_mask` (a `maskUrl` beside it on
+  `/v1/image-to-image`), `video_reference_page_link`,
+  `invalid_video_reference_url` (not a public http(s) link),
+  `media_link_bad_host` (a host that does not exist or is not public),
+  `media_link_not_a_file` (the link is not a media file),
+  `video_reference_format`, `video_reference_no_duration`,
+  `video_reference_too_long`, `video_reference_too_large`,
+  `video_reference_no_picture` or `video_reference_unreadable` (the file could
+  not be read). A `503` that is worth retrying when the file could not be read
+  just now: `source_unreachable`, `probe_timeout` or `probe_unavailable`. A
+  request with a video always runs on the model's default provider. A workflow
+  run checks the same before the node's credits are held.
 - The per-model option lists are in `GET /v1/models`; a workflow saved through
   the API or MCP is corrected the same way at write time — except `auto` on a
   generate-image, image-to-image, modify-image or edit-image node, which is
@@ -3248,6 +3273,7 @@ naming none lands on. Their capability sheets say so, with these fields
 |---|---|---|
 | `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2, 2.1 and 3 (`nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
 | `resolutionsByAspectRatio` | `{ [ratio]: string[] }` | The aspect ratios at which the model renders fewer sizes than `resolutions`, each with the sizes it renders there, spelled as in `resolutions`. A ratio not listed renders every entry of `resolutions`. A request for a size its ratio does not render runs, and is charged, at the largest size the ratio renders at or below it, and the response's `adjustments` say so ([4d](#4d-parameter-corrections-adjustments)). |
+| `videoReference` | `{ maxVideos, maxBytes, maxSec, formats, noMask? }` | An image model that reads a video as a reference (`referenceVideoUrls`): how many it takes, the largest file in bytes and the longest in seconds, the containers (`mp4`, `mov`, `webm`), and `noMask: true` when it takes no video beside a mask. Nano Banana 3: `{ "maxVideos": 1, "maxBytes": 100000000, "maxSec": 600, "formats": ["mp4", "mov", "webm"], "noMask": true }`. |
 | `transparentResolution` | string | The one size a transparent background (`background: "transparent"`) renders at. A transparent request at another size runs, and is charged, at this one, reported in `adjustments`. |
 | `backgroundOnlyAtTransparentResolution` | `true` | The model takes a background setting only at `transparentResolution`: at any other size none is sent, so `opaque` there renders as `auto` (reported in `adjustments`). |
 
@@ -5326,10 +5352,43 @@ portion without automatically repeating the full action or lyric.
 editable placeholders for selected details. In the prompt writer input,
 set `technique` to `false` and include an optional `references` array of
 distinct values from `character`, `location` and `object`. For example,
-`["character", "object"]` requests a prompt like “`@character_1` walks through
-a train station and opens `@object_1`.” The station stays in the description.
-Multiple characters use `@character_1`, `@character_2` and so on. These are
-text placeholders. This option does not upload images.
+`["character", "object"]` requests a prompt like “`@protagonist` walks through
+a train station and opens `@leather-suitcase`.” The station stays in the
+description. These are text placeholders. This option does not upload images.
+
+The result then has `references` beside `clips`. It says what each token stands for:
+
+```json
+{
+  "clips": [{ "endMs": 8000, "prompt": "… The same man, now @protagonist-soaked, climbs out …" }],
+  "references": [
+    { "token": "protagonist", "name": "Protagonist", "category": "character",
+      "description": "Man in his thirties, curly brown hair, navy raincoat …",
+      "clips": [0], "spans": [[0, 5000]], "source": { "slotId": "protagonist" } },
+    { "token": "protagonist-soaked", "name": "Protagonist soaked", "category": "character",
+      "base": "protagonist", "description": "The same man, hair flat and dripping, navy raincoat dark with water …",
+      "clips": [0], "spans": [[5000, 8000]],
+      "source": { "slotId": "protagonist", "variationId": "alt-1" } }
+  ]
+}
+```
+
+- Tokens are lowercase names (`a-z`, `0-9`, `-`), written `@token` in the prompts.
+- A person, place or object whose look changes has one reference per look.
+  `base` is the token of the look seen first. Make that picture first, then
+  edit it into the others, so the person stays the same.
+- `description` covers one look completely and follows your `instructions`.
+- `clips` holds zero-based indexes into `clips`. `spans` holds start and end
+  times in milliseconds on the output timeline.
+- A `base` is listed even when only its other looks appear, with empty
+  `clips` and `spans`.
+- `source` points at the analysis slot and look. It is absent for something
+  the analysis did not list.
+
+Looks come from a Smart analysis run with `variations: true`. Add
+`stateLooks: true` to that request to also separate a lasting state, such as
+soaked or muddy. Without them each reference has a single look. Prompt sets
+written before this change keep numbered tokens and have no `references`.
 
 ### Direct uploads
 
@@ -7973,6 +8032,11 @@ are its own limits where it takes less than its engine:
 A server from before it leaves `choices` out: offer the Flash choices `flash`
 answers, and no other.
 
+**What Nodaro Tools lists.** `toolsShown` (`{ engines, choices }`) names the
+engines and choices Nodaro's own Tools pages list. It does not limit your runs:
+every engine in `engines`, and every choice with `offered: true`, can be named
+whatever it says. Left out, Tools lists everything offered.
+
 **Style.** `style` says how the run follows the clip: `"precise"` follows the
 clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
@@ -8543,7 +8607,7 @@ Refusals, all before anything is charged (bodies are
 | `401` | `unauthorized` | No authenticated user. |
 | `402` | `insufficient_credits` | Your credits cannot cover the run (`POST /v1/video-remake` only; with a `privacyCredits` in the quote, the hold plus it). In a workspace the cap that refused it may answer instead: `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. An account that never bought anything is not refused for that: the [free-credit video limits](features/free-credits.md#video-on-free-credits) do not apply to a Video Remake run or its Full Quality. An account that may still take its [first Remake on us](#first-remake-on-us) is not refused either when the run is one the offer covers. |
 | `402` | `first_remake_in_progress` | Any run, on any route, while your [first Remake on us](#first-remake-on-us) covers part of a run still going: your credits are held for it. Start the run again once it has finished. |
-| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
+| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism, Nodaro Pulse or Nodaro Wave, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
 | `404` | `not_found` | `sessionId` names a session you may not use (`POST /v1/video-remake` only). |
 | `409` | `resolution_unavailable` | A `resolution` the engine choice offers that this request cannot have (both routes): choose a smaller one. |
 | `422` | `job_blocked` | The request was blocked by the job policy (`POST /v1/video-remake` only). |
@@ -8562,12 +8626,13 @@ little above when a step settles lower than its hold). A direct
 run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
 
 - **The runs it covers:** a 4-second preview (`preview: true`) delivered at
-  720p, on Nodaro Prism or on Nodaro Pulse (`resolution: "720p"`, or left out).
-  A Nodaro Prism draft preview (`draft: true`, 480p) is covered too. Where the
+  720p, on Nodaro Prism, Nodaro Pulse or Nodaro Wave (`resolution: "720p"`, or
+  left out). A Nodaro Prism draft preview (`draft: true`, 480p) and a Nodaro Wave
+  preview at 480p are covered too; Nodaro Wave Prime and the Flash choices are not. Where the
   deployment's engine does not deliver resolutions yet (an empty `resolutions`
   in the style choice), and on a trend whose page does not say
   `deliveredResolution`, `resolution` is the engine's size and the covered runs
-  are Nodaro Prism at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
+  are Nodaro Prism and Nodaro Wave at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
   art style and every extra step, as long as the run stays under the price limit below.
 - **Only a run estimated at under 800 credits<!-- credits: n/a -->.** The
   estimate's `expectedCredits` (the "about" figure shown for the run) must be
@@ -8580,7 +8645,7 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   finishes uses the offer, also when your credits paid all of it (the offer
   then covered nothing). A first run your credits can pay is paid with them,
   as any run.
-- **A Full run on Nodaro Prism at 720p is not covered.** The offer covers the
+- **A Full run on Nodaro Prism or Nodaro Wave at 720p is not covered.** The offer covers the
   Economy run (`quality` left out, or `"economy"`): a request that names
   `quality: "full"` there is answered as any other run the offer does not
   cover (`402 first_remake_option_locked`).
@@ -8959,7 +9024,7 @@ with their OWN codes and fixed messages; the engine's message and any
 | `400` | `raw_reference_token` | `details` contains `{image:`, `{video:` or `{audio:`. |
 | `400` | `resolution_unsupported` | (a trend with `deliveredResolution`) The size is not delivered for the trend's engine choice on this deployment right now. |
 | `402` | `insufficient_credits` | Your credits (or a workspace cap: `budget_exceeded`, `member_cap_exceeded`, `user_allowance_exceeded`) cannot cover the run. Passed on as the engine gave it. |
-| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
+| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism or Nodaro Wave at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on any of them), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
 | `409` | `resolution_unavailable` | (a trend with `deliveredResolution`) The size is offered but cannot be made for this run right now: choose a smaller one, or try again later. |
 | `413` | `storage_limit_exceeded` | Your storage is full. |
 | `422` | `job_blocked` | The job policy blocked the run. |

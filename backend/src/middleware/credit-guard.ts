@@ -1,3 +1,4 @@
+import { withSettledAnswer } from "../lib/settled-answer.js"
 import type { FastifyRequest, FastifyReply } from "fastify"
 import { storedDeferSettlement } from "../lib/deferred-child-request.js"
 import { hasCredits } from "../lib/config.js"
@@ -572,13 +573,14 @@ export function creditGuard(
     // request any of them answers never runs it, and before the resolver, the
     // storage check and the balance. In every edition.
     if (opts?.beforePricing) {
-      await opts.beforePricing(req, reply)
+      const { beforePricing } = opts
+      await withSettledAnswer(reply, async () => beforePricing(req, reply))
       if (reply.sent) return
     }
 
     if (!cloud) return
     const impl = await loadCreditGuardImpl()
-    return impl.creditGuardImpl(modelResolver, opts)(req, reply)
+    return withSettledAnswer(reply, () => impl.creditGuardImpl(modelResolver, opts)(req, reply))
   }
   const model: CreditGuardModel = {
     modelResolver,
@@ -671,7 +673,7 @@ export async function reserveCreditsForJobOnce(
     return undefined
   }
   const impl = await import("../ee/lib/credit-guard-impl.js")
-  return impl.reserveCreditsForJobImpl(req, reply, jobId, modelIdentifier, { oncePerJob: true })
+  return withSettledAnswer(reply, () => impl.reserveCreditsForJobImpl(req, reply, jobId, modelIdentifier, { oncePerJob: true }))
 }
 
 /** Options of {@link reserveCreditsForJob}. */
@@ -696,6 +698,17 @@ export interface ReserveCreditsForJobOptions {
 }
 
 export async function reserveCreditsForJob(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  jobId: string,
+  modelIdentifier: string,
+  opts?: ReserveCreditsForJobOptions,
+): Promise<CreditReservation | undefined> {
+  // Every caller stops on `if (reply.sent) return`, so a refusal is waited for.
+  return withSettledAnswer(reply, () => reserveForJob(req, reply, jobId, modelIdentifier, opts))
+}
+
+async function reserveForJob(
   req: FastifyRequest,
   reply: FastifyReply,
   jobId: string,

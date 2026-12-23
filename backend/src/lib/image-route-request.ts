@@ -142,14 +142,16 @@ export function imageRouteServiceOf(service: PluginAlternateRoutesService | unde
 /**
  * Job inputs whose presence makes the request one the neutral shape cannot
  * carry (a seed, a negative prompt, an upscale's factor, a GIF's frames, a
- * set, named subjects, a provider's own extras, a task-chained source, …):
- * such a job is never offered. Kept as the inputs the image handlers turn
- * into upstream settings the request has no field for.
+ * set, named subjects, a provider's own extras, a task-chained source, a
+ * video reference, …): such a job is never offered. Kept as the inputs the
+ * image handlers turn into upstream settings the request has no field for.
+ * A video reference (decided 2026-12-23) is also refused at the send, as
+ * every upstream key outside `CARRIED_SEND_KEYS` is (`video_url`).
  */
 const UNCARRIED_INPUTS = [
   "negativePrompt", "seed", "renderingSpeed", "styleType", "expandPrompt", "strength", "guidanceScale",
   "gifFrames", "gifFrameDurationMs", "svgLevel", "imageSubjects", "extraParams",
-  "upscaleFactor", "targetResolution", "taskId", "maskIndexes", "style",
+  "upscaleFactor", "targetResolution", "taskId", "maskIndexes", "style", "referenceVideoUrls",
 ] as const
 
 function present(v: unknown): boolean {

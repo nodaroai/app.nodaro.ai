@@ -12,7 +12,7 @@ describe("Nano Banana 3's masked edit (catalog `maskedEdit`)", () => {
   const PHOTO = { width: 3000, height: 4000 }
 
   it("is declared from its provider's schema", () => {
-    expect(MODEL_CATALOG["nano-banana-3"]!.maskedEdit).toEqual({ aspectRatio: "auto", noBackground: true, maxInputImages: 13 })
+    expect(MODEL_CATALOG["nano-banana-3"]!.maskedEdit).toEqual({ aspectRatio: "auto", noBackground: true, maxInputImages: 13, noVideo: true })
     expect(MODEL_CATALOG["nano-banana-3"]!.features).toContain("mask")
   })
 

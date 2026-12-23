@@ -308,9 +308,11 @@ it("requests only the selected placeholders while retaining action, speech and v
   const input = JSON.stringify({ technique: false, references: ["character", "object"],
     shots: [{ ...shot(0, 2), audio: [{ mode: "speech", content: "No way." }] }] })
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
-  expect(result?.system).toContain("@character_1, @object_1")
-  expect(result?.system).not.toContain("@location_1")
-  expect(result?.system).toContain("stable token per entity across all clips")
+  expect(result?.system).toContain("The selected categories are: character, object.")
+  const { referenceKey } = JSON.parse((result!.content as { text: string }[])[1]!.text.replace(/^[^{]*/, ""))
+  expect(referenceKey.map((k: { token: string }) => k.token)).toEqual(["@character_1", "@object_1", "@character_2"])
+  // This selection has no recorded beats, and still has to return the guide.
+  expect(result?.beatSchema).toBeDefined()
   expect(JSON.stringify(result?.content)).toContain("No way.")
   expect(JSON.stringify(result?.content)).toContain("pixels")
 })

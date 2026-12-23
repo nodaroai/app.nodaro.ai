@@ -113,6 +113,9 @@ describe("firstRemakeRunAllowed — the runs the offer covers", () => {
     ["Pulse preview, resolution left out", { preview: true, engine: "nodaro-pulse" }],
     ["Pulse preview at 720p", { preview: true, engine: "nodaro-pulse", resolution: "720p" }],
     ["Pulse by the internal id", { preview: true, engine: "kling-4", resolution: "720p" }],
+    ["a Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
+    ["a Wave preview at 480p", { preview: true, engine: "nodaro-wave", resolution: "480p" }],
+    ["Wave by the internal id", { preview: true, engine: "happywan", resolution: "480p" }],
     ["every other option is free", { preview: true, roles: [{ kind: "person", images: ["a"] }], direction: "anime", steps: { sheets: true }, prepareReferences: true }],
   ])("allows %s", (_label, body) => {
     expect(firstRemakeRunAllowed(body)).toBe(true)
@@ -132,23 +135,23 @@ describe("firstRemakeRunAllowed — the runs the offer covers", () => {
   })
 
   it.each([
-    ["a Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
-    ["a Wave preview at 480p", { preview: true, engine: "nodaro-wave", resolution: "480p" }],
-    ["a Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
-    ["a Wave preview by the internal id", { preview: true, engine: "happywan", resolution: "720p" }],
+    ["a Wave preview the engine makes at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
+    ["a full-length Wave run", { engine: "nodaro-wave", resolution: "480p" }],
+    ["a Wave draft", { preview: true, engine: "nodaro-wave", draft: true }],
     ["a Wave Prime preview", { preview: true, engine: "nodaro-wave-prime" }],
     ["a Wave Prime preview at 480p", { preview: true, engine: "nodaro-wave-prime", resolution: "480p" }],
     ["a Wave Prime preview at 720p", { preview: true, engine: "nodaro-wave-prime", resolution: "720p" }],
     ["a Prism Flash preview", { preview: true, engine: "nodaro-prism-flash", resolution: "480p" }],
     ["a Pulse Flash preview", { preview: true, engine: "nodaro-pulse-flash", resolution: "720p" }],
-  ])("does not cover %s: only Nodaro Prism and Nodaro Pulse runs are covered", (_label, body) => {
+  ])("does not cover %s: not one of the covered runs", (_label, body) => {
     expect(firstRemakeRunAllowed(body)).toBe(false)
   })
 
-  it("names exactly the two allowed runs", () => {
+  it("names exactly the three allowed runs", () => {
     expect(FIRST_REMAKE_ALLOWED_RUNS).toEqual([
       { engine: "nodaro-prism", resolution: "480p", preview: true },
       { engine: "nodaro-pulse", resolution: "720p", preview: true },
+      { engine: "nodaro-wave", resolution: "480p", preview: true },
     ])
   })
 })
@@ -164,6 +167,10 @@ describe("firstRemakeRunAllowed — a request read the new way (resolution = the
     ["Prism preview at 480p (a deployment that offers no step)", { preview: true, resolution: "480p" }],
     ["Pulse preview at 720p", { preview: true, engine: "nodaro-pulse", resolution: "720p" }],
     ["Pulse preview, resolution left out", { preview: true, engine: "nodaro-pulse" }],
+    ["Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
+    ["Wave preview at 720p, Economy", { preview: true, engine: "nodaro-wave", resolution: "720p", quality: "economy" }],
+    ["Wave preview at 480p", { preview: true, engine: "nodaro-wave", resolution: "480p" }],
+    ["Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
   ])("allows %s", (_label, body) => {
     expect(firstRemakeRunAllowed(body)).toBe(true)
   })
@@ -174,8 +181,9 @@ describe("firstRemakeRunAllowed — a request read the new way (resolution = the
     ["Pulse 1080p", { preview: true, engine: "nodaro-pulse", resolution: "1080p" }],
     ["Pulse 4K", { preview: true, engine: "nodaro-pulse", resolution: "4k" }],
     ["a full-length Prism run at 720p", { resolution: "720p" }],
-    ["a Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
-    ["a Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
+    ["a Full Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p", quality: "full" }],
+    ["a Wave preview at 1080p", { preview: true, engine: "nodaro-wave", resolution: "1080p" }],
+    ["a full-length Wave run at 720p", { engine: "nodaro-wave", resolution: "720p" }],
     ["a Wave Prime preview at 720p", { preview: true, engine: "nodaro-wave-prime", resolution: "720p" }],
   ])("refuses %s", (_label, body) => {
     expect(firstRemakeRunAllowed(body)).toBe(false)
@@ -240,6 +248,8 @@ describe("firstRemakeRunAllowed — a request read the new way (resolution = the
     expect(FIRST_REMAKE_ALLOWED_DELIVERED_RUNS).toEqual([
       { engine: "nodaro-prism", resolution: "720p", preview: true },
       { engine: "nodaro-pulse", resolution: "720p", preview: true },
+      { engine: "nodaro-wave", resolution: "480p", preview: true },
+      { engine: "nodaro-wave", resolution: "720p", preview: true },
     ])
     _resetPluginSupportsForTests()
     expect(await firstRemakeOfferForBalance(USER, undefined)).toEqual({ status: "available", allowed: FIRST_REMAKE_ALLOWED_RUNS })
@@ -482,10 +492,10 @@ describe("firstRemakeRunCovered — the one rule the estimate and the take share
     expect(firstRemakeLockedMessage(false, null)).toBe(FIRST_REMAKE_OPTION_LOCKED_MESSAGE)
     expect(firstRemakeLockedMessage(true, null)).toBe(FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED)
     expect(firstRemakeLockedMessage(false, 800)).toBe(
-      "Your first Remake on us covers a 4-second preview with Nodaro Prism at 480p or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
+      "Your first Remake on us covers a 4-second preview with Nodaro Prism or Nodaro Wave at 480p, or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
     )
     expect(firstRemakeLockedMessage(true, 800)).toBe(
-      "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism or Nodaro Pulse, estimated at under 800 credits. Add credits to run this one.",
+      "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism, Nodaro Pulse or Nodaro Wave, estimated at under 800 credits. Add credits to run this one.",
     )
   })
 })

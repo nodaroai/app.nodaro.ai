@@ -88,6 +88,7 @@ Any source is capped at **10 minutes (600s)**.
 |-------|------|---------|-------------|
 | Analysis Quality (`llmModel`) | Select | Smart for subscribers, Lite otherwise | `lite` for a shot list or `smart` for a detailed recreation. |
 | Cast variations (`variations`) | Checkbox | off | On — the analysis also detects per-entity appearance **looks** — a plain wardrobe change between scenes (a different outfit at the café, on the boat, at the wedding) counts exactly as much as a dream, flashback, disguise, transformation, or era look — and binds each look to the scenes where it is active (`slots[].variations` + `scenes[].slotVariations`). Off — the result keeps the pre-variations shape. Look extraction runs as its own dedicated pass after the main analysis, so turning it on does not reduce how many entities are extracted |
+| Lasting states as looks (`stateLooks`) | API / MCP only | off | On, together with `variations` — a lasting visible state of a person or creature (soaked after a fall, covered in mud) is a look of its own when it is still there in a later scene. Ignored without `variations`, and on Lite |
 | Music video (`musicVideo`) | API / MCP only | off | On — the clip is declared a **music video**: the song IS the piece, so all sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Off — the default classification: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. No canvas control yet — pass it in the request body (`musicVideo: true`) or the MCP tool's `music_video` flag |
 | Translate speech (`translateSpeechToEnglish`) | Checkbox | off | On — spoken and sung words come back in English. See [Output language](#output-language) |
 | Translate on-screen text (`translateOnScreenTextToEnglish`) | Checkbox | off | On — signs, captions, and titles come back in English. Independent of the speech checkbox |
@@ -393,7 +394,9 @@ Use the completed Smart or Lite job ID with [the prompt API](../../api-integrati
 or [CLI](../../cli.md#video-analysis-and-prompt-writing). Select the entire source
 or ordered time ranges. Choose character, location or object references,
 change the total duration, cap each clip at 2–45 seconds and add writing instructions.
-The writer returns timed text prompts in a separate job.
+The writer returns timed text prompts in a separate job. With references it also
+returns `output_data.output.references`: a name and a complete description for
+each token, one per look.
 
 When the same music continues across adjacent shots, the writer describes it
 once for the clip and treats picture cuts separately from audio changes.

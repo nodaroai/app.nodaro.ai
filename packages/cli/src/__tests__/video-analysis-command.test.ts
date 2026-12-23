@@ -14,6 +14,10 @@ it("defaults to Smart and accepts Lite for a page link", async () => {
   expect(llm.analyzeVideo).toHaveBeenCalledWith({ videoUrl: "file", llmModel: "smart" })
   await run("analyze", "page", "--youtube", "--quality", "lite")
   expect(llm.analyzeVideo).toHaveBeenCalledWith({ youtubeUrl: "page", llmModel: "lite" })
+  await run("analyze", "file", "--looks")
+  expect(llm.analyzeVideo).toHaveBeenLastCalledWith({ videoUrl: "file", llmModel: "smart", variations: true })
+  await run("analyze", "file", "--state-looks")
+  expect(llm.analyzeVideo).toHaveBeenLastCalledWith({ videoUrl: "file", llmModel: "smart", variations: true, stateLooks: true })
 })
 
 it("passes ordered trims, reference categories, timing and the confirmed price", async () => {

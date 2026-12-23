@@ -1,7 +1,7 @@
 ---
 node_type: modify-image
-generated_at: 2026-12-21T18:47:59.080Z
-generated_from: 34c57e12ce
+generated_at: 2026-12-23T13:00:42.085Z
+generated_from: 49fe023fe7
 ---
 
 # Modify Image
@@ -10,7 +10,7 @@ generated_from: 34c57e12ce
 **Type:** `modify-image`
 **Category:** ai
 **Credit cost:** `3-924` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `image`, `mask`, `cinematography`
+**Inputs (target handles):** `image`, `mask`, `videoReference`, `cinematography`
 **Outputs (source handles):** `image`
 
 **Required data fields:**
@@ -98,6 +98,7 @@ Provide ONE of `image_url` (any publicly fetchable HTTPS URL) or `image_asset_id
 - `aspect_ratio`
 - `negative_prompt`
 - `mask_url`
+- `reference_video_url`
 - `structured`
 - `user_request`
 - `flow_id`

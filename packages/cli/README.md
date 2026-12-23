@@ -283,7 +283,10 @@ Omit all ranges to use the full video. The example uses 25 seconds of footage
 to write 20 seconds of prompts with at most 10 seconds per clip. Leave out
 `--target-seconds` to preserve duration and `--max-seconds` for automatic splitting.
 Use any combination of `character`, `location` and `object` with `--use-refs`,
-or omit it for text without numbered references.
+or omit it for text without references. The result then also has `references`,
+a name and a complete description for each `@token` in the prompts. Analyze with
+`--quality smart --looks` to get a separate reference for each change of clothes
+or hair, and add `--state-looks` for a lasting state such as soaked or muddy.
 
 ## Examples
 

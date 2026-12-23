@@ -1,9 +1,10 @@
 import { SEED_AUDIO_LIMITS, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import { imageReferenceLimit, requestImageLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
 import { nodeIsMasked } from "@nodaro/shared/workflow"
-import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS, imageVideoReferenceLimit } from "@nodaro/shared/model-catalog"
 import { isAnalyzablePicker } from "@nodaro/prompts/picker-catalogs"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
+import { imageRunModels } from "@/lib/image-video-reference-text"
 import {
   PROVIDERS_WITH_END_FRAME,
   PROVIDERS_WITH_REFERENCES,
@@ -191,6 +192,27 @@ export function getHandleConnectionLimit(
       limit: minLimit,
       providerLabel: refConsumers.length > 1 ? "selected models" : refConsumers[0],
       isMultiProviderMin: refConsumers.length > 1,
+    }
+  }
+
+  // Generate Image's and Modify Image's video reference: one video, on Nano
+  // Banana 3 only (its catalog `videoReference`, decided 2026-12-23), and none
+  // beside a mask on Modify Image. A run past the limit — a wired video on a
+  // model that takes none, a second video, a video beside a mask — is refused
+  // before anything is held, never sent without it: the popover says so. Every
+  // model of a multi-model run must take it.
+  if ((node.type === "generate-image" || node.type === "modify-image") && handleId === "videoReference") {
+    const data = node.data as { provider?: string } | undefined
+    const fallback = node.type === "generate-image" ? IMAGE_MODEL_ROLE_DEFAULTS.general : IMAGE_MODEL_ROLE_DEFAULTS.edit
+    // The run's own list (`imageRunModels`, as execute-node asks the rule).
+    const providers = imageRunModels(node.data as Record<string, unknown> | undefined, data?.provider || fallback)
+    const masked = node.type === "modify-image" && (counts?.masked ?? nodeIsMasked(node.id, node.data as Record<string, unknown>, []))
+    const limit = Math.min(...providers.map((p) => imageVideoReferenceLimit(p, { masked })))
+    return {
+      limit,
+      providerLabel: providers.length > 1 ? "selected models" : catalogModelLabel(providers[0]),
+      isMultiProviderMin: providers.length > 1,
+      overflowRefused: true,
     }
   }
 

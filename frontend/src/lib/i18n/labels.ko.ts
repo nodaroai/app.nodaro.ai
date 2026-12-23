@@ -309,6 +309,7 @@ const HANDLE_LABELS_KO: Record<string, string> = {
   "Video": "동영상",
   "Video + Audio": "동영상 + 오디오",
   "Video Refs": "동영상 레퍼런스",
+  "Video Reference": "참조 동영상",
   "Video or Audio": "동영상 또는 오디오",
   "Audio or Video": "오디오 또는 동영상",
   "Voices": "보이스",

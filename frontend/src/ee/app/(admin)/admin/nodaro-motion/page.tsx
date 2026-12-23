@@ -143,6 +143,7 @@ import {
 import { motionIssues, motionToSaved, toSaved } from "./model"
 import { PromptPartsTabs } from "./components/PromptPartsTabs"
 import { OfferedInSection } from "./components/OfferedInSection"
+import { ShownInToolsSection } from "./components/ShownInToolsSection"
 import { EngineRunsNote } from "./components/EngineRunsNote"
 import { INTERNAL_ENGINE_NAMES } from "./engine-names"
 import { MotionColumn } from "./components/MotionColumn"
@@ -565,6 +566,7 @@ export default function AdminNodaroMotionPage() {
       {shotLock.node}
       {shotListFps.node}
       <OfferedInSection />
+      <ShownInToolsSection />
       {flashOffer.node}
       {defaults.node}
 

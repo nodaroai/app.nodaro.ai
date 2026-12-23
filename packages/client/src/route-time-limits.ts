@@ -72,6 +72,7 @@ export const SLOW_ROUTES: readonly string[] = Object.freeze([
   "POST /v1/generate-character-asset",
   "POST /v1/generate-character-motion",
   "POST /v1/generate-creature-asset",
+  "POST /v1/generate-image",
   "POST /v1/generate-object-asset",
   "POST /v1/generate-video",
   "POST /v1/image-critic",

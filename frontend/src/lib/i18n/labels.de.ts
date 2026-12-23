@@ -307,6 +307,7 @@ const HANDLE_LABELS_DE: Record<string, string> = {
   "Video": "Video",
   "Video + Audio": "Video + Audio",
   "Video Refs": "Video-Refs",
+  "Video Reference": "Referenzvideo",
   "Video or Audio": "Video oder Audio",
   "Audio or Video": "Audio oder Video",
   "Voices": "Stimmen",

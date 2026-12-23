@@ -53,11 +53,30 @@ A mask limits the edit to the area painted white; black is kept. Five models tak
 - **The mask is sent as the model's own**, a PNG (white = change, black = keep, grey sent as it is) at the source image's displayed size (a phone photo's orientation applied), whatever file and size it came as.
 - **The shape follows the photo.** A masked Nano Banana 3 edit always runs at `auto`, keeping the photo's shape; a ratio the request names is not sent, and the response's `adjustments` says so. The size asked (1K, 2K, 4K or 8K) is kept, and so is its price.
 - **No background setting with a mask.** A `transparent` or `opaque` background is not sent with a mask, and `adjustments` says so.
+- **No video with a mask.** A request that sends `referenceVideoUrls` and a mask is refused before anything is charged (`400`, `video_reference_with_mask`).
 - **Up to 13 images with a mask**, the source included (14 without one). A request with more is refused before anything is charged (`400`), saying how many to remove; so is a workflow run.
 - **A mask costs nothing extra**, and it is not counted as an input image.
 - **Runs on its default provider only:** a masked Nano Banana 3 edit is never sent through an alternate route.
 - Nothing is pasted back outside the mask: the result is the picture the model returns.
 - **A call that already sends a mask now uses it.** Until this release a `maskUrl` sent with `nano-banana-3` was ignored; a saved node or API call that sends one now runs as a masked edit, with the rules above (`auto`, no background, up to 13 images).
+
+## Video reference (Nano Banana 3)
+
+`POST /v1/image-to-image` takes `referenceVideoUrls`: one public link to a
+video file the model reads as a reference for the edit, on `nano-banana-3`
+only. The file must be an MP4, MOV or WebM video of up to 10 minutes and
+100 MB whose file records its length; a YouTube or other video site's page is
+refused (the [Video URL](../input/youtube-video.md) node saves such a video as
+a file, or upload it). The video costs nothing extra. The server reads the file
+once before anything is held and refuses a request it cannot use (`400`, with
+a message saying why): another model (`video_reference_not_supported`), more
+than one link (`too_many_video_references`), a mask beside it
+(`video_reference_with_mask`), a page link (`video_reference_page_link`), and a
+file that is not such a video, records no length, runs too long or is too
+large. A file that could not be read just now is a `503` worth retrying. Every
+code is listed in [API integration](../../api-integration.md). In the editor the input is Modify
+Image's **Video Reference** ([Modify Image](./modify-image.md#video-reference-on-nano-banana-3));
+in MCP, `reference_video_url` on `image_to_image` and `modify_image`.
 
 ## Supported Providers
 

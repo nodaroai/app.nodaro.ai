@@ -43,7 +43,7 @@ import { SCRIPT_SCENE_COUNT_RANGE, SCRIPT_SCENE_COUNT_DEFAULT, SCRIPT_TARGET_DUR
 import { getUserMcpPreferences } from "../user-preferences.js"
 import { imageToImageLevers, normalizeImageInput, requestedAspectRatio, savedGenerationModel } from "../normalize.js"
 import { imageToImageAspectRatio } from "../../image-auto-aspect.js"
-import { checkImageLists, presetImageBody, referencesPassedWhole } from "./_image-preset-call.js"
+import { checkImageLists, presetImageBody, REFERENCE_VIDEO_URL_DESCRIPTION, referencesPassedWhole, referenceVideoBody } from "./_image-preset-call.js"
 import { registerSplitIntoLayersVerb } from "./verbs-split-into-layers.js"
 import { registerSegmentObjectsVerb } from "./verbs-segment-objects.js"
 import { registerGenerateTextVerb } from "./verbs-generate-text.js"
@@ -167,6 +167,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
             ),
           base_image_url: z.string().url().optional().describe("Image to edit; the masked region is regenerated and composited back over it. Enables inpaint."),
           mask_url: z.string().url().optional().describe("Inpainting mask image URL (white=edit, black=keep). Requires base_image_url."),
+          reference_video_url: z.string().url().optional().describe(REFERENCE_VIDEO_URL_DESCRIPTION),
           strength: z.number().min(0).max(1).optional().describe("How much the prompt overrides the base image (0=subtle, 1=full repaint). Provider-dependent."),
           guidance_scale: z.number().min(0).max(20).optional().describe("Guidance scale (provider-dependent)."),
           structured: StructuredFields.optional().describe(
@@ -432,6 +433,8 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
           ...(args.subject !== undefined ? { subject: args.subject } : {}),
           ...(effective.base_image_url ? { baseImageUrl: effective.base_image_url } : {}),
           ...(effective.mask_url ? { maskUrl: effective.mask_url } : {}),
+          // `args.reference_video_url`, sent as `referenceVideoUrls` (one link).
+          ...referenceVideoBody(effective),
           ...(effective.strength !== undefined ? { strength: effective.strength } : {}),
           ...(effective.guidance_scale !== undefined ? { guidanceScale: effective.guidance_scale } : {}),
           mcp_client: session.clientName,
@@ -499,6 +502,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
           aspect_ratio: z.string().optional().describe("Aspect ratio. 'auto' keeps the photo's shape on every model. Variations and unsupported values fall back."),
           negative_prompt: z.string().max(2000).optional(),
           mask_url: z.string().url().optional().describe(I2I_MASK_URL_DESCRIPTION),
+          reference_video_url: z.string().url().optional().describe(REFERENCE_VIDEO_URL_DESCRIPTION),
           structured: StructuredFields.optional(),
         },
                 outputSchema: {
@@ -617,6 +621,8 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
           ...imageFormatBody(args),
           negativePrompt: args.negative_prompt,
           ...(args.mask_url ? { maskUrl: args.mask_url } : {}),
+          // `args.reference_video_url`, sent as `referenceVideoUrls` (one link).
+          ...referenceVideoBody(args),
           mcp_client: session.clientName,
           userId: session.userId,
         }
@@ -744,6 +750,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
         negative_prompt: z.string().max(5000).optional(),
         seed: z.number().int().min(0).optional(),
         mask_url: z.string().url().optional().describe(I2I_MASK_URL_DESCRIPTION),
+        reference_video_url: z.string().url().optional().describe(REFERENCE_VIDEO_URL_DESCRIPTION),
         ...imageFormatArgs,
       },
       outputSchema: {
@@ -818,6 +825,8 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
         ...(args.negative_prompt ? { negativePrompt: args.negative_prompt } : {}),
         ...(args.seed !== undefined ? { seed: args.seed } : {}),
         ...(args.mask_url ? { maskUrl: args.mask_url } : {}),
+        // `args.reference_video_url`, sent as `referenceVideoUrls` (one link).
+        ...referenceVideoBody(args),
         ...imageFormatBody(args),
         mcp_client: session.clientName,
         userId: session.userId,

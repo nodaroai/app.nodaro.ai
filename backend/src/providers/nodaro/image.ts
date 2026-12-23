@@ -57,6 +57,23 @@ function mapExtraParams(
   )
 }
 
+/**
+ * The one video reference the worker hands an image model as its `video_url`
+ * (Nano Banana 3, decided 2026-12-23), carried as the cloud route's
+ * `referenceVideoUrls`, never dropped: the connected cloud's wallet pays for
+ * the image, so it must see the video it was asked to read. A link the cloud
+ * cannot reach (this install's own storage) is re-hosted there first, like a
+ * reference image, and one it can neither reach nor be sent refuses the run
+ * (`ensureCloudReachableMediaUrl` throws) before anything is created there.
+ */
+async function cloudVideoReference(extraParams?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const raw = extraParams?.video_url
+  if (raw === undefined) return {}
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    throw new NodaroCloudError("nodaro.ai: the video reference is not a link; nothing was sent.")
+  }
+  return { referenceVideoUrls: [await ensureCloudReachableMediaUrl(raw.trim())] }
+}
 
 /** Read the finalized image URL(s) out of a completed cloud job. Shared by
  *  generateImage and editImage — both cloud routes answer the same shape. */
@@ -107,11 +124,13 @@ export class NodaroCloudImageProvider
     // dedicated "nodaro" ProviderKind exists, a worker crash mid-poll re-runs
     // the handler from scratch (a second cloud job) — accepted Phase 4a cost.
     const cloudRefUrls = await ensureCloudReachableMediaUrls(referenceImageUrls)
+    const videoReference = await cloudVideoReference(extraParams)
     const body: Record<string, unknown> = {
       prompt,
       ...(model !== undefined ? { provider: model } : {}),
       ...(cloudRefUrls?.length ? { referenceImageUrls: cloudRefUrls } : {}),
       ...mapExtraParams(extraParams),
+      ...videoReference,
     }
 
     const jobId = await createCloudJob("/v1/generate-image", body)

@@ -1306,6 +1306,7 @@ Needs `workflows:execute`.
 | `reference_image_urls` | string[] or string |  | Reference images (URLs or Nodaro asset ids; up to 14, 16 on GPT Image 2.6 or MiniMax H3, 10 on Seedream 5.5 or FLUX 3 Klein with base_image_url) for identity / style / composition — use when the output must match a person, character or product. An array; a lone URL or JSON array is coerced. |
 | `base_image_url` | string (URL) |  | Image to edit; the masked region is regenerated and composited back over it. Enables inpaint. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Requires base_image_url. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `strength` | number |  | How much the prompt overrides the base image (0=subtle, 1=full repaint). Provider-dependent. From 0 to 1. |
 | `guidance_scale` | number |  | Guidance scale (provider-dependent). From 0 to 20. |
 | `structured` | object |  | Path-1 structured fields composed into the final prompt. |
@@ -2055,6 +2056,7 @@ Needs `workflows:execute`.
 | `negative_prompt` | string |  | At most 5000 characters. |
 | `seed` | integer |  | At least 0. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `output_format` | string |  | png, jpeg, webp, gif (animated, square), svg or auto; see outputFormats. |
 | `gif_frames` | number |  | GIF frames 2-16. |
 | `gif_frame_duration_ms` | number |  | GIF ms per frame 20-2000. |
@@ -2584,6 +2586,7 @@ Needs `workflows:execute`.
 | `aspect_ratio` | string |  | Aspect ratio. 'auto' keeps the photo's shape on every model. Variations and unsupported values fall back. |
 | `negative_prompt` | string |  | At most 2000 characters. |
 | `mask_url` | string (URL) |  | Inpainting mask image URL (white=edit, black=keep). Used by ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3; others ignore it. Not with GIF or SVG. |
+| `reference_video_url` | string (URL) |  | One video file the model reads as a reference (MP4, MOV or WebM, up to 10 min and 100 MB), nano-banana-3 only, not with mask_url. Not a YouTube or other site's page: upload the file (request_video_upload). |
 | `structured` | object |  |  |
 | `structured.person` | object |  |  |
 | `structured.person.age` | integer |  | From 0 to 120. |
@@ -4010,6 +4013,7 @@ Needs `workflows:execute`.
 | `video_url` | string (URL) |  | Direct URL of a video file. |
 | `youtube_url` | string |  | YouTube video URL (youtube.com / youtu.be). Max 10 minutes; no live streams. |
 | `variations` | boolean |  | Cast-variations opt-in: the analysis also detects per-entity appearance LOOKS — a plain wardrobe change between scenes counts exactly as much as a dream / flashback / disguise / era look — and binds each look to its scenes (`slots[].variations` + `scenes[].slotVariations`). Default false: the result keeps the pre-variations shape. |
+| `state_looks` | boolean |  | With variations: a lasting state (soaked, muddy) is a look too. |
 | `music_video` | boolean |  | Declare the clip a MUSIC VIDEO: the song IS the piece, so ALL sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Default false: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. |
 | `translate_speech_to_english` | boolean |  | Translate spoken and sung words to English. Default false: speech is quoted verbatim in the language actually spoken. Independent of `translate_on_screen_text_to_english` — set this alone for English narration over footage whose signage stays in its original script. |
 | `translate_on_screen_text_to_english` | boolean |  | Translate on-screen text (signs, captions, titles) to English. Default false: transcribed verbatim in its original script. Note this text lives in `visual`, the generation prompt — so translating it means a regenerated shot renders the English wording. Brand, product, person, and place names keep their original form under both flags, and the result's `language` always reports the language actually spoken in the footage. |
@@ -4026,7 +4030,7 @@ Needs `workflows:execute`.
 | `ranges` | object[] |  | Ordered, non-overlapping source intervals in seconds. From 1 to 100 items. |
 | `ranges[].start_sec` | number | yes | At least 0. |
 | `ranges[].end_sec` | number | yes | Above 0. |
-| `references` | string[] |  | Use numbered placeholders for these categories. From 1 to 3 items. |
+| `references` | string[] |  | Use named @tokens for these categories. From 1 to 3 items. |
 | `target_seconds` | integer |  | Total output duration, 10% to 200% of the selection. From 2 to 1200. |
 | `max_seconds` | integer |  | Maximum seconds per clip. Omit for automatic splitting. From 2 to 45. |
 | `instructions` | string |  | At most 4000 characters. |

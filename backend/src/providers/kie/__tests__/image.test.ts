@@ -712,6 +712,13 @@ describe("Nano Banana 3 — the exact body", () => {
     expect(lastModel()).toBe("nano-banana-3")
     expect(lastInput()).toEqual({ prompt: "the same bottle, at night", image_input: urls(3), aspect_ratio: "auto", resolution: "2K" })
   })
+
+  it("a video reference goes as video_url, beside the references or alone (decided 2026-12-23)", async () => {
+    await provider.generateImage("her outfit from the clip", urls(2), "nano-banana-3", { resolution: "1K", aspect_ratio: "auto", video_url: "https://cdn.example.com/clip.mp4" })
+    expect(lastInput()).toEqual({ prompt: "her outfit from the clip", image_input: urls(2), aspect_ratio: "auto", resolution: "1K", video_url: "https://cdn.example.com/clip.mp4" })
+    await provider.generateImage("a poster of the clip's hero", undefined, "nano-banana-3", { video_url: "https://cdn.example.com/clip.mp4" })
+    expect(lastInput()).toEqual({ prompt: "a poster of the clip's hero", aspect_ratio: "16:9", resolution: "1K", video_url: "https://cdn.example.com/clip.mp4" })
+  })
 })
 
 describe("ideogram-edit mask polarity (models.ts `maskEditColor`)", () => {
@@ -1213,9 +1220,16 @@ describe("Nano Banana 3 masks (models.ts `maskFormat` \"white-edits-png\", the c
 
   it("drops strays a worker may pass along", async () => {
     await provider.generateImage("a red hat", [SOURCE], "nano-banana-3", {
-      mask_url: MASK, seed: 7, strength: 0.4, guidance_scale: 6, quality: "high", negative_prompt: "blur", video_url: "https://v.mp4",
+      mask_url: MASK, seed: 7, strength: 0.4, guidance_scale: 6, quality: "high", negative_prompt: "blur",
     })
     expect(Object.keys(sentInput()).sort()).toEqual(["aspect_ratio", "image_input", "mask_url", "prompt", "resolution"])
+  })
+
+  it("a video reference beside the mask fails the run, never dropped, and nothing is sent (decided 2026-12-23)", async () => {
+    await expect(
+      provider.generateImage("a red hat", [SOURCE], "nano-banana-3", { mask_url: MASK, video_url: "https://v.example/clip.mp4" }),
+    ).rejects.toThrow("nano-banana-3 cannot use a video reference together with a mask; nothing was sent.")
+    expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
   })
 
   it("without a mask: no conversion, and the ratio and background asked are sent as before", async () => {

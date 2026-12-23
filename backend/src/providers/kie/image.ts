@@ -454,11 +454,13 @@ async function applyMaskFormat(
  * A request carrying a mask, held to what the model takes beside one (its
  * catalog `maskedEdit`, from the provider's schema): its one ratio, whatever
  * the provider config's default or the caller sent; no background setting;
- * and no more input images than it takes then, the last ones left out. The
- * routes and the workflow run already send that (`normalizeModelInput` with
- * `masked`, and a run over the image limit is refused before the hold), so
- * here it is the last mile: a ratio the request did not name, or a request
- * from a caller that skipped them. Mutates `input`.
+ * no more input images than it takes then, the last ones left out; and a
+ * video reference where it takes none beside a mask refused (it throws, so
+ * nothing is sent). The routes and the
+ * workflow run already send that (`normalizeModelInput` with `masked`, and a
+ * run over the image limit, or with a video beside the mask, is refused before
+ * the hold), so here it is the last mile: a ratio the request did not name, or
+ * a request from a caller that skipped them. Mutates `input`.
  */
 function holdToMaskedEdit(
   provider: string,
@@ -476,6 +478,11 @@ function holdToMaskedEdit(
   if (rule.maxInputImages !== undefined && Array.isArray(images) && images.length > rule.maxInputImages) {
     console.warn(`[KIE.ai] ${provider} takes ${rule.maxInputImages} input images with a mask: ${images.length} sent, the first ${rule.maxInputImages} kept`)
     input[imageKey] = images.slice(0, rule.maxInputImages)
+  }
+  // A video beside the mask is refused, never dropped: the image would be
+  // charged without the reference it was asked to read (decided 2026-12-23).
+  if (rule.noVideo === true && input.video_url !== undefined) {
+    throw new Error(`${provider} cannot use a video reference together with a mask; nothing was sent.`)
   }
 }
 

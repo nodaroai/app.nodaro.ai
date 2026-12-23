@@ -36,7 +36,7 @@ import {
   type FanOutItemMeta
 } from "@nodaro/shared/nodes"
 import { DEFAULT_CHARACTER_FACET, PARAMETER_NODE_TYPES, getParameterValue, OBJECT_PICKER_NODE_TYPES } from "@nodaro/shared/catalogs"
-import { parseGroupHandle, resolveIndex, selectListItems, type SelectorFields, splitByLoopDelimiter, compactWithRows, pickHeldRow, liveRowColumn, resolveListFanOut, type FanOutCandidate, type ListFanOut, extractAllGeneratedResults, extractGeneratedJsonAsList, splitGeneratedItems, resolveSourceThroughConnectedList, VARIABLES_HANDLE_ID, extractReferencedLabels, canonicalVarName, referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { IMAGE_VIDEO_REFERENCE_NODE_TYPES, parseGroupHandle, resolveIndex, selectListItems, type SelectorFields, splitByLoopDelimiter, compactWithRows, pickHeldRow, liveRowColumn, resolveListFanOut, type FanOutCandidate, type ListFanOut, extractAllGeneratedResults, extractGeneratedJsonAsList, splitGeneratedItems, resolveSourceThroughConnectedList, VARIABLES_HANDLE_ID, extractReferencedLabels, canonicalVarName, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import {
   editPlanSourceDurationSec,
   videoLinkPageUrl,
@@ -656,6 +656,8 @@ const REFERENCE_HANDLE_MAP: Record<string, "referenceImageUrls" | "referenceVide
   "imageReferences": "referenceImageUrls",
   "videoReferences": "referenceVideoUrls",
   "audioReferences": "referenceAudioUrls",
+  // Generate Image's and Modify Image's one video reference (decided 2026-12-23).
+  "videoReference": "referenceVideoUrls",
 };
 
 /** VIDEO_OUTPUT_NODE_TYPES — used for kieTaskId passthrough.
@@ -2000,7 +2002,10 @@ export function resolveNodeInputs(
           inputs.imageUrl = output;
         }
       } else if (lane === "video") {
-        if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
+        if (IMAGE_VIDEO_REFERENCE_NODE_TYPES.has(node.type ?? "") && srcEdge.targetHandle === "videoReference") {
+          // Generate Image's / Modify Image's video reference, by its pip.
+          inputs.referenceVideoUrls = [...(inputs.referenceVideoUrls ?? []), output];
+        } else if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
           inputs.videoUrls = [...(inputs.videoUrls ?? []), output];
           inputs.videoUrlsWithSourceIds = [
             ...(inputs.videoUrlsWithSourceIds ?? []),

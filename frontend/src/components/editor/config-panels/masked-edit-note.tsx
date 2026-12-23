@@ -3,8 +3,8 @@
 /**
  * Under Modify Image's mask: what a masked edit runs with on a model whose own
  * mask limits the request (its catalog `maskedEdit`: Nano Banana 3), read from
- * the catalog — the ratio it runs at, that it takes no background, and how
- * many input images. Shown only while the node carries a mask, painted or
+ * the catalog — the ratio it runs at, that it takes no background, how
+ * many input images, and that it takes no video reference. Shown only while the node carries a mask, painted or
  * wired. The stored settings are left as they are: the run is fitted on the
  * server (`normalizeModelInput` with `masked`), which keeps them for an edit
  * without a mask.
@@ -28,6 +28,7 @@ export function MaskedEditNote({ provider, masked }: {
     rule.aspectRatio !== undefined && isAutoAspectToken(rule.aspectRatio) ? t("imgcfg.maskedEditAuto", { model: modelLabel(provider) }) : undefined,
     rule.noBackground === true ? t("imgcfg.maskedEditNoBackground") : undefined,
     rule.maxInputImages !== undefined ? t("imgcfg.maskedEditImages", { count: rule.maxInputImages }) : undefined,
+    rule.noVideo === true ? t("imgcfg.maskedEditNoVideo") : undefined,
   ].filter((line): line is string => line !== undefined)
   if (lines.length === 0) return null
   return (

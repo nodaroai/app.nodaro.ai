@@ -3342,6 +3342,10 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
               "era look — and binds each look to its scenes (`slots[].variations` + `scenes[].slotVariations`). " +
               "Default false: the result keeps the pre-variations shape.",
           ),
+        state_looks: z
+          .boolean()
+          .optional()
+          .describe("With variations: a lasting state (soaked, muddy) is a look too."),
         music_video: z
           .boolean()
           .optional()
@@ -3420,7 +3424,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         ...(videoUrl ? { videoUrl } : {}),
         ...(args.youtube_url ? { youtubeUrl: args.youtube_url } : {}),
         llmModel: args.quality ?? MCP_VIDEO_ANALYSIS_TIER,
-        ...(args.variations && args.quality !== "lite" ? { variations: true } : {}),
+        ...(args.variations && args.quality !== "lite" ? { variations: true, ...(args.state_looks ? { stateLooks: true } : {}) } : {}),
         ...(args.music_video ? { musicVideo: true } : {}),
         ...(args.translate_speech_to_english ? { translateSpeechToEnglish: true } : {}),
         ...(args.translate_on_screen_text_to_english ? { translateOnScreenTextToEnglish: true } : {}),
@@ -3445,12 +3449,12 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     "video_analysis_prompts",
     {
       title: "Write video prompts",
-      description: "Turn a video into timed prompts for faithful recreation from a completed Smart or Lite job. Skip this tool for questions, new work in the same style or requests to write it yourself. Follow the video-understanding recipe via get_recipe when available. Ask only missing choices together (full video or ranges, keep or change duration, descriptive text or reference categories, automatic or limited clip length, instructions). Confirm costs first. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for structuredContent.outputData.output.clips.",
+      description: "Turn a video into timed prompts for faithful recreation from a completed Smart or Lite job. Skip this tool for questions, new work in the same style or requests to write it yourself. Follow the video-understanding recipe via get_recipe when available. Ask only missing choices together (full video or ranges, keep or change duration, descriptive text or reference categories, automatic or limited clip length, instructions). Confirm costs first. Omit ranges for the entire video. Quote video-prompt:<S>s with list_models for the selected source seconds rounded up once. Poll get_job for structuredContent.outputData.output.clips (and .references, the guide to each @token).",
       inputSchema: {
         analysis_job_id: z.string().uuid(),
         prompt_quote_credits: z.number().int().nonnegative().describe("Confirmed prompt price, or 0 for an eligible free prompt."),
         ranges: z.array(z.object({ start_sec: z.number().min(0), end_sec: z.number().positive() })).min(1).max(100).optional().describe("Ordered, non-overlapping source intervals in seconds."),
-        references: z.array(z.enum(["character", "location", "object"])).min(1).max(3).optional().describe("Use numbered placeholders for these categories."),
+        references: z.array(z.enum(["character", "location", "object"])).min(1).max(3).optional().describe("Use named @tokens for these categories."),
         target_seconds: z.number().int().min(2).max(1200).optional().describe("Total output duration, 10% to 200% of the selection."),
         max_seconds: z.number().int().min(2).max(45).optional().describe("Maximum seconds per clip. Omit for automatic splitting."),
         instructions: z.string().max(4000).optional(),

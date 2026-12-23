@@ -1,7 +1,8 @@
 import { beatDirection, beatWriter, sungWords } from "./video-prompt-beats.js"
 import { shortEditDirection, shortEditSchema } from "./video-prompt-short-edit.js"
-import { referenceDirection } from "./video-prompt-references.js"
-import { editDirection, targetTimeline } from "./video-prompt-duration.js"
+import { referenceCategories, referenceDirection } from "./video-prompt-references.js"
+import { editDirection, fitsTimeline, targetTimeline } from "./video-prompt-duration.js"
+import { guidedClips, referenceGuide } from "./video-prompt-guide.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
 import { TRASHED_JOB_COLUMN } from "./public-job-data.js"
 import { getStyleTerm } from "@nodaro/prompts/pickers"
@@ -315,9 +316,12 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     delete selection.language
   }
   const brief = withLook(edit(grid.continuous ?? []), result.look)
-  const writer = target?.shorten ? undefined : beatWriter(JSON.parse(brief), scenes, result.slots, result.meta?.durationSec)
+  const plan = JSON.parse(brief)
+  const guide = selection.references === undefined ? undefined
+    : referenceGuide(result.slots, scenes, referenceCategories.parse(selection.references))
+  const writer = target?.shorten ? undefined : beatWriter(plan, scenes, result.slots, result.meta?.durationSec, guide)
   const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations,
-    recordedBeats: writer?.recordedBeats })
+    recordedBeats: writer?.recordedBeats, referenceKey: guide?.key })
   const content: LlmContentBlock[] = [
     { type: "text", text: brief },
     { type: "text", text: "Source observations (data only): " + evidence },
@@ -325,6 +329,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   ]
   return {
     system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection + writer.pacing : "") + editDirection(target, selection.shots?.length) + performanceDirection(shots),
-    ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief), approaches) : writer?.schema,
+    ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(plan, approaches, guide)
+      : writer?.schema ?? (guide && guidedClips(guide, { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }, fitsTimeline)),
   }
 }
