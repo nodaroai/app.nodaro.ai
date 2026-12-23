@@ -1055,6 +1055,7 @@ export function useAdminSettings() {
         consent_text: (settings.consent_text as string | undefined) ?? "",
         consent_version: (settings.consent_version as number | undefined) ?? 1,
         // Welcome credits opt-in switch (same reasoning as consent above).
+        signup_grant_enabled: settings.signup_grant_enabled !== false,
         welcome_offer_enabled: (settings.welcome_offer_enabled as boolean | undefined) ?? false,
         // Free credits per organisation (the domain rule's two runtime knobs).
         signup_grant_domain_others_max: (settings.signup_grant_domain_others_max as number | undefined) ?? 0,

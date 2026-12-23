@@ -1,14 +1,14 @@
 # Free credits
 
-Every new Nodaro Cloud account gets a one-time grant of **300 credits**<!-- credits: n/a -->.
-Nothing to buy, nothing to enter — the credits land the first time you open
-the app after signing up, or, while the welcome offer is switched on, as soon
-as you say yes to it (below).
+When signup credits are available, eligible Nodaro Cloud accounts can receive
+a one-time grant of **300 credits**<!-- credits: n/a -->. Check the current
+offer on the pricing page. The following grant rules apply while it is active.
 
-The grant used to be 1,500 credits<!-- credits: n/a -->. An account that
-received that grant keeps those credits; any grant that lands now — including
-one an older account had not claimed yet, or one added with a first purchase —
-is 300 credits<!-- credits: n/a -->.
+Admins can pause the offer in **Admin → Settings → Free credits for new accounts**.
+Pausing hides the guest offer and stops automatic grants, welcome claims and
+first-purchase bonuses. It leaves existing balances and purchases intact.
+Eligible accounts, including those created during the pause, can claim once
+the offer resumes. The email opt-in setting is saved separately.
 
 ## When the welcome offer is on
 

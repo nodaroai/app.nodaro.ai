@@ -20,6 +20,11 @@ const { mockGetBalance, mockReadFreeGrant, mockReadClaimSignal, mockRunSignupGra
 
 // Only the two transition functions are doubled — `fallbackClaimDue` and
 // `isForeignOrigin` are the REAL implementations, which is the point.
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/ee/billing/signup-grant.js", async () => {
   const actual = await vi.importActual<typeof import("@/ee/billing/signup-grant.js")>(
     "@/ee/billing/signup-grant.js",

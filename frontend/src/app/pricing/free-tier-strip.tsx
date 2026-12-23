@@ -26,6 +26,7 @@ export interface FreeTierStripProps {
  */
 export function FreeTierStrip({ free, signedIn, disabled, buttonLabel, onStart, featureText }: FreeTierStripProps) {
   const t = useT()
+  if (!free?.signupCredits) return null
   const credits = free ? t("pricing.freeCreditsCount", { credits: formatNumber(creditUnits(free.signupCredits)) }) : null
   const lines = free ? freeFeatureLines(free) : []
   return (

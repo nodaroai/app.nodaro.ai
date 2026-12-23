@@ -25,6 +25,11 @@ const { mockFrom, mockConfig, mockRecordConsent, mockSync, mockReadFreeGrant, mo
     mockLater: vi.fn(),
   }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: (...a: unknown[]) => mockFrom(...a) } }))
 const earlier = vi.hoisted(() => ({ write: vi.fn(), later: vi.fn(), offCountries: vi.fn() }))
 vi.mock("@/ee/billing/welcome-popup.js", () => ({ recordWelcomePopupShown: mockShown, recordWelcomePopupLater: mockLater, readWelcomePopupAnswered: earlier.later }))

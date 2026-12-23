@@ -300,6 +300,7 @@ export interface AppSettings {
    * charges that hold whole at the cap, as before.
    */
   metered_sweep_return_unknown_cost?: boolean
+  signup_grant_enabled?: boolean
   /**
    * Which route each routable video model takes, per service
    * (video-route-policy.ts). Absent / null = never saved: every model on the
@@ -635,6 +636,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === videoRoutePriceFactorsKey()) {
       settings.video_route_price_factors = parseVideoRoutePriceFactors(row.value)
+      continue
+    }
+    if (row.key === "signup_grant_enabled") {
+      settings.signup_grant_enabled = row.value === true
       continue
     }
     if (row.key === METERED_SWEEP_RETURN_UNKNOWN_COST_KEY) {

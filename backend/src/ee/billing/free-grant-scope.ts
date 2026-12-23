@@ -1,3 +1,4 @@
+import { getAppSettings, settingsReadFailed } from "../../lib/app-settings.js"
 import { deploymentPayerActive } from "../../lib/deployment-payer.js"
 
 /**
@@ -24,6 +25,18 @@ import { deploymentPayerActive } from "../../lib/deployment-payer.js"
  */
 export function signupGrantsApply(): boolean {
   return !deploymentPayerActive()
+}
+
+/** Missing means the original offer. An unreadable setting cannot authorize a new grant.
+ * Explicit admin corrections still use the deployment scope alone. */
+export async function signupGrantsEnabled(): Promise<boolean> {
+  if (!signupGrantsApply()) return false
+  try {
+    const settings = await getAppSettings()
+    return !settingsReadFailed(settings) && settings.signup_grant_enabled !== false
+  } catch {
+    return false
+  }
 }
 
 /**

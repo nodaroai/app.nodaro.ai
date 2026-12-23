@@ -22,6 +22,11 @@ const { mockGetBalance, mockReadFreeGrant, mockRunSignupGrantClaim, mockReadWelc
   mockConfig: vi.fn(),
 }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/ee/billing/signup-grant.js", async () => {
   const actual = await vi.importActual<typeof import("@/ee/billing/signup-grant.js")>("@/ee/billing/signup-grant.js")
   return {
@@ -128,6 +133,18 @@ function getCredits(userId: string) {
 }
 
 describe("GET /v1/user/credits — welcomeOffer", () => {
+  it("pausing grants hides offers and skips fallback claims without changing the balance", async () => {
+    const { signupGrantsEnabled } = await import("@/ee/billing/free-grant-scope.js")
+    vi.mocked(signupGrantsEnabled).mockResolvedValueOnce(false)
+    mockConfig.mockResolvedValue({ enabled: true })
+    const res = await getCredits(nextUserId())
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data).not.toHaveProperty("welcomeOffer")
+    expect(res.json().data).not.toHaveProperty("freeGrantState")
+    expect(mockReadFreeGrant).not.toHaveBeenCalled()
+    expect(mockRunSignupGrantClaim).not.toHaveBeenCalled()
+  })
+
   it("offer OFF: the key is absent and the columns are never read", async () => {
     const res = await getCredits(nextUserId())
     expect(res.statusCode).toBe(200)

@@ -43,6 +43,7 @@ import {
 import { withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
+import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
@@ -337,9 +338,10 @@ export async function creditsRoutes(app: FastifyInstance) {
       // immediately for any other origin (settleFreeGrant).
       // Arrives with no fingerprints; the policy scores what it has.
       // Best-effort end to end: nothing here may break a balance read.
-      const grant = dep ? undefined : await settleFreeGrant(userId, req)
+      const grantsEnabled = !dep && await signupGrantsEnabled()
+      const grant = !grantsEnabled ? undefined : await settleFreeGrant(userId, req)
       if (grant?.moved) balance = await CreditsService.getBalance(userId)
-      const welcomeOffer = dep ? null : await welcomeOfferForBalance(userId)
+      const welcomeOffer = !grantsEnabled ? null : await welcomeOfferForBalance(userId)
       // Withheld only because the claim showed no browser and no device: the
       // one hint the client may show ("free credits need a regular browser"),
       // because a reload in one judges the account again. Never a rule name.
@@ -367,7 +369,7 @@ export async function creditsRoutes(app: FastifyInstance) {
         ...(freeGrantNotice ? { freeGrantNotice } : {}),
         ...(welcomeOffer ? { welcomeOffer } : {}),
         ...(offers ? { analysisOffers: offers } : {}),
-        ...(firstRemakeOffer ? { firstRemakeOffer } : {}),
+        ...(firstRemakeOffer && (grantsEnabled || firstRemakeOffer.status !== "needs_claim") ? { firstRemakeOffer } : {}),
         ...(firstGenerationAt !== undefined ? { firstGenerationAt } : {}),
       }
 

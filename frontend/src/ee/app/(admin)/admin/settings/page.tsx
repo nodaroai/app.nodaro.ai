@@ -91,6 +91,7 @@ export default function AdminSettingsPage() {
   const [consentText, setConsentText] = useState("")
   const [consentVersion, setConsentVersion] = useState(1)
   // Welcome credits opt-in: the signup grant waits for the email "yes".
+  const [signupGrantEnabled, setSignupGrantEnabled] = useState(true)
   const [welcomeOfferEnabled, setWelcomeOfferEnabled] = useState(false)
   // Free credits per organisation: how many other accounts a company domain may
   // already hold, and public mail providers the compiled list is missing.
@@ -139,6 +140,7 @@ export default function AdminSettingsPage() {
       setConsentLoginDef(settings.consent_login_definition ?? "session")
       setConsentText(settings.consent_text ?? "")
       setConsentVersion(settings.consent_version ?? 1)
+      setSignupGrantEnabled(settings.signup_grant_enabled ?? true)
       setWelcomeOfferEnabled(settings.welcome_offer_enabled ?? false)
       setDomainOthersMax(settings.signup_grant_domain_others_max ?? 0)
       setPublicEmailDomains((settings.signup_grant_public_email_domains ?? []).join("\n"))
@@ -225,6 +227,7 @@ export default function AdminSettingsPage() {
     if (consentLoginDef !== (settings?.consent_login_definition ?? "session")) updates.push({ key: "consent_login_definition", value: consentLoginDef })
     if (consentText.trim() && consentText.trim() !== (settings?.consent_text ?? "")) updates.push({ key: "consent_text", value: consentText.trim() })
     if (consentVersion !== (settings?.consent_version ?? 1)) updates.push({ key: "consent_version", value: consentVersion })
+    if (signupGrantEnabled !== (settings?.signup_grant_enabled ?? true)) updates.push({ key: "signup_grant_enabled", value: signupGrantEnabled })
     if (welcomeOfferEnabled !== (settings?.welcome_offer_enabled ?? false)) updates.push({ key: "welcome_offer_enabled", value: welcomeOfferEnabled })
     if (domainOthersMax !== (settings?.signup_grant_domain_others_max ?? 0)) updates.push({ key: "signup_grant_domain_others_max", value: domainOthersMax })
     if (publicDomainsChanged) updates.push({ key: "signup_grant_public_email_domains", value: publicEmailDomainList })
@@ -293,6 +296,7 @@ export default function AdminSettingsPage() {
     consentLoginDef !== (settings.consent_login_definition ?? "session") ||
     (consentText.trim() !== "" && consentText.trim() !== (settings.consent_text ?? "")) ||
     consentVersion !== (settings.consent_version ?? 1) ||
+    signupGrantEnabled !== (settings.signup_grant_enabled ?? true) ||
     welcomeOfferEnabled !== (settings.welcome_offer_enabled ?? false) ||
     domainOthersMax !== (settings.signup_grant_domain_others_max ?? 0) ||
     publicDomainsChanged ||
@@ -627,20 +631,30 @@ export default function AdminSettingsPage() {
         <div className="border rounded-lg p-4 bg-card">
           <div className="flex items-center gap-2 mb-4">
             <Mail className="h-4 w-4 text-muted-foreground" />
-            <h2 className="font-medium">Email consent prompt</h2>
+            <h2 className="font-medium">Signup credits and email consent</h2>
+          </div>
+
+          <div className="flex items-center justify-between mb-4">
+            <div className="pr-4">
+              <Label htmlFor="signup-grant-enabled">Free credits for new accounts</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Turn off to hide the guest offer and pause automatic grants, welcome claims and first-purchase bonuses.
+                Existing balances stay intact. Eligible accounts can claim when you turn this back on.
+              </p>
+            </div>
+            <Switch id="signup-grant-enabled" checked={signupGrantEnabled} onCheckedChange={setSignupGrantEnabled} />
           </div>
 
           <div className="flex items-center justify-between">
             <div className="pr-4">
               <Label htmlFor="welcome-offer-enabled">Free credits wait for the email opt-in</Label>
               <p className="text-xs text-muted-foreground mt-0.5">
-                When on, a new account gets its free credits only after saying yes to product emails (the welcome popup and
+                While signup credits are enabled, require consent to product emails (the welcome popup and
                 banner on the home tab). Chrome-extension signups get the credits right away and are asked on the web
-                before they can create there. Off = credits land automatically, as before. Turn on only after the
-                migration has reached production.
+                before they can create there. With this option off, enabled grants are automatic.
               </p>
             </div>
-            <Switch id="welcome-offer-enabled" checked={welcomeOfferEnabled} onCheckedChange={setWelcomeOfferEnabled} />
+            <Switch id="welcome-offer-enabled" disabled={!signupGrantEnabled} checked={welcomeOfferEnabled} onCheckedChange={setWelcomeOfferEnabled} />
           </div>
 
           <div className="mt-4 space-y-2">
