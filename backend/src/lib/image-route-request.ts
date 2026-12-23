@@ -19,6 +19,23 @@ import type {
 } from "./private-plugins/types.js"
 import { getPluginServices } from "./private-plugins/services-registry.js"
 import { routeOnlyEntryOf, routeOnlyImageInput, routeOnlyImageSendSettings } from "./route-only-levers.js"
+import { KIE_IMAGE_MODELS } from "../providers/kie/models.js"
+
+/**
+ * Whether a job sent as `model` with the inpainting mask `maskUrl` may be
+ * offered to an image route as far as its mask goes: not when the model's
+ * mask edit runs on the default provider only (its config's
+ * `routeExcludesMask`: Nano Banana 3, decided 2026-12-19). A job with no
+ * mask, or on another model, may. Both builders below ask it, so a masked
+ * request is refused at admission and again at the send. Pure.
+ */
+export function imageRouteMaskSendable(model: string, maskUrl: unknown): boolean {
+  if (typeof maskUrl !== "string" || maskUrl.trim() === "") return true
+  const config = Object.prototype.hasOwnProperty.call(KIE_IMAGE_MODELS, model)
+    ? (KIE_IMAGE_MODELS as Readonly<Record<string, { routeExcludesMask?: true }>>)[model]
+    : undefined
+  return config?.routeExcludesMask !== true
+}
 
 /**
  * Whether a route service listens for image settlements
@@ -235,6 +252,7 @@ export function imageRouteRequestOfInput(
   if (!model) return null
   const sentModel = sendModel(model, images.length > 0)
   if (imageChargeSettledFromTask(model, input.quality) || imageChargeSettledFromTask(sentModel, input.quality)) return null
+  if (!imageRouteMaskSendable(model, input.maskUrl) || !imageRouteMaskSendable(sentModel, input.maskUrl)) return null
   const settings = settingsOf(sentModel, { ...input, ...(jobType === "edit-image" && !routeOnly ? { aspectRatio: undefined } : {}) })
   return {
     jobId,
@@ -277,7 +295,9 @@ export interface ImageRouteSend {
  * The prepared send as a request, or the keys it carries that the shape
  * cannot (`uncarried`, never empty then): a key the request has no field for,
  * or `quality` when it makes the charge one settled from the default
- * provider's own task ({@link imageChargeSettledFromTask}). Pure.
+ * provider's own task ({@link imageChargeSettledFromTask}), or `mask_url`
+ * when the model's mask edit runs on the default provider only
+ * ({@link imageRouteMaskSendable}). Pure.
  */
 export function imageRouteRequestOfSend(
   job: { jobId: string; jobType: string },
@@ -291,6 +311,8 @@ export function imageRouteRequestOfSend(
   const uncarried = Object.keys(settings).filter((k) => !(k in CARRIED_SEND_KEYS) && present(settings[k]))
   if (uncarried.length > 0) return { uncarried }
   if (imageChargeSettledFromTask(send.model, settings.quality)) return { uncarried: ["quality"] }
+  // A mask the model edits with on the default provider only: never the route's, decision or not.
+  if (!imageRouteMaskSendable(send.model, settings.mask_url)) return { uncarried: ["mask_url"] }
   const mapped: Record<string, unknown> = {}
   for (const [key, field] of Object.entries(CARRIED_SEND_KEYS)) mapped[field] = settings[key]
   return {

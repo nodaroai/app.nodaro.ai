@@ -1,5 +1,6 @@
 import { SEED_AUDIO_LIMITS, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
-import { imageReferenceLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
+import { imageReferenceLimit, requestImageLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
+import { nodeIsMasked } from "@nodaro/shared/workflow"
 import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 import { isAnalyzablePicker } from "@nodaro/prompts/picker-catalogs"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
@@ -31,6 +32,9 @@ export interface HandleConnectionCounts {
   /** Which end frames are wired: a keyframes model's in-between cap depends on
    *  them (`videoKeyframesMiddleCap`). Absent = neither. */
   readonly wiredEndFrames?: { readonly hasStartFrame: boolean; readonly hasEndFrame: boolean }
+  /** Whether the node carries a mask, painted or wired (`nodeIsMasked`, which
+   *  needs the edges). Absent = only a painted mask (`data.maskUrl`) counts. */
+  readonly masked?: boolean
 }
 
 /** Which of the node's start / end frame handles are wired. */
@@ -107,6 +111,19 @@ export interface HandleConnectionLimit {
    *  was computed from the MIN across selected providers; the tooltip
    *  should clarify "may not be used by all selected models". */
   readonly isMultiProviderMin: boolean
+  /** True when a run past the limit is refused before anything is held,
+   *  rather than sent with its first connections: the popover says so. */
+  readonly overflowRefused?: boolean
+}
+
+/**
+ * Whether a handle takes nothing on the node's model: a limit of 0 that means
+ * the model has no use for the input (its edges are dimmed as unused). A limit
+ * that a run past is refused at (`overflowRefused`) can reach 0 because other
+ * images already fill it; the input is still used, so it is not dimmed.
+ */
+export function handleTakesNothing(limit: HandleConnectionLimit | null | undefined): boolean {
+  return limit?.limit === 0 && limit.overflowRefused !== true
 }
 
 /**
@@ -119,9 +136,10 @@ export interface HandleConnectionLimit {
  * Returns `null` when there is no per-model limit for this handle — most
  * handles fall here.
  *
- * Currently covers Generate Image's `references` handle (the only handle
- * with a documented per-provider max). Extend to other handles (Assets,
- * etc.) when their limits become available in @nodaro/shared.
+ * Covers Generate Image's `references` handle, Modify Image's `image` handle
+ * on a model whose mask lowers its image limit, and the video and single-clip
+ * handles below. Extend to other handles (Assets, etc.) when their limits
+ * become available in @nodaro/shared.
  */
 export function getHandleConnectionLimit(
   node: WorkflowNode | undefined,
@@ -173,6 +191,30 @@ export function getHandleConnectionLimit(
       limit: minLimit,
       providerLabel: refConsumers.length > 1 ? "selected models" : refConsumers[0],
       isMultiProviderMin: refConsumers.length > 1,
+    }
+  }
+
+  // Modify Image's `image` input carries the photo and its references. A model
+  // that takes fewer images with its own mask (its catalog `maskedEdit`: Nano
+  // Banana 3, decided 2026-12-19) is held to that while the node carries a
+  // mask, painted or wired: a masked run past it is refused before anything
+  // is held. The number is the routes' own (`requestImageLimit`), less the
+  // images the node sends that do not come through this input (its attached
+  // images and its reference image), which count in the same total.
+  if (node.type === "modify-image" && handleId === "image") {
+    const data = node.data as { provider?: string; extraRefs?: ReadonlyArray<{ url?: string }>; referenceImageUrl?: string } | undefined
+    const provider = data?.provider
+    if (!provider) return null
+    const masked = counts?.masked ?? nodeIsMasked(node.id, node.data as Record<string, unknown>, [])
+    const maskedLimit = requestImageLimit(provider, { masked })
+    if (!masked || maskedLimit >= requestImageLimit(provider)) return null
+    const attached = (data?.extraRefs ?? []).filter((r) => typeof r?.url === "string" && r.url.length > 0).length
+    const manual = typeof data?.referenceImageUrl === "string" && data.referenceImageUrl.length > 0 ? 1 : 0
+    return {
+      limit: Math.max(0, maskedLimit - attached - manual),
+      providerLabel: catalogModelLabel(provider),
+      isMultiProviderMin: false,
+      overflowRefused: true,
     }
   }
 

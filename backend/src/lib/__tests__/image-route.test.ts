@@ -582,3 +582,52 @@ describe("a decision this process cannot honour", () => {
     warn.mockRestore()
   })
 })
+
+// A model whose mask edit runs on the default provider only (its config's
+// `routeExcludesMask`: Nano Banana 3, decided 2026-12-19) is refused at the
+// send too, so a masked request is never the route's even with a decision.
+describe("a masked request the route may not take, with a decision on the job", () => {
+  const MASK = "https://cdn.example/mask.png"
+  const SOURCE = "https://cdn.example/photo.png"
+  const NB3_INPUT = { provider: "nano-banana-3", prompt: "a red hat", imageUrl: SOURCE, resolution: "2K", aspectRatio: "auto" }
+  function nb3Row(priceMode: "route" | "platform", input: Record<string, unknown>) {
+    const stamp = imageRouteStamp(JOB, {
+      routeId: "r-img", model: "nano-banana-3", priceMode, priceId: "nano-banana-3:2K",
+      requestKey: imageRouteRequestKey(input), quotedUsd: 0.05, baseCredits: 25, heldCredits: 28,
+    })
+    db.row = { id: JOB, status: "processing", provider_kind: "pre-task", provider_task_id: null, input_data: { ...input, [IMAGE_ROUTE_STAMP_KEY]: stamp } }
+  }
+  const nb3Run = (settings: Record<string, unknown>) => run({
+    model: "nano-banana-3",
+    prompt: "a red hat",
+    inputImageUrls: [SOURCE],
+    settings,
+    reconcileOpts: { imageRouteJob: { jobId: JOB, jobType: "image-to-image" } },
+    body: { prompt: "a red hat", image_input: [SOURCE], resolution: "2K", aspect_ratio: "auto", mask_url: MASK },
+  })
+
+  it("platform-priced: goes to the default provider at the same price; the route is never started", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    nb3Row("platform", { ...NB3_INPUT, maskUrl: MASK })
+    expect(await nb3Run({ resolution: "2K", aspect_ratio: "auto", mask_url: MASK })).toBeNull()
+    expect(startImage).not.toHaveBeenCalled()
+    expect(db.writes).toEqual([])
+    expect(warn.mock.calls.some(([line]) => String(line).includes("mask_url"))).toBe(true)
+    warn.mockRestore()
+  })
+
+  it("route-priced: fails, refunded; neither the route nor the default provider runs it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    nb3Row("route", { ...NB3_INPUT, maskUrl: MASK })
+    await expect(nb3Run({ resolution: "2K", aspect_ratio: "auto", mask_url: MASK })).rejects.toMatchObject({ message: ROUTED_IMAGE_FAILURE_MESSAGE, deterministic: true })
+    expect(startImage).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it("the same request without a mask is started on the route: the mask alone keeps it off", async () => {
+    nb3Row("platform", NB3_INPUT)
+    polls.push({ state: "done", resultUrl: "https://route.example/out.png", providerCostUsd: 0.04 })
+    expect(await nb3Run({ resolution: "2K", aspect_ratio: "auto" })).toMatchObject({ url: "https://route.example/out.png", routedVia: "r-img" })
+    expect(startImage).toHaveBeenCalledTimes(1)
+  })
+})

@@ -309,8 +309,22 @@ export interface KieModelConfig {
    * (white = change) into it, a grey level becoming a partial transparency.
    * The mask is sent only with the output formats whose field list names
    * `mask_url` (`inputFieldsByFormat`).
+   * `"white-edits-png"` ⇒ a PNG, white = the area to change, black = kept, the
+   * DISPLAYED size of the first input image (its EXIF orientation applied):
+   * a caller's mask is always re-encoded as an opaque grey PNG at that size,
+   * whatever file it came as (Generate Mask can hand back a JPEG).
+   * With either, what the model takes beside a mask (a ratio, a background, a
+   * count of images) is its catalog entry's `maskedEdit`, which the provider
+   * holds the request to before sending it.
    */
-  maskFormat?: "alpha-transparent-edits"
+  maskFormat?: "alpha-transparent-edits" | "white-edits-png"
+  /**
+   * An inpainting mask on this model is sent to this provider only: a job
+   * carrying one is never offered to an image route (`imageRouteMaskSendable`
+   * in image-route-scope.ts, read at the admission). Nano Banana 3 (decided
+   * 2026-12-19): its mask edit runs on KIE only.
+   */
+  routeExcludesMask?: true
   /**
    * MODEL FACT: a masked edit redraws the whole picture, outside the mask too
    * (closely, but not the source's own pixels). A run that sent a caller's
@@ -558,7 +572,10 @@ const MINIMAX_H3_IMAGE_FORMAT_FIELDS_I2I = {
 // this list, at the client.
 // Nano Banana 3: its schema's fields, by output format. `auto` (its default)
 // sends no `output_format`; PNG, JPEG and WebP send theirs (decided 2026-12-19).
-const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background"] as const
+// `mask_url` with every format: a caller's mask, converted (`maskFormat`), and
+// never sent beside a `background` or a ratio other than "auto" (`maskedEdit`).
+// `video_url` is not sent.
+const NANO_BANANA_3_FIELDS = ["prompt", "image_input", "aspect_ratio", "resolution", "background", "mask_url"] as const
 const NANO_BANANA_3_FORMAT_FIELDS = {
   auto: NANO_BANANA_3_FIELDS,
   png: [...NANO_BANANA_3_FIELDS, "output_format"],
@@ -730,6 +747,16 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     // JPEG, PNG or WEBP, but WEBP is refused with an explicit background; the
     // two formats it always takes keep a converted input valid either way.
     acceptedImageFormats: ["jpeg", "png"],
+    // Its input images, the edited one first: where a mask is sized from, and
+    // what the request counts as sent.
+    imageParam: "image_input",
+    // An edit's inpainting mask as its own `mask_url` (docs fetched
+    // 2026-12-19): a PNG, white = the area to change, at the first image's
+    // displayed size. Beside it the request sends "auto" and no background,
+    // and at most 13 images (the catalog's `maskedEdit`).
+    maskFormat: "white-edits-png",
+    // A masked edit runs on KIE only (decided 2026-12-19).
+    routeExcludesMask: true,
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
 

@@ -272,6 +272,20 @@ describe("admitRoutedImage (the route's price)", () => {
     }
   })
 
+  it("never offers a masked Nano Banana 3 edit, which runs on the default provider alone (decided 2026-12-19); the same edit without a mask is offered as before", async () => {
+    const edit = { provider: "nano-banana-3", prompt: "a red hat", imageUrl: "https://cdn.example/photo.jpg", resolution: "2K", aspectRatio: "auto" }
+    h.job = jobRow({ job_type: "image-to-image", input_data: { ...edit, maskUrl: "https://cdn.example/mask.png" } })
+    expect(await admitRoutedImage({ jobId: JOB, priceId: "nano-banana-3:2K" })).toBeNull()
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: "nano-banana-3:2K", heldCredits: 22 })).toBeNull()
+    expect(acceptsImage).not.toHaveBeenCalled()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    expect(h.updates).toEqual([])
+    h.job = jobRow({ job_type: "image-to-image", input_data: edit })
+    await admitRoutedImage({ jobId: JOB, priceId: "nano-banana-3:2K" })
+    expect(acceptsImage.mock.calls[0]![0]).toMatchObject({ model: "nano-banana-3", resolution: "2K", inputImageUrls: ["https://cdn.example/photo.jpg"] })
+    expect(acceptsImage.mock.calls[0]![0].maskUrl).toBeUndefined()
+  })
+
   it("never offers Nano Banana 3 Upscale at any target size: it is out of scope by name (decided 2026-12-19), not only because its size has no request field", async () => {
     expect(IMAGE_ROUTE_OUT_OF_SCOPE["nano-banana-3-upscale"]).toMatch(/upscale/)
     expect(imageRouteSendable("nano-banana-3-upscale")).toBe(false)

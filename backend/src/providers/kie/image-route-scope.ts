@@ -91,6 +91,10 @@ export function imageRouteFormatSendable(model: string, outputFormat: unknown): 
   return !(config?.routeExcludedOutputFormats ?? []).some((f) => f.toLowerCase() === asked)
 }
 
+// Whether a masked request may be offered to a route: defined beside the
+// request builders, which ask it at admission and at the send.
+export { imageRouteMaskSendable } from "../../lib/image-route-request.js"
+
 /**
  * Whether a price id may belong to a job a route can take, as far as a size it
  * names goes: false when a segment after the model is a size that model (or

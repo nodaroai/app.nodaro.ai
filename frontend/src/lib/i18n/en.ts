@@ -5519,6 +5519,7 @@ export const en = {
     "Past model's max — won't be used by the current model. Reorder above or switch model to include.",
   "handle.dragToReorder": "Drag to reorder (position {n})",
   "handle.beyondProviderMax": "Beyond {provider}'s max — won't be used",
+  "handle.beyondProviderMaxRefused": "Beyond {provider}'s max — the run is refused until these are removed",
   "handle.notUsedByModel": "not used by current model",
   "handle.notUsedByModelTitle": "Not used by the current model — any wired edge will be ignored at runtime.",
 
@@ -5942,6 +5943,9 @@ export const en = {
   "imgcfg.seedRandom": "Random (leave empty)",
   "imgcfg.seedHint": "Fixed seed for reproducible results",
   "imgcfg.maskHint": "White areas in the mask will be edited, black areas preserved",
+  "imgcfg.maskedEditAuto": "With a mask, {model} keeps the photo's shape: it runs at Auto, whatever ratio is chosen.",
+  "imgcfg.maskedEditNoBackground": "It takes no background setting with a mask.",
+  "imgcfg.maskedEditImages": "With a mask it takes up to {count} input images, the photo included.",
   "imgcfg.gifSquareNote": "A GIF is square, {size}×{size} a frame, so the aspect ratio and resolution don't apply.",
   "imgcfg.formatMaskWarning": "A GIF or SVG can't be made with an inpainting mask, so this run would be refused. Clear the mask or choose another format.",
   "imgcfg.transparentNeedsFormat": "A transparent background needs PNG or WebP.",

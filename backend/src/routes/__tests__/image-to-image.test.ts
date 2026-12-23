@@ -435,6 +435,77 @@ describe("POST /v1/image-to-image", () => {
     })
   })
 
+  // Nano Banana 3's own mask (decided 2026-12-19): sent as the model's
+  // mask, at "auto", with no background, and at most 13 images, the source
+  // counted; priced as the same edit without a mask.
+  describe("Nano Banana 3 with a mask", () => {
+    const MASK = "https://example.com/mask.png"
+    const post = (extras: number, more: Record<string, unknown> = {}) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/image-to-image",
+        payload: {
+          imageUrl: "https://example.com/image.png",
+          prompt: "give her a red hat",
+          userId: VALID_UUID,
+          provider: "nano-banana-3",
+          referenceImageUrls: Array.from({ length: extras }, (_, i) => `https://example.com/ref${i}.png`),
+          ...more,
+        },
+      })
+
+    it("takes the image and 12 more with a mask, refusing a 14th before any job row, saying how many to remove", async () => {
+      mockJobInsert("job-13")
+      expect((await post(12, { maskUrl: MASK })).statusCode).toBe(200)
+      vi.clearAllMocks()
+      const { mockInsert } = mockJobInsert("job-14")
+      const res = await post(13, { maskUrl: MASK })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.code).toBe("validation_error")
+      expect(res.json().error.message).toContain(
+        "Nano Banana 3 takes at most 13 input images with a mask, the source image included, and this run would send 14: remove 1.",
+      )
+      expect(mockInsert).not.toHaveBeenCalled()
+      expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    })
+
+    it("still takes 14 without a mask", async () => {
+      mockJobInsert("job-14")
+      expect((await post(13)).statusCode).toBe(200)
+    })
+
+    it("runs at auto with no background, sends the mask, and says what it did not send", async () => {
+      vi.clearAllMocks()
+      const { mockInsert } = mockJobInsert()
+      const res = await post(0, { maskUrl: MASK, aspectRatio: "16:9", background: "transparent", resolution: "2K", outputFormat: "png" })
+      expect(res.statusCode).toBe(200)
+      const adjustments = (res.json() as { adjustments?: { field: string; from: string; to?: string }[] }).adjustments ?? []
+      expect(adjustments).toContainEqual(expect.objectContaining({ field: "aspectRatio", from: "16:9", to: "auto" }))
+      const background = adjustments.find((a) => a.field === "background")
+      expect(background?.from).toBe("transparent")
+      expect(background).not.toHaveProperty("to")
+      const queued = vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1] as Record<string, unknown>
+      expect(queued).toMatchObject({ provider: "nano-banana-3", aspectRatio: "auto", resolution: "2K", maskUrl: MASK })
+      expect(queued.background).toBeUndefined()
+      const row = mockInsert.mock.calls.at(-1)?.[0] as { input_data: Record<string, unknown> }
+      expect(row.input_data).toMatchObject({ aspectRatio: "auto", maskUrl: MASK })
+      expect(row.input_data.background).toBeUndefined()
+    })
+
+    it("is priced as the same edit without a mask, at the size asked", async () => {
+      for (const resolution of ["1K", "2K", "4K", "8K"]) {
+        const base = { imageUrl: "https://example.com/image.png", prompt: "give her a red hat", userId: VALID_UUID, provider: "nano-banana-3", resolution }
+        const masked = resolveImageToImageCreditIdentifier({ body: { ...base, maskUrl: MASK } } as FastifyRequest)
+        const plain = resolveImageToImageCreditIdentifier({ body: base } as FastifyRequest)
+        expect(masked, resolution).toBe(plain)
+        vi.clearAllMocks()
+        mockJobInsert()
+        expect((await post(0, { maskUrl: MASK, resolution })).statusCode).toBe(200)
+        expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3], resolution).toBe(plain)
+      }
+    })
+  })
+
   it("returns 500 when job insert fails", async () => {
     mockJobInsert("job-1", { message: "DB connection failed" })
 

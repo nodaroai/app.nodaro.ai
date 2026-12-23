@@ -675,7 +675,7 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
     expect("maskUrl" in merged).toBe(true)
   })
 
-  for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit", "flux-fill"] as const) {
+  for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit", "flux-fill", "nano-banana-3"] as const) {
     it(`${provider} takes a mask: the mask section shows and a painted mask is kept`, () => {
       const onUpdate = vi.fn<OnUpdate>()
       const data = baseModifyImageData({ provider, maskUrl: "https://example.com/mask.png" })
@@ -685,6 +685,40 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
       expect(getByAltText("Mask")).toBeTruthy()
     })
   }
+
+  // Nano Banana 3's mask (its catalog `maskedEdit`, decided 2026-12-19): the
+  // panel says what a masked run does, and leaves the stored ratio and
+  // background as they are (the run is fitted on the server).
+  it("nano-banana-3 with a mask: says it runs at Auto with no background and 13 images, and keeps the stored settings", () => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const data = baseModifyImageData({ provider: "nano-banana-3", maskUrl: "https://example.com/mask.png", aspectRatio: "16:9", background: "transparent" })
+    const { getByTestId } = render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
+    const note = getByTestId("masked-edit-note").textContent ?? ""
+    expect(note).toContain("Nano Banana 3 keeps the photo's shape")
+    expect(note).toContain("no background setting")
+    expect(note).toContain("up to 13 input images")
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
+    expect("aspectRatio" in merged).toBe(false)
+    expect("background" in merged).toBe(false)
+  })
+
+  it("nano-banana-3 with a wired mask shows the note too", () => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const props = commonProps(onUpdate, baseModifyImageData({ provider: "nano-banana-3" }))
+    const { getByTestId } = render(<ModifyImageConfig {...props} edges={[{ id: "e1", source: "gm", target: "n1", targetHandle: "mask" }]} />)
+    expect(getByTestId("masked-edit-note")).toBeTruthy()
+  })
+
+  it("no note without a mask, or on a mask model whose mask limits nothing", () => {
+    for (const data of [
+      baseModifyImageData({ provider: "nano-banana-3" }),
+      baseModifyImageData({ provider: "gpt-image-2-6-flare-i2i", maskUrl: "https://example.com/mask.png" }),
+    ]) {
+      const { queryByTestId, unmount } = render(<ModifyImageConfig {...commonProps(vi.fn<OnUpdate>(), data)} />)
+      expect(queryByTestId("masked-edit-note")).toBeNull()
+      unmount()
+    }
+  })
 
   for (const provider of ["gpt-image-2-6-economy-i2i", "gpt-image-2-5-flare-i2i", "gpt-image-2-i2i"] as const) {
     it(`${provider} takes no mask: no mask section, a stale mask cleared`, () => {

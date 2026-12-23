@@ -26,15 +26,27 @@ import { DEFAULT_REQUEST_IMAGE_LIMIT, MAX_REQUEST_IMAGE_LIMIT, refusesImagesOver
  * run that is refused here (`runKind` on its input), so this is the count the
  * run would really send. Null when the run fits, and when this kind of run is
  * not refused on the model.
+ *
+ * `masked`: the run sends an inpainting mask as the model's own (an edit with
+ * a mask on a model of `I2I_MASK_SUPPORT`). A model that takes fewer images
+ * with one (`maskedEdit.maxInputImages`: Nano Banana 3, 13 against 14) is held
+ * to that, and the message says so.
  */
 export function imageInputLimitProblem(
   model: string | undefined,
   sentImages: number,
   run: ImageRunKind,
+  opts: { readonly masked?: boolean } = {},
 ): { code: "validation_error"; message: string } | null {
   if (!refusesImagesOverLimitOn(model, run)) return null
-  const limit = requestImageLimit(model)
+  const limit = requestImageLimit(model, opts)
   if (sentImages <= limit) return null
+  if (limit < requestImageLimit(model)) {
+    return {
+      code: "validation_error",
+      message: `${modelLabel(model)} takes at most ${limit} input images with a mask, the source image included, and this run would send ${sentImages}: remove ${sentImages - limit}.`,
+    }
+  }
   // Kling Image 4.0 counts input ITEMS (decided 2026-11-23): its callers pass
   // the items, a named subject counted once whatever its views.
   if (isKlingImage4(model)) {

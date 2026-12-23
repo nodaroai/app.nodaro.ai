@@ -97,6 +97,30 @@ describe("a request whose default charge is settled at the commit is never offer
   })
 })
 
+// Nano Banana 3's mask edit runs on the default provider only (its config's
+// `routeExcludesMask`, decided 2026-12-19): both builders refuse it.
+describe("a mask the route may not take", () => {
+  const MASK = "https://cdn.example/m.png"
+  it("is not offered at admission, and not carried at the send", () => {
+    expect(imageRouteRequestOfInput(JOB, "image-to-image", { provider: "nano-banana-3", prompt: "x", imageUrl: "https://cdn.example/s.png", maskUrl: MASK })).toBeNull()
+    expect(imageRouteRequestOfSend({ jobId: JOB, jobType: "image-to-image" }, { model: "nano-banana-3", prompt: "x", inputImageUrls: ["u"], settings: { resolution: "2K", aspect_ratio: "auto", mask_url: MASK } }))
+      .toEqual({ uncarried: ["mask_url"] })
+  })
+
+  it("without a mask the same request is offered and carried", () => {
+    expect(imageRouteRequestOfInput(JOB, "image-to-image", { provider: "nano-banana-3", prompt: "x", imageUrl: "https://cdn.example/s.png" })).toMatchObject({ model: "nano-banana-3" })
+    for (const mask_url of [undefined, ""]) {
+      expect(imageRouteRequestOfSend({ jobId: JOB, jobType: "image-to-image" }, { model: "nano-banana-3", prompt: "x", inputImageUrls: ["u"], settings: { resolution: "2K", mask_url } }))
+        .toHaveProperty("request")
+    }
+  })
+
+  it("a model whose mask a route may take keeps carrying it", () => {
+    expect(imageRouteRequestOfSend({ jobId: JOB, jobType: "image-to-image" }, { model: "seedream-5-pro-i2i", prompt: "x", inputImageUrls: ["u"], settings: { mask_url: MASK } }))
+      .toMatchObject({ request: { maskUrl: MASK } })
+  })
+})
+
 describe("imageRouteRequestOfSend (the send)", () => {
   const job = { jobId: JOB, jobType: "image-to-image" }
   it("maps the carried upstream settings onto the request", () => {

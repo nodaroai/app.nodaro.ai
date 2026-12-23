@@ -78,7 +78,7 @@ import {
   type ImageRouteStamp,
   type SignedImageRouteStamp,
 } from "../../lib/image-route-decision.js"
-import { imageRouteFormatSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
+import { imageRouteFormatSendable, imageRouteMaskSendable, imageRoutePriceIdSizeSendable, imageRouteSendable, imageRouteSizeSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
 import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer, type SignedPlatformRunWatch } from "../../lib/platform-run-watch.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -180,7 +180,8 @@ async function readJob(jobId: string, laneJobType?: string): Promise<JobRead | n
 /**
  * The request a job states, when a route may be offered it at all (never at a
  * size kept to the default provider: Seedream 5.5's 3K; never for a file kept
- * to it: Nano Banana 3's PNG and WebP).
+ * to it: Nano Banana 3's PNG and WebP; never with a mask kept to it: Nano
+ * Banana 3's mask edit).
  */
 function offeredRequest(jobId: string, job: JobRead): PluginAlternateImageRequest | null {
   if (!isImageRouteJobType(job.jobType)) return null
@@ -189,6 +190,7 @@ function offeredRequest(jobId: string, job: JobRead): PluginAlternateImageReques
     && imageRouteSendable(request.model)
     && imageRouteSizeSendable(request.model, request.resolution)
     && imageRouteFormatSendable(request.model, request.outputFormat)
+    && imageRouteMaskSendable(request.model, request.maskUrl)
     ? request
     : null
 }

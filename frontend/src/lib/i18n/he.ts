@@ -5489,6 +5489,7 @@ export const he: ChromeDict = {
     "מעבר למקסימום של המודל — המודל הנוכחי לא ישתמש בו. כדי לכלול אותו, הזיזו אותו למעלה ברשימה או החליפו מודל.",
   "handle.dragToReorder": "גרירה לסידור מחדש (מיקום {n})",
   "handle.beyondProviderMax": "מעבר למקסימום של {provider} — לא ייעשה בו שימוש",
+  "handle.beyondProviderMaxRefused": "מעבר למקסימום של {provider} — ההרצה תידחה עד שיוסרו",
   "handle.notUsedByModel": "לא בשימוש במודל הנוכחי",
   "handle.notUsedByModelTitle": "לא בשימוש במודל הנוכחי — המערכת תתעלם מכל חיבור קיים בזמן ההרצה.",
 
@@ -5912,6 +5913,9 @@ export const he: ChromeDict = {
   "imgcfg.seedRandom": "אקראי (יש להשאיר ריק)",
   "imgcfg.seedHint": "סיד קבוע לתוצאות הניתנות לשחזור",
   "imgcfg.maskHint": "אזורים לבנים במסכה ייערכו, אזורים שחורים יישמרו",
+  "imgcfg.maskedEditAuto": "עם מסכה, {model} שומר על צורת התמונה: הוא רץ במצב Auto, בלי קשר ליחס הממדים שנבחר.",
+  "imgcfg.maskedEditNoBackground": "עם מסכה הוא לא מקבל הגדרת רקע.",
+  "imgcfg.maskedEditImages": "עם מסכה הוא מקבל עד {count} תמונות קלט, כולל התמונה עצמה.",
   "imgcfg.gifSquareNote": "קובץ GIF הוא ריבועי, {size}×{size} לכל פריים, ולכן יחס הגובה־רוחב והרזולוציה לא חלים עליו.",
   "imgcfg.formatMaskWarning": "לא ניתן ליצור GIF או SVG עם מסכת השלמה, ולכן ההרצה תידחה. נקו את המסכה או בחרו פורמט אחר.",
   "imgcfg.transparentNeedsFormat": "רקע שקוף זמין רק ב־PNG או ב־WebP.",

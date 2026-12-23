@@ -1179,9 +1179,9 @@ changed:
     refunded.
 - **`maskUrl` on `/v1/image-to-image`** (white = the area to change, black =
   keep) is the model's own inpainting mask on
-  `ideogram-edit`, `flux-fill`, `gpt-image-2-6-flare-i2i` and
-  `gpt-image-2-6-sunburst-i2i`, the models whose `GET /v1/models` entry lists
-  the `mask` feature; other models ignore it.
+  `ideogram-edit`, `flux-fill`, `gpt-image-2-6-flare-i2i`,
+  `gpt-image-2-6-sunburst-i2i` and `nano-banana-3`, the models whose
+  `GET /v1/models` entry lists the `mask` feature; other models ignore it.
   - On GPT Image 2.6 the rest of the picture is kept exactly as it was. The
     model redraws the whole picture, so the source (`imageUrl`) is pasted back
     everywhere outside the mask, with a soft edge a few pixels wide inside the
@@ -1198,6 +1198,17 @@ changed:
     size cannot be read, the `resolution` asked is kept.
   - A mask costs nothing extra: the run is priced as the same edit without
     one at that size, and the mask is not counted as an input image.
+  - On `nano-banana-3` the mask is sent as the model's own, a PNG at the
+    source's displayed size (grey sent as it is). A masked edit always runs at
+    `auto` (the photo's shape; a ratio asked is replaced and reported in
+    `adjustments`), takes no `background` (a `transparent` or `opaque` one is
+    dropped and reported), and takes at most 13 input images, the source
+    included: a request with more is a `400` before anything is reserved. The
+    `resolution` asked and its price are kept, and nothing is pasted back
+    outside the mask. It runs on the default provider only, never through an
+    alternate route. Until this release a `maskUrl` sent with `nano-banana-3`
+    was ignored, so a saved node or API call that already sends one now runs
+    as a masked edit, with these rules.
 - The per-model option lists are in `GET /v1/models`; a workflow saved through
   the API or MCP is corrected the same way at write time — except `auto` on a
   generate-image, image-to-image, modify-image or edit-image node, which is

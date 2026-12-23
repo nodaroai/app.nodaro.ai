@@ -26,7 +26,7 @@ Image to Image takes a source image and a text prompt to generate a transformed 
 | Quality | select | varies | Available for GPT Image 2.6 Flare and Sunburst (auto, low, medium, high, extra high, max; medium by default; at auto the run costs what it really used, at most the max price), gpt-image-i2i (medium/high), seedream-edit (basic/high), seedream-5-lite-i2i (basic/high), seedream-5-pro-i2i (basic 1K / high 2K) |
 | Rendering Speed | select | -- | Available for ideogram variants: turbo, balanced, quality |
 | Seed | number | -- | Reproducibility seed (select providers) |
-| Mask | image/canvas | -- | Inpainting mask for the mask models (ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i). White = the area to change, black = keep — the same on every model. Painted via a mask editor modal, or wired in from a Paint Mask or Generate Mask node. See [Masks](#masks). |
+| Mask | image/canvas | -- | Inpainting mask for the mask models (ideogram-edit, flux-fill, gpt-image-2-6-flare-i2i, gpt-image-2-6-sunburst-i2i, nano-banana-3). White = the area to change, black = keep — the same on every model. Painted via a mask editor modal, or wired in from a Paint Mask or Generate Mask node. See [Masks](#masks). |
 | Reference Image | image | -- | Additional reference for style guidance |
 
 ## Inputs & Outputs
@@ -40,7 +40,7 @@ Image to Image takes a source image and a text prompt to generate a transformed 
 
 ## Masks
 
-A mask limits the edit to the area painted white; black is kept. Four models take one: Ideogram Edit, FLUX Fill, and GPT Image 2.6 Flare and Sunburst (`gpt-image-2-6-flare-i2i`, `gpt-image-2-6-sunburst-i2i`). On any other model the mask is ignored (the editor hides it and clears a painted one).
+A mask limits the edit to the area painted white; black is kept. Five models take one: Ideogram Edit, FLUX Fill, GPT Image 2.6 Flare and Sunburst (`gpt-image-2-6-flare-i2i`, `gpt-image-2-6-sunburst-i2i`) and Nano Banana 3 (`nano-banana-3`). On any other model the mask is ignored (the editor hides it and clears a painted one).
 
 - **GPT Image 2.6 keeps the rest of the picture exactly as it was.** The model redraws the whole picture, so after the run the source image is pasted back everywhere outside the mask, with a soft edge a few pixels wide just inside the painted area, so no seam shows. The result is the source image's size. In a PNG the area outside the mask is the source's own pixels; a JPEG or WebP is saved once more in its format. The job's output says so (`maskComposited: true`).
 - **The size and shape follow the photo.** A masked GPT Image 2.6 edit always keeps the photo's shape (a ratio set on the node is ignored, and Auto picks the supported ratio nearest the photo), and renders at the size (1K, 2K or 4K) whose long side is nearest the photo's, by the model's own size table: a 768×1024 photo runs at 1K, a 3000×4000 one at 4K, whatever size is set. It is priced at that size, so you never pay for 4K and get a 1K picture. What changed is reported in the response's `adjustments`. When the photo's size cannot be read, the size set is kept.
@@ -48,13 +48,24 @@ A mask limits the edit to the area painted white; black is kept. Four models tak
 - **Not with a GIF or an SVG.** A mask with Format GIF or SVG is refused before anything is charged (`400`). PNG, JPEG and WebP take one.
 - On GPT Image 2.6, grey in the mask is a partial change, so a soft brush edge stays soft.
 
+### Nano Banana 3
+
+- **The mask is sent as the model's own**, a PNG (white = change, black = keep, grey sent as it is) at the source image's displayed size (a phone photo's orientation applied), whatever file and size it came as.
+- **The shape follows the photo.** A masked Nano Banana 3 edit always runs at `auto`, keeping the photo's shape; a ratio the request names is not sent, and the response's `adjustments` says so. The size asked (1K, 2K, 4K or 8K) is kept, and so is its price.
+- **No background setting with a mask.** A `transparent` or `opaque` background is not sent with a mask, and `adjustments` says so.
+- **Up to 13 images with a mask**, the source included (14 without one). A request with more is refused before anything is charged (`400`), saying how many to remove; so is a workflow run.
+- **A mask costs nothing extra**, and it is not counted as an input image.
+- **Runs on its default provider only:** a masked Nano Banana 3 edit is never sent through an alternate route.
+- Nothing is pasted back outside the mask: the result is the picture the model returns.
+- **A call that already sends a mask now uses it.** Until this release a `maskUrl` sent with `nano-banana-3` was ignored; a saved node or API call that sends one now runs as a masked edit, with the rules above (`auto`, no background, up to 13 images).
+
 ## Supported Providers
 
 | Provider | Label | Description | Key Capability |
 |----------|-------|-------------|----------------|
 | nano-banana | Nano Banana | Fast iteration, quick transforms | General I2I |
 | nano-banana-2 | Nano Banana 2 | Updated Nano Banana; 1K/2K/4K resolution. Superseded by Nano Banana 2.1 (`nano-banana-2-1`); still available. | General I2I, resolution options |
-| nano-banana-3 | Nano Banana 3 | Google's newest Nano Banana for edits; 1K / 2K / 4K / 8K at **22<!-- credits: nano-banana-3 --> / 25<!-- credits: nano-banana-3:2K --> / 35<!-- credits: nano-banana-3:4K --> / 68 credits**<!-- credits: nano-banana-3:8K -->, a transparent or opaque background | Up to 14 input images, resolution and background options |
+| nano-banana-3 | Nano Banana 3 | Google's newest Nano Banana for edits; 1K / 2K / 4K / 8K at **22<!-- credits: nano-banana-3 --> / 25<!-- credits: nano-banana-3:2K --> / 35<!-- credits: nano-banana-3:4K --> / 68 credits**<!-- credits: nano-banana-3:8K -->, a transparent or opaque background | Up to 14 input images (13 with a mask), resolution and background options, inpainting mask |
 | nano-banana-2-1 | Nano Banana 2.1 | Consistent edits with strong character consistency and text rendering; 1K / 2K / 4K at **11<!-- credits: nano-banana-2-1 --> / 22<!-- credits: nano-banana-2-1:2K --> / 33 credits**<!-- credits: nano-banana-2-1:4K --> | Up to 10 input images, resolution options |
 | nano-banana-2-lite | Nano Banana 2 Lite | Fast, low-cost 1K edits (Gemini 3.1 Flash-Lite); flat 11 credits<!-- credits: nano-banana-2-lite --> | Up to 10 input images |
 | nano-banana-pro | Nano Banana Pro | Higher detail, production images | General I2I, resolution options |

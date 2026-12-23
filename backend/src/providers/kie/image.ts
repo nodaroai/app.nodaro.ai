@@ -19,7 +19,7 @@ import { KIE_IMAGE_MODELS, kieSeedForWire, type KieModelConfig, KIE_CREDIT_USD, 
 import { expectedKieCreditsFor, kieImageCostUsd, kieTaskCreditsConsumed } from "./image-cost.js"
 import { GPT_IMAGE_T2I_TO_I2I } from "./image-edit-sibling.js"
 import { applyNativeAutoAspect } from "./native-auto-aspect.js"
-import { IMAGE_GIF_FRAME_SIZE, flux3KleinResolution, isFlux3Klein, isGptImage26AutoRun, isKlingImage4 } from "@nodaro/shared/model-catalog"
+import { IMAGE_GIF_FRAME_SIZE, flux3KleinResolution, getModel, isFlux3Klein, isGptImage26AutoRun, isKlingImage4, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
 import { buildKlingImage4Request, klingImageSubjectsOf } from "./kling-image-4.js"
 import { settledOrThrow } from "../../lib/settled-or-throw.js"
 import { guardProviderWireText } from "../../lib/content-guard.js"
@@ -28,9 +28,13 @@ import { TASK_CHAINED_EDIT_PROVIDERS, getMaxImagePromptChars } from "@nodaro/sha
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
 import { hasTransparentPixels } from "../../lib/image-transparency.js"
+import { imageDimensionsOf } from "../../lib/image-dimensions.js"
 import { safeFetch } from "../../lib/safe-fetch.js"
 import { takeImageRoute, withoutImageRouteJob, type ImageRouteRun } from "../../lib/image-route.js"
 import { isSendDefault } from "../../lib/alternate-route.js"
+
+/** What a model takes beside an inpainting mask of its own (its catalog entry). */
+type MaskedEditRule = NonNullable<ModelCatalogEntry["maskedEdit"]>
 
 /** How many reference images are prepared (fetched, converted) at once. */
 const REFERENCE_CONVERSION_CONCURRENCY = 4
@@ -123,10 +127,11 @@ async function downloadAndMeasure(url: string): Promise<{ buffer: Buffer; width:
 /**
  * The form a model reads an inpainting mask in (models.ts): the platform's own
  * grey image, white = the area to change; the same image the other way round
- * (`maskEditColor` "black"); or a PNG whose transparent area is the change
- * (`maskFormat` "alpha-transparent-edits").
+ * (`maskEditColor` "black"); a PNG whose transparent area is the change
+ * (`maskFormat` "alpha-transparent-edits"); or always a PNG of the platform's
+ * own grey image (`maskFormat` "white-edits-png").
  */
-export type KieMaskForm = "white-edits" | "black-edits" | "alpha-transparent-edits"
+export type KieMaskForm = "white-edits" | "black-edits" | "alpha-transparent-edits" | "white-edits-png"
 
 /**
  * Fit an inpainting mask to the model: resize it to the source image when the
@@ -136,7 +141,12 @@ export type KieMaskForm = "white-edits" | "black-edits" | "alpha-transparent-edi
  *  - "black-edits": its grey level inverted, the painted area black;
  *  - "alpha-transparent-edits": always re-encoded as an RGBA PNG at the
  *    source's size, alpha 255 − its grey level (white → fully transparent,
- *    black → opaque, a grey in between, so a soft edge stays soft).
+ *    black → opaque, a grey in between, so a soft edge stays soft);
+ *  - "white-edits-png": always re-encoded as an opaque one-channel grey PNG
+ *    (its grey level read with alpha ignored, as the inpaint composite reads
+ *    it; white stays white, a soft edge stays grey) at the source's DISPLAYED
+ *    size, its EXIF orientation applied, the mask's own orientation applied
+ *    first. A model of this form compares the two sizes as displayed.
  * Returns the URL unchanged when nothing applies; otherwise stores the
  * prepared mask in the running job's scratch folder and returns its URL.
  */
@@ -158,6 +168,7 @@ async function fitMaskToSource(
     downloadAndMeasure(imageUrl),
     downloadAndMeasure(maskUrl),
   ])
+  if (opts.form === "white-edits-png") return { url: await uploadPreparedMask(await displayedGreyMask(img.buffer, mask.buffer)), source: img.buffer }
 
   const resize = img.width !== mask.width || img.height !== mask.height
   if (!resize && opts.form === "white-edits") {
@@ -178,8 +189,30 @@ async function fitMaskToSource(
     // ignored), then flip it: the painted area becomes black.
     : await (opts.form === "black-edits" ? pipeline.removeAlpha().greyscale().negate() : pipeline).png().toBuffer()
 
-  // A provider input: the running job's scratch folder, emptied when the job ends.
-  return { url: await uploadJobScratchBuffer(prepared, "prepared-mask", "png", "image/png"), source: img.buffer }
+  return { url: await uploadPreparedMask(prepared), source: img.buffer }
+}
+
+/** A provider input: the running job's scratch folder, emptied when the job ends. */
+function uploadPreparedMask(prepared: Buffer): Promise<string> {
+  return uploadJobScratchBuffer(prepared, "prepared-mask", "png", "image/png")
+}
+
+/**
+ * The "white-edits-png" mask: an opaque one-channel grey PNG at the source's
+ * displayed size (`imageDimensionsOf`: EXIF orientation applied), the mask
+ * turned upright first, then stretched to that size, its grey level read with
+ * alpha ignored. Exported for its tests.
+ */
+export async function displayedGreyMask(source: Buffer, mask: Buffer): Promise<Buffer> {
+  const size = await imageDimensionsOf(source)
+  if (!size) throw new Error("Could not read the source image's dimensions")
+  return sharp(mask)
+    .rotate()
+    .resize(size.width, size.height, { fit: "fill" })
+    .removeAlpha()
+    .toColourspace("b-w")
+    .png()
+    .toBuffer()
 }
 
 /**
@@ -381,14 +414,17 @@ function firstInputImage(modelConfig: KieModelConfig, input: Record<string, unkn
  * outside the mask (`maskEditRedrawsOutside`), for the handler to paste back.
  * A model without a `maskFormat` is left as it is.
  *
- * A masked edit of an opaque photo asks for an opaque picture
- * (`background: "opaque"`, on a model whose field list takes `background`),
- * unless the caller asked for a transparent one: left to `auto`, GPT Image 2.6
- * can hand back a picture that is partly transparent inside the mask (a live
- * run, 2026-11-11: alpha down to 37 there; `opaque` returned RGB at 1K, 2K
- * and 4K). A photo with transparent pixels keeps the caller's choice.
+ * A model whose catalog entry says what it takes beside a mask (`maskedEdit`:
+ * Nano Banana 3) is sent that ({@link holdToMaskedEdit}). Otherwise a masked
+ * edit of an opaque photo asks for an opaque picture (`background: "opaque"`,
+ * on a model whose field list takes `background`), unless the caller asked
+ * for a transparent one: left to `auto`, GPT Image 2.6 can hand back a picture
+ * that is partly transparent inside the mask (a live run, 2026-11-11: alpha
+ * down to 37 there; `opaque` returned RGB at 1K, 2K and 4K). A photo with
+ * transparent pixels keeps the caller's choice.
  */
 async function applyMaskFormat(
+  provider: string,
   modelConfig: KieModelConfig,
   input: Record<string, unknown>,
   extraParams: Record<string, unknown> | undefined,
@@ -405,10 +441,42 @@ async function applyMaskFormat(
   }
   const fitted = await fitMaskToSource(source, callerMask, { form: modelConfig.maskFormat })
   input.mask_url = fitted.url
-  if (fields?.includes("background") && input.background !== "transparent" && !(await hasTransparentPixels(fitted.source))) {
+  const rule = getModel(provider)?.maskedEdit
+  if (rule) {
+    holdToMaskedEdit(provider, modelConfig, input, rule)
+  } else if (fields?.includes("background") && input.background !== "transparent" && !(await hasTransparentPixels(fitted.source))) {
     input.background = "opaque"
   }
   return modelConfig.maskEditRedrawsOutside ? source : undefined
+}
+
+/**
+ * A request carrying a mask, held to what the model takes beside one (its
+ * catalog `maskedEdit`, from the provider's schema): its one ratio, whatever
+ * the provider config's default or the caller sent; no background setting;
+ * and no more input images than it takes then, the last ones left out. The
+ * routes and the workflow run already send that (`normalizeModelInput` with
+ * `masked`, and a run over the image limit is refused before the hold), so
+ * here it is the last mile: a ratio the request did not name, or a request
+ * from a caller that skipped them. Mutates `input`.
+ */
+function holdToMaskedEdit(
+  provider: string,
+  modelConfig: KieModelConfig,
+  input: Record<string, unknown>,
+  rule: MaskedEditRule,
+): void {
+  if (rule.aspectRatio !== undefined) input.aspect_ratio = rule.aspectRatio
+  if (rule.noBackground === true && input.background !== undefined) {
+    if (input.background !== "auto") console.warn(`[KIE.ai] ${provider} takes no background with a mask: "${String(input.background)}" is not sent`)
+    delete input.background
+  }
+  const imageKey = modelConfig.imageParam ?? "image"
+  const images = input[imageKey]
+  if (rule.maxInputImages !== undefined && Array.isArray(images) && images.length > rule.maxInputImages) {
+    console.warn(`[KIE.ai] ${provider} takes ${rule.maxInputImages} input images with a mask: ${images.length} sent, the first ${rule.maxInputImages} kept`)
+    input[imageKey] = images.slice(0, rule.maxInputImages)
+  }
 }
 
 /**
@@ -712,7 +780,7 @@ export class KieImageProvider
     // modelConfig (after the t2i → i2i swap: an edit's GIF schema has no size).
     applyOutputFormat(modelConfig, input)
     // After the format: whether this request may carry a mask depends on it.
-    const maskEditSourceUrl = await applyMaskFormat(modelConfig, input, extraParams)
+    const maskEditSourceUrl = await applyMaskFormat(provider, modelConfig, input, extraParams)
     // "auto" (or no ratio) at a size the model's own auto is not taken at
     // (Seedream 5.5's edit at 3K): the first input image's nearest ratio, else 1:1.
     await applyNativeAutoAspect(provider, input, wireResolution(modelConfig, input), firstInputImage(modelConfig, input))

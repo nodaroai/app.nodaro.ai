@@ -954,11 +954,17 @@ export const MAX_REQUEST_IMAGE_LIMIT = Math.max(DEFAULT_REQUEST_IMAGE_LIMIT, ...
 
 /**
  * The most input images one request may carry for `provider` (a text-to-image
- * id reads its edit sibling's row, the model that consumes them).
+ * id reads its edit sibling's row, the model that consumes them). `masked`:
+ * the request sends an inpainting mask as the model's own (an edit with a
+ * mask on a model of {@link I2I_MASK_SUPPORT}); a model whose catalog entry
+ * takes fewer images then (`maskedEdit.maxInputImages`: Nano Banana 3, 13
+ * against 14) is held to that.
  */
-export function requestImageLimit(provider: string | undefined): number {
+export function requestImageLimit(provider: string | undefined, opts: { readonly masked?: boolean } = {}): number {
   const effective = provider ? (T2I_TO_I2I_VARIANT[provider] ?? provider) : undefined
-  return (effective !== undefined ? REQUEST_IMAGE_LIMITS[effective] : undefined) ?? DEFAULT_REQUEST_IMAGE_LIMIT
+  const limit = (effective !== undefined ? REQUEST_IMAGE_LIMITS[effective] : undefined) ?? DEFAULT_REQUEST_IMAGE_LIMIT
+  const withMask = opts.masked === true && effective !== undefined ? MODEL_CATALOG[effective]?.maskedEdit?.maxInputImages : undefined
+  return withMask !== undefined ? Math.min(limit, withMask) : limit
 }
 
 /**
@@ -2710,18 +2716,25 @@ export const DEFAULT_VOICE_DESIGN_MODEL: VoiceDesignModel = "eleven_ttv_v3"
  * I2I providers that take an inpainting mask (`maskUrl`, white = the area to
  * change, black = keep) as the model's own mask. The provider converts the
  * mask into the form its model reads. Every catalog entry listing the
- * `"mask"` feature (`/v1/models`, MCP `list_models`) is one of these.
+ * `"mask"` feature (`/v1/models`, MCP `list_models`) is one of these. Nano
+ * Banana 3 is one id for generation and editing: its edit (`/v1/image-to-image`,
+ * Modify Image) sends the mask as the model's own, within what its catalog
+ * entry's `maskedEdit` declares; Generate Image's inpaint keeps its
+ * {@link IMAGE_MASK_MODE} tier.
  */
 export const I2I_MASK_SUPPORT = new Set([
   "ideogram-edit",
   "flux-fill",
   "gpt-image-2-6-flare-i2i",
   "gpt-image-2-6-sunburst-i2i",
+  "nano-banana-3",
 ])
 
 /**
- * Mask edit tier per image-gen provider (single source of truth for inpaint).
- * - "native"    → provider takes a real mask param (reserved for Phase 1.5; none today)
+ * Mask edit tier per image-gen provider for Generate Image's inpaint (single
+ * source of truth there). A model's own mask on an edit is
+ * {@link I2I_MASK_SUPPORT}, read by Modify Image and `/v1/image-to-image`.
+ * - "native"    → provider takes a real mask param on the inpaint (none today)
  * - "prompt"    → strong instruction editor; inject a region descriptor into the prompt
  * - "composite" → rely on the always-on server-side composite floor only
  * Floor (B·(1−M)+E·M) applies to EVERY tier, so any provider is correct.

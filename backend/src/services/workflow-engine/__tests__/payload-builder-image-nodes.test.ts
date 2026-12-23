@@ -1172,6 +1172,42 @@ describe("FLUX 3 Klein in a workflow run", () => {
   })
 })
 
+// Nano Banana 3's own mask in a workflow run (decided 2026-12-19): the same
+// fitting as the route — "auto", no background, 13 images at most — and the
+// same price as the edit without a mask.
+describe("Nano Banana 3 with a mask in a workflow run", () => {
+  const SRC = "https://media.nodaro.ai/src.png"
+  const MASK = "https://media.nodaro.ai/mask.png"
+  const refsOf = (n: number) => Array.from({ length: n }, (_, i) => `https://media.nodaro.ai/ref-${i}.png`)
+  const node = (type: string, data: Record<string, unknown>): SimpleNode => ({ id: "n1", type, data })
+  const run = (data: Record<string, unknown>, inputs: Record<string, unknown> = {}) =>
+    buildPayload(node("modify-image", { prompt: "give her a red hat", provider: "nano-banana-3", ...data }), "j", { imageUrl: SRC, ...inputs } as ResolvedInputs, "u")
+
+  it("sends the mask at auto with no background, at the size and price asked", () => {
+    const masked = run({ aspectRatio: "16:9", background: "transparent", resolution: "2K", outputFormat: "png" }, { maskUrl: MASK })
+    expect(masked.payload).toMatchObject({ provider: "nano-banana-3", aspectRatio: "auto", resolution: "2K", maskUrl: MASK })
+    expect(masked.payload.background).toBeUndefined()
+    const plain = run({ aspectRatio: "16:9", background: "transparent", resolution: "2K", outputFormat: "png" })
+    expect(plain.payload).toMatchObject({ aspectRatio: "16:9", background: "transparent" })
+    expect(plain.payload.maskUrl).toBeUndefined()
+    expect(masked.modelIdentifier).toBe(plain.modelIdentifier)
+    expect(masked.modelIdentifier).toBe("nano-banana-3:2K")
+  })
+
+  it("reads a mask painted on the node as well as a wired one", () => {
+    const painted = run({ aspectRatio: "4:5", maskUrl: MASK })
+    expect(painted.payload).toMatchObject({ aspectRatio: "auto", maskUrl: MASK })
+  })
+
+  it("refuses a 14th image with a mask before any job row, saying how many to remove; 14 run without one", () => {
+    expect(run({}, { maskUrl: MASK, referenceImageUrls: refsOf(12) }).payload.maskUrl).toBe(MASK)
+    expect(() => run({}, { maskUrl: MASK, referenceImageUrls: refsOf(13) })).toThrow(
+      "Nano Banana 3 takes at most 13 input images with a mask, the source image included, and this run would send 14: remove 1.",
+    )
+    expect(run({}, { referenceImageUrls: refsOf(13) }).modelIdentifier).toBe("nano-banana-3")
+  })
+})
+
 describe("Kling Image 4.0 in a workflow run", () => {
   const SRC = "https://media.nodaro.ai/src.png"
   const REF = (n: number) => `https://media.nodaro.ai/ref-${n}.png`
