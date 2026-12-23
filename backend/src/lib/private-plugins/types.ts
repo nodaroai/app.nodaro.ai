@@ -5103,6 +5103,18 @@ export interface PluginCapabilities {
    */
   readonly videoRouteTaskTypes?: boolean
   /**
+   * The host reads a routed 4K finish of a Seedance 2.5 draft for its whole
+   * render (decided 2026-12-22): such a run is read for one window counted
+   * from the start of its render (`lib/route-finish-budget.ts`), its job
+   * declares a budget long enough for it (`lib/job-budget.ts`), and its 10-bit
+   * file is stored as an original beside a preview. A router takes a draft's
+   * 4K finish only where this is true. False (or absent): an older host,
+   * which reads a routed run for 20 minutes an attempt and cannot recover an
+   * upscale its worker stopped reading, so a long 4K finish would be paid
+   * and never delivered.
+   */
+  readonly readsRouted4kFinishToEnd?: boolean
+  /**
    * `tk.adminPricing` exists where credits exist (`PluginAdminPricingToolkit`):
    * the price list, its markups and the offers on sale, read and saved as the
    * admin's pricing pages do. False (or absent): an older host, with no such

@@ -1977,6 +1977,9 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   // The alternate route's switch per model, task type and environment (lib/video-route-task-types.ts): this host has
   // it. With no `video_route_task_types` row it takes no switchable task type anywhere.
   videoRouteTaskTypes: true,
+  // A routed 4K finish of a Seedance 2.5 draft is read for its whole render (lib/route-finish-budget.ts) under a job
+  // budget long enough for it (lib/job-budget.ts): the route may take one.
+  readsRouted4kFinishToEnd: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
   adminPricing: true,
   // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).

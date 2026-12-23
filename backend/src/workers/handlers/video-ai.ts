@@ -3624,6 +3624,10 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
 // never computed here, so the heartbeat and the workflow's node agree on how
 // long it may run; every other provider declares none.
 handleExtendVideo.livenessBudgetMs = (job) => declaredJobBudgetMs("extend-video", job.data)
+// A route-made Seedance 2.5 draft's 4K finish reads its long render past the
+// default ceilings (decided 2026-12-22): declared through the same registry;
+// every other upscale declares none.
+handleVideoUpscale.livenessBudgetMs = (job) => declaredJobBudgetMs("video-upscale", job.data)
 
 export const videoAIHandlers: Record<string, HandlerFn> = {
   "image-to-video": handleImageToVideo,

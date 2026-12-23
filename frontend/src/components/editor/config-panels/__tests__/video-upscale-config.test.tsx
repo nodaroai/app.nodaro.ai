@@ -46,12 +46,14 @@ vi.mock("@/ee/hooks/use-model-credits", async (importOriginal) => ({
 }))
 vi.mock("@/components/editor/node-docs/compare-models-link", () => ({ CompareModelsLink: () => null }))
 // Whether the deployment serves Nodaro Video Upscale, as the fetched availability answers it.
-// And whether it can run its Transparent mode (`models.deniedModes`).
-const offered = vi.hoisted(() => ({ nodaro: false, transparent: true }))
+// And whether it can run its Transparent mode (`models.deniedModes`), and
+// whether a Seedance 2.5 draft is finished at 4K here (`models.seedanceDraftFinish4k`).
+const offered = vi.hoisted(() => ({ nodaro: false, transparent: true, finish4kWithheld: false }))
 vi.mock("@/lib/surface-availability", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isModelUnavailable: (id: string) => id === "nodaro-video-upscale" && !offered.nodaro,
   isModelModeUnavailable: (id: string) => id === "nodaro-video-upscale:transparent" && !offered.transparent,
+  seedanceDraftFinish4kWithheld: () => offered.finish4kWithheld,
 }))
 
 import { VideoUpscaleConfig } from "../video-configs"
@@ -169,6 +171,26 @@ describe("VideoUpscaleConfig — Seedance 2.5 HD (from draft)", () => {
     expect(screen.getByText(/at 1080p or 4K, frame for frame.*4K costs more/)).toBeTruthy()
     // An unset size is left unset: nothing written on open.
     expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  it("where the route here does not finish drafts at 4K (decided 2026-12-22): 4K left out, or kept greyed with why on a node that holds it", () => {
+    offered.finish4kWithheld = true
+    try {
+      const { unmount } = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...EXTRA} />)
+      expect(screen.getByRole("button", { name: "1080p" })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /^4K/ })).toBeNull()
+      unmount()
+      const onUpdate = vi.fn()
+      render(<VideoUpscaleConfig data={hd({ targetResolution: "4k" })} onUpdate={onUpdate} {...EXTRA} />)
+      const held = screen.getByRole("button", { name: /^4K/ }) as HTMLButtonElement
+      expect(held.disabled).toBe(true)
+      expect(held.textContent).toMatch(/Not available/)
+      // Kept, never moved by the fail-safe.
+      expect(screen.getByLabelText("Resolution").textContent).toBe("4k")
+      expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ targetResolution: "1080p" }))
+    } finally {
+      offered.finish4kWithheld = false
+    }
   })
 
   it("choosing 4K stores it; a node at 4K shows 4K", () => {

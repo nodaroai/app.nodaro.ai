@@ -487,7 +487,8 @@ describe("every registered budgeted job is dispatched under its node type's own 
     // Shot Cuts (a worker unit): one video; its budget is sized for the 30-minute cap.
     "shot-cuts": () => ({ node: { id: "shots", type: "shot-cuts", data: { label: "Shot Cuts" } }, inputs: { videoUrl: "https://media.test/v.mp4" } }),
     // Extend Video: a followed tail recipe's run (its budget is its recipe's render and stitch).
-    "extend-video": () => ({ node: { id: "extend", type: "extend-video", data: { label: "Extend Video", provider: "kling-4-extend", duration: 5 } }, inputs: { videoUrl: "https://media.test/v.mp4" } }),
+    "extend-video": () => ({ node: { id: "extend", type: "extend-video", data: { label: "Extend Video", provider: "kling-4-extend", duration: 5 } }, inputs: { videoUrl: "https://media.test/v.mp4" } }),    // Video Upscale: its budget is a route-made draft's 4K finish only; any upscale dispatches by the name.
+    "video-upscale": () => ({ node: { id: "upscale", type: "video-upscale", data: { label: "Upscale Video", provider: "veo-1080p" } }, inputs: { kieTaskId: "veo-task-1" } }),
   }
 
   // A budgeted job registered before its node exists (Speaker Frames' node

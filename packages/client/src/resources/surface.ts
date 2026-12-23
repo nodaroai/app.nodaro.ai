@@ -53,8 +53,13 @@ export interface SurfaceAvailability {
    * counts each UGC Clip at it for a step priced by the length it is handed (Trim, Loop,
    * Combine Videos, Video SFX). Present only where the deployment names those models:
    * absent, each is counted at the longest clip any video model can make.
+   * `seedanceDraftFinish4k`: `false` where a Seedance 2.5 draft made on this deployment
+   * cannot be finished at 4K (its drafts are made on a route that finishes them at 1080p
+   * only); do not offer 4K for a `seedance-2-5-hd` finish then, as it is refused
+   * (`route_cannot_take_request`, reason `choice_not_offered`). Absent everywhere else:
+   * the 4K finish is offered.
    */
-  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices>; ugcClipCeilingSec?: number }
+  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices>; ugcClipCeilingSec?: number; seedanceDraftFinish4k?: false }
   /** Web Scrape sources withdrawn with the node that governs them (Instagram follows the Instagram node). */
   webScrapeSources: { denied: string[]; hiddenFromUsers: string[] }
   /** Every world, in the deployment's display order. */

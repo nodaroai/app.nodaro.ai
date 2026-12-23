@@ -27,6 +27,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.videoRouteTaskTypes).toBe(true)
   })
 
+  it("advertises that this host reads a routed 4K finish of a draft for its whole render (lib/route-finish-budget.ts)", () => {
+    // Without it the route refuses a draft's 4K finish, so a host that would stop reading it never pays for one.
+    expect(buildToolkit().capabilities?.readsRouted4kFinishToEnd).toBe(true)
+  })
+
   it("advertises mix-audio ducking", () => {
     expect(buildToolkit().capabilities?.mixAudioDuck).toBe(true)
   })

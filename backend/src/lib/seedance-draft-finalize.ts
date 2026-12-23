@@ -503,14 +503,8 @@ export function seedanceFinalizeAskedResolution(body: Readonly<Record<string, un
 }
 
 /**
- * The size a queued finalize renders at (decided 2026-12-19): the size of the
- * id it was held under (`reservedCreditId`, a workflow run's stamp), else the
- * `targetResolution` the route queued for it — the route queues "4k" only
- * for a finish it held at 4K. Every finalize queued before the 4K finish
- * names neither and renders at 1080p, as it was held.
+ * The size a queued finalize renders at: one rule, kept in the pure budget
+ * leaf so a 4K finish's declared budget (lib/job-budget.ts) reads the size the
+ * worker renders.
  */
-export function seedanceDraftFinalizeQueuedResolution(payload: Readonly<Record<string, unknown>>): SeedanceDraftFinalizeSize {
-  if (payload.provider !== SEEDANCE_DRAFT_FINALIZE_PROVIDER) return "1080p"
-  if (typeof payload.reservedCreditId === "string") return seedanceDraftFinalizeResolutionOfCreditId(payload.reservedCreditId)
-  return seedanceDraftFinalizeResolutionOf(payload.targetResolution)
-}
+export { seedanceDraftFinalizeQueuedResolution } from "./route-finish-budget.js"

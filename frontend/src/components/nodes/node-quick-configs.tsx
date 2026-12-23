@@ -103,6 +103,7 @@ import { SUNO_SEPARATE_TYPE_LABEL_KEYS } from "@/lib/suno-separate-labels"
 import {
   imageResolutionFor8K,
   isSeedanceDraftCapable,
+  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
   SEEDANCE_DRAFT_RESOLUTION,
   IMAGE_MODEL_ROLE_DEFAULTS,
   videoUpscaleResolutionsFor,
@@ -137,7 +138,7 @@ import {
 } from "@nodaro/shared/media"
 import { MASK_COMPOSITE_AUDIO_LABEL_KEYS, MASK_COMPOSITE_FIT_LABEL_KEYS } from "@/components/editor/config-panels/mask-composite-config"
 import { EXTEND_VIDEO_ROW_LOCK, cachedFreeVideoLimits, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
-import { offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField } from "@/lib/route-choice-options"
+import { HIDDEN_ROUTE_ROW, offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField, seedanceDraftFinishRowLock } from "@/lib/route-choice-options"
 
 /**
  * Data-driven quick-config controls for {@link NodeQuickStrip}. Each AI node
@@ -772,7 +773,10 @@ const extendVideoProviderControl = (): QuickConfigControl => ({
  *  default tier (`nodaroVideoUpscaleTierOf`, the catalog's); any other one as
  *  the config panel snaps it (`normalizeVideoUpscaleResolution`: Topaz's 720p
  *  is Seedance 2.5 HD's 1080p). Choosing one clears the old 1×/2×/4× factor,
- *  which the run reads only without it. */
+ *  which the run reads only without it. Seedance 2.5 HD's 4K is withheld where
+ *  the route that makes this deployment's drafts does not finish them at 4K
+ *  (`seedanceDraftFinishRowLock`, decided 2026-12-22): left out, or kept
+ *  greyed with why on a node that holds it, as a hidden route choice is. */
 const videoUpscaleResolutionControl = (): QuickConfigControl => ({
   field: "targetResolution", ariaLabel: tx("field.resolution"), icon: Maximize2,
   defaultValue: TOPAZ_VIDEO_DEFAULT_RESOLUTION,
@@ -783,7 +787,11 @@ const videoUpscaleResolutionControl = (): QuickConfigControl => ({
       // The sizes its catalog entry declares (Nodaro Video Upscale's follow its
       // mode: transparent adds 720p); none for a single-size upscale.
       : videoUpscaleResolutionsFor(typeof data.provider === "string" ? data.provider : undefined, data.provider === NODARO_VIDEO_UPSCALE_PROVIDER ? nodaroVideoUpscaleShownMode(data.mode) : undefined)
-        .map((r) => ({ value: r, label: (VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r })),
+        .flatMap((r): QuickConfigOption[] => {
+          const option = { value: r, label: (VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r }
+          const lock = data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? seedanceDraftFinishRowLock(r, data.targetResolution, tx("routeChoice.unavailable")) : null
+          return lock === null ? [option] : lock === HIDDEN_ROUTE_ROW ? [] : [{ ...option, disabled: true, reason: lock }]
+        }),
   // A value that is no option falls back to the first option (Topaz's rule);
   // Nodaro Video Upscale's to its mode's tier for it (sharp's 720p → 1080p);
   // any other provider's to what its catalog makes of it (its default, or the

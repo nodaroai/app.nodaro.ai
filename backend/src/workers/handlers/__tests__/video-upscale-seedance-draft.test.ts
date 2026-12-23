@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   finalizeJob: vi.fn(),
   topaz: vi.fn(),
   unitRate: vi.fn(),
+  routed: vi.fn(),
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
@@ -24,6 +25,11 @@ vi.mock("../../../lib/seedance-draft-audio-apply.js", async (importOriginal) => 
   applyDraftAudioMux: mocks.apply,
 }))
 vi.mock("../../../lib/job-finalize.js", () => ({ finalizeJobWithMedia: mocks.finalizeJob }))
+// A draft the alternate route made is finished on that route (lib/alternate-route.ts).
+vi.mock("../../../lib/alternate-route.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/alternate-route.js")>()),
+  finalizeRoutedDraft: mocks.routed,
+}))
 // The reconcile kind a finalize's task is recorded under (the real one, watched).
 vi.mock("../../../lib/reconcile/persistence.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../lib/reconcile/persistence.js")>()
@@ -51,6 +57,7 @@ vi.mock("../../shared.js", async (importOriginal) => {
 
 import { videoAIHandlers } from "../video-ai.js"
 import { seedanceDraftFinalizeCostUsd } from "../../../providers/kie/seedance-cost.js"
+import { declaredJobBudgetMs } from "../../../lib/job-budget.js"
 import { makeOnTaskCreated } from "../../../lib/reconcile/persistence.js"
 
 const ctx = { jobId: "job-hd", jobUserId: "user-1", usageLogId: "log-1", shouldWatermark: true }
@@ -254,5 +261,38 @@ describe("video-upscale seedance-2-5-hd — the finish's size", () => {
       expect(mocks.finalize.mock.calls[0]![1]).not.toHaveProperty("renderSec")
       expect(kinds()).toEqual(["kie-seedance-draft"])
     }
+  })
+})
+
+/**
+ * A 4K finish of a draft the alternate route made (decided 2026-12-22): the
+ * route renders it, and the handler stores it as it stores every finish, so a
+ * 10-bit HEVC render keeps its original beside a browser-safe preview (the
+ * store's own rule, lib/video-result-store.ts) and both reach the job.
+ */
+describe("video-upscale seedance-2-5-hd — a route-made draft's 4K finish", () => {
+  const ROUTED = "https://route.example/finish-4k.mp4"
+
+  it("is finished on the route, never sent to the default provider, and stored as original + preview", async () => {
+    mocks.routed.mockResolvedValue({ url: ROUTED, cost: 0.42, routedVia: "route-1" })
+    mocks.upload.mockResolvedValue({ videoUrl: "https://r2.example/preview.mp4", originalVideoUrl: "https://r2.example/original.mp4" })
+    await videoAIHandlers["video-upscale"](job({ kieTaskId: "alt:draft-ref", targetResolution: "4k", draftOutputSec: 30 }) as never, ctx as never)
+    expect(mocks.routed).toHaveBeenCalledWith("job-hd")
+    expect(mocks.finalize).not.toHaveBeenCalled()
+    // The store funnel, with the route's file: it keeps a 10-bit original and makes the preview.
+    expect(mocks.upload).toHaveBeenCalledWith(ROUTED, "job-hd", "user-1", true)
+    const done = mocks.finalizeJob.mock.calls[0]![0] as { video: unknown; result: { url: string; routedVia?: string } }
+    expect(done.video).toEqual({ videoUrl: "https://r2.example/preview.mp4", originalVideoUrl: "https://r2.example/original.mp4" })
+    expect(done.result).toMatchObject({ url: ROUTED, routedVia: "route-1" })
+  })
+  it("the handler declares the registry's budget for the same payload, and none where the registry has none", () => {
+    const declared = videoAIHandlers["video-upscale"].livenessBudgetMs
+    expect(typeof declared).toBe("function")
+    const routed4k = job({ kieTaskId: "alt:draft-ref", targetResolution: "4k", draftOutputSec: 30 }).data
+    for (const data of [routed4k, job({ targetResolution: "4k" }).data, job({ kieTaskId: "alt:draft-ref", targetResolution: "1080p" }).data, { provider: "topaz-video", videoUrl: "https://r2.example/v.mp4" }]) {
+      expect(declared!({ name: "video-upscale", data } as never), JSON.stringify(data)).toBe(declaredJobBudgetMs("video-upscale", data))
+    }
+    expect(declaredJobBudgetMs("video-upscale", routed4k)).toBeGreaterThan(0)
+    expect(declaredJobBudgetMs("video-upscale", job({ targetResolution: "4k" }).data)).toBeUndefined()
   })
 })

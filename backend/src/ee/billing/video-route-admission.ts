@@ -26,7 +26,7 @@ import { probeMuseVideo2FrameAspect } from "../../providers/kie/muse-video-2-fra
 import { admissionRouteRequest, isRoutableExtendProvider, jobRequestVoiced, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { isAutoVideoDuration, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
+import { isAutoVideoDuration, seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
 import { explicitFourKOf, isMagi2Provider, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeTakesResolution, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
@@ -56,6 +56,7 @@ import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
 import { RouteCannotTakeRequestError, hiddenChoiceRefusal, isRouteCannotTakeRequestError, routeRefusalFromBody, routeRefusalOf } from "../../lib/video-route-refusal.js"
+import { draftFinishRequest, routeRefusesFinishSize } from "../../lib/route-draft-finish.js"
 import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
 import { hiddenChoiceOfRequest } from "./video-route-choices.js"
 import { registerRoutedNodeEstimators, type RoutedNodeEstimateArgs, type RoutedNodeEstimators } from "./routed-node-estimators.js"
@@ -552,31 +553,25 @@ export async function draftFinalizeRouteRequest(ask: RoutedFinalizeAsk): Promise
   const refUrls = strList(sourceInput.referenceVideoUrls)
   const draftRefs = refUrls.length > 0 && refUrls.length === refSec.length ? { referenceVideoUrls: refUrls, referenceVideoDurationsSec: refSec } : undefined
   const svc = videoRouteServiceOf({ jobType: ask.jobType, parentJobType: ask.parent?.jobType })
-  const request: PluginAlternateRouteRequest = {
+  const request = draftFinishRequest({
     jobId: ask.jobId,
-    jobType: "video-upscale",
     model: ask.parsed.model,
     parent: ask.parent,
     service: svc,
-    kind: "draft-finalize",
     draftRouteTaskRef: draftRef,
     draftRouteId: sourceRouteId,
-    prompt: "",
-    draft: false,
-    resolution: size,
-    referenceImageUrls: [],
-    referenceVideoUrls: draftRefs?.referenceVideoUrls ?? [],
-    referenceAudioUrls: [],
+    size,
     outputSec,
-    ...(draftRefs ? { referenceVideoDurationsSec: draftRefs.referenceVideoDurationsSec } : {}),
-  }
-  // A size the route does not finish its drafts at (its 4K, until it serves
-  // one): refused as a choice not offered, before anything is held, whatever
-  // price the draft was made at — never sent at another size, never to the
-  // default provider, which cannot render the route's draft. Told apart from a
-  // route that takes no finish at all (the same request at 1080p refused too),
-  // which keeps its own refusal below and in the platform-priced path.
-  if (size !== SEEDANCE_DRAFT_FINALIZE_RESOLUTION && !service.accepts(request) && service.accepts({ ...request, resolution: SEEDANCE_DRAFT_FINALIZE_RESOLUTION })) {
+    ...(draftRefs ? { references: draftRefs } : {}),
+  })
+  // A size the route does not finish its drafts at (a route that does not
+  // offer the 4K finish): refused as a choice not offered, before anything is
+  // held, whatever price the draft was made at — never sent at another size,
+  // never to the default provider, which cannot render the route's draft. Told
+  // apart from a route that takes no finish at all (the same request at 1080p
+  // refused too), which keeps its own refusal below and in the platform-priced
+  // path. The editor withholds the size by the same reading (lib/route-draft-finish.ts).
+  if (routeRefusesFinishSize(service, request)) {
     console.warn(`[video-route] job ${ask.jobId}: the route does not finish its drafts at ${size}: refused before any hold`)
     throw hiddenChoiceRefusal(ask.priceId, { setting: "resolution", value: size })
   }
