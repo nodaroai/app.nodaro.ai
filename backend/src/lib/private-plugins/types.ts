@@ -7887,6 +7887,13 @@ export interface PluginAlternateRoutesService {
    * "duration-out-of-range", "reference-video-length-out-of-range" and
    * "reference-videos-too-long" (a size or length not offered). Any other
    * code reads as the generic refusal.
+   *
+   * A draft's finish (`kind: "draft-finalize"`) refused at a size the route
+   * takes at 1080p is refused as that size not offered (lib/route-draft-finish.ts),
+   * and "finalize-4k-draft-too-long" (a 4K finish of a draft longer than the
+   * route finishes at 4K) names the longest it does, which the host reads
+   * from `accepts` at each length a finish is sent with (decided 2026-12-23):
+   * `accepts` must refuse such a finish by its `outputSec` alone.
    */
   explain?(req: PluginAlternateRouteRequest): string | null
   /**

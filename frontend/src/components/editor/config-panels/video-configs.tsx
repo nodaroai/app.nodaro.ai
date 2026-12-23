@@ -135,7 +135,7 @@ import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
 import { klingPreviewOffered } from "@/lib/surface-availability"
-import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinishRowLock } from "@/lib/route-choice-options"
+import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
@@ -2460,6 +2460,11 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
   // Seedance 2.5 HD: the size its draft is finished at (decided 2026-12-19) —
   // what its run renders at, the 1080p default unless the node asks for 4K.
   const isSeedanceHd = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  // The wired draft's length, where the graph knows it: a 4K finish is left out
+  // for a draft longer than this deployment finishes at 4K (decided 2026-12-23).
+  const finishDraft = isSeedanceHd ? seedanceFinishDraftOf({ id: nodeId ?? "", type: "video-upscale", data }, nodes ?? [], edges ?? []) : undefined
+  const finishTexts = { unavailable: t("routeChoice.unavailable"), tooLong: (maxSec: number) => t("routeChoice.finish4kDraftLength", { seconds: maxSec }) }
+  const finish4kLeftOutMaxSec = isSeedanceHd ? seedanceDraftFinish4kLeftOutForLength(data.targetResolution, finishDraft) : undefined
   // Nodaro Video Upscale is offered only where this deployment serves it (the
   // fetched availability, which the server answers from the house-model seam);
   // a node that already holds it keeps it listed (its run refuses it there).
@@ -2605,12 +2610,18 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
             <SelectContent>
               {/* The sizes its draft is finished at, from the catalog (`videoUpscaleResolutionsFor`);
                   4K withheld where the route that makes this deployment's drafts does not finish
-                  them at 4K (decided 2026-12-22): left out, or kept greyed on a node that holds it. */}
+                  them at 4K (decided 2026-12-22), or not a draft this long (decided 2026-12-23):
+                  left out, or kept greyed on a node that holds it. Never for a take the default
+                  provider made, which is finished on that provider (decided 2026-12-23). */}
               {videoUpscaleResolutionsFor(provider).map((r) => (
-                <LockableSelectItem key={r} value={r} locked={seedanceDraftFinishRowLock(r, data.targetResolution, t("routeChoice.unavailable"))}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</LockableSelectItem>
+                <LockableSelectItem key={r} value={r} locked={seedanceDraftFinishRowLock(r, data.targetResolution, finishTexts, finishDraft)}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</LockableSelectItem>
               ))}
             </SelectContent>
           </Select>
+          {/* 4K left out because the draft is too long for it: say so, so a node that never held 4K learns why (decided 2026-12-23). */}
+          {finish4kLeftOutMaxSec !== undefined && (
+            <p className="mt-1 px-1 text-xs text-muted-foreground" data-testid="seedance-finish-4k-length-note">{t("routeChoice.finish4kLeftOutForLength", { seconds: finish4kLeftOutMaxSec })}</p>
+          )}
         </MappableField>
       )}
 

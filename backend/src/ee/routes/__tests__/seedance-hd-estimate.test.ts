@@ -32,6 +32,18 @@ vi.mock("../../../lib/seedance-draft-finalize.js", async (importOriginal) => ({
     return resolver.result
   },
 }))
+// A route's refusal of the draft's finish, when a test sets one (decided 2026-12-23); else the real answer.
+const routed = vi.hoisted(() => ({ refusal: null as Error | null }))
+vi.mock("../../billing/video-route-admission.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../billing/video-route-admission.js")>()
+  return {
+    ...real,
+    routedFinalizeCredits: async (...args: Parameters<typeof real.routedFinalizeCredits>) => {
+      if (routed.refusal) throw routed.refusal
+      return real.routedFinalizeCredits(...args)
+    },
+  }
+})
 // No model_pricing rows: every id prices from STATIC_CREDIT_COSTS.
 vi.mock("../../../lib/supabase.js", () => {
   const chain: Record<string, unknown> = {}
@@ -68,6 +80,7 @@ describe("POST /v1/credits/seedance-hd-estimate", () => {
     resolver.calls = []
     resolver.result = PLAN
     resolver.throws = false
+    routed.refusal = null
     app = Fastify({ logger: false })
     app.addHook("preHandler", async (req) => {
       const user = req.headers["x-test-user"]
@@ -119,6 +132,15 @@ describe("POST /v1/credits/seedance-hd-estimate", () => {
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ data: { credits: 1580, minimum: false } })
     expect(resolver.calls).toEqual([{ userId: "user-a", taskId: "task-draft", sourceJobId: undefined, allowChildSource: false }])
+  })
+
+  it("a 4K finish of a route draft longer than the route finishes at 4K: the run's own refusal and sentence, naming the longest draft", async () => {
+    const { draftFinishTooLongRefusal } = await import("../../../lib/video-route-refusal.js")
+    routed.refusal = draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)
+    resolver.result = { ...PLAN, draftTaskId: "alt:route-task-1", outputSec: 12, creditId: "seedance-2-5-hd:12s:4k", resolution: "4k" }
+    const res = await post({ taskId: "alt:route-task-1", targetResolution: "4k" })
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: "A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.", identifier: "seedance-2-5-hd:12s:4k", choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 } })
   })
 
   it("prices a named reference-video draft on input + output seconds (4 s in + 4 s out → 1900)", async () => {

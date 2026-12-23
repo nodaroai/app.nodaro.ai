@@ -3217,6 +3217,8 @@ export const he: ChromeDict = {
   "pubDialog.leftOutReasonUnavailable": "המודל לא יכול לרוץ כרגע",
   "pubDialog.leftOutReasonOther": "לא מוצע במודל הזה",
   "routeChoice.unavailable": "לא זמין במודל הזה כרגע",
+  "routeChoice.finish4kDraftLength": "זמין לטיוטות של עד {seconds} שניות",
+  "routeChoice.finish4kLeftOutForLength": "4K זמין לטיוטות של עד {seconds} שניות.",
   "routeChoice.notice": "{setting}: {value} לא זמין במודל הזה כרגע. בחרו ערך אחר; הרצה עם הערך הזה תידחה.",
   "routeChoice.settingReferenceMode": "מצב הפניה",
   "routeChoice.on": "פועל",

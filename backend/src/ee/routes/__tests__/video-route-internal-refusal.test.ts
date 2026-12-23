@@ -43,7 +43,7 @@ vi.mock("../../billing/video-route-settings.js", async () => {
   return { getVideoRouteSettings: async () => ({ video_route_policy: { ...defaultVideoRoutePolicy(), models: { "seedance-2-5": { route: "alternate" } } } }) }
 })
 
-const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../../lib/video-route-refusal.js")
+const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES, draftFinishTooLongRefusal } = await import("../../../lib/video-route-refusal.js")
 const { videoRouteInternalRoutes } = await import("../video-route-internal.js")
 const { _resetPluginServicesForTests, setPluginServices } = await import("../../../lib/private-plugins/services-registry.js")
 const { admitPlatformRoute, PLATFORM_ADMISSION_LOOPBACK_TIMEOUT_MS, PLATFORM_ADMISSION_SERVER_DEADLINE_MS, _resetPlatformRouteServedForTests } = await import("../../billing/video-route-platform.js")
@@ -70,6 +70,13 @@ describe("the internal doors answer a routed refusal with its reason", () => {
     expect(res.statusCode).toBe(status)
     expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:30s:480p-ref" } })
     expect(res.body).not.toContain("some-route-code")
+  })
+
+  it("admit: a 4K finish of a draft longer than the route finishes at 4K answers its own sentence and the longest draft (decided 2026-12-23)", async () => {
+    h.admitError = draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)
+    const res = await app.inject({ method: "POST", url: "/v1/video-route/internal/admit", payload: { jobId: JOB, priceId: "seedance-2-5-hd:12s:4k" } })
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: "A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.", identifier: "seedance-2-5-hd:12s:4k", choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 } })
   })
 
   it("admit-platform: a route that refused the request at the platform's price answers its refusal (503), the job already failed", async () => {
@@ -120,6 +127,16 @@ describe("the orchestrator raises the same refusal from the loopback's answer", 
     h.loopback = { status: 422, body: { error: { code: "route_cannot_take_request", reason: "draft_edit", message: ROUTE_REFUSAL_MESSAGES.draft_edit } } }
     await expect(admitRoutedVideoAnywhere({ jobId: JOB, priceId: "seedance-2-5:30s:480p-ref" })).rejects.toMatchObject({
       name: "RouteCannotTakeRequestError", reason: "draft_edit", status: 422, message: ROUTE_REFUSAL_MESSAGES.draft_edit, priceId: "seedance-2-5:30s:480p-ref",
+    })
+  })
+
+  it("admitRoutedVideoAnywhere: a workflow's 4K finish of a draft too long for it fails with the same sentence, naming the longest draft", async () => {
+    const { admitRoutedVideoAnywhere } = await import("../../billing/video-route-admission.js")
+    const { routeRefusalBody } = await import("../../../lib/video-route-refusal.js")
+    h.loopback = { status: 422, body: routeRefusalBody(draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)) }
+    await expect(admitRoutedVideoAnywhere({ jobId: JOB, priceId: "seedance-2-5-hd:12s:4k", payload: { kieTaskId: "alt:route-task-1" } })).rejects.toMatchObject({
+      name: "RouteCannotTakeRequestError", reason: "choice_not_offered", status: 422, maxDraftSec: 10,
+      message: "A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.", priceId: "seedance-2-5-hd:12s:4k",
     })
   })
 

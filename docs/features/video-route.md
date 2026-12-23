@@ -62,7 +62,24 @@ the default provider unless the alternate route is chosen for it.
   held (a choice not offered), never sent at 1080p or to the default
   provider, and where this deployment's Seedance 2.5 drafts are made on
   such a route the editor leaves the 4K finish out
-  (`models.seedanceDraftFinish4k` of `GET /v1/surface/availability`).
+  (`models.seedanceDraftFinish4k` of `GET /v1/surface/availability`),
+  except for a draft the default provider made, which is finished on that
+  provider at 4K.
+  Where the route finishes at 4K only drafts up to some length (for
+  example 10 seconds), a 4K finish of a longer draft is refused the same
+  way, before anything is held, with a sentence that names that length
+  ("A 4K finish is offered for drafts up to 10 seconds. Pick 1080p."). A
+  draft is counted in the seconds its finish is billed for. The length is
+  read from the route itself, at each length a finish can be sent with, so
+  the editor, the finish's quote and estimate, and the run agree (an
+  estimate of a whole workflow does not name the length yet; the finish's
+  node is refused with it when it runs): the editor leaves
+  4K out for a wired draft longer than that and says why under the menu,
+  and a node already set to 4K keeps it, greyed with the length it is
+  offered for (`models.seedanceDraftFinish4kMaxSec` of
+  `GET /v1/surface/availability`; decided 2026-12-23). The limit applies
+  only to a draft the route made, or one not made yet: one the default
+  provider made is finished by that provider at any length.
 
 ## MAGI-2 on the alternate route
 

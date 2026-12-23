@@ -138,7 +138,7 @@ import {
 } from "@nodaro/shared/media"
 import { MASK_COMPOSITE_AUDIO_LABEL_KEYS, MASK_COMPOSITE_FIT_LABEL_KEYS } from "@/components/editor/config-panels/mask-composite-config"
 import { EXTEND_VIDEO_ROW_LOCK, cachedFreeVideoLimits, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
-import { HIDDEN_ROUTE_ROW, offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField, seedanceDraftFinishRowLock } from "@/lib/route-choice-options"
+import { HIDDEN_ROUTE_ROW, offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf, type SeedanceDraftFinishTexts, type SeedanceFinishDraft } from "@/lib/route-choice-options"
 
 /**
  * Data-driven quick-config controls for {@link NodeQuickStrip}. Each AI node
@@ -202,8 +202,15 @@ export interface QuickConfigControl {
    *  the strip can see them (the editor): Seedance 2.6 renders "Adaptive" only
    *  from a wired picture (decided 2026-12-21). Unlike `needsGraph` the control
    *  stays exposable: an app card, which has no graph, hands the functions no
-   *  {@link QuickConfigContext}, and they treat the wiring as not known. */
-  readonly readsWires?: boolean
+   *  {@link QuickConfigContext}, and they treat the wiring as not known. A
+   *  function of the node's data reads them only where it says so (Video
+   *  Upscale: Seedance 2.5 HD's sizes alone), so every other node's strip
+   *  stays off the graph and is not recomputed on each node drag. */
+  readonly readsWires?: boolean | ((data: Record<string, unknown>) => boolean)
+  /** A line shown under the menu's rows (not in the trigger), already
+   *  localized: why a row the node could expect is left out (Seedance 2.5 HD's
+   *  4K for a draft too long for it). Undefined: no line. */
+  readonly menuNote?: (data: Record<string, unknown>, ctx?: QuickConfigContext) => string | undefined
   /** The value the control shows, and judges stale, for the one the node holds
    *  (or an unset one, as ""), where the run makes another of it: Seedance
    *  2.6's "Adaptive" with no picture wired is made, and shown, at 16:9. Never
@@ -763,6 +770,14 @@ const extendVideoProviderControl = (): QuickConfigControl => ({
   ...providerControl(EXTEND_VIDEO_MODELS, EXTEND_VIDEO_DEFAULT_PROVIDER),
   options: (_data) => withFreeVideoLocks(toOptions(EXTEND_VIDEO_MODELS), (v, limits) => lockedVideoModel(limits, v, EXTEND_VIDEO_ROW_LOCK)),
 })
+/** What a withheld Seedance 2.5 HD 4K row says (lib/route-choice-options.ts). */
+const seedanceFinishTexts = (): SeedanceDraftFinishTexts => ({
+  unavailable: tx("routeChoice.unavailable"),
+  tooLong: (maxSec) => tx("routeChoice.finish4kDraftLength", { seconds: maxSec }),
+})
+/** The wired draft the route's 4K rules are judged by, where the strip sees the wires. */
+const stripFinishDraft = (data: Record<string, unknown>, ctx: QuickConfigContext | undefined): SeedanceFinishDraft | undefined =>
+  ctx ? seedanceFinishDraftOf({ id: ctx.nodeId, type: "video-upscale", data }, ctx.nodes, ctx.edges) : undefined
 /** video-upscale target resolution — Topaz's lever (the shared
  *  `TOPAZ_VIDEO_RESOLUTIONS`, as `VideoUpscaleConfig` lists it) and that of
  *  every provider whose catalog entry declares its sizes
@@ -775,13 +790,22 @@ const extendVideoProviderControl = (): QuickConfigControl => ({
  *  is Seedance 2.5 HD's 1080p). Choosing one clears the old 1×/2×/4× factor,
  *  which the run reads only without it. Seedance 2.5 HD's 4K is withheld where
  *  the route that makes this deployment's drafts does not finish them at 4K
- *  (`seedanceDraftFinishRowLock`, decided 2026-12-22): left out, or kept
- *  greyed with why on a node that holds it, as a hidden route choice is. */
+ *  (`seedanceDraftFinishRowLock`, decided 2026-12-22), and where it finishes
+ *  at 4K only drafts up to some length, for a node whose wired draft is known
+ *  to be longer (decided 2026-12-23: read from the wires where the strip sees
+ *  them, `readsWires`; an app card, which has none, keeps 4K and its run is
+ *  judged by the server): left out, or kept greyed with why on a node that
+ *  holds it, as a hidden route choice is; left out for length, the menu says
+ *  why (`menuNote`). Neither applies to a wired take the default provider
+ *  made, which the server's finish admission sends to that provider at 4K
+ *  whatever the route does (`seedanceFinishDraftOf`). */
 const videoUpscaleResolutionControl = (): QuickConfigControl => ({
   field: "targetResolution", ariaLabel: tx("field.resolution"), icon: Maximize2,
   defaultValue: TOPAZ_VIDEO_DEFAULT_RESOLUTION,
   additionalClear: ["upscaleFactor"],
-  options: (data) =>
+  // Only Seedance 2.5 HD's sizes read the wires: every other provider's strip stays off the graph.
+  readsWires: (data) => data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  options: (data, ctx) =>
     isTopazVideoUpscaleProvider(data.provider)
       ? TOPAZ_VIDEO_RESOLUTIONS.map((r) => ({ value: r, label: TOPAZ_VIDEO_RESOLUTION_LABELS[r] }))
       // The sizes its catalog entry declares (Nodaro Video Upscale's follow its
@@ -789,9 +813,17 @@ const videoUpscaleResolutionControl = (): QuickConfigControl => ({
       : videoUpscaleResolutionsFor(typeof data.provider === "string" ? data.provider : undefined, data.provider === NODARO_VIDEO_UPSCALE_PROVIDER ? nodaroVideoUpscaleShownMode(data.mode) : undefined)
         .flatMap((r): QuickConfigOption[] => {
           const option = { value: r, label: (VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r }
-          const lock = data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? seedanceDraftFinishRowLock(r, data.targetResolution, tx("routeChoice.unavailable")) : null
+          const lock = data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+            ? seedanceDraftFinishRowLock(r, data.targetResolution, seedanceFinishTexts(), stripFinishDraft(data, ctx))
+            : null
           return lock === null ? [option] : lock === HIDDEN_ROUTE_ROW ? [] : [{ ...option, disabled: true, reason: lock }]
         }),
+  // Where 4K is left out because the wired draft is too long for it, the menu says so (decided 2026-12-23).
+  menuNote: (data, ctx) => {
+    if (data.provider !== SEEDANCE_DRAFT_FINALIZE_PROVIDER) return undefined
+    const maxSec = seedanceDraftFinish4kLeftOutForLength(data.targetResolution, stripFinishDraft(data, ctx))
+    return maxSec === undefined ? undefined : tx("routeChoice.finish4kLeftOutForLength", { seconds: maxSec })
+  },
   // A value that is no option falls back to the first option (Topaz's rule);
   // Nodaro Video Upscale's to its mode's tier for it (sharp's 720p → 1080p);
   // any other provider's to what its catalog makes of it (its default, or the
@@ -1792,7 +1824,7 @@ function QuickSelect({
   // The graph is read only by a control that asks for it (Speaker View's
   // layouts, a ratio read from the wires); every other strip stays off the
   // nodes/edges subscription.
-  const readsGraph = control.needsGraph === true || control.readsWires === true
+  const readsGraph = control.needsGraph === true || (typeof control.readsWires === "function" ? control.readsWires(data) : control.readsWires === true)
   const graphNodes = useWorkflowStore((s) => (readsGraph ? s.nodes : NO_NODES))
   const graphEdges = useWorkflowStore((s) => (readsGraph ? s.edges : NO_EDGES))
   const ctx = useMemo<QuickConfigContext | undefined>(
@@ -1804,6 +1836,8 @@ function QuickSelect({
   const pricingMode = useLlmPricingMode()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pricingMode` and `availability` are the versions the resolver reads through
   const baseOptions = useMemo(() => resolveOptions(control, data, ctx), [control, data, ctx, pricingMode, availability])
+  // `availability` is the version the note reads through (the route's 4K limit).
+  const menuNote = useMemo(() => control.menuNote?.(data, ctx), [control, data, ctx, availability])
   const options = analysis && !analysis.canSmart ? baseOptions.map(o =>
     o.value === "smart" ? { ...o, disabled: true, reason: t("vidcfg.smartLocked") } : o) : baseOptions
   // An LLM model control: each model's estimate beside it (metered pricing
@@ -1926,6 +1960,9 @@ function QuickSelect({
                 <SelectItem key={CUSTOM} value={CUSTOM} className="text-xs">
                   {t("node.customEllipsis")}
                 </SelectItem>
+              )}
+              {menuNote && (
+                <p role="note" className="px-2 py-1.5 text-[11px] leading-tight text-muted-foreground">{menuNote}</p>
               )}
             </SelectContent>
           </Select>

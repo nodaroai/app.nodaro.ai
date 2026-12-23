@@ -15,7 +15,11 @@
  * model served only by a route (lib/route-only-gate.ts) that carries a setting
  * its request has no field for is `setting_not_offered`, and its answer names
  * the setting (`setting`); one on a step such a model is not run on (a lip
- * sync, an extend, a character's picture) is `step_not_offered`.
+ * sync, an extend, a character's picture) is `step_not_offered`. A finish of a
+ * draft at a size the route takes only for shorter drafts (a 4K finish of a
+ * draft over the longest it finishes at 4K, lib/route-draft-finish.ts) is
+ * `choice_not_offered` naming the size, and its answer also names that longest
+ * draft (`maxDraftSec`), as its sentence does.
  *
  * Nothing here names where a run goes. `reason` is the platform's own
  * vocabulary; the route's refusal code and the decision's reason stay in the
@@ -28,6 +32,7 @@
  */
 import type { FastifyReply } from "fastify"
 import { hiddenRouteChoiceSentence, ROUTE_CHOICE_SETTINGS, type HiddenRouteChoice, type RouteChoiceSetting } from "@nodaro/render-rules"
+import { SEEDANCE_DRAFT_FINALIZE_RESOLUTION } from "@nodaro/shared/model-catalog"
 
 export const ROUTE_CANNOT_TAKE_REQUEST = "route_cannot_take_request" as const
 
@@ -69,8 +74,15 @@ export class RouteCannotTakeRequestError extends Error {
   readonly choice: HiddenRouteChoice | undefined
   /** For `setting_not_offered`: the setting's name as the person reads it (public: it is the caller's own setting). */
   readonly setting: string | undefined
-  constructor(priceId: string, reason: RouteRefusalReason, internalWhy?: string, choice?: HiddenRouteChoice, setting?: string) {
-    super(choice ? hiddenRouteChoiceSentence(choice) : setting && reason === "setting_not_offered" ? settingNotOfferedSentence(setting) : ROUTE_REFUSAL_MESSAGES[reason])
+  /** For a finish size the route takes only for shorter drafts (`choice_not_offered`): the longest draft it finishes at that size, in whole seconds. */
+  readonly maxDraftSec: number | undefined
+  constructor(priceId: string, reason: RouteRefusalReason, internalWhy?: string, choice?: HiddenRouteChoice, setting?: string, maxDraftSec?: number) {
+    super(
+      choice && maxDraftSec !== undefined ? draftFinishTooLongSentence(choice.value, maxDraftSec)
+        : choice ? hiddenRouteChoiceSentence(choice)
+        : setting && reason === "setting_not_offered" ? settingNotOfferedSentence(setting)
+        : ROUTE_REFUSAL_MESSAGES[reason],
+    )
     this.name = "RouteCannotTakeRequestError"
     this.reason = reason
     this.status = routeRefusalStatus(reason)
@@ -78,7 +90,23 @@ export class RouteCannotTakeRequestError extends Error {
     this.internalWhy = internalWhy
     this.choice = choice
     this.setting = reason === "setting_not_offered" ? setting : undefined
+    this.maxDraftSec = choice ? maxDraftSec : undefined
   }
+}
+
+/**
+ * The sentence of a finish refused because its draft is longer than the route
+ * finishes at that size: the size, the longest draft it is offered for, and
+ * the size every draft is finished at.
+ */
+export function draftFinishTooLongSentence(size: string, maxDraftSec: number): string {
+  const word = /^\d+k$/i.test(size) ? size.toUpperCase() : size
+  return `A ${word} finish is offered for drafts up to ${maxDraftSec} seconds. Pick ${SEEDANCE_DRAFT_FINALIZE_RESOLUTION}.`
+}
+
+/** The refusal of a finish at `size` of a draft longer than `maxDraftSec`, the longest the route finishes at that size. */
+export function draftFinishTooLongRefusal(priceId: string, size: string, maxDraftSec: number): RouteCannotTakeRequestError {
+  return new RouteCannotTakeRequestError(priceId, "choice_not_offered", `finish-size-draft-too-long:${size}>${maxDraftSec}s`, { setting: "resolution", value: size }, undefined, maxDraftSec)
 }
 
 /** The sentence of a `setting_not_offered` refusal, naming the setting. */
@@ -153,7 +181,7 @@ export function routeRefusalOf(
 
 /** The answer's body. A refusal of a choice names it (`choice`), as its sentence does. */
 export function routeRefusalBody(err: RouteCannotTakeRequestError): {
-  error: { code: typeof ROUTE_CANNOT_TAKE_REQUEST; reason: RouteRefusalReason; message: string; identifier: string; choice?: HiddenRouteChoice; setting?: string }
+  error: { code: typeof ROUTE_CANNOT_TAKE_REQUEST; reason: RouteRefusalReason; message: string; identifier: string; choice?: HiddenRouteChoice; setting?: string; maxDraftSec?: number }
 } {
   return {
     error: {
@@ -163,6 +191,7 @@ export function routeRefusalBody(err: RouteCannotTakeRequestError): {
       identifier: err.priceId,
       ...(err.choice ? { choice: { setting: err.choice.setting, value: err.choice.value } } : {}),
       ...(err.setting ? { setting: err.setting } : {}),
+      ...(err.maxDraftSec !== undefined ? { maxDraftSec: err.maxDraftSec } : {}),
     },
   }
 }
@@ -178,14 +207,16 @@ export function replyIfRouteRefused(reply: FastifyReply, err: unknown, routeName
 /**
  * The refusal a loopback answer carries (the standalone orchestrator asks
  * this container's API to admit or price a routed run), re-raised in the
- * caller's process with the same reason (and the same choice); null for any
- * other answer.
+ * caller's process with the same reason (and the same choice, and the
+ * longest draft a finish size is offered for); null for any other answer.
  */
 export function routeRefusalFromBody(priceId: string, body: unknown): RouteCannotTakeRequestError | null {
-  const error = (body as { error?: { code?: unknown; reason?: unknown; choice?: unknown; setting?: unknown } } | null)?.error
+  const error = (body as { error?: { code?: unknown; reason?: unknown; choice?: unknown; setting?: unknown; maxDraftSec?: unknown } } | null)?.error
   if (error?.code !== ROUTE_CANNOT_TAKE_REQUEST) return null
   const reason = (ROUTE_REFUSAL_REASONS as readonly unknown[]).includes(error.reason) ? (error.reason as RouteRefusalReason) : "other"
   const choice = choiceOf(error.choice)
+  const maxDraftSec = typeof error.maxDraftSec === "number" && Number.isInteger(error.maxDraftSec) && error.maxDraftSec > 0 ? error.maxDraftSec : undefined
+  if (reason === "choice_not_offered" && choice && maxDraftSec !== undefined) return draftFinishTooLongRefusal(priceId, choice.value, maxDraftSec)
   if (reason === "choice_not_offered" && choice) return hiddenChoiceRefusal(priceId, choice)
   if (reason === "setting_not_offered" && typeof error.setting === "string" && error.setting.length > 0) return settingNotOfferedRefusal(priceId, error.setting)
   return new RouteCannotTakeRequestError(priceId, reason)

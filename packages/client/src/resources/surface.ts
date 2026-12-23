@@ -55,11 +55,18 @@ export interface SurfaceAvailability {
    * absent, each is counted at the longest clip any video model can make.
    * `seedanceDraftFinish4k`: `false` where a Seedance 2.5 draft made on this deployment
    * cannot be finished at 4K (its drafts are made on a route that finishes them at 1080p
-   * only); do not offer 4K for a `seedance-2-5-hd` finish then, as it is refused
-   * (`route_cannot_take_request`, reason `choice_not_offered`). Absent everywhere else:
-   * the 4K finish is offered.
+   * only); do not offer 4K for a `seedance-2-5-hd` finish of a draft the route made, or
+   * of one not made yet, as it is refused (`route_cannot_take_request`, reason
+   * `choice_not_offered`); a draft the default provider made is still finished at 4K. Absent everywhere else:
+   * the 4K finish is offered. `seedanceDraftFinish4kMaxSec`: the longest such draft, in
+   * whole seconds, that can be finished at 4K, where the route finishes only shorter
+   * ones at 4K. A draft is counted in the seconds its finish is billed for (the length
+   * of its take less 0.25 s, rounded up, at most the length it was made at, from 4 to 30). Do not offer 4K for a `seedance-2-5-hd`
+   * finish of a longer draft the route made, as it is refused the same way and the refusal
+   * names this length (`maxDraftSec`); a draft the default provider made is finished at any
+   * length. Absent where there is no such limit.
    */
-  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices>; ugcClipCeilingSec?: number; seedanceDraftFinish4k?: false }
+  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices>; ugcClipCeilingSec?: number; seedanceDraftFinish4k?: false; seedanceDraftFinish4kMaxSec?: number }
   /** Web Scrape sources withdrawn with the node that governs them (Instagram follows the Instagram node). */
   webScrapeSources: { denied: string[]; hiddenFromUsers: string[] }
   /** Every world, in the deployment's display order. */
