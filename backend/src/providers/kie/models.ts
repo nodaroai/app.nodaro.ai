@@ -99,6 +99,21 @@ export const FLUX_3_KLEIN_KIE_HUNDREDTHS: Readonly<Record<Flux3KleinResolution, 
 }
 
 /**
+ * What KIE bills for one second of Kling 4.5 Preview, in tenths of a KIE
+ * credit, by output size: 11.8 at 480p and 44.2 at 1080p, the same from text,
+ * from a frame and for a draft's 1080p finish (KIE's price list, read
+ * 2026-12-23). `kling45CostUsd` (default-send-cost.ts) records it as the job's
+ * provider cost, the `kling-4-5-preview` entries below state its 5 s 1080p
+ * figure, and the credit rows are built from it
+ * (ee/billing/kling-45-preview-pricing.ts): a rate change is this one edit
+ * plus the migration that reprices the rows.
+ */
+export const KLING_45_PREVIEW_KIE_TENTHS_PER_SEC: Readonly<Record<"480p" | "1080p", number>> = {
+  "480p": 118,
+  "1080p": 442,
+}
+
+/**
  * What KIE bills for one Nano Banana 2.1 or Nano Banana 3 picture, or one Nano
  * Banana 3 upscale, in KIE credits, by the resolution sent
  * (docs.kie.ai/market/google/nanobanana-2-1, docs.kie.ai/market/google/nano-banana-3,
@@ -2148,8 +2163,9 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
 
   "kling-4-5-preview": {
     model: "kling-4.5-preview/image-to-video",
-    credits: 177,
-    cost: 0.885,
+    // 5 s at 1080p (KLING_45_PREVIEW_KIE_TENTHS_PER_SEC above); runKling45 records the run's own length and size.
+    credits: (5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10,
+    cost: ((5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10) * KIE_CREDIT_USD,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
     extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,
@@ -2628,8 +2644,9 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
 
   "kling-4-5-preview": {
     model: "kling-4.5-preview/text-to-video",
-    credits: 177,
-    cost: 0.885,
+    // 5 s at 1080p (KLING_45_PREVIEW_KIE_TENTHS_PER_SEC above); runKling45 records the run's own length and size.
+    credits: (5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10,
+    cost: ((5 * KLING_45_PREVIEW_KIE_TENTHS_PER_SEC["1080p"]) / 10) * KIE_CREDIT_USD,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
     extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,

@@ -38,8 +38,8 @@ describe("the default provider's figure of a price id", () => {
     }
     expect(canonicalSendOf("seedance-2-5:8s:720p")).toMatchObject({ provider: "seedance-2-5", body: { duration: 8, resolution: "720p" } })
     expect(defaultCostUsdOf("pixverse-v7:60s:2k")).toBeCloseTo(60 * 0.267, 10)
-    expect(defaultCostUsdOf("kling-4-5-preview:3s:480p")).toBeCloseTo(3 * 0.044, 10)
-    expect(defaultCostUsdOf("kling-4-5-preview:45s:1080p")).toBeCloseTo(45 * 0.177, 10)
+    expect(defaultCostUsdOf("kling-4-5-preview:3s:480p")).toBeCloseTo(3 * 0.059, 10)
+    expect(defaultCostUsdOf("kling-4-5-preview:45s:1080p")).toBeCloseTo(45 * 0.221, 10)
     // MiniMax H3: its 2K row carries no size segment; its 768P row does.
     expect(canonicalSendOf("minimax-h3:5s")).toMatchObject({ provider: "minimax-h3", body: { duration: 5, resolution: "2K" } })
     expect(defaultCostUsdOf("minimax-h3:8s")).toBeCloseTo(36.5 * 8 * 0.005, 10)

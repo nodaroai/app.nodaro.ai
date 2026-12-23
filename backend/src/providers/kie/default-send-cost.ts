@@ -1,7 +1,7 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
 import { normalizeMinimaxH3Resolution, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
-import { KIE_CREDIT_USD } from "./models.js"
+import { KIE_CREDIT_USD, KLING_45_PREVIEW_KIE_TENTHS_PER_SEC } from "./models.js"
 import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_KIE_CREDITS_PER_SEC } from "./minimax-h3-request.js"
 import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
@@ -222,11 +222,13 @@ const seedance25Flash: DefaultSendCost = (body) => {
   return seedance25FlashCostUsd({ resolution: str(body.resolution), hasVideoRef: false, outputSec: sec, inputSec: 0 })
 }
 
-/** The models whose default send's cost is told here. */
+/** Kling 4.5 Preview: its length at the size's rate (`KLING_45_PREVIEW_KIE_TENTHS_PER_SEC`), 480p or 1080p. */
 export function kling45CostUsd(body: Readonly<Record<string, unknown>>): number {
-  return Number(body.duration) * (body.resolution === "480p" ? 44 : 177) / 1000
+  const tenthsPerSec = KLING_45_PREVIEW_KIE_TENTHS_PER_SEC[body.resolution === "480p" ? "480p" : "1080p"]
+  return ((Number(body.duration) * tenthsPerSec) / 10) * KIE_CREDIT_USD
 }
 
+/** The models whose default send's cost is told here. */
 export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
   "kling-4-5-preview": kling45CostUsd,
   "pixverse-v7": (body, facts) => {

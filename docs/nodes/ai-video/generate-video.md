@@ -228,7 +228,7 @@ Choose **3–45 whole seconds** and **480p** or **1080p**. The default is 5 seco
 
 Sound is included. Where offered, **Draft** makes a 480p take you can [finalize at 1080p](../processing-video/video-upscale.md) once within seven days. A normal 480p video is a finished output and cannot be finalized. Turning off sound requires Draft or 1080p. Both options require 4–45 seconds, a prompt and a fixed aspect ratio. Match the ratio to your first frame. If the selected options are unavailable, the run fails instead of changing your audio or draft setting.
 
-The price is the single row for the selected duration and size, `kling-4-5-preview:<seconds>s:<resolution>`, with no extra charge for frames or sound. For example, 4 seconds at 480p costs 99 credits<!-- credits: kling-4-5-preview:4s:480p --> and 5 seconds at 1080p costs 495 credits<!-- credits: kling-4-5-preview:5s:1080p -->. A draft and its optional final render are separate runs. Check the current quote on Run.
+The price is the single row for the selected duration and size, `kling-4-5-preview:<seconds>s:<resolution>`, with no extra charge for frames or sound. For example, 4 seconds at 480p costs 132 credits<!-- credits: kling-4-5-preview:4s:480p --> and 5 seconds at 1080p costs 616 credits<!-- credits: kling-4-5-preview:5s:1080p -->. A draft and its optional final render are separate runs. Check the current quote on Run.
 
 #### Kling 4.0 Flash
 

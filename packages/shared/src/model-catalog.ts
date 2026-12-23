@@ -3287,9 +3287,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultResolution: "1080p",
     noSeed: true,
     pricing: [
-      { identifier: "kling-4-5-preview", credits: 450, note: "5s 1080p" },
-      { identifier: "kling-4-5-preview:4s:480p", credits: 90, note: "4s 480p" },
-      { identifier: "kling-4-5-preview:45s:1080p", credits: 3990, note: "45s 1080p" },
+      { identifier: "kling-4-5-preview", credits: 560, note: "5s 1080p" },
+      { identifier: "kling-4-5-preview:4s:480p", credits: 120, note: "4s 480p" },
+      { identifier: "kling-4-5-preview:45s:1080p", credits: 4980, note: "45s 1080p" },
     ],
   },
   "kling-4-5-preview-hd": {
@@ -3302,7 +3302,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Kling",
     description: "Render your Kling 4.5 Preview draft at 1080p once within seven days.",
     useCases: ["upscale", "high-res"],
-    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 450, note: "5s 1080p" }],
+    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 560, note: "5s 1080p" }],
   },
   // Kling 4.0 Flash — ONE id over KIE's two Flash endpoints, picked by what is
   // wired (backend kie/kling4.ts): a start frame alone runs on

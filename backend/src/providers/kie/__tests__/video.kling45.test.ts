@@ -44,7 +44,7 @@ const model = "kling-4-5-preview"
 it("sends only text fields with a whole duration and sound included", async () => {
   const result = await new KieVideoProvider().textToVideo("ocean", model, 45, "auto", { seed: 42 })
   expect(sent().slice(0, 2)).toEqual(["kling-4.5-preview/text-to-video", { prompt: "ocean", duration: 45, resolution: "1080p", aspect_ratio: "auto" }])
-  expect(result.cost).toBeCloseTo(7.965)
+  expect(result.cost).toBeCloseTo(45 * 0.221, 10)
 })
 
 it.each([undefined, END])("accepts promptless 480p frame animation with end %s", async end => {
@@ -52,7 +52,7 @@ it.each([undefined, END])("accepts promptless 480p frame animation with end %s",
   expect(sent().slice(0, 2)).toEqual(["kling-4.5-preview/image-to-video", {
     duration: 3, resolution: "480p", first_frame_url: FRAME, ...(end ? { last_frame_url: end } : {}),
   }])
-  expect(result.cost).toBeCloseTo(0.132)
+  expect(result.cost).toBeCloseTo(3 * 0.059, 10)
 })
 
 it.each([{ draft: true }, { generateAudio: false }, { sound: false }])("never falls back with a route-only option %o", async options => {

@@ -6,7 +6,7 @@
 
 Connect a completed **Kling 4.5 Preview** result made with **Draft** on and select **Kling 4.5 Preview HD** (`kling-4-5-preview-hd`). This renders the same take at 1080p, including its frame, prompt, timing and sound choices. Finalize once within seven days on the same account and original service key. Ordinary 480p results and drafts from other models are ineligible.
 
-The price uses the draft’s original whole seconds (4–45) on the `kling-4-5-preview-hd:<seconds>s` row. For example, a 5-second finalize costs 495 credits<!-- credits: kling-4-5-preview-hd:5s --> in addition to the draft. The server reads the source job to price the take.
+The price uses the draft’s original whole seconds (4–45) on the `kling-4-5-preview-hd:<seconds>s` row. For example, a 5-second finalize costs 616 credits<!-- credits: kling-4-5-preview-hd:5s --> in addition to the draft. The server reads the source job to price the take.
 
 ## Overview
 
