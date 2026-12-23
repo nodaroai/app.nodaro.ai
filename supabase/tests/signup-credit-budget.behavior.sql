@@ -37,6 +37,7 @@ BEGIN
   IF (SELECT issued FROM signup_credit_months WHERE month_start = m) IS DISTINCT FROM 600 THEN
     RAISE EXCEPTION 'purchase and automatic grants share one budget';
   END IF;
+  RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED';
 END;
 $$;
 ROLLBACK;
