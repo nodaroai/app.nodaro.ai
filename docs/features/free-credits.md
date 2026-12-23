@@ -8,7 +8,9 @@ Admins can pause the offer in **Admin → Settings → Free credits for new acco
 Pausing hides the guest offer and stops automatic grants, welcome claims and
 first-purchase bonuses. It leaves existing balances and purchases intact.
 Eligible accounts, including those created during the pause, can claim once
-the offer resumes. The email opt-in setting is saved separately.
+the offer resumes. If you made a qualifying first purchase while the offer
+was paused, your next balance check after it resumes can release a withheld
+grant. You do not need to buy again. The email opt-in setting is saved separately.
 
 ### Monthly limit
 

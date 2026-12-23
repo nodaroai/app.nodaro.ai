@@ -31,6 +31,7 @@ import { callerKeyHash } from "../../routes/oauth-register.js"
 import { config } from "../../lib/config.js"
 import { firstHeaderValue } from "../../lib/request-helpers.js"
 import {
+  activateSignupGrant,
   fallbackClaimDue,
   isForeignOrigin,
   readClaimSignal,
@@ -40,7 +41,7 @@ import {
   runSignupGrantClaim,
   type FreeGrantState,
 } from "../billing/signup-grant.js"
-import { withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
+import { countPurchases, withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
 import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
@@ -87,6 +88,12 @@ async function settleFreeGrant(
   try {
     const grant = await readFreeGrant(userId)
     if (!grant) return undefined
+    // Settlement may have happened while signup credits were paused. The payment
+    // webhook is idempotent, so resume from its durable record on the next read.
+    if (grant.state === "withheld" && (await countPurchases(userId, req.log)) > 0) {
+      const result = await activateSignupGrant(userId, "Free signup grant (activated by first purchase)")
+      return { state: result.state, moved: result.activated }
+    }
     if (grant.state !== "unclaimed") return { state: grant.state, moved: false }
     const origin = firstHeaderValue(req.headers.origin)
     const foreign = isForeignOrigin({
