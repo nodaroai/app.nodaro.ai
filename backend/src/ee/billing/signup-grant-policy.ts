@@ -5,6 +5,7 @@ import { supabase } from "../../lib/supabase.js"
 import { isMissingColumnError } from "../../lib/postgrest-errors.js"
 import { isPublicEmailDomain } from "./public-email-providers.js"
 import { getSignupGrantConfig } from "../lib/signup-grant-config.js"
+import { grantIdentityOf, NO_GRANT_IDENTITY, type GrantIdentity } from "./signup-grant-identity.js"
 
 /**
  * Free-credit abuse gate, PR 2: the decision.
@@ -48,6 +49,14 @@ import { getSignupGrantConfig } from "../lib/signup-grant-config.js"
  * ONE read here that does not fail open: a count we could not make is 0, and
  * 0 leaves the rules to decide. The other order — a purchase AFTER a withhold
  * — is the webhook's job (`activateSignupGrantOnPurchase`, signup-grant.ts).
+ *
+ * THE DEPLOYMENT'S OWN IDENTITY PROVIDER ANSWERS IT TOO. An account linked to
+ * an identity provider the deployment configures (`signup-grant-identity.ts`)
+ * was not minted with a curl loop, whatever provider the sign-in service files
+ * it under: the provider gate does not apply to it. Where that provider is the
+ * only way in, it is what tells one person from another, and colleagues behind
+ * one office network and one company domain are exactly who signs in: no
+ * signal below decides for such an account.
  */
 
 export const SIGNUP_GRANT_RULES = {
@@ -158,14 +167,17 @@ export function decideSignupGrant(input: {
   domainOthersMax?: number
   /** The signed-cookie rule is on (admin setting; off = shadow: the cookie is recorded, never decides). */
   cookieRule?: boolean
+  /** What the deployment's own identity provider says about the account — see the header. */
+  identity?: GrantIdentity
 }): GrantDecision {
   if (input.hasPurchase === true) return { decision: "granted", reasons: [] }
+  if (input.identity?.decides === true) return { decision: "granted", reasons: [] }
 
   const reasons: GrantReason[] = []
 
   // An empty list is a GoTrue quirk, not an identity claim — fail open on it
   // exactly like an unreadable one.
-  if (input.providers && input.providers.length > 0 && input.providers.every((p) => p === "email")) {
+  if (input.identity?.vouched !== true && input.providers && input.providers.length > 0 && input.providers.every((p) => p === "email")) {
     reasons.push("email_only_provider")
   }
 
@@ -204,6 +216,11 @@ export function decideSignupGrant(input: {
   }
 
   return { decision: reasons.length > 0 ? "withheld" : "granted", reasons }
+}
+
+/** Withheld only for the provider gate: an account the deployment's identity provider has since vouched for is granted. */
+export function withheldForProviderOnly(reasons: readonly string[] | null | undefined): boolean {
+  return reasons?.length === 1 && reasons[0] === "email_only_provider"
 }
 
 /** The reasons a keyless claim can carry that a KEYED retry may overturn. */
@@ -296,6 +313,8 @@ export interface AuthUserFacts {
   email: string | null
   /** Google's hosted-domain claim (`identity_data.custom_claims.hd`, where GoTrue files the claims it does not map) — a Workspace user. */
   hd: string | null
+  /** What the deployment's own identity provider says about it (`signup-grant-identity.ts`); "nothing" when the read fails. */
+  identity: GrantIdentity
 }
 
 /** The `hd` claim off the Google identity, wherever GoTrue filed it. */
@@ -316,7 +335,7 @@ export async function readAuthUser(userId: string, log: FastifyBaseLogger): Prom
     const { data, error } = await supabase.auth.admin.getUserById(userId)
     if (error || !data?.user) {
       log.warn({ err: error, userId }, "signup grant: provider read failed")
-      return { providers: null, email: null, hd: null }
+      return { providers: null, email: null, hd: null, identity: NO_GRANT_IDENTITY }
     }
     const meta = (data.user.app_metadata ?? {}) as { provider?: unknown; providers?: unknown }
     const providers = Array.isArray(meta.providers)
@@ -328,10 +347,11 @@ export async function readAuthUser(userId: string, log: FastifyBaseLogger): Prom
       providers,
       email: typeof data.user.email === "string" ? data.user.email : null,
       hd: hostedDomainOf((data.user as { identities?: unknown }).identities),
+      identity: grantIdentityOf(data.user.app_metadata),
     }
   } catch (err) {
     log.warn({ err, userId }, "signup grant: provider read threw")
-    return { providers: null, email: null, hd: null }
+    return { providers: null, email: null, hd: null, identity: NO_GRANT_IDENTITY }
   }
 }
 
@@ -539,7 +559,7 @@ export async function evaluateSignupGrant(
   },
   log: FastifyBaseLogger,
 ): Promise<GrantDecision> {
-  const [{ providers, email, hd }, counts, purchases, config] = await Promise.all([
+  const [{ providers, email, hd, identity }, counts, purchases, config] = await Promise.all([
     readAuthUser(params.userId, log),
     countSignupSignals(params, log),
     countPurchases(params.userId, log),
@@ -561,5 +581,6 @@ export async function evaluateSignupGrant(
     hasPurchase: purchases > 0,
     domainOthersMax: config.domainOthersMax,
     cookieRule: config.cookieRule,
+    identity,
   })
 }

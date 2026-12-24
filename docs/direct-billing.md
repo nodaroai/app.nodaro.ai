@@ -39,7 +39,12 @@ Then, right after the restart, **clear the old Stripe customers**: remove the ro
 
 ## 4. What users see
 
-- Everyone, existing users included, gets the free plan's one-time credits on their next visit, subject to the usual sign-up checks.
+- Existing users included, each person gets the free plan's one-time credits once, on their next visit:
+  - **Where the deployment's identity provider is the only way to sign in**, every account that signs in through it gets them. The provider is what tells one person from another there, so the usual sign-up checks do not apply to those accounts, and colleagues in one office each get their own.
+  - **Where people can also sign in another way**, an account linked to the identity provider is treated like one that signed in with a known provider, and the usual sign-up checks apply to it as to anyone. An account that fails one gets the credits with its first purchase.
+  - An account with a password only (an operator's, for instance) gets them with its first purchase.
+  - If the welcome offer asks for consent to marketing email, the credits arrive when the person gives it.
+  - An account whose credits were held back before it was linked to the identity provider, or by a version older than this rule, gets them on its next visit.
 - The free plan's storage limit applies. A user above it cannot generate until they free space or take a plan.
 - The usage page starts from the switch. Earlier use was charged to the payer and stays on the payer's account.
 - The payer account keeps the credits it bought as an ordinary account (its plan's credits end with the plan), and loses the payer's protection: an administrator may block or delete it like any other.

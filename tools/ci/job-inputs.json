@@ -381,6 +381,7 @@
         "backend/src/ee/billing/service-margin.ts",
         "backend/src/ee/billing/signup-credit-budget.ts",
         "backend/src/ee/billing/signup-gate-seam.ts",
+        "backend/src/ee/billing/signup-grant-identity.ts",
         "backend/src/ee/billing/signup-grant-policy.ts",
         "backend/src/ee/billing/signup-grant.ts",
         "backend/src/ee/billing/stated-prices.ts",
