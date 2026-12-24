@@ -71,7 +71,7 @@ import { largeUploadObjectKey } from "../lib/large-upload-keys.js"
 import { COMPLETE_BUDGETS, type CompleteBudgets, type ClaimTiming } from "../lib/large-upload-complete.js"
 import { MEDIA_TOO_LARGE_MESSAGE } from "../lib/media-import-length.js"
 import { detectCategory, getExtensionFromMime, resolveUploadMime } from "../utils/file-validation.js"
-import { IDEMPOTENCY_KEY_PATTERN, INVALID_KEY_BODY, readIdempotencyKey, uploadAssetIdForKey } from "../lib/upload-idempotency.js"
+import { IDEMPOTENCY_EXPOSED_HEADERS, IDEMPOTENCY_KEY_PATTERN, IDEMPOTENCY_TIMING, INVALID_KEY_BODY, readIdempotencyKey, uploadAssetIdForKey } from "../lib/upload-idempotency.js"
 import {
   abortLargeUploadRequest,
   answerLargeUploadParts,
@@ -148,7 +148,7 @@ openApiRegistry.registerPath({
 
 for (const [path, description, ok] of [
   ["/v1/uploads/large/parts", "The parts storage holds for an open upload, and fresh URLs for the missing ones.", "`{ data: { state, … } }`"],
-  ["/v1/uploads/large/complete", "Join the parts, check the size and length, and record the file. Safe to repeat: a repeat answers the first result, or `409 upload_completing` while it runs.", "The same `data` as `POST /v1/upload`"],
+  ["/v1/uploads/large/complete", "Join the parts, check the size and length, and record the file. Safe to repeat: a repeat answers the first result, or `409 upload_completing` while it runs. `503 large_upload_busy` with `Retry-After` while an earlier upload sent with the same `Idempotency-Key` still holds the file's id: complete again after it.", "The same `data` as `POST /v1/upload`"],
   ["/v1/uploads/large/abort", "Give up an open upload (best-effort). Once complete was called it changes nothing; while that cannot be told, `503 large_upload_busy` with `Retry-After`.", "`{ data: { aborted, state? } }`"],
 ] as const) {
   openApiRegistry.registerPath({
@@ -274,6 +274,15 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
     if (answer.kind === "done") return reply.send({ data: answer.data })
     if (answer.kind === "completing") return completing(reply)
     if (answer.kind === "failed") return sendInternalError(reply, req, answer.err, "Failed to complete the upload")
+    // `large_upload_busy`: an earlier upload under the same Idempotency-Key still holds the file's id (its completion
+    // running, or its claim not yet lapsed). Nothing was refused: the same complete is asked again.
+    if (answer.status === 503) {
+      return reply
+        .status(503)
+        .header("retry-after", String(IDEMPOTENCY_TIMING.retryAfterSec))
+        .header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
+        .send(answer.body)
+    }
     return reply.status(answer.status).send(answer.body)
   })
 

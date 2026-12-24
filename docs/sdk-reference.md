@@ -853,6 +853,21 @@ same file again after `retryAfterSec` seconds.
 - `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
 - **Constructor:** `new UploadsBusyError(message?: string, retryAfterSec?: number)`
 
+### `class LargeUploadBusyError extends NodaroError`
+
+HTTP 503 `large_upload_busy` from the large-upload lane (`uploads.uploadLarge`,
+and `uploads.upload` on the lane): the lane could not answer right now. Nothing
+was refused. From `complete` with a `Retry-After`, another upload sent with
+the same `Idempotency-Key` still holds the file's place: the lane asks
+`complete` again by itself (see `uploadLarge`), and throws this error only once
+`uploadAnswerTimeoutMs` has passed. An upload a newer one with the same key
+replaced is not retried: its `complete` answers `409 upload_ended`. **Retryable:** complete the same upload
+again after `retryAfterSec` seconds.
+
+- `code = "large_upload_busy"`, `status = 503`
+- `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
+- **Constructor:** `new LargeUploadBusyError(message?: string, retryAfterSec?: number)`
+
 ### `class TooManyUploadsInProgressError extends RateLimitedError`
 
 HTTP 429 `too_many_uploads_in_progress` from an upload: the account's own
@@ -10663,8 +10678,11 @@ has passed. The same key with another size or type is
 
 **`complete` is never followed by an abort.** Once `complete` is sent, an
 answer that is lost (a dropped connection, a gateway error, the SDK's own
-timer) or a `409 upload_completing` is asked again (the server answers a
-repeated `complete` with its first result), every 2 to 3 seconds, until
+timer), a `409 upload_completing`, or a `503 large_upload_busy` with a
+`Retry-After` (an earlier upload sent with the same key still holds the file's
+place; waited as it asks, between half a second and 30 seconds) is asked again
+(the server answers a repeated `complete` with its first result), every 2 to 3
+seconds otherwise, until
 `uploadAnswerTimeoutMs` has passed since the first such answer, so at most
 twice that from the first send. The call then throws the last error, with the
 key: the parts stay stored, and a later call with the key, or `byKey`, finds the

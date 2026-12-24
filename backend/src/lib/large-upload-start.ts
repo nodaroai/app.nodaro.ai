@@ -1,4 +1,6 @@
 // @reads-none talks to Redis, object storage and the database; reads no repo file
+import type { CurrentUploadVerdict } from "./large-upload-release.js"
+import { randomUUID } from "node:crypto"
 import type { FastifyReply, FastifyRequest } from "fastify"
 import { sendInternalError } from "./http-errors.js"
 import {
@@ -24,7 +26,9 @@ import { COMPLETE_BUDGETS, runLargeUploadCompletion, type CompleteBudgets, type 
 import { claimCompletion, peekCompletion, releaseClaim, type Claim, type ClaimTiming } from "./large-upload-claim.js"
 import { checkStorageQuota } from "../utils/file-validation.js"
 import { IDEMPOTENCY_EXPOSED_HEADERS, IDEMPOTENCY_TIMING, answered, inProgressBody, keyReusedBody, readKeyedUpload, type KeyedUpload } from "./upload-idempotency.js"
-import { fillStartKey, releaseStartKey, replaceStartKey, takeStartKey, type StartKeyHold } from "./large-upload-start-key.js"
+import { fillStartKey, releaseStartKey, replaceStartKey, startKeyDigest, takeStartKey, type StartKeyHold } from "./large-upload-start-key.js"
+import { storedJoinOf } from "./large-upload-join.js"
+import { releaseAbortedReservation } from "./large-upload-release.js"
 
 /**
  * The large-upload lane's steps, shared by the two routes that open it:
@@ -296,7 +300,9 @@ export async function openLargeUpload(
     }
 
     try {
-      const uploadId = await createLargeUpload(key, mimeType)
+      // Named in the joined object's metadata, so a completion tells its own join from another file at the key.
+      const objectTag = randomUUID()
+      const uploadId = await createLargeUpload(key, mimeType, objectTag)
       const partUrls = await presignLargeUploadParts(key, uploadId, sizeBytes, partSize)
       const token = signLargeUploadToken({
         v: 1,
@@ -311,6 +317,8 @@ export async function openLargeUpload(
         assetId,
         ...(keyed ? { keyed: true as const } : {}),
         ...(target.tokenExtras ?? {}),
+        ...(keyed ? { startKeyDigest: startKeyDigest(keyed.key) } : {}),
+        objectTag,
         exp,
       })
       if (keyed) {
@@ -423,7 +431,12 @@ async function resumeKeyed(
   const payload = verifyLargeUploadToken(token)
   // Expired (its entry lives as long): a new upload.
   if (!payload || payload.userId !== userId) return replace()
-  const otherFile = payload.sizeBytes !== file.sizeBytes || payload.mimeType !== file.mimeType
+  // Another file: another size or type; where another file replaces the open one (an upload link), another name too,
+  // so a different file of the same size never takes over the parts already sent.
+  const otherFile =
+    payload.sizeBytes !== file.sizeBytes ||
+    payload.mimeType !== file.mimeType ||
+    (target.otherFile === "replace" && payload.filename !== file.filename)
   if (otherFile && target.otherFile === "refuse") return reply.status(422).send(keyReusedBody())
 
   const held = await peekLargeUpload(req, payload.uploadId)
@@ -466,9 +479,9 @@ async function resumeKeyed(
       received = (await heldParts(payload)).received
     } catch (err) {
       if (!isNoSuchUpload(err)) throw err
-      // Aborted, or removed by storage's expiry rule: a new upload. Joined by a completion that stopped: every
-      // part is in, and a /complete takes the work over.
-      if (!(await objectStored(objectKey))) return replace(undefined, payload)
+      // Aborted, or removed by storage's expiry rule: a new upload. Joined by a completion that stopped (its own
+      // join, not another file at the key): every part is in, and a /complete takes the work over.
+      if ((await storedJoinOf(payload)) !== "ours") return replace(undefined, payload)
       const partCount = largeUploadPartCount(sizeBytes, partSize)
       received = Array.from({ length: partCount }, (_, i) => ({ partNumber: i + 1, sizeBytes: largeUploadPartLength(sizeBytes, partSize, i + 1) }))
     }
@@ -535,6 +548,8 @@ export interface CompleteRequestOptions {
    * link checks here that its mark is still this upload's. Throws: the request fails (asked again later).
    */
   readonly mayJoin?: () => Promise<{ readonly status: number; readonly body: unknown } | null>
+  /** Whether this upload is still its link's newest (an MCP upload link: its mark); passed to the completion. */
+  readonly isCurrent?: () => Promise<CurrentUploadVerdict>
 }
 
 /** What a target's `replaceOld` decides. */
@@ -591,6 +606,7 @@ export async function completeLargeUploadOnce(req: FastifyRequest, opts: Complet
     budgets: opts.budgets ?? COMPLETE_BUDGETS,
     owner: claim.owner,
     ...(opts.claimTiming ? { claimTiming: opts.claimTiming } : {}),
+    ...(opts.isCurrent ? { isCurrent: opts.isCurrent } : {}),
   })
   if (outcome.kind === "done") return { kind: "done", data: outcome.data }
   if (outcome.kind === "lost") return { kind: "completing" }
@@ -621,6 +637,8 @@ export async function abortLargeUploadRequest(req: FastifyRequest, reply: Fastif
 
   try {
     await abortLargeUpload(payload.key, payload.uploadId)
+    // Never joined: a reservation taken before a join that failed is given back now (bound to this upload).
+    if (payload.assetId) await releaseAbortedReservation({ userId, assetId: payload.assetId, uploadId: payload.uploadId }, req.log)
     return reply.send({ data: { aborted: true } })
   } catch (err) {
     // Best-effort: an upload already completed or aborted has nothing left to abort.

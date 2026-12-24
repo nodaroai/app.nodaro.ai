@@ -59,6 +59,13 @@ vi.mock("../../lib/storage.js", () => ({
   withObjectAcl: <T>(x: T) => x,
   uploadBufferToR2: vi.fn(),
 }))
+// A one-request upload on a free link asks the large-upload release to remove a reservation an earlier large upload
+// left under the link's Media id (spied here; its own behaviour is covered in large-upload.test.ts).
+const reopenShutReservation = vi.hoisted(() => vi.fn(async () => "free" as const))
+vi.mock("../../lib/large-upload-release.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/large-upload-release.js")>()),
+  reopenShutReservation,
+}))
 vi.mock("../../lib/storage-delete.js", () => ({
   deleteKeyRecordingFailure: vi.fn(async (key: string) => { db.deleted.push(key) }),
 }))
@@ -265,6 +272,7 @@ describe("MCP uploads become the person's Media files", () => {
   })
   afterAll(async () => { await app.close() })
   beforeEach(() => {
+    reopenShutReservation.mockClear()
     db.assets.length = 0
     db.puts.length = 0
     db.countedAtPut.length = 0
@@ -326,6 +334,17 @@ describe("MCP uploads become the person's Media files", () => {
     expect(res.json()).toMatchObject({ asset_id: minted.asset_id, url: minted.public_url })
     expect(db.assets).toHaveLength(1)
     expect(db.assets[0]).toMatchObject({ id: minted.asset_id, filename: "headshot.png", source: "mcp" })
+    // An image link is never the large lane's: nothing of a large upload can be under its id, so nothing is read.
+    expect(reopenShutReservation).not.toHaveBeenCalled()
+  })
+
+  it("request_video_upload: before recording, a reservation an earlier large upload left under the id is removed (the request holds the link: any upload's row)", async () => {
+    const result = await callTool(tools(), "request_video_upload", {})
+    const minted = result.structuredContent as { upload_page_url: string; asset_id: string }
+    const mp4 = Buffer.from("0000001866747970697366366d0000000069736f6d6d703432", "hex")
+    const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(mp4, "clip.mp4", "video/mp4") })
+    expect(res.statusCode).toBe(200)
+    expect(reopenShutReservation).toHaveBeenCalledWith(expect.any(String), minted.asset_id, expect.anything(), "any")
   })
 
   it("the upload page: the same file sent again to a used link (its first answer lost) gets the stored file back; another file is refused", async () => {
@@ -349,14 +368,55 @@ describe("MCP uploads become the person's Media files", () => {
     expect(db.used).toBe(PNG.length)
   })
 
-  it("the upload page: a link whose mark is the one-request upload's with no file recorded (another request's file still arriving) answers upload_in_progress, never 'used'", async () => {
-    const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
-    const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
-    db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
-    const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
-    expect(res.statusCode).toBe(409)
-    expect(res.json()).toMatchObject({ error: { code: "upload_in_progress" } })
-    expect(db.assets).toHaveLength(0)
+  it("the upload page, large uploads on: a link whose mark is the one-request upload's with no file recorded (another request's file still arriving) answers upload_in_progress, never 'used'", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "on"
+    try {
+      const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+      db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+      const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.statusCode).toBe(409)
+      expect(res.json()).toMatchObject({ error: { code: "upload_in_progress" } })
+      expect(res.headers["retry-after"]).toBeDefined()
+      expect(db.assets).toHaveLength(0)
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the upload page, large uploads off: a taken link with no file recorded answers as before (token_already_used)", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "off"
+    try {
+      const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+      db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+      const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.statusCode).toBe(409)
+      expect(res.json()).toEqual({ error: { code: "token_already_used", message: "This upload link has already been used." } })
+      expect(db.assets).toHaveLength(0)
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the upload proxy answers a taken token as the link lane does: in progress while large uploads are on, used when a file is recorded or the lane is off", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    try {
+      for (const auto of ["on", "off"] as const) {
+        config.LARGE_UPLOAD_AUTO = auto
+        const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+        const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+        db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+        const proxy = signUploadToken({ ...verifyUploadToken(token)!, purpose: "proxy" } as never)
+        const res = await app.inject({ method: "PUT", url: `/v1/upload-proxy/${proxy}`, headers: { "content-type": "image/png" }, payload: PNG })
+        expect(res.statusCode).toBe(409)
+        expect(res.json().error.code).toBe(auto === "on" ? "upload_in_progress" : "token_already_used")
+      }
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
   })
 
   it("the upload page: a different file of the same size sent to a used link is refused (its bytes are compared, not its size)", async () => {

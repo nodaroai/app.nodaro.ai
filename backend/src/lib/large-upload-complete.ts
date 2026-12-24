@@ -13,13 +13,12 @@ import {
   type UploadData,
 } from "./large-upload-claim.js"
 import { r2Url } from "./storage.js"
-import { deleteKeyRecordingFailure } from "./storage-delete.js"
 import { releaseLargeUploadSlot } from "./large-upload-slots.js"
 import {
   LargeUploadUnavailableError,
   abortLargeUpload,
   completeLargeUpload,
-  largeUploadObjectSize,
+  largeUploadObjectFacts,
   largeUploadPartCount,
   listLargeUploadParts,
   presignLargeUploadRead,
@@ -37,7 +36,25 @@ import {
   sanitizeUploadFilename,
   setRecordedMediaThumbnail,
 } from "./upload-media.js"
-import { fileReservation, type FileReservation } from "./large-upload-reservation.js"
+import { fileReservation, type FileReservation, type ReserveOutcome } from "./large-upload-reservation.js"
+import { storedJoinOf } from "./large-upload-join.js"
+import { UPLOAD_RESERVATION_METADATA_KEY } from "./upload-storage-ledger.js"
+import { releaseStoppedReservation, type CurrentUploadVerdict } from "./large-upload-release.js"
+import { keyedUploadIsCurrent } from "./large-upload-start-key.js"
+import {
+  EARLIER_UPLOAD_BUSY,
+  UPLOAD_REPLACED,
+  dropObject,
+  dropOwnJoin,
+  linkSpent,
+  refused,
+  releaseKept,
+  releaseReservedFirst,
+  reserveBeforeJoin,
+  type ReservedFirst,
+} from "./large-upload-complete-steps.js"
+
+export { LINK_SPENT_CODE } from "./large-upload-complete-steps.js"
 import { keyReusedBody, readKeyedUpload, type KeyedUpload } from "./upload-idempotency.js"
 
 /**
@@ -151,42 +168,6 @@ function track(work: Promise<void>): void {
 
 // ── The work ───────────────────────────────────────────────────────────────
 
-const refused = (status: number, code: string, message: string, extra: Record<string, unknown> = {}): CompletionOutcome => ({
-  kind: "refused",
-  status,
-  body: { error: { code, message, ...extra } },
-})
-
-/**
- * An MCP upload link's refusal once its Media id's storage was given up: every upload on a link records under the
- * link's one Media id, and none can be recorded under an id whose storage was given back, so the link takes no
- * other file (routes/upload-link-large.ts keeps it used). Null off the link lane, or while the id can still be
- * recorded under.
- */
-export const LINK_SPENT_CODE = "upload_link_spent"
-function linkSpent(payload: LargeUploadTokenPayload, reservation: FileReservation): CompletionOutcome | null {
-  if (payload.via !== "upload-link" || !reservation.idGivenUp()) return null
-  return refused(409, LINK_SPENT_CODE, "This upload link can no longer take a file. Ask the assistant for a new upload link.")
-}
-
-/** Remove an object a refusal leaves behind (best-effort; a failure is recorded for the retry pass). */
-async function dropObject(key: string, log: FastifyBaseLogger): Promise<void> {
-  await deleteKeyRecordingFailure(key, "media").catch((err: unknown) => {
-    log.error({ err }, "[large-upload] could not delete a refused object")
-  })
-}
-
-/** The joined object's size, or undefined when storage holds no object at the key. */
-async function joinedObjectSize(key: string): Promise<number | undefined> {
-  try {
-    return await largeUploadObjectSize(key)
-  } catch (err) {
-    const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null
-    if (e?.name === "NotFound" || e?.name === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404) return undefined
-    throw err
-  }
-}
-
 const isNoSuchUpload = (err: unknown) => (err as { name?: string } | null)?.name === "NoSuchUpload"
 
 /** `promise`'s value, or `late` when it has not settled within `ms` (it keeps running). */
@@ -211,13 +192,18 @@ export interface CompletionInput {
   /** The claim this call took (`claimCompletion`). */
   readonly owner: string
   readonly claimTiming?: ClaimTiming
+  /**
+   * Whether this upload is still its link's (or key's) newest, asked while it holds its completion claim (see
+   * `releaseStoppedReservation`). An upload link answers from its mark; otherwise the key's start entry decides.
+   */
+  readonly isCurrent?: () => Promise<CurrentUploadVerdict>
 }
 
 /**
  * What the log line reports, and whether a poster object was stored. `forRecord`: the answer is a record another
  * run or route wrote, never this run's file, so a poster this run stores late is not that record's.
  */
-type Facts = {
+export type Facts = {
   index: Promise<MediaIndexPosition>
   poster: string
   overrun: boolean
@@ -259,10 +245,19 @@ export async function runLargeUploadCompletion(input: CompletionInput): Promise<
   }
 
   if (outcome.kind === "done" || outcome.kind === "refused") {
-    await settleClaim(payload.uploadId, input.owner, outcome, recordTtlMs(payload)).catch((err: unknown) => {
+    const settled = await settleClaim(payload.uploadId, input.owner, outcome, recordTtlMs(payload)).catch((err: unknown) => {
       log.error({ err }, "[large-upload] could not record the completed upload")
+      return null
     })
-    await releaseLargeUploadSlot(userId, payload.key)
+    if (settled === false && outcome.kind === "refused") {
+      // The claim lapsed and another run holds the work: that run's outcome is the upload's, not this refusal (its
+      // caller is told the upload is being completed, and changes nothing: not the link, not the slot).
+      outcome = { kind: "lost" }
+    } else if (settled === true) {
+      await releaseLargeUploadSlot(userId, payload.key)
+    }
+    // Not settled (lost to another run, or Redis did not answer): the slot is left to the run that holds the work, or
+    // to the upload's token running out; never freed while another run may still be joining at the key.
   } else if (outcome.kind !== "lost") {
     // Still open (missing parts, or an error before the join): the claim is freed so /complete can run again.
     await releaseClaim(payload.uploadId, input.owner).catch(() => false)
@@ -316,6 +311,28 @@ async function completeOnce(
     if (recorded) return recorded
   }
 
+  // The Media id the file is recorded under, and its storage reservation.
+  let assetId = payload.assetId ?? legacyLargeUploadAssetId(uploadId)
+  const reservationFor = (id: string) =>
+    fileReservation({
+      userId,
+      uploadId,
+      assetId: id,
+      sizeBytes,
+      objectKey: key,
+      objectTag: payload.objectTag,
+      owner: input.owner,
+      markerTtlMs: recordTtlMs(payload),
+    })
+  let reservation = reservationFor(assetId)
+  /**
+   * The storage was reserved, with the declared size, BEFORE the parts were joined (the ledger with migration 988):
+   * every object this upload joins then has a reservation row naming it, which the hourly cleanup can find and
+   * release even when this process stops before the file is recorded. From then on a refused file goes through
+   * the bound release (begin, delete, finish), never a bare delete.
+   */
+  const first: ReservedFirst = { reserved: false, released: false }
+
   // ── Before the join: the upload stays open on any error. ──
   let parts: Awaited<ReturnType<typeof listLargeUploadParts>>
   /** The parts were joined by an earlier call whose process died: carry on from after the join. */
@@ -325,8 +342,9 @@ async function completeOnce(
       parts = await time("list", () => listLargeUploadParts(key, uploadId))
     } catch (err) {
       if (!isNoSuchUpload(err)) throw err
-      // Storage no longer knows the upload: joined already (the object exists), or aborted / expired.
-      if ((await joinedObjectSize(key)) === undefined) {
+      // Storage no longer knows the upload: joined already (its own join is at the key), or aborted / expired. Another
+      // file at the key (another upload to the same link or key) is not this upload's, and is never touched here.
+      if ((await storedJoinOf(payload)) !== "ours") {
         return refused(400, "upload_not_found", "This upload no longer exists. Start the upload again.")
       }
       joinedBefore = true
@@ -348,18 +366,44 @@ async function completeOnce(
         body: { error: { code: "upload_incomplete", message: `The upload is missing parts (${parts.length} of ${expected} arrived). Send every part, then complete again.` } },
       }
     }
+    // Reserve first (with the declared size), then join: a file that does not fit is never joined.
+    const early = await time("reserve", () => reserveBeforeJoin(input, reservation, assetId))
+    if (early.kind === "answer") return early.outcome
+    if (early.kind === "recorded") return await recordedBeforeJoin(input, assetId, facts)
+    first.reserved = early.kind === "reserved"
+    // On a key uploads share, the key's record is asked again right before the join, on every deployment: where no
+    // reservation is taken before the join (storage not counted per file, or the database without migration 988),
+    // this is the only guard, and it narrows the window in which another upload's record could land before this
+    // join without closing it. A record there is the answer; nothing is joined over it.
+    if (payload.keyed && payload.assetId) {
+      const recorded = await keyedRecord(input, assetId, facts)
+      // A read that failed answers nothing: the reservation stays held (the next complete finds it `held`), nothing
+      // is joined, and the complete is asked again. Only a real record gives it back.
+      if (recorded?.kind === "failed") return recorded
+      if (recorded) {
+        if (first.reserved) await reservation.giveBack().catch(() => false)
+        return recorded
+      }
+    }
     await time("join", () => completeLargeUpload(key, uploadId, parts))
     }
   } catch (err) {
     if (err instanceof LargeUploadUnavailableError) {
       await abortLargeUpload(key, uploadId).catch(() => undefined)
+      // Nothing was joined: what was reserved for it is given back (bound to this upload, once).
+      if (first.reserved) await reservation.giveBack().catch(() => false)
       return { kind: "refused", status: 409, body: { error: { code: err.code, message: err.message } } }
     }
+    // Any other failure keeps the reservation: the upload stays open (the complete is asked again and finds it
+    // held), and whether the join happened is unknown. A run that never comes back leaves a reserved row the daily
+    // cleanup releases: it deletes the object when this upload's join is there, and gives the storage back once.
     if (!isNoSuchUpload(err)) return { kind: "failed", err }
     // Another run joined the parts between our listing and our join (a take-over race), or the upload was
     // aborted: the same check as above — a joined object is carried on from, only no object is not found.
     try {
-      if ((await joinedObjectSize(key)) === undefined) {
+      if ((await storedJoinOf(payload)) !== "ours") {
+        // Nothing of this upload's is stored: what was reserved for it is given back (bound to this upload, once).
+        if (first.reserved) await reservation.giveBack().catch(() => false)
         return refused(400, "upload_not_found", "This upload no longer exists. Start the upload again.")
       }
     } catch (headErr) {
@@ -369,7 +413,6 @@ async function completeOnce(
   }
 
   // Work taken over may find the file already recorded.
-  let assetId = payload.assetId ?? legacyLargeUploadAssetId(uploadId)
   let recordedBefore = false
   if (joinedBefore) {
     try {
@@ -377,27 +420,47 @@ async function completeOnce(
       const existing = (await findUploadedMedia(userId, assetId)) ?? (await findUploadedMediaByKey(userId, key))
       if (existing) {
         recordedBefore = true
-        assetId = existing.id
+        if (existing.id !== assetId) {
+          assetId = existing.id
+          reservation = reservationFor(assetId)
+        }
       }
     } catch (err) {
       return { kind: "failed", err }
     }
+    // A run that stopped after the join, carried on from: its reservation (taken before that join) is held here, so a
+    // refusal below releases the file with it through the bound release. Any other answer keeps the old order (the
+    // reserve below). Never the before-join refusals: the object exists.
+    if (!recordedBefore && payload.objectTag !== undefined) {
+      if (!(await stillHolds(uploadId, input.owner))) return { kind: "lost" }
+      const held = await time("reserve", () => reservation.reserveBeforeJoin()).catch(() => null)
+      first.reserved = held?.kind === "ok"
+    }
   }
-  const reservation = fileReservation({ userId, uploadId, assetId, sizeBytes, owner: input.owner, markerTtlMs: recordTtlMs(payload) })
 
   // ── After the join: the object exists. A file already recorded is never deleted or refused: it is
   // answered as it is. Before the reservation, a run removes a refused file only while it still holds the
-  // work; after it, only when it gave the storage back (so nothing names the file). ──
-  const dropIfStillOurs = async () => {
-    if (await stillHolds(uploadId, input.owner)) {
-      await dropObject(key, log)
-      facts.removedFile = true
-    }
+  // work; after it, only when it gave the storage back (so nothing names the file). A reservation taken before
+  // the join is released with its file through the bound release (begin, delete, finish): a stop at any step
+  // leaves a row the hourly cleanup finishes. ──
+  const dropIfStillOurs = async (anySize = false) => {
+    if (!(await stillHolds(uploadId, input.owner))) return
+    if (first.reserved) await releaseReservedFirst(input, assetId, facts, first)
+    else facts.removedFile = await dropOwnJoin(payload, log, anySize)
   }
   try {
-    const storedBytes = await time("size", () => largeUploadObjectSize(key))
-    if (storedBytes !== sizeBytes && !recordedBefore) {
+    const stored = await time("size", () => largeUploadObjectFacts(key))
+    // The object at the key carries another upload's tag: another upload's join replaced this one's at the shared
+    // key. Never recorded as this upload's file; this upload's reservation is released, nothing of the other's is
+    // deleted (the release and the delete go by this upload's tag), and the upload ends. (No tag at all: a store that
+    // does not keep it; the size alone decides, as before.)
+    if (payload.objectTag !== undefined && stored.tag != null && stored.tag !== payload.objectTag && !recordedBefore) {
       await dropIfStillOurs()
+      return refused(409, "upload_ended", "The file at this upload's address is now another upload's. Send the file again.")
+    }
+    const storedBytes = stored.sizeBytes
+    if (storedBytes !== sizeBytes && !recordedBefore) {
+      await dropIfStillOurs(true)
       return refused(400, "size_mismatch", "The uploaded file's size does not match the size declared when the upload started.")
     }
 
@@ -427,11 +490,25 @@ async function completeOnce(
 
       // A call whose claim lapsed (another took the work over) stops here.
       if (!(await stillHolds(uploadId, input.owner))) return { kind: "lost" }
-      const outcome = await time("reserve", () => reservation.reserve())
+      // Reserved before the join: held.
+      let outcome: ReserveOutcome = first.reserved ? { kind: "ok" } : await time("reserve", () => reservation.reserve())
+      if (outcome.kind === "busy") {
+        const stopped = await releaseStoppedReservation({ userId, assetId, uploadId, key, exp: payload.exp, isCurrent: input.isCurrent ?? (() => keyedUploadIsCurrent(payload)) }, log)
+        if (stopped === "ended") {
+          // A newer upload holds the link or key for good: this one can never record. Its own join goes (only while
+          // the object at the key still carries this upload's tag); the other upload's reservation and file stay.
+          await dropIfStillOurs()
+          return UPLOAD_REPLACED
+        }
+        if (stopped === "released") {
+          // An earlier upload's stopped reservation held the id; shut and released, the id is this upload's to reserve.
+          if (!(await stillHolds(uploadId, input.owner))) return { kind: "lost" }
+          outcome = await time("reserve", () => reservation.reserve())
+        }
+      }
       if (outcome.kind === "refused") {
-        // Nothing was counted for the file, and nothing names it.
-        await dropObject(key, log)
-        facts.removedFile = true
+        // Nothing was counted for the file, and nothing names it: removed while this run still holds the work.
+        await dropIfStillOurs()
         return { kind: "refused", status: 413, body: outcome.body }
       }
       if (outcome.kind === "given-up") {
@@ -440,12 +517,17 @@ async function completeOnce(
         // was. Nothing can be recorded under the id, and nothing names what this run joined, so it goes while this
         // run still holds the work.
         await dropIfStillOurs()
-        return linkSpent(payload, reservation) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+        return linkSpent(payload, reservation, first) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+      }
+      if (outcome.kind === "busy") {
+        // Another upload's reservation holds the id (being released, or its completion still running): the joined
+        // file stays, and the complete is asked again.
+        return { kind: "open", status: 503, body: EARLIER_UPLOAD_BUSY }
       }
       if (outcome.kind === "recorded") recordedBefore = true
     }
 
-    return await recordReserved(input, assetId, reservation, readUrl, reading, posterWaitMs, steps, facts, setPosterLater)
+    return await recordReserved(input, assetId, reservation, first, readUrl, reading, posterWaitMs, steps, facts, setPosterLater)
   } catch (err) {
     if (recordedBefore) {
       // The file is recorded: it stays. The work can be asked again.
@@ -456,13 +538,16 @@ async function completeOnce(
     // file only when the reservation says so: on the ledger only when its storage was given back (a reservation
     // whose answer was lost included), so nothing names the file.
     const holds = await stillHolds(uploadId, input.owner)
-    const mayRemove = !holds ? false : reservation.decidesRemoval() ? await reservation.giveBack().catch(() => false) : true
+    // Reserved before the join: released with its file through the bound release below (never given back first).
+    const mayRemove = !holds || first.reserved ? false : reservation.decidesRemoval() ? await reservation.giveBack().catch(() => false) : true
     if (mayRemove) {
-      await dropObject(key, log)
-      if (facts.posterStored) await dropObject(largeUploadPosterKey(key), log)
-      facts.removedFile = true
+      facts.removedFile = await dropOwnJoin(payload, log)
+    } else if (holds && (await (first.reserved ? releaseReservedFirst(input, assetId, facts, first) : releaseKept(input, assetId, facts))) === "recorded") {
+      // A Media row has the file after all (an insert whose answer was lost): it stays, and the complete asked again
+      // answers it.
+      return { kind: "failed", err }
     }
-    return linkSpent(payload, reservation) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+    return linkSpent(payload, reservation, first) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
   }
 }
 
@@ -486,12 +571,21 @@ async function keyedRecord(input: CompletionInput, assetId: string, facts: Facts
     if (name !== "NoSuchUpload") log.warn({ err }, "[large-upload] could not drop the parts of an upload its key already recorded")
   })
   if (keyRow.kind === "other" && (await stillHolds(payload.uploadId, input.owner))) {
-    await dropObject(payload.key, log)
-    await dropObject(largeUploadPosterKey(payload.key), log)
-    facts.removedFile = true
+    facts.removedFile = await dropOwnJoin(payload, log)
   }
   facts.forRecord = true
   return answerForRecord(payload, keyRow.prior)
+}
+
+/**
+ * The id recorded while this upload's parts are still unjoined, on a key uploads share (an Idempotency-Key's, an
+ * upload link's among them): another upload's file is at the key, and this upload never joins over it. The key's
+ * record is the answer, as in the check before the join (this upload's parts go; nothing of it was joined or
+ * counted). A record gone again by now: the complete is asked again, and starts over.
+ */
+async function recordedBeforeJoin(input: CompletionInput, assetId: string, facts: Facts): Promise<CompletionOutcome> {
+  const recorded = await keyedRecord(input, assetId, facts)
+  return recorded ?? { kind: "open", status: 503, body: EARLIER_UPLOAD_BUSY }
 }
 
 /** Whether `POST /v1/upload` wrote the record: only it keeps the SHA-256 of what it was sent. */
@@ -513,6 +607,7 @@ async function recordReserved(
   input: CompletionInput,
   assetId: string,
   reservation: FileReservation,
+  first: ReservedFirst,
   readUrl: string,
   reading: StoredMediaReading | undefined,
   posterWaitMs: number,
@@ -569,8 +664,13 @@ async function recordReserved(
     originalFilename: payload.filename,
     sourceColumns: input.sourceColumns,
     stored: { sizeBytes, metadata: reading?.metadata ?? null, thumbnailUrl, thumbnailKey: thumbnailUrl ? posterKey : null },
-    // A keyed upload keeps what it sent, as POST /v1/upload's does: a retry or a by-key read with another size is another file.
-    ...(payload.keyed ? { recordMetadata: { sent_size_bytes: sizeBytes } } : {}),
+    recordMetadata: {
+      // A keyed upload keeps what it sent, as POST /v1/upload's does: a retry or a by-key read with another size is another file.
+      ...(payload.keyed ? { sent_size_bytes: sizeBytes } : {}),
+      // Reserved before the join (migration 988): the insert names this upload, and the database records it only
+      // while this upload's own reservation is there (the name is removed before the row is stored).
+      ...(first.reserved ? { [UPLOAD_RESERVATION_METADATA_KEY]: payload.uploadId } : {}),
+    },
   })
   steps.record = Date.now() - t
   if (recorded.duplicate && payload.keyed) {
@@ -582,11 +682,7 @@ async function recordReserved(
       await reservation.giveBackForOtherRecord(recordedByDirectRoute(keyRow.prior)).catch((err: unknown) =>
         log.error(`[large-upload] could not give back the storage of a file its key recorded elsewhere: ${err instanceof Error ? err.message : String(err)}`),
       )
-      if (await stillHolds(payload.uploadId, input.owner)) {
-        await dropObject(key, log)
-        if (posterStored || thumbnailUrl) await dropObject(posterKey, log)
-        facts.removedFile = true
-      }
+      if (await stillHolds(payload.uploadId, input.owner)) facts.removedFile = await dropOwnJoin(payload, log)
     }
     if (keyRow.kind === "ours") {
       // Another run of this key recorded this object: the record owns the storage (a run that counted its own
@@ -604,20 +700,31 @@ async function recordReserved(
 
   let recordedId = recorded.assetId
   if (recordedId === null) {
-    // Give the storage back only when nothing names the file — then the file goes too.
-    // Only the run holding the work gives back (another run may be about to record the file).
-    if ((await stillHolds(payload.uploadId, input.owner)) && (await reservation.giveBack().catch(() => false))) {
-      await dropObject(key, log)
-      if (posterStored || thumbnailUrl) await dropObject(posterKey, log)
-      facts.removedFile = true
+    const holds = await stillHolds(payload.uploadId, input.owner)
+    if (first.reserved) {
+      // Reserved before the join: released with its file through the bound release (begin, delete, finish), so a
+      // stop between the steps leaves a row the hourly cleanup finishes. Only the run holding the work releases.
+      const released = holds ? await releaseReservedFirst(input, assetId, facts, first) : "kept"
+      if (released === "released") {
+        return linkSpent(payload, reservation, first) ?? refused(500, "media_record_failed", "The file could not be added to your Media, and nothing was kept. Please try the upload again.")
+      }
+    } else if (holds && (await reservation.giveBack().catch(() => false))) {
+      // Give the storage back only when nothing names the file — then the file goes too.
+      // Only the run holding the work gives back (another run may be about to record the file).
+      facts.removedFile = await dropOwnJoin(payload, log)
       return linkSpent(payload, reservation) ?? refused(500, "media_record_failed", "The file could not be added to your Media, and nothing was kept. Please try the upload again.")
     }
     // Not given back: the record may be there after all (an insert whose answer was lost), or another run owns
-    // the file now. Answer the record when it is there; otherwise keep the file.
+    // the file now. Answer the record when it is there; otherwise a run that still holds the work releases the file
+    // (lib/large-upload-release.ts), and one that cannot keeps it for a later release (never given back while kept).
     try {
       recordedId = (await findUploadedMedia(userId, assetId))?.id ?? null
     } catch (err) {
       log.error({ err }, "[large-upload] could not check the record; the stored file is kept")
+    }
+    if (recordedId === null && !first.reserved && (await stillHolds(payload.uploadId, input.owner))) {
+      const released = await releaseKept(input, assetId, facts)
+      if (released === "recorded") recordedId = (await findUploadedMedia(userId, assetId).catch(() => null))?.id ?? null
     }
     if (recordedId === null) {
       return refused(500, "media_record_failed", "The file could not be added to your Media, and nothing was kept. Please try the upload again.")

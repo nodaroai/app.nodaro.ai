@@ -52,6 +52,7 @@ import multipart from "@fastify/multipart"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
 import {
   verifyUploadToken,
+  claimTakenAnswer,
   claimUploadToken,
   isLargeUploadClaim,
   isUploadTokenClaimed,
@@ -64,12 +65,15 @@ import {
 } from "./upload-proxy.js"
 import { storeTokenUpload } from "../lib/upload-token-media.js"
 import { linkUploadClientScript } from "../lib/mcp/widgets/upload-client.js"
-import { largeUploadOrigin } from "../lib/large-upload-storage.js"
+import { isLargeUploadKind, largeUploadOrigin } from "../lib/large-upload-storage.js"
 import { uploadLimits, type UploadLimitsResponse } from "./upload-limits.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
 import { IDEMPOTENCY_EXPOSED_HEADERS, readKeyedUpload, sentDigest } from "../lib/upload-idempotency.js"
 import { UPLOAD_LINK_HEADER } from "../lib/upload-link-address.js"
-import { takeOverLinkFromLargeUpload } from "./upload-link-large.js"
+import { takeOverLinkFromLargeUpload } from "./upload-link-takeover.js"
+import { reopenShutReservation } from "../lib/large-upload-release.js"
+import { hasCredits } from "../lib/config.js"
+import { largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import { readFilePartWithin } from "../lib/upload-part-read.js"
 import { openUploadBufferHold, refuseOverUploadBudget, uploadBufferHoldOf, withUploadHold, reserveRemuxCopy } from "../lib/upload-buffer-budget.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
@@ -381,7 +385,8 @@ ${linkUploadClientScript()}
       if (r.alreadyStored) return linkDone();
       setStatus(r.message, 'err');
       btn.hidden = true;
-      retryBtn.hidden = false;
+      // A link that can take no file (r.final): a Retry cannot help, the message asks for a new link.
+      retryBtn.hidden = !!r.final;
     });
   }
 
@@ -447,13 +452,7 @@ const unavailableBody = { error: { code: "upload_unavailable", message: "Uploads
  * the database cannot say.
  */
 async function linkTakenAnswer(payload: TokenPayload): Promise<{ status: number; body: unknown; retryAfter?: number }> {
-  if (!payload.assetId) return { status: 409, body: linkUsedBody }
-  try {
-    if (await readKeyedUpload(payload.userId, payload.assetId)) return { status: 409, body: linkUsedBody }
-  } catch {
-    return { status: 503, body: unavailableBody, retryAfter: 2 }
-  }
-  return { status: 409, body: linkBusyBody, retryAfter: 2 }
+  return claimTakenAnswer(payload, linkUsedBody.error.message)
 }
 
 function sendTaken(reply: FastifyReply, answer: { status: number; body: unknown; retryAfter?: number }) {
@@ -472,7 +471,7 @@ function sendTaken(reply: FastifyReply, answer: { status: number; body: unknown;
 async function refuseHandoffBeforeBody(
   token: string,
   contentLength: string | string[] | undefined,
-): Promise<{ status: number; body: unknown } | { replay: { sha256: string; answer: LinkAnswer } } | null> {
+): Promise<{ status: number; body: unknown; retryAfter?: number } | { replay: { sha256: string; answer: LinkAnswer } } | null> {
   const payload = verifyUploadToken(token)
   if (!payload || payload.purpose !== "handoff" || !payload.kind) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Link expired or invalid." } } }
@@ -484,7 +483,10 @@ async function refuseHandoffBeforeBody(
     const mark = await readUploadTokenClaim(payload)
     const recorded = payload.assetId ? await readKeyedUpload(payload.userId, payload.assetId).catch(() => null) : null
     if (recorded !== null) return { status: 409, body: linkUsedBody }
-    if (!isLargeUploadClaim(mark)) return { status: 409, body: linkBusyBody }
+    // A mark with no file: "in progress" while large uploads are offered; off, "used", as before.
+    if (!isLargeUploadClaim(mark)) {
+      return largeUploadThresholdBytes() === null ? { status: 409, body: linkUsedBody } : { status: 409, body: linkBusyBody, retryAfter: 2 }
+    }
   }
   const declared = Number(Array.isArray(contentLength) ? contentLength[0] : contentLength)
   if (Number.isFinite(declared) && declared - FORM_ENVELOPE_BYTES > 0) {
@@ -558,7 +560,10 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
         const token = linkTokenOf(req)
         const early = await refuseHandoffBeforeBody(token, req.headers["content-length"])
         if (early && "replay" in early) REPLAY_BY_REQUEST.set(req.raw, early.replay)
-        else if (early) return refuseUploadRequest(req, reply, early.status, early.body)
+        else if (early) {
+          if (early.retryAfter !== undefined) reply.header("retry-after", String(early.retryAfter))
+          return refuseUploadRequest(req, reply, early.status, early.body)
+        }
         // A resent file is compared, not stored: the storage check is the first upload's.
         if (!REPLAY_BY_REQUEST.has(req.raw)) {
           const refusal = await refuseFullStorageBeforeBytes(token, req.headers["content-length"], FORM_ENVELOPE_BYTES)
@@ -720,6 +725,12 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           if (takeover === "unfinished") return reply.status(409).send(unfinishedBody)
           if (takeover === "spent") return reply.status(409).send(spentBody)
           if (takeover !== "taken") return sendTaken(reply, await linkTakenAnswer(payload))
+        } else if (payload.assetId && hasCredits() && payload.purpose === "handoff" && payload.kind && isLargeUploadKind(payload.kind)) {
+          // A link given back with a reservation an earlier large upload left under its Media id (that upload shut, or
+          // its claim lapsed): removed now, so this file can be recorded under the id. This request holds the link's
+          // mark, so no newer large upload can exist (any upload's row may be acted on). Only on a link the large lane
+          // can take (an upload page for video or audio). Best-effort: the record decides.
+          await reopenShutReservation(payload.userId, payload.assetId, req.log, "any")
         }
 
         // The file becomes one of the person's Media files: storage reserved

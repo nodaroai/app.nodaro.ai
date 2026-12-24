@@ -494,7 +494,8 @@ ${linkUploadClientScript()}
           return false;
         }
         ctrl.setStatus(r.cancelled ? 'Cancelled' : 'Upload failed: ' + r.message, true);
-        ctrl.setAction('Retry', function() { runJob(j).then(settle); });
+        // A slot whose link can take no file (r.final): no Retry, the message asks for a new upload.
+        if (!r.final) ctrl.setAction('Retry', function() { runJob(j).then(settle); });
         return false;
       });
     }

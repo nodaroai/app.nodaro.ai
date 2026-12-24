@@ -712,3 +712,95 @@ describe("what the tab keeps", () => {
     expect((await client.send({ link, file: fileOf(SIZE), kind: "video", limits: limits(16 * MIB), baseLimit: 500 * MIB }).done).ok).toBe(true)
   })
 })
+
+describe("bounded waits and a link that can take no file", () => {
+  const send = (file = fileOf(SIZE)) => {
+    const client = loadClient()
+    return client.send({ link: client.linkFrom(PAGE), file, kind: "video", limits: limits(16 * MIB), baseLimit: 500 * MIB })
+  }
+
+  it("a Cancel during the start gives the upload up by the link for at most 30 seconds in all, however its asks go", async () => {
+    vi.useFakeTimers()
+    let cancel = () => {}
+    answer = lane((req) => {
+      if (req.url.endsWith("/large/start")) {
+        cancel()
+        return "hang"
+      }
+      if (req.url.endsWith("/large/abort")) return "hang"
+      return undefined
+    })
+    const sending = send()
+    cancel = sending.cancel
+    let result: Record<string, unknown> | null = null
+    void sending.done.then((r) => { result = r })
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(result).toMatchObject({ ok: false, cancelled: true })
+    const aborts = sent.filter((r) => r.url.endsWith("/large/abort"))
+    expect(aborts.length).toBeGreaterThanOrEqual(1)
+    expect(aborts.length).toBeLessThanOrEqual(5)
+    expect(aborts.every((r) => (r.body as { link?: string }).link === LINK)).toBe(true)
+  })
+
+  it("a start answered 503 with Retry-After is asked again a few times, and goes on when the server answers", async () => {
+    vi.useFakeTimers()
+    let starts = 0
+    answer = lane((req) =>
+      req.url.endsWith("/large/start") && starts++ < 2
+        ? { status: 503, body: { error: { code: "upload_unavailable", message: "a moment" } }, headers: { "retry-after": "2" } }
+        : undefined,
+    )
+    const done = send().done
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect((await done).ok).toBe(true)
+    expect(sent.filter((r) => r.url.endsWith("/large/start"))).toHaveLength(3)
+  })
+
+  it("a start that keeps answering 503 stops after its few tries with the server's message", async () => {
+    vi.useFakeTimers()
+    answer = lane((req) =>
+      req.url.endsWith("/large/start") ? { status: 503, body: { error: { code: "upload_unavailable", message: "a moment" } }, headers: { "retry-after": "2" } } : undefined,
+    )
+    const done = send().done
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await done).toMatchObject({ ok: false, message: "a moment", status: 503 })
+    expect(sent.filter((r) => r.url.endsWith("/large/start"))).toHaveLength(3)
+  })
+
+  it("a 503 without Retry-After is not asked again", async () => {
+    answer = lane((req) => (req.url.endsWith("/large/start") ? { status: 503, body: { error: { code: "x", message: "down" } } } : undefined))
+    expect(await send().done).toMatchObject({ ok: false, status: 503 })
+    expect(sent.filter((r) => r.url.endsWith("/large/start"))).toHaveLength(1)
+  })
+
+  it("a start told the link is spent fails for good: no Retry is offered (final)", async () => {
+    answer = lane((req) =>
+      req.url.endsWith("/large/start") ? { status: 409, body: { error: { code: "upload_link_spent", message: "Ask for a new link." } } } : undefined,
+    )
+    expect(await send().done).toMatchObject({ ok: false, code: "upload_link_spent", final: true })
+  })
+
+  it("a complete told the link is spent is not final: a Retry starts again, and that start makes the link usable", async () => {
+    const client = loadClient()
+    let completes = 0
+    answer = lane((req) =>
+      req.url.endsWith("/large/complete") && completes++ === 0
+        ? { status: 409, body: { error: { code: "upload_link_spent", message: "spent" } } }
+        : undefined,
+    )
+    const first = await client.send({ link: client.linkFrom(PAGE), file: fileOf(SIZE), kind: "video", limits: limits(16 * MIB), baseLimit: 500 * MIB }).done
+    expect(first).toMatchObject({ ok: false, code: "upload_link_spent" })
+    expect(first.final).toBeUndefined()
+    const retry = await client.send({ link: client.linkFrom(PAGE), file: fileOf(SIZE), kind: "video", limits: limits(16 * MIB), baseLimit: 500 * MIB }).done
+    expect(retry.ok).toBe(true)
+    expect(sent.filter((r) => r.url.endsWith("/large/start"))).toHaveLength(2)
+  })
+
+  it("the one-request upload told the link is spent fails for good too", async () => {
+    const client = loadClient()
+    answer = lane((req) => (req.url.endsWith("/send") ? { status: 409, body: { error: { code: "upload_link_spent", message: "spent" } } } : undefined))
+    const small = fileOf(MIB, "a.png", "image/png")
+    const result = await client.send({ link: client.linkFrom(PAGE), file: small, kind: "image", limits: limits(16 * MIB), baseLimit: 25 * MIB }).done
+    expect(result).toMatchObject({ ok: false, code: "upload_link_spent", final: true })
+  })
+})

@@ -39,6 +39,8 @@ import {
   reserveRemuxCopy,
 } from "../lib/upload-buffer-budget.js"
 import { holdUntilAnswered, takeInflightUpload, uploadLinkId } from "../lib/token-upload-inflight.js"
+import { readKeyedUpload } from "../lib/upload-idempotency.js"
+import { largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import type { ServerResponse } from "node:http"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
 import {
@@ -179,6 +181,41 @@ export async function readUploadTokenClaimStrict(jti: string): Promise<string | 
   return redis.get(claimKeyOf(jti))
 }
 
+/** A refusal of a link or token whose single-use mark is taken; `retryAfter` (seconds) when it is asked again later. */
+export interface TakenAnswer {
+  readonly status: number
+  readonly body: { readonly error: { readonly code: string; readonly message: string } }
+  readonly retryAfter?: number
+}
+
+/**
+ * The refusal for a link or proxy token whose single-use mark is taken, said as it is: `token_already_used` only when
+ * a file is recorded under its Media id; otherwise another request's upload holds it (`409 upload_in_progress`, asked
+ * again after `Retry-After`), or `503 upload_unavailable` when the database cannot say. Only while the deployment
+ * sends large files through the large-upload lane (`LARGE_UPLOAD_AUTO`, the only setting in which a mark can be held
+ * without a file); off, and for a token that names no Media id, `token_already_used` as before. `usedMessage`: the
+ * lane's own words for "used".
+ */
+export async function claimTakenAnswer(payload: TokenPayload, usedMessage: string): Promise<TakenAnswer> {
+  const used: TakenAnswer = { status: 409, body: { error: { code: "token_already_used", message: usedMessage } } }
+  if (!payload.assetId || largeUploadThresholdBytes() === null) return used
+  try {
+    if (await readKeyedUpload(payload.userId, payload.assetId)) return used
+  } catch {
+    return { status: 503, body: { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } }, retryAfter: 2 }
+  }
+  return {
+    status: 409,
+    body: { error: { code: "upload_in_progress", message: "This upload link is already receiving a file. Wait for that upload to finish." } },
+    retryAfter: 2,
+  }
+}
+
+/** How long the link's mark has left, in ms (-2: not set, -1: no expiry). Throws when Redis cannot say. */
+export async function readUploadTokenClaimTtlStrict(jti: string): Promise<number> {
+  return Number(await redis.pttl(claimKeyOf(jti)))
+}
+
 /**
  * The early, non-reserving storage check of the token lanes, asked from the
  * declared length before any byte is read (an `onRequest` hook). The atomic
@@ -310,6 +347,8 @@ function requestBodyType(header: string | undefined): string {
   return (header ?? "").split(";")[0]!.trim().toLowerCase()
 }
 
+const PROXY_USED_MESSAGE = "This upload token has already been used."
+
 async function refuseProxyBeforeBody(
   token: string,
   contentLength: string | string[] | undefined,
@@ -319,9 +358,7 @@ async function refuseProxyBeforeBody(
   if (!payload || (payload.purpose && payload.purpose !== "proxy")) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Token invalid or expired." } } }
   }
-  if (await isUploadTokenClaimed(payload)) {
-    return { status: 409, body: { error: { code: "token_already_used", message: "This upload token has already been used." } } }
-  }
+  if (await isUploadTokenClaimed(payload)) return claimTakenAnswer(payload, PROXY_USED_MESSAGE)
   if (!PROXY_BODY_TYPE.test(requestBodyType(contentType))) {
     return {
       status: 415,
@@ -413,7 +450,10 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
       // storage is full.
       onRequest: async (req, reply) => {
         const early = await refuseProxyBeforeBody(req.params.token, req.headers["content-length"], req.headers["content-type"])
-        if (early) return refuseUploadRequest(req, reply, early.status, early.body)
+        if (early) {
+          if ("retryAfter" in early && early.retryAfter !== undefined) reply.header("retry-after", String(early.retryAfter))
+          return refuseUploadRequest(req, reply, early.status, early.body)
+        }
         const refusal = await refuseFullStorageBeforeBytes(req.params.token, req.headers["content-length"])
         if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
@@ -496,9 +536,9 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
         // Single-use: reject a replayed token (claimed before the R2 write so a
         // concurrent second PUT can't also write the key).
         if (!(await claimUploadToken(payload))) {
-          return reply.status(409).send({
-            error: { code: "token_already_used", message: "This upload token has already been used." },
-          })
+          const taken = await claimTakenAnswer(payload, PROXY_USED_MESSAGE)
+          if (taken.retryAfter !== undefined) reply.header("retry-after", String(taken.retryAfter))
+          return reply.status(taken.status).send(taken.body)
         }
 
         // MP4/MOV with the index at the END is rewritten with it in front (a

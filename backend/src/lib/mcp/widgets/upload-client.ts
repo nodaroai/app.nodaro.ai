@@ -63,6 +63,11 @@ export function linkUploadClientScript(): string {
   var COMPLETE_DEADLINE_MS = 10 * 60 * 1000;
   var START_BUSY_DEADLINE_MS = 2 * 60 * 1000;
   var ABORT_TRIES = 5;
+  /** The longest a Cancel by the link keeps asking (each ask waits at most ABORT_REQUEST_TIMEOUT_MS). */
+  var ABORT_DEADLINE_MS = 30 * 1000;
+  var ABORT_REQUEST_TIMEOUT_MS = 10 * 1000;
+  /** How many times a start answered 503 with Retry-After is asked again (within the busy deadline). */
+  var START_UNAVAILABLE_TRIES = 3;
   /** The longest one of the lane's JSON requests may go unanswered (a complete answers within about 100 s). */
   var REQUEST_TIMEOUT_MS = 2 * 60 * 1000;
   var LINK_HEADER = ${JSON.stringify(UPLOAD_LINK_HEADER)};
@@ -120,22 +125,23 @@ export function linkUploadClientScript(): string {
   var CANCELLED = function () { return failure('Cancelled.', { cancelled: true }); };
 
   /**
-   * A JSON POST to one of the link's lane routes. Resolves { status, body, retryAfterMs } or { lost: true } (no answer,
-   * or none within REQUEST_TIMEOUT_MS: a request the job cannot cancel still ends).
+   * A JSON POST to one of the link's lane routes. Resolves { status, body, retryAfterMs, retryAfterSent } or
+   * { lost: true } (no answer, or none within timeoutMs, REQUEST_TIMEOUT_MS by default: a request the job cannot
+   * cancel still ends).
    */
-  function post(link, path, body, job) {
+  function post(link, path, body, job, timeoutMs) {
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
       job.track(xhr);
       xhr.open('POST', link.base + path);
-      xhr.timeout = REQUEST_TIMEOUT_MS;
+      xhr.timeout = timeoutMs || REQUEST_TIMEOUT_MS;
       xhr.setRequestHeader('Content-Type', 'application/json');
       xhr.onload = function () {
         job.untrack(xhr);
         var parsed = null;
         try { parsed = JSON.parse(xhr.responseText); } catch (_) {}
         var ra = Number(xhr.getResponseHeader('Retry-After'));
-        resolve({ status: xhr.status, body: parsed, retryAfterMs: ra > 0 ? ra * 1000 : BUSY_WAIT_MS });
+        resolve({ status: xhr.status, body: parsed, retryAfterMs: ra > 0 ? ra * 1000 : BUSY_WAIT_MS, retryAfterSent: ra > 0 });
       };
       xhr.onerror = xhr.onabort = xhr.ontimeout = function () { job.untrack(xhr); resolve({ lost: true }); };
       xhr.send(JSON.stringify(body));
@@ -221,7 +227,7 @@ export function linkUploadClientScript(): string {
         try { body = JSON.parse(xhr.responseText); } catch (_) {}
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve({ ok: true, url: body && body.url, assetId: body && typeof body.asset_id === 'string' ? body.asset_id : null });
-        } else resolve(errorOf(xhr.status, body));
+        } else resolve(finalIfSpent(errorOf(xhr.status, body)));
       };
       xhr.onerror = xhr.ontimeout = function () { job.untrack(xhr); resolve(failure('Network error. Please try again.', { lost: true })); };
       xhr.onabort = function () { job.untrack(xhr); resolve(CANCELLED()); };
@@ -323,16 +329,22 @@ export function linkUploadClientScript(): string {
 
   /**
    * Give up the upload the link has open, by the link (a Cancel pressed while the start was answering: this page holds
-   * no upload token). Asked again while the server says an upload is still being opened, a few times.
+   * no upload token). Asked again while the server says an upload is still being opened, a few times, and for at most
+   * ABORT_DEADLINE_MS in all (each ask waits at most ABORT_REQUEST_TIMEOUT_MS): an upload left open is given up by
+   * the link's next start, or by storage's expiry rule.
    */
   function abortByLink(link) {
     delete opened[link.token];
     var tries = 0;
+    var until = Date.now() + ABORT_DEADLINE_MS;
     function once() {
-      return post(link, '/large/abort', { link: link.token }, newJob()).then(function (r) {
+      var left = until - Date.now();
+      if (left <= 0) return Promise.resolve({ lost: true });
+      return post(link, '/large/abort', { link: link.token }, newJob(), Math.min(ABORT_REQUEST_TIMEOUT_MS, left)).then(function (r) {
         var again = r.lost || r.status === 503 || isBusy(r);
-        if (!again || ++tries >= ABORT_TRIES) return r;
-        return sleep(r.lost ? 2000 : r.retryAfterMs, newJob()).then(once);
+        var wait = r.lost ? 2000 : r.retryAfterMs;
+        if (!again || ++tries >= ABORT_TRIES || Date.now() + wait >= until) return r;
+        return sleep(wait, newJob()).then(once);
       });
     }
     return once();
@@ -368,8 +380,19 @@ export function linkUploadClientScript(): string {
     return ask();
   }
 
+  /**
+   * A refusal that says the link can take no file: given up for good (upload_link_spent) when a start or the
+   * one-request upload is told so (the server then could not make the link usable again). Retry is not offered: a
+   * new upload link is needed. A complete told so is not final: the next start makes the link usable again.
+   */
+  function finalIfSpent(failed) {
+    if (failed && failed.code === 'upload_link_spent') failed.final = true;
+    return failed;
+  }
+
   function sendLane(link, file, job, onProgress, onState, directBytes) {
     var unanswered = 0;
+    var unavailable = 0;
     var busyUntil = Date.now() + START_BUSY_DEADLINE_MS;
     function start() {
       if (job.cancelled) return Promise.resolve(CANCELLED());
@@ -386,7 +409,11 @@ export function linkUploadClientScript(): string {
           return sleep(2000, job).then(start);
         }
         if (isBusy(r)) return Date.now() + r.retryAfterMs > busyUntil ? BUSY_FAILURE() : sleep(r.retryAfterMs, job).then(start);
-        if (r.status !== 200 || !r.body) return errorOf(r.status, r.body);
+        // Unavailable for a moment, and the server says when to ask again: asked again a few times.
+        if (r.status === 503 && r.retryAfterSent && ++unavailable < START_UNAVAILABLE_TRIES && Date.now() + r.retryAfterMs <= busyUntil) {
+          return sleep(r.retryAfterMs, job).then(start);
+        }
+        if (r.status !== 200 || !r.body) return finalIfSpent(errorOf(r.status, r.body));
         if (r.body.state === 'open' && r.body.token) opened[link.token] = { token: r.body.token, size: file.size, name: file.name, modified: file.lastModified };
         return r.body;
       });
@@ -435,7 +462,8 @@ export function linkUploadClientScript(): string {
             // with its own token and finds the stored file.
             if (stillGoing) return failure('The upload is still being completed. Please try again in a moment: what was sent is kept.', { status: r.status, code: code || null, lost: true });
             if (r.status !== 200) {
-              // Ended without a file (replaced, cancelled elsewhere, or refused): a Retry starts again.
+              // Ended without a file (replaced, cancelled elsewhere, refused, or given up: upload_link_spent, which
+              // the next start makes usable again): a Retry starts again.
               if (r.status < 500) delete opened[link.token];
               return errorOf(r.status, r.body);
             }
@@ -451,7 +479,8 @@ export function linkUploadClientScript(): string {
   /**
    * Send one file to a link. opts: { link ({ base, token }, from linkFrom), file, kind, limits, baseLimit,
    * onProgress(sent, total), onState('resumed' | 'finishing' | 'direct') }. Returns { cancel(), done, route };
-   * done resolves { ok: true, url, assetId } or { ok: false, message, cancelled?, refused?, code? }. Cancel stops
+   * done resolves { ok: true, url, assetId } or { ok: false, message, cancelled?, refused?, final?, code? } (final: a
+   * Retry cannot help; the link can take no file). Cancel stops
    * the sending; once the file is being joined it no longer can, and the result then says how it ended. Progress
    * never goes back, and stays under 100 % until the server has answered with the file.
    */

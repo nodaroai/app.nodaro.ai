@@ -4112,14 +4112,19 @@ generation.
     bytes themselves otherwise.
 
   - `409 upload_in_progress`: the link is already receiving a file (one
-    upload per link at a time), or another request holds it with no file
-    recorded yet. `409 token_already_used` always means the link stored a
-    file; the upload page and widgets say "uploaded" only after the server
-    confirms that.
+    upload per link at a time), or, while the deployment sends large files in
+    parts, another request holds it with no file recorded yet. Then
+    `409 token_already_used` always means the link stored a file; the upload
+    page and widgets say "uploaded" only after the server confirms that.
   - `409 upload_unfinished`: a file sent earlier in parts through the link was
-    joined but not recorded; sending the same file again finishes it.
+    joined but not recorded, and could not be released just then; sending the
+    same file again finishes it. Another file normally releases it (the newest
+    file sent to a link wins until one is recorded).
   - `409 upload_link_spent`: the link's file could not be recorded and its
-    storage was given back; the link takes no other file. Ask for a new link.
+    storage was given back. From a completion, the next upload on the link
+    makes it usable again (the page and widgets offer Retry). From a start or
+    a one-request upload, the link takes no other file: the page and widgets
+    offer no Retry, and the agent asks for a new link.
   - `429 too_many_uploads`: the user already has 12 uploads arriving at once
     (the widget sends up to 10 together).
   - `503 upload_unavailable`: the server cannot count uploads in progress just

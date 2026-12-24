@@ -5604,10 +5604,14 @@ The same bytes get `200` with the same body and the header
 `Idempotent-Replayed: true`; nothing is stored or charged again. Another file,
 or a stored file recorded without a digest (one sent in parts), is
 `409 token_already_used`, as is any other request to a link with a recorded
-file. A link another request holds with no file recorded yet (its file still
-arriving, or a large upload being completed) is `409 upload_in_progress`
-(with `Retry-After`) instead: `token_already_used` always means a file is
-stored.
+file. While large uploads go through the large-upload lane
+(`LARGE_UPLOAD_AUTO=on`), a link another request holds with no file recorded
+yet (its file still arriving, or a large upload being completed) is
+`409 upload_in_progress` (with `Retry-After`) instead, and
+`token_already_used` always means a file is stored; `503 upload_unavailable`
+(with `Retry-After`) when the server cannot tell. `PUT /v1/upload-proxy/:token`
+answers a taken token the same way. With the setting off, a taken link or token
+is `409 token_already_used`, as before the lane existed.
 
 **Large files through an upload link.** While the deployment sends large
 files through the large-upload lane on its own (`LARGE_UPLOAD_AUTO=on`;
@@ -5652,16 +5656,31 @@ it); an aborted or replaced upload's completion is refused with
 `409 upload_ended` before anything is joined, as is a completion of any
 upload the link no longer belongs to; a repeated abort of it leaves the link
 (and its upload slot) with the upload that holds it now. When a completion
-joined an upload's parts and stopped before recording the file, a start with
-another file is refused with `409 upload_unfinished` and an abort answers
-`{ aborted: false, state: "unfinished" }`, both leaving it as it is; the same
-file sent again (or `complete` with the upload's token) finishes it. A
-one-request POST that would take such a link over is refused with
-`409 upload_unfinished` too. When a completion cannot record the file and
-gives its storage back, the link can take no other file (every upload on it
-is recorded under the one Media id it announced): the completion, and any
-later start or one-request POST on the link, answer `409 upload_link_spent`,
-and the link stays used; ask for a new link.
+joined an upload's parts and stopped before recording the file, the same
+file sent again (or `complete` with the upload's token) finishes it; a start
+with another file, an abort and a one-request POST release it first: the
+joined file is deleted and its storage given back once, then the start opens
+its upload, the abort gives the link back and the POST stores its file (the
+newest file sent to a link wins until one is recorded). Where it cannot be
+released (the server cannot reach storage or the database just then), the
+start and the POST are refused with `409 upload_unfinished` and the abort
+answers `{ aborted: false, state: "unfinished" }`, all leaving it as it is.
+When a completion cannot record the file and gives its storage back, it
+answers `409 upload_link_spent` and keeps the link; the link's next start or
+one-request POST makes it usable again (the given-back storage is cleared
+for the link's Media id, which no file holds), and opens or stores the new
+file. Only when that cannot be done is the start or POST answered
+`409 upload_link_spent` too: ask for a new link. A completion that no longer
+holds the upload's completion (it ran past its claim and another request
+took over) answers `409 upload_completing` and changes nothing of the link.
+A file a completion joined and never recorded, and nothing came back for, is
+deleted and its storage given back by an hourly cleanup once the upload can
+no longer be completed (its token, valid 7 hours, has been expired for an
+hour), so within about 9 hours of that complete, never while a Media record
+names it. Storage a completion reserved for an upload
+that is then replaced or cancelled (its join failed, or never happened) is
+given back by that start, abort or one-request POST, without waiting for the
+cleanup.
 When the server cannot read or write the link's state, a start, a complete,
 an abort or a one-request POST that would take over an open upload answers
 `503` with `Retry-After` and changes nothing it cannot put back; when it
@@ -5827,7 +5846,14 @@ server. Media imported this way is limited mainly by **length**: at most
    that the stored size equals `sizeBytes`, and reads the file's length. It
    answers the same `data` as `POST /v1/upload` (`url`, `thumbnailUrl`,
    `assetId`, `category`, `filename`, `mimeType`, `sizeBytes`, `metadata`,
-   `r2Key`), and only now is the file counted against your storage. The file
+   `r2Key`), and only now is the file counted against your storage (on
+   Cloud, its declared size is reserved just before the parts are joined, so a
+   file that does not fit is refused without being joined). If that complete
+   then fails before the file is recorded and the upload stays open, the size
+   stays counted until the upload is completed again or aborted (or, through
+   an upload link, replaced or cancelled); an upload left as it is is given
+   back by an hourly cleanup once its token has been expired for an hour
+   (within about 9 hours of that complete). The file
    becomes one of your Media files, recorded like a file sent to
    `POST /v1/upload`: `assetId` is fixed when the upload starts, and the name
    is kept without control characters (empty becomes `upload`); `filename`
@@ -5843,12 +5869,16 @@ server. Media imported this way is limited mainly by **length**: at most
    - `422 media_bitrate_implausible`: the file is far larger than its stated
      length allows, as with a short duration written into a big file's header.
    - `400 size_mismatch`.
-   - `413 storage_limit_exceeded`: storage filled up meanwhile.
+   - `413 storage_limit_exceeded`: storage filled up meanwhile. Nothing is
+     joined: the parts are dropped and nothing is counted.
    - `500 media_record_failed`: the Media record could not be written; the
      storage counted for it is given back. This is the one refusal that may
      keep the stored file: unless the server can confirm that no record names
      the file, it keeps the file (and what was counted for it) rather than
-     risk deleting one a record names.
+     risk deleting one a record names. On Cloud a file kept this way, and
+     what was counted for it, stays until the hourly cleanup releases it
+     (within about 9 hours of that complete, and never while a record names
+     the file), or until the upload is replaced or cancelled through its link.
    - `500 upload_failed`: the file could not be finished after its parts were
      joined.
 
@@ -5887,10 +5917,44 @@ server. Media imported this way is limited mainly by **length**: at most
    result — the file, or the refusal that ended the upload — or
    `409 upload_completing` while the first is still running, and never stores
    or counts the file twice. A completed or refused upload frees its
-   open-upload slot; `upload_incomplete` keeps it.
+   open-upload slot; `upload_incomplete` keeps it. When an earlier upload sent
+   with the same `Idempotency-Key` (or through the same upload link) still
+   holds the file's storage reservation, complete answers
+   `503 large_upload_busy` with `Retry-After` and a message saying another
+   upload of the file is still finishing. On Cloud this normally comes before the parts
+   are joined: nothing is joined, the parts stay, and nothing is counted for
+   this upload yet (a complete that carries on from a join already made keeps
+   the joined file while it waits). The earlier upload is ended by this complete (its own complete
+   then answers `409 upload_ended`, and its file and reservation are released)
+   as soon as this upload is the key's or link's newest and no complete of the
+   earlier upload is running; the next complete then records this file and
+   counts it once. Otherwise the wait ends when the earlier upload's complete
+   finishes (it records its file, or ends), within 3 minutes when that
+   complete stopped mid-way and this upload is the key's or link's newest, or
+   when the hourly cleanup releases the earlier reservation (within about 9
+   hours of when it was made). An upload that is no longer the key's or link's
+   newest (a newer upload with the same key or link was started) never waits:
+   complete answers `409 upload_ended`, which is final, gives back what was
+   counted for it and deletes only its own joined file; the newer upload's
+   reservation and file are left alone. When the key's or link's file is
+   recorded by another upload before this one is joined, that record is the
+   answer (as for a key whose file is already recorded), nothing is joined
+   over it, and this upload's parts are dropped. With storage counted per file
+   (Cloud), the reservation taken before the join holds the file's place, so
+   no other record can land first, except for an upload whose token was
+   issued before uploads carried their own tag, or while the deployment's
+   database has not yet been migrated to take that reservation. Without it (Community and Business), the
+   record is asked for again right before the join: that narrows the moment
+   in which another upload's record could land first, but does not close it. If the object at the upload's address turns
+   out to be another upload's after the join (a newer upload of the same key
+   or link replaced it), complete answers `409 upload_ended`: nothing is
+   recorded, nothing of the other upload is deleted, and what was counted for
+   this upload is given back.
 4. To give up, `POST /v1/uploads/large/abort` with `{ token }`. It is
    best-effort, answers `{ data: { aborted } }`, and frees the slot; storage
-   drops the parts it holds. Once complete has been called, abort changes
+   drops the parts it holds, and storage reserved for the file by a complete
+   that failed before joining it is given back. Once complete has been called
+   and is running or has ended, abort changes
    nothing: it answers `{ data: { aborted: false, state } }` with `state`
    `completing`, `completed` or `refused`, and the file being recorded is kept.
    When the server cannot tell whether complete was called, abort changes

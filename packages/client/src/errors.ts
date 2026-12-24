@@ -269,6 +269,24 @@ export class UploadsBusyError extends NodaroError {
 }
 
 /**
+ * HTTP 503 `large_upload_busy` from the large-upload lane: it could not
+ * answer right now. Nothing was refused. From `complete`, with a `Retry-After`:
+ * another upload sent with the same `Idempotency-Key` still holds the file's
+ * place (its completion running, or not yet known to have ended): complete the
+ * same upload again after `retryAfterSec`. `uploads.uploadLarge` asks again by
+ * itself within its answer allowance.
+ */
+export class LargeUploadBusyError extends NodaroError {
+  constructor(
+    message = "Large uploads are unavailable right now. Try again in a moment.",
+    public readonly retryAfterSec?: number,
+  ) {
+    super(message, "large_upload_busy", 503)
+    this.name = "LargeUploadBusyError"
+  }
+}
+
+/**
  * HTTP 429 `too_many_uploads_in_progress`: this account's own uploads in
  * progress already fill its share of what the server holds in memory.
  * Retryable once one of them has finished, or after `retryAfterSec`. A
@@ -925,6 +943,7 @@ function selectError(status: number, body: ApiErrorBody, headers?: ResponseHeade
   }
   if (status === 429) throw new RateLimitedError(read.message, read.code)
   if (status === 503 && read.code === "uploads_busy") throw new UploadsBusyError(read.message, retryAfterSeconds(headers))
+  if (status === 503 && read.code === "large_upload_busy") throw new LargeUploadBusyError(read.message, retryAfterSeconds(headers))
   if (status === 402) {
     // The credit guard puts `required` / `balance` (an allowance: `remaining`)
     // beside the envelope; an envelope that carries them (`required` /

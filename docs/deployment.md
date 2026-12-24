@@ -671,9 +671,36 @@ things must be configured on the bucket, outside the app:
    exactly the parts of uploads that were never completed or aborted (a closed
    tab, a lost connection, a client that stopped), and of an abort that did not
    reach the store. A completed upload leaves no parts, an abort drops them,
-   and a completion that is refused deletes the joined file itself. They never
+   and a completion that is refused deletes the joined file itself. A joined
+   file a completion stopped before recording (a process that went away
+   mid-completion) is not the lifecycle rule's: on Cloud, an hourly cleanup
+   (at :40) deletes it once its upload can no longer be completed (the upload
+   token's 7 hours plus an hour, so within about 9 hours of the reserve) and
+   gives its reserved storage back once, never while a Media record names the
+   file nor while a completion of that upload holds its claim. With `STORAGE_DELETES=skip` the
+   file stays and only the storage count is given back. Uploads through one MCP
+   upload link (or one `Idempotency-Key`) share one object key, so before any
+   such delete the server reads the stored object back and deletes it only
+   while it is still that upload's file: the tag the upload wrote as the
+   multipart upload's metadata when it was opened (a random value of that
+   upload's own). The storage is reserved just before the parts are joined, so
+   every joined file has a reservation the cleanup can find; a completion that
+   stopped before joining leaves only the reservation, which the cleanup gives
+   back once with nothing to delete. The
+   recovery therefore relies on the store keeping multipart metadata on the
+   joined object (read back with a HEAD request). On a store that does not,
+   nothing is deleted: only the storage count is given back, and the file
+   stays stored. The cleanup deletes through this deployment's own storage
+   settings: environments that share one database must point at the same
+   storage bucket, or one environment's cleanup acts on rows whose files are in
+   another bucket. It is fail-safe there: an object its bucket does not have
+   reads as already gone, so the reservation is finished and its storage given
+   back without deleting anything at that key (only the poster key beside it
+   is asked to be deleted, which is a no-op when absent). A process that has
+   used migration 988's release functions keeps expecting them: if that
+   migration is ever reverted, restart every server process. Unfinished parts never
    count against anyone's storage, because the quota is reserved only when an
-   upload completes. They do occupy the bucket, at most 12 open uploads of up
+   upload is completed. They do occupy the bucket, at most 12 open uploads of up
    to 10 GiB per account at a time (and 60 starts an hour). On R2: **Settings → Object lifecycle rules →
    Abort incomplete multipart uploads**, after 1 day. MinIO removes stale
    incomplete uploads by itself (its `api` setting `stale_uploads_expiry`,
