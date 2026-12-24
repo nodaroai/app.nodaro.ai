@@ -1784,7 +1784,7 @@ its players keep using `videoUrl`. The route behind it is public:
 |---------|--------|
 | `GET /v1/download?url=<address>` | The file at the address, as an attachment (unchanged). |
 | `GET /v1/download?url=<address>&original=1` | For a video result's address, the original its completed job records beside that file, as an attachment named `<id>-original.<ext>` (`.mp4`, `.mov`, `.webm` or `.mkv`) with its own content type. If storage cannot give the original (it answers 404 or a server error, or the fetch fails before any answer), the file at the address instead. Otherwise the file at the address. An address that is itself a kept original's (`videos/<id>-master.<ext>`) is served as it is, as an original, with no job read, as the plain route always served it. |
-| `GET /v1/download?url=<address>&original=1&open=1` | The original as above when there is one; otherwise a `302` to the address itself. |
+| `GET /v1/download?url=<address>&original=1&open=1` | The original as above when there is one; otherwise a `302` to the address itself. A failure that is not a refusal also answers that `302` instead of an error body, so a Download opened in a new tab still gets the file: past the rate limit, when neither file can be fetched, and on a server error. |
 
 The address must be one of the platform's own storage addresses (`403`
 otherwise), and a restricted file answers `451 content_restricted`, the
@@ -1793,7 +1793,17 @@ original included. A job in the Trash, a watermarked run and a result with no
 cached (`Cache-Control: private, no-store`). A `HEAD` returns the headers
 without reading the file. Requests with `original=1` are limited to 120 a
 minute from one caller (`429 rate_limit_exceeded` past that, not cached either);
-a request without it is not limited.
+a request without it is not limited. With `open=1` the `302` replaces the `429`:
+the caller gets the file at the address it asked for straight from storage, and
+the server looks up no original and streams nothing. (When that address is a
+kept original's own, `videos/<id>-master.<ext>`, the file is that original.)
+The `403` and `451` refusals stay refusals with `open=1` too: a restricted file
+or an address outside the platform's storage is never redirected to, and an
+original that is restricted is never replaced by its preview (past the rate
+limit, or on a server error, a preview with a restricted original beside it
+keeps its `429` or error). The file itself
+carries the same CORS headers as the platform's other answers, so a page on an
+allowed origin can fetch it.
 
 ## 4i. A workflow's view link
 

@@ -393,4 +393,28 @@ export async function isRestrictedAddress(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * Whether a kept original beside the preview this address names
+ * (`videos/<id>.mp4` → `videos/<id>-master.<ext>`, any container) is
+ * restricted, by the same rule as {@link isRestrictedAddress}: pure key
+ * arithmetic against the in-memory set, no job read and no storage read. A
+ * caller that cannot look up which original a job names (the download
+ * route's tab fallback, past the rate limit) asks this, so a restricted
+ * original is never answered with its preview. False for any other address,
+ * and when the set cannot be read (as {@link isRestrictedAddress}).
+ */
+export async function isKeptOriginalBesideRestricted(url: string): Promise<boolean> {
+  const key = restrictedKeyOfAddress(url)
+  const siblings = key ? keptOriginalKeysOf(key) : []
+  if (siblings.length === 0) return false
+  if (siblings.some((sibling) => isReservedStoragePath(sibling))) return true
+  try {
+    const restricted = await restrictedKeys()
+    return siblings.some((sibling) => restricted.has(sibling))
+  } catch (e) {
+    console.warn("[content-restrictions] restricted set unavailable; serving as unrestricted:", e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
 export { __resetRestrictedSetForTests } from "./content-restriction-set.js"

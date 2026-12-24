@@ -143,6 +143,7 @@ import {
   ContentRestrictionError,
   RESTRICTED_SET_TTL_MS,
   __resetRestrictedSetForTests,
+  isKeptOriginalBesideRestricted,
   isRestrictedAddress,
   liftRestriction,
   listRestrictions,
@@ -362,6 +363,20 @@ describe("the proxies' question", () => {
     expect(mem.setReads).toBe(readsAfterRestrict + 1)
     await liftRestriction(r.id, { reason: null, adminUserId: null })
     expect(await isRestrictedAddress("https://cdn.example.test/videos/a.mp4")).toBe(false)
+  })
+
+  it("answers whether a kept original beside a preview is restricted, from the same set and by key alone", async () => {
+    mem.restrictions.push({ id: "r-orig", r2_keys: [`videos/${JOB}-master.mov`], lifted_at: null, restricted_at: "2026-12-24T00:00:00Z" })
+    const preview = `https://cdn.example.test/videos/${JOB}.mp4`
+    expect(await isRestrictedAddress(preview)).toBe(false)
+    expect(await isKeptOriginalBesideRestricted(preview)).toBe(true)
+    expect(await isKeptOriginalBesideRestricted(`https://fallback.example.test/videos/${JOB}.mp4?download=1`)).toBe(true)
+    // Another job's preview, an original's own address, an image, another host: nothing beside them is restricted.
+    expect(await isKeptOriginalBesideRestricted("https://cdn.example.test/videos/b.mp4")).toBe(false)
+    expect(await isKeptOriginalBesideRestricted(`https://cdn.example.test/videos/${JOB}-master.mov`)).toBe(false)
+    expect(await isKeptOriginalBesideRestricted(`https://cdn.example.test/images/${JOB}.png`)).toBe(false)
+    expect(await isKeptOriginalBesideRestricted(`https://elsewhere.test/videos/${JOB}.mp4`)).toBe(false)
+    expect(mem.setReads).toBe(1)
   })
 
   it("reads the active records by pages until a page comes back short", async () => {

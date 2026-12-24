@@ -270,8 +270,20 @@ Each surface keeps its own way of downloading (one helper in the app,
   video cells opened the file itself. They now open the route in a new tab
   with `open=1`. An original is saved (the browser closes the tab). With no
   original the route redirects the tab to the file itself, so the file
-  still comes straight from storage. An address that is not an https
-  address of a stored video keeps that surface's own download.
+  still comes straight from storage. The tab never ends on an error body:
+  a failure that is not a refusal (the rate limit, neither file fetched, a
+  server error) redirects it to the file asked for in the same way. That
+  file passes the same two checks first (the storage allowlist and the
+  content restrictions), so a restricted file and an address off our
+  storage stay refused, and a restricted original is never replaced by its
+  preview: where the original is not looked up (past the rate limit, a
+  server error), a preview with any restricted original key beside it
+  keeps its error. Past the rate limit the tab gets the file it asked for
+  straight from storage: the server looks up no original and streams
+  nothing, so the limit on the server's original streams holds. (For a
+  kept original's own address, that file is the original.)
+  An address that is not an https address of a stored video keeps that
+  surface's own download.
 - Iteration results ("Download all" too) fetch the original's bytes when
   there is one and save them under its own extension; otherwise they fetch
   the file itself as before.
