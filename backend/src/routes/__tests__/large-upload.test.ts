@@ -49,8 +49,8 @@ const db = vi.hoisted(() => ({
   ledgerMissing: false,
   /** The next reserve is counted, then its answer is lost (an error). */
   reserveLosesAnswer: false,
-  /** The next by-id read answers an error. */
-  lookupError: false,
+  /** The next by-id read answers an error (a number: that many reads in a row). */
+  lookupError: false as boolean | number,
   updates: [] as Array<Record<string, unknown>>,
 }))
 
@@ -94,7 +94,10 @@ vi.mock("../../lib/large-upload-storage.js", async (importOriginal) => {
     }),
     presignLargeUploadRead: vi.fn(async () => "https://store.test/read"),
     readLargeUploadRange: vi.fn(async (_key: string, start: number, length: number) => store.head.subarray(start, start + length)),
-    abortLargeUpload: vi.fn(async () => undefined),
+    // As storage answers: an upload whose parts were joined is no longer a multipart upload.
+    abortLargeUpload: vi.fn(async (_key: string, uploadId: string) => {
+      if (store.joined.has(uploadId)) throw Object.assign(new Error("gone"), { name: "NoSuchUpload" })
+    }),
   }
 })
 vi.mock("../../lib/large-upload-media.js", async (importOriginal) => ({
@@ -252,7 +255,7 @@ vi.mock("../../lib/supabase.js", () => {
             limit: () => chain,
             maybeSingle: async () => {
               if (db.lookupError) {
-                db.lookupError = false
+                db.lookupError = typeof db.lookupError === "number" && db.lookupError > 1 ? db.lookupError - 1 : false
                 return { data: null, error: { message: "read failed" } }
               }
               return { data: matches(filters) ?? null, error: null }
@@ -290,6 +293,9 @@ vi.mock("../../utils/file-validation.js", async (importOriginal) => ({
 }))
 
 import { largeUploadRoutes } from "../large-upload.js"
+import { takeOverLinkFromLargeUpload, uploadLinkLargeRoutes } from "../upload-link-large.js"
+import { releaseUploadToken, signUploadToken, verifyUploadToken as verifyLinkToken } from "../upload-proxy.js"
+import { config } from "../../lib/config.js"
 import { uploadByKeyRoutes } from "../upload-by-key.js"
 import { uploadAssetIdForKey } from "../../lib/upload-idempotency.js"
 import { redis as appRedis } from "../../lib/queue.js"
@@ -299,6 +305,7 @@ const redisGet = appRedis.get as unknown as Mock<(key: string) => Promise<string
 const redisSet = appRedis.set as unknown as Mock<(...args: unknown[]) => Promise<unknown>>
 const redisEval = appRedis.eval as unknown as Mock<(script: string, n: number, ...args: unknown[]) => Promise<unknown>>
 import { startKeyRedisKey } from "../../lib/large-upload-start-key.js"
+import { LARGE_UPLOAD_TOKEN_TTL_MS } from "../../lib/large-upload-start.js"
 import { claimLargeUploadSlot, releaseLargeUploadSlot } from "../../lib/large-upload-slots.js"
 import {
   abortLargeUpload,
@@ -375,6 +382,7 @@ async function buildApp(budgets?: CompleteBudgets, claimTiming?: ClaimTiming): P
     if (typeof user === "string") req.userId = user
   })
   await built.register(largeUploadRoutes, { ...(budgets ? { budgets } : {}), ...(claimTiming ? { claimTiming } : {}) })
+  await built.register(uploadLinkLargeRoutes, { ...(budgets ? { budgets } : {}), ...(claimTiming ? { claimTiming } : {}) })
   await built.ready()
   return built
 }
@@ -1483,7 +1491,7 @@ describe("give-backs decided by who holds the reservation", () => {
     expect(reserveStorageIfWithinLimit).toHaveBeenCalledTimes(1)
   })
 
-  it("ledger: a run that finds the file's storage already given back records nothing and removes nothing", async () => {
+  it("ledger: a run that finds the file's storage already given back records nothing, and drops only what it finds at the key", async () => {
     db.insertThrows = true
     const token = await tokenFor()
     expect((await post("/v1/uploads/large/complete", { token })).json().error.code).toBe("upload_failed")
@@ -1494,7 +1502,8 @@ describe("give-backs decided by who holds the reservation", () => {
     expect(again.json().error.code).toBe("upload_failed")
     expect(db.rows.size).toBe(0)
     expect(insertSpy).toHaveBeenCalledTimes(1)
-    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    // The stand-in storage still holds the object the first run removed: named by nothing, it is dropped again.
+    expect(deleteKeyRecordingFailure).toHaveBeenCalledTimes(1)
     expect(reserveStorageIfWithinLimit).toHaveBeenCalledTimes(1)
   })
 })
@@ -2176,5 +2185,850 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
     const op = doc.paths["/v1/uploads/large/start"]?.post
     expect(op?.parameters?.some((p) => p.in === "header" && p.name === "idempotency-key")).toBe(true)
     for (const path of ["/v1/uploads/large/parts", "/v1/uploads/large/complete", "/v1/uploads/large/abort"]) expect(doc.paths[path]?.post).toBeDefined()
+  })
+})
+
+describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
+  const LINK_ASSET = "11111111-2222-4333-8444-555555555555"
+  const LINK_KEY = `uploads/handoff/video/${USER}/99999999-8888-4777-8666-555555555555`
+  const savedAuto = config.LARGE_UPLOAD_AUTO
+
+  beforeEach(() => {
+    config.LARGE_UPLOAD_AUTO = "on"
+  })
+  afterEach(() => {
+    config.LARGE_UPLOAD_AUTO = savedAuto
+  })
+
+  function link(over: Record<string, unknown> = {}): string {
+    return signUploadToken({
+      userId: USER,
+      key: LINK_KEY,
+      mime: "",
+      exp: Date.now() + 60 * 60 * 1000,
+      purpose: "handoff",
+      kind: "video",
+      assetId: LINK_ASSET,
+      client: "Test Client",
+      jti: "link-jti-1",
+      ...over,
+    } as Parameters<typeof signUploadToken>[0])
+  }
+  const linkStart = (body: Record<string, unknown> = {}, l = link()) =>
+    post("/v1/upload-page/large/start", { link: l, filename: "long.mp4", mimeType: "video/mp4", sizeBytes: SIZE, ...body }, null)
+  const claimed = () => store.redis.has("upload:jti:link-jti-1")
+
+  it("opens the upload at the link's own address, under the link's Media id, and marks the link used", async () => {
+    const res = await linkStart()
+    expect(res.statusCode).toBe(200)
+    const body = res.json() as { token: string; partUrls: string[] }
+    expect(body.partUrls).toHaveLength(3)
+    expect(vi.mocked(createLargeUpload).mock.calls[0]![0]).toBe(LINK_KEY)
+    const payload = verifyLargeUploadToken(body.token)!
+    expect(payload).toMatchObject({ userId: USER, key: LINK_KEY, assetId: LINK_ASSET, via: "upload-link", keyed: true, client: "Test Client", linkId: "link-jti-1" })
+    expect(claimed()).toBe(true)
+    // The same checks as the signed-in lane: storage checked (never reserved), a slot taken.
+    expect(checkStorageQuota).toHaveBeenCalledWith(USER, SIZE)
+    expect(claimLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY, expect.any(Number))
+  })
+
+  it("is not offered while the deployment's automatic lane use is off: 409, the link untouched", async () => {
+    config.LARGE_UPLOAD_AUTO = "off"
+    const res = await linkStart()
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("large_upload_unavailable")
+    expect(createLargeUpload).not.toHaveBeenCalled()
+    expect(claimed()).toBe(false)
+  })
+
+  it("refuses a link that is not an upload-page link, an image link, and a file of another kind", async () => {
+    expect((await linkStart({}, "not-a-link")).statusCode).toBe(403)
+    expect((await linkStart({}, link({ purpose: "proxy" }))).statusCode).toBe(403)
+    expect((await linkStart({}, link({ kind: "image" }))).statusCode).toBe(400)
+    const audio = await linkStart({ filename: "show.mp3", mimeType: "audio/mpeg" })
+    expect(audio.statusCode).toBe(400)
+    expect(audio.json().error.code).toBe("wrong_kind")
+    expect(createLargeUpload).not.toHaveBeenCalled()
+    expect(claimed()).toBe(false)
+  })
+
+  it("a start sent again with the same file (a reloaded page) answers the same upload and the parts storage holds", async () => {
+    store.parts = []
+    const first = (await linkStart()).json() as { token: string }
+    store.parts = [{ partNumber: 1, etag: '"e1"', sizeBytes: 16 * MIB }]
+    const again = await linkStart()
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBe("true")
+    const body = again.json() as { token: string; received: Array<{ partNumber: number }> }
+    expect(body.token).toBe(first.token)
+    expect(body.received.map((p) => p.partNumber)).toEqual([1])
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+  })
+
+  it("a start with another file replaces the link's open upload", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const other = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(other.statusCode).toBe(200)
+    const token = (other.json() as { token: string }).token
+    expect(token).not.toBe(first.token)
+    expect(verifyLargeUploadToken(token)!.key).toBe(LINK_KEY)
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, verifyLargeUploadToken(first.token)!.uploadId)
+    expect(createLargeUpload).toHaveBeenCalledTimes(2)
+  })
+
+  it("a link its one-request upload used: 409 token_already_used once its file is recorded, whatever file the start names (a start carries no bytes to compare); upload_in_progress before", async () => {
+    store.redis.set("upload:jti:link-jti-1", "1")
+    const arriving = await linkStart()
+    expect(arriving.statusCode).toBe(409)
+    expect(arriving.json().error.code).toBe("upload_in_progress")
+    expect(arriving.headers["retry-after"]).toBeDefined()
+    db.rows.set(LINK_ASSET, {
+      id: LINK_ASSET, user_id: USER, type: "video", filename: "long.mp4", mime_type: "video/mp4", size_bytes: SIZE,
+      r2_key: LINK_KEY, r2_url: `https://cdn.test/${LINK_KEY}`, metadata: { sent_size_bytes: SIZE }, restricted_at: null,
+    })
+    const same = await linkStart()
+    expect(same.statusCode).toBe(409)
+    expect(same.json().error.code).toBe("token_already_used")
+    expect(same.headers["idempotent-replayed"]).toBeUndefined()
+    expect((await linkStart({ sizeBytes: SIZE + MIB })).statusCode).toBe(409)
+    expect(createLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("is refused while a one-request upload's body is arriving on the link (asked again after Retry-After), the link untouched", async () => {
+    store.redis.set("upload:token:busy:link-jti-1", "holder")
+    const busy = await linkStart()
+    expect(busy.statusCode).toBe(409)
+    expect(busy.json().error.code).toBe("upload_in_progress")
+    expect(busy.headers["retry-after"]).toBeDefined()
+    expect(claimed()).toBe(false)
+    expect(createLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("takes a file whose browser reports no type: the type is read from its name, as the one-request upload does", async () => {
+    const res = await linkStart({ filename: "long.mkv", mimeType: "" })
+    expect(res.statusCode).toBe(200)
+    expect(verifyLargeUploadToken((res.json() as { token: string }).token)!.mimeType).toBe("video/x-matroska")
+    const unknown = await linkStart({ filename: "long.bin", mimeType: "" }, link({ jti: "link-jti-2" }))
+    expect(unknown.statusCode).toBe(400)
+  })
+
+  it("an abort or complete sent again for an upload given up never frees the link from the upload that took it after", async () => {
+    const { token: first } = (await linkStart()).json() as { token: string }
+    expect((await post("/v1/upload-page/large/abort", { token: first }, null)).statusCode).toBe(200)
+    expect(claimed()).toBe(false)
+    const { token: second } = (await linkStart({ sizeBytes: SIZE + MIB })).json() as { token: string }
+    const held = store.redis.get("upload:jti:link-jti-1")
+    expect(held).toBe(verifyLargeUploadToken(second)!.linkClaim)
+    expect(verifyLargeUploadToken(first)!.linkClaim).not.toBe(held)
+
+    // The first upload's abort, again: the second keeps the link.
+    await post("/v1/upload-page/large/abort", { token: first }, null)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(held)
+    // The first upload's complete: refused before anything is joined (its abort settled its completion as refused);
+    // the second keeps the link.
+    const late = await post("/v1/upload-page/large/complete", { token: first }, null)
+    expect(late.statusCode).toBe(409)
+    expect(late.json().error.code).toBe("upload_ended")
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(insertSpy).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(held)
+    expect(store.redis.get(`upload:large:complete:${verifyLargeUploadToken(first)!.uploadId}`)).toContain("upload_ended")
+  })
+
+  it("the link's mark lives as long as the upload's token: a complete after the link's hour finishes", async () => {
+    const { token } = (await linkStart({}, link({ exp: Date.now() + 2_000 }))).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    expect(store.expiry.get("upload:jti:link-jti-1")).toBeGreaterThanOrEqual(payload.exp)
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(Date.now() + 60_000)
+      const late = await post("/v1/upload-page/large/complete", { token }, null)
+      expect(late.statusCode).toBe(200)
+      expect(completeLargeUpload).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a complete whose link's mark is gone (given back, or no longer there for any reason) is refused, nothing joined", async () => {
+    const { token } = (await linkStart({}, link({ exp: Date.now() + 2_000 }))).json() as { token: string }
+    store.redis.delete("upload:jti:link-jti-1")
+    const early = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(early.statusCode).toBe(409)
+    // After the link's hour too: a missing mark is never this upload's.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(Date.now() + 60_000)
+      expect((await post("/v1/upload-page/large/complete", { token }, null)).statusCode).toBe(409)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(insertSpy).not.toHaveBeenCalled()
+  })
+
+  it("a start whose move of the link's mark loses (another upload took it meanwhile) opens nothing and answers no token", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const real = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === "upload:jti:link-jti-1") store.redis.set("upload:jti:link-jti-1", "large:intruder")
+      return real(script, n, ...args)
+    })
+    try {
+      const other = await linkStart({ sizeBytes: SIZE + MIB })
+      expect(other.statusCode).toBe(409)
+      // Another start moved it first: asked again, never "used".
+      expect(other.json()).toEqual({ error: { code: "upload_in_progress", message: expect.any(String) } })
+      expect(other.headers["retry-after"]).toBeDefined()
+      expect(JSON.stringify(other.json())).not.toContain("partUrls")
+      expect(createLargeUpload).toHaveBeenCalledTimes(1)
+      expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:intruder")
+      // The upload it would have replaced is untouched: not aborted, its slot kept, its completion claim given back.
+      expect(abortLargeUpload).not.toHaveBeenCalled()
+      expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+      expect(store.redis.has(`upload:large:complete:${verifyLargeUploadToken(first.token)!.uploadId}`)).toBe(false)
+      // Its key entry still names it.
+      expect(store.redis.get(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(first.token)
+    } finally {
+      redisEval.mockImplementation(real)
+    }
+  })
+
+  it("abort clears the link's entry in the start-key store", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const entry = startKeyRedisKey(USER, "upload-link/link-jti-1")
+    expect(store.redis.has(entry)).toBe(true)
+    await post("/v1/upload-page/large/abort", { token }, null)
+    expect(store.redis.has(entry)).toBe(false)
+  })
+
+  it("a link's key never meets a signed-in Idempotency-Key: its own key space", async () => {
+    await linkStart()
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(true)
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link:link-jti-1"))).toBe(false)
+  })
+
+  it("the one-request upload takes over a link whose only claim is a large upload left open: aborted, its slot and entry freed, the mark the one-request upload's", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const linkPayload = verifyLinkToken(link())!
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(linkPayload, log)).toBe("taken")
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, payload.uploadId)
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(false)
+    // Never a link the one-request upload used, nor one with a recorded file.
+    expect(await takeOverLinkFromLargeUpload(linkPayload, log)).toBe("refused")
+  })
+
+  it("never takes over a large upload whose completion claim is set as pending (Redis state set by the test)", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    store.redis.set(`upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`, "pending")
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("refused")
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(verifyLargeUploadToken(token)!.linkClaim)
+  })
+
+  it("a takeover and a complete exclude each other: after a takeover, the complete joins and records nothing", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("taken")
+    const late = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(late.statusCode).toBe(409)
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(insertSpy).not.toHaveBeenCalled()
+    // The link stays the one-request upload's.
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
+  })
+
+  it("a completion claim held by a running complete (Redis state set by the test) keeps the takeover out", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    store.redis.set(`upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`, "pending:running")
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("refused")
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("a takeover whose abort fails while storage still knows the upload gives up: the claim back, the link the large upload's", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    vi.mocked(abortLargeUpload).mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("refused")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
+    expect(store.redis.has(`upload:large:complete:${payload.uploadId}`)).toBe(false)
+    // The large upload can still complete.
+    expect((await post("/v1/upload-page/large/complete", { token }, null)).statusCode).toBe(200)
+  })
+
+  it("never takes over a large mark with no open upload named under the link's key", async () => {
+    store.redis.set("upload:jti:link-jti-1", "large:orphan")
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("refused")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:orphan")
+  })
+
+  it("a start replacing an upload whose completion claim is held (Redis state set by the test) is refused (upload_completing), nothing touched", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const a = verifyLargeUploadToken(first.token)!
+    store.redis.set(`upload:large:complete:${a.uploadId}`, "pending:running")
+    const other = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(other.statusCode).toBe(409)
+    expect(other.json().error.code).toBe("upload_completing")
+    expect(other.headers["retry-after"]).toBeDefined()
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(a.linkClaim)
+    expect(store.redis.get(`upload:large:complete:${a.uploadId}`)).toBe("pending:running")
+  })
+
+  it("a start replacing an upload shuts its completion first: the replaced upload's complete then joins and records nothing", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const a = verifyLargeUploadToken(first.token)!
+    const other = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(other.statusCode).toBe(200)
+    const b = verifyLargeUploadToken((other.json() as { token: string }).token)!
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(b.linkClaim)
+    // The mark is the new upload's, living as long as its token.
+    expect(store.expiry.get("upload:jti:link-jti-1")).toBeGreaterThanOrEqual(b.exp)
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, a.uploadId)
+    const late = await post("/v1/upload-page/large/complete", { token: first.token }, null)
+    expect(late.statusCode).toBe(409)
+    expect(late.json().error.code).toBe("upload_ended")
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(b.linkClaim)
+  })
+
+  it("a start whose read or write of the link's mark cannot reach Redis is 503 with Retry-After: nothing opened, nothing aborted", async () => {
+    // The in-flight check.
+    redisGet.mockRejectedValueOnce(new Error("connection lost"))
+    const inflight = await linkStart()
+    expect(inflight.statusCode).toBe(503)
+    expect(inflight.headers["retry-after"]).toBeDefined()
+    // The claim of the mark.
+    redisSet.mockRejectedValueOnce(new Error("connection lost"))
+    const claim = await linkStart()
+    expect(claim.statusCode).toBe(503)
+    expect(createLargeUpload).not.toHaveBeenCalled()
+    expect(claimed()).toBe(false)
+
+    // The read of a held mark, and the move of it to a replacing start.
+    const first = (await linkStart()).json() as { token: string }
+    const a = verifyLargeUploadToken(first.token)!
+    const realGet = redisGet.getMockImplementation()!
+    redisGet.mockImplementation(async (key: string) => {
+      if (key === "upload:jti:link-jti-1") throw new Error("connection lost")
+      return realGet(key)
+    })
+    try {
+      const read = await linkStart({ sizeBytes: SIZE + MIB })
+      expect(read.statusCode).toBe(503)
+    } finally {
+      redisGet.mockImplementation(realGet)
+    }
+    const realEval = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === "upload:jti:link-jti-1") throw new Error("connection lost")
+      return realEval(script, n, ...args)
+    })
+    try {
+      const move = await linkStart({ sizeBytes: SIZE + MIB })
+      expect(move.statusCode).toBe(503)
+      expect(move.headers["retry-after"]).toBeDefined()
+    } finally {
+      redisEval.mockImplementation(realEval)
+    }
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(a.linkClaim)
+    // The replaced upload's completion claim was given back: it can still complete.
+    expect(store.redis.has(`upload:large:complete:${a.uploadId}`)).toBe(false)
+    expect((await post("/v1/upload-page/large/complete", { token: first.token }, null)).statusCode).toBe(200)
+  })
+
+  it("a complete whose read of the link's mark cannot reach Redis is 503 with Retry-After: nothing joined, its completion claim given back", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const realGet = redisGet.getMockImplementation()!
+    redisGet.mockImplementation(async (key: string) => {
+      if (key === "upload:jti:link-jti-1") throw new Error("connection lost")
+      return realGet(key)
+    })
+    try {
+      const res = await post("/v1/upload-page/large/complete", { token }, null)
+      expect(res.statusCode).toBe(503)
+      expect(res.headers["retry-after"]).toBeDefined()
+    } finally {
+      redisGet.mockImplementation(realGet)
+    }
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.has(`upload:large:complete:${payload.uploadId}`)).toBe(false)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
+    // Asked again once Redis answers: it completes.
+    expect((await post("/v1/upload-page/large/complete", { token }, null)).statusCode).toBe(200)
+  })
+
+  it("a takeover that cannot reach Redis is unavailable, and changes nothing", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    redisGet.mockRejectedValueOnce(new Error("connection lost"))
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("unavailable")
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
+  })
+
+  it("a takeover whose move of the mark loses (another start took it after the abort) is refused, the mark and the slot left to that start", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const real = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === "upload:jti:link-jti-1") store.redis.set("upload:jti:link-jti-1", "large:intruder")
+      return real(script, n, ...args)
+    })
+    try {
+      const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+      expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("refused")
+    } finally {
+      redisEval.mockImplementation(real)
+    }
+    // The open upload was given up first (nothing can join it); the slot is the link's, now that start's.
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, payload.uploadId)
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(store.redis.get(`upload:large:complete:${payload.uploadId}`)).toMatch(/refused|409/)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:intruder")
+  })
+
+  it("a takeover whose completion claim is lost during the abort (set into Redis by the test) goes on: the upload is gone, so that completion joins nothing", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const claimKey = `upload:large:complete:${payload.uploadId}`
+    vi.mocked(abortLargeUpload).mockImplementationOnce(async () => {
+      store.redis.set(claimKey, "pending:someone-else")
+    })
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("taken")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
+    expect(store.redis.get(claimKey)).toBe("pending:someone-else")
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY)
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(false)
+  })
+
+  it("a takeover whose settle of the completion claim throws (Redis down after the abort) still ends in a usable state: taken, slot and entry freed", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const real = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === `upload:large:complete:${payload.uploadId}`) throw new Error("redis down")
+      return real(script, n, ...args)
+    })
+    try {
+      const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+      expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("taken")
+    } finally {
+      redisEval.mockImplementation(real)
+    }
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY)
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(false)
+  })
+
+  it("a takeover whose move of the mark throws (Redis down after the abort) answers unavailable; the next start replaces the aborted upload", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const real = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === "upload:jti:link-jti-1") throw new Error("redis down")
+      return real(script, n, ...args)
+    })
+    try {
+      const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+      expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("unavailable")
+    } finally {
+      redisEval.mockImplementation(real)
+    }
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
+    store.joined.add(payload.uploadId)
+    store.objectGone = true
+    const next = await linkStart()
+    expect(next.statusCode).toBe(200)
+    expect(verifyLargeUploadToken((next.json() as { token: string }).token)!.uploadId).not.toBe(payload.uploadId)
+  })
+
+  it("a fresh link whose start claimed the mark and then could not read the database (twice) is usable on the next try: the mark is released without asking", async () => {
+    db.lookupError = 2
+    const failed = await linkStart()
+    expect(failed.statusCode).toBe(500)
+    expect(claimed()).toBe(false)
+    // The database was not asked again (the second failure is still pending): its answer could not change anything.
+    expect(db.lookupError).toBe(1)
+    db.lookupError = false
+    const next = await linkStart()
+    expect(next.statusCode).toBe(200)
+  })
+
+  it("a mark moved from another upload is left as it is when the database cannot say whether a file is recorded (neither freed nor used)", async () => {
+    await linkStart()
+    vi.mocked(claimLargeUploadSlot).mockImplementationOnce(async () => {
+      db.lookupError = true
+      return "too_many_open"
+    })
+    const res = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(res.statusCode).toBe(429)
+    const mark = store.redis.get("upload:jti:link-jti-1")
+    expect(mark).toMatch(/^large:/)
+    // Not given back, and never turned into the one-request upload's (used).
+    expect(mark).not.toBe("1")
+  })
+
+  it("a start whose move of the link's mark throws (Redis down) answers 503 with Retry-After, never 'used', and opens nothing", async () => {
+    store.redis.set("upload:jti:link-jti-1", "large:left")
+    const real = redisEval.getMockImplementation()!
+    redisEval.mockImplementation(async (script: string, n: number, ...args: unknown[]) => {
+      if (script === SETTLE_CLAIM_LUA && args[0] === "upload:jti:link-jti-1") throw new Error("redis down")
+      return real(script, n, ...args)
+    })
+    try {
+      const res = await linkStart()
+      expect(res.statusCode).toBe(503)
+      expect(res.headers["retry-after"]).toBeDefined()
+      expect(res.json().error.code).not.toBe("token_already_used")
+    } finally {
+      redisEval.mockImplementation(real)
+    }
+    expect(createLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:left")
+  })
+
+  it("the same file is not resumed when its upload no longer holds the link's mark: it goes through a replace", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    store.redis.set("upload:jti:link-jti-1", "large:other")
+    const again = await linkStart()
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBeUndefined()
+    const token = (again.json() as { token: string }).token
+    expect(token).not.toBe(first.token)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(verifyLargeUploadToken(token)!.linkClaim)
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, verifyLargeUploadToken(first.token)!.uploadId)
+  })
+
+  it("an abort of an upload that no longer holds the link's mark frees neither the link's slot nor the link", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    store.redis.set("upload:jti:link-jti-1", "large:other")
+    const res = await post("/v1/upload-page/large/abort", { token }, null)
+    expect(res.statusCode).toBe(200)
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:other")
+  })
+
+  /** An upload whose completion reserved its storage, joined its parts and stopped before recording them. */
+  function crashedCompletion(uploadId: string) {
+    store.joined.add(uploadId)
+    store.objectSize = SIZE
+    db.ledger.set(LINK_ASSET, { user: USER, bytes: SIZE, state: "reserved" })
+  }
+
+  it("a replace after a completion that joined the parts and stopped leaves them (object and reservation) and says so; the same file then finishes them", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const old = verifyLargeUploadToken(first.token)!
+    crashedCompletion(old.uploadId)
+    const other = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(other.statusCode).toBe(409)
+    expect(other.json().error.code).toBe("upload_unfinished")
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(db.ledger.get(LINK_ASSET)!.state).toBe("reserved")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(old.linkClaim)
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    // The same file: every part is in, and its complete records it under the reservation already held.
+    const again = await linkStart()
+    expect(again.statusCode).toBe(200)
+    expect((again.json() as { token: string }).token).toBe(first.token)
+    const done = await post("/v1/upload-page/large/complete", { token: first.token }, null)
+    expect(done.statusCode).toBe(200)
+    expect(db.rows.has(LINK_ASSET)).toBe(true)
+  })
+
+  it("an abort after a completion that joined the parts and stopped leaves them (object and reservation) and answers unfinished; the link stays the upload's", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    crashedCompletion(verifyLargeUploadToken(token)!.uploadId)
+    const res = await post("/v1/upload-page/large/abort", { token }, null)
+    expect(res.json()).toEqual({ data: { aborted: false, state: "unfinished" } })
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(db.ledger.get(LINK_ASSET)!.state).toBe("reserved")
+    expect(claimed()).toBe(true)
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    // Its completion was not shut: a complete finishes it.
+    expect((await post("/v1/upload-page/large/complete", { token }, null)).statusCode).toBe(200)
+  })
+
+  it("an abort with a replaced upload's token never touches the link's object, reservation, slot or mark (the newer upload's)", async () => {
+    const first = (await linkStart()).json() as { token: string }
+    const a = verifyLargeUploadToken(first.token)!
+    const second = (await linkStart({ sizeBytes: SIZE + MIB })).json() as { token: string }
+    const b = verifyLargeUploadToken(second.token)!
+    crashedCompletion(b.uploadId)
+    // The first upload's completion claim gone (as after its keep time): the abort takes it.
+    store.redis.delete(`upload:large:complete:${a.uploadId}`)
+    vi.mocked(releaseLargeUploadSlot).mockClear()
+    const res = await post("/v1/upload-page/large/abort", { token: first.token }, null)
+    expect(res.statusCode).toBe(200)
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(db.ledger.get(LINK_ASSET)!.state).toBe("reserved")
+    expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(b.linkClaim)
+  })
+
+  it("a complete under a Media id whose storage was given up earlier drops what it joined (nothing can record it) and says the link is spent; the link stays used", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const mark = store.redis.get("upload:jti:link-jti-1")
+    db.ledger.set(LINK_ASSET, { user: USER, bytes: SIZE, state: "refunded" })
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_link_spent")
+    expect(deleteKeyRecordingFailure).toHaveBeenCalledWith(LINK_KEY, expect.anything())
+    expect(db.rows.has(LINK_ASSET)).toBe(false)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(mark)
+  })
+
+  it("a link whose completion gave its storage back (its record failed) is spent: kept used, and a later start or one-request takeover is told so, never looping", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    db.insertThrows = true
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_link_spent")
+    expect(db.ledger.get(LINK_ASSET)!.state).toBe("refunded")
+    expect(claimed()).toBe(true)
+    for (const body of [{}, { sizeBytes: SIZE + MIB }]) {
+      const again = await linkStart(body)
+      expect(again.statusCode).toBe(409)
+      expect(again.json().error.code).toBe("upload_link_spent")
+    }
+    expect(createLargeUpload).toHaveBeenCalledTimes(1)
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("spent")
+  })
+
+  it("a one-request takeover over parts a completion joined but did not record answers unfinished, nothing touched", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    crashedCompletion(payload.uploadId)
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log)).toBe("unfinished")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(db.ledger.get(LINK_ASSET)!.state).toBe("reserved")
+  })
+
+  it("a complete refused for good while the database cannot say whether a file is recorded answers 503 with the mark unchanged; asked again, it refuses and gives the link back", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const mark = store.redis.get("upload:jti:link-jti-1")
+    vi.mocked(readStoredMedia).mockImplementationOnce(async () => {
+      db.lookupError = true
+      return { durationSec: MEDIA_IMPORT_MAX_SEC + 1, metadata: { width: 1, height: 1, durationSeconds: 0, codec: "h264" } }
+    })
+    const first = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(first.statusCode).toBe(503)
+    expect(first.headers["retry-after"]).toBeDefined()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(mark)
+    const again = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(again.statusCode).toBe(422)
+    expect(claimed()).toBe(false)
+  })
+
+  it("an abort while the database cannot say whether a file is recorded answers 503 with the mark unchanged; asked again, it gives the link back", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const mark = store.redis.get("upload:jti:link-jti-1")
+    db.lookupError = true
+    const first = await post("/v1/upload-page/large/abort", { token }, null)
+    expect(first.statusCode).toBe(503)
+    expect(first.headers["retry-after"]).toBeDefined()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(mark)
+    const again = await post("/v1/upload-page/large/abort", { token }, null)
+    expect(again.statusCode).toBe(200)
+    expect(claimed()).toBe(false)
+  })
+
+  it("busy answers on the link lane carry Retry-After (the open-upload count unreadable)", async () => {
+    store.slotAnswer = "down"
+    const res = await linkStart()
+    expect(res.statusCode).toBe(503)
+    expect(res.headers["retry-after"]).toBeDefined()
+    // A fresh mark this start wrote is given back.
+    expect(claimed()).toBe(false)
+  })
+
+  it("a complete whose own completion claim cannot be taken (Redis down) answers 503 with Retry-After, not 500", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const uploadId = verifyLargeUploadToken(token)!.uploadId
+    const realSet = redisSet.getMockImplementation()!
+    redisSet.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === `upload:large:complete:${uploadId}`) throw new Error("redis down")
+      return realSet(...args)
+    })
+    try {
+      const res = await post("/v1/upload-page/large/complete", { token }, null)
+      expect(res.statusCode).toBe(503)
+      expect(res.headers["retry-after"]).toBeDefined()
+    } finally {
+      redisSet.mockImplementation(realSet)
+    }
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("the link's mark outlives the upload's token by a wide margin (a complete near the token's end still finds it)", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const exp = verifyLargeUploadToken(token)!.exp
+    const markExpiry = store.expiry.get("upload:jti:link-jti-1")!
+    expect(markExpiry - exp).toBeGreaterThanOrEqual(LARGE_UPLOAD_TOKEN_TTL_MS - 60_000)
+  })
+
+  it("a complete of an upload whose link's mark moved on answers upload_ended, never 'used'", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    store.parts = [1, 2, 3].map((n) => ({ partNumber: n, etag: `"e${n}"`, sizeBytes: n < 3 ? 16 * MIB : SIZE - 32 * MIB }))
+    store.redis.set("upload:jti:link-jti-1", "large:other")
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_ended")
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("Cancel by the link (no upload token yet) gives the link's open upload up, settles its completion as refused, and frees the link", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const payload = verifyLargeUploadToken(token)!
+    const res = await post("/v1/upload-page/large/abort", { link: link() }, null)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ data: { aborted: true } })
+    expect(abortLargeUpload).toHaveBeenCalledWith(LINK_KEY, payload.uploadId)
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY)
+    expect(claimed()).toBe(false)
+    expect(store.redis.has(startKeyRedisKey(USER, "upload-link/link-jti-1"))).toBe(false)
+    expect((await post("/v1/upload-page/large/complete", { token }, null)).statusCode).toBe(409)
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    // Nothing open now: nothing to give up.
+    expect((await post("/v1/upload-page/large/abort", { link: link() }, null)).json()).toEqual({ data: { aborted: false, state: "none" } })
+  })
+
+  it("Cancel by the link while the key entry says the upload is being opened (Redis state set by the test) is asked again later; an invalid link is refused", async () => {
+    store.redis.set(startKeyRedisKey(USER, "upload-link/link-jti-1"), "starting:owner")
+    const busy = await post("/v1/upload-page/large/abort", { link: link() }, null)
+    expect(busy.statusCode).toBe(409)
+    expect(busy.json().error.code).toBe("upload_in_progress")
+    expect(busy.headers["retry-after"]).toBeDefined()
+    expect((await post("/v1/upload-page/large/abort", { link: "nope" }, null)).statusCode).toBe(403)
+    expect((await post("/v1/upload-page/large/abort", { link: link({ jti: "link-jti-9" }) }, null)).json()).toEqual({ data: { aborted: false, state: "none" } })
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+  })
+
+  it("Cancel while the completion claim is held (Redis state set by the test) aborts nothing and says so", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    store.redis.set(`upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`, "pending:running")
+    expect((await post("/v1/upload-page/large/abort", { token }, null)).json()).toEqual({ data: { aborted: false, state: "completing" } })
+    expect(abortLargeUpload).not.toHaveBeenCalled()
+    expect(claimed()).toBe(true)
+  })
+
+  it("giving the link back while a file is recorded for it leaves it used, never unused", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    db.rows.set(LINK_ASSET, {
+      id: LINK_ASSET, user_id: USER, type: "video", filename: "long.mp4", mime_type: "video/mp4", size_bytes: SIZE,
+      r2_key: LINK_KEY, r2_url: `https://cdn.test/${LINK_KEY}`, metadata: { sent_size_bytes: SIZE }, restricted_at: null,
+    })
+    await post("/v1/upload-page/large/abort", { token }, null)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
+  })
+
+  it("the one-request upload's give-back deletes only its own mark, never a large upload's", async () => {
+    store.redis.set("upload:jti:link-jti-1", "large:someone")
+    await releaseUploadToken(verifyLinkToken(link())!)
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:someone")
+    store.redis.set("upload:jti:link-jti-1", "1")
+    await releaseUploadToken(verifyLinkToken(link())!)
+    expect(claimed()).toBe(false)
+  })
+
+  it("the limits say whether the link already stored its file, and nothing of the file", async () => {
+    const before = await post("/v1/upload-page/large/limits", { link: link() }, null)
+    expect((before.json() as { data: { link: unknown } }).data.link).toEqual({ stored: false })
+    db.rows.set(LINK_ASSET, {
+      id: LINK_ASSET, user_id: USER, type: "video", filename: "long.mp4", mime_type: "video/mp4", size_bytes: SIZE,
+      r2_key: LINK_KEY, r2_url: `https://cdn.test/${LINK_KEY}`, metadata: { sent_size_bytes: SIZE }, restricted_at: null,
+    })
+    const after = await post("/v1/upload-page/large/limits", { link: link() }, null)
+    expect((after.json() as { data: { link: unknown } }).data.link).toEqual({ stored: true })
+    expect(after.body).not.toContain(LINK_KEY)
+    expect(after.body).not.toContain(LINK_ASSET)
+  })
+
+  it("completes into the link's announced address and Media id, as an MCP upload, with the link's own answer", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ ok: true, url: `https://cdn.test/${LINK_KEY}`, bytes: SIZE, mime: "video/mp4", asset_id: LINK_ASSET })
+    expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({
+      id: LINK_ASSET, user_id: USER, r2_key: LINK_KEY, source: "mcp", source_detail: "Test Client",
+      metadata: expect.objectContaining({ sent_size_bytes: SIZE }),
+    }))
+    // Used: a later start is refused (the complete, asked again with the upload's token, still answers the file).
+    expect((await linkStart()).statusCode).toBe(409)
+    const replay = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(replay.statusCode).toBe(200)
+    expect(replay.json()).toMatchObject({ asset_id: LINK_ASSET })
+  })
+
+  it("parts lists the link's upload; abort drops it and gives the link back", async () => {
+    store.parts = [{ partNumber: 2, etag: '"e2"', sizeBytes: 16 * MIB }]
+    const { token } = (await linkStart()).json() as { token: string }
+    const parts = await post("/v1/upload-page/large/parts", { token }, null)
+    expect(parts.statusCode).toBe(200)
+    expect((parts.json() as { data: { missing: Array<{ partNumber: number }> } }).data.missing.map((p) => p.partNumber)).toEqual([1, 3])
+    expect(claimed()).toBe(true)
+    const aborted = await post("/v1/upload-page/large/abort", { token }, null)
+    expect(aborted.json()).toEqual({ data: { aborted: true } })
+    expect(releaseLargeUploadSlot).toHaveBeenCalledWith(USER, LINK_KEY)
+    expect(claimed()).toBe(false)
+  })
+
+  it("a refusal that ends the upload (too long) gives the link back; one that opened nothing (storage full) never took it", async () => {
+    vi.mocked(readStoredMedia).mockResolvedValueOnce({ durationSec: MEDIA_IMPORT_MAX_SEC + 1, metadata: { width: 1, height: 1, durationSeconds: 0, codec: "h264" } })
+    const { token } = (await linkStart()).json() as { token: string }
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(422)
+    expect(claimed()).toBe(false)
+
+    vi.mocked(checkStorageQuota).mockResolvedValueOnce({ allowed: false, error: "full" } as never)
+    const full = await linkStart({ sizeBytes: SIZE + MIB })
+    expect(full.statusCode).toBe(413)
+    expect(claimed()).toBe(false)
+  })
+
+  it("each lane takes only its own upload tokens", async () => {
+    const { token: linkToken } = (await linkStart()).json() as { token: string }
+    const signedIn = await post("/v1/uploads/large/complete", { token: linkToken })
+    expect(signedIn.statusCode).toBe(400)
+    expect(signedIn.json().error.code).toBe("invalid_token")
+    const own = await tokenFor()
+    const viaLink = await post("/v1/upload-page/large/complete", { token: own }, null)
+    expect(viaLink.statusCode).toBe(400)
+    expect(viaLink.json().error.code).toBe("invalid_token")
+  })
+
+  it("answers the server's limits to a valid link only", async () => {
+    const ok = await post("/v1/upload-page/large/limits", { link: link() }, null)
+    expect(ok.statusCode).toBe(200)
+    expect((ok.json() as { data: { large: { thresholdBytes: number | null } } }).data.large.thresholdBytes).toBe(64 * MIB)
+    expect((await post("/v1/upload-page/large/limits", { link: "nope" }, null)).statusCode).toBe(403)
+  })
+
+  it("never logs a link or an upload token", async () => {
+    const l = link()
+    const { token } = (await linkStart({}, l)).json() as { token: string }
+    await post("/v1/upload-page/large/complete", { token }, null)
+    const text = JSON.stringify(logs)
+    expect(text).not.toContain(l)
+    expect(text).not.toContain(token)
   })
 })

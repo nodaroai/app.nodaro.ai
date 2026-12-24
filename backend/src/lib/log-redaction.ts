@@ -32,10 +32,25 @@ const SENSITIVE_QUERY_PARAMS = new Set(["code", "state", "access_token", "assert
 const REDACTED = "[redacted]"
 
 /**
+ * Paths whose last segment is a signed link token: an MCP upload link minted
+ * before its token moved to the address's fragment (`/v1/upload-page/<token>`,
+ * answered until such links expire) and the curl upload link
+ * (`/v1/upload-proxy/<token>`). A token is a base64url payload, a dot and a
+ * base64url signature; the page's own segments (`image`, `send`, `large`) have
+ * no dot and stay as they are.
+ */
+const TOKEN_PATH = /^(\/v1\/upload-(?:page|proxy)\/)[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?=$|[?#])/
+
+function redactTokenPaths(url: string): string {
+  return TOKEN_PATH.test(url) ? url.replace(TOKEN_PATH, `$1${REDACTED}`) : url
+}
+
+/**
  * Replace the values of sensitive query params. URLs without a sensitive
  * param are returned byte-identical (no re-encoding of unrelated URLs).
  */
 export function sanitizeLogUrl(url: string): string {
+  url = redactTokenPaths(url)
   const q = url.indexOf("?")
   if (q === -1) return url
   const params = new URLSearchParams(url.slice(q + 1))
@@ -72,3 +87,19 @@ export function requestLogSerializer(req: LoggableRequest): Record<string, unkno
     remotePort: req.socket?.remotePort,
   }
 }
+
+/**
+ * Request headers that carry a credential, as a log line can name them outside the request serializer: the
+ * multipart parser logs its options, the request's headers among them, at trace level. Pino's `redact` censors
+ * them wherever such a line carries them. `x-upload-link` is an MCP upload link's token
+ * (lib/upload-link-address.ts).
+ */
+export const LOG_REDACT = {
+  paths: [
+    'busboyOptions.headers["x-upload-link"]',
+    "busboyOptions.headers.authorization",
+    "busboyOptions.headers.cookie",
+  ],
+  censor: REDACTED,
+}
+

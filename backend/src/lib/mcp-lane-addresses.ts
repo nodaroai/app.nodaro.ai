@@ -51,9 +51,9 @@ export interface McpLaneAddresses {
   readonly issuer: string
   /** Base of the `prepare_*_upload` PUT links (`/v1/upload-proxy/<token>`). */
   readonly uploadProxyBase: string
-  /** Base of the upload widget's links (`/v1/upload-page/<token>`) and its iframe's connect-src. */
+  /** Base of the upload widget's links (`/v1/upload-page/<token>`; it sends to `/v1/upload-page/send`) and its iframe's connect-src. */
   readonly uploadPageBase: string
-  /** Base of the `request_*_upload` hand-off links (`/v1/upload-page/<token>`). */
+  /** Base of the `request_*_upload` hand-off links (`/v1/upload-page/<kind>#<token>`, lib/upload-link-address.ts). */
   readonly handoffPageBase: string
   /** Base of the links that open one of the app's pages (the editor, the gallery, the archive). */
   readonly pagesBase: string

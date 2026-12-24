@@ -123,11 +123,31 @@ export async function largeUploadOrigin(): Promise<string | null> {
   // Signed exactly as a real part is (the same function), for a one-byte part of no upload: only its origin is kept.
   partOrigin ??= presignLargeUploadParts("origin", "origin", 1, LARGE_UPLOAD_MIN_PART_BYTES, undefined, 1).then(([signed]) => new URL(signed!).origin)
   try {
-    return await partOrigin
+    knownPartOrigin = await partOrigin
+    return knownPartOrigin
   } catch {
     partOrigin = undefined
     return null
   }
+}
+
+/** {@link largeUploadOrigin}'s answer once it has been read. */
+let knownPartOrigin: string | undefined
+
+/**
+ * {@link largeUploadOrigin} for a caller that cannot wait (a widget's
+ * Content-Security-Policy, declared while an MCP session registers): the
+ * origin once it has been read, null before that (the read is started then)
+ * and while the lane is closed. The upload-link routes read it when they
+ * register, at boot.
+ */
+export function largeUploadOriginNow(): string | null {
+  if (!largeUploadLaneOpen()) return null
+  if (knownPartOrigin === undefined) {
+    void largeUploadOrigin()
+    return null
+  }
+  return knownPartOrigin
 }
 
 /** Open a multipart upload for `key`; answers its upload id. */

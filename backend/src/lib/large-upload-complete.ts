@@ -157,6 +157,18 @@ const refused = (status: number, code: string, message: string, extra: Record<st
   body: { error: { code, message, ...extra } },
 })
 
+/**
+ * An MCP upload link's refusal once its Media id's storage was given up: every upload on a link records under the
+ * link's one Media id, and none can be recorded under an id whose storage was given back, so the link takes no
+ * other file (routes/upload-link-large.ts keeps it used). Null off the link lane, or while the id can still be
+ * recorded under.
+ */
+export const LINK_SPENT_CODE = "upload_link_spent"
+function linkSpent(payload: LargeUploadTokenPayload, reservation: FileReservation): CompletionOutcome | null {
+  if (payload.via !== "upload-link" || !reservation.idGivenUp()) return null
+  return refused(409, LINK_SPENT_CODE, "This upload link can no longer take a file. Ask the assistant for a new upload link.")
+}
+
 /** Remove an object a refusal leaves behind (best-effort; a failure is recorded for the retry pass). */
 async function dropObject(key: string, log: FastifyBaseLogger): Promise<void> {
   await deleteKeyRecordingFailure(key, "media").catch((err: unknown) => {
@@ -423,8 +435,12 @@ async function completeOnce(
         return { kind: "refused", status: 413, body: outcome.body }
       }
       if (outcome.kind === "given-up") {
-        // Another run gave the file up and removed it: nothing to record.
-        return refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+        // The id's storage was given up: another run of this upload gave it up and removed its file, or (a Media id
+        // fixed per link or per Idempotency-Key, whose object key the id names) an earlier upload under the same id
+        // was. Nothing can be recorded under the id, and nothing names what this run joined, so it goes while this
+        // run still holds the work.
+        await dropIfStillOurs()
+        return linkSpent(payload, reservation) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
       }
       if (outcome.kind === "recorded") recordedBefore = true
     }
@@ -446,7 +462,7 @@ async function completeOnce(
       if (facts.posterStored) await dropObject(largeUploadPosterKey(key), log)
       facts.removedFile = true
     }
-    return refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+    return linkSpent(payload, reservation) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
   }
 }
 
@@ -594,7 +610,7 @@ async function recordReserved(
       await dropObject(key, log)
       if (posterStored || thumbnailUrl) await dropObject(posterKey, log)
       facts.removedFile = true
-      return refused(500, "media_record_failed", "The file could not be added to your Media, and nothing was kept. Please try the upload again.")
+      return linkSpent(payload, reservation) ?? refused(500, "media_record_failed", "The file could not be added to your Media, and nothing was kept. Please try the upload again.")
     }
     // Not given back: the record may be there after all (an insert whose answer was lost), or another run owns
     // the file now. Answer the record when it is there; otherwise keep the file.

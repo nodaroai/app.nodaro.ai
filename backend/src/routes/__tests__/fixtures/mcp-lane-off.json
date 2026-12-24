@@ -193,11 +193,12 @@
     "status": 403,
     "headers": {
       "access-control-allow-credentials": "true",
-      "content-length": "188",
+      "content-length": "245",
       "content-type": "text/html",
+      "referrer-policy": "no-referrer",
       "vary": "Origin"
     },
-    "body": "<!doctype html><html><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
+    "body": "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
   },
   "app.nodaro.ai POST /mcp (no token)": {
     "status": 401,
@@ -396,11 +397,12 @@
     "status": 403,
     "headers": {
       "access-control-allow-credentials": "true",
-      "content-length": "188",
+      "content-length": "245",
       "content-type": "text/html",
+      "referrer-policy": "no-referrer",
       "vary": "Origin"
     },
-    "body": "<!doctype html><html><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
+    "body": "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
   },
   "studio.example.com POST /mcp (no token)": {
     "status": 401,
@@ -599,11 +601,12 @@
     "status": 403,
     "headers": {
       "access-control-allow-credentials": "true",
-      "content-length": "188",
+      "content-length": "245",
       "content-type": "text/html",
+      "referrer-policy": "no-referrer",
       "vary": "Origin"
     },
-    "body": "<!doctype html><html><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
+    "body": "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
   },
   "unlisted.example.net POST /mcp (no token)": {
     "status": 401,
@@ -802,11 +805,12 @@
     "status": 403,
     "headers": {
       "access-control-allow-credentials": "true",
-      "content-length": "188",
+      "content-length": "245",
       "content-type": "text/html",
+      "referrer-policy": "no-referrer",
       "vary": "Origin"
     },
-    "body": "<!doctype html><html><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
+    "body": "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
   },
   "app.nodaro.ai + x-forwarded-host studio.example.com POST /mcp (no token)": {
     "status": 401,
@@ -1005,10 +1009,11 @@
     "status": 403,
     "headers": {
       "access-control-allow-credentials": "true",
-      "content-length": "188",
+      "content-length": "245",
       "content-type": "text/html",
+      "referrer-policy": "no-referrer",
       "vary": "Origin"
     },
-    "body": "<!doctype html><html><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
+    "body": "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body style=\"font-family:system-ui;text-align:center;padding:40px\"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>"
   }
 }

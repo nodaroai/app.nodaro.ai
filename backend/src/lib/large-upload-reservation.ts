@@ -61,6 +61,11 @@ export interface FileReservation {
    * marker decides once this run holds a reservation.
    */
   decidesRemoval(): boolean
+  /**
+   * Whether the file's Media id can no longer be recorded under: on the ledger, once its storage was given back
+   * (a Media row under a returned id is refused). Never on the marker (keyed by the upload, not the id).
+   */
+  idGivenUp(): boolean
 }
 
 export interface ReservationInput {
@@ -85,8 +90,10 @@ function ledgerReservation(input: ReservationInput): FileReservation {
   /** This run's reserve counted the bytes (not another run's, not a record's). */
   let countedHere = false
   let returned = false
+  let givenUp = false
   return {
     decidesRemoval: () => (fallback ? fallback.decidesRemoval() : true),
+    idGivenUp: () => (fallback ? fallback.idGivenUp() : givenUp),
     async reserve() {
       // A reserve that throws may have been counted before its answer was lost: `giveBack` asks the ledger.
       const answer = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes)
@@ -99,6 +106,7 @@ function ledgerReservation(input: ReservationInput): FileReservation {
         case "recorded":
           return { kind: "recorded" }
         case "refunded":
+          givenUp = true
           return { kind: "given-up" }
         case "refused":
           // The same refusal body every upload lane answers.
@@ -111,6 +119,7 @@ function ledgerReservation(input: ReservationInput): FileReservation {
     async giveBack() {
       if (fallback) return fallback.giveBack()
       if ((await returnFileStorage(input.userId, input.assetId)) !== true) return false
+      givenUp = true
       // Given back: the ledger saw no Media row, and none can be written now. Checked again all the same.
       return (await findUploadedMedia(input.userId, input.assetId).catch(() => "unknown" as const)) === null
     },
@@ -133,6 +142,7 @@ function markerReservation(input: ReservationInput): FileReservation {
   let reservedHere = false
   return {
     decidesRemoval: () => tag !== null,
+    idGivenUp: () => false,
     async reserve() {
       const adopted = reservationTag("adopted", input.owner)
       if (await wasReserved(input.uploadId)) {

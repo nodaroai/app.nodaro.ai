@@ -250,7 +250,8 @@ describe.skipIf(!ffmpegAvailable)("upload lanes — faststart", () => {
       const { payload, headers } = multipart(moovLast, "obs.mp4", "video/mp4")
       const res = await app.inject({ method: "POST", url: `/v1/upload-page/${token()}`, payload, headers })
       expect(res.statusCode).toBe(409)
-      expect(res.json().error.code).toBe("token_already_used")
+      // Claimed with no file recorded (this stand-in database records none): another request's upload holds it.
+      expect(res.json().error.code).toBe("upload_in_progress")
       expect(launcher.launched).toBe(0)
       expect(stored.puts).toHaveLength(0)
     })

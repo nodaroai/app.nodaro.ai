@@ -23,6 +23,7 @@ import { createHmac, timingSafeEqual, hkdfSync, randomUUID } from "node:crypto"
 import { Transform } from "node:stream"
 import { config } from "../lib/config.js"
 import { redis } from "../lib/queue.js"
+import { RELEASE_CLAIM_LUA, SETTLE_CLAIM_LUA } from "../lib/large-upload-claim.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
 import { storageRefusalBeforeBytes, type StorageLimitBody } from "../lib/upload-media.js"
@@ -107,7 +108,7 @@ export async function claimUploadToken(payload: TokenPayload): Promise<boolean> 
   if (!payload.jti) return true
   try {
     const ttlSec = Math.max(1, Math.ceil((payload.exp - Date.now()) / 1000))
-    const res = await redis.set(`upload:jti:${payload.jti}`, "1", "EX", ttlSec, "NX")
+    const res = await redis.set(`upload:jti:${payload.jti}`, ONE_REQUEST_CLAIM, "EX", ttlSec, "NX")
     return res === "OK"
   } catch {
     return true
@@ -123,10 +124,59 @@ export async function claimUploadToken(payload: TokenPayload): Promise<boolean> 
 export async function releaseUploadToken(payload: TokenPayload): Promise<void> {
   if (!payload.jti) return
   try {
-    await redis.del(`upload:jti:${payload.jti}`)
+    // Only the one-request lanes' own mark: never a large upload's that holds the link now.
+    await redis.eval(RELEASE_CLAIM_LUA, 1, `upload:jti:${payload.jti}`, ONE_REQUEST_CLAIM)
   } catch {
     // the claim stays; the agent mints a new link
   }
+}
+
+/**
+ * What a link's single-use mark holds, by who took it: the one-request lanes
+ * (the proxy PUT, the upload page's POST) write {@link ONE_REQUEST_CLAIM}; a
+ * large upload opened through the link (routes/upload-link-large.ts) writes
+ * {@link largeUploadClaim} of its own owner id, so only that upload gives the
+ * link back (a stale abort or completion of an upload since replaced never
+ * frees the mark another upload holds).
+ */
+export const ONE_REQUEST_CLAIM = "1"
+const LARGE_CLAIM_PREFIX = "large:"
+export const largeUploadClaim = (owner: string) => `${LARGE_CLAIM_PREFIX}${owner}`
+export const isLargeUploadClaim = (value: string | null): value is string => value !== null && value.startsWith(LARGE_CLAIM_PREFIX)
+
+const claimKeyOf = (jti: string) => `upload:jti:${jti}`
+
+/** What the link's mark holds: null when it is not set, has no jti, or Redis cannot say. */
+export async function readUploadTokenClaim(payload: TokenPayload): Promise<string | null> {
+  if (!payload.jti) return null
+  try {
+    return await redis.get(claimKeyOf(payload.jti))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Claim the link's mark with `value`, for the large lane: fails closed (throws when Redis cannot answer), and the mark lives
+ * `ttlMs` (the large upload token's life, which may outlast the link).
+ */
+export async function claimUploadTokenStrict(jti: string, value: string, ttlMs: number): Promise<boolean> {
+  return (await redis.set(claimKeyOf(jti), value, "PX", Math.max(1_000, Math.ceil(ttlMs)), "NX")) === "OK"
+}
+
+/** Move the link's mark from `from` to `to` (living `ttlMs`), only while it is still `from`. Throws when Redis cannot answer. */
+export async function moveUploadTokenClaimStrict(jti: string, from: string, to: string, ttlMs: number): Promise<boolean> {
+  return (await redis.eval(SETTLE_CLAIM_LUA, 1, claimKeyOf(jti), from, to, String(Math.max(1_000, Math.ceil(ttlMs))))) === 1
+}
+
+/** Delete the link's mark only while it is still `value`. Throws when Redis cannot answer. */
+export async function releaseUploadTokenClaimStrict(jti: string, value: string): Promise<boolean> {
+  return (await redis.eval(RELEASE_CLAIM_LUA, 1, claimKeyOf(jti), value)) === 1
+}
+
+/** What the link's mark holds (null: not set). Throws when Redis cannot say: for a check that must not guess. */
+export async function readUploadTokenClaimStrict(jti: string): Promise<string | null> {
+  return redis.get(claimKeyOf(jti))
 }
 
 /**

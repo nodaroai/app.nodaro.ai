@@ -27,7 +27,7 @@
  * every lane where upload bytes flow THROUGH this backend — the multipart
  * routes (/v1/upload, /v1/upload/image, /v1/upload/audio, /v1/upload-json),
  * the token-authed proxy PUT (/v1/upload-proxy/:token), the browser
- * handoff POST (/v1/upload-page/:token), and Site Capture's stored
+ * handoff POST (/v1/upload-page/send, or /v1/upload-page/:token), and Site Capture's stored
  * screenshots (lane "site-capture"). The MCP upload verbs mint only those two
  * token lanes (prepare_*_upload the proxy PUT; request_*_upload and the
  * upload widgets the handoff POST), so every MCP upload's bytes pass through

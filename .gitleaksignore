@@ -124,3 +124,8 @@ a9cc2b67ce2c71ad05a6c28810ed46f5268c74d2:backend/src/providers/kie/__tests__/nem
 # digit instead; this pins the already-pushed branch commit that first carried it
 # (force-push is blocked).
 ed2964ded422bef15e6885792e2e2331f0636ea6:backend/src/lib/__tests__/held-objects.test.ts:generic-api-key:60
+
+# backend/src/lib/__tests__/http-errors.test.ts: a fake link token's shape (base64 of {"user":1} and "signature")
+# used to prove error reports redact it. Not a credential. The live file builds it at run time; this pins the PR
+# branch commit that held it as a literal.
+c8a24585a70113777eaa0e444a2840efeddc3bfc:backend/src/lib/__tests__/http-errors.test.ts:generic-api-key:537

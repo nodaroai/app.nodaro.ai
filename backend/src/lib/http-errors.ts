@@ -7,6 +7,7 @@ import { UploadBlockedError, uploadBlockedBody } from "./upload-policy.js"
 import { firstRemakeRunRefusal } from "./first-remake-run-refusal.js"
 import { providerDetailsHidden } from "./provider-details.js"
 import { failureTextShown } from "./failure-text-shown.js"
+import { sanitizeLogUrl } from "./log-redaction.js"
 
 /** The single generic string every unmarked `internal_error` 500 collapses to. */
 const GENERIC_INTERNAL_MESSAGE = "Internal server error"
@@ -77,8 +78,18 @@ function shouldReportErrorKey(key: string): boolean {
   return true
 }
 
-function requestContext(req: FastifyRequest): { route: string; path: string; userId: string | null } {
-  const path = (req.url ?? "").split("?")[0]
+/** The request's path as a report or a log line may carry it: a token in it redacted, as the request log redacts it. */
+export function loggablePath(url: string | undefined): string {
+  return sanitizeLogUrl((url ?? "").split("?")[0])
+}
+
+/** The request's address as a log line may carry it (tokens in its path and query redacted). */
+function loggableUrl(url: string | undefined): string | undefined {
+  return url === undefined ? url : sanitizeLogUrl(url)
+}
+
+export function requestContext(req: FastifyRequest): { route: string; path: string; userId: string | null } {
+  const path = loggablePath(req.url)
   return {
     path,
     route: req.routeOptions?.url ?? path,
@@ -553,7 +564,7 @@ function sanitizeInternalErrorBody(req: FastifyRequest, reply: FastifyReply, pay
   const raw = body.error.message
   if (raw && raw !== GENERIC_INTERNAL_MESSAGE) {
     // Keep full diagnostics in the logs; strip them from the wire.
-    req.log.error({ rawMessage: raw, path: req.url }, "sanitized internal_error response body")
+    req.log.error({ rawMessage: raw, path: loggableUrl(req.url) }, "sanitized internal_error response body")
   }
   // Marked replies were already reported at the sendInternalError site; this
   // covers routes that composed an internal_error 500 by hand. No throwable

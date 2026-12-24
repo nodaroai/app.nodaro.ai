@@ -19,9 +19,10 @@
  *   1. A `upload_<kind>_widget` tool mints N one-shot signed tokens +
  *      deterministic public URLs and returns them via structuredContent.
  *   2. This widget reads `tool-result`, draws a drop-zone + file input,
- *      and uploads each picked file via multipart POST to
- *      `<PUBLIC_URL>/v1/upload-page/:token` (existing handoff endpoint —
- *      no multipart parser needed in this file, no token shape change).
+ *      and uploads each picked file through the shared link upload code
+ *      (upload-client.ts): one multipart POST to `/v1/upload-page/send`
+ *      (the slot's token, from its address's fragment, in a header), or
+ *      the large-upload lane in parts.
  *   3. On success it calls `NodaroMCP.pushUserMessage(<announcement>)`
  *      so the LLM picks up the URL(s) on the next turn without the
  *      user typing anything.
@@ -42,6 +43,7 @@
  * in the script body. SVG icons live in static body templates.
  */
 import { uiProtocolShim } from "./_common.js"
+import { linkUploadClientScript } from "./upload-client.js"
 import {
   megabytes,
   tokenUploadAccept,
@@ -149,6 +151,17 @@ const UPLOAD_CSS = `
     cursor: pointer;
   }
   .replace:hover { background: rgba(127,127,127,0.08); }
+  .file-row .row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .file-row .row-actions button {
+    padding: 3px 8px;
+    border: 1px solid rgba(127,127,127,0.3);
+    background: transparent;
+    color: inherit;
+    border-radius: 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .file-row .row-actions button:hover { background: rgba(127,127,127,0.08); }
 `
 
 export function buildUploadWidget(kind: UploadKind): string {
@@ -159,6 +172,7 @@ export function buildUploadWidget(kind: UploadKind): string {
 <meta charset="UTF-8" />
 <style>${UPLOAD_CSS}</style>
 ${uiProtocolShim()}
+${linkUploadClientScript()}
 </head>
 <body>
 <div class="card" id="card">
@@ -202,6 +216,10 @@ ${uiProtocolShim()}
     // drop the extras with a clear error so the LLM can re-run with a higher
     // max_files next turn.
     var slots = []; // [{upload_url, public_url, asset_id, taken: bool}]
+    // The server's limits (asked through the first slot's link once the slots arrive): which files go up in one
+    // request, which in parts. Null until known, or when they cannot be read: a file then goes in one request.
+    var LIMITS = null;
+    var limitsReady = null;
     var rows = []; // parallel array of accepted picks: [{file, status, publicUrl, assetId}]
     var prompt = null;
 
@@ -267,6 +285,9 @@ ${uiProtocolShim()}
       meta.appendChild(sub);
       meta.appendChild(bar);
       row.appendChild(meta);
+      var actions = document.createElement('div');
+      actions.className = 'row-actions';
+      row.appendChild(actions);
       var check = document.createElement('div');
       check.className = 'check';
       check.style.visibility = 'hidden';
@@ -274,10 +295,29 @@ ${uiProtocolShim()}
       row.appendChild(check);
       listEl.appendChild(row);
       listEl.hidden = false;
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-label', file.name);
+      function button(label, onClick) {
+        while (actions.firstChild) actions.removeChild(actions.firstChild);
+        if (!label) return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', onClick);
+        actions.appendChild(b);
+      }
       return {
-        setProgress: function(pct) { fill.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + '%'; },
+        setProgress: function(pct) {
+          var v = Math.max(0, Math.min(100, pct));
+          fill.style.width = v.toFixed(1) + '%';
+          bar.setAttribute('aria-valuenow', String(Math.floor(v)));
+        },
         setStatus: function(text, isError) { sub.textContent = text; sub.className = 'sub' + (isError ? ' error' : ''); },
         markDone: function() { check.style.visibility = 'visible'; },
+        // One action at a time beside the row: Cancel while it sends, Retry once it failed, none otherwise.
+        setAction: button,
       };
     }
 
@@ -346,7 +386,6 @@ ${uiProtocolShim()}
       // it to chat after the new upload completes, which Claude
       // treats as a fresh "use this URL" instruction.
       rows = [];
-      uploading = false;
       slots.forEach(function(s) { s.taken = false; });
       // Clear the in-progress file-list rows so a Replace doesn't
       // show stale per-file progress bars.
@@ -387,44 +426,97 @@ ${uiProtocolShim()}
       );
     }
 
-    function uploadOne(slot, file, ctrl) {
-      return new Promise(function(resolve) {
-        var formData = new FormData();
-        formData.append('file', file);
-        var xhr = new XMLHttpRequest();
-        xhr.open('POST', slot.upload_url);
-        xhr.upload.onprogress = function(e) {
-          if (e.lengthComputable) ctrl.setProgress((e.loaded / e.total) * 100);
-        };
-        xhr.onload = function() {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            ctrl.setProgress(100);
-            ctrl.setStatus('Uploaded');
-            ctrl.markDone();
-            // The upload's answer names the Media file it became; the slot's
-            // own id (announced by the tool) when the answer has none.
-            var assetId = slot.asset_id || null;
-            try {
-              var done = JSON.parse(xhr.responseText);
-              if (done && typeof done.asset_id === 'string') assetId = done.asset_id;
-            } catch (_) {}
-            resolve({ ok: true, publicUrl: slot.public_url, assetId: assetId });
-          } else {
-            var msg = 'Upload failed';
-            try {
-              var body = JSON.parse(xhr.responseText);
-              if (body && body.error && body.error.message) msg += ': ' + body.error.message;
-            } catch (_) {}
-            ctrl.setStatus(msg + ' (HTTP ' + xhr.status + ')', true);
-            resolve({ ok: false, error: msg });
+    /**
+     * Send one picked file to its slot (lib/mcp/widgets/upload-client.ts: one
+     * request, or the large-upload lane in parts when the server's limits say
+     * so). Cancel stops it while it sends; a failure offers Retry, which sends
+     * the same file to the same slot again: the slot's link names one file, so
+     * a retry finds what it already holds, never a second copy.
+     */
+    function runJob(j) {
+      var ctrl = j.ctrl;
+      j.entry.status = 'uploading';
+      ctrl.setStatus('Uploading… 0%');
+      ctrl.setProgress(0);
+      var resumed = false;
+      var finishing = false;
+      var sending = window.NodaroLinkUpload.send({
+        link: window.NodaroLinkUpload.linkFrom(j.slot.upload_url),
+        file: j.file,
+        kind: KIND,
+        limits: LIMITS,
+        baseLimit: MAX_BYTES,
+        onProgress: function(sent, total) {
+          var pct = total > 0 ? (sent / total) * 100 : 0;
+          ctrl.setProgress(pct);
+          if (!finishing) ctrl.setStatus((resumed ? 'Continuing… ' : 'Uploading… ') + Math.floor(pct) + '%');
+        },
+        onState: function(state) {
+          if (state === 'resumed') resumed = true;
+          if (state === 'direct') resumed = false;
+          if (state === 'finishing') {
+            finishing = true;
+            ctrl.setAction(null);
+            ctrl.setStatus('Finishing…');
           }
-        };
-        xhr.onerror = function() {
-          ctrl.setStatus('Network error', true);
-          resolve({ ok: false, error: 'network' });
-        };
-        xhr.send(formData);
+        },
       });
+      ctrl.setAction('Cancel', function() { if (!finishing) sending.cancel(); });
+      // "Already used" (r.alreadyStored) comes only once the server confirmed the link stored a file (the shared
+      // client asks, lib/mcp/widgets/upload-client.ts); any other refusal is a plain failure with Retry.
+      return sending.done.then(function(r) {
+        ctrl.setAction(null);
+        if (r.ok) {
+          ctrl.setProgress(100);
+          ctrl.setStatus('Uploaded');
+          ctrl.markDone();
+          j.entry.status = 'done';
+          // The address the tool announced for this slot; the upload's answer names the Media file it became
+          // (the slot's own id, announced by the tool, when the answer has none).
+          j.entry.publicUrl = j.slot.public_url;
+          j.entry.assetId = r.assetId || j.slot.asset_id || null;
+          return true;
+        }
+        if (r.alreadyStored) {
+          // The slot's link already stored its file (this frame's upload finished with its answer lost, or another
+          // did): the slot's own address and Media id, as the tool announced them, are the file it holds.
+          ctrl.setProgress(100);
+          ctrl.setStatus('Already uploaded');
+          ctrl.markDone();
+          j.entry.status = 'done';
+          j.entry.publicUrl = j.slot.public_url;
+          j.entry.assetId = j.slot.asset_id || null;
+          return true;
+        }
+        j.entry.status = 'failed';
+        if (r.refused) {
+          ctrl.setStatus(j.file.name + ' is too large: the most this upload takes is ' + window.NodaroLinkUpload.sizeText(r.limitBytes) + '.', true);
+          return false;
+        }
+        ctrl.setStatus(r.cancelled ? 'Cancelled' : 'Upload failed: ' + r.message, true);
+        ctrl.setAction('Retry', function() { runJob(j).then(settle); });
+        return false;
+      });
+    }
+
+    /** Once every picked file is in: the preview and the announcement. Otherwise, how many still need attention. */
+    function settle() {
+      if (rows.some(function(r) { return r.status === 'uploading'; })) return;
+      var failed = rows.filter(function(r) { return r.status !== 'done'; }).length;
+      if (failed > 0) {
+        setStatus(failed + ' upload(s) did not finish — see rows above.', true);
+        return;
+      }
+      setStatus('');
+      // All good. Render the final preview grid and tell the LLM.
+      renderFinal();
+      announceToHost();
+    }
+
+    /** The server's limits, waited for a few seconds at most (without them a file goes in one request, as before). */
+    function limitsSettled() {
+      if (!limitsReady) return Promise.resolve();
+      return Promise.race([limitsReady, new Promise(function(resolve) { setTimeout(resolve, 5000); })]);
     }
 
     async function handlePicked(picked) {
@@ -432,6 +524,9 @@ ${uiProtocolShim()}
         setStatus('Not ready — try again in a moment.', true);
         return;
       }
+      // The limits first (a few seconds at most). A second pick meanwhile waits here too and is handled after this
+      // one, against the slots this one left.
+      await limitsSettled();
       var available = slots.filter(function(s) { return !s.taken; });
       if (picked.length > available.length) {
         setStatus(
@@ -451,8 +546,9 @@ ${uiProtocolShim()}
           setStatus(picked[i].name + " is not a file this upload takes. Accepted: " + HINT + '.', true);
           return;
         }
-        if (picked[i].size > MAX_BYTES) {
-          setStatus(picked[i].name + ' is too large: the most this upload takes is ' + LIMIT_TEXT + '.', true);
+        var route = window.NodaroLinkUpload.routeOf(picked[i], KIND, LIMITS, MAX_BYTES);
+        if (route.route === 'refused') {
+          setStatus(picked[i].name + ' is too large: the most this upload takes is ' + window.NodaroLinkUpload.sizeText(route.limitBytes) + '.', true);
           return;
         }
       }
@@ -464,27 +560,13 @@ ${uiProtocolShim()}
         var slot = available[j];
         slot.taken = true;
         var ctrl = appendRow(file);
-        var entry = { file: file, status: 'uploading', publicUrl: null };
+        var entry = { file: file, status: 'uploading', publicUrl: null, assetId: null };
         rows.push(entry);
         jobs.push({ slot: slot, file: file, ctrl: ctrl, entry: entry });
       }
-      // Fire all in parallel — XHR uploads are independent + R2 handles
-      // concurrent multipart writes fine.
-      var results = await Promise.all(jobs.map(function(j) {
-        return uploadOne(j.slot, j.file, j.ctrl).then(function(r) {
-          if (r.ok) { j.entry.publicUrl = r.publicUrl; j.entry.assetId = r.assetId; }
-          else j.entry.status = 'failed';
-          return r;
-        });
-      }));
-      var failed = results.filter(function(r) { return !r.ok; }).length;
-      if (failed > 0) {
-        setStatus(failed + ' upload(s) failed — see rows above.', true);
-        return;
-      }
-      // All good. Render the final preview grid and tell the LLM.
-      renderFinal();
-      announceToHost();
+      // All at once: each file goes to its own slot.
+      await Promise.all(jobs.map(runJob));
+      settle();
     }
 
     fileEl.addEventListener('change', function(e) {
@@ -517,7 +599,43 @@ ${uiProtocolShim()}
         slots = [{ upload_url: sc.upload_url, public_url: sc.public_url, asset_id: sc.asset_id || null, taken: false }];
       }
       if (sc.prompt) prompt = sc.prompt;
-      if (slots.length > 0) markReady();
+      if (slots.length > 0 && !limitsReady) {
+        limitsReady = window.NodaroLinkUpload.readLimits(window.NodaroLinkUpload.linkFrom(slots[0].upload_url)).then(function(limits) {
+          LIMITS = limits || null;
+          var note = window.NodaroLinkUpload.laneNote(KIND, limits);
+          var hintEl = dropEl.querySelector('.hint');
+          if (note && hintEl) hintEl.textContent = HINT + '. ' + note;
+        }, function() {});
+      }
+      if (slots.length > 0) {
+        markReady();
+        // An upload this frame started and did not finish (the chat was reloaded): which file to pick again. A frame
+        // with no storage keeps nothing, and says nothing.
+        var up = window.NodaroLinkUpload;
+        var pending = slots.map(function(s) { var l = up.linkFrom(s.upload_url); return { slot: s, link: l, name: up.unfinished(l) }; })
+          .filter(function(p) { return p.name; });
+        var ended = null;
+        var sayUnfinished = function() {
+          if (pending.length > 0) setStatus('An upload of ' + pending.map(function(p) { return p.name; }).join(', ') + ' did not finish. Pick the same file again to continue where it stopped.');
+          else if (ended === 'expired') setStatus('This upload link has expired. Ask the assistant to open the upload again.', true);
+          else if (ended === 'stored') setStatus('The file was uploaded through this widget. Return to your chat.');
+        };
+        sayUnfinished();
+        // A slot whose link already stored its file (its upload ended after the note was kept): the note is dropped,
+        // the slot takes no other file, and the frame says the file was uploaded. One whose link has expired (the
+        // page reloaded past its hour): the note is dropped and the frame says the link expired.
+        pending.slice().forEach(function(p) {
+          up.readLimits(p.link).then(function(limits) {
+            var stored = up.storedAlready(p.link, limits);
+            if (!stored && limits !== false) return;
+            if (stored) p.slot.taken = true;
+            else up.forgetNote(p.link);
+            ended = stored ? 'stored' : ended || 'expired';
+            pending = pending.filter(function(x) { return x !== p; });
+            sayUnfinished();
+          }, function() {});
+        });
+      }
     });
 
     // Defensive: if the host doesn't fire mcp-tool-result for some

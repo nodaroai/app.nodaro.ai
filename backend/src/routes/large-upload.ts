@@ -61,49 +61,28 @@ import { sendInternalError } from "../lib/http-errors.js"
 import { openApiRegistry } from "../lib/openapi-registry.js"
 import { formatZodError } from "../lib/zod-error.js"
 import {
-  MAX_LARGE_UPLOAD_STARTS_PER_HOUR,
-  MAX_OPEN_LARGE_UPLOADS,
-  claimLargeUploadSlot,
-  releaseLargeUploadSlot,
-} from "../lib/large-upload-slots.js"
-import {
   LargeUploadUnavailableError,
-  abortLargeUpload,
   assertLargeUploadLaneOpen,
-  createLargeUpload,
-  largeUploadPartCount,
-  largeUploadPartLength,
-  largeUploadPartSize,
-  largeUploadObjectSize,
-  listLargeUploadParts,
-  presignLargeUploadParts,
-  LARGE_UPLOAD_PART_URL_TTL_SEC,
   isLargeUploadKind,
   LARGE_UPLOAD_MAX_BYTES,
 } from "../lib/large-upload-storage.js"
-import { signLargeUploadToken, verifyLargeUploadToken, type LargeUploadTokenPayload } from "../lib/large-upload-token.js"
+import { verifyLargeUploadToken, type LargeUploadTokenPayload } from "../lib/large-upload-token.js"
 import { largeUploadObjectKey } from "../lib/large-upload-keys.js"
-import { COMPLETE_BUDGETS, runLargeUploadCompletion, type CompleteBudgets } from "../lib/large-upload-complete.js"
-import { claimCompletion, peekCompletion, type Claim, type ClaimTiming } from "../lib/large-upload-claim.js"
+import { COMPLETE_BUDGETS, type CompleteBudgets, type ClaimTiming } from "../lib/large-upload-complete.js"
 import { MEDIA_TOO_LARGE_MESSAGE } from "../lib/media-import-length.js"
-import { checkStorageQuota, detectCategory, getExtensionFromMime, resolveUploadMime } from "../utils/file-validation.js"
+import { detectCategory, getExtensionFromMime, resolveUploadMime } from "../utils/file-validation.js"
+import { IDEMPOTENCY_KEY_PATTERN, INVALID_KEY_BODY, readIdempotencyKey, uploadAssetIdForKey } from "../lib/upload-idempotency.js"
 import {
-  IDEMPOTENCY_EXPOSED_HEADERS,
-  IDEMPOTENCY_KEY_PATTERN,
-  IDEMPOTENCY_TIMING,
-  INVALID_KEY_BODY,
-  answered,
-  inProgressBody,
-  keyReusedBody,
-  readIdempotencyKey,
-  readKeyedUpload,
-  uploadAssetIdForKey,
-  type KeyedUpload,
-} from "../lib/upload-idempotency.js"
-import { fillStartKey, releaseStartKey, replaceStartKey, takeStartKey, type StartKeyHold } from "../lib/large-upload-start-key.js"
-
-/** The token outlives the part URLs by an hour, so a finished upload can still be completed. */
-const TOKEN_TTL_MS = (LARGE_UPLOAD_PART_URL_TTL_SEC + 60 * 60) * 1000
+  abortLargeUploadRequest,
+  answerLargeUploadParts,
+  completeLargeUploadOnce,
+  completing,
+  openLargeUpload,
+  startKeyedLargeUpload,
+  unavailableBody,
+  type LargeUploadTarget,
+  type StartedFile,
+} from "../lib/large-upload-start.js"
 
 /** The biggest file the lane takes (lib/large-upload-storage.ts). */
 export { LARGE_UPLOAD_MAX_BYTES }
@@ -187,35 +166,13 @@ for (const [path, description, ok] of [
   })
 }
 
-const unavailableBody = (err: LargeUploadUnavailableError) => ({ error: { code: err.code, message: err.message } })
-
-const completingBody = {
-  error: { code: "upload_completing", message: "This upload is already being completed. Try again in a moment." },
-}
-
-/** `409 upload_completing`, its `Retry-After` readable by a browser page. */
-function completing(reply: FastifyReply): FastifyReply {
-  return reply
-    .status(409)
-    .header("retry-after", String(IDEMPOTENCY_TIMING.retryAfterSec))
-    .header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
-    .send(completingBody)
-}
-
-/** A Redis error's message only: the calls it comes from carry the upload's token in their arguments. */
-const redisErrorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))
-
-const notFoundBody = { error: { code: "upload_not_found", message: "This upload no longer exists. Start the upload again." } }
-
-const isNoSuchUpload = (err: unknown) => (err as { name?: string } | null)?.name === "NoSuchUpload"
-
 function requireUser(req: FastifyRequest, reply: FastifyReply): string | null {
   if (req.userId) return req.userId
   void reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required for uploads" } })
   return null
 }
 
-/** The caller's own token, or the reply it was refused with. */
+/** The caller's own token, or the reply it was refused with. An upload link's token is taken only by its own routes. */
 function readToken(req: FastifyRequest, reply: FastifyReply, userId: string): LargeUploadTokenPayload | null {
   const parsed = tokenBody.safeParse(req.body)
   if (!parsed.success) {
@@ -223,7 +180,7 @@ function readToken(req: FastifyRequest, reply: FastifyReply, userId: string): La
     return null
   }
   const payload = verifyLargeUploadToken(parsed.data.token)
-  if (!payload) {
+  if (!payload || payload.via !== undefined) {
     void reply.status(400).send({ error: { code: "invalid_token", message: "This upload link is invalid or has expired. Start the upload again." } })
     return null
   }
@@ -234,282 +191,14 @@ function readToken(req: FastifyRequest, reply: FastifyReply, userId: string): La
   return payload
 }
 
-/** What holds an upload's completion claim, or null when nothing does or Redis cannot say. */
-async function peek(req: FastifyRequest, uploadId: string): Promise<Exclude<Claim, { kind: "claimed" }> | { readonly kind: "unknown" } | null> {
-  try {
-    return await answered(peekCompletion(uploadId))
-  } catch (err) {
-    req.log.warn(`[large-upload] completion state unavailable: ${redisErrorMessage(err)}`)
-    return { kind: "unknown" }
-  }
-}
-
-/** A file a start was asked to open, as the lane reads it. */
-interface StartedFile {
-  readonly filename: string
-  readonly mimeType: string
-  readonly category: "video" | "audio"
-  readonly sizeBytes: number
-}
-
-/** A keyed start's hold on its key (lib/large-upload-start-key.ts). */
-interface KeyedStart {
-  readonly key: string
-  readonly owner: string
-}
-
-/**
- * A resumed upload whose token has less than this left is not resumed: its
- * parts could not be sent and completed in time. It is dropped and a new one
- * opened in its place.
- */
-const MIN_RESUME_REMAINING_MS = 30 * 60 * 1000
-
-const busyBody = {
-  error: { code: "large_upload_busy", message: "Large uploads are unavailable right now. Try again in a moment." },
-}
-
-/** `409 upload_in_progress`: another start with the same key is opening its upload. */
-function keyInProgress(reply: FastifyReply): FastifyReply {
-  return reply
-    .status(409)
-    .header("retry-after", String(IDEMPOTENCY_TIMING.retryAfterSec))
-    .header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
-    .send(inProgressBody())
-}
-
-/** An answer to a start sent again with its key: said to be a replay. */
-function replayed(reply: FastifyReply): FastifyReply {
-  return reply.header("idempotent-replayed", "true").header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
-}
-
-/** A file already recorded under the key: the same file answers the start as completed, another is a reuse of the key. */
-function answerRecorded(reply: FastifyReply, prior: KeyedUpload, file: StartedFile): FastifyReply {
-  if (prior.kind === "gone") return reply.status(422).send(keyReusedBody(true))
-  const sentBytes = prior.sent.sizeBytes ?? prior.data.sizeBytes
-  if (sentBytes !== file.sizeBytes || prior.data.category !== file.category) return reply.status(422).send(keyReusedBody())
-  return replayed(reply).send({ state: "completed", data: prior.data })
-}
-
-/** The parts storage holds for an open upload at their right size, and the numbers still missing. Throws `NoSuchUpload` for an upload storage no longer knows. */
-async function heldParts(payload: LargeUploadTokenPayload) {
-  const { key, uploadId, sizeBytes, partSize } = payload
-  const partCount = largeUploadPartCount(sizeBytes, partSize)
-  const listed = await listLargeUploadParts(key, uploadId)
-  const received = listed
-    .filter((p) => p.partNumber >= 1 && p.partNumber <= partCount && p.sizeBytes === largeUploadPartLength(sizeBytes, partSize, p.partNumber))
-    .map((p) => ({ partNumber: p.partNumber, sizeBytes: p.sizeBytes }))
-  const have = new Set(received.map((p) => p.partNumber))
-  const missing = Array.from({ length: partCount }, (_, i) => i + 1).filter((n) => !have.has(n))
-  return { partCount, received, missing }
-}
-
-/** How long a part URL signed now may live: never past the token (a part sent after it could not be completed). */
-const partUrlLifeSec = (payload: LargeUploadTokenPayload) =>
-  Math.min(LARGE_UPLOAD_PART_URL_TTL_SEC, Math.floor((payload.exp - Date.now()) / 1000))
-
-/** Whether storage holds an object at `key` (a joined upload). */
-async function objectStored(key: string): Promise<boolean> {
-  try {
-    return (await largeUploadObjectSize(key)) !== undefined
-  } catch (err) {
-    const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null
-    if (e?.name === "NotFound" || e?.name === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404) return false
-    throw err
-  }
-}
-
-/**
- * Open a new multipart upload: check the quota, take a slot (one start of
- * the hour), sign the token and every part's URL. A keyed start names the
- * upload under its key, or frees the key when nothing was opened.
- */
-async function openUpload(req: FastifyRequest, reply: FastifyReply, userId: string, file: StartedFile, keyed: KeyedStart | null) {
-  const { filename, mimeType, category, sizeBytes } = file
-  let named = false
-  try {
-    // Checked, never reserved: an abandoned upload must not hold quota. /complete reserves.
-    const quota = await checkStorageQuota(userId, sizeBytes)
-    if (!quota.allowed) {
-      return reply.status(413).send({
-        error: {
-          code: "storage_limit_exceeded",
-          message: quota.error,
-          usedBytes: quota.usedBytes,
-          quotaBytes: quota.quotaBytes,
-          remainingBytes: quota.remainingBytes,
-          tier: quota.tier,
-        },
-      })
-    }
-
-    // One uuid names the object and the Media file it becomes: with a key, the id derived from it.
-    const assetId = keyed ? uploadAssetIdForKey(userId, keyed.key) : randomUUID()
-    const key = largeUploadObjectKey(userId, category, assetId, getExtensionFromMime(mimeType))
-    const partSize = largeUploadPartSize(sizeBytes)
-    const exp = Date.now() + TOKEN_TTL_MS
-
-    // At most 12 open uploads and 60 starts an hour per account. Fails CLOSED:
-    // without Redis the lane would be unbounded.
-    let slot: Awaited<ReturnType<typeof claimLargeUploadSlot>>
-    try {
-      slot = await claimLargeUploadSlot(userId, key, exp)
-    } catch (err) {
-      req.log.error({ err }, "[large-upload] open-upload count unavailable")
-      return reply.status(503).send(busyBody)
-    }
-    if (slot === "too_many_open") {
-      return reply.status(429).send({
-        error: {
-          code: "too_many_open_uploads",
-          message: `Up to ${MAX_OPEN_LARGE_UPLOADS} large uploads can be in progress at once. Finish or cancel one, then try again.`,
-        },
-      })
-    }
-    if (slot === "rate_limited") {
-      return reply.status(429).send({
-        error: {
-          code: "rate_limited",
-          message: `Up to ${MAX_LARGE_UPLOAD_STARTS_PER_HOUR} large uploads can be started in an hour. Try again later.`,
-        },
-      })
-    }
-
-    try {
-      const uploadId = await createLargeUpload(key, mimeType)
-      const partUrls = await presignLargeUploadParts(key, uploadId, sizeBytes, partSize)
-      const token = signLargeUploadToken({
-        v: 1,
-        userId,
-        key,
-        uploadId,
-        sizeBytes,
-        partSize,
-        mimeType,
-        filename,
-        category,
-        assetId,
-        ...(keyed ? { keyed: true as const } : {}),
-        exp,
-      })
-      if (keyed) {
-        named = true
-        // Not named (Redis lost it, or the hold lapsed): this upload still answers; a start sent again opens another.
-        const ok = await fillStartKey(userId, keyed.key, keyed.owner, token, exp).catch((err: unknown) => {
-          req.log.warn(`[large-upload] could not name the upload under its key: ${redisErrorMessage(err)}`)
-          return false
-        })
-        if (!ok) req.log.warn("[large-upload] the upload was opened but its key no longer names it")
-      }
-      return reply.send({ state: "open", token, partSize, partUrls, received: [] })
-    } catch (err) {
-      await releaseLargeUploadSlot(userId, key)
-      if (err instanceof LargeUploadUnavailableError) return reply.status(409).send(unavailableBody(err))
-      return sendInternalError(reply, req, err, "Failed to start the upload")
-    }
-  } finally {
-    if (keyed && !named) await releaseStartKey(userId, keyed.key, keyed.owner)
-  }
-}
-
-/**
- * A start sent with an `Idempotency-Key`. The key's file already recorded
- * answers it (`completed`); an upload the key opened and that is still open
- * is answered again, with the parts storage holds and fresh URLs (`open`,
- * nothing counted, no new slot); one being completed is `409
- * upload_completing`. Otherwise a new upload is opened under the key.
- */
-async function startKeyed(req: FastifyRequest, reply: FastifyReply, userId: string, file: StartedFile, key: string) {
-  const assetId = uploadAssetIdForKey(userId, key)
-  let prior: KeyedUpload | null
-  try {
-    prior = await readKeyedUpload(userId, assetId)
-  } catch (err) {
-    return sendInternalError(reply, req, err, "Failed to start the upload")
-  }
-  if (prior) return answerRecorded(reply, prior, file)
-
-  let hold: StartKeyHold
-  try {
-    hold = await takeStartKey(userId, key)
-  } catch (err) {
-    req.log.error(`[large-upload] the key's upload could not be read: ${redisErrorMessage(err)}`)
-    return reply.status(503).send(busyBody)
-  }
-  if (hold.kind === "starting") return keyInProgress(reply)
-  if (hold.kind === "taken") return openUpload(req, reply, userId, file, { key, owner: hold.owner })
-  return resumeKeyed(req, reply, userId, file, key, hold.token)
-}
-
-/** The open upload a key names, answered again; or, when it cannot go on, a new one in its place. */
-async function resumeKeyed(req: FastifyRequest, reply: FastifyReply, userId: string, file: StartedFile, key: string, token: string) {
-  const replace = async (dropOld?: () => Promise<void>) => {
-    let taken: { readonly owner: string } | null
-    try {
-      taken = await replaceStartKey(userId, key, token)
-    } catch (err) {
-      req.log.error(`[large-upload] the key's upload could not be replaced: ${redisErrorMessage(err)}`)
-      return reply.status(503).send(busyBody)
-    }
-    // Another start changed it meanwhile.
-    if (!taken) return keyInProgress(reply)
-    // The key is this start's now: whatever dropping the old upload does, the new one is opened, so the key is
-    // filled (or freed) and never left saying "being opened".
-    if (dropOld) {
-      await dropOld().catch((err: unknown) => {
-        req.log.warn(`[large-upload] the key's earlier upload could not be dropped: ${redisErrorMessage(err)}`)
-      })
-    }
-    return openUpload(req, reply, userId, file, { key, owner: taken.owner })
-  }
-
-  const payload = verifyLargeUploadToken(token)
-  // Expired (its entry lives as long): a new upload.
-  if (!payload || payload.userId !== userId) return replace()
-  if (payload.sizeBytes !== file.sizeBytes || payload.mimeType !== file.mimeType) return reply.status(422).send(keyReusedBody())
-
-  const held = await peek(req, payload.uploadId)
-  // Not knowable now counts as being completed, never as nothing: a new upload must not be opened over it.
-  if (held?.kind === "busy" || held?.kind === "unknown") return completing(reply)
-  if (held?.kind === "done") {
-    // Recorded since the read above, or recorded and then deleted.
-    let recorded: KeyedUpload | null
-    try {
-      recorded = await readKeyedUpload(userId, uploadAssetIdForKey(userId, key))
-    } catch (err) {
-      return sendInternalError(reply, req, err, "Failed to start the upload")
-    }
-    return answerRecorded(reply, recorded ?? { kind: "gone" }, file)
-  }
-  // A refusal the same bytes can never pass (too long, unreadable) is answered again; any other ending starts anew.
-  if (held?.kind === "refused") return held.status === 422 ? replayed(reply).status(held.status).send(held.body) : replace()
-
-  if (payload.exp - Date.now() < MIN_RESUME_REMAINING_MS) {
-    // The key first: only the start that took it drops the old upload (a start that lost answers 409, and drops nothing).
-    return replace(async () => {
-      await abortLargeUpload(payload.key, payload.uploadId).catch(() => undefined)
-      await releaseLargeUploadSlot(userId, payload.key)
-    })
-  }
-
-  const { key: objectKey, uploadId, sizeBytes, partSize } = payload
-  try {
-    let received: Array<{ partNumber: number; sizeBytes: number }>
-    try {
-      received = (await heldParts(payload)).received
-    } catch (err) {
-      if (!isNoSuchUpload(err)) throw err
-      // Aborted, or removed by storage's expiry rule: a new upload. Joined by a completion that stopped: every
-      // part is in, and a /complete takes the work over.
-      if (!(await objectStored(objectKey))) return replace()
-      const partCount = largeUploadPartCount(sizeBytes, partSize)
-      received = Array.from({ length: partCount }, (_, i) => ({ partNumber: i + 1, sizeBytes: largeUploadPartLength(sizeBytes, partSize, i + 1) }))
-    }
-    const partUrls = await presignLargeUploadParts(objectKey, uploadId, sizeBytes, partSize, undefined, partUrlLifeSec(payload))
-    return replayed(reply).send({ state: "open", token, partSize, partUrls, received })
-  } catch (err) {
-    if (err instanceof LargeUploadUnavailableError) return reply.status(409).send(unavailableBody(err))
-    return sendInternalError(reply, req, err, "Failed to resume the upload")
+/** Where a signed-in caller's upload goes: its own folder, under the id its key derives (or a new one). */
+function callerTarget(userId: string, file: StartedFile, key: string | null): LargeUploadTarget {
+  // One uuid names the object and the Media file it becomes: with a key, the id derived from it.
+  const assetId = key ? uploadAssetIdForKey(userId, key) : randomUUID()
+  return {
+    assetId,
+    objectKey: largeUploadObjectKey(userId, file.category, assetId, getExtensionFromMime(file.mimeType)),
+    otherFile: "refuse",
   }
 }
 
@@ -555,55 +244,16 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
       })
     }
     const file: StartedFile = { filename, mimeType, category, sizeBytes }
-    if (keyHeader.kind === "absent") return openUpload(req, reply, userId, file, null)
-    return startKeyed(req, reply, userId, file, keyHeader.key)
+    if (keyHeader.kind === "absent") return openLargeUpload(req, reply, userId, file, callerTarget(userId, file, null), null)
+    return startKeyedLargeUpload(req, reply, userId, file, keyHeader.key, callerTarget(userId, file, keyHeader.key))
   })
 
-  /**
-   * The parts storage already holds for an open upload, and fresh URLs for
-   * the ones it still needs — what a client resuming an interrupted upload
-   * asks before it sends only what is missing. Only the caller's own upload
-   * (its token), and only part numbers and sizes: nothing about any other
-   * object. A part of the wrong size counts as missing (sending it again
-   * replaces it).
-   */
   app.post("/v1/uploads/large/parts", async (req, reply) => {
     const userId = requireUser(req, reply)
     if (!userId) return reply
     const payload = readToken(req, reply, userId)
     if (!payload) return reply
-
-    const held = await peek(req, payload.uploadId)
-    if (held?.kind === "done") return reply.send({ data: { state: "completed", upload: held.data } })
-    if (held?.kind === "refused") return reply.status(held.status).send(held.body)
-    if (held?.kind === "busy") return reply.send({ data: { state: "completing" } })
-    // Unknown (Redis did not answer): the parts are listed as before.
-
-    const { key, uploadId, sizeBytes, partSize } = payload
-    try {
-      const { partCount, received, missing: missingNumbers } = await heldParts(payload)
-      const expiresInSec = partUrlLifeSec(payload)
-      const urls =
-        missingNumbers.length > 0 ? await presignLargeUploadParts(key, uploadId, sizeBytes, partSize, missingNumbers, expiresInSec) : []
-      return reply.send({
-        data: {
-          state: "open",
-          partSize,
-          partCount,
-          receivedBytes: received.reduce((sum, p) => sum + p.sizeBytes, 0),
-          received,
-          missing: missingNumbers.map((partNumber, i) => ({
-            partNumber,
-            sizeBytes: largeUploadPartLength(sizeBytes, partSize, partNumber),
-            url: urls[i]!,
-          })),
-        },
-      })
-    } catch (err) {
-      if (err instanceof LargeUploadUnavailableError) return reply.status(409).send(unavailableBody(err))
-      if (isNoSuchUpload(err)) return reply.status(400).send(notFoundBody)
-      return sendInternalError(reply, req, err, "Failed to list the upload's parts")
-    }
+    return answerLargeUploadParts(req, reply, payload)
   })
 
   app.post("/v1/uploads/large/complete", async (req, reply) => {
@@ -613,31 +263,18 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
     const payload = readToken(req, reply, userId)
     if (!payload) return reply
 
-    let claim: Claim
-    try {
-      claim = await claimCompletion(payload.uploadId, opts.claimTiming)
-    } catch (err) {
-      // Without the claim a repeat could reserve and record twice: refuse rather than guess.
-      return sendInternalError(reply, req, err, "Failed to complete the upload")
-    }
-    if (claim.kind === "done") return reply.send({ data: claim.data })
-    if (claim.kind === "refused") return reply.status(claim.status).send(claim.body)
-    if (claim.kind === "busy") return completing(reply)
-
-    const outcome = await runLargeUploadCompletion({
+    const answer = await completeLargeUploadOnce(req, {
       payload,
       userId,
       sourceColumns: assetSourceColumns(req),
-      log: req.log,
       startedAt,
       budgets,
-      owner: claim.owner,
       ...(opts.claimTiming ? { claimTiming: opts.claimTiming } : {}),
     })
-    if (outcome.kind === "done") return reply.send({ data: outcome.data })
-    if (outcome.kind === "lost") return completing(reply)
-    if (outcome.kind === "failed") return sendInternalError(reply, req, outcome.err, "Failed to complete the upload")
-    return reply.status(outcome.status).send(outcome.body)
+    if (answer.kind === "done") return reply.send({ data: answer.data })
+    if (answer.kind === "completing") return completing(reply)
+    if (answer.kind === "failed") return sendInternalError(reply, req, answer.err, "Failed to complete the upload")
+    return reply.status(answer.status).send(answer.body)
   })
 
   app.post("/v1/uploads/large/abort", async (req, reply) => {
@@ -645,33 +282,6 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
     if (!userId) return reply
     const payload = readToken(req, reply, userId)
     if (!payload) return reply
-
-    // A completion that started (or ended) is never undone by an abort: a
-    // client that lost /complete's answer and gives up must not destroy the
-    // file the server is recording. Its slot is the completion's to free.
-    const held = await peek(req, payload.uploadId)
-    // Unknown (Redis did not answer): a completion may be running, so nothing is aborted; ask again later.
-    if (held?.kind === "unknown") {
-      return reply
-        .status(503)
-        .header("retry-after", String(IDEMPOTENCY_TIMING.retryAfterSec))
-        .header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
-        .send(busyBody)
-    }
-    if (held) {
-      const state = held.kind === "busy" ? "completing" : held.kind === "done" ? "completed" : "refused"
-      return reply.send({ data: { aborted: false, state } })
-    }
-
-    try {
-      await abortLargeUpload(payload.key, payload.uploadId)
-      return reply.send({ data: { aborted: true } })
-    } catch (err) {
-      // Best-effort: an upload already completed or aborted has nothing left to abort.
-      req.log.warn({ err }, "[large-upload] abort failed")
-      return reply.send({ data: { aborted: false } })
-    } finally {
-      await releaseLargeUploadSlot(userId, payload.key)
-    }
+    return abortLargeUploadRequest(req, reply, userId, payload)
   })
 }

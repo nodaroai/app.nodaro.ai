@@ -5546,7 +5546,7 @@ file size or checksum. Files uploaded before this change are not rewritten. A se
 **A file uploaded through the MCP upload tools is a Media file too.** The
 proxy PUT behind `prepare_*_upload` (`PUT /v1/upload-proxy/:token`) and the
 handoff page and widget behind `request_*_upload` (`POST
-/v1/upload-page/:token`) keep the file in the uploader's Media, as
+/v1/upload-page/send`) keep the file in the uploader's Media, as
 `POST /v1/upload` does: it is listed in their uploads (`GET /v1/library`),
 counts toward their storage, and gives that storage back when permanently
 deleted. Both answer
@@ -5578,6 +5578,101 @@ these refusals uses up the link. A refusal is answered at once, with
 `Connection: close`; what the client is still sending is then read and
 dropped for at most 4 MB or 5 seconds, after which the connection is cut, so
 a client should stop sending when it receives the answer.
+
+**The upload page's link and POST.** `request_*_upload` answers a link of
+the form `<base>/v1/upload-page/<kind>#<token>`. The token is in the
+address's fragment, which a browser never sends: `GET
+/v1/upload-page/image` (or `audio`, `video`) serves the page, whose script
+reads the token and posts the file as a multipart form to `POST
+/v1/upload-page/send` with the token in the `X-Upload-Link` header.
+The page sends no referrer (`Referrer-Policy: no-referrer`). The upload
+widgets' slots (`upload_*_widget`'s `uploads[].upload_url`) have the same
+form, and the widgets post the same way. A link or slot handed out before
+this form carries the token in the path (`/v1/upload-page/<token>`); its
+`GET` and `POST` keep working until it expires, one hour after it was made.
+A widget page a chat host kept from before this form posts to a new slot
+without its fragment (`POST /v1/upload-page/<kind>`) and is answered
+`410 widget_outdated` ("This upload widget is out of date. Ask the assistant
+to open the upload again."), before its body is read.
+
+A retry of the upload page's POST whose first answer was lost is answered
+with the file the link already stored, when it is the same file: a request
+to a used link whose declared length is the size the first upload sent (plus
+at most 1 KB of form) is read, and its bytes are compared with the digest the
+first upload recorded (as `POST /v1/upload` does with an `Idempotency-Key`).
+The same bytes get `200` with the same body and the header
+`Idempotent-Replayed: true`; nothing is stored or charged again. Another file,
+or a stored file recorded without a digest (one sent in parts), is
+`409 token_already_used`, as is any other request to a link with a recorded
+file. A link another request holds with no file recorded yet (its file still
+arriving, or a large upload being completed) is `409 upload_in_progress`
+(with `Retry-After`) instead: `token_already_used` always means a file is
+stored.
+
+**Large files through an upload link.** While the deployment sends large
+files through the large-upload lane on its own (`LARGE_UPLOAD_AUTO=on`;
+`large.thresholdBytes` in [the upload limits](#upload-limits)), the upload
+page and the upload widgets send a video or audio file over that threshold
+(or over its kind's direct limit, when that is lower) straight to storage in
+parts, through routes that take the link instead of a sign-in. Each takes a
+JSON body, so neither the link nor the upload's token is ever in an address:
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `POST /v1/upload-page/large/limits` | `{ link }` | What `GET /v1/uploads/limits` answers, and `link: { stored }`: whether the link already stored its file (left out when that cannot be read) |
+| `POST /v1/upload-page/large/start` | `{ link, filename, mimeType, sizeBytes }` | As `POST /v1/uploads/large/start`: `state: "open"` with `token`, `partSize`, `partUrls`, `received` |
+| `POST /v1/upload-page/large/parts` | `{ token }` | As `POST /v1/uploads/large/parts` |
+| `POST /v1/upload-page/large/complete` | `{ token }` | The link's own answer: `{ ok, url, bytes, mime, asset_id }` |
+| `POST /v1/upload-page/large/abort` | `{ token }` or `{ link }` | As `POST /v1/uploads/large/abort`. With `{ link }` (a Cancel pressed before the start answered), the link's open upload is given up; `{ aborted: false, state: "none" }` when it has none, `409 upload_in_progress` (and `Retry-After`) while a start is still opening it |
+
+The file is stored at the address and recorded under the Media id the link
+already announced. The link's kind decides what it takes (a video link a
+video, an audio link an audio file; an image link never takes this lane) and
+the checks are the lane's own: the types of the link's kind, up to 10 GB and
+30 minutes, the storage checked at start and reserved at completion, and the
+uploader's 12 open large uploads and 60 starts an hour (the uploader being
+the account that asked for the link). A start opens the link's one upload and
+marks the link used. A start sent again with the same file answers the same
+upload with the parts storage already holds (a reloaded page sends only the
+rest); one with another file replaces it, unless the open upload is being
+completed (`409 upload_completing`, and `Retry-After`): the replaced upload's
+completion is shut first, so it can no longer be joined. While that upload is open, a
+one-request POST takes the link over: the open upload is given up, and the
+POST's file is stored (one file, one record and one charge per link). Once a
+file is recorded, a start is `409 token_already_used` (a start carries no
+bytes, so it cannot be told to be the same file; `complete` asked again with
+the upload's token still answers the file). A start is refused with
+`409 upload_in_progress` (and `Retry-After`) while a one-request POST's body
+is arriving on the link, or holds it with no file recorded yet, and when
+another start changed the link's upload at the same moment. A start sent
+again with the same file resumes only an upload that still holds the link;
+otherwise it opens a new one in its place. An abort, and a completion refused for good (too
+long, unreadable), give the link back (never while a file is recorded for
+it); an aborted or replaced upload's completion is refused with
+`409 upload_ended` before anything is joined, as is a completion of any
+upload the link no longer belongs to; a repeated abort of it leaves the link
+(and its upload slot) with the upload that holds it now. When a completion
+joined an upload's parts and stopped before recording the file, a start with
+another file is refused with `409 upload_unfinished` and an abort answers
+`{ aborted: false, state: "unfinished" }`, both leaving it as it is; the same
+file sent again (or `complete` with the upload's token) finishes it. A
+one-request POST that would take such a link over is refused with
+`409 upload_unfinished` too. When a completion cannot record the file and
+gives its storage back, the link can take no other file (every upload on it
+is recorded under the one Media id it announced): the completion, and any
+later start or one-request POST on the link, answer `409 upload_link_spent`,
+and the link stays used; ask for a new link.
+When the server cannot read or write the link's state, a start, a complete,
+an abort or a one-request POST that would take over an open upload answers
+`503` with `Retry-After` and changes nothing it cannot put back; when it
+cannot tell whether a file is recorded, the link is left as it is for a
+later request to decide. An upload started while the link was valid may finish after it
+expires: `parts`, `complete` and `abort` take the upload's own token, good for
+its part addresses' life plus an hour (seven hours from the start), and the
+link stays this upload's for as long. A browser that reports no type for the
+file may send an empty `mimeType`: the type is then read from the file name. While the setting is off, or the lane is
+closed, a start is refused with `409 large_upload_unavailable` and the link
+takes only what one request carries.
 
 A link takes one upload at a time: a second request while a file is still
 arriving on it is refused with `409 upload_in_progress` (the link stays
