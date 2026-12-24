@@ -5698,8 +5698,22 @@ arriving on it is refused with `409 upload_in_progress` (the link stays
 usable once the first finishes or fails). An account can have at most 12
 uploads arriving on these two routes at once (the widget sends up to 10
 files together); one more is refused with `429 too_many_uploads`. When the
-server cannot count uploads in progress it refuses with
-`503 upload_unavailable` rather than take the file. The proxy PUT takes only
+server cannot count uploads in progress, or cannot read or claim the link's
+single use (each link takes one file), it refuses with
+`503 upload_unavailable` and `Retry-After: 2` rather than take the file. Each
+check gives up after two seconds and a claim with no answer takes up to two
+more to clear, so the answer comes within about four seconds (longer while the
+link is being handed over from a large upload left open). It refuses
+before the body is read when it can tell that early (a client still sending
+the body may then see the connection closed instead of the answer). Nothing is
+stored and no Media file is recorded, and the link stays usable: send the same
+request again after that many seconds. (Should the server stop before it can
+clear its own claim, the link answers as in use until it expires, and a new
+link is needed.) The upload page and widgets resend a one-request upload by
+themselves on this answer, or on a dropped connection once
+`POST /v1/upload-page/large/limits` says the link still holds no file (a file
+that did arrive is shown as uploaded and never stored twice): up to three
+sends in all within two minutes of the first. The proxy PUT takes only
 a body sent as a media type (`image/*`, `audio/*`, `video/*`) or
 `application/octet-stream`; any other `Content-Type` is refused with
 `415 unsupported_content_type` before the body is read. The upload page's

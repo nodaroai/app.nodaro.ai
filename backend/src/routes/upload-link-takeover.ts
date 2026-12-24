@@ -61,6 +61,8 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 export async function takeOverLinkFromLargeUpload(
   link: TokenPayload,
   log: FastifyBaseLogger,
+  /** The one-request upload's own mark value (lib/upload-link-mark.ts), written when the link is taken over. */
+  attempt: string = ONE_REQUEST_CLAIM,
   timing: { readonly pendingTtlMs: number } = CLAIM_TIMING,
 ): Promise<"taken" | "refused" | "unfinished" | "spent" | "unavailable"> {
   if (!link.assetId || !link.jti) return "refused"
@@ -86,7 +88,7 @@ export async function takeOverLinkFromLargeUpload(
       // A reservation an earlier upload left under the link's Media id goes first (as below), or the one-request
       // file could not be recorded under the id.
       if ((await reopenShutReservation(userId, link.assetId, log, "any")) !== "free") return "unavailable"
-      return (await moveUploadTokenClaimStrict(linkId, mark, ONE_REQUEST_CLAIM, ONE_REQUEST_MARK_TTL_MS)) ? "taken" : "refused"
+      return (await moveUploadTokenClaimStrict(linkId, mark, attempt, ONE_REQUEST_MARK_TTL_MS)) ? "taken" : "refused"
     }
     if (held.kind !== "open") return "refused"
     const named = verifyLargeUploadToken(held.token)
@@ -169,7 +171,7 @@ export async function takeOverLinkFromLargeUpload(
 
   let moved: boolean
   try {
-    moved = await moveUploadTokenClaimStrict(linkId, current, ONE_REQUEST_CLAIM, ONE_REQUEST_MARK_TTL_MS)
+    moved = await moveUploadTokenClaimStrict(linkId, current, attempt, ONE_REQUEST_MARK_TTL_MS)
   } catch (err) {
     log.warn(`[upload-link-large] the link's mark could not be moved: ${redisErrorMessage(err)}`)
     return "unavailable"

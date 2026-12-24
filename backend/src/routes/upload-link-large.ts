@@ -103,6 +103,7 @@ import { reopenShutReservation, releaseUnrecordedUpload } from "../lib/large-upl
 import { reopenUploadReservation } from "../lib/upload-storage-ledger.js"
 import { releaseLargeUploadSlot } from "../lib/large-upload-slots.js"
 import { isUploadLinkInFlight, uploadLinkId } from "../lib/token-upload-inflight.js"
+import { uploadLinkRedis } from "../lib/upload-link-mark.js"
 import { IDEMPOTENCY_EXPOSED_HEADERS, IDEMPOTENCY_TIMING, readKeyedUpload } from "../lib/upload-idempotency.js"
 import {
   answerLargeUploadParts,
@@ -589,7 +590,7 @@ export async function uploadLinkLargeRoutes(app: FastifyInstance, opts: UploadLi
     try {
       // A one-request upload arriving on the link right now: asked again once it has finished (its file, or its
       // refusal that leaves the link usable, then answers).
-      if (await isUploadLinkInFlight(uploadLinkId(parsed.data.link, linkId))) return retryLater(reply, 409, linkBusyBody)
+      if (await isUploadLinkInFlight(uploadLinkId(parsed.data.link, linkId), await uploadLinkRedis())) return retryLater(reply, 409, linkBusyBody)
 
       // The link's single-use mark, written with this start's own value and living as long as the upload's token
       // (an upload started within the link's hour may finish after it). Already set: by this lane (its open upload is

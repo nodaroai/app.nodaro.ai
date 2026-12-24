@@ -58,12 +58,17 @@ import {
   isUploadTokenClaimed,
   readUploadTokenClaim,
   releaseUploadToken,
+  sendUploadUnavailable,
+  setRetryAfter,
+  UPLOAD_UNAVAILABLE_BODY,
+  UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC,
   refuseFullStorageBeforeBytes,
   holdUploadLink,
   tokenUploadRefusalBody,
   type TokenPayload,
 } from "./upload-proxy.js"
 import { storeTokenUpload } from "../lib/upload-token-media.js"
+import { oneRequestAttempt } from "../lib/upload-link-mark.js"
 import { linkUploadClientScript } from "../lib/mcp/widgets/upload-client.js"
 import { isLargeUploadKind, largeUploadOrigin } from "../lib/large-upload-storage.js"
 import { uploadLimits, type UploadLimitsResponse } from "./upload-limits.js"
@@ -444,7 +449,6 @@ const unfinishedBody = {
 const spentBody = {
   error: { code: "upload_link_spent", message: "This upload link can no longer take a file. Ask the assistant for a new upload link." },
 }
-const unavailableBody = { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } }
 
 /**
  * The refusal for a link this request cannot take: `token_already_used` only when a file is recorded for it;
@@ -456,7 +460,7 @@ async function linkTakenAnswer(payload: TokenPayload): Promise<{ status: number;
 }
 
 function sendTaken(reply: FastifyReply, answer: { status: number; body: unknown; retryAfter?: number }) {
-  if (answer.retryAfter !== undefined) reply.header("retry-after", String(answer.retryAfter))
+  if (answer.retryAfter !== undefined) setRetryAfter(reply, answer.retryAfter)
   return reply.status(answer.status).send(answer.body)
 }
 
@@ -476,11 +480,19 @@ async function refuseHandoffBeforeBody(
   if (!payload || payload.purpose !== "handoff" || !payload.kind) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Link expired or invalid." } } }
   }
-  if (await isUploadTokenClaimed(payload)) {
+  let claimed: boolean
+  let mark: string | null = null
+  try {
+    claimed = await isUploadTokenClaimed(payload)
+    // A large upload left open on the link (a tab closed mid-upload): this request may take the link over.
+    if (claimed) mark = await readUploadTokenClaim(payload)
+  } catch {
+    // Redis does not answer: the claim after the body would refuse the same way, so the body is not read.
+    return { status: 503, body: UPLOAD_UNAVAILABLE_BODY, retryAfter: UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC }
+  }
+  if (claimed) {
     const replay = await replayCandidate(payload, contentLength)
     if (replay) return { replay }
-    // A large upload left open on the link (a tab closed mid-upload): this request may take the link over.
-    const mark = await readUploadTokenClaim(payload)
     const recorded = payload.assetId ? await readKeyedUpload(payload.userId, payload.assetId).catch(() => null) : null
     if (recorded !== null) return { status: 409, body: linkUsedBody }
     // A mark with no file: "in progress" while large uploads are offered; off, "used", as before.
@@ -561,7 +573,7 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
         const early = await refuseHandoffBeforeBody(token, req.headers["content-length"])
         if (early && "replay" in early) REPLAY_BY_REQUEST.set(req.raw, early.replay)
         else if (early) {
-          if (early.retryAfter !== undefined) reply.header("retry-after", String(early.retryAfter))
+          if (early.retryAfter !== undefined) setRetryAfter(reply, early.retryAfter)
           return refuseUploadRequest(req, reply, early.status, early.body)
         }
         // A resent file is compared, not stored: the storage check is the first upload's.
@@ -570,7 +582,10 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         }
         const busy = await holdUploadLink(token, req.raw, reply.raw)
-        if (busy) return refuseUploadRequest(req, reply, busy.status, busy.body)
+        if (busy) {
+          if (busy.retryAfter !== undefined) setRetryAfter(reply, busy.retryAfter)
+          return refuseUploadRequest(req, reply, busy.status, busy.body)
+        }
         // The upload's share of the process's upload memory
         // (lib/upload-buffer-budget.ts); a refusal leaves the link unused,
         // and its in-flight place is given back when the answer closes.
@@ -691,7 +706,8 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           // Read-only — the atomic claim stays where it is, and two simultaneous first
           // posts on one fresh link can still both remux (only one then stores).
           // (A link whose only claim is a large upload left open is not turned away: the claim below takes it over.)
-          const mark = await readUploadTokenClaim(payload)
+          const mark = await readUploadTokenClaim(payload).catch(() => undefined)
+          if (mark === undefined) return sendUploadUnavailable(reply)
           if (mark !== null && !isLargeUploadClaim(mark)) return sendTaken(reply, await linkTakenAnswer(payload))
           const faststart = await faststartVideoBuffer(finalBuffer, finalMime, { reserveCopy: reserveRemuxCopy(hold) })
           noteFaststartOutcome("upload-handoff", faststart.outcome, faststart.reason)
@@ -719,9 +735,17 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
         // a full storage gives the claim back below. A link whose only claim is
         // a large upload left open is taken over (that upload aborted), so a
         // tab closed mid-upload does not end the link for a smaller file.
-        if (!(await claimUploadToken(payload))) {
-          const takeover = await takeOverLinkFromLargeUpload(payload, req.log)
-          if (takeover === "unavailable") return reply.status(503).header("retry-after", "2").send(unavailableBody)
+        // A claim store that cannot answer refuses (503, retryable): nothing is stored on a link whose single use is unknown.
+        const attempt = oneRequestAttempt()
+        const claim = await claimUploadToken(payload, attempt)
+        if (claim === "unavailable") return sendUploadUnavailable(reply)
+        if (claim === "taken") {
+          const takeover = await takeOverLinkFromLargeUpload(payload, req.log, attempt)
+          if (takeover === "unavailable") {
+            // A mark move that timed out may have written this attempt's value: it is deleted again (only that value).
+            await releaseUploadToken(payload, attempt, req.log)
+            return sendUploadUnavailable(reply)
+          }
           if (takeover === "unfinished") return reply.status(409).send(unfinishedBody)
           if (takeover === "spent") return reply.status(409).send(spentBody)
           if (takeover !== "taken") return sendTaken(reply, await linkTakenAnswer(payload))
@@ -743,7 +767,7 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           mime: finalMime,
           filename: data.filename,
           sent,
-          releaseClaim: () => releaseUploadToken(payload),
+          releaseClaim: () => releaseUploadToken(payload, attempt, req.log),
           log: req.log,
         })
         return reply.status(outcome.status).send(outcome.body)

@@ -4127,8 +4127,22 @@ generation.
     offer no Retry, and the agent asks for a new link.
   - `429 too_many_uploads`: the user already has 12 uploads arriving at once
     (the widget sends up to 10 together).
-  - `503 upload_unavailable`: the server cannot count uploads in progress just
-    then; try again.
+  - `503 upload_unavailable` (with `Retry-After`): the server could not read
+    or claim the link's single use, or could not count uploads in progress.
+    Each such check gives up after two seconds, and a claim with no answer
+    takes up to two more to clear, so this answer comes within about four
+    seconds (longer while the link is being handed over from a large upload
+    left open). Nothing is stored and no Media file is
+    recorded. Send the same file again to the same link after that many
+    seconds: the link stays usable (should the server stop before it can
+    clear its own claim, the link answers as in use until it expires, and a
+    new link is needed). When this answer comes before the file is sent, a
+    browser usually sees only a dropped connection. The upload page and
+    widgets resend a one-request upload by themselves on this answer, or on
+    no answer at all once the server says the link still holds no file (a
+    file that did arrive is shown as uploaded and never stored twice): up to
+    three sends in all within two minutes of the first such answer, then
+    Retry.
   - `503 uploads_busy` (with `Retry-After`): the server is already holding as
     many uploads in memory as it allows; it can come while the file is still
     being sent. Send it again after that many seconds, on the same link.

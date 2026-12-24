@@ -27,6 +27,11 @@ import { UPLOAD_LINK_HEADER } from "../../upload-link-address.js"
  *     never going back, and held under 100 % until the server has the file;
  *     Cancel; and a Retry that sends the same file again to the same link.
  *
+ * A one-request upload answered 503 upload_unavailable with Retry-After (the
+ * link's state could not be read: nothing was stored), or not answered at all
+ * while the server's limits say the link holds no file, is sent again after its
+ * wait: three sends at most, within two minutes of the first such answer.
+ *
  * When storage cannot be reached from where the script runs (the first part
  * is refused before any is sent: the frame's own policy, or the bucket's
  * cross-origin rule), a file the one-request upload takes is sent that way
@@ -66,6 +71,8 @@ export function linkUploadClientScript(): string {
   /** The longest a Cancel by the link keeps asking (each ask waits at most ABORT_REQUEST_TIMEOUT_MS). */
   var ABORT_DEADLINE_MS = 30 * 1000;
   var ABORT_REQUEST_TIMEOUT_MS = 10 * 1000;
+  /** The longest the check of a link's limits after a lost one-request send may go unanswered. */
+  var LIMITS_CHECK_TIMEOUT_MS = 10 * 1000;
   /** How many times a start answered 503 with Retry-After is asked again (within the busy deadline). */
   var START_UNAVAILABLE_TRIES = 3;
   /** The longest one of the lane's JSON requests may go unanswered (a complete answers within about 100 s). */
@@ -209,30 +216,87 @@ export function linkUploadClientScript(): string {
     return job;
   }
 
+  /**
+   * The one-request upload: the file in one form POST. Sent again, after its wait, on a 503 upload_unavailable with
+   * Retry-After (the link's state could not be read: nothing was stored, the link stays usable), and on no answer at
+   * all (a refusal before the body is read usually reaches a browser that way) once the server's limits say the link
+   * still holds no file: a file that did land is reported as uploaded, never stored twice. After such a lost send, a
+   * resend told 409 upload_in_progress (the lost one still arriving) checks the limits again after its wait. At most
+   * START_UNAVAILABLE_TRIES sends in all, within START_BUSY_DEADLINE_MS of the first such answer; Cancel stops it at
+   * once, the check of the limits included (itself bounded by LIMITS_CHECK_TIMEOUT_MS). Any other refusal (another
+   * 503 included) is the answer.
+   */
   function sendDirect(link, file, job, onProgress) {
-    return new Promise(function (resolve) {
-      if (job.cancelled) return resolve(CANCELLED());
-      var fd = new FormData();
-      fd.append('file', file);
-      var xhr = new XMLHttpRequest();
-      job.track(xhr);
-      xhr.open('POST', link.base + '/send');
-      xhr.setRequestHeader(LINK_HEADER, link.token);
-      xhr.upload.onprogress = function (e) {
-        if (e.lengthComputable) onProgress(Math.min(file.size, e.loaded), file.size);
-      };
-      xhr.onload = function () {
-        job.untrack(xhr);
-        var body = null;
-        try { body = JSON.parse(xhr.responseText); } catch (_) {}
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve({ ok: true, url: body && body.url, assetId: body && typeof body.asset_id === 'string' ? body.asset_id : null });
-        } else resolve(finalIfSpent(errorOf(xhr.status, body)));
-      };
-      xhr.onerror = xhr.ontimeout = function () { job.untrack(xhr); resolve(failure('Network error. Please try again.', { lost: true })); };
-      xhr.onabort = function () { job.untrack(xhr); resolve(CANCELLED()); };
-      xhr.send(fd);
-    });
+    var sends = 0;
+    var until = 0;
+    var afterLost = false;
+    var network = function () { return failure('Network error. Please try again.', { lost: true }); };
+    /** Whether one more send fits after waiting waitMs. */
+    function mayResend(waitMs) {
+      if (!until) until = Date.now() + START_BUSY_DEADLINE_MS;
+      return sends < START_UNAVAILABLE_TRIES && Date.now() + waitMs <= until;
+    }
+    /**
+     * After waitMs, the link's limits: the file reported as uploaded when stored, sent again (after resendAfterMs)
+     * when not, else orElse().
+     */
+    function checkThenResend(waitMs, orElse, resendAfterMs) {
+      return sleep(waitMs, job).then(function () {
+        if (job.cancelled) return CANCELLED();
+        return post(link, '/large/limits', { link: link.token }, job, LIMITS_CHECK_TIMEOUT_MS).then(function (r) {
+          if (job.cancelled) return CANCELLED();
+          var state = !r.lost && r.status === 200 && r.body && r.body.data && r.body.data.link;
+          if (state && state.stored === true) {
+            return failure('A file was already uploaded through this link.', { code: 'token_already_used', alreadyStored: true });
+          }
+          if (!(state && state.stored === false)) return orElse();
+          return resendAfterMs ? sleep(resendAfterMs, job).then(once) : once();
+        });
+      });
+    }
+    function lost() {
+      if (job.cancelled) return Promise.resolve(CANCELLED());
+      if (!mayResend(2000)) return Promise.resolve(network());
+      afterLost = true;
+      return checkThenResend(0, network, 2000);
+    }
+    function once() {
+      return new Promise(function (resolve) {
+        if (job.cancelled) return resolve(CANCELLED());
+        sends++;
+        var fd = new FormData();
+        fd.append('file', file);
+        var xhr = new XMLHttpRequest();
+        job.track(xhr);
+        xhr.open('POST', link.base + '/send');
+        xhr.setRequestHeader(LINK_HEADER, link.token);
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable) onProgress(Math.min(file.size, e.loaded), file.size);
+        };
+        xhr.onload = function () {
+          job.untrack(xhr);
+          var body = null;
+          try { body = JSON.parse(xhr.responseText); } catch (_) {}
+          if (xhr.status >= 200 && xhr.status < 300) {
+            return resolve({ ok: true, url: body && body.url, assetId: body && typeof body.asset_id === 'string' ? body.asset_id : null });
+          }
+          var ra = Number(xhr.getResponseHeader('Retry-After'));
+          var code = body && body.error && body.error.code;
+          if (xhr.status === 503 && code === 'upload_unavailable' && ra > 0 && mayResend(ra * 1000)) {
+            return resolve(sleep(ra * 1000, job).then(once));
+          }
+          if (afterLost && xhr.status === 409 && code === 'upload_in_progress' && mayResend(ra > 0 ? ra * 1000 : BUSY_WAIT_MS)) {
+            var refused = errorOf(xhr.status, body);
+            return resolve(checkThenResend(ra > 0 ? ra * 1000 : BUSY_WAIT_MS, function () { return refused; }));
+          }
+          resolve(finalIfSpent(errorOf(xhr.status, body)));
+        };
+        xhr.onerror = xhr.ontimeout = function () { job.untrack(xhr); resolve(lost()); };
+        xhr.onabort = function () { job.untrack(xhr); resolve(CANCELLED()); };
+        xhr.send(fd);
+      });
+    }
+    return once();
   }
 
   /** One part's PUT. Resolves { ok } or { ok: false, unreachable } (no answer at all: refused before it left, or the network). */

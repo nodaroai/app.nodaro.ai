@@ -678,6 +678,149 @@ describe("sending in one request", () => {
     expect(await sending.done).toMatchObject({ ok: false, refused: true, limitBytes: 2 * MIB })
     expect(sent).toEqual([])
   })
+
+  const UNAVAILABLE = { status: 503, body: { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } }, headers: { "Retry-After": "2" } }
+
+  it("a 503 with Retry-After (nothing stored) is sent again after its wait, the same file to the same link", async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    answer = () => (++calls === 1 ? UNAVAILABLE : { status: 200, body: { ok: true, url: "https://cdn.test/a", asset_id: ASSET } })
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(await done).toEqual({ ok: true, url: "https://cdn.test/a", assetId: ASSET })
+    expect(sent).toHaveLength(2)
+    expect(sent.every((r) => r.url === "https://up.test/v1/upload-page/send" && r.headers[UPLOAD_LINK_HEADER] === LINK)).toBe(true)
+    expect(sent[1]!.body).toBeInstanceOf(FormData)
+  })
+
+  it("a 503 that keeps coming is asked a few times, then reported (Retry can take it up)", async () => {
+    vi.useFakeTimers()
+    answer = () => UNAVAILABLE
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(10_000)
+    const result = await done
+    expect(result).toMatchObject({ ok: false, code: "upload_unavailable" })
+    expect(result.final).toBeUndefined()
+    expect(sent).toHaveLength(3)
+  })
+
+  it("another 503 (the server's upload memory full) is the answer, not sent again by this path", async () => {
+    answer = () => ({ status: 503, body: { error: { code: "uploads_busy", message: "busy" } }, headers: { "Retry-After": "2" } })
+    const client = loadClient()
+    const result = await client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    expect(result).toMatchObject({ ok: false, code: "uploads_busy" })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("the retry deadline starts at the first 503, not before a slow first send", async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    // The first send takes longer than the whole busy deadline before it is answered.
+    answer = () => (++calls === 1 ? new Promise((r) => setTimeout(() => r(UNAVAILABLE), 3 * 60 * 1000)) : { status: 200, body: { ok: true, url: "https://cdn.test/a", asset_id: ASSET } })
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 2_500)
+    expect(await done).toMatchObject({ ok: true })
+    expect(sent).toHaveLength(2)
+  })
+
+  const sendsTo = (url: string) => sent.filter((r) => r.url === url).length
+  const SEND = "https://up.test/v1/upload-page/send"
+  const LIMITS = "https://up.test/v1/upload-page/large/limits"
+  const stored = (yes: boolean) => ({ status: 200, body: { data: { ...limits(null), link: { stored: yes } } } })
+
+  it("no answer at all (a refusal before the body is read) is sent again once the limits say the link holds no file", async () => {
+    vi.useFakeTimers()
+    let sends = 0
+    answer = (req) => (req.url === LIMITS ? stored(false) : ++sends === 1 ? "error" : { status: 200, body: { ok: true, url: "https://cdn.test/a", asset_id: ASSET } })
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(await done).toEqual({ ok: true, url: "https://cdn.test/a", assetId: ASSET })
+    expect(sendsTo(SEND)).toBe(2)
+    expect(sendsTo(LIMITS)).toBe(1)
+  })
+
+  it("no answer, and the limits say a file landed: reported as uploaded, never stored twice", async () => {
+    answer = (req) => (req.url === LIMITS ? stored(true) : "error")
+    const client = loadClient()
+    const result = await client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    expect(result).toMatchObject({ ok: false, alreadyStored: true })
+    expect(sendsTo(SEND)).toBe(1)
+  })
+
+  it("Cancel while the limits are checked after a lost send ends at once, and that check is bounded", async () => {
+    vi.useFakeTimers()
+    answer = (req) => (req.url === LIMITS ? "hang" : "error")
+    const client = loadClient()
+    const sending = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sendsTo(LIMITS)).toBe(1)
+    sending.cancel()
+    expect(await sending.done).toMatchObject({ ok: false, cancelled: true })
+    // Without Cancel, an unanswered check ends after its own timeout as a network error, nothing sent again.
+    const again = loadClient().send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB })
+    await vi.advanceTimersByTimeAsync(10_500)
+    expect(await again.done).toMatchObject({ ok: false, lost: true })
+    expect(sendsTo(SEND)).toBe(2)
+  })
+
+  it("a resend after a lost send told the link is in progress checks again after its wait: a file that landed meanwhile is reported as uploaded", async () => {
+    vi.useFakeTimers()
+    let checks = 0
+    answer = (req) => {
+      if (req.url === LIMITS) return stored(++checks > 1)
+      return sendsTo(SEND) === 1 ? "error" : { status: 409, body: { error: { code: "upload_in_progress", message: "busy" } }, headers: { "Retry-After": "2" } }
+    }
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await done).toMatchObject({ ok: false, alreadyStored: true })
+    expect(sendsTo(SEND)).toBe(2)
+    expect(sendsTo(LIMITS)).toBeGreaterThanOrEqual(2)
+  })
+
+  it("no answer, and the limits cannot be read: a network error, not sent again", async () => {
+    answer = (req) => (req.url === LIMITS ? "error" : "error")
+    const client = loadClient()
+    const result = await client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    expect(result).toMatchObject({ ok: false, lost: true })
+    expect(sendsTo(SEND)).toBe(1)
+  })
+
+  it("no answer every time: three sends at most, then a network error", async () => {
+    vi.useFakeTimers()
+    answer = (req) => (req.url === LIMITS ? stored(false) : "error")
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await done).toMatchObject({ ok: false, lost: true })
+    expect(sendsTo(SEND)).toBe(3)
+  })
+
+  it("a 503 without Retry-After is the answer, not sent again", async () => {
+    answer = () => ({ status: 503, body: UNAVAILABLE.body })
+    const client = loadClient()
+    const result = await client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    expect(result).toMatchObject({ ok: false, code: "upload_unavailable" })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("Cancel during the wait after a 503 sends nothing more", async () => {
+    vi.useFakeTimers()
+    answer = () => UNAVAILABLE
+    const client = loadClient()
+    const sending = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB })
+    await vi.advanceTimersByTimeAsync(500)
+    sending.cancel()
+    expect(await sending.done).toMatchObject({ ok: false, cancelled: true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(sent).toHaveLength(1)
+  })
 })
 
 describe("what the tab keeps", () => {

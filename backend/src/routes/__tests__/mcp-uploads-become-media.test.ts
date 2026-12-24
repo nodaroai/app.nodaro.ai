@@ -40,6 +40,16 @@ const db = vi.hoisted(() => ({
   inflight: new Map<string, Map<string, number>>(),
   /** Make every in-flight script call fail (Redis unavailable). */
   evalFails: false,
+  /** Make the link's single-use claim (`SET NX`) answer an error, everything else still answering. */
+  setFails: false,
+  /** Make giving a link's claim back answer an error. */
+  releaseFails: false,
+  /** Make the next claim write its value and then time out (applied, its reply never came). */
+  setAppliesThenTimesOut: false,
+  /** Make the onRequest check of the link's mark answer an error. */
+  existsFails: false,
+  /** Make the next in-flight take apply and then time out (its reply never came). */
+  takeAppliesThenTimesOut: false,
   /** Delay the in-flight take by this many ms (a slow Redis round trip). */
   takeDelayMs: 0,
 }))
@@ -59,6 +69,19 @@ vi.mock("../../lib/storage.js", () => ({
   withObjectAcl: <T>(x: T) => x,
   uploadBufferToR2: vi.fn(),
 }))
+// The handoff's takeover of a link a large upload holds, replaced for one call where a test says so.
+const takeoverOnce = vi.hoisted(() => ({ next: null as null | ((...args: unknown[]) => Promise<string>) }))
+vi.mock("../upload-link-takeover.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../upload-link-takeover.js")>()
+  return {
+    ...real,
+    takeOverLinkFromLargeUpload: vi.fn(async (...args: Parameters<typeof real.takeOverLinkFromLargeUpload>) => {
+      const once = takeoverOnce.next
+      takeoverOnce.next = null
+      return once ? once(...args) : real.takeOverLinkFromLargeUpload(...args)
+    }),
+  }
+})
 // A one-request upload on a free link asks the large-upload release to remove a reservation an earlier large upload
 // left under the link's Media id (spied here; its own behaviour is covered in large-upload.test.ts).
 const reopenShutReservation = vi.hoisted(() => vi.fn(async () => "free" as const))
@@ -72,11 +95,21 @@ vi.mock("../../lib/storage-delete.js", () => ({
 vi.mock("../../lib/queue.js", () => ({
   redis: {
     set: vi.fn(async (key: string, value: string) => {
+      if (db.setFails) throw new Error("redis unavailable")
+      if (db.setAppliesThenTimesOut) {
+        db.setAppliesThenTimesOut = false
+        db.redis.set(key, value)
+        throw new Error("Command timed out")
+      }
       if (db.redis.has(key)) return null
       db.redis.set(key, value)
       return "OK"
     }),
-    exists: vi.fn(async (key: string) => (db.redis.has(key) ? 1 : 0)),
+    exists: vi.fn(async (key: string) => {
+      if (db.existsFails) throw new Error("Command timed out")
+      return db.redis.has(key) ? 1 : 0
+    }),
+    get: vi.fn(async (key: string) => db.redis.get(key) ?? null),
     del: vi.fn(async (key: string) => (db.redis.delete(key) ? 1 : 0)),
     // A twin of the two in-flight scripts (lib/token-upload-inflight.ts), told apart by the
     // module's own exported scripts. The scripts themselves run against a real Redis in
@@ -86,6 +119,7 @@ vi.mock("../../lib/queue.js", () => ({
       // The link's mark given back only while it is still the given value (lib/large-upload-claim.ts).
       const claim = await import("../../lib/large-upload-claim.js")
       if (script === claim.RELEASE_CLAIM_LUA) {
+        if (db.releaseFails) throw new Error("redis unavailable")
         if (db.redis.get(lockKey) !== setKey) return 0
         db.redis.delete(lockKey)
         return 1
@@ -102,6 +136,10 @@ vi.mock("../../lib/queue.js", () => ({
         if (set.size >= max) return 2
         db.locks.set(lockKey, { member, exp: now + ttl })
         set.set(member, exp)
+        if (db.takeAppliesThenTimesOut) {
+          db.takeAppliesThenTimesOut = false
+          throw new Error("Command timed out")
+        }
         return 0
       }
       if (script !== scripts.RELEASE_INFLIGHT_UPLOAD_LUA) throw new Error("unknown script")
@@ -289,6 +327,12 @@ describe("MCP uploads become the person's Media files", () => {
     db.locks.clear()
     db.inflight.clear()
     db.evalFails = false
+    db.setFails = false
+    db.releaseFails = false
+    db.setAppliesThenTimesOut = false
+    db.existsFails = false
+    db.takeAppliesThenTimesOut = false
+    takeoverOnce.next = null
     db.takeDelayMs = 0
   })
 
@@ -647,6 +691,156 @@ describe("MCP uploads become the person's Media files", () => {
     expect(replay.json()).toMatchObject({ error: { code: "token_already_used" } })
     expect(db.assets).toHaveLength(1)
     expect(db.used).toBe(PNG.length)
+  })
+
+  it("a claim store that answers an error refuses both lanes retryably (503 with Retry-After): nothing stored, no Media row, the same link uploads once it answers", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    try {
+      for (const auto of ["on", "off"] as const) {
+        config.LARGE_UPLOAD_AUTO = auto
+        db.assets.length = 0
+        db.puts.length = 0
+        db.used = 0
+        // The PUT minted by prepare_*_upload.
+        const proxy = await preparePng()
+        db.setFails = true
+        const refused = await put(proxy.upload_url)
+        expect(refused.statusCode).toBe(503)
+        expect(refused.json()).toEqual({ error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } })
+        expect(refused.headers["retry-after"]).toBe("2")
+        // The page's POST, from a widget on another origin: its Retry-After is readable there.
+        const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+        const refusedPage = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+        expect(refusedPage.statusCode).toBe(503)
+        expect(refusedPage.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+        expect(refusedPage.headers["retry-after"]).toBe("2")
+        expect(String(refusedPage.headers["access-control-expose-headers"])).toContain("Retry-After")
+        expect(db.puts).toEqual([])
+        expect(db.assets).toEqual([])
+        expect(db.used).toBe(0)
+        expect(db.reserveCalls).toBe(0)
+
+        // The same links, once the store answers (the link was not left busy or spent).
+        db.setFails = false
+        const ok = await put(proxy.upload_url)
+        expect(ok.statusCode).toBe(200)
+        expect(ok.json()).toMatchObject({ asset_id: proxy.asset_id })
+        const okPage = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+        expect(okPage.statusCode).toBe(200)
+        expect(okPage.json()).toMatchObject({ asset_id: page.asset_id })
+        expect(db.assets.map((a) => a.id).sort()).toEqual([proxy.asset_id, page.asset_id].sort())
+        db.reserveCalls = 0
+      }
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the link's in-flight hold that cannot be read refuses with Retry-After too", async () => {
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    db.evalFails = true
+    const res = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+    expect(res.headers["retry-after"]).toBe("2")
+    expect(db.assets).toEqual([])
+  })
+
+  it("a claim that timed out with its write applied removes its own mark: refused retryably, and the link takes the next upload", async () => {
+    const minted = await preparePng()
+    db.setAppliesThenTimesOut = true
+    const refused = await put(minted.upload_url)
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    expect(db.redis.size).toBe(0)
+    expect(db.puts).toEqual([])
+    const ok = await put(minted.upload_url)
+    expect(ok.statusCode).toBe(200)
+    expect(db.assets).toHaveLength(1)
+  })
+
+  it("a takeover whose mark move was applied and then timed out: 503, and this attempt's value is deleted again, so the link takes the next upload", async () => {
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+    const key = `upload:jti:${verifyUploadToken(tokenOf(page.upload_page_url))!.jti}`
+    db.redis.set(key, "large:left-open")
+    takeoverOnce.next = async (_link, _log, attempt) => {
+      // The move landed (the large upload was already aborted and settled), and its reply never came.
+      db.redis.set(key, String(attempt))
+      return "unavailable"
+    }
+    const refused = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    expect(db.redis.has(key)).toBe(false)
+    const ok = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json()).toMatchObject({ asset_id: page.asset_id })
+  })
+
+  it("an in-flight take that was applied and then timed out: 503, the link's lock and the account's place given back, and the same link uploads", async () => {
+    const minted = await preparePng()
+    db.takeAppliesThenTimesOut = true
+    const refused = await put(minted.upload_url)
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    await new Promise((r) => setTimeout(r, 0))
+    expect([...db.locks.keys()]).toEqual([])
+    expect([...db.inflight.values()].every((set) => set.size === 0)).toBe(true)
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
+  })
+
+  it("another attempt's mark on the link is taken (both lanes)", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "off"
+    try {
+      const minted = await preparePng()
+      const proxyJti = verifyUploadToken(minted.upload_url.slice(minted.upload_url.lastIndexOf("/") + 1))!.jti
+      db.redis.set(`upload:jti:${proxyJti}`, "1:another")
+      expect((await put(minted.upload_url)).json()).toMatchObject({ error: { code: "token_already_used" } })
+      const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      db.redis.set(`upload:jti:${verifyUploadToken(tokenOf(page.upload_page_url))!.jti}`, "1:another")
+      const res = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.json()).toMatchObject({ error: { code: "token_already_used" } })
+      expect(db.assets).toEqual([])
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("a link whose mark cannot be read before the body is refused retryably before any byte is stored (both lanes)", async () => {
+    const minted = await preparePng()
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    db.existsFails = true
+    for (const res of [
+      await put(minted.upload_url),
+      await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") }),
+    ]) {
+      expect(res.statusCode).toBe(503)
+      expect(res.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+      expect(res.headers["retry-after"]).toBe("2")
+      expect(String(res.headers["access-control-expose-headers"])).toContain("Retry-After")
+    }
+    expect(db.puts).toEqual([])
+    db.existsFails = false
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
+  })
+
+  it("a failed write whose own mark cannot be given back at once still answers the failure, and the mark is deleted on the second try", async () => {
+    const minted = await preparePng()
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      db.failNextPut = true
+      db.releaseFails = true
+      expect((await put(minted.upload_url)).statusCode).toBe(502)
+      expect(db.used).toBe(0)
+      db.releaseFails = false
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(db.redis.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+    // The same link takes the file now.
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
   })
 
   it("a failed write gives back the reservation and the link", async () => {

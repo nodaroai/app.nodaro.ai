@@ -86,27 +86,42 @@ export type InflightOutcome =
   | { readonly taken: false; readonly reason: "link_busy" | "too_many" }
 
 /**
- * Take the link's lock and one of the account's in-flight places. Throws when
- * Redis cannot answer — the caller refuses the upload.
+ * Take the link's lock and one of the account's in-flight places on `client`
+ * (the upload link's bounded connection, lib/upload-link-mark.ts). Throws when
+ * Redis cannot answer — the caller refuses the upload — after this request's
+ * own entries are given back in case the take was applied anyway: on `client`
+ * (after the take, on the same connection) and on `releaseClient`. The hold's
+ * release goes on `releaseClient`, the shared queueing connection, which
+ * applies it once Redis answers: giving back this request's own entries is
+ * safe however late it lands.
  */
 export async function takeInflightUpload(
   userId: string,
   link: string,
   now: number = Date.now(),
   client: InflightClient = redis as unknown as InflightClient,
+  releaseClient: InflightClient = redis as unknown as InflightClient,
 ): Promise<InflightOutcome> {
   const member = randomUUID()
   const keys = [inflightLinkKey(link), inflightUploadsKey(userId)] as const
-  const answer = await client.eval(
-    TAKE_INFLIGHT_UPLOAD_LUA,
-    2,
-    ...keys,
-    String(now),
-    String(now + INFLIGHT_UPLOAD_TTL_MS),
-    member,
-    String(MAX_INFLIGHT_TOKEN_UPLOADS),
-    String(INFLIGHT_UPLOAD_TTL_MS),
-  )
+  const giveBack = async (on: InflightClient) => on.eval(RELEASE_INFLIGHT_UPLOAD_LUA, 2, ...keys, member)
+  let answer: unknown
+  try {
+    answer = await client.eval(
+      TAKE_INFLIGHT_UPLOAD_LUA,
+      2,
+      ...keys,
+      String(now),
+      String(now + INFLIGHT_UPLOAD_TTL_MS),
+      member,
+      String(MAX_INFLIGHT_TOKEN_UPLOADS),
+      String(INFLIGHT_UPLOAD_TTL_MS),
+    )
+  } catch (err) {
+    void giveBack(client).catch(() => undefined)
+    void giveBack(releaseClient).catch(() => undefined)
+    throw err
+  }
   if (answer === 1) return { taken: false, reason: "link_busy" }
   if (answer === 2) return { taken: false, reason: "too_many" }
   if (answer !== 0) throw new Error(`token-upload in-flight: unexpected answer ${String(answer)}`)
@@ -116,7 +131,7 @@ export async function takeInflightUpload(
     release: async () => {
       if (released) return
       released = true
-      await client.eval(RELEASE_INFLIGHT_UPLOAD_LUA, 2, ...keys, member).catch((err: unknown) => {
+      await giveBack(releaseClient).catch((err: unknown) => {
         // An entry not given back expires on its own (INFLIGHT_UPLOAD_TTL_MS).
         console.error("[upload-token] could not release an in-flight upload:", err)
       })

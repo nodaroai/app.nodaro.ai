@@ -4354,7 +4354,7 @@ describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
     const payload = verifyLargeUploadToken(token)!
     vi.mocked(abortLargeUpload).mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 200)))
     const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
-    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log, { pendingTtlMs: 40 })).toBe("refused")
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log, "1", { pendingTtlMs: 40 })).toBe("refused")
     expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
     expect(store.redis.has(`upload:large:complete:${payload.uploadId}`)).toBe(false)
     expect(releaseLargeUploadSlot).not.toHaveBeenCalled()
@@ -4364,7 +4364,7 @@ describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
     const { token } = (await linkStart()).json() as { token: string }
     const payload = verifyLargeUploadToken(token)!
     const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never
-    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log, { pendingTtlMs: 0 })).toBe("unavailable")
+    expect(await takeOverLinkFromLargeUpload(verifyLinkToken(link())!, log, "1", { pendingTtlMs: 0 })).toBe("unavailable")
     expect(abortLargeUpload).not.toHaveBeenCalled()
     expect(store.redis.get("upload:jti:link-jti-1")).toBe(payload.linkClaim)
     expect(store.redis.has(`upload:large:complete:${payload.uploadId}`)).toBe(false)
@@ -4576,12 +4576,15 @@ describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
     expect(store.redis.get("upload:jti:link-jti-1")).toBe("1")
   })
 
-  it("the one-request upload's give-back deletes only its own mark, never a large upload's", async () => {
+  it("the one-request upload's give-back deletes only its own attempt's mark, never a large upload's or another attempt's", async () => {
     store.redis.set("upload:jti:link-jti-1", "large:someone")
-    await releaseUploadToken(verifyLinkToken(link())!)
+    await releaseUploadToken(verifyLinkToken(link())!, "1:mine")
     expect(store.redis.get("upload:jti:link-jti-1")).toBe("large:someone")
-    store.redis.set("upload:jti:link-jti-1", "1")
-    await releaseUploadToken(verifyLinkToken(link())!)
+    store.redis.set("upload:jti:link-jti-1", "1:another")
+    await releaseUploadToken(verifyLinkToken(link())!, "1:mine")
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe("1:another")
+    store.redis.set("upload:jti:link-jti-1", "1:mine")
+    await releaseUploadToken(verifyLinkToken(link())!, "1:mine")
     expect(claimed()).toBe(false)
   })
 
