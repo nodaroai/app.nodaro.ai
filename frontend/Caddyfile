@@ -225,6 +225,22 @@
 		}
 	}
 
+	# Shared Video to Prompt links sometimes point to the app host. Send them
+	# directly to the public tool before the editor can render its 404 page.
+	map {host} {video_prompt_origin} {
+		app.nodaro.ai https://nodaro.ai
+		next.app.nodaro.ai https://next.nodaro.ai
+		default ""
+	}
+	@video_prompt_link {
+		method GET HEAD
+		path_regexp video_prompt ^(/(?:de|es|he|ja|ko|pt-BR))?/video-to-prompt/?$
+		expression `{video_prompt_origin} != ""`
+	}
+	handle @video_prompt_link {
+		redir {video_prompt_origin}{re.video_prompt.1}/video-analysis{?query} 301
+	}
+
 	# BEGIN GENERATED: page homes (tools/gen-route-homes.mjs from frontend/src/route-homes.json)
 	# A page of the app moved to its own host: a top-level visit to a moved page on a
 	# host named in LEGACY_UI_HOSTS answers one redirect to the same path and query on
