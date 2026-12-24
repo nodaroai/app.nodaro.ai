@@ -17,6 +17,7 @@ import { supabase } from "../../../lib/supabase.js"
 import { isModelDenied } from "../../../lib/surface-deny.js"
 import { makerLogoUrls } from "../../../lib/maker-logos.js"
 import { chargedCredits, getChargedPriceTable, type ChargedPriceTable } from "../credits.js"
+import { signupGrantsEnabled } from "../free-grant-scope.js"
 import { readBillingPlans, type BillingPlans } from "../plans.js"
 import { readPricingPageContent, type PricingPageContent, type StoredPricingPageContent } from "./content.js"
 import { comparisonOf } from "./comparison.js"
@@ -172,7 +173,11 @@ export function forgetPricingPage(): void {
 
 /** The public answer, built at most once a minute per process. A failure is never kept. */
 export async function readPricingPage(now: number = Date.now()): Promise<PricingPageRead> {
-  if (memo && now - memo.at < PRICING_PAGE_CACHE_MS) return { ok: true, page: memo.page }
+  const hit = memo
+  if (hit && now - hit.at < PRICING_PAGE_CACHE_MS) {
+    // The last full grant or the start of a new month can change the offer before prices expire.
+    if ((hit.page.freePlan !== null) === await signupGrantsEnabled()) return { ok: true, page: hit.page }
+  }
   if (building) return building
   const started = generation
   const run = (async (): Promise<PricingPageRead> => {

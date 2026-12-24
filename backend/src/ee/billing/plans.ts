@@ -50,6 +50,7 @@ import { LOAD_CURRENCY, MAX_LOAD_USD, type LoadRateAnchor } from "./load-rate.js
 import { MIN_PURCHASE_USD, PACKS_ON_SALE } from "./packs-on-sale.js"
 import { lastMirroredEnforced } from "../../lib/concurrency-lanes/sizes.js"
 import { cloudPlanSizes } from "../concurrency-lanes/plan-sizes.js"
+import { signupGrantsEnabled } from "./free-grant-scope.js"
 import { freePlanVideoLimits } from "../lib/free-plan-video-limits.js"
 import type { FreeVideoLimits } from "./free-video-limits.js"
 
@@ -227,10 +228,10 @@ export async function readBillingPlans(): Promise<BillingPlansResult> {
  * re-read). Never written into the cached snapshot. Copies.
  */
 async function withFreeVideoLimits(plans: BillingPlans): Promise<BillingPlans> {
-  const limits = await freePlanVideoLimits()
+  const [limits, enabled] = await Promise.all([freePlanVideoLimits(), signupGrantsEnabled()])
   return {
     ...plans,
-    data: plans.data.map((plan) => (plan.id === FREE_PLAN ? { ...plan, freeVideoLimits: limits } : plan)),
+    data: plans.data.map((plan) => (plan.id === FREE_PLAN ? { ...plan, signupCredits: enabled ? plan.signupCredits : null, freeVideoLimits: limits } : plan)),
   }
 }
 

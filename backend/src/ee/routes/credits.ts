@@ -31,6 +31,7 @@ import { callerKeyHash } from "../../routes/oauth-register.js"
 import { config } from "../../lib/config.js"
 import { firstHeaderValue } from "../../lib/request-helpers.js"
 import {
+  activateSignupGrant,
   fallbackClaimDue,
   isForeignOrigin,
   readClaimSignal,
@@ -40,9 +41,10 @@ import {
   runSignupGrantClaim,
   type FreeGrantState,
 } from "../billing/signup-grant.js"
-import { withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
+import { countPurchases, withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
+import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
@@ -86,6 +88,12 @@ async function settleFreeGrant(
   try {
     const grant = await readFreeGrant(userId)
     if (!grant) return undefined
+    // Settlement may have happened while signup credits were paused. The payment
+    // webhook is idempotent, so resume from its durable record on the next read.
+    if (grant.state === "withheld" && (await countPurchases(userId, req.log)) > 0) {
+      const result = await activateSignupGrant(userId, "Free signup grant (activated by first purchase)")
+      return { state: result.state, moved: result.activated }
+    }
     if (grant.state !== "unclaimed") return { state: grant.state, moved: false }
     const origin = firstHeaderValue(req.headers.origin)
     const foreign = isForeignOrigin({
@@ -313,7 +321,11 @@ export async function creditsRoutes(app: FastifyInstance) {
     // cannot differ and a unit change reaches the next read.
     const cached = externalWalletActive() ? null : getCachedBalance(userId)
     if (cached) {
-      return { data: withBalanceDisplay(cached as UserBalance, userId) }
+      const previous = cached as UserBalance
+      if (!previous.freeGrantState && !previous.welcomeOffer || await signupGrantsEnabled()) {
+        return { data: withBalanceDisplay(previous, userId) }
+      }
+      invalidateBalanceCache(userId)
     }
 
     try {
@@ -337,9 +349,10 @@ export async function creditsRoutes(app: FastifyInstance) {
       // immediately for any other origin (settleFreeGrant).
       // Arrives with no fingerprints; the policy scores what it has.
       // Best-effort end to end: nothing here may break a balance read.
-      const grant = dep ? undefined : await settleFreeGrant(userId, req)
+      const grantsEnabled = !dep && await signupGrantsEnabled()
+      const grant = !grantsEnabled ? undefined : await settleFreeGrant(userId, req)
       if (grant?.moved) balance = await CreditsService.getBalance(userId)
-      const welcomeOffer = dep ? null : await welcomeOfferForBalance(userId)
+      const welcomeOffer = !grantsEnabled ? null : await welcomeOfferForBalance(userId)
       // Withheld only because the claim showed no browser and no device: the
       // one hint the client may show ("free credits need a regular browser"),
       // because a reload in one judges the account again. Never a rule name.
@@ -367,7 +380,7 @@ export async function creditsRoutes(app: FastifyInstance) {
         ...(freeGrantNotice ? { freeGrantNotice } : {}),
         ...(welcomeOffer ? { welcomeOffer } : {}),
         ...(offers ? { analysisOffers: offers } : {}),
-        ...(firstRemakeOffer ? { firstRemakeOffer } : {}),
+        ...(firstRemakeOffer && (grantsEnabled || firstRemakeOffer.status !== "needs_claim") ? { firstRemakeOffer } : {}),
         ...(firstGenerationAt !== undefined ? { firstGenerationAt } : {}),
       }
 

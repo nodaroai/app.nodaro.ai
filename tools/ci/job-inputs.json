@@ -379,6 +379,7 @@
         "backend/src/ee/billing/seedance2-ref-video-quote.ts",
         "backend/src/ee/billing/seedream-5-5-pricing.ts",
         "backend/src/ee/billing/service-margin.ts",
+        "backend/src/ee/billing/signup-credit-budget.ts",
         "backend/src/ee/billing/signup-gate-seam.ts",
         "backend/src/ee/billing/signup-grant-policy.ts",
         "backend/src/ee/billing/signup-grant.ts",

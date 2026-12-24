@@ -36,6 +36,11 @@ const { mockFrom, mockRpc, mockUpsert, mockLogTransaction, mockInvalidate, mockE
   }),
 )
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/lib/supabase.js", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),

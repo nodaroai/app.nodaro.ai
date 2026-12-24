@@ -1,14 +1,29 @@
 # Free credits
 
-Every new Nodaro Cloud account gets a one-time grant of **300 credits**<!-- credits: n/a -->.
-Nothing to buy, nothing to enter — the credits land the first time you open
-the app after signing up, or, while the welcome offer is switched on, as soon
-as you say yes to it (below).
+When signup credits are available, eligible Nodaro Cloud accounts can receive
+a one-time grant of **300 credits**<!-- credits: n/a -->. Check the current
+offer on the pricing page. The following grant rules apply while it is active.
 
-The grant used to be 1,500 credits<!-- credits: n/a -->. An account that
-received that grant keeps those credits; any grant that lands now — including
-one an older account had not claimed yet, or one added with a first purchase —
-is 300 credits<!-- credits: n/a -->.
+Admins can pause the offer in **Admin → Settings → Free credits for new accounts**.
+Pausing hides the guest offer and stops automatic grants, welcome claims and
+first-purchase bonuses. It leaves existing balances and purchases intact.
+Eligible accounts, including those created during the pause, can claim once
+the offer resumes. If you made a qualifying first purchase while the offer
+was paused, your next balance check after it resumes can release a withheld
+grant. You do not need to buy again. The email opt-in setting is saved separately.
+
+### Monthly limit
+
+**Monthly signup credit limit** sets the total across all accounts. A blank
+field means unlimited. The counter includes automatic, welcome and first-purchase
+credits already issued this month, even before you set the limit. Taking
+credits back does not restore room. Existing balances are unaffected.
+
+If the next full grant would exceed the budget, the offer pauses. With a limit
+of 1,000 credits<!-- credits: n/a -->, three full grants of 300 credits<!-- credits: n/a -->
+leave 100 credits<!-- credits: n/a --> unused. No partial grants are made.
+The counter resets at midnight on the first of each month in Israel. A manual
+pause stays in effect until you turn the switch back on.
 
 ## When the welcome offer is on
 

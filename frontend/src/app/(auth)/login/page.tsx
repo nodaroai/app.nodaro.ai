@@ -13,7 +13,7 @@ import { ComplaintsLink } from "@/components/legal/complaints-link"
 import { runtimeSurfaceProfile, type AuthMethod } from "@/lib/surface-profile"
 import { createClient } from "@/lib/supabase"
 import { followSignInRedirect, rememberSignInRedirect, takeSignInRedirect } from "@/lib/sign-in-redirect"
-import { FREE_TIER_CREDITS } from "@/lib/pricing-data"
+import { getBillingPlans } from "@/lib/api"
 import { PersonalFreeCreditsOnly } from "@/components/billing/personal-free-credits-only"
 import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "@/lib/runtime-config"
 import { useT } from "@/lib/i18n"
@@ -51,6 +51,15 @@ function sendStep(mark: "signin_shown" | "signin_tried" | "signin_error" | "sign
 
 export default function LoginPage() {
   const t = useT()
+  const [signupCredits, setSignupCredits] = useState<number | null>(null)
+  useEffect(() => {
+    if (!hasCredits()) return
+    let live = true
+    void getBillingPlans().then(({ data }) => {
+      if (live) setSignupCredits(data.find((plan) => plan.id === "free")?.signupCredits ?? null)
+    }).catch(() => { /* Keep the offer hidden without a current figure. */ })
+    return () => { live = false }
+  }, [])
   useDocumentTitle(t("page.login"))
   const { user, loading: authLoading, signInWithGoogle, signInWithEmail } = useAuth()
   const navigate = useNavigate()
@@ -571,9 +580,11 @@ export default function LoginPage() {
             </p>
           ) : (
             <PersonalFreeCreditsOnly>
-              <p className="text-xs text-muted-foreground pt-1">
-                {t("auth.freeCredits", { credits: formatNumber(FREE_TIER_CREDITS) })}
-              </p>
+              {signupCredits ? (
+                <p className="text-xs text-muted-foreground pt-1">
+                  {t("auth.freeCredits", { credits: formatNumber(signupCredits) })}
+                </p>
+              ) : null}
             </PersonalFreeCreditsOnly>
           )}
         </div>

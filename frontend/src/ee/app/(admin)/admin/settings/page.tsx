@@ -91,6 +91,12 @@ export default function AdminSettingsPage() {
   const [consentText, setConsentText] = useState("")
   const [consentVersion, setConsentVersion] = useState(1)
   // Welcome credits opt-in: the signup grant waits for the email "yes".
+  const [signupLimit, setSignupLimit] = useState("")
+  const budget = settings?.signupCreditBudget
+  const limit = signupLimit === "" ? undefined : Number(signupLimit)
+  const invalidLimit = limit !== undefined && (!/^\d+$/.test(signupLimit) || !Number.isSafeInteger(limit))
+  const limitChanged = limit !== settings?.signup_grant_monthly_limit
+  const [signupGrantEnabled, setSignupGrantEnabled] = useState(true)
   const [welcomeOfferEnabled, setWelcomeOfferEnabled] = useState(false)
   // Free credits per organisation: how many other accounts a company domain may
   // already hold, and public mail providers the compiled list is missing.
@@ -139,6 +145,8 @@ export default function AdminSettingsPage() {
       setConsentLoginDef(settings.consent_login_definition ?? "session")
       setConsentText(settings.consent_text ?? "")
       setConsentVersion(settings.consent_version ?? 1)
+      setSignupLimit(String(settings.signup_grant_monthly_limit ?? ""))
+      setSignupGrantEnabled(settings.signup_grant_enabled ?? true)
       setWelcomeOfferEnabled(settings.welcome_offer_enabled ?? false)
       setDomainOthersMax(settings.signup_grant_domain_others_max ?? 0)
       setPublicEmailDomains((settings.signup_grant_public_email_domains ?? []).join("\n"))
@@ -225,6 +233,11 @@ export default function AdminSettingsPage() {
     if (consentLoginDef !== (settings?.consent_login_definition ?? "session")) updates.push({ key: "consent_login_definition", value: consentLoginDef })
     if (consentText.trim() && consentText.trim() !== (settings?.consent_text ?? "")) updates.push({ key: "consent_text", value: consentText.trim() })
     if (consentVersion !== (settings?.consent_version ?? 1)) updates.push({ key: "consent_version", value: consentVersion })
+    // Pause before relaxing a limit. Install the limit before resuming.
+    const switchChanged = signupGrantEnabled !== (settings?.signup_grant_enabled ?? true)
+    if (switchChanged && !signupGrantEnabled) updates.push({ key: "signup_grant_enabled", value: false })
+    if (limitChanged) updates.push({ key: "signup_grant_monthly_limit", value: limit ?? "unlimited" })
+    if (switchChanged && signupGrantEnabled) updates.push({ key: "signup_grant_enabled", value: true })
     if (welcomeOfferEnabled !== (settings?.welcome_offer_enabled ?? false)) updates.push({ key: "welcome_offer_enabled", value: welcomeOfferEnabled })
     if (domainOthersMax !== (settings?.signup_grant_domain_others_max ?? 0)) updates.push({ key: "signup_grant_domain_others_max", value: domainOthersMax })
     if (publicDomainsChanged) updates.push({ key: "signup_grant_public_email_domains", value: publicEmailDomainList })
@@ -293,6 +306,8 @@ export default function AdminSettingsPage() {
     consentLoginDef !== (settings.consent_login_definition ?? "session") ||
     (consentText.trim() !== "" && consentText.trim() !== (settings.consent_text ?? "")) ||
     consentVersion !== (settings.consent_version ?? 1) ||
+    limitChanged ||
+    signupGrantEnabled !== (settings.signup_grant_enabled ?? true) ||
     welcomeOfferEnabled !== (settings.welcome_offer_enabled ?? false) ||
     domainOthersMax !== (settings.signup_grant_domain_others_max ?? 0) ||
     publicDomainsChanged ||
@@ -627,20 +642,47 @@ export default function AdminSettingsPage() {
         <div className="border rounded-lg p-4 bg-card">
           <div className="flex items-center gap-2 mb-4">
             <Mail className="h-4 w-4 text-muted-foreground" />
-            <h2 className="font-medium">Email consent prompt</h2>
+            <h2 className="font-medium">Signup credits and email consent</h2>
+          </div>
+
+          <div className="flex items-center justify-between mb-4">
+            <div className="pr-4">
+              <Label htmlFor="signup-grant-enabled">Free credits for new accounts</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Turn off to hide the guest offer and pause automatic grants, welcome claims and first-purchase bonuses.
+                Existing balances stay intact. Eligible accounts can claim when you turn this back on.
+              </p>
+            </div>
+            <Switch id="signup-grant-enabled" checked={signupGrantEnabled} onCheckedChange={setSignupGrantEnabled} />
+          </div>
+
+          <div className="mb-4 space-y-2">
+            <Label htmlFor="signup-credit-limit">Monthly signup credit limit</Label>
+            <Input id="signup-credit-limit" className="max-w-xs" inputMode="numeric" placeholder="Unlimited"
+              aria-invalid={invalidLimit} aria-describedby="signup-limit-info" value={signupLimit}
+              onChange={(event) => setSignupLimit(event.target.value.trim())} />
+            <p id="signup-limit-info" className="text-xs text-muted-foreground">
+              Leave blank for unlimited. The offer pauses when the next full grant would exceed the limit.
+              The total resets at midnight on the first of each month in Israel. Taking credits back does not reduce it.
+            </p>
+            {invalidLimit ? <p role="alert" className="text-sm text-destructive">Enter a whole number of credits or leave blank.</p>
+              : budget ? <p className="text-sm" role="status">
+                {budget.issued.toLocaleString()} credits issued in {budget.monthStart.slice(0, 7)}.
+                {" "}{!signupGrantEnabled ? "Manually paused." : limit !== undefined && limit - budget.issued < budget.grant
+                  ? "Monthly limit reached. The offer resumes when a full grant fits." : "Offer enabled."}
+              </p> : <p className="text-sm text-muted-foreground">Monthly usage is unavailable. A new limit cannot be saved yet.</p>}
           </div>
 
           <div className="flex items-center justify-between">
             <div className="pr-4">
               <Label htmlFor="welcome-offer-enabled">Free credits wait for the email opt-in</Label>
               <p className="text-xs text-muted-foreground mt-0.5">
-                When on, a new account gets its free credits only after saying yes to product emails (the welcome popup and
+                While signup credits are enabled, require consent to product emails (the welcome popup and
                 banner on the home tab). Chrome-extension signups get the credits right away and are asked on the web
-                before they can create there. Off = credits land automatically, as before. Turn on only after the
-                migration has reached production.
+                before they can create there. With this option off, enabled grants are automatic.
               </p>
             </div>
-            <Switch id="welcome-offer-enabled" checked={welcomeOfferEnabled} onCheckedChange={setWelcomeOfferEnabled} />
+            <Switch id="welcome-offer-enabled" disabled={!signupGrantEnabled} checked={welcomeOfferEnabled} onCheckedChange={setWelcomeOfferEnabled} />
           </div>
 
           <div className="mt-4 space-y-2">
@@ -965,7 +1007,7 @@ export default function AdminSettingsPage() {
 
         {/* Save Button */}
         <div className="flex items-center gap-3">
-            <Button onClick={handleSave} disabled={saving || !hasChanges}>
+            <Button onClick={handleSave} disabled={saving || !hasChanges || invalidLimit || (limitChanged && limit !== undefined && !budget)}>
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />

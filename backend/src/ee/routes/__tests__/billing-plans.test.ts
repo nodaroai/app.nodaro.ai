@@ -25,6 +25,11 @@ const h = vi.hoisted(() => ({
   getFreeVideoLimits: vi.fn(),
 }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/ee/billing/stripe-client.js", () => ({
   getStripe: () => ({ prices: { retrieve: h.retrieve }, coupons: { retrieve: h.coupon } }),
@@ -191,9 +196,9 @@ describe("GET /v1/billing/plans — public", () => {
     expect(packs).toEqual([...packs].sort((a, b) => a - b))
   })
 
-  it("is cacheable by anyone: it is the same answer for every caller", async () => {
+  it("does not cache an offer past its monthly limit", async () => {
     const res = await getPlans()
-    expect(res.headers["cache-control"]).toBe("public, max-age=300")
+    expect(res.headers["cache-control"]).toBe("no-store")
   })
 
   it("names each plan after its id", async () => {

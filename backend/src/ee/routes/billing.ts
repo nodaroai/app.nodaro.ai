@@ -257,7 +257,7 @@ export async function billingRoutes(app: FastifyInstance) {
           })
     }
     // The same for every caller only where everyone may buy; otherwise the answer depends on who asked.
-    const cache = runtimeSurfaceProfile().billing.selfServe ? "public, max-age=300" : "private, max-age=300"
+    const cache = runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=300"
     // The key the in-page payment form mounts with, read per answer (not cached with the prices); null = hosted page only.
     return reply.header("Cache-Control", cache).send({ ...result.plans, stripePublishableKey: stripePublishableKey() })
   })

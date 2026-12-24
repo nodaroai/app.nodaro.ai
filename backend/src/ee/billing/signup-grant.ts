@@ -11,7 +11,7 @@ import {
   type GrantDecision,
 } from "./signup-grant-policy.js"
 import { compareWithPluginGate } from "./signup-gate-seam.js"
-import { signupGrantsApply } from "./free-grant-scope.js"
+import { signupGrantsApply, signupGrantsEnabled } from "./free-grant-scope.js"
 import { hasGrantedConsent } from "../lib/consent-record.js"
 import { readWelcomePopupRow } from "./welcome-popup.js"
 import { welcomePopupDue } from "./welcome-popup-rule.js"
@@ -162,7 +162,7 @@ export async function runSignupGrantClaim(
   options: ClaimOptions = {},
 ): Promise<ClaimOutcome> {
   // No signal row, no decision, no RPC: the account stays as the caller found it.
-  if (!signupGrantsApply()) return { state: "unclaimed", granted: false, decision: null }
+  if (!(await signupGrantsEnabled())) return { state: "unclaimed", granted: false, decision: null }
   const { userId, browserKey, deviceKey, ipHash } = params
   const ipScheme = params.ipScheme ?? null
   const address = params.address ?? null
@@ -309,7 +309,7 @@ export async function retryKeylessWithhold(
   log: FastifyBaseLogger,
 ): Promise<{ retried: boolean; state: FreeGrantState; activated: boolean; decision: GrantDecision | null }> {
   const { userId, browserKey, deviceKey, ipHash } = params
-  if (!signupGrantsApply()) return { retried: false, state: "withheld", activated: false, decision: null }
+  if (!(await signupGrantsEnabled())) return { retried: false, state: "withheld", activated: false, decision: null }
   if (!browserKey && !deviceKey) return { retried: false, state: "withheld", activated: false, decision: null }
   const signal = await readClaimSignal(userId)
   if (!signal || signal.browserKey || signal.deviceKey || !withheldForKeylessOnly(signal.reasons)) {
@@ -430,7 +430,7 @@ export async function activateSignupGrant(
   description: string,
 ): Promise<{ activated: boolean; state: FreeGrantState; credits: number }> {
   // Nothing activated; the state reported is the one the account was left in.
-  if (!signupGrantsApply()) return { activated: false, state: (await readFreeGrantState(userId)) ?? "withheld", credits: 0 }
+  if (!(await signupGrantsEnabled())) return { activated: false, state: (await readFreeGrantState(userId)) ?? "withheld", credits: 0 }
   const { data, error } = await supabase.rpc("activate_signup_grant", {
     p_user_id: userId,
     p_grant_amount: TIER_CREDITS.free,
@@ -471,7 +471,7 @@ export async function activateSignupGrantOnPurchase(
   userId: string,
 ): Promise<{ activated: boolean; state: FreeGrantState | null }> {
   // A purchase on a deployment with a single payer releases no free grant.
-  if (!signupGrantsApply()) return { activated: false, state: null }
+  if (!(await signupGrantsEnabled())) return { activated: false, state: null }
   let state: FreeGrantState | null = null
   try {
     state = await readFreeGrantState(userId)

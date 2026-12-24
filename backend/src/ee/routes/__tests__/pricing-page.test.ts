@@ -61,7 +61,7 @@ describe("GET /v1/billing/pricing-page", () => {
     const res = await app.inject({ method: "GET", url: "/v1/billing/pricing-page" })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual(PAGE)
-    expect(res.headers["cache-control"]).toBe("public, max-age=60")
+    expect(res.headers["cache-control"]).toBe("no-store")
     expect(res.headers.vary).toBe("Authorization, Accept-Encoding")
     expect(res.headers["content-encoding"]).toBeUndefined()
   })
