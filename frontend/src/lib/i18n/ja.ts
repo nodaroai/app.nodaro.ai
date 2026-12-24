@@ -3255,6 +3255,8 @@ export const ja: ChromeDict = {
   "pubDialog.leftOutReasonUnavailable": "モデルは現在実行できません",
   "pubDialog.leftOutReasonOther": "このモデルでは提供されていません",
   "routeChoice.unavailable": "このモデルでは現在利用できません",
+  "routeChoice.finish4kDraftLength": "{seconds}秒以下のドラフトで利用できます",
+  "routeChoice.finish4kLeftOutForLength": "4Kは{seconds}秒以下のドラフトで利用できます。",
   "routeChoice.notice": "{setting}: {value} はこのモデルでは現在利用できません。別の値を選んでください。この値での実行は拒否されます。",
   "routeChoice.settingReferenceMode": "参照モード",
   "routeChoice.on": "オン",

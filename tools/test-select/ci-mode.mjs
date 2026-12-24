@@ -52,8 +52,15 @@ function realGh(...args) {
   return execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim()
 }
 
-/** How long a PR into main waits for the dev run on its head: past a dev run plus a busy pool's queue. */
-export const RELEASE_WAIT_MS = 45 * 60 * 1000
+/**
+ * How long a PR into main waits for the dev run on its head, all turns together
+ * (past a dev run plus a busy pool's queue), and one turn. The wait is ci.yml's
+ * release-wait jobs, one after the other: the cheapest hosted runner ends any
+ * job at 15 minutes, and polling needs no more than it (decided 2026-12-23).
+ */
+export const WAIT_TURN_MS = 13 * 60 * 1000
+export const WAIT_TURNS = 3
+export const RELEASE_WAIT_MS = WAIT_TURNS * WAIT_TURN_MS
 const POLL_MS = 30 * 1000
 const PENDING = new Set(["queued", "in_progress", "waiting", "pending", "requested"])
 // One "status:conclusion" per run, comma-joined. A plain string: in a template
@@ -106,9 +113,24 @@ function sleepSync(ms) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env
   const facts = { event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, baseRef: env.BASE_REF ?? "", headSha: env.HEAD_SHA, sha: env.GITHUB_SHA, repo: env.GITHUB_REPOSITORY }
+  // `wait`: one turn of a release PR's wait. It decides nothing; `settled` says
+  // whether another turn could still change the answer. A doubt settles it.
+  if (process.argv[2] === "wait") {
+    let settled = true
+    try {
+      const tested = gatherTested(facts, realGh, { waitMs: WAIT_TURN_MS })
+      settled = tested?.runState !== "timeout"
+      process.stdout.write(`dev run: ${tested?.runState ?? "none to wait for"}\n`)
+    } catch (err) {
+      process.stdout.write(`could not check the dev run (${String(err.message).split("\n")[0]})\n`)
+    }
+    appendFileSync(env.GITHUB_OUTPUT, `settled=${settled}\n`)
+    process.exit(0)
+  }
   let decision
   try {
-    decision = decideMode({ ...facts, tested: gatherTested(facts), enforce: env.TEST_SELECT_ENFORCE === "true" })
+    // The waiting is over by now: look once.
+    decision = decideMode({ ...facts, tested: gatherTested(facts, realGh, { waitMs: 0 }), enforce: env.TEST_SELECT_ENFORCE === "true" })
   } catch (err) {
     decision = { mode: "full", reason: `could not check the dev run (${String(err.message).split("\n")[0]}) — running everything` }
   }

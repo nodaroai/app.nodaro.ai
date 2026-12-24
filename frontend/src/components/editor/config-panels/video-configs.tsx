@@ -91,6 +91,7 @@ import { ModelDescriptionHint } from "./model-description-hint"
 import { ModelSelectOption } from "./model-select-option"
 import { SeedanceDraftToggle, SeedanceDraftResolutionHint, isSeedanceDraftOn, hasStaleSeedanceDraft } from "./seedance-draft-toggle"
 import { SeedanceTaskTypeSelect, SeedanceExtendAutoLengthHint, seedanceTaskTypePanelState, hasStaleSeedanceTaskType } from "./seedance-task-type-select"
+import { seedanceClipKept, withShownDuration } from "@/lib/seedance-task-type"
 import { useWiredSettingField } from "./wired-settings-context"
 import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
 import { generateVideoProviderSnap, hdrResolutionOptions, videoHdrSnap } from "@/lib/generate-video-provider-snap"
@@ -135,7 +136,7 @@ import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
 import { klingPreviewOffered } from "@/lib/surface-availability"
-import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinishRowLock } from "@/lib/route-choice-options"
+import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
@@ -2460,6 +2461,11 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
   // Seedance 2.5 HD: the size its draft is finished at (decided 2026-12-19) —
   // what its run renders at, the 1080p default unless the node asks for 4K.
   const isSeedanceHd = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  // The wired draft's length, where the graph knows it: a 4K finish is left out
+  // for a draft longer than this deployment finishes at 4K (decided 2026-12-23).
+  const finishDraft = isSeedanceHd ? seedanceFinishDraftOf({ id: nodeId ?? "", type: "video-upscale", data }, nodes ?? [], edges ?? []) : undefined
+  const finishTexts = { unavailable: t("routeChoice.unavailable"), tooLong: (maxSec: number) => t("routeChoice.finish4kDraftLength", { seconds: maxSec }) }
+  const finish4kLeftOutMaxSec = isSeedanceHd ? seedanceDraftFinish4kLeftOutForLength(data.targetResolution, finishDraft) : undefined
   // Nodaro Video Upscale is offered only where this deployment serves it (the
   // fetched availability, which the server answers from the house-model seam);
   // a node that already holds it keeps it listed (its run refuses it there).
@@ -2605,12 +2611,18 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
             <SelectContent>
               {/* The sizes its draft is finished at, from the catalog (`videoUpscaleResolutionsFor`);
                   4K withheld where the route that makes this deployment's drafts does not finish
-                  them at 4K (decided 2026-12-22): left out, or kept greyed on a node that holds it. */}
+                  them at 4K (decided 2026-12-22), or not a draft this long (decided 2026-12-23):
+                  left out, or kept greyed on a node that holds it. Never for a take the default
+                  provider made, which is finished on that provider (decided 2026-12-23). */}
               {videoUpscaleResolutionsFor(provider).map((r) => (
-                <LockableSelectItem key={r} value={r} locked={seedanceDraftFinishRowLock(r, data.targetResolution, t("routeChoice.unavailable"))}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</LockableSelectItem>
+                <LockableSelectItem key={r} value={r} locked={seedanceDraftFinishRowLock(r, data.targetResolution, finishTexts, finishDraft)}>{(VIDEO_UPSCALE_RESOLUTION_LABELS as Readonly<Record<string, string>>)[r] ?? r}</LockableSelectItem>
               ))}
             </SelectContent>
           </Select>
+          {/* 4K left out because the draft is too long for it: say so, so a node that never held 4K learns why (decided 2026-12-23). */}
+          {finish4kLeftOutMaxSec !== undefined && (
+            <p className="mt-1 px-1 text-xs text-muted-foreground" data-testid="seedance-finish-4k-length-note">{t("routeChoice.finish4kLeftOutForLength", { seconds: finish4kLeftOutMaxSec })}</p>
+          )}
         </MappableField>
       )}
 
@@ -3599,6 +3611,10 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     asRun: taskTypeAsRun,
   })
   const taskTypeLock = taskTypeState.lock
+  // The ratio and length the fixed controls show while the run's Edit or
+  // Extend holds: the run's own (the clip's shape; an edit's Auto length),
+  // never the stored values the run moves.
+  const clipKept = taskTypeLock ? seedanceClipKept(taskTypeAsRun) : undefined
   // A size the model renders a new clip at but never edits at (HappyWan Prime's
   // 4K, decided 2026-12-19): with "The video to edit" set and a clip connected
   // the menu leaves it out, and a stored one moves to the largest size an edit
@@ -4075,13 +4091,15 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration as number) ? data.duration : allowedDurations[0])}
+            // An edit runs at its clip's own length (Auto), whatever the node
+            // holds: the fixed select shows that, never the stored length.
+            value={String(clipKept?.duration ?? (allowedDurations.includes(data.duration as number) ? data.duration : allowedDurations[0]))}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
             disabled={(isGeminiOmni && connectedRefVideos.length > 0) || taskTypeLock === "edit"}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {allowedDurations.map((d) => (
+              {withShownDuration(allowedDurations, clipKept?.duration).map((d) => (
                 <LockableSelectItem key={d} value={String(d)} locked={freeDurLock(String(d))}>{isAutoVideoDuration(d) ? t("vidcfg.durationAuto") : t("vidcfg.nSeconds", { n: d })}</LockableSelectItem>
               ))}
             </SelectContent>
@@ -4101,9 +4119,13 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       {isGeminiOmni && connectedRefVideos.length > 0 && (
         <p className="text-[11px] text-muted-foreground">{t("vidcfg.durationAutoFromClip")}</p>
       )}
+      {/* Read from the length the select shows: an edit runs at Auto
+          whatever the node holds, so its Auto line shows where the model
+          offers Auto (Seedance 2.5, not 2.6 Flash, whose edit is not held
+          and refunded that way). */}
       {extendAutoSeconds !== undefined ? (
         <SeedanceExtendAutoLengthHint seconds={extendAutoSeconds} />
-      ) : isAutoVideoDuration(data.duration) && allowedDurations?.includes(data.duration as number) && (
+      ) : isAutoVideoDuration(clipKept?.duration ?? data.duration) && allowedDurations?.includes((clipKept?.duration ?? data.duration) as number) && (
         <p className="text-[11px] text-muted-foreground">{t("vidcfg.durationAutoHint")}</p>
       )}
       {!drivingAudioRun && allowedDurations && allowedDurations.length === 1 && (
@@ -4353,7 +4375,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               // Seedance 2.6 renders "Adaptive" from a picture only; with none it runs, and shows, 16:9 (decided 2026-12-21).
               // A declared edit or extend keeps its clip's shape: that rule is a generation's (decided 2026-12-22).
               options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture }, SEEDANCE_2_VIDEO_RATIOS)}
-              value={videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
+              // While it holds, the fixed menu shows the shape the run keeps (the clip's), never the stored ratio.
+              value={clipKept?.aspectRatio ?? videoRunAspectRatioShown(currentProvider, data.aspectRatio as string | undefined, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames, pictured: taskTypeLock ? undefined : sendsPicture })}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
               disabled={taskTypeLock !== undefined}
             />
@@ -4463,10 +4486,18 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <AspectRatioSelector
               routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoRun(currentProvider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(currentProvider), framed: sendsFrames })}
-              value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
+              // A HappyWan edit keeps its clip's shape (it runs at "adaptive",
+              // `resolveSeedanceTaskType`): shown fixed, as Seedance's is.
+              value={clipKept?.aspectRatio ?? ((data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider))}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
+              disabled={taskTypeLock !== undefined}
             />
           </MappableField>
+          {/* This block shows no task-type select, so the line under Seedance's
+              select that says why the ratio and length are fixed is said here. */}
+          {taskTypeLock === "edit" && (
+            <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.seedanceTaskTypeEditLocked")}</p>
+          )}
           {videoTakesHdr(currentProvider) && !editsClip && (
             <div className="space-y-1">
               <div className="flex items-center gap-2 px-1">

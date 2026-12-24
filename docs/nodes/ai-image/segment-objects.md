@@ -50,7 +50,7 @@ Before the first run, the run estimate counts an Each wire from **Objects** as o
 
 A run needs at least one name or a marked image. It is refused before any credits are held when it has neither, more than 6 names, an empty name, a name longer than 200 characters, or extra instructions longer than 500 characters; the node shows the problem under the names, and in a workflow run the node fails with the same message. A **Marked image** that is wired to a node that made no picture also refuses the run, rather than running without it.
 
-When the model returns exactly one cutout per name, the cutouts after the first are filed in your Library under their objects' names. When it returns a different number (with a marked image alone, when it could not find one of the objects, or when it found more), they are filed unnamed. The node labels each cutout it shows with its object's name when it shows one cutout per name, and numbers them otherwise.
+When the model returns exactly one cutout per name, the cutouts after the first are filed in your Library under their objects' names. When it returns a different number (with a marked image alone, when it could not find one of the objects, or when it found more), they are filed unnamed. The node labels each cutout it shows with its object's name when it shows one cutout per name, and numbers them otherwise. The names are the ones the run that made the take was given: names you change afterwards label the next run, not the takes already made.
 
 ### In a published app
 

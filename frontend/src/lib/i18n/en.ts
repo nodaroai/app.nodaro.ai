@@ -3239,6 +3239,8 @@ export const en = {
   "pubDialog.leftOutReasonUnavailable": "the model can't run right now",
   "pubDialog.leftOutReasonOther": "not offered on this model",
   "routeChoice.unavailable": "Not available for this model right now",
+  "routeChoice.finish4kDraftLength": "Offered for drafts up to {seconds} seconds",
+  "routeChoice.finish4kLeftOutForLength": "4K is offered for drafts up to {seconds} seconds.",
   "routeChoice.notice": "{setting}: {value} isn't available for this model right now. Pick another value; a run with it is refused.",
   "routeChoice.settingReferenceMode": "Reference mode",
   "routeChoice.on": "On",

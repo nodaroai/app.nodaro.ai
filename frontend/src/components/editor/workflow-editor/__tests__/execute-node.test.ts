@@ -1200,6 +1200,65 @@ describe("modify-image", () => {
     expect(passedPrompt).toContain("Image 1 (shira)")
   })
 
+  // The request the run sends comes from the shared assembly the canvas count
+  // reads too (`assembleModifyImagePrompt`): pinned whole, written by the
+  // inline code it replaced, so nothing sent changed — the main image, the
+  // prompt and every reference (a mentioned wired Character, an attached
+  // character, an attached image and the node's own reference image).
+  it("sends the same request with every kind of reference on the node", async () => {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
+        label: "shira",
+        characterName: "shira",
+        sourceImageUrl: "http://shira/portrait.png",
+        canonicalDescription: "young woman, brown eyes",
+        expressions: [{ name: "smile", url: "http://shira/smile.png" }],
+        poses: [],
+        motions: [],
+        angles: [],
+        bodyAngles: [],
+        lightingVariations: [],
+      })
+    const i2iNode = makeNode("modify-image", {
+      prompt: "@shira:1:smile holds the cup",
+      promptPrefix: "Warm light.",
+      promptSuffix: "Keep the background.",
+      provider: "nano-banana-3",
+      referenceImageUrl: "http://own/ref.png",
+      characterDefinitionIds: ["def-mira"],
+      extraRefs: [{ id: "x1", url: "http://extra/hat.png", description: "the hat" }],
+    })
+    mockNodes = [shiraNode, i2iNode]
+    mockEdges = [workflowEdge("char-shira", "n1")]
+    mockCharacterDefinitions = [{ id: "def-mira", name: "Mira", type: "reference", referenceImageUrl: "http://mira/ref.png" }]
+    mockResolveNodeInputs.mockReturnValue({
+      referenceImageUrls: ["http://photo/main.png", "http://shira/portrait.png", "http://wired/second.png"],
+    })
+    mockRunModifyImage.mockResolvedValue(undefined)
+
+    await executeNode(i2iNode, makeCtx())
+
+    const callArgs = mockRunModifyImage.mock.calls[0]!
+    expect({ imageUrl: callArgs[1], prompt: callArgs[2], provider: callArgs[4], refs: callArgs[5] }).toMatchInlineSnapshot(`
+      {
+        "imageUrl": "http://photo/main.png",
+        "prompt": "Use these characters:
+      - Image 1 (shira) — young woman, brown eyes. The subject must remain exactly the same person — preserve 100% facial identity, bone structure, skin tone, proportions, and all unique features. Do not alter eyes, nose, mouth, or facial shape. Maintain natural skin texture, including pores and imperfections.
+      - Image 2 (Mira). The subject must remain exactly the same person — preserve 100% facial identity, bone structure, skin tone, proportions, and all unique features. Do not alter eyes, nose, mouth, or facial shape. Maintain natural skin texture, including pores and imperfections.
+      - Image 3 (reference): the hat.
+
+      Warm light. shira holds the cup Keep the background.",
+        "provider": "nano-banana-3",
+        "refs": [
+          "http://shira/smile.png",
+          "http://mira/ref.png",
+          "http://extra/hat.png",
+          "http://own/ref.png",
+          "http://wired/second.png",
+        ],
+      }
+    `)
+  })
+
   it("attaches canonical fallback when a Character is wired upstream WITHOUT any @-mention", async () => {
     // Canonical fallback behavior: even when the user types no @-mention, a
     // wired Character still contributes its canonical URL + a strong identity

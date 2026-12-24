@@ -3151,6 +3151,8 @@ export const ptBR: ChromeDict = {
   "pubDialog.leftOutReasonUnavailable": "o modelo não pode ser executado agora",
   "pubDialog.leftOutReasonOther": "não oferecido neste modelo",
   "routeChoice.unavailable": "Indisponível para este modelo no momento",
+  "routeChoice.finish4kDraftLength": "Disponível para rascunhos de até {seconds} segundos",
+  "routeChoice.finish4kLeftOutForLength": "4K está disponível para rascunhos de até {seconds} segundos.",
   "routeChoice.notice": "{setting}: {value} não está disponível para este modelo no momento. Escolha outro valor; uma execução com ele é recusada.",
   "routeChoice.settingReferenceMode": "Modo de referência",
   "routeChoice.on": "Ligado",

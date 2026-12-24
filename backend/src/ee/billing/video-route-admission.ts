@@ -56,7 +56,7 @@ import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
 import { RouteCannotTakeRequestError, hiddenChoiceRefusal, isRouteCannotTakeRequestError, routeRefusalFromBody, routeRefusalOf } from "../../lib/video-route-refusal.js"
-import { draftFinishRequest, routeRefusesFinishSize } from "../../lib/route-draft-finish.js"
+import { draftFinishRequest, routeFinishSizeRefusal } from "../../lib/route-draft-finish.js"
 import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
 import { hiddenChoiceOfRequest } from "./video-route-choices.js"
 import { registerRoutedNodeEstimators, type RoutedNodeEstimateArgs, type RoutedNodeEstimators } from "./routed-node-estimators.js"
@@ -571,9 +571,11 @@ export async function draftFinalizeRouteRequest(ask: RoutedFinalizeAsk): Promise
   // apart from a route that takes no finish at all (the same request at 1080p
   // refused too), which keeps its own refusal below and in the platform-priced
   // path. The editor withholds the size by the same reading (lib/route-draft-finish.ts).
-  if (routeRefusesFinishSize(service, request)) {
-    console.warn(`[video-route] job ${ask.jobId}: the route does not finish its drafts at ${size}: refused before any hold`)
-    throw hiddenChoiceRefusal(ask.priceId, { setting: "resolution", value: size })
+  // A 4K finish the route takes only for shorter drafts names the longest it does (decided 2026-12-23).
+  const sizeRefused = routeFinishSizeRefusal(service, request, ask.priceId)
+  if (sizeRefused) {
+    console.warn(`[video-route] job ${ask.jobId}: the route does not finish this draft (${outputSec} s) at ${size}: refused before any hold`)
+    throw sizeRefused
   }
   return { request, draftRef, service: svc, draftPriceMode: draftStamp?.priceMode === "platform" ? "platform" : "route" }
 }

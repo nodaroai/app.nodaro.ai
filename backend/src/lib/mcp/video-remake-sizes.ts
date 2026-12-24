@@ -27,6 +27,7 @@
  * wherever its package declares it (`VIDEO_REMAKE_OFFER_RULES` `declared`),
  * never a `listed` one.
  */
+import { enginesTakingPreviz } from "../nodaro-motion-previz.js"
 import {
   NODARO_MOTION_ENGINES,
   VIDEO_REMAKE_CHOICE_IDS,
@@ -60,6 +61,8 @@ export type VideoRemakeSizesHere = (
   /** What is offered here; absent where it was not resolved (`videoRemakeOfferedOf`). */
   readonly offered?: VideoRemakeOffered
   readonly waveModes?: true
+  /** Nodaro Wave takes a 3D previz clip here (`enginesTakingPreviz`). */
+  readonly wavePreviz?: true
   readonly start?: VideoRemakeFormStart
 }
 
@@ -105,13 +108,14 @@ export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | 
   const [engines, choices] = await Promise.all([offeredVideoRemakeEngines(), offeredVideoRemakeChoices()])
   const offered: VideoRemakeOffered = { engines, choices }
   const modes = cs?.waveModes === true && engines.includes("nodaro-wave") ? { waveModes: true as const } : {}
+  const previz = engines.includes("nodaro-wave") && enginesTakingPreviz(cs).includes("nodaro-wave") ? { wavePreviz: true as const } : {}
   // The sizes of the engine choices offered here only, as style-choice's `resolutions` holds them.
   const only = (resolutions: VideoRemakeResolutions): VideoRemakeResolutions =>
     Object.fromEntries(choicesForOffer(offered, modes.waveModes).flatMap((choice) => (resolutions[choice] ? [[choice, resolutions[choice]]] : [])))
   const delivered = engineDeliversResolution(cs)
   const base = delivered
-    ? { ...modes, kind: "delivered" as const, resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
-    : { ...modes, kind: "engine" as const, offered }
+    ? { ...modes, ...previz, kind: "delivered" as const, resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
+    : { ...modes, ...previz, kind: "engine" as const, offered }
   if (!cs) return base
   try {
     const settings = await getAppSettings()
@@ -119,7 +123,7 @@ export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | 
       const start = requestStart(settings, "mcp", engines, cs)
       const defaults = start ? { start } : {}
       if (!delivered || !deliveredResolutionsReadSettings(cs)) return { ...base, ...defaults }
-      return { ...modes, ...defaults, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
+      return { ...modes, ...previz, ...defaults, kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
     }
   } catch {
     // No guessed selection when settings fail. Keep only sizes independent of those settings.
@@ -219,6 +223,6 @@ export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undef
 export function videoRemakeSizesShape(here: VideoRemakeSizesHere | undefined): unknown {
   const offered = here?.offered ? [here.offered.engines, here.offered.choices] : null
   const start = here?.start ? [here.start.engine, here.start.style] : null
-  if (here?.kind !== "delivered") return [here?.kind ?? null, offered, here?.waveModes === true, start]
-  return [here.waveModes === true, sizeChoices(here).map((choice) => [choice, here.resolutions[choice] ?? []]), offered, start]
+  if (here?.kind !== "delivered") return [here?.kind ?? null, offered, here?.waveModes === true, start, here?.wavePreviz === true]
+  return [here.waveModes === true, sizeChoices(here).map((choice) => [choice, here.resolutions[choice] ?? []]), offered, start, here.wavePreviz === true]
 }

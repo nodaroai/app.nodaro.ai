@@ -26,7 +26,7 @@ import { getModelIdentifier } from "../helpers"
 import { WiredSettingsScope } from "../wired-settings-context"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, isAutoVideoDuration } from "@nodaro/shared/model-catalog"
-import { SEEDANCE_EDIT_REF_VIDEO_SEC } from "@nodaro/shared/models"
+import { SEEDANCE_EDIT_REF_VIDEO_SEC, refVideoRunRendersRequestedLength, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import type { ComponentProps, ReactElement } from "react"
 import type * as LabelUi from "@/components/ui/label"
 import type * as TextareaUi from "@/components/ui/textarea"
@@ -1013,6 +1013,55 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     expect(p.wroteRatioOrLength()).toBe(false)
   })
 
+  it("Edit: the fixed controls show what the run takes, the clip's shape and its own length (Auto), never the stored 16:9 and 5 s", () => {
+    const p = open({ referenceTaskType: "edit" }, 6)
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+    // The Auto it shows is explained as Seedance 2.5 holds and settles it.
+    expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+    expect(p.wroteRatioOrLength()).toBe(false)
+  })
+
+  // Its menu offers no Auto, so the generic Auto line (a hold refunded down to
+  // the delivered length, which a 2.6 Flash edit is not) never shows on it.
+  it("Seedance 2.6 Flash edit: Adaptive and Auto though its menu lists no Auto, and no generic Auto line", () => {
+    const p = open({ provider: "seedance-2-6-flash", referenceTaskType: "edit", duration: 8 }, 6)
+    expect(p.ratioLocked()).toBe(true)
+    expect(p.lengthLocked()).toBe(true)
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+    expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+    expect(p.queryByText(/^Auto: the model picks the length/)).toBeNull()
+    expect(p.wroteRatioOrLength()).toBe(false)
+  })
+
+  it("a Seedance 2.5 edit at a stored Auto keeps the Auto line, which describes how its edit is held and settled", () => {
+    const p = open({ referenceTaskType: "edit", duration: VIDEO_DURATION_AUTO }, 6)
+    expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+    expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+  })
+
+  // The other models whose Edit runs by the same rule (`resolveSeedanceTaskType`:
+  // "adaptive" and Auto) and is held as the Auto line says: an Auto edit whose
+  // length follows its clip (held at the longest clip rounded up plus a
+  // second, charged what it delivers). Only Seedance 2.6 Flash's edit is
+  // charged its source clip whatever comes back, and its menu offers no Auto.
+  for (const provider of ["seedance-2-5-flash", "happywan", "happywan-prime"]) {
+    it(`${provider} edit: Adaptive and Auto, fixed, with the Edit line and the Auto line its hold makes true`, () => {
+      expect(supportsAutoVideoDuration(provider)).toBe(true)
+      expect(refVideoRunRendersRequestedLength(provider, "edit")).toBe(false)
+      const p = open({ provider, referenceTaskType: "edit" }, 6)
+      expect(p.ratioLocked()).toBe(true)
+      expect(p.lengthLocked()).toBe(true)
+      expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+      expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+      expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+      expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+      expect(p.wroteRatioOrLength()).toBe(false)
+    })
+  }
+
   it("Edit with a clip of unknown length locks too (the price assumes the same)", () => {
     const p = open({ referenceTaskType: "edit" }, undefined)
     expect(p.ratioLocked()).toBe(true)
@@ -1040,6 +1089,9 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     const p = open({ referenceTaskType: "extend" })
     expect(p.ratioLocked()).toBe(true)
     expect(p.lengthLocked()).toBe(false)
+    // The fixed ratio shows the clip's shape; the length stays the stored one.
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(STORED.duration))
     expect(p.getAllByText(EXTEND_LINE)).toHaveLength(1)
     expect(p.queryByText(EDIT_LINE)).toBeNull()
     expect(p.queryByText(EXTEND_AUTO_LINE)).toBeNull()

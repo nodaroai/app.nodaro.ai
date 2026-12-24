@@ -1,3 +1,4 @@
+import { useCallback } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { getJobStatus, type Job } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -102,6 +103,31 @@ export function useResultGenerationSettings(
   jobId: string | undefined,
   opts: { readonly enabled?: boolean } = {},
 ) {
+  return useResultJob(jobId, selectSettings, opts)
+}
+
+/**
+ * Any reading of the input the job that created a result ran with (its
+ * `jobs.input_data`), by `jobId`: the same cached lookup as
+ * {@link useResultGenerationSettings}, read through the caller's own `select`
+ * (a module-level function, so the reading is computed once per job). E.g.
+ * the object names a Segment Objects take was made with. Undefined while the
+ * job is unknown: loading, a failed read, a view-only canvas, a synthetic id.
+ */
+export function useResultJobInput<T>(
+  jobId: string | undefined,
+  select: (input: Readonly<Record<string, unknown>>) => T,
+  opts: { readonly enabled?: boolean } = {},
+): T | undefined {
+  const pick = useCallback((job: Job) => select((job.input_data ?? {}) as Record<string, unknown>), [select])
+  return useResultJob(jobId, pick, opts).data
+}
+
+function useResultJob<T>(
+  jobId: string | undefined,
+  select: (job: Job) => T,
+  opts: { readonly enabled?: boolean },
+) {
   // A view-only canvas may be open to someone signed out: a job belongs to
   // its owner, so it is never asked about there.
   const readOnly = useReadOnlyCanvas()
@@ -118,7 +144,7 @@ export function useResultGenerationSettings(
     gcTime: 30 * 60_000,
     retry: 1,
     queryFn: () => getJobStatus(jobId as string),
-    select: selectSettings,
+    select,
   })
 }
 

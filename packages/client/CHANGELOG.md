@@ -1,5 +1,20 @@
 # @nodaro/sdk
 
+## 2.99.0
+
+### Minor Changes
+
+- 92db967: Video Analysis prompts written with `references` now use named tokens and return `references` beside `clips`: a name and a complete description for each `@token`, one per look, linked by `base` (`VideoAnalysisPromptReference`). `analyzeVideo` accepts `stateLooks`, and the CLI's `video-analysis analyze` gains `--looks` and `--state-looks`.
+- dea8f67: `VideoRemakeStyleChoice` gains the optional `previzEngines`: the engines a 3D previz clip (`clipKind: "previz"`) runs on, Nodaro Prism and, where it takes one, Nodaro Wave. Absent, it is Nodaro Prism alone.
+- f24f739: `VideoRemakeStyleChoice` gains the optional `toolsShown`: the Video Remake engines and choices Nodaro's own Tools pages list. It never limits a run: every engine in `engines` stays available to the API. `FirstRemakeOfferState` now also names Nodaro Wave, which the free first Remake covers for a 4-second preview.
+- 0d37c78: `SurfaceAvailability.models` gains the optional `seedanceDraftFinish4kMaxSec`: the longest Seedance 2.5 draft, in whole seconds, that a deployment finishes at 4K where its drafts are made on a route that finishes only shorter ones at 4K. A draft is counted in the seconds its finish is billed for (the length of its take less 0.25 s, rounded up, at most the length it was made at, from 4 to 30). Do not offer 4K for a `seedance-2-5-hd` finish of a longer draft the route made (a draft the default provider made is finished at any length): such a finish is refused with `route_cannot_take_request` (reason `choice_not_offered`), and the refusal carries the same length as `maxDraftSec`. The field is absent where there is no such limit.
+
+### Patch Changes
+
+- d3c782b: Nano Banana 3 reads one video as a reference for an image. A new catalog field, `videoReference`, declares it (Nano Banana 3: one MP4, MOV or WebM file, up to 100 MB and 10 minutes, never beside its own mask), and `maskedEdit` gains `noVideo`. New helpers: `imageVideoReferenceOf`, `imageVideoReferenceModels`, `imageVideoReferenceLimit`, `IMAGE_VIDEO_REFERENCE_MAX` and `imageVideoReferenceProblem`, the one rule that says why a run cannot use its video (a model that takes none, more than one, beside a mask, a video site's page, a file that is not such a video). `REFERENCE_HANDLE_MAP` routes the new `videoReference` handle into `referenceVideoUrls`, `IMAGE_VIDEO_REFERENCE_NODE_TYPES` names the nodes that take it, and `getEffectiveProviders` is exported. The SDK adds `referenceVideoUrls` to `GenerateImageParams` and `ImageToImageParams`, `videoReference` to `ModelSummary`, and gives `POST /v1/generate-image` the slow-route time limit, as the route now reads the video before it answers.
+- Updated dependencies [d3c782b]
+  - @nodaro/shared@3.95.0
+
 ## 2.98.0
 
 ### Minor Changes

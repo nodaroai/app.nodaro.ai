@@ -67,6 +67,13 @@ export interface SeedanceTaskTypeAsRun {
   readonly taskType: DeclaredSeedanceTaskType | undefined
   /** The node's own `duration`, exactly as given, unless the declaration moves it. */
   readonly duration: number | string | undefined
+  /**
+   * The node's own `aspectRatio` (undefined when it holds none), unless the
+   * declaration moves it: an Edit or an Extend runs in its clip's own shape.
+   * What the editor shows for the ratio while such a run is fixed; no price
+   * reads it.
+   */
+  readonly aspectRatio: string | undefined
 }
 
 /**
@@ -88,8 +95,9 @@ export function seedanceTaskTypeAsRun(args: {
   readonly referenceVideoSec: ReadonlyArray<number | undefined>
 }): SeedanceTaskTypeAsRun {
   const { provider, duration, data } = args
+  const aspectRatio = typeof data.aspectRatio === "string" ? data.aspectRatio : undefined
   // A node that never touches the setting runs, and is priced, exactly as before.
-  if (!provider || listedSeedanceTaskType(provider, data.referenceTaskType) === undefined) return { taskType: undefined, duration }
+  if (!provider || listedSeedanceTaskType(provider, data.referenceTaskType) === undefined) return { taskType: undefined, duration, aspectRatio }
   const longest = VIDEO_REF_VIDEO_DURATION_LIMITS[provider]?.maxSec
   const parsed = typeof duration === "string" ? parseInt(duration, 10) : duration
   const asked = parsed === undefined || Number.isNaN(parsed) ? undefined : parsed
@@ -101,9 +109,9 @@ export function seedanceTaskTypeAsRun(args: {
     referenceImageCount: 0,
     referenceAudioCount: 0,
     referenceVideoSec: args.referenceVideoSec.map((sec) => sec ?? longest),
-    aspectRatio: typeof data.aspectRatio === "string" ? data.aspectRatio : undefined,
+    aspectRatio,
     duration: asked,
   })
   // Unmoved: the length exactly as the node gave it, so its id is today's.
-  return { taskType: run.taskType, duration: run.duration === asked ? duration : run.duration }
+  return { taskType: run.taskType, duration: run.duration === asked ? duration : run.duration, aspectRatio: run.aspectRatio }
 }

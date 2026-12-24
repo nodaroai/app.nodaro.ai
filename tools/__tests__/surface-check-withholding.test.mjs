@@ -5,7 +5,7 @@
 // - in CI (`CI=true`) with no list, neither prints any line: only the file (and
 //   its line number, or commit) and the rule, since nothing rules a marker out;
 // - outside CI with no list, both print the line as they always have.
-// And the wiring: no secret reaches the Check Public Surface job (it runs the
+// And the wiring: no secret reaches the Repo Guards job (it runs the
 // PR's own code), and the Private Marker Gate's base-branch checkout carries
 // every file the gates import.
 //
@@ -189,9 +189,9 @@ function stepEnv(workflow, jobId, stepName) {
   return { job, step }
 }
 
-test("CI: no secret reaches the Check Public Surface job, which runs the PR's own copy of both checks", () => {
+test("CI: no secret reaches the Repo Guards job, which runs the PR's own copy of both checks", () => {
   const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8")
-  const { job } = stepEnv(ci, "check-public-surface", "Check every tracked file for never-public content")
+  const { job } = stepEnv(ci, "repo-guards", "Check every tracked file for never-public content")
   assert.match(job, /run: node tools\/check-public-surface\.mjs/)
   assert.doesNotMatch(job, /secrets\./)
   assert.doesNotMatch(job, /PRIVATE_LEAK_MARKERS|MIRROR_REQUIRE_MARKERS/)

@@ -11,7 +11,9 @@
  * stale value is cleared.
  */
 import { afterEach, describe, it, expect } from "vitest"
-import { getQuickConfigs, quickConfigChoicePatch, quickConfigOptionValue, quickConfigSnapPatch, resolveQuickConfigOptions } from "../node-quick-configs"
+import { getQuickConfigs, quickConfigChoicePatch, quickConfigOptionValue, quickConfigSnapPatch, resolveQuickConfigOptions, type QuickConfigContext } from "../node-quick-configs"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
 import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 
@@ -117,5 +119,139 @@ describe("Seedance 2.5 HD's 4K where the route here does not finish drafts at 4K
     expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd" }).map((o) => o.value)).toEqual(["1080p", "4k"])
     __resetSurfaceAvailabilityForTests(null)
     expect(resolveQuickConfigOptions(resolution(), { provider: "seedance-2-5-hd" }).map((o) => o.value)).toEqual(["1080p", "4k"])
+  })
+})
+
+/**
+ * Where the route finishes Seedance 2.5 drafts at 4K only up to some length
+ * (`models.seedanceDraftFinish4kMaxSec`, decided 2026-12-23), the server
+ * refuses a 4K finish of a longer draft before any hold: the strip leaves 4K
+ * out for a wired draft longer than that, counted as the server sends the
+ * finish: the take's recorded length less the container's 0.25 s, rounded up
+ * (10.2 s counts as 10, 10.4 s as 11), at most the length its draft was made
+ * at (a 10.4 s take of a 10 s draft counts as 10). The limit is the route's:
+ * a take the default provider made (its task id is no route reference) is
+ * finished by that provider at any length, so it keeps 4K (and does so even
+ * where the route never finishes at 4K). A node that holds
+ * 4K keeps it, greyed with the longest draft it is offered for, never moved;
+ * one that does not is told the same under the menu. A draft whose length is
+ * not known (an Auto run not made yet, no wire, an app's card) keeps 4K
+ * offered, as before.
+ */
+describe("Seedance 2.5 HD's 4K where the route finishes at 4K only drafts up to 10 s", () => {
+  afterEach(() => __resetSurfaceAvailabilityForTests(null))
+  const limit10 = () => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], seedanceDraftFinish4kMaxSec: 10 })
+
+  /** A Seedance 2.5 draft node wired into the Video Upscale node `up`. */
+  function wired(draft: Record<string, unknown>, upscale: Record<string, unknown> = { provider: "seedance-2-5-hd" }): { data: Record<string, unknown>; ctx: QuickConfigContext } {
+    const nodes = [
+      { id: "draft", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Draft", provider: "seedance-2-5", draft: true, ...draft } },
+      { id: "up", type: "video-upscale", position: { x: 300, y: 0 }, data: { label: "Finish", ...upscale } },
+    ] as unknown as WorkflowNode[]
+    const edges = [{ id: "e1", source: "draft", target: "up", sourceHandle: "video", targetHandle: "video" }] as unknown as WorkflowEdge[]
+    return { data: upscale, ctx: { nodeId: "up", nodes, edges } }
+  }
+  /** A draft whose take the route made (its task id a route reference), `sec` long as recorded. */
+  const take = (sec: number, duration = Math.round(sec)) => ({ duration, kieTaskId: "alt:route-task-1", generatedResults: [{ url: "https://cdn.example/draft.mp4", duration: sec }] })
+  /** The same take, made by the default provider. */
+  const defaultTake = (sec: number) => ({ ...take(sec), kieTaskId: "provider-task-1" })
+  const note = ({ data, ctx }: ReturnType<typeof wired>) => resolution().menuNote?.(data, ctx)
+  const sizes = ({ data, ctx }: ReturnType<typeof wired>) => resolveQuickConfigOptions(resolution(), data, ctx).map((o) => o.value)
+
+  it.each([
+    [8, 8, ["1080p", "4k"]],
+    [10, 10, ["1080p", "4k"]],
+    [10.2, 10, ["1080p", "4k"]],
+    [10.4, 12, ["1080p"]],
+    [12, 12, ["1080p"]],
+  ] as const)("a %s s take of a %s s draft: %j", (sec, duration, offered) => {
+    limit10()
+    expect(sizes(wired(take(sec, duration)))).toEqual(offered)
+  })
+
+  it("a take counts at most the length its draft was made at (10.4 s of a 10 s draft: 10); an Auto draft's take counts as recorded (10.4 s: 11)", () => {
+    limit10()
+    expect(sizes(wired(take(10.4, 10)))).toEqual(["1080p", "4k"])
+    expect(sizes(wired({ ...take(10.4), duration: VIDEO_DURATION_AUTO }))).toEqual(["1080p"])
+    expect(sizes(wired({ ...take(10.2), duration: VIDEO_DURATION_AUTO }))).toEqual(["1080p", "4k"])
+  })
+
+  it("a draft the run will make: its fixed length (8 s offered, 12 s left out)", () => {
+    limit10()
+    expect(sizes(wired({ duration: 8 }))).toEqual(["1080p", "4k"])
+    expect(sizes(wired({ duration: 12 }))).toEqual(["1080p"])
+  })
+
+  it("a length not known before the run (Auto), no wired draft, or an app's card (no graph): 4K offered", () => {
+    limit10()
+    expect(sizes(wired({ duration: VIDEO_DURATION_AUTO }))).toEqual(["1080p", "4k"])
+    const { data, ctx } = wired({ duration: 12 })
+    expect(resolveQuickConfigOptions(resolution(), data, { ...ctx, edges: [] }).map((o) => o.value)).toEqual(["1080p", "4k"])
+    expect(resolveQuickConfigOptions(resolution(), data).map((o) => o.value)).toEqual(["1080p", "4k"])
+  })
+
+  it("a take the default provider made keeps 4K at any length (15 s); the same take made by the route leaves it out", () => {
+    limit10()
+    expect(sizes(wired(defaultTake(15)))).toEqual(["1080p", "4k"])
+    expect(note(wired(defaultTake(15)))).toBeUndefined()
+    expect(sizes(wired(take(15)))).toEqual(["1080p"])
+  })
+
+  it("a node that holds 4K over a 12 s draft keeps it, greyed with the longest draft it is offered for, and the fail-safe never moves it", () => {
+    limit10()
+    const { data, ctx } = wired(take(12), { provider: "seedance-2-5-hd", targetResolution: "4k" })
+    const options = resolveQuickConfigOptions(resolution(), data, ctx)
+    expect(options.map((o) => o.value)).toEqual(["1080p", "4k"])
+    expect(options[1]).toMatchObject({ value: "4k", disabled: true, reason: "Offered for drafts up to 10 seconds" })
+    expect(quickConfigSnapPatch(resolution(), "4k", options, data)).toBeUndefined()
+    // Its greyed row says why, so the menu adds no second line.
+    expect(note({ data, ctx })).toBeUndefined()
+  })
+
+  it("a node that never held 4K is told under the menu why it is missing; nothing where 4K is offered", () => {
+    limit10()
+    expect(note(wired(take(12)))).toBe("4K is offered for drafts up to 10 seconds.")
+    expect(note(wired({ duration: 12 }))).toBe("4K is offered for drafts up to 10 seconds.")
+    expect(note(wired(take(8)))).toBeUndefined()
+    expect(note(wired({ duration: VIDEO_DURATION_AUTO }))).toBeUndefined()
+    // Another provider's sizes have no such line.
+    expect(note(wired(take(12), { provider: "topaz" }))).toBeUndefined()
+  })
+
+  it("only Seedance 2.5 HD's sizes read the wires", () => {
+    const readsWires = resolution().readsWires
+    expect(typeof readsWires).toBe("function")
+    const reads = readsWires as (data: Record<string, unknown>) => boolean
+    expect(reads({ provider: "seedance-2-5-hd" })).toBe(true)
+    expect(reads({ provider: "topaz" })).toBe(false)
+    expect(reads({ provider: "nodaro-video-upscale" })).toBe(false)
+  })
+
+  it("with no limit (none yet, an older server, a route that finishes at 4K every draft): a 12 s draft is offered 4K", () => {
+    __resetSurfaceAvailabilityForTests({ nodes: [], models: [] })
+    expect(sizes(wired(take(12)))).toEqual(["1080p", "4k"])
+    __resetSurfaceAvailabilityForTests(null)
+    expect(sizes(wired(take(12)))).toEqual(["1080p", "4k"])
+  })
+
+  it("4K withheld outright: a take the default provider made is still offered 4K; a route take and a draft not yet made keep it withheld", () => {
+    __resetSurfaceAvailabilityForTests({ nodes: [], models: [], seedanceDraftFinish4k: false })
+    expect(sizes(wired(defaultTake(8)))).toEqual(["1080p", "4k"])
+    expect(sizes(wired(defaultTake(15)))).toEqual(["1080p", "4k"])
+    expect(sizes(wired(take(8)))).toEqual(["1080p"])
+    expect(sizes(wired({ duration: 8 }))).toEqual(["1080p"])
+    expect(sizes(wired({ duration: VIDEO_DURATION_AUTO }))).toEqual(["1080p"])
+    // A default-provider take's node set to 4K is not greyed.
+    const { data, ctx } = wired(defaultTake(8), { provider: "seedance-2-5-hd", targetResolution: "4k" })
+    expect(resolveQuickConfigOptions(resolution(), data, ctx)[1]).toMatchObject({ value: "4k" })
+    expect(resolveQuickConfigOptions(resolution(), data, ctx)[1]!.disabled).toBeFalsy()
+  })
+
+  it("4K withheld outright still wins over a limit, with the generic sentence and no note", () => {
+    __resetSurfaceAvailabilityForTests({ nodes: [], models: [], seedanceDraftFinish4k: false, seedanceDraftFinish4kMaxSec: 10 })
+    expect(sizes(wired(take(8)))).toEqual(["1080p"])
+    expect(note(wired(take(12)))).toBeUndefined()
+    const { data, ctx } = wired(take(12), { provider: "seedance-2-5-hd", targetResolution: "4k" })
+    expect(resolveQuickConfigOptions(resolution(), data, ctx)[1]).toMatchObject({ disabled: true, reason: "Not available for this model right now" })
   })
 })

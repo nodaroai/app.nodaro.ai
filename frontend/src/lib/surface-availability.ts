@@ -72,6 +72,8 @@ let fetched: {
   klingPreview?: { draft?: boolean; silent?: boolean }
   /** False where this deployment's alternate route makes the Seedance 2.5 drafts and does not finish them at 4K (`models.seedanceDraftFinish4k`). */
   seedanceDraftFinish4k?: boolean
+  /** The longest such draft that route finishes at 4K, where it finishes only shorter ones (`models.seedanceDraftFinish4kMaxSec`). */
+  seedanceDraftFinish4kMaxSec?: number
   hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
   /** Per model, the task types the alternate route is switched on to take here (`models.routeTaskTypes`, backend lib/video-route-task-type-switches.ts). */
   routeTaskTypes: ReadonlyMap<string, ReadonlySet<string>>
@@ -199,7 +201,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { klingPreview?: { draft?: boolean; silent?: boolean }; seedanceDraftFinish4k?: unknown; denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
+      models?: { klingPreview?: { draft?: boolean; silent?: boolean }; seedanceDraftFinish4k?: unknown; seedanceDraftFinish4kMaxSec?: unknown; denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
@@ -221,6 +223,8 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       klingPreview: json.models?.klingPreview,
       // Only an explicit false withholds the 4K finish: a server that predates the field offers it.
       ...(json.models?.seedanceDraftFinish4k === false ? { seedanceDraftFinish4k: false } : {}),
+      // Only a whole number of seconds limits it: a server that predates the field offers 4K at every length.
+      ...answerFinishMaxSec(json.models?.seedanceDraftFinish4kMaxSec),
       hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
       // A server that predates the field (or switches nothing on): every switch off.
       routeTaskTypes: answerRouteTaskTypes(json.models?.routeTaskTypes),
@@ -290,6 +294,11 @@ function answerCeilingSec(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
+/** The answer's `models.seedanceDraftFinish4kMaxSec`, when it is a positive whole number of seconds; nothing otherwise. */
+function answerFinishMaxSec(value: unknown): { seedanceDraftFinish4kMaxSec?: number } {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? { seedanceDraftFinish4kMaxSec: value } : {}
+}
+
 /**
  * The enabled worlds of the answer's `worlds`, in its order: an id this app
  * does not know (a newer server's world) or an entry it cannot read is left
@@ -316,6 +325,8 @@ export function __resetSurfaceAvailabilityForTests(
     klingPreview?: { draft?: boolean; silent?: boolean }
     /** `models.seedanceDraftFinish4k`; defaults to offered. */
     seedanceDraftFinish4k?: boolean
+    /** `models.seedanceDraftFinish4kMaxSec`; defaults to no limit. */
+    seedanceDraftFinish4kMaxSec?: number
     hiddenChoices?: Record<string, RouteHiddenChoices>
     /** `models.routeTaskTypes`; defaults to none. */
     routeTaskTypes?: Record<string, string[]>
@@ -334,6 +345,7 @@ export function __resetSurfaceAvailabilityForTests(
         modelModes: new Set(next.modelModes ?? []),
         klingPreview: next.klingPreview,
         ...(next.seedanceDraftFinish4k === false ? { seedanceDraftFinish4k: false } : {}),
+        ...answerFinishMaxSec(next.seedanceDraftFinish4kMaxSec),
         hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
         routeTaskTypes: answerRouteTaskTypes(next.routeTaskTypes ?? {}),
         ugcClipCeilingSec: answerCeilingSec(next.ugcClipCeilingSec),
@@ -543,6 +555,18 @@ export function klingPreviewOffered(control: "draft" | "silent"): boolean {
  */
 export function seedanceDraftFinish4kWithheld(): boolean {
   return fetched?.seedanceDraftFinish4k === false
+}
+
+/**
+ * The longest Seedance 2.5 draft, in whole seconds, finished at 4K here, where
+ * only shorter ones are (decided 2026-12-23: `models.seedanceDraftFinish4kMaxSec`,
+ * the longest the alternate route that makes this deployment's drafts finishes
+ * at 4K): a 4K finish of a longer draft is refused before any hold. Undefined
+ * before the answer lands, after a failed read, from a server that predates the
+ * field, and where there is no such limit: 4K is offered at every length.
+ */
+export function seedanceDraftFinish4kMaxSec(): number | undefined {
+  return fetched?.seedanceDraftFinish4kMaxSec
 }
 
 export function routeHiddenChoicesOf(model: string | null | undefined): RouteHiddenChoices | null {

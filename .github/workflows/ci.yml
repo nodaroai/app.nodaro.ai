@@ -42,11 +42,94 @@ env:
   # binaries the package already carries, so every install skips it.
   ONNXRUNTIME_NODE_INSTALL: skip
 
-# Only ordinary dev builds may use the home fleet. Release PRs, main,
-# forks and jobs handling stored secrets always run on GitHub. The home
-# label excludes Railway. Keep the eight predicates identical (tested by
-# tools/__tests__/ci-preparation-gates.test.mjs).
+# Every job that reads no stored secret runs on the home fleet, for dev and
+# for releases (PRs into main, pushes to main; decided 2026-12-23, replacing the
+# dev-only rule of 2026-12-16). Forks, the public mirror and jobs handling
+# stored secrets always run on GitHub: a job that needs a secret for one step
+# keeps only that step (Check EE Imports). Setting the repository variable
+# CI_HOME_BUILD_ENABLED to anything but `true` sends everything back to GitHub.
+# A job that needs Docker or the browsers also asks for the `itaypc` label, the
+# machine that has them. The home label excludes Railway. Keep the predicates
+# identical (tested by tools/__tests__/ci-preparation-gates.test.mjs).
 jobs:
+  # A PR into main waits for the dev run on its head, so it can reuse that run
+  # instead of repeating it (tools/test-select/ci-mode.mjs). Up to three turns of
+  # 13 minutes, each skipped once the answer is in: waiting is all they do, so
+  # they take the cheapest runner, which ends every job at 15 minutes.
+  release-wait-1:
+    name: Release Wait (1/3)
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-2:
+    name: Release Wait (2/3)
+    needs: [release-wait-1]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-1.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-3:
+    name: Release Wait (3/3)
+    needs: [release-wait-2]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-2.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
   # Classifies the PR's changed paths so the two expensive suites only run
   # when their tree (or anything shared) changed. Frontend Tests + Backend
   # Tests are ~70% of every CI run's billable minutes; most PRs touch one
@@ -70,12 +153,12 @@ jobs:
   # `!= 'false'`, so a gate that failed or wrote nothing runs it.
   changes:
     name: Diff Gate
-    # A PR into main waits here (bounded at 45 minutes by ci-mode.mjs) for the
-    # dev run on its head, so it can reuse that run instead of repeating it.
-    # ubuntu-slim stops every job at 15 minutes whatever timeout-minutes says,
-    # which cancelled that wait, so a PR into main takes ubuntu-latest.
-    runs-on: ${{ github.base_ref == 'main' && 'ubuntu-latest' || 'ubuntu-slim' }}
-    timeout-minutes: ${{ github.base_ref == 'main' && 55 || 10 }}
+    # Heads every path. A PR into main comes here once its release-wait turns are
+    # over; for every other run those are skipped and this starts at once.
+    needs: [release-wait-1, release-wait-2, release-wait-3]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     permissions:
       pull-requests: read
       actions: read
@@ -174,7 +257,7 @@ jobs:
 
   prepare-packages:
     name: Prepare Shared Packages
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -220,7 +303,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     # Enable only after validating the disposable pool; forks stay hosted.
     # A named same-repository pilot branch can opt in before general routing.
-    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     env:
       VERIFIED: ${{ needs.changes.outputs.mode == 'verified' }}
     steps:
@@ -435,7 +518,7 @@ jobs:
     name: Remotion Tests
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.remotion != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-latest' }}
     steps:
       - name: Require successful preparation
         env:
@@ -447,8 +530,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
+      - name: Restore npm downloads on Railway
+        if: runner.environment == 'self-hosted'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/.npm
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       - name: Pin npm 11
         run: corepack enable npm && corepack prepare npm@11.12.1 --activate
       - name: Install workspace dependencies
@@ -476,7 +568,7 @@ jobs:
     name: Test De-dup Harness
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.testdedup != 'false') }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -521,7 +613,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.backend == 'true') }}
     # Enable only after validating the disposable pool; forks stay hosted.
     # A named same-repository pilot branch can opt in before general routing.
-    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     # Hang guard (issue #801): the job wedged 48-83 min five times in two days.
     # Every one of those was the runner's apt mirror stalling inside the old
     # `apt-get install ffmpeg` step — vitest was never reached — so that step
@@ -999,13 +1091,14 @@ jobs:
     name: FFmpeg Ledger (real Redis)
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.ffmpeg_ledger != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     services:
       redis:
         image: redis:7
         ports:
-          - 6379:6379
+          # A free host port: at home, jobs share one machine.
+          - 6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -1017,7 +1110,6 @@ jobs:
       EDITION: cloud
       NODE_ENV: test
       YOUTUBE_DL_SKIP_DOWNLOAD: true
-      FFMPEG_LEDGER_TEST_REDIS_URL: redis://localhost:6379
       FFMPEG_LEDGER_REQUIRE_REDIS: "1"
     steps:
       - name: Require successful preparation
@@ -1030,8 +1122,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
+      - name: Restore npm downloads on Railway
+        if: runner.environment == 'self-hosted'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/.npm
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       - name: Pin npm 11
         run: corepack enable npm && corepack prepare npm@11.12.1 --activate
       - name: Install workspace dependencies
@@ -1047,6 +1148,8 @@ jobs:
         # The declaration check fails the job, but never hides the result.
         if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}
         working-directory: backend
+        env:
+          FFMPEG_LEDGER_TEST_REDIS_URL: redis://localhost:${{ job.services.redis.ports['6379'] }}
         run: npx vitest run src/providers/video/__tests__/ffmpeg-memory-ledger.redis.test.ts src/lib/__tests__/download-slot-ledger.redis.test.ts src/ee/lib/__tests__/presence-redis.redis.test.ts src/lib/concurrency-lanes/__tests__/lane-gate.redis.test.ts src/lib/concurrency-lanes/__tests__/lanes.integration.redis.test.ts src/ee/concurrency-lanes/__tests__/history-scripts.redis.test.ts src/ee/funnel/__tests__/step-store.redis.test.ts src/ee/lib/editor-agent/__tests__/sessions.redis.test.ts src/ee/lib/editor-agent/__tests__/relay.redis.test.ts src/ee/lib/editor-agent/__tests__/run-store.redis.test.ts src/ee/lib/editor-agent/__tests__/run-claims.redis.test.ts src/lib/__tests__/token-upload-inflight.redis.test.ts src/ee/lib/editor-agent/__tests__/export-store.redis.test.ts src/lib/__tests__/large-upload-claim.redis.test.ts
 
   # The real-media end-to-end suite (decided 2026-11-08): the real-ffmpeg and
@@ -1062,7 +1165,7 @@ jobs:
     name: Media E2E (real ffmpeg)
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.media_e2e != 'false') }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 30
     # Same job env as Backend Tests.
     env:
@@ -1138,7 +1241,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.agent_dialog != 'false') }}
     # A named image, not ubuntu-latest: Playwright installs system packages per
     # OS release and refuses one it does not know yet.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # Checkout is all the token is used for: this run's build artifact, the
     # browser cache and the trace upload go through the runner's own token.
@@ -1155,8 +1258,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
+      - name: Restore npm downloads on Railway
+        if: runner.environment == 'self-hosted'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/.npm
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       - name: Pin npm 11
         run: corepack enable npm && corepack prepare npm@11.12.1 --activate
       - name: Install workspace dependencies
@@ -1174,16 +1286,17 @@ jobs:
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
       - name: Restore Playwright's browsers
         id: browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit-firefox
       - name: Install Playwright's browsers
-        if: steps.browsers.outputs.cache-hit != 'true'
+        if: runner.environment == 'github-hosted' && steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium webkit firefox
         working-directory: frontend
       - name: Keep Playwright's browsers for the next run
-        if: steps.browsers.outputs.cache-hit != 'true'
+        if: runner.environment == 'github-hosted' && steps.browsers.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ms-playwright
@@ -1191,6 +1304,17 @@ jobs:
       - name: Install the browsers' system packages
         if: steps.browsers.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium webkit firefox
+        working-directory: frontend
+      # A home machine keeps its browsers and their system packages; only a new
+      # Playwright version downloads. No apt here (jobs would fight for its lock),
+      # and no clean-up of the versions other repositories' jobs are using.
+      - name: Install Playwright's browsers on a home machine
+        if: runner.environment == 'self-hosted'
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_GC: "1"
+        run: |
+          npx playwright install chromium webkit firefox
+          node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log("AGENT_DIALOG_PORT=" + s.address().port); s.close() })' >> "$GITHUB_ENV"
         working-directory: frontend
       - name: Declared inputs cover what the check and its page build reach
         run: node tools/ci/job-inputs-check.mjs agent_dialog
@@ -1212,7 +1336,7 @@ jobs:
     name: Type Check
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     env:
       YOUTUBE_DL_SKIP_DOWNLOAD: true
       # A per-process ceiling for the Node-based checks below (gen-skills, the
@@ -1480,21 +1604,6 @@ jobs:
         if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}
         run: node tools/typescript-native/node_modules/typescript/bin/tsc --incremental false --noEmit -p packages/client/tsconfig.type-tests.json
 
-  tenant-scope-lint:
-    name: Tenant Scope Lint
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Check tenant-scoped queries
-        run: node backend/scripts/check-tenant-scope.mjs
-      - name: Check admin-client imports
-        run: node backend/scripts/check-admin-client-import.mjs
-
   frontend-lint:
     name: Frontend Lint
     # The whole frontend lint (decided 2026-11-30). The errors that predate it
@@ -1504,7 +1613,7 @@ jobs:
     # removes it). No type information, so no built packages; ~2 min and ~1 GB.
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       VERIFIED: ${{ needs.changes.outputs.mode == 'verified' }}
@@ -1524,8 +1633,17 @@ jobs:
         if: env.VERIFIED != 'true'
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
+      - name: Restore npm downloads on Railway
+        if: env.VERIFIED != 'true' && runner.environment == 'self-hosted'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          path: ~/.npm
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       - name: Pin npm 11
         if: env.VERIFIED != 'true'
         run: corepack enable npm && corepack prepare npm@11.12.1 --activate
@@ -1541,7 +1659,7 @@ jobs:
     name: Migration Behavior (real Postgres)
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.migrations != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-latest' }}
     # The organizations migrations put the tenancy rules INTO the database —
     # RLS policies, SECURITY DEFINER helpers, the invitation and join RPCs.
     # None of that is provable from the SQL text, and none of it is exercised
@@ -1554,7 +1672,8 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          # A free host port: at home, jobs share one machine.
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -1567,11 +1686,18 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # Every step below reads these two: the scripts the URL, psql the port.
+      - name: Point the proofs at this job's Postgres
+        env:
+          PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          test -n "$PORT"
+          echo "PGPORT=$PORT" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://postgres:postgres@localhost:$PORT/postgres" >> "$GITHUB_ENV"
       - name: Install the migration runner's dependency
         run: npm install --no-save --no-audit --no-fund pg@8
       - name: Apply every migration
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
           MIGRATIONS_WAIT_SECONDS: "60"
         run: node backend/scripts/run-migrations.mjs
       - name: Install psql
@@ -1595,40 +1721,22 @@ jobs:
           echo "::error::could not install psql after 4 attempts"
           exit 1
       - name: Verify retained image reservation concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-retained-images-concurrency.mjs
       - name: Verify compatible workflow write concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-compatible-writes-concurrency.mjs
       - name: Verify retained image copy proof concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-retained-image-copies-concurrency.mjs
       - name: Verify routed credit recovery under concurrent funding
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-video-route-credit-concurrency.mjs
       - name: Verify yearly-plan monthly credit grant concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-yearly-monthly-credits-concurrency.mjs
       - name: Verify subscription plan-grant claim concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-subscription-claim-concurrency.mjs
       - name: Verify first Remake offer concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-first-remake-offer-concurrency.mjs
       - name: Verify favorite picker option cap concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-catalog-favorites-cap-concurrency.mjs
       - name: Verify stored file names concurrency
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-stored-file-names-concurrency.mjs
       - name: Allow the disposable database to exercise Auth deletion
         # Supabase's postgres login is not a superuser and cannot SET ROLE to
@@ -1688,8 +1796,6 @@ jobs:
       # After the idempotency re-apply on purpose: the invariant must hold on
       # the state a re-run leaves behind, not only on a pristine first apply.
       - name: Concurrency proof — workspace budget under 50 simultaneous reserves
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/orgs-billing-concurrency.mjs
       # Last on purpose: every proof above holds the migration chain alone, on
       # which only 800 to 806 build their file-name index. These build the
@@ -1698,7 +1804,6 @@ jobs:
       # an interrupted build included, and prove the lookup reads every one.
       - name: Build the deferred file-name indexes (the cloud runner)
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
           PGPASSWORD: postgres
         run: |
           set -o pipefail
@@ -1777,35 +1882,182 @@ jobs:
           fi
           echo "   ok ($(echo "$out" | grep -c "NOTICE:  ok") assertions)"
 
-  chrome-i18n-coverage:
-    name: Chrome i18n Coverage Report
-    runs-on: ubuntu-slim
+  # The small checks that need no secret, as ONE job (decided 2026-12-23): eight
+  # jobs of a few seconds each were each billed a whole minute, and at home each
+  # would take a place in the queue. Every step runs even when an earlier one
+  # failed, so one run names everything that is wrong. Required on dev and main.
+  # Needs nothing and is skipped by nothing. The one check of this family that
+  # reads a secret is check-ee-imports, below.
+  repo-guards:
+    name: Repo Guards
+    # What the steps guard, where a step's name does not say it:
+    # packages/shared, packages/prompts, packages/client, and packages/cli are
+    # published npm artifacts (Apache-2.0 / FSL) — every release is an
+    # IRREVOCABLE grant (npm tarballs can't be un-published). This guards
+    # against provider-$ rate figures and platform-margin/markup derivation
+    # content leaking into a future release. See the 2026-07-06 public-flip
+    # IP audit (S5).
+    # The BROAD net: every never-public category over every tracked file, per
+    # line and de-wrapped. The other leak checks are scoped (packages/*/src, a
+    # symbol list, JSON shape) — four consecutive release-artifact audits found
+    # content those scopes never read, mostly in backend/src and frontend/src.
+    # Second half: the same categories over the COMMITS this PR would merge —
+    # feature branches land in dev with a regular merge and the nightly mirror
+    # pushes full history, so a line one commit adds and a later commit scrubs
+    # is public forever via `git log -p` with the tree gate green.
+    # Provider-billing extracts (backend/scripts/*.mts output: per-task provider
+    # charges, per-model volume, our provider unit rate) must never be tracked —
+    # they ship inside every public release tarball. One sat committed from
+    # 2026-07-30 until the v1.29.6 artifact audit. Detection is by JSON shape,
+    # so a rename or a new script still trips it.
+    # Every PR that changes a published package must carry a changeset, so the
+    # release train (release.yml) learns about it. Escape hatch for changes
+    # that genuinely need no release note: `npx changeset --empty`.
+    # Skipped for the release train's own PRs (version PR consumes changesets;
+    # dev→main promos carry already-consumed ones). A promote is sometimes cut
+    # from a `promote/*` branch pinned to a commit rather than from `dev` — when
+    # `dev` has moved on to work that is still soaking — and it carries the same
+    # already-consumed changesets, so it is skipped on the same grounds.
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
+          # The history and changeset checks need the commits, not just the merge tree.
+          # Old file versions are left out: the next step fetches the few this job
+          # reads, then drops the token before any of the PR's own code runs.
+          fetch-depth: 0
+          filter: ${{ github.base_ref != 'main' && 'blob:none' || '' }}
+      - name: Fetch what this PR's commits changed, then drop the token
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE" ]; then git log -p --remerge-diff --full-history "origin/$BASE..HEAD" > /dev/null; fi
+          git config --local --unset-all http.https://github.com/.extraheader
+          if git config --local --get-regexp '^(http\..*extraheader|includeif\.)'; then
+            echo "::error::the checkout's token is still configured"; exit 1
+          fi
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Check tenant-scoped queries
+        if: ${{ !cancelled() }}
+        run: node backend/scripts/check-tenant-scope.mjs
+      - name: Check admin-client imports
+        if: ${{ !cancelled() }}
+        run: node backend/scripts/check-admin-client-import.mjs
       - name: Chrome i18n coverage report (non-failing)
+        if: ${{ !cancelled() }}
         run: node scripts/check-chrome-i18n-coverage.mjs
-
-  check-no-internal-specs:
-    name: No Internal Specs In Repo
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
       - name: Ensure internal planning docs are not committed
+        if: ${{ !cancelled() }}
         # Internal design/planning docs live in the private planning repo, not
         # here. The same script is the publish path's tree check
         # (scripts/publish-to-public.sh); the Public Surface job's history step
         # catches a commit that added one and a later commit that deleted it.
         run: bash scripts/check-internal-docs.sh
+      - name: Check core does not import from ee/
+        if: ${{ !cancelled() }}
+        run: node tools/check-ee-imports.mjs
+      - name: Check published package manifests declare real @nodaro/* ranges
+        if: ${{ !cancelled() }}
+        run: node tools/check-published-manifests.mjs
+      # B1: a new hardcoded brand product-name literal in a chrome component must
+      # go through surfaceBrandName() (or be allowlisted with a reason) so a
+      # white-label surface profile can rename it. Keeps the 101st site honest.
+      - name: Check brand literals go through the surface funnel
+        if: ${{ !cancelled() }}
+        run: node tools/check-surface-funnel.mjs
+      - name: Check packages/*/src, migrations and docs/ for provider-$ / margin-markup leaks
+        if: ${{ !cancelled() }}
+        run: node tools/check-pricing-leaks.mjs
+      - name: Check every tracked file for never-public content
+        if: ${{ !cancelled() }}
+        run: node tools/check-public-surface.mjs
+      - name: Check every commit this PR adds for never-public content
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.base_ref }}
+        # Step-level skip, not a job `if:` — a skipped JOB breaks every
+        # `needs:` chain that lists this one. On a push to main there is no PR
+        # base to diff against; the tree half above still ran.
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "(no PR base ref — the history half runs on pull_request events)"
+            exit 0
+          fi
+          # fetch-depth: 0 already brought origin/$BASE down, and the checkout
+          # keeps no credentials — a re-fetch here would fail for lack of a
+          # token, not for a finding. Verify the ref instead, so a shallow
+          # regression fails visibly rather than scanning a bogus range.
+          git rev-parse --verify --quiet "origin/$BASE^{commit}" > /dev/null
+          # The checks that need no secret and no gitleaks: commit contents,
+          # messages and merge resolutions against the surface categories, and
+          # internal-doc paths. The private lists and the PR title run in
+          # private-marker-check.yml, message secrets in secret-scan.yml.
+          HISTORY_CHECKS=surface,internal-docs node tools/check-history-surface.mjs "origin/$BASE..HEAD"
+      - name: Check for tracked provider-billing extracts
+        if: ${{ !cancelled() }}
+        run: node tools/check-billing-dumps.mjs
+      - name: Require a changeset when published packages change
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.head_ref != 'dev' && !startsWith(github.head_ref, 'changeset-release/') && !startsWith(github.head_ref, 'promote/') }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pkg_changes=$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" -- \
+            packages/shared packages/client packages/cli | grep -v CHANGELOG.md || true)
+          if [ -z "$pkg_changes" ]; then
+            echo "No published-package changes — guard not applicable."
+            exit 0
+          fi
+          added_changesets=$(git diff --name-only --diff-filter=A "$BASE_SHA"..."$HEAD_SHA" -- \
+            '.changeset/*.md' | grep -v README.md || true)
+          if [ -n "$added_changesets" ]; then
+            echo "Package changes covered by changeset(s):"
+            echo "$added_changesets"
+            exit 0
+          fi
+          echo "::error::This PR changes published packages but adds no changeset."
+          echo "Changed package files:"
+          echo "$pkg_changes"
+          echo ""
+          echo "Add one with:  npx changeset        (pick bump level + write a note)"
+          echo "Or, if this change needs no release:  npx changeset --empty"
+          exit 1
+      - name: Install the image's Caddy (for the Caddyfile tests)
+        if: ${{ !cancelled() }}
+        # The Caddyfile tests run the real config and skip without a binary —
+        # one guards that no file URL ever answers with the SPA's HTML. The
+        # version and checksum are read from the Dockerfile, so CI tests the
+        # Caddy production runs.
+        run: |
+          version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
+          sha512=$(sed -n 's/^ARG CADDY_SHA512_AMD64=//p' Dockerfile)
+          if [ -z "$version" ] || [ -z "$sha512" ]; then
+            echo "::error::CADDY_VERSION / CADDY_SHA512_AMD64 not found in the Dockerfile"
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/caddy"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 "https://github.com/caddyserver/caddy/releases/download/v${version}/caddy_${version}_linux_amd64.tar.gz" -o "$dir/caddy.tar.gz"
+          echo "${sha512}  $dir/caddy.tar.gz" | sha512sum -c -
+          tar -xzf "$dir/caddy.tar.gz" -C "$dir" caddy
+          "$dir/caddy" version
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Tool self-tests (tools/__tests__)
+        if: ${{ !cancelled() }}
+        run: node --test tools/__tests__/*.test.mjs
+      - name: Check no provider key is frozen at construction/import (keys are live)
+        if: ${{ !cancelled() }}
+        run: node tools/check-provider-key-captures.mjs
 
   check-ee-imports:
     name: Check EE Imports
+    # Only the step that reads a secret, so only it is on GitHub's runners. The
+    # import check it is named for, and the rest, run in repo-guards.
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v5
@@ -1814,8 +2066,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Check core does not import from ee/
-        run: node tools/check-ee-imports.mjs
       # The symbol check is handed a secret, so it runs the BASE branch's copy
       # of its script, never the PR's: a PR must not be able to change code that
       # runs with a secret (private-marker-check.yml does the same). The copy
@@ -1848,134 +2098,12 @@ jobs:
           node "$gate" || status=$?
           rm -rf .gate-base
           exit "$status"
-      - name: Check published package manifests declare real @nodaro/* ranges
-        run: node tools/check-published-manifests.mjs
-      - name: Install the image's Caddy (for the Caddyfile tests)
-        # The Caddyfile tests run the real config and skip without a binary —
-        # one guards that no file URL ever answers with the SPA's HTML. The
-        # version and checksum are read from the Dockerfile, so CI tests the
-        # Caddy production runs.
-        run: |
-          version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
-          sha512=$(sed -n 's/^ARG CADDY_SHA512_AMD64=//p' Dockerfile)
-          if [ -z "$version" ] || [ -z "$sha512" ]; then
-            echo "::error::CADDY_VERSION / CADDY_SHA512_AMD64 not found in the Dockerfile"
-            exit 1
-          fi
-          dir="$RUNNER_TEMP/caddy"
-          mkdir -p "$dir"
-          curl -fsSL --retry 3 "https://github.com/caddyserver/caddy/releases/download/v${version}/caddy_${version}_linux_amd64.tar.gz" -o "$dir/caddy.tar.gz"
-          echo "${sha512}  $dir/caddy.tar.gz" | sha512sum -c -
-          tar -xzf "$dir/caddy.tar.gz" -C "$dir" caddy
-          "$dir/caddy" version
-          echo "$dir" >> "$GITHUB_PATH"
-      - name: Tool self-tests (tools/__tests__)
-        run: node --test tools/__tests__/*.test.mjs
-      - name: Check no provider key is frozen at construction/import (keys are live)
-        run: node tools/check-provider-key-captures.mjs
-
-  check-surface-funnel:
-    name: Check Surface Funnel
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      # B1: a new hardcoded brand product-name literal in a chrome component must
-      # go through surfaceBrandName() (or be allowlisted with a reason) so a
-      # white-label surface profile can rename it. Keeps the 101st site honest.
-      - name: Check brand literals go through the surface funnel
-        run: node tools/check-surface-funnel.mjs
-
-  check-pricing-leaks:
-    # packages/shared, packages/prompts, packages/client, and packages/cli are
-    # published npm artifacts (Apache-2.0 / FSL) — every release is an
-    # IRREVOCABLE grant (npm tarballs can't be un-published). This guards
-    # against provider-$ rate figures and platform-margin/markup derivation
-    # content leaking into a future release. See the 2026-07-06 public-flip
-    # IP audit (S5).
-    name: Check Pricing Leaks
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Check packages/*/src, migrations and docs/ for provider-$ / margin-markup leaks
-        run: node tools/check-pricing-leaks.mjs
-
-  check-public-surface:
-    # The BROAD net: every never-public category over every tracked file, per
-    # line and de-wrapped. The other leak checks are scoped (packages/*/src, a
-    # symbol list, JSON shape) — four consecutive release-artifact audits found
-    # content those scopes never read, mostly in backend/src and frontend/src.
-    # Second half: the same categories over the COMMITS this PR would merge —
-    # feature branches land in dev with a regular merge and the nightly mirror
-    # pushes full history, so a line one commit adds and a later commit scrubs
-    # is public forever via `git log -p` with the tree gate green.
-    name: Check Public Surface
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          # The history half needs the commits, not just the merge tree.
-          fetch-depth: 0
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Check every tracked file for never-public content
-        run: node tools/check-public-surface.mjs
-      - name: Check every commit this PR adds for never-public content
-        env:
-          BASE: ${{ github.base_ref }}
-        # Step-level skip, not a job `if:` — a skipped JOB breaks every
-        # `needs:` chain that lists this one. On a push to main there is no PR
-        # base to diff against; the tree half above still ran.
-        run: |
-          if [ -z "$BASE" ]; then
-            echo "(no PR base ref — the history half runs on pull_request events)"
-            exit 0
-          fi
-          # fetch-depth: 0 already brought origin/$BASE down, and the checkout
-          # keeps no credentials — a re-fetch here would fail for lack of a
-          # token, not for a finding. Verify the ref instead, so a shallow
-          # regression fails visibly rather than scanning a bogus range.
-          git rev-parse --verify --quiet "origin/$BASE^{commit}" > /dev/null
-          # The checks that need no secret and no gitleaks: commit contents,
-          # messages and merge resolutions against the surface categories, and
-          # internal-doc paths. The private lists and the PR title run in
-          # private-marker-check.yml, message secrets in secret-scan.yml.
-          HISTORY_CHECKS=surface,internal-docs node tools/check-history-surface.mjs "origin/$BASE..HEAD"
-
-  check-billing-dumps:
-    # Provider-billing extracts (backend/scripts/*.mts output: per-task provider
-    # charges, per-model volume, our provider unit rate) must never be tracked —
-    # they ship inside every public release tarball. One sat committed from
-    # 2026-07-30 until the v1.29.6 artifact audit. Detection is by JSON shape,
-    # so a rename or a new script still trips it.
-    name: Check Billing Dumps
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Check for tracked provider-billing extracts
-        run: node tools/check-billing-dumps.mjs
 
   build-backend:
     name: Build Backend Once
     needs: [prepare-packages]
     if: ${{ !cancelled() }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Require successful preparation
@@ -2037,7 +2165,7 @@ jobs:
     # the job fails — surfacing the exact class of bug that took down prod on
     # 2026-05-21 (Collect node strategies shipped with extensionless imports).
     name: Backend Boot Smoke Test (${{ matrix.edition }})
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     # Only the compiled backend is an input — Type Check is not, so the boot
     # starts as soon as Build Backend Once is done (merging still needs Type
     # Check: it is a required check and `migrate` lists it).
@@ -2238,14 +2366,17 @@ jobs:
   migrate:
     name: Push Database Migrations
     runs-on: ubuntu-latest
-    if: github.repository == 'nodaroai/app.nodaro.ai-internal' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # Said in full, never left to the default: the release-wait jobs above the Diff
+    # Gate are skipped on a push, and the default skips every job below a skipped
+    # one, however far up. Every need, the Diff Gate too, has to have succeeded.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.repository == 'nodaroai/app.nodaro.ai-internal' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     # migration-behavior is in this list on purpose and must stay: it is the
     # only job that applies the migration chain to a real Postgres and asserts
     # what the tenancy rules DO (RLS, SECURITY DEFINER helpers, the RPCs).
     # Without it here, a migration whose proof failed still reached production
     # — the job ran, went red, and nothing downstream cared. Found while
     # planning the content-scoping migrations, 2026-08-23.
-    needs: [prepare-packages, build-backend, frontend-tests, backend-tests, ffmpeg-ledger-redis, media-e2e, typecheck, tenant-scope-lint, frontend-lint, check-ee-imports, check-pricing-leaks, check-billing-dumps, check-public-surface, check-surface-funnel, backend-boot-smoke, migration-behavior]
+    needs: [changes, prepare-packages, build-backend, frontend-tests, backend-tests, ffmpeg-ledger-redis, media-e2e, typecheck, repo-guards, frontend-lint, check-ee-imports, backend-boot-smoke, migration-behavior]
     env:
       # Disable CLI telemetry. The CLI flushes anonymous PostHog analytics on
       # exit; on a runner that flush can time out and surface as a spurious
@@ -2276,51 +2407,6 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
-  changeset-guard:
-    name: Changeset Guard
-    # Every PR that changes a published package must carry a changeset, so the
-    # release train (release.yml) learns about it. Escape hatch for changes
-    # that genuinely need no release note: `npx changeset --empty`.
-    # Skipped for the release train's own PRs (version PR consumes changesets;
-    # dev→main promos carry already-consumed ones). A promote is sometimes cut
-    # from a `promote/*` branch pinned to a commit rather than from `dev` — when
-    # `dev` has moved on to work that is still soaking — and it carries the same
-    # already-consumed changesets, so it is skipped on the same grounds.
-    if: github.event_name == 'pull_request' && github.head_ref != 'dev' && !startsWith(github.head_ref, 'changeset-release/') && !startsWith(github.head_ref, 'promote/')
-    runs-on: ubuntu-slim
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Require a changeset when published packages change
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          pkg_changes=$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" -- \
-            packages/shared packages/client packages/cli | grep -v CHANGELOG.md || true)
-          if [ -z "$pkg_changes" ]; then
-            echo "No published-package changes — guard not applicable."
-            exit 0
-          fi
-          added_changesets=$(git diff --name-only --diff-filter=A "$BASE_SHA"..."$HEAD_SHA" -- \
-            '.changeset/*.md' | grep -v README.md || true)
-          if [ -n "$added_changesets" ]; then
-            echo "Package changes covered by changeset(s):"
-            echo "$added_changesets"
-            exit 0
-          fi
-          echo "::error::This PR changes published packages but adds no changeset."
-          echo "Changed package files:"
-          echo "$pkg_changes"
-          echo ""
-          echo "Add one with:  npx changeset        (pick bump level + write a note)"
-          echo "Or, if this change needs no release:  npx changeset --empty"
-          exit 1
-
   # ffmpeg OUTPUT characterization — renders synthetic lavfi fixtures through
   # every ffmpeg-backed operation (backend/src/providers/video) and compares
   # measured properties of the DECODED output against committed golden values
@@ -2341,7 +2427,7 @@ jobs:
     name: FFmpeg Output Characterization
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.characterize != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["home-ci","itaypc"]') || 'ubuntu-latest' }}
     container: node:22-slim
     env:
       YOUTUBE_DL_SKIP_DOWNLOAD: true
@@ -2383,3 +2469,8 @@ jobs:
         if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}
         working-directory: backend
         run: npm run characterize:check
+      # The container runs as root on a machine that is kept: hand its files
+      # back to the runner's own user, or the next job cannot clear them.
+      - name: Hand the files back to the runner
+        if: always() && runner.environment == 'self-hosted'
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE")" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"

@@ -4,6 +4,7 @@ import {
   ROUTE_REFUSAL_MESSAGES,
   ROUTE_REFUSAL_REASONS,
   RouteCannotTakeRequestError,
+  draftFinishTooLongRefusal,
   hiddenChoiceRefusal,
   isRouteCannotTakeRequestError,
   settingNotOfferedRefusal,
@@ -123,6 +124,32 @@ describe("the error and its answer", () => {
     expect(again).toMatchObject({ reason: "choice_not_offered", message: err.message, choice: { setting: "resolution", value: "1080p" } })
     // A body naming no known choice falls back to the reason's own sentence.
     expect(routeRefusalFromBody("x", { error: { code: "route_cannot_take_request", reason: "choice_not_offered", choice: { setting: "colour", value: "red" } } })?.message).toBe(ROUTE_REFUSAL_MESSAGES.choice_not_offered)
+  })
+
+  it("a size in K is written as a person reads it (4K, 2K); 1080p as it is", () => {
+    expect(hiddenChoiceRefusal("seedance-2-5-hd:12s:4k", { setting: "resolution", value: "4k" }).message).toBe("The 4K resolution isn't available for this model right now. Pick another resolution.")
+    expect(hiddenChoiceRefusal("x", { setting: "resolution", value: "2k" }).message).toBe("The 2K resolution isn't available for this model right now. Pick another resolution.")
+    expect(hiddenChoiceRefusal("x", { setting: "resolution", value: "720p" }).message).toBe("The 720p resolution isn't available for this model right now. Pick another resolution.")
+  })
+
+  it("a finish size offered only for shorter drafts (decided 2026-12-23) names the longest draft, in its answer and its sentence, and a loopback keeps it", () => {
+    const err = draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)
+    expect(err).toMatchObject({ reason: "choice_not_offered", status: 422, choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 })
+    expect(err.message).toBe("A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.")
+    expect(err.message).not.toMatch(/route|supplier|upstream|provider|alternate|operator|pric|\$|https?:/i)
+    const body = routeRefusalBody(err)
+    expect(body).toEqual({ error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: err.message, identifier: "seedance-2-5-hd:12s:4k", choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 } })
+    // The log's words stay out of the answer.
+    expect(JSON.stringify(body)).not.toContain("too-long")
+    // The standalone orchestrator re-raises it with the same number, so a workflow's node says it too.
+    const again = routeRefusalFromBody("seedance-2-5-hd:12s:4k", JSON.parse(JSON.stringify(body)))
+    expect(again).toMatchObject({ reason: "choice_not_offered", status: 422, message: err.message, choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 })
+    // A body without a usable number is the choice's own sentence, as before.
+    for (const maxDraftSec of [undefined, 0, -3, 10.5, "10"]) {
+      expect(routeRefusalFromBody("x", { error: { ...body.error, maxDraftSec } })?.message, String(maxDraftSec)).toBe("The 4K resolution isn't available for this model right now. Pick another resolution.")
+    }
+    // Only a choice carries it.
+    expect(new RouteCannotTakeRequestError("x", "other", undefined, undefined, undefined, 10).maxDraftSec).toBeUndefined()
   })
 
   it("a setting a model served only by a route cannot take is named, in its answer and its sentence, and a loopback keeps it", () => {

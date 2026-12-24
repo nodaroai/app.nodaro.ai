@@ -1,0 +1,48 @@
+import { describe, it, expect } from "vitest"
+import { segmentObjectsNamesOfJobInput, shownObjects } from "../node"
+
+/**
+ * A take's cutouts are labelled with the names THAT take was made with — read
+ * from its own job's input — never the names the node holds now (which the
+ * person may have changed since). While the take's job is not known (loading,
+ * a view-only canvas), every cutout is numbered.
+ */
+const take = (urls: string[], jobId = "job-1") => ({ url: urls[0], jobId, generatedObjectUrls: urls })
+
+describe("Segment Objects cutout labels follow the take", () => {
+  it("a take made with two names, on a node that now holds three, shows the take's two names", () => {
+    const data = { objects: ["x", "y", "z"], generatedResults: [take(["u1", "u2"])], activeResultIndex: 0 }
+    expect(shownObjects(data, ["the mug", "the laptop"])).toEqual([
+      { url: "u1", name: "the mug" },
+      { url: "u2", name: "the laptop" },
+    ])
+  })
+
+  it("the active take is the one labelled: an older take keeps its own names", () => {
+    const data = {
+      objects: ["the lamp"],
+      generatedResults: [take(["a1", "a2"], "job-a"), take(["b1"], "job-b")],
+      activeResultIndex: 0,
+    }
+    expect(shownObjects(data, ["the mug", "the laptop"]).map((o) => o.url)).toEqual(["a1", "a2"])
+  })
+
+  it("names are shown only when the take shows one cutout per name; otherwise every cutout is numbered", () => {
+    const data = { generatedResults: [take(["u1", "u2", "u3"])], activeResultIndex: 0 }
+    expect(shownObjects(data, ["the mug", "the laptop"]).every((o) => o.name === undefined)).toBe(true)
+  })
+
+  it("a take whose job is not known yet (or a view-only canvas) is numbered, never labelled with the node's current names", () => {
+    const data = { objects: ["the mug", "the laptop"], generatedResults: [take(["u1", "u2"])], activeResultIndex: 0 }
+    expect(shownObjects(data, undefined)).toEqual([
+      { url: "u1", name: undefined },
+      { url: "u2", name: undefined },
+    ])
+  })
+
+  it("the names come from the job's recorded input, as the run normalized them; a marked picture alone has none", () => {
+    expect(segmentObjectsNamesOfJobInput({ objects: ["the mug", "the laptop"] })).toEqual(["the mug", "the laptop"])
+    expect(segmentObjectsNamesOfJobInput({})).toBeUndefined()
+    expect(segmentObjectsNamesOfJobInput({ objects: [] })).toBeUndefined()
+  })
+})

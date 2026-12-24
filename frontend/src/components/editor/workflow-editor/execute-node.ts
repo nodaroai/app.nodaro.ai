@@ -1049,6 +1049,147 @@ export function buildConnectedRefsForI2I(
   return stampElementInjections(out, consumerNodeId, nodes, edges);
 }
 
+// The Modify Image request: its main image, and the prompt and references
+// `buildImagePrompt` assembles around it. ONE assembly, read by this run and
+// by the canvas count of the images that run sends
+// (`modify-image-sent-images.ts`), so the count is the run's own. The workflow
+// run assembles the same request on the server (payload-builder.ts).
+
+/** The prompt templates a run expands: the user's own and the workflow's. */
+export interface ModifyImageTemplates {
+  readonly userPromptTemplates?: Record<string, string>
+  readonly flowPromptTemplates?: Record<string, string>
+}
+
+/**
+ * The main image of a Modify Image run and the images wired in beside it, in
+ * the order the run reads them: the node's media order when one is set, else
+ * the order its inputs resolve in. A picked result (`mainOverride`) is the
+ * main image when the run is given one.
+ */
+export function modifyImageSourceImages(
+  node: WorkflowNode,
+  nodes: WorkflowNode[],
+  edges: WorkflowEdge[],
+  inputs: FrontendResolvedInputs,
+  mainOverride?: string,
+): { readonly orderedImageUrls: readonly string[]; readonly imageUrl: string | undefined } {
+  const modData = expectNodeOf(node, "modify-image").data
+  let orderedImageUrls: string[] = inputs.referenceImageUrls ?? []
+  if (modData.connectedMediaOrder?.length && orderedImageUrls.length > 1) {
+    const imageSourceNodes = edges
+      // The Video Reference wire carries a video, never the photo or a reference image.
+      .filter((e) => e.target === node.id && e.targetHandle !== "videoReference")
+      .map((e) => nodes.find((n) => n.id === e.source))
+      .filter(Boolean) as WorkflowNode[]
+    const idToUrl = new Map<string, string>()
+    for (const src of imageSourceNodes) {
+      const url = extractNodeOutput(src)
+      if (url) idToUrl.set(src.id, url)
+    }
+    const reordered = applyMediaOrder(
+      imageSourceNodes.map((n) => ({ id: n.id })),
+      modData.connectedMediaOrder,
+    )
+    orderedImageUrls = reordered
+      .map((e) => idToUrl.get(e.id))
+      .filter((u): u is string => !!u)
+  }
+  return { orderedImageUrls, imageUrl: mainOverride ?? orderedImageUrls[0] ?? inputs.imageUrl }
+}
+
+export interface ModifyImagePromptInput extends ModifyImageTemplates {
+  readonly node: WorkflowNode
+  readonly nodes: WorkflowNode[]
+  readonly edges: WorkflowEdge[]
+  readonly refMap: ReadonlyMap<string, string>
+  /** The main image (`modifyImageSourceImages`); the references never repeat it. */
+  readonly imageUrl: string | undefined
+  readonly orderedImageUrls: readonly string[]
+  readonly characterDefinitions: readonly CharacterDef[]
+}
+
+/**
+ * The prompt and references a Modify Image run sends around its main image.
+ * The user's prompt is optional: a wired Character (its canonical fallback),
+ * an @-mention, a cinematography hint or a style node can fill the assembled
+ * prompt entirely, so a caller checks the assembled prompt, never the typed one.
+ */
+export function assembleModifyImagePrompt(input: ModifyImagePromptInput): {
+  readonly provider: string
+  readonly styleBypass: boolean
+  readonly result: ReturnType<typeof buildImagePrompt>
+} {
+  const { node, nodes, edges, refMap, imageUrl, orderedImageUrls } = input
+  const modData = expectNodeOf(node, "modify-image").data
+  let rawPrompt: string | undefined = applyPromptAffixes(modData.prompt, readPromptAffixes(modData), refMap)
+  const provider = modData.provider || IMAGE_MODEL_ROLE_DEFAULTS.edit
+
+  {
+    // Bullet consumer (stamps character elements onto the ref) → exclude here.
+    const cinematographyHints = collectCinematographyHints(node.id, nodes, edges, { excludeTypes: STILL_IMAGE_EXCLUDE_TYPES, excludeCharacterElements: true })
+    if (cinematographyHints.length > 0) {
+      rawPrompt = appendPromptHints(rawPrompt, cinematographyHints)
+    }
+  }
+  {
+    const identityClause = collectIdentityLockClause(node.id, nodes, edges)
+    if (identityClause) rawPrompt = rawPrompt ? `${rawPrompt} ${identityClause}` : identityClause
+  }
+  // A mention saved before unnamed characters were numbered reads as the one
+  // unnamed character wired here (the workflow run's rule too).
+  rawPrompt = aliasRetiredCharacterMentions(rawPrompt, wiredCharacterNamesOf(node.id, nodes, edges))
+
+  // Reference images from connected nodes + character assets. chainRefs = the
+  // upstream image URLs MINUS the main `imageUrl` (which the modify-image
+  // route consumes as its primary input).
+  const chainRefs = orderedImageUrls.filter((url) => url !== imageUrl)
+  const charIds = modData.characterDefinitionIds ?? []
+  const allCharDefs = input.characterDefinitions
+  const charDefs = allCharDefs.filter((c) => charIds.includes(c.id))
+
+  // Build `connectedReferences` so wired-Character upstreams expand into
+  // canonical + variant entries (powering @kira:N:variant mention resolution
+  // in `buildImagePrompt`'s Phase 0). See `buildConnectedRefsForI2I` for the
+  // bug history — same root cause.
+  const connectedReferences = buildConnectedRefsForI2I(
+    node.id,
+    chainRefs,
+    charIds,
+    modData.referenceImageUrl,
+    nodes,
+    edges,
+    allCharDefs,
+  )
+  // User-attached extras — append after regular wired/character refs.
+  const modExtras = expandExtraRefsToConnectedReferences(
+    modData.extraRefs,
+    buildExtraRefCharacterContextLookup(node.id, nodes, edges),
+  )
+  for (const entry of modExtras) connectedReferences.push(entry)
+
+  // Build prompt with style + character descriptions
+  const styleBypass = hasConnectedStyleNode(node.id, nodes, edges)
+  const result = buildImagePrompt({
+    prompt: rawPrompt ?? "",
+    provider,
+    style: styleBypass ? undefined : modData.style,
+    negativePrompt: modData.negativePrompt,
+    characterDefs: charDefs as CharacterDef[],
+    userTemplates: input.userPromptTemplates,
+    flowTemplates: input.flowPromptTemplates,
+    connectedReferences,
+    ancestorRefs: [],
+    referenceOrder: modData.referenceOrder ?? undefined,
+    referenceFormat: IMAGE_REFERENCE_FORMAT,
+    suppressedCanonicalCharacterIds: modData.suppressedCanonicalCharacterIds ?? undefined,
+    suppressedCanonicalLocationIds: modData.suppressedCanonicalLocationIds ?? undefined,
+    // A request to /v1/image-to-image: nothing trimmed on a request-limited model.
+    runKind: "request",
+  })
+  return { provider, styleBypass, result }
+}
+
 // `expandWiredCharacterRefsForVideo` + `resolveVideoPromptMentions` MOVED to
 // `@/lib/video-prompt-assembly` (shared with the final-prompt preview) and
 // imported back at the top of this file.
@@ -2057,104 +2198,29 @@ function executeNodeCore(
   if (runType === "modify-image") {
     const modData = expectNodeOf(node, "modify-image").data;
 
-    // Apply connectedMediaOrder to determine main image vs references
-    let orderedImageUrls: string[] = inputs.referenceImageUrls ?? [];
-    if (modData.connectedMediaOrder?.length && orderedImageUrls.length > 1) {
-      const imageSourceNodes = edges
-        // The Video Reference wire carries a video, never the photo or a reference image.
-        .filter((e) => e.target === node.id && e.targetHandle !== "videoReference")
-        .map((e) => nodes.find((n) => n.id === e.source))
-        .filter(Boolean) as WorkflowNode[];
-      const idToUrl = new Map<string, string>();
-      for (const src of imageSourceNodes) {
-        const url = extractNodeOutput(src);
-        if (url) idToUrl.set(src.id, url);
-      }
-      const reordered = applyMediaOrder(
-        imageSourceNodes.map((n) => ({ id: n.id })),
-        modData.connectedMediaOrder,
-      );
-      orderedImageUrls = reordered
-        .map((e) => idToUrl.get(e.id))
-        .filter((u): u is string => !!u);
-    }
-
-    const imageUrl =
-      overrideMediaUrl ?? orderedImageUrls[0] ?? inputs.imageUrl;
+    // The main image and the images wired beside it, in the run's order
+    // (connectedMediaOrder when set) — the request's shared assembly.
+    const { orderedImageUrls, imageUrl } = modifyImageSourceImages(node, nodes, edges, inputs, overrideMediaUrl);
     if (!imageUrl) {
       toast.error(
         nodeRunError(modData.label, "nodeRun.noInputImageFound"),
       );
       return Promise.reject(new Error("No input image"));
     }
-    // Manual user prompt is OPTIONAL here — a wired Character (canonical
-    // fallback), @-mention, cinematography hint, or style node can fill the
-    // assembled prompt entirely. We defer the empty-prompt check until AFTER
-    // `buildImagePrompt` so empty user input + wired identity still runs.
-    let rawPrompt: string | undefined = applyPromptAffixes(modData.prompt, readPromptAffixes(modData), refMap);
-    const provider = modData.provider || IMAGE_MODEL_ROLE_DEFAULTS.edit;
-
-    {
-      // Bullet consumer (stamps character elements onto the ref) → exclude here.
-      const cinematographyHints = collectCinematographyHints(node.id, nodes, edges, { excludeTypes: STILL_IMAGE_EXCLUDE_TYPES, excludeCharacterElements: true });
-      if (cinematographyHints.length > 0) {
-        rawPrompt = appendPromptHints(rawPrompt, cinematographyHints);
-      }
-    }
-    {
-      const identityClause = collectIdentityLockClause(node.id, nodes, edges);
-      if (identityClause) rawPrompt = rawPrompt ? `${rawPrompt} ${identityClause}` : identityClause;
-    }
-    // A mention saved before unnamed characters were numbered reads as the one
-    // unnamed character wired here (the workflow run's rule too).
-    rawPrompt = aliasRetiredCharacterMentions(rawPrompt, wiredCharacterNamesOf(node.id, nodes, edges));
-
-    // Collect reference images from connected nodes + character assets.
-    // chainRefs = upstream image URLs MINUS the main `imageUrl` (which the
-    // modify-image route consumes as its primary input).
-    const chainRefs = orderedImageUrls.filter((url) => url !== imageUrl);
-    const charIds = modData.characterDefinitionIds ?? [];
-    const allCharDefs = useWorkflowStore.getState().characterDefinitions;
-    const charDefs = allCharDefs.filter((c) => charIds.includes(c.id));
-
-    // Build `connectedReferences` so wired-Character upstreams expand into
-    // canonical + variant entries (powering @kira:N:variant mention resolution
-    // in `buildImagePrompt`'s Phase 0). See `buildConnectedRefsForI2I` for
-    // the bug history — same root cause.
-    const connectedReferences = buildConnectedRefsForI2I(
-      node.id,
-      chainRefs,
-      charIds,
-      modData.referenceImageUrl,
+    // The prompt (pre/post text, cinematography hints, identity clause) and
+    // the references around the main image: ONE assembly, which the canvas
+    // reads too to count the images this run sends. The manual user prompt
+    // is optional, so the empty-prompt check runs on the assembled prompt.
+    const { provider, styleBypass, result } = assembleModifyImagePrompt({
+      node,
       nodes,
       edges,
-      allCharDefs as readonly CharacterDef[],
-    );
-    // User-attached extras — append after regular wired/character refs.
-    const modExtras = expandExtraRefsToConnectedReferences(
-      modData.extraRefs,
-      buildExtraRefCharacterContextLookup(node.id, nodes, edges),
-    );
-    for (const entry of modExtras) connectedReferences.push(entry);
-
-    // Build prompt with style + character descriptions
-    const styleBypass = hasConnectedStyleNode(node.id, nodes, edges);
-    const result = buildImagePrompt({
-      prompt: rawPrompt ?? "",
-      provider,
-      style: styleBypass ? undefined : modData.style,
-      negativePrompt: modData.negativePrompt,
-      characterDefs: charDefs as CharacterDef[],
-      userTemplates: useWorkflowStore.getState().userPromptTemplates,
-      flowTemplates: useWorkflowStore.getState().flowPromptTemplates,
-      connectedReferences,
-      ancestorRefs: [],
-      referenceOrder: modData.referenceOrder ?? undefined,
-      referenceFormat: IMAGE_REFERENCE_FORMAT,
-      suppressedCanonicalCharacterIds: modData.suppressedCanonicalCharacterIds ?? undefined,
-      suppressedCanonicalLocationIds: modData.suppressedCanonicalLocationIds ?? undefined,
-      // A request to /v1/image-to-image: nothing trimmed on a request-limited model.
-      runKind: "request",
+      refMap,
+      imageUrl,
+      orderedImageUrls,
+      characterDefinitions: useWorkflowStore.getState().characterDefinitions as readonly CharacterDef[],
+      userPromptTemplates: useWorkflowStore.getState().userPromptTemplates,
+      flowPromptTemplates: useWorkflowStore.getState().flowPromptTemplates,
     });
 
     // Post-assembly empty-prompt check: only reject when the FINAL prompt

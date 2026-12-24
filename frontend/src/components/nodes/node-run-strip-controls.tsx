@@ -73,15 +73,20 @@ export interface NodeRunStripControlsProps {
   /** Fields another node sets (a Settings input), → that node's label: their
    *  control shows the value but is fixed. */
   readonly lockedFields?: ReadonlyMap<string, string>
+  /** Fields the run itself fixes (a Seedance edit keeps its clip's shape), →
+   *  why, already localized: their control shows the run's value, fixed, and
+   *  says why on hover. */
+  readonly fixedFields?: ReadonlyMap<string, string>
 }
 
 export function NodeRunStripControls(props: NodeRunStripControlsProps) {
   const t = useT()
   const onOpen = props.onOpenChange
   const lockedBy = (field: string): string | undefined => props.lockedFields?.get(field)
+  const fixedBy = (field: string): string | undefined => props.fixedFields?.get(field)
   const lockedTitle = (field: string): string | undefined => {
     const source = lockedBy(field)
-    return source !== undefined ? t("node.fromSource", { source }) : undefined
+    return source !== undefined ? t("node.fromSource", { source }) : fixedBy(field)
   }
   return (
     <>
@@ -114,7 +119,7 @@ export function NodeRunStripControls(props: NodeRunStripControlsProps) {
       {props.afterModel}
 
       {props.aspectOptions.length > 0 && (
-        <Select disabled={props.isRunning || lockedBy("aspectRatio") !== undefined} value={props.currentAspect} onValueChange={props.onAspectChange} onOpenChange={onOpen}>
+        <Select disabled={props.isRunning || lockedBy("aspectRatio") !== undefined || fixedBy("aspectRatio") !== undefined} value={props.currentAspect} onValueChange={props.onAspectChange} onOpenChange={onOpen}>
           <SelectTrigger className={props.ghostTriggerClass} title={lockedTitle("aspectRatio")}>
             <Ratio className="opacity-70" />
             <SelectValue>{props.aspectShort}</SelectValue>

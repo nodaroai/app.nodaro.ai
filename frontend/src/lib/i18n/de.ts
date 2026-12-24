@@ -3151,6 +3151,8 @@ export const de: ChromeDict = {
   "pubDialog.leftOutReasonUnavailable": "das Modell kann gerade nicht laufen",
   "pubDialog.leftOutReasonOther": "bei diesem Modell nicht angeboten",
   "routeChoice.unavailable": "Für dieses Modell gerade nicht verfügbar",
+  "routeChoice.finish4kDraftLength": "Für Entwürfe bis {seconds} Sekunden verfügbar",
+  "routeChoice.finish4kLeftOutForLength": "4K gibt es für Entwürfe bis {seconds} Sekunden.",
   "routeChoice.notice": "{setting}: {value} ist für dieses Modell gerade nicht verfügbar. Wähle einen anderen Wert; eine Ausführung damit wird abgelehnt.",
   "routeChoice.settingReferenceMode": "Referenzmodus",
   "routeChoice.on": "An",

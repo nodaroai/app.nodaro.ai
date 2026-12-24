@@ -1,5 +1,21 @@
 # @nodaro/cli
 
+## 1.62.0
+
+### Minor Changes
+
+- 92db967: Video Analysis prompts written with `references` now use named tokens and return `references` beside `clips`: a name and a complete description for each `@token`, one per look, linked by `base` (`VideoAnalysisPromptReference`). `analyzeVideo` accepts `stateLooks`, and the CLI's `video-analysis analyze` gains `--looks` and `--state-looks`.
+
+### Patch Changes
+
+- Updated dependencies [92db967]
+- Updated dependencies [d3c782b]
+- Updated dependencies [dea8f67]
+- Updated dependencies [f24f739]
+- Updated dependencies [0d37c78]
+  - @nodaro/sdk@2.99.0
+  - @nodaro/shared@3.95.0
+
 ## 1.61.0
 
 ### Minor Changes

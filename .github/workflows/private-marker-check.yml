@@ -37,7 +37,8 @@ jobs:
     # the public repo, which never has it; with the list hard-required below,
     # every PR there would fail for a reason no one there can fix.
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'
-    runs-on: ubuntu-latest
+    # It reads secrets, so it stays on GitHub, on the cheapest runner.
+    runs-on: ubuntu-slim
     env:
       # GitHub does not pass repository secrets to PRs from forks.
       FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}

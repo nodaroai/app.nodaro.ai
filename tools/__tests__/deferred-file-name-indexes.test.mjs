@@ -202,7 +202,7 @@ test("the after-build proof is not one of the behavioral proofs (those hold the 
   assert.doesNotMatch(proof, /\.behavior\.sql$/)
   assert.match(read(proof), /ALL DEFERRED INDEX ASSERTIONS PASSED/)
   const ci = read(".github/workflows/ci.yml")
-  const job = ci.slice(ci.indexOf("\n  migration-behavior:"), ci.indexOf("\n  chrome-i18n-coverage:"))
+  const job = ci.slice(ci.indexOf("\n  migration-behavior:"), ci.indexOf("\n  repo-guards:"))
   const behavior = job.indexOf("supabase/tests/*.behavior.sql")
   const idempotent = job.indexOf("Re-apply the newest migration")
   const runner = job.indexOf(`node ${RUNNER}`)

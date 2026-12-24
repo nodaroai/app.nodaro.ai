@@ -669,6 +669,11 @@ const MODE_WORDS: Readonly<Record<string, string>> = {
   "lip-sync": "Lip sync",
 }
 
+/** A resolution as a person reads it: a size in K upper-case ("4k" → "4K", "2k" → "2K"); "1080p" as it is. */
+function resolutionWord(value: string): string {
+  return /^\d+k$/i.test(value) ? value.toUpperCase() : value
+}
+
 /**
  * The person's sentence for a hidden choice: it names the choice and what to
  * do instead, and nothing about where the model runs.
@@ -678,7 +683,7 @@ export function hiddenRouteChoiceSentence(choice: HiddenRouteChoice): string {
   const tail = "available for this model right now."
   switch (setting) {
     case "resolution":
-      return `The ${value} resolution isn't ${tail} Pick another resolution.`
+      return `The ${resolutionWord(value)} resolution isn't ${tail} Pick another resolution.`
     case "duration":
       return value === "auto" ? `Auto length isn't ${tail} Pick a length.` : `A ${value}-second length isn't ${tail} Pick another length.`
     case "aspectRatio":

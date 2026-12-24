@@ -32,6 +32,10 @@ import {
   routeChoiceModelOfNode,
   routeChoiceWiringOfNode,
   routeDraftOffered,
+  alternateRouteTaskRefOf,
+  seedanceFinalizeDraftQuote,
+  type EstimateGraphEdge,
+  type EstimateGraphNode,
   type HiddenRouteChoice,
   type RouteChoiceSetting,
   type RouteChoiceWiring,
@@ -39,7 +43,7 @@ import {
   type RouteHiddenChoices,
 } from "@nodaro/render-rules"
 import { seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
-import { klingPreviewOffered, routeHiddenChoicesOf, seedanceDraftFinish4kWithheld } from "./surface-availability"
+import { klingPreviewOffered, routeHiddenChoicesOf, seedanceDraftFinish4kMaxSec, seedanceDraftFinish4kWithheld } from "./surface-availability"
 
 /** The setting a node-data field writes (one table, shared with the server's app input lists). */
 export { ROUTE_CHOICE_FIELD_SETTINGS, routeSettingOfField } from "@nodaro/render-rules"
@@ -174,17 +178,88 @@ export function routeDraftLeverOffered(provider: string | undefined): boolean {
  */
 export const HIDDEN_ROUTE_ROW = "\u0000route-choice-hidden"
 
+/** What a withheld 4K finish row says: the generic sentence, or the longest draft it is offered for. */
+export interface SeedanceDraftFinishTexts {
+  /** Why 4K is withheld for any reason but its draft's length (localized). */
+  readonly unavailable: string
+  /** Why 4K is withheld for a draft longer than `maxSec` (localized). */
+  readonly tooLong: (maxSec: number) => string
+}
+
+/**
+ * The draft a Seedance 2.5 HD finish is sent with, as far as the route's 4K
+ * rules go ({@link seedanceFinishDraftOf}): `defaultTake` for a take the
+ * default provider made, which the server finishes on that provider without
+ * asking the route, so none of the route's rules applies to it; else `sec`,
+ * its whole billed seconds where the graph knows them.
+ */
+export interface SeedanceFinishDraft {
+  readonly defaultTake?: true
+  readonly sec?: number
+}
+
+/**
+ * Why a Seedance 2.5 draft's 4K finish is withheld here, or null where it is
+ * offered. Nothing is withheld for a take the default provider made (decided
+ * 2026-12-23: the server admits its 4K finish whatever the route does). Else:
+ * `never` where this deployment's alternate route makes the drafts and does not
+ * finish them at 4K (`seedanceDraftFinish4kWithheld`, decided 2026-12-22);
+ * `too-long` where that route finishes at 4K only drafts up to `maxSec`
+ * (`seedanceDraftFinish4kMaxSec`, decided 2026-12-23) and the draft is known to
+ * be longer (an unknown length keeps 4K, the server deciding). No draft known
+ * (no wire, an app's card) reads as a draft the route makes.
+ */
+export function seedanceDraftFinish4kWithholding(draft: SeedanceFinishDraft | undefined): { readonly kind: "never" } | { readonly kind: "too-long"; readonly maxSec: number } | null {
+  if (draft?.defaultTake) return null
+  if (seedanceDraftFinish4kWithheld()) return { kind: "never" }
+  const maxSec = seedanceDraftFinish4kMaxSec()
+  const sec = draft?.sec
+  return maxSec !== undefined && sec !== undefined && sec > maxSec ? { kind: "too-long", maxSec } : null
+}
+
 /**
  * The row lock of a Seedance 2.5 draft's finish size (Video Upscale's
- * Seedance 2.5 HD, decided 2026-12-22), read like {@link routeChoiceRowLock}:
- * 4K where it is withheld here (`seedanceDraftFinish4kWithheld`: this
- * deployment's alternate route makes the Seedance 2.5 drafts and does not
- * finish them at 4K, so the server refuses such a finish by name before
- * anything is held) — {@link HIDDEN_ROUTE_ROW} when the node does not hold it,
- * `unavailableText` when it does (kept, greyed, never moved). Null for 1080p,
- * and for 4K wherever it is offered.
+ * Seedance 2.5 HD), read like {@link routeChoiceRowLock}: 4K where it is
+ * withheld here ({@link seedanceDraftFinish4kWithholding}) is
+ * {@link HIDDEN_ROUTE_ROW} when the node does not hold it, and greyed with why
+ * when it does (kept, never moved): the longest draft it is offered for when
+ * its draft is too long, the generic sentence otherwise. Null for 1080p, and
+ * for 4K wherever it is offered.
  */
-export function seedanceDraftFinishRowLock(size: unknown, stored: unknown, unavailableText: string): string | null {
-  if (seedanceDraftFinalizeResolutionOf(size) !== "4k" || !seedanceDraftFinish4kWithheld()) return null
-  return seedanceDraftFinalizeResolutionOf(stored) === "4k" ? unavailableText : HIDDEN_ROUTE_ROW
+export function seedanceDraftFinishRowLock(size: unknown, stored: unknown, texts: SeedanceDraftFinishTexts, draft?: SeedanceFinishDraft): string | null {
+  if (seedanceDraftFinalizeResolutionOf(size) !== "4k") return null
+  const withheld = seedanceDraftFinish4kWithholding(draft)
+  if (!withheld) return null
+  if (seedanceDraftFinalizeResolutionOf(stored) !== "4k") return HIDDEN_ROUTE_ROW
+  return withheld.kind === "too-long" ? texts.tooLong(withheld.maxSec) : texts.unavailable
+}
+
+/**
+ * The longest draft a 4K finish is offered for, where the size menu leaves 4K
+ * out because the node's draft is longer (the node does not hold 4K: one that
+ * does shows the same on its greyed row); undefined otherwise. What the note
+ * under the menu names, so a node that never held 4K says why it is missing.
+ */
+export function seedanceDraftFinish4kLeftOutForLength(stored: unknown, draft: SeedanceFinishDraft | undefined): number | undefined {
+  const withheld = seedanceDraftFinish4kWithholding(draft)
+  return withheld?.kind === "too-long" && seedanceDraftFinalizeResolutionOf(stored) !== "4k" ? withheld.maxSec : undefined
+}
+
+const NO_RERUNS: ReadonlySet<string> = new Set()
+
+/**
+ * The draft a Video Upscale node finishes, as the route's 4K rules read it
+ * (`seedanceFinalizeDraftQuote`, the node as it stands): a take the default
+ * provider made (its task id is no route reference, `alternateRouteTaskRefOf`,
+ * the reading the server's finish admission uses) is `defaultTake`, as the
+ * server sends its finish to that provider at any size and length (decided
+ * 2026-12-23); a take the route made, or the draft the node's run makes, carries
+ * its whole billed seconds where the graph knows them. Undefined where no draft
+ * is known.
+ */
+export function seedanceFinishDraftOf(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly EstimateGraphEdge[]): SeedanceFinishDraft | undefined {
+  const quote = seedanceFinalizeDraftQuote(node, nodes, edges, NO_RERUNS)
+  if (!quote) return undefined
+  if (quote.kind === "existing" && alternateRouteTaskRefOf(quote.taskId) === undefined) return { defaultTake: true }
+  return quote.draftSec !== undefined ? { sec: quote.draftSec } : {}
 }

@@ -273,7 +273,7 @@ import { normalizeCollageLabels } from "../../providers/image/collage-badges.js"
 
 // Shared logic from packages/shared — single source of truth
 import { resolveVideoRequestNorm, videoRequestSendsPicture } from "../../lib/video-request-norm.js"
-import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm } from "../../lib/video-run-levers.js"
+import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm, videoGenerationRunNormLog } from "../../lib/video-run-levers.js"
 import { videoCreditIdOf, type VideoCreditIdArgs } from "../../lib/video-credit-id.js"
 import { LEGACY_VIDEO_NODE_DEFAULT_PROVIDER } from "../../lib/generated-video-length.js"
 import {
@@ -4227,7 +4227,7 @@ function buildPayloadOf(
       if (i2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
-          i2vNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(provider, i2vNorm.adjustments, data.referenceTaskType),
         )
       }
       // A resolution that takes a start frame only (Grok Imagine Video 1.5 at
@@ -4399,7 +4399,7 @@ function buildPayloadOf(
       if (t2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
-          t2vNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(provider, t2vNorm.adjustments, data.referenceTaskType),
         )
       }
       return videoGenerationResult(
@@ -4789,7 +4789,7 @@ function buildPayloadOf(
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +
-          gvNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(resolvedProvider, gvNorm.adjustments, data.referenceTaskType),
         )
       }
       const kling4Problem = kling4InputProblem({

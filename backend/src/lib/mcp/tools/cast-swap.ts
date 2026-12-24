@@ -395,7 +395,7 @@ function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
     ? `Default "${selected.engine}" (${NODARO_MOTION_ENGINE_NAMES[selected.engine]}) in ${selected.style === "motion" ? "Flex" : "Precise"}. Drafts and 3D previs default to "nodaro-prism".`
     : 'Uses the configured MCP default where offered, otherwise "nodaro-prism" (Nodaro Prism).'
   const engines = offered.filter((engine) => engine !== "nodaro-prism")
-  const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_ARG_WORDS[engine]}.`).join("")
+  const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_ARG_WORDS[engine]}${engine === "nodaro-wave" && here?.wavePreviz ? "; takes 3D previs" : ""}.`).join("")
   const kinds = [...new Set(choices.map((choice) => choice.kind))]
   const byKind = kinds.map((kind) => kind === "prime" && here?.waveModes
     ? ` "nodaro-wave-prime" (${videoRemakeChoiceOf("nodaro-wave-prime").name}) also supports native 4K Full where offered. Check the quote.`

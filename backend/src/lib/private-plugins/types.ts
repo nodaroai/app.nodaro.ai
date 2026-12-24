@@ -6385,6 +6385,10 @@ export interface PluginSupports {
    *   the host refuses such a body before the engine sees it
    *   (lib/cast-swap-previz-gate.ts; lib/nodaro-motion-previz.ts
    *   `engineTakesPreviz`).
+   * - `previzWave`: such a clip runs on Nodaro Wave too (Wave and Wave
+   *   Prime), beside Nodaro Prism. Additive-optional: absent ⇒ Nodaro Prism
+   *   alone, and the engine answers `previz_needs_prism` for any other
+   *   (`enginesTakingPreviz`).
    * - `shotLock`: an ordinary DIRECT run's prompt carries the `shotLock`
    *   part while the admin's per-engine setting says "on"
    *   (`tk.settings.nodaroMotionShotLock()`), and the prompt-parts route
@@ -6697,6 +6701,7 @@ export interface PluginSupports {
     readonly planRolesPreviz?: boolean
     readonly planRolesReview?: boolean
     readonly previz?: boolean
+    readonly previzWave?: boolean
     readonly shotLock?: boolean
     readonly shotLockRunTypes?: boolean
     /** The retired admin-only flash-model test (engines ≤ 0.503.0): read by nothing. */
@@ -7887,6 +7892,13 @@ export interface PluginAlternateRoutesService {
    * "duration-out-of-range", "reference-video-length-out-of-range" and
    * "reference-videos-too-long" (a size or length not offered). Any other
    * code reads as the generic refusal.
+   *
+   * A draft's finish (`kind: "draft-finalize"`) refused at a size the route
+   * takes at 1080p is refused as that size not offered (lib/route-draft-finish.ts),
+   * and "finalize-4k-draft-too-long" (a 4K finish of a draft longer than the
+   * route finishes at 4K) names the longest it does, which the host reads
+   * from `accepts` at each length a finish is sent with (decided 2026-12-23):
+   * `accepts` must refuse such a finish by its `outputSec` alone.
    */
   explain?(req: PluginAlternateRouteRequest): string | null
   /**

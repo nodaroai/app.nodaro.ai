@@ -3151,6 +3151,8 @@ export const ko: ChromeDict = {
   "pubDialog.leftOutReasonUnavailable": "모델을 지금 실행할 수 없습니다",
   "pubDialog.leftOutReasonOther": "이 모델에서 제공되지 않습니다",
   "routeChoice.unavailable": "현재 이 모델에서 사용할 수 없습니다",
+  "routeChoice.finish4kDraftLength": "{seconds}초 이하의 초안에서 사용할 수 있습니다",
+  "routeChoice.finish4kLeftOutForLength": "4K는 {seconds}초 이하의 초안에서 사용할 수 있습니다.",
   "routeChoice.notice": "{setting}: {value}은(는) 현재 이 모델에서 사용할 수 없습니다. 다른 값을 선택하세요. 이 값으로 실행하면 거부됩니다.",
   "routeChoice.settingReferenceMode": "참조 모드",
   "routeChoice.on": "켜짐",

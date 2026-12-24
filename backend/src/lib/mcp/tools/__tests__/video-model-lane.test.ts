@@ -120,6 +120,24 @@ describe("Kling 4.5 Preview", () => {
   })
 })
 
+describe("video_upscale: a Seedance 2.5 draft's 4K finish refused for its length (decided 2026-12-23)", () => {
+  it("sends the 4K finish, and the agent reads the refusal's own sentence, naming the longest draft", async () => {
+    const { draftFinishTooLongRefusal, routeRefusalBody } = await import("../../../video-route-refusal.js")
+    const fastify = Fastify()
+    const hits: unknown[] = []
+    fastify.post("/v1/video-upscale", async (req, reply) => {
+      hits.push(req.body)
+      return reply.status(422).send(routeRefusalBody(draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)))
+    })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "video_upscale", { model: "seedance-2-5-hd", source_job_id: "draft-1", target_resolution: "4k" })
+    expect(hits).toEqual([expect.objectContaining({ provider: "seedance-2-5-hd", sourceJobId: "draft-1", targetResolution: "4k" })])
+    expect(result.isError).toBe(true)
+    expect((result.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n")).toContain("A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.")
+  })
+})
+
 describe("a named model is sent as its sibling for the lane taken", () => {
   it("covers the mode twins", () => {
     expect(VIDEO_MODE_ALIASES.map((g) => g.i2v)).toEqual(expect.arrayContaining(["grok-i2v", "wan-i2v", "wan-2.7-i2v", "happyhorse-i2v"]))
