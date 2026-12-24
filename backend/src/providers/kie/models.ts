@@ -805,8 +805,8 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
   "wan-2.7": {
     model: "wan/2-7-image",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 8,
-    cost: 0.040,  // (1K default)
+    credits: 4.8,
+    cost: 0.024,  // (flat per image, 1K to 4K)
     imageParam: "input_urls",  // optional array of ref image URLs
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
@@ -817,7 +817,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     model: "wan/2-7-image-pro",
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 12,
-    cost: 0.060,  // (1K default)
+    cost: 0.060,  // (flat per image, 1K to 4K)
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
 

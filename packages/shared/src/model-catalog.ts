@@ -3999,9 +3999,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     aspectRatios: WAN_27_IMAGE_RATIOS,
     resolutions: ["1K", "2K", "4K"],
     pricing: [
-      { identifier: "wan-2.7",    credits: 20,  note: "1K base" },
-      { identifier: "wan-2.7:2K", credits: 40,  note: "2K" },
-      { identifier: "wan-2.7:4K", credits: 80, note: "4K" },
+      { identifier: "wan-2.7",    credits: 12,  note: "1K base" },
+      { identifier: "wan-2.7:2K", credits: 12,  note: "2K" },
+      { identifier: "wan-2.7:4K", credits: 12, note: "4K" },
     ],
   },
   "wan-2.7-pro": {
@@ -4017,9 +4017,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     aspectRatios: WAN_27_IMAGE_RATIOS,
     resolutions: ["1K", "2K", "4K"],
     pricing: [
-      { identifier: "wan-2.7-pro",    credits: 120,  note: "1K base" },
-      { identifier: "wan-2.7-pro:2K", credits: 60,  note: "2K" },
-      { identifier: "wan-2.7-pro:4K", credits: 120, note: "4K" },
+      { identifier: "wan-2.7-pro",    credits: 30,  note: "1K base" },
+      { identifier: "wan-2.7-pro:2K", credits: 30,  note: "2K" },
+      { identifier: "wan-2.7-pro:4K", credits: 30, note: "4K" },
     ],
   },
   "wan-2.7-i2v": {
