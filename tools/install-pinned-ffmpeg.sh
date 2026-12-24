@@ -71,12 +71,16 @@ for f in LICENSE.txt SOURCE.txt LICENSES; do
 done
 [ -n "$(ls -A "$WORK/dist/LICENSES")" ] || { echo "install-pinned-ffmpeg: LICENSES/ is empty" >&2; exit 1; }
 mkdir -p "$BIN_DIR" "$DOC_DIR"
+# One install at a time: the jobs of a self-hosted machine share these folders,
+# and the licences are replaced in more than one step. The lock is on the folder
+# itself, so it leaves no file behind, and it goes with this process.
+if command -v flock >/dev/null; then exec 9<"$DOC_DIR"; flock 9; fi
 # Replace each binary with a rename, never in place: on a self-hosted machine
 # other jobs may be running this ffmpeg right now, and `install` unlinks the old
 # file first, so a job that spawns ffmpeg in that gap gets ENOENT.
 for b in ffmpeg ffprobe; do
-  install -m 0755 "$WORK/dist/bin/$b" "$BIN_DIR/.$b.new.$"
-  mv -f "$BIN_DIR/.$b.new.$" "$BIN_DIR/$b"
+  install -m 0755 "$WORK/dist/bin/$b" "$BIN_DIR/.$b.new.$$"
+  mv -f "$BIN_DIR/.$b.new.$$" "$BIN_DIR/$b"
 done
 install -m 0644 "$WORK/dist/LICENSE.txt" "$DOC_DIR/LICENSE"
 install -m 0644 "$WORK/dist/SOURCE.txt" "$DOC_DIR/SOURCE"

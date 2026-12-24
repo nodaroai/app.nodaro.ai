@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, readdirSync } from "node:fs"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -100,6 +100,27 @@ test("install-pinned-ffmpeg.sh installs the binaries and copies LICENSE, SOURCE 
   assert.deepEqual(readdirSync(join(f.dir, "usr/bin")).sort(), ["ffmpeg", "ffprobe"])
   assert.match(r.stdout, /ffmpeg version fixture/)
   rmSync(f.dir, { recursive: true, force: true })
+})
+
+const hasFlock = spawnSync("flock", ["--version"]).status === 0
+test("installs that run at once on one machine all succeed", { skip: hasFlock ? false : "no flock here (macOS)" }, async () => {
+  const f = tarballFixture()
+  const env = { ...process.env, FFMPEG_BIN_DIR: join(f.dir, "usr/bin"), FFMPEG_DOC_DIR: join(f.dir, "usr/doc/ffmpeg-static") }
+  const runs = await Promise.all(Array.from({ length: 12 }, () => new Promise((resolve) => {
+    const child = spawn("bash", [installer, "--url", `file://${f.tar}`, "--sha256", f.sha], { env, stdio: ["ignore", "ignore", "pipe"] })
+    let stderr = ""
+    child.stderr.on("data", (d) => { stderr += d })
+    child.on("close", (status) => resolve({ status, stderr }))
+  })))
+  assert.deepEqual(runs.filter((r) => r.status !== 0), [])
+  assert.deepEqual(readdirSync(join(f.dir, "usr/bin")).sort(), ["ffmpeg", "ffprobe"])
+  assert.equal(readFileSync(join(f.dir, "usr/doc/ffmpeg-static/LICENSES/x264/COPYING"), "utf8"), "x264 licence\n")
+  rmSync(f.dir, { recursive: true, force: true })
+})
+
+test("a file being installed has a name of its own", () => {
+  const script = read("tools/install-pinned-ffmpeg.sh")
+  assert.equal(script.match(/\.\$b\.new\.\$\$"/g)?.length, 2)
 })
 
 test("install-pinned-ffmpeg.sh refuses a tarball without its licences, and installs nothing", () => {

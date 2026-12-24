@@ -158,7 +158,8 @@ export async function createVitestRunner({ repoRoot, project, coverage }) {
     // A mutant's unhandled error sets process.exitCode = 1; this run's verdict
     // is in its result, so the caller's (a test file's) exit code stays its own.
     const exitCode = process.exitCode
-    const result = await withTimeout(vitest.runTestSpecifications(specs, true), timeoutMs, () => null)
+    const running = vitest.runTestSpecifications(specs, true)
+    const result = await withTimeout(running, timeoutMs, () => null)
     process.exitCode = exitCode
     if (result === null) {
       // A mutant that loops forever never returns: drop the whole instance
@@ -168,6 +169,10 @@ export async function createVitestRunner({ repoRoot, project, coverage }) {
       killVitestWorkers()
       await withTimeout(vitest.close().catch(() => {}), 10_000, () => null)
       killVitestWorkers()
+      // Closed, the abandoned run ends, and sets process.exitCode = 1 as it does.
+      // Wait for that: on a slow machine it came after the restore below, and a
+      // test file whose tests all passed exited 1.
+      await withTimeout(running.catch(() => {}), 10_000, () => null)
       await start()
       process.exitCode = exitCode // the killed worker's exit marks the process failed
       return { tests: [], timedOut: true, overlayLoaded: null, unhandledErrors: 0, durationMs: Date.now() - started }
