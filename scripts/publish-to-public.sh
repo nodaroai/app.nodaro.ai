@@ -29,7 +29,7 @@ PUBLIC_REMOTE="${PUBLIC_REMOTE:-git@github.com:nodaroai/app.nodaro.ai.git}"
 # reason. Same source as when the gate was written inline here.
 MARKER_GATE_SRC="$(cat "$(dirname "${BASH_SOURCE[0]}")/check-private-markers.sh")"
 # Same reason, same treatment: the internal-docs tree gate, shared with
-# ci.yml's "No Internal Specs In Repo".
+# ci.yml's "Repo Guards".
 INTERNAL_DOCS_GATE_SRC="$(cat "$(dirname "${BASH_SOURCE[0]}")/check-internal-docs.sh")"
 
 git fetch origin "$BRANCH"

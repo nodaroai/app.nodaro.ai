@@ -56,10 +56,12 @@ function realGh(...args) {
  * How long a PR into main waits for the dev run on its head, all turns together
  * (past a dev run plus a busy pool's queue), and one turn. The wait is ci.yml's
  * release-wait jobs, one after the other: the cheapest hosted runner ends any
- * job at 15 minutes, and polling needs no more than it (decided 2026-12-23).
+ * job at 15 minutes, and polling needs no more than it (decided 2026-12-23). Two hours, not 40 minutes:
+ * a dev run on a busy home fleet takes longer than that, and a release that
+ * stops waiting repeats the whole suite on the same machines (2026-12-24).
  */
 export const WAIT_TURN_MS = 13 * 60 * 1000
-export const WAIT_TURNS = 3
+export const WAIT_TURNS = 9
 export const RELEASE_WAIT_MS = WAIT_TURNS * WAIT_TURN_MS
 const POLL_MS = 30 * 1000
 const PENDING = new Set(["queued", "in_progress", "waiting", "pending", "requested"])

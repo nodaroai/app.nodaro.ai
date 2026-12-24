@@ -161,6 +161,12 @@ const HOSTED_JOBS = {
   'release-wait-1': ['ubuntu-slim', WAITS],
   'release-wait-2': ['ubuntu-slim', WAITS],
   'release-wait-3': ['ubuntu-slim', WAITS],
+  'release-wait-4': ['ubuntu-slim', WAITS],
+  'release-wait-5': ['ubuntu-slim', WAITS],
+  'release-wait-6': ['ubuntu-slim', WAITS],
+  'release-wait-7': ['ubuntu-slim', WAITS],
+  'release-wait-8': ['ubuntu-slim', WAITS],
+  'release-wait-9': ['ubuntu-slim', WAITS],
   'attribute-dev-failure': ['ubuntu-latest', 'its token writes to pull requests'],
   migrate: ['ubuntu-latest', 'production database credentials'],
 }

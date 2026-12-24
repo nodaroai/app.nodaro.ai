@@ -486,13 +486,18 @@ test("no job below the skipped release waits is left to GitHub's default conditi
   assert.ok(below.includes("changes") && below.includes("migrate") && below.length > 10)
   for (const name of below) assert.match(jobs[name].match(/^    if: (.+)$/m)?.[1] ?? "", /!cancelled\(\)|always\(\)/, name)
 
-  const condition = jobs.migrate.match(/^    if: \$\{\{ (.+) \}\}$/m)[1].replaceAll("needs.*.result", "results").replaceAll("!cancelled()", "true")
-  const migrates = (results, github = {}) => Function("results", "github", "contains", `return Boolean(${condition})`)(
-    results, { repository: "nodaroai/app.nodaro.ai-internal", ref: "refs/heads/main", event_name: "push", ...github }, (list, value) => list.includes(value))
-  assert.ok(needs("migrate").includes("changes"))
-  assert.equal(migrates(["success", "success"]), true)
-  for (const bad of ["failure", "cancelled", "skipped"]) assert.equal(migrates(["success", bad]), false, bad)
-  for (const github of [{ ref: "refs/heads/dev" }, { event_name: "pull_request" }, { repository: "nodaroai/app.nodaro.ai" }]) assert.equal(migrates(["success"], github), false)
+  // GitHub's `needs.*` in a job's condition also holds the jobs above the needs
+  // (measured 2026-12-24), so it finds the skipped waits: each need by its name.
+  for (const [name, block] of Object.entries(jobs)) assert.doesNotMatch(block.match(/^    if: (.+)$/m)?.[1] ?? "", /needs\.\*/, name)
+  const condition = jobs.migrate.match(/^    if: \$\{\{ (.+) \}\}$/m)[1].replaceAll("!cancelled()", "true").replace(/needs\.([\w-]+)/g, "needs['$1']")
+  const list = needs("migrate")
+  const migrates = (changed = {}, github = {}) => Function("needs", "github", `return Boolean(${condition})`)(
+    Object.fromEntries(list.map((n) => [n, { result: changed[n] ?? "success" }])),
+    { repository: "nodaroai/app.nodaro.ai-internal", ref: "refs/heads/main", event_name: "push", ...github })
+  assert.ok(list.includes("changes") && list.length > 10)
+  assert.equal(migrates(), true)
+  for (const n of list) for (const bad of ["failure", "cancelled", "skipped"]) assert.equal(migrates({ [n]: bad }), false, `${n}: ${bad}`)
+  for (const github of [{ ref: "refs/heads/dev" }, { event_name: "pull_request" }, { repository: "nodaroai/app.nodaro.ai" }]) assert.equal(migrates({}, github), false)
 })
 
 test("a PR into main waits in turns the cheapest runner allows, then the Diff Gate looks once", () => {
@@ -512,5 +517,5 @@ test("a PR into main waits in turns the cheapest runner allows, then the Diff Ga
     for (const settled of ["true", ""]) assert.equal(runs(name, release, settled), i === 0, `${name} after settled=${settled}`)
     for (const github of [{ event_name: "pull_request", base_ref: "dev" }, { event_name: "push", base_ref: "" }]) assert.equal(runs(name, github, "false"), false)
   })
-  assert.match(jobs.changes, /^    needs: \[release-wait-1, release-wait-2, release-wait-3\]\n    if: \$\{\{ !cancelled\(\) \}\}\n    runs-on: ubuntu-slim$/m)
+  assert.match(jobs.changes, /^    needs: \[release-wait-1, release-wait-2, release-wait-3, release-wait-4, release-wait-5, release-wait-6, release-wait-7, release-wait-8, release-wait-9\]\n    if: \$\{\{ !cancelled\(\) \}\}\n    runs-on: ubuntu-slim$/m)
 })
