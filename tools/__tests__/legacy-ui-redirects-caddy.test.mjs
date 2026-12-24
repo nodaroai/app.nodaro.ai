@@ -116,6 +116,34 @@ async function withSite(env, run) {
 const MOVED = ["/", "/projects", "/projects/123", "/editor/abc?nodeId=1", "/billing", "/settings/api", "/usage", "/gallery", "/pricing", "/mcp", "/join/abc.def"]
 const KEPT = ["/login", "/signup", "/auth/callback", "/sso", "/oauth/authorize?client_id=x", "/auth/cli", "/app/my-app", "/embed/my-app", "/embed/scene3d", "/present/token", "/checkout-complete"]
 
+test("Video to Prompt links on each hosted app open the matching public tool in one hop", { skip: !available }, async () => {
+  for (const prefix of ["", "next."]) {
+    const host = `${prefix}app.nodaro.ai`
+    const env = { PUBLIC_URL: `https://${host}`, LEGACY_UI_HOSTS: host, FLOW_UI_ORIGIN: `https://${prefix}flow.nodaro.ai` }
+    await withSite(env, async (get) => {
+      for (const locale of ["", "/de", "/es", "/he", "/ja", "/ko", "/pt-BR"]) {
+        for (const [method, suffix, query] of [
+          ["GET", "", ""],
+          ["GET", "", "?utm_source=referral&tag=a%2Bb&tag=c"],
+          ["HEAD", "/", "?utm_campaign=example"],
+        ]) {
+          const path = `${locale}/video-to-prompt${suffix}${query}`
+          const res = await get(path, { host, method })
+          assert.equal(res.status, 301, host + path)
+          assert.equal(res.headers.location, `https://${prefix}nodaro.ai${locale}/video-analysis${query}`, host + path)
+        }
+      }
+      for (const path of ["/video-to-prompt/other", "/video-to-prompt-extra", "/xx/video-to-prompt", "/v1/video-to-prompt"]) {
+        assert.equal((await get(path, { host })).headers.location, undefined, path)
+      }
+      assert.equal((await get("/video-to-prompt", { host, method: "POST" })).headers.location, undefined)
+      for (const other of [LEGACY, `${prefix}flow.nodaro.ai`, `${prefix}app.nodaro.ai.example.org`]) {
+        assert.equal((await get("/video-to-prompt", { host: other })).headers.location, undefined, other)
+      }
+    })
+  }
+})
+
 test("on a named legacy host, a moved page goes to the Flow host, kept pages and everything else stay", { skip: !available }, async () => {
   await withSite(ON, async (get, logs) => {
     for (const path of MOVED) {
