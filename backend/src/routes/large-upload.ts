@@ -275,7 +275,8 @@ export async function largeUploadRoutes(app: FastifyInstance, opts: LargeUploadR
     if (answer.kind === "completing") return completing(reply)
     if (answer.kind === "failed") return sendInternalError(reply, req, answer.err, "Failed to complete the upload")
     // `large_upload_busy`: an earlier upload under the same Idempotency-Key still holds the file's id (its completion
-    // running, or its claim not yet lapsed). Nothing was refused: the same complete is asked again.
+    // running, or its claim not yet lapsed), or the key's record could not be read right before the join (nothing
+    // joined, the reservation kept). Nothing was refused: the same complete is asked again.
     if (answer.status === 503) {
       return reply
         .status(503)

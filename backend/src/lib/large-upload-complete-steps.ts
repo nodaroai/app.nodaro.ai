@@ -5,7 +5,8 @@ import { deleteKeyRecordingFailure } from "./storage-delete.js"
 import { abortLargeUpload } from "./large-upload-storage.js"
 import { largeUploadPosterKey } from "./large-upload-keys.js"
 import type { LargeUploadTokenPayload } from "./large-upload-token.js"
-import type { FileReservation } from "./large-upload-reservation.js"
+import type { FileReservation, ReserveOutcome } from "./large-upload-reservation.js"
+import { keyReusedBody } from "./upload-idempotency.js"
 import { deleteIfStillFile, releaseStoppedReservation, releaseUnrecordedUpload } from "./large-upload-release.js"
 import { keyedUploadIsCurrent } from "./large-upload-start-key.js"
 import type { CompletionInput, CompletionOutcome, Facts } from "./large-upload-complete.js"
@@ -44,6 +45,40 @@ export function linkSpent(payload: LargeUploadTokenPayload, reservation: FileRes
   if (payload.via !== "upload-link" || !(reservation.idGivenUp() || first?.released === true)) return null
   return refused(409, LINK_SPENT_CODE, "This upload link can no longer take a file. Ask the assistant for a new upload link.")
 }
+
+/**
+ * The answer once the file's Media id was given up (`given-up`), nothing of this upload recorded: on an MCP upload link
+ * its spent refusal; on an Idempotency-Key whose earlier file is gone while another Media row still names the key's
+ * object (`taken`), the key's 422 (a join there would write over that file, so the key takes no other file); else 500.
+ */
+export function givenUpAnswer(
+  payload: LargeUploadTokenPayload,
+  reservation: FileReservation,
+  outcome: Extract<ReserveOutcome, { kind: "given-up" }>,
+  first?: ReservedFirst,
+): CompletionOutcome {
+  const spent = linkSpent(payload, reservation, first)
+  if (spent) return spent
+  if (outcome.taken && payload.keyed) return { kind: "refused", status: 422, body: keyReusedBody(true) }
+  return refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+}
+
+/**
+ * The key's record could not be read just before the join (or the database said the id is recorded and the record
+ * could not be read): nothing was joined, a reservation taken stays held, and the upload can go on. Answered as busy
+ * (503 `large_upload_busy`, with Retry-After from the route), so the SDK and the upload page ask again by themselves.
+ */
+export function recordUnread(log: FastifyBaseLogger, err: unknown): CompletionOutcome {
+  log.warn({ err }, "[large-upload] the key's record could not be read before the join; asked again")
+  return { kind: "open", status: 503, body: RECORD_UNREAD }
+}
+
+export const RECORD_UNREAD = {
+  error: {
+    code: "large_upload_busy",
+    message: "The upload's record could not be checked just now. Nothing was lost: try again in a moment.",
+  },
+} as const
 
 /** Remove an object a refusal leaves behind (best-effort; a failure is recorded for the retry pass). */
 export async function dropObject(key: string, log: FastifyBaseLogger): Promise<void> {
@@ -149,10 +184,7 @@ export async function reserveBeforeJoin(
   // Refused (the file does not fit) or the id given up: the upload ends, and its parts go (nothing was counted).
   await abortLargeUpload(key, uploadId).catch(() => undefined)
   if (early.kind === "refused") return { kind: "answer", outcome: { kind: "refused", status: 413, body: early.body } }
-  return {
-    kind: "answer",
-    outcome: linkSpent(payload, reservation) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again."),
-  }
+  return { kind: "answer", outcome: givenUpAnswer(payload, reservation, early) }
 }
 
 /**

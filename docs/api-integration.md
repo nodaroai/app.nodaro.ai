@@ -5935,7 +5935,12 @@ server. Media imported this way is limited mainly by **length**: at most
    with the same `Idempotency-Key` (or through the same upload link) still
    holds the file's storage reservation, complete answers
    `503 large_upload_busy` with `Retry-After` and a message saying another
-   upload of the file is still finishing. On Cloud this normally comes before the parts
+   upload of the file is still finishing. The same answer, with a message
+   saying the upload's record could not be checked, comes when the key's or
+   link's record cannot be read, at complete's first check or just before the
+   join: nothing is joined, the
+   parts and any reservation stay, and the same complete asked again goes on.
+   On Cloud the busy answer normally comes before the parts
    are joined: nothing is joined, the parts stay, and nothing is counted for
    this upload yet (a complete that carries on from a join already made keeps
    the joined file while it waits). The earlier upload is ended by this complete (its own complete
@@ -5953,7 +5958,14 @@ server. Media imported this way is limited mainly by **length**: at most
    reservation and file are left alone. When the key's or link's file is
    recorded by another upload before this one is joined, that record is the
    answer (as for a key whose file is already recorded), nothing is joined
-   over it, and this upload's parts are dropped. With storage counted per file
+   over it, and this upload's parts are dropped. When the key's or link's
+   recorded file was deleted, a later upload records its own file in its
+   place; but while another Media record still names the file stored at the
+   upload's address (however long ago the key's own file was recorded or
+   deleted), nothing is joined over it: the parts are dropped, nothing
+   is counted, and complete answers `422 idempotency_key_reused` (send the file
+   with a new key) or, through an upload link, `409 upload_link_spent` (ask for
+   a new link). With storage counted per file
    (Cloud), the reservation taken before the join holds the file's place, so
    no other record can land first, except for an upload whose token was
    issued before uploads carried their own tag, or while the deployment's

@@ -239,10 +239,11 @@ expires), else it is aborted, and the error carries the key. Once `complete` is
 sent the upload is never aborted: a lost answer is asked again within
 `uploadAnswerTimeoutMs`. Aborting `signal` while parts go up aborts the upload
 on the server (best-effort). To resume after a page reload, pass
-`resume: webStorageResume(sessionStorage)`: only the key is kept, under the
-file's name, size, last-modified time and a digest of its first and last
-64 KiB (prefer `sessionStorage`: tabs sharing a `localStorage` would share a
-file's key).
+`resume: webStorageResume(sessionStorage)`: only the key is kept, under a
+SHA-256 hash of an id made from the file (nothing of the file itself is
+stored: no name, size or content digest; where the runtime has no
+`crypto.subtle`, nothing is kept). Prefer `sessionStorage`: tabs sharing a
+`localStorage` would share a file's key.
 
 `uploads.limits()` reads the deployment's limits (`GET /v1/uploads/limits`:
 per kind of file, the largest one a direct upload takes, and the large lane's).

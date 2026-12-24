@@ -589,7 +589,7 @@ describe.each([
       const storage = memoryStorage()
       const resume = webStorageResume(storage)
       const file = video(3500)
-      storage.setItem(`nodaro-upload-key:${(await resumeIdOf(file))!}`, "kept-key-123")
+      await webStorageResume(storage).save((await resumeIdOf(file))!, "kept-key-123")
       const progress: number[] = []
       const result = await clientFor(s).uploads.upload(file, { resume, onProgress: (p) => progress.push(p.loaded) })
       expect(result.sizeBytes).toBe(3500)
@@ -605,7 +605,7 @@ describe.each([
       const s = await serve({ direct: (n) => (n === 1 ? reused : undefined) })
       const storage = memoryStorage()
       const file = video(3500)
-      storage.setItem(`nodaro-upload-key:${(await resumeIdOf(file))!}`, "kept-key-789")
+      await webStorageResume(storage).save((await resumeIdOf(file))!, "kept-key-789")
       const progress: number[] = []
       const outcome = await clientFor(s).uploads.upload(file, { resume: webStorageResume(storage), onProgress: (p) => progress.push(p.loaded) }).catch((e: unknown) => e)
       if (browser) {
@@ -624,7 +624,7 @@ describe.each([
       await s.close()
       lane = undefined
       const again = await serve({ direct: (n) => (n === 1 ? reused : undefined) })
-      storage.setItem(`nodaro-upload-key:${(await resumeIdOf(file))!}`, "kept-key-790")
+      await webStorageResume(storage).save((await resumeIdOf(file))!, "kept-key-790")
       await expect(clientFor(again).uploads.upload(file, { resume: webStorageResume(storage) })).resolves.toBeDefined()
       expect(api(again)).toEqual(["POST /v1/upload", "POST /v1/upload"])
     })
@@ -637,7 +637,7 @@ describe.each([
       })
       const storage = memoryStorage()
       const file = video(3500)
-      storage.setItem(`nodaro-upload-key:${(await resumeIdOf(file))!}`, "kept-key-791")
+      await webStorageResume(storage).save((await resumeIdOf(file))!, "kept-key-791")
       await expect(clientFor(s).uploads.upload(file, { resume: webStorageResume(storage) })).resolves.toBeDefined()
       expect(api(s)).toEqual(["POST /v1/uploads/large/start", "POST /v1/upload", "POST /v1/uploads/large/start", "POST /v1/upload"])
       expect(s.startKeys[1]).not.toBe("kept-key-791")
@@ -648,7 +648,7 @@ describe.each([
       const storage = memoryStorage()
       const resume = webStorageResume(storage)
       const file = video(3500)
-      storage.setItem(`nodaro-upload-key:${(await resumeIdOf(file))!}`, "kept-key-456")
+      await webStorageResume(storage).save((await resumeIdOf(file))!, "kept-key-456")
       s.behaviour.onComplete = () => {
         s.uploads[0]!.aborted = true
       }
@@ -908,7 +908,8 @@ describe.each([
       expect(api(s)).toContain("POST /v1/uploads/large/abort")
       expect(api(s)).not.toContain("POST /v1/uploads/large/complete")
       expect(s.uploads[0]!.aborted).toBe(true)
-      expect(storage.items.size).toBe(0)
+      // The clear is made even on the caller's abort; its item goes once the name's digest is made.
+      await vi.waitFor(() => expect(storage.items.size).toBe(0))
     })
 
     it("after complete was sent: the saved key is kept, and the file is found by it", async () => {
@@ -960,14 +961,14 @@ describe.each([
 })
 
 describe("webStorageResume", () => {
-  it("keeps one item per file, under the prefix", () => {
+  it("keeps one item per file, under the prefix and a digest of the file's id", async () => {
     const storage = memoryStorage()
     const store = webStorageResume(storage, "p:")
-    store.save("a", "key-a-0000")
-    expect(store.load("a")).toBe("key-a-0000")
-    expect([...storage.items.keys()]).toEqual(["p:a"])
-    store.clear("a")
-    expect(store.load("a")).toBeNull()
+    await store.save("a", "key-a-0000")
+    expect(await store.load("a")).toBe("key-a-0000")
+    expect([...storage.items.keys()]).toEqual([expect.stringMatching(/^p:[0-9a-f]{64}$/)])
+    await store.clear("a")
+    expect(await store.load("a")).toBeNull()
   })
 
   it("a store that fails never fails the upload", async () => {

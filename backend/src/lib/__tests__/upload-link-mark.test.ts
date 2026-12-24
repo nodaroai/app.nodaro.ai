@@ -272,3 +272,80 @@ describe("the upload link's mark on the bounded connection", () => {
     expect(s.store.has(KEY)).toBe(false)
   })
 })
+
+describe("the forced reconnect counts only commands sent on the current connection", () => {
+  /** A connection whose commands wait until the test settles them: each `get` is answered or timed out by hand. */
+  function heldConnection() {
+    const pending: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = []
+    let disconnects = 0
+    const c = {
+      status: "ready",
+      on: () => c,
+      off: () => c,
+      once: () => c,
+      get: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      set: async () => "OK",
+      exists: async () => 0,
+      eval: async () => 0,
+      pttl: async () => -2,
+      disconnect: () => {
+        disconnects++
+      },
+      quit: async () => "OK",
+    }
+    const base = { duplicate: () => c } as never
+    return { base, pending, disconnects: () => disconnects }
+  }
+  const timedOut = () => new Error("Command timed out")
+
+  it("timeouts of commands sent before a forced disconnect never drop the new connection; three of its own do", async () => {
+    const held = heldConnection()
+    const client = await boundedUploadLinkRedis(held.base, TIMEOUT_MS)
+    // Six commands go out together on the first connection.
+    const sent = Array.from({ length: RECONNECT_AFTER_TIMEOUTS * 2 }, () => client.get(KEY).catch(() => "failed"))
+    await sleep(0)
+    const first = held.pending.splice(0)
+    expect(first).toHaveLength(RECONNECT_AFTER_TIMEOUTS * 2)
+    // The first three time out: the connection is dropped once.
+    for (const p of first.slice(0, RECONNECT_AFTER_TIMEOUTS)) p.reject(timedOut())
+    await sleep(0)
+    expect(held.disconnects()).toBe(1)
+    // The other three, sent before that disconnect, time out after it: no second disconnect.
+    for (const p of first.slice(RECONNECT_AFTER_TIMEOUTS)) p.reject(timedOut())
+    await Promise.all(sent)
+    expect(held.disconnects()).toBe(1)
+    // On the new connection, fewer than three timeouts in a row drop nothing; the third does.
+    for (let i = 0; i < RECONNECT_AFTER_TIMEOUTS; i++) {
+      const next = client.get(KEY).catch(() => "failed")
+      await sleep(0)
+      held.pending.shift()!.reject(timedOut())
+      await next
+      expect(held.disconnects()).toBe(i === RECONNECT_AFTER_TIMEOUTS - 1 ? 2 : 1)
+    }
+  })
+
+  it("an answer to a command sent before the disconnect does not reset the new connection's count", async () => {
+    const held = heldConnection()
+    const client = await boundedUploadLinkRedis(held.base, TIMEOUT_MS)
+    const sent = Array.from({ length: RECONNECT_AFTER_TIMEOUTS + 1 }, () => client.get(KEY).catch(() => "failed"))
+    await sleep(0)
+    const first = held.pending.splice(0)
+    for (const p of first.slice(0, RECONNECT_AFTER_TIMEOUTS)) p.reject(timedOut())
+    await sleep(0)
+    expect(held.disconnects()).toBe(1)
+    // Two timeouts on the new connection, then the old command's late answer, then one more timeout: dropped.
+    for (let i = 0; i < RECONNECT_AFTER_TIMEOUTS - 1; i++) {
+      const next = client.get(KEY).catch(() => "failed")
+      await sleep(0)
+      held.pending.shift()!.reject(timedOut())
+      await next
+    }
+    first[RECONNECT_AFTER_TIMEOUTS]!.resolve("late")
+    await Promise.all(sent)
+    const last = client.get(KEY).catch(() => "failed")
+    await sleep(0)
+    held.pending.shift()!.reject(timedOut())
+    await last
+    expect(held.disconnects()).toBe(2)
+  })
+})

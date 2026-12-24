@@ -112,9 +112,10 @@ export type UploadTokenClaim = LinkMarkClaim
  * connection (lib/upload-link-mark.ts). Fails closed: `unavailable` when Redis
  * does not answer, and the lane refuses with {@link sendUploadUnavailable}
  * (retryable) and stores nothing; a write that was applied anyway is deleted
- * again by its own value, so the link stays usable. A reply lost and the claim
- * sent again reads the attempt's own value back: `claimed`. A token with no jti
- * has no mark to claim (`claimed`). Call at consume time, never on the handoff
+ * again by its own value, so the link stays usable. A claim is never sent
+ * again (a reply lost answers `unavailable`, as above), and a mark that already
+ * holds any value, this attempt's own included, reads as `taken`. A token with
+ * no jti has no mark to claim (`claimed`). Call at consume time, never on the handoff
  * GET (page render must not burn the token).
  */
 export async function claimUploadToken(payload: TokenPayload, attempt: string): Promise<UploadTokenClaim> {

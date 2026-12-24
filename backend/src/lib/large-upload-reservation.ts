@@ -18,12 +18,10 @@ import { refundStorage } from "../utils/file-validation.js"
  * nothing, a return happens once and only while no Media row has the id, and
  * the Media insert takes the reservation over.
  *
- * MARKER (until migration 983 is in production, and where no storage is
- * counted): the account-total RPCs, with a Redis marker that carries the
- * owning run's tag. A run that takes the work over adopts the reservation by
- * rewriting the tag, so only the run that holds it may return it (and remove
- * the file). Remove this path once 983 is in production (where storage is
- * counted; a deployment that counts none keeps the marker's guard).
+ * MARKER (where no storage is counted per file): the account-total RPCs,
+ * with a Redis marker that carries the owning run's tag. A run that takes the
+ * work over adopts the reservation by rewriting the tag, so only the run that
+ * holds it may return it (and remove the file).
  */
 
 export type ReserveOutcome =
@@ -33,8 +31,11 @@ export type ReserveOutcome =
   | { readonly kind: "recorded" }
   /** It does not fit. Nothing was counted, and nothing names the file. */
   | { readonly kind: "refused"; readonly body: StorageLimitBody }
-  /** Another run gave the file up (its storage returned, its file removed): do not record it. */
-  | { readonly kind: "given-up" }
+  /**
+   * Another run gave the file up (its storage returned, its file removed): do not record it. `taken`: the id's record
+   * is gone while another Media row still names the object at its key, so nothing may be joined there.
+   */
+  | { readonly kind: "given-up"; readonly taken?: true }
   /** An earlier file under the same id is being released (deleted, then given back): ask again in a moment. */
   | { readonly kind: "busy" }
 
@@ -75,6 +76,11 @@ export interface FileReservation {
    * (a Media row under a returned id is refused). Never on the marker (keyed by the upload, not the id).
    */
   idGivenUp(): boolean
+  /**
+   * Whether this run's reservation names its upload (migration 988's reserve answered `reserved` or `held`): the Media
+   * insert then names the upload too, since the database records an insert that names none under no named row.
+   */
+  namesUpload(): boolean
 }
 
 export interface ReservationInput {
@@ -92,23 +98,23 @@ export interface ReservationInput {
   readonly markerTtlMs: number
 }
 
-/** The reservation for this file: the database ledger where storage is counted, the marker otherwise. */
+/** The reservation for this file: the database ledger where storage is counted (migration 983 required), the marker otherwise. */
 export function fileReservation(input: ReservationInput): FileReservation {
   return hasCredits() ? ledgerReservation(input) : markerReservation(input)
 }
 
 function ledgerReservation(input: ReservationInput): FileReservation {
-  /** The ledger is not in this database yet: the marker path, from the first answer on. */
-  let fallback: FileReservation | null = null
   /** This run's reserve counted the bytes (not another run's, not a record's). */
   let countedHere = false
   let returned = false
   let givenUp = false
+  /** This run's reserve was answered `reserved` or `held` by the reserve that names the upload. */
+  let named = false
   return {
-    decidesRemoval: () => (fallback ? fallback.decidesRemoval() : true),
-    idGivenUp: () => (fallback ? fallback.idGivenUp() : givenUp),
+    decidesRemoval: () => true,
+    idGivenUp: () => givenUp,
+    namesUpload: () => named,
     async reserveBeforeJoin() {
-      if (fallback) return null
       const answer = await reserveNamedFileStorage(input.userId, input.assetId, input.sizeBytes, {
         uploadId: input.uploadId,
         objectKey: input.objectKey,
@@ -117,14 +123,19 @@ function ledgerReservation(input: ReservationInput): FileReservation {
       switch (answer) {
         case "reserved":
           countedHere = true
+          named = true
           return { kind: "ok" }
         case "held":
+          named = true
           return { kind: "ok" }
         case "recorded":
           return { kind: "recorded" }
         case "refunded":
           givenUp = true
           return { kind: "given-up" }
+        case "taken":
+          givenUp = true
+          return { kind: "given-up", taken: true }
         case "busy":
         case "releasing":
           return { kind: "busy" }
@@ -136,7 +147,7 @@ function ledgerReservation(input: ReservationInput): FileReservation {
     },
     async reserve() {
       // A reserve that throws may have been counted before its answer was lost: `giveBack` asks the ledger.
-      const answer = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes, {
+      const { answer, named: byName } = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes, {
         uploadId: input.uploadId,
         objectKey: input.objectKey,
         objectTag: input.objectTag,
@@ -144,27 +155,28 @@ function ledgerReservation(input: ReservationInput): FileReservation {
       switch (answer) {
         case "reserved":
           countedHere = true
+          named ||= byName
           return { kind: "ok" }
         case "held":
+          named ||= byName
           return { kind: "ok" }
         case "recorded":
           return { kind: "recorded" }
         case "refunded":
           givenUp = true
           return { kind: "given-up" }
+        case "taken":
+          givenUp = true
+          return { kind: "given-up", taken: true }
         case "busy":
         case "releasing":
           return { kind: "busy" }
         case "refused":
           // The same refusal body every upload lane answers.
           return { kind: "refused", body: await storageLimitBody(input.userId, input.sizeBytes) }
-        case "unavailable":
-          fallback = markerReservation(input)
-          return fallback.reserve()
       }
     },
     async giveBack() {
-      if (fallback) return fallback.giveBack()
       // Only this upload's reservation: another upload's under the same id (it may be recording now) is never returned.
       if ((await returnFileStorage(input.userId, input.assetId, input.uploadId)) !== true) return false
       givenUp = true
@@ -173,10 +185,8 @@ function ledgerReservation(input: ReservationInput): FileReservation {
     },
     async afterDuplicate() {
       // The Media row took the reservation over: nothing to give back.
-      if (fallback) await fallback.afterDuplicate()
     },
     async giveBackForOtherRecord(byDirectRoute) {
-      if (fallback) return fallback.giveBackForOtherRecord(byDirectRoute)
       if (!byDirectRoute || !countedHere || returned) return
       returned = true
       await refundStorage(input.userId, input.sizeBytes)
@@ -191,6 +201,7 @@ function markerReservation(input: ReservationInput): FileReservation {
   return {
     decidesRemoval: () => tag !== null,
     idGivenUp: () => false,
+    namesUpload: () => false,
     reserveBeforeJoin: async () => null,
     async reserve() {
       const adopted = reservationTag("adopted", input.owner)

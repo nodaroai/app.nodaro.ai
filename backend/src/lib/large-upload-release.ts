@@ -352,7 +352,8 @@ async function shutNow(uploadId: string): Promise<boolean> {
  * stored: only the storage given back, once). A `releasing` row (a release that stopped) is finished again the same
  * way once that upload's completion has ended; until then it is left to the cleanup. A recorded completion's row
  * is never touched. `free` when the id
- * takes a file (no row, or removed now; also before migration 988, where nothing is kept per upload); `taken` when a
+ * takes a file (no row, or removed now; also before migration 988, where nothing is kept per upload, and where storage
+ * is not counted per file, where no row is ever written); `taken` when a
  * row still holds it (reserved, being released, a Media row, or an upload not yet shut); `unavailable` when the
  * database or Redis did not answer.
  */
@@ -362,6 +363,8 @@ export async function reopenShutReservation(
   log: Pick<FastifyBaseLogger, "warn">,
   mayShut: { readonly upload: string } | "any",
 ): Promise<"free" | "taken" | "unavailable"> {
+  // Only where storage is counted per Media id: elsewhere no reservation row is ever written, so the id is free.
+  if (!hasCredits()) return "free"
   try {
     const row = await readUploadReservation(userId, assetId)
     if (row === null || row === "unavailable") return "free"

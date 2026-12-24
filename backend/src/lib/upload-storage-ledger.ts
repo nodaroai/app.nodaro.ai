@@ -1,7 +1,7 @@
 // @reads-none talks only to the database; reads no repo file
 import { supabase } from "./supabase.js"
 import { deploymentPayerActive } from "./deployment-payer.js"
-import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "./postgrest-errors.js"
+import { isMissingColumnError, isMissingFunctionError } from "./postgrest-errors.js"
 
 /**
  * A file's storage, reserved and returned once — keyed by the Media id the
@@ -29,12 +29,13 @@ import { isMissingColumnError, isMissingFunctionError, isMissingTableError } fro
  * to the upload that reserved: a refund, a release or a reopening asked for one
  * upload never touches another upload's reservation under the same id.
  *
- * BEFORE A MIGRATION IS IN THE DATABASE: migrations reach the shared database
- * only when `main` deploys, while staging runs this code earlier. A missing
- * 983 function answers `unavailable` (the caller keeps to the account-total
- * RPCs, with its own guard); a missing 988 function falls back to 983's
- * reserve, and its other calls answer `unavailable` (the caller keeps to what
- * it did before 988: nothing released, a given-up id stays given up).
+ * Migration 983 is required wherever storage is counted: every call to its
+ * functions or its table throws on any database error. BEFORE MIGRATION 988 IS
+ * IN THE DATABASE (migrations reach the shared database only when `main`
+ * deploys, while staging runs this code earlier), a missing 988 function falls
+ * back to 983's reserve, and its other calls answer `unavailable` (the caller
+ * keeps to what it did before 988: nothing released, a given-up id stays given
+ * up).
  */
 
 /**
@@ -44,21 +45,12 @@ import { isMissingColumnError, isMissingFunctionError, isMissingTableError } fro
  */
 export const UPLOAD_RESERVATION_METADATA_KEY = "upload_reservation"
 
-/** `busy`: another upload's reservation still holds the id (it may still be completing); asked again. */
-export type ReserveFileStorageAnswer = "reserved" | "held" | "recorded" | "refunded" | "releasing" | "busy" | "refused" | "unavailable"
-
-const MISSING_RECHECK_MS = 10 * 60 * 1000
-/** Until when the functions are known to be missing (a short cache, re-asked after). */
-let missingUntil = 0
-let loggedMissing = false
-
-function noteMissing(): void {
-  missingUntil = Date.now() + MISSING_RECHECK_MS
-  if (!loggedMissing) {
-    loggedMissing = true
-    console.warn("[upload-storage-ledger] reserve_upload_storage is not in this database yet; using the account-total storage calls")
-  }
-}
+/**
+ * `busy`: another upload's reservation still holds the id (it may still be completing); asked again. `taken`
+ * (migration 988's reserve only): the id's record is gone while another Media row still names its object, or the key
+ * this upload would join at; a join there would write over that file, so the upload ends with nothing joined.
+ */
+export type ReserveFileStorageAnswer = "reserved" | "held" | "recorded" | "refunded" | "releasing" | "busy" | "taken" | "refused" | "unavailable"
 
 /**
  * Until when migration 988's functions are known to be missing: a minute, so a stale schema cache right after the
@@ -86,14 +78,12 @@ function noteReleaseMissing(): void {
 
 /** Test-only: forget what was learned about the functions. */
 export function _resetUploadStorageLedgerForTests(): void {
-  missingUntil = 0
-  loggedMissing = false
   releaseMissingUntil = 0
   loggedReleaseMissing = false
   releaseSeen = false
 }
 
-const ANSWERS: ReadonlySet<string> = new Set(["reserved", "held", "recorded", "refunded", "releasing", "busy", "refused"])
+const ANSWERS: ReadonlySet<string> = new Set(["reserved", "held", "recorded", "refunded", "releasing", "busy", "taken", "refused"])
 
 /** Which upload reserves, where its file is stored, and the tag it wrote on the object (migration 988 keeps all three). */
 export interface ReservingUpload {
@@ -102,13 +92,19 @@ export interface ReservingUpload {
   readonly objectTag?: string
 }
 
+/** A reserve's answer, and whether migration 988's reserve gave it (the row then names the upload). */
+export interface ReserveFileStorageResult {
+  readonly answer: Exclude<ReserveFileStorageAnswer, "unavailable">
+  /** Answered by `reserve_upload_storage_for`: a `reserved`/`held` row names this upload, so its Media insert must too. */
+  readonly named: boolean
+}
+
 /**
  * Reserve `bytes` for the file recorded as `assetId`, once. With `by` (and migration 988 in the database), the row
  * names the upload and its object, and a row another upload left under the id is taken over (see the migration).
  * Throws on a database error other than a missing function.
  */
-export async function reserveFileStorage(userId: string, assetId: string, bytes: number, by?: ReservingUpload): Promise<ReserveFileStorageAnswer> {
-  if (Date.now() < missingUntil) return "unavailable"
+export async function reserveFileStorage(userId: string, assetId: string, bytes: number, by?: ReservingUpload): Promise<ReserveFileStorageResult> {
   if (by && Date.now() >= releaseMissingUntil) {
     const { data, error } = await supabase.rpc("reserve_upload_storage_for", {
       p_user_id: userId,
@@ -122,7 +118,7 @@ export async function reserveFileStorage(userId: string, assetId: string, bytes:
     if (!error) {
       if (typeof data !== "string" || !ANSWERS.has(data)) throw new Error(`reserve_upload_storage_for answered ${String(data)}`)
       noteReleaseSeen()
-      return data as ReserveFileStorageAnswer
+      return { answer: data as ReserveFileStorageResult["answer"], named: true }
     }
     if (!isMissingFunctionError(error)) throw new Error(`reserve_upload_storage_for failed: ${error.message}`)
     noteReleaseMissing()
@@ -133,24 +129,18 @@ export async function reserveFileStorage(userId: string, assetId: string, bytes:
     p_bytes: bytes,
     p_enforce: !deploymentPayerActive(),
   })
-  if (error) {
-    if (isMissingFunctionError(error)) {
-      noteMissing()
-      return "unavailable"
-    }
-    throw new Error(`reserve_upload_storage failed: ${error.message}`)
-  }
+  if (error) throw new Error(`reserve_upload_storage failed: ${error.message}`)
   if (typeof data !== "string" || !ANSWERS.has(data)) throw new Error(`reserve_upload_storage answered ${String(data)}`)
-  return data as ReserveFileStorageAnswer
+  return { answer: data as ReserveFileStorageResult["answer"], named: false }
 }
 
 /**
- * Migration 988's reserve alone, with no fallback: `unavailable` where 983's ledger or 988's reserve is not in the
- * database (the caller keeps to the order it had before 988). Used to reserve before the parts are joined
+ * Migration 988's reserve alone, with no fallback: `unavailable` where 988's reserve is not in the database (the
+ * caller keeps to the order it had before 988). Used to reserve before the parts are joined
  * (lib/large-upload-complete.ts). Throws on any other database error.
  */
 export async function reserveNamedFileStorage(userId: string, assetId: string, bytes: number, by: ReservingUpload): Promise<ReserveFileStorageAnswer> {
-  if (Date.now() < missingUntil || Date.now() < releaseMissingUntil) return "unavailable"
+  if (Date.now() < releaseMissingUntil) return "unavailable"
   const { data, error } = await supabase.rpc("reserve_upload_storage_for", {
     p_user_id: userId,
     p_asset_id: assetId,
@@ -176,9 +166,9 @@ export async function reserveNamedFileStorage(userId: string, assetId: string, b
  * reservation (or one written before uploads were named): another upload's
  * reservation under the same id is never given back. True when it was given
  * back (nothing names the file); false otherwise. Throws on a database error
- * other than a missing function (`unavailable`).
+ * (988's function missing: 983's refund answers).
  */
-export async function returnFileStorage(userId: string, assetId: string, uploadId?: string): Promise<boolean | "unavailable"> {
+export async function returnFileStorage(userId: string, assetId: string, uploadId?: string): Promise<boolean> {
   if (uploadId !== undefined && Date.now() >= releaseMissingUntil) {
     const bound = await supabase.rpc("refund_upload_storage_for", { p_user_id: userId, p_asset_id: assetId, p_upload_id: uploadId })
     if (!bound.error) {
@@ -189,28 +179,18 @@ export async function returnFileStorage(userId: string, assetId: string, uploadI
     noteReleaseMissing()
   }
   const { data, error } = await supabase.rpc("refund_upload_storage", { p_user_id: userId, p_asset_id: assetId })
-  if (error) {
-    if (isMissingFunctionError(error)) {
-      noteMissing()
-      return "unavailable"
-    }
-    throw new Error(`refund_upload_storage failed: ${error.message}`)
-  }
+  if (error) throw new Error(`refund_upload_storage failed: ${error.message}`)
   return data === true
 }
 
 /**
  * The daily cleanup (ee/billing/cleanup-cron.ts): every account's reservations
  * older than two days are removed, a bounded batch a call, and one that was
- * never recorded gives its bytes back. Answers how many were removed (0 where
- * the function is not in the database yet).
+ * never recorded gives its bytes back. Answers how many were removed.
  */
 export async function returnStaleUploadReservations(limit = 500): Promise<number> {
   const { data, error } = await supabase.rpc("return_stale_upload_reservations", { p_limit: limit })
-  if (error) {
-    if (isMissingFunctionError(error)) return 0
-    throw new Error(`return_stale_upload_reservations failed: ${error.message}`)
-  }
+  if (error) throw new Error(`return_stale_upload_reservations failed: ${error.message}`)
   return typeof data === "number" ? data : 0
 }
 
@@ -343,11 +323,11 @@ export interface UploadReservationRow {
 
 /**
  * The reservation under `assetId` for this account, or null when there is none. `unavailable` before migration 988
- * is in the database (its columns, or 983's table, missing). Throws when the database errs otherwise.
+ * is in the database (its columns missing). Throws when the database errs otherwise.
  */
 export async function readUploadReservation(userId: string, assetId: string): Promise<UploadReservationRow | null | "unavailable"> {
-  // Known missing (983's table, or 988's columns): not asked again until the short cache runs out.
-  if (Date.now() < missingUntil || Date.now() < releaseMissingUntil) return "unavailable"
+  // Known missing (988's columns): not asked again until the short cache runs out.
+  if (Date.now() < releaseMissingUntil) return "unavailable"
   const { data, error } = await supabase
     .from("upload_storage_reservations")
     .select("state, upload_id, object_key, bytes, object_tag, created_at")
@@ -355,10 +335,6 @@ export async function readUploadReservation(userId: string, assetId: string): Pr
     .eq("user_id", userId)
     .maybeSingle()
   if (error) {
-    if (isMissingTableError(error)) {
-      noteMissing()
-      return "unavailable"
-    }
     if (isMissingColumnError(error)) {
       noteReleaseMissing()
       return "unavailable"

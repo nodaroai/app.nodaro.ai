@@ -39,19 +39,105 @@ export interface UploadResumeStore {
  * An {@link UploadResumeStore} over a Web Storage area: `sessionStorage` to
  * resume within the tab after a reload, `localStorage` to resume after the
  * browser is reopened (an open large upload is kept by the server for 7 hours
- * from its start). Each file's key is one item, named `prefix` + the file's id.
+ * from its start). Each file's key is one item, named `prefix` + a SHA-256 hex
+ * digest of the file's id, so the item's name holds no file name, size or
+ * content digest and its value only the key. Where the runtime cannot make the
+ * digest (`crypto.subtle` missing), nothing is kept and nothing is found.
+ * Items kept under the names earlier versions used (the raw id) are removed
+ * when the store is made, where the area can list its items.
  * Prefer `sessionStorage`: two tabs that share a `localStorage` and upload the
  * same file at once would share its key, and the second is answered
  * `409 upload_in_progress` until the first finishes.
  */
 export function webStorageResume(
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> & Partial<Pick<Storage, "key" | "length">>,
   prefix = "nodaro-upload-key:",
 ): UploadResumeStore {
+  removeRawIdItems(storage, prefix)
+  const subtle = (globalThis as { crypto?: { subtle?: SubtleCrypto } }).crypto?.subtle
+  const nameOf = async (id: string): Promise<string | undefined> => {
+    if (!subtle) return undefined
+    const digest = new Uint8Array(await subtle.digest("SHA-256", new TextEncoder().encode(id)))
+    return prefix + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")
+  }
+  // Each call waits for the digest, so the calls of one file are run in the order they were made (across stores over
+  // the same area): a clear never lands after a later save, nor a save before an earlier clear.
+  const inOrder = <T>(id: string, call: (name: string | undefined) => T): Promise<T> =>
+    queued(storage, prefix + "\u0000" + id, async () => call(await nameOf(id)))
   return {
-    load: (id) => storage.getItem(prefix + id),
-    save: (id, key) => storage.setItem(prefix + id, key),
-    clear: (id) => storage.removeItem(prefix + id),
+    load: (id) => inOrder(id, (name) => (name === undefined ? null : storage.getItem(name))),
+    save: (id, key) =>
+      inOrder(id, (name) => {
+        if (name !== undefined) storage.setItem(name, key)
+      }),
+    clear: (id) =>
+      inOrder(id, (name) => {
+        if (name !== undefined) storage.removeItem(name)
+      }),
+  }
+}
+
+/** The last call queued per area and file: the next waits for it to settle. */
+const lastCalls = new WeakMap<object, Map<string, Promise<unknown>>>()
+
+function queued<T>(area: object, item: string, call: () => Promise<T>): Promise<T> {
+  let calls = lastCalls.get(area)
+  if (!calls) {
+    calls = new Map()
+    lastCalls.set(area, calls)
+  }
+  const done = (calls.get(item) ?? Promise.resolve()).then(call, call)
+  const settled = done.then(
+    () => undefined,
+    () => undefined,
+  )
+  calls.set(item, settled)
+  void settled.then(() => {
+    if (calls.get(item) === settled) calls.delete(item)
+  })
+  return done
+}
+
+/** The shortest prefix whose items are ever removed: a shorter one could match items that are not this store's. */
+const MIN_PREFIX_TO_CLEAN = 4
+
+/**
+ * Removes the items under `prefix` named by a raw file id (what earlier versions wrote: a JSON array of the file's
+ * name, size, last-modified time and a 64-character hex digest), where the area can list its items. Nothing else is
+ * touched, and nothing at all under an empty or very short prefix. Best-effort: an area that cannot be listed, or
+ * fails, is left as it is.
+ */
+function removeRawIdItems(storage: Partial<Pick<Storage, "key" | "length" | "removeItem">>, prefix: string): void {
+  if (prefix.length < MIN_PREFIX_TO_CLEAN) return
+  try {
+    if (typeof storage.key !== "function" || typeof storage.length !== "number" || typeof storage.removeItem !== "function") return
+    const raw: string[] = []
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i)
+      if (name !== null && name.startsWith(prefix) && isRawId(name.slice(prefix.length))) raw.push(name)
+    }
+    for (const name of raw) storage.removeItem(name)
+  } catch {
+    // Left as it is: those items are never read.
+  }
+}
+
+function isRawId(rest: string): boolean {
+  if (!rest.startsWith("[")) return false
+  try {
+    const value: unknown = JSON.parse(rest)
+    return (
+      Array.isArray(value) &&
+      value.length === 4 &&
+      typeof value[0] === "string" &&
+      value[0] !== "" &&
+      typeof value[1] === "number" &&
+      typeof value[2] === "number" &&
+      typeof value[3] === "string" &&
+      /^[0-9a-f]{64}$/.test(value[3])
+    )
+  } catch {
+    return false
   }
 }
 

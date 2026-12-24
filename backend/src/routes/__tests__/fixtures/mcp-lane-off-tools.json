@@ -118,7 +118,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "mcp.nodaro.ai resources/read ui://nodaro/widget/v7/upload-image": {
@@ -139,7 +139,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "mcp.nodaro.ai resources/read ui://nodaro/widget/v8/upload-image": {
@@ -160,7 +160,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "app.nodaro.ai tools/list": {
@@ -282,7 +282,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "app.nodaro.ai resources/read ui://nodaro/widget/v7/upload-image": {
@@ -303,7 +303,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "app.nodaro.ai resources/read ui://nodaro/widget/v8/upload-image": {
@@ -324,7 +324,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "studio.example.com tools/list": {
@@ -446,7 +446,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "studio.example.com resources/read ui://nodaro/widget/v7/upload-image": {
@@ -467,7 +467,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "studio.example.com resources/read ui://nodaro/widget/v8/upload-image": {
@@ -488,7 +488,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "unlisted.example.net tools/list": {
@@ -610,7 +610,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "unlisted.example.net resources/read ui://nodaro/widget/v7/upload-image": {
@@ -631,7 +631,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   },
   "unlisted.example.net resources/read ui://nodaro/widget/v8/upload-image": {
@@ -652,7 +652,7 @@
         "prefersBorder": false
       }
     },
-    "sha256": "bd88953d849087635156e8d2fa380f7e35c123003d4fb5288ba969024fee7ef1",
+    "sha256": "9df81b222c20337a43013c0fb50bd0aa39751d2ba40530e6411b35df035809ef",
     "addresses": []
   }
 }
