@@ -345,6 +345,12 @@ const ENGINE_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
   "nodaro-wave": "no draft, no art style",
 }
 
+/** The same words where Nodaro Wave takes a 3D previz clip: which engine one goes to (`withPrevizDefaultEngine`). */
+const ENGINE_PREVIZ_WORDS: { readonly [engine in NodaroMotionEngine]?: (words: string) => string } = {
+  "nodaro-prism": () => "drafts, and 3D previs with pictures",
+  "nodaro-wave": (words) => `3D previs without pictures; ${words}`,
+}
+
 /** What each engine other than the default lacks, as the `engine` argument names it. Typed over every engine. */
 const ENGINE_ARG_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
   "nodaro-prism": "",
@@ -381,7 +387,8 @@ function engineSentence(here: VideoRemakeSizesHere | undefined): string {
   const engines = videoRemakeOfferedOf(here).engines
   const selected = here?.start?.engine ?? "nodaro-prism"
   return "engine picks the engine: " + orList(engines.map((engine) => {
-    const detail = engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_WORDS[engine]
+    const words = engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_WORDS[engine]
+    const detail = here?.wavePreviz && Object.hasOwn(ENGINE_PREVIZ_WORDS, engine) ? ENGINE_PREVIZ_WORDS[engine]!(words) : words
     const name = NODARO_MOTION_ENGINE_NAMES[engine] + (selected === engine ? ", the default" : "")
     return `"${engine}" (${name}${engine === "nodaro-prism" && selected === engine ? "" : "; " + detail})`
   }))
@@ -392,7 +399,7 @@ function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
   const { engines: offered, choices } = engineArgOffered(here)
   const selected = here?.start
   const heading = selected
-    ? `Default "${selected.engine}" (${NODARO_MOTION_ENGINE_NAMES[selected.engine]}) in ${selected.style === "motion" ? "Flex" : "Precise"}. Drafts and 3D previs default to "nodaro-prism".`
+    ? `Default "${selected.engine}" (${NODARO_MOTION_ENGINE_NAMES[selected.engine]}) in ${selected.style === "motion" ? "Flex" : "Precise"}. ${here?.wavePreviz ? 'Drafts, and 3D previs with pictures, default to "nodaro-prism"; 3D previs without pictures to "nodaro-wave".' : 'Drafts and 3D previs default to "nodaro-prism".'}`
     : 'Uses the configured MCP default where offered, otherwise "nodaro-prism" (Nodaro Prism).'
   const engines = offered.filter((engine) => engine !== "nodaro-prism")
   const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${engine === "nodaro-wave" && here?.waveModes ? WAVE_MODES : ENGINE_ARG_WORDS[engine]}${engine === "nodaro-wave" && here?.wavePreviz ? "; takes 3D previs" : ""}.`).join("")

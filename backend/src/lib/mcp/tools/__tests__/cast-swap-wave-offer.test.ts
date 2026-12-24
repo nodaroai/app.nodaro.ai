@@ -119,6 +119,20 @@ describe("video_remake's words name only what is offered here", () => {
     expect(engine.description).not.toContain("no art style")
   })
 
+  it("says which engine a 3D previz clip goes to once Wave takes one, and the words of before otherwise", async () => {
+    h.offer = LISTED_HERE
+    declare(WITH_WAVE)
+    const before = await tool()
+    expect(before.description).toContain("(Nodaro Prism; drafts and 3D previs)")
+    expect(before.engine.description).toContain('Drafts and 3D previs default to "nodaro-prism".')
+    _resetPluginSupportsForTests()
+    declare({ ...WITH_WAVE, waveModes: true, previz: true, previzWave: true })
+    const { description, engine } = await tool()
+    expect(description).toContain("(Nodaro Prism; drafts, and 3D previs with pictures)")
+    expect(description).toContain("(Nodaro Wave, the default; 3D previs without pictures; ")
+    expect(engine.description).toContain('Drafts, and 3D previs with pictures, default to "nodaro-prism"; 3D previs without pictures to "nodaro-wave".')
+  })
+
   it("where Nodaro Wave and its Prime choice are offered, names them, Prime by its kind (faster, at its own price; never a lower one)", async () => {
     declare(WITH_WAVE)
     h.offer = LISTED_HERE

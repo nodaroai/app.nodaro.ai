@@ -687,7 +687,7 @@ export async function uploadLinkLargeRoutes(app: FastifyInstance, opts: UploadLi
     // Redis could not take the completion claim: nothing was done, asked again later.
     if (answer.kind === "failed" && answer.claimUnavailable) return retryLater(reply, 503, busyBody)
     if (answer.kind === "failed") return sendInternalError(reply, req, answer.err, "Failed to complete the upload")
-    // The link's mark could not be read: asked again later.
+    // The link's mark, or its record right before the join, could not be read (nothing joined): asked again later.
     if (answer.status === 503) return retryLater(reply, 503, answer.body)
     // Refused for good (too long, unreadable, …): nothing was kept, and the link can take another file.
     // The link given back only once Redis and the database answer; until then the complete is asked again (its

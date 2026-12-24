@@ -53,9 +53,8 @@ const db = vi.hoisted(() => ({
   updateError: false,
   /** The next insert waits for this before it answers (a run stalled at its record). */
   insertGate: null as Promise<void> | null,
-  /** The storage ledger (migration 983), as the database keeps it; `ledgerMissing` = the functions are not there yet. */
+  /** The storage ledger (migration 983), as the database keeps it. */
   ledger: new Map<string, { user: string; bytes: number; state: "reserved" | "recorded" | "refunded" | "releasing"; upload?: string; key?: string; tag?: string | null; at?: number }>(),
-  ledgerMissing: false,
   /** Migration 988's functions are not in the database yet (983's are). */
   releaseMissing: false,
   /** The release's begin answers an error. */
@@ -221,7 +220,6 @@ vi.mock("../../lib/supabase.js", () => {
   return {
     supabase: {
       rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
-        if (db.ledgerMissing) return { data: null, error: { code: "PGRST202", message: "Could not find the function" } }
         const fv = await import("../../utils/file-validation.js")
         const id = String(args.p_asset_id)
         const user = String(args.p_user_id)
@@ -234,14 +232,25 @@ vi.mock("../../lib/supabase.js", () => {
           if (row) {
             // A recorded row whose Media row was since deleted is taken over like a returned one (below).
             if ((row.state === "recorded" && db.rows.has(id)) || row.state === "releasing") return { data: row.state, error: null }
+            // Recorded, its Media row gone, and another Media row still names its object or the key this upload
+            // would join at: never taken over (a join would write over that file).
+            const joinKey = String(args.p_object_key)
+            if (row.state === "recorded" && [...db.rows.values()].some((r) => r.r2_key === joinKey || (row.key !== undefined && r.r2_key === row.key))) {
+              return { data: "taken", error: null }
+            }
             if (row.state !== "recorded" && (row.upload === undefined || row.upload === upload || db.rows.has(id))) return { data: row.state === "reserved" ? "held" : row.state, error: null }
             // Another upload's reservation that still holds its bytes is never taken over.
             if (row.state === "reserved") return { data: "busy", error: null }
+            // Taken over only while no other Media row names the object this upload would join at.
+            if ([...db.rows.values()].some((r) => r.r2_key === joinKey)) return { data: "taken", error: null }
             if (!(await fv.reserveStorageIfWithinLimit(user, bytes))) return { data: "refused", error: null }
             db.ledger.set(id, { user, bytes, state: "reserved", upload, key: String(args.p_object_key), tag: (args.p_object_tag as string | null) ?? null, at: Date.now() })
             return { data: "reserved", error: null }
           }
           if (db.rows.has(id)) return { data: "recorded", error: null }
+          // No row (none yet, or one the stale cleanup removed): another Media row naming the join key is never
+          // written over.
+          if ([...db.rows.values()].some((r) => r.r2_key === String(args.p_object_key))) return { data: "taken", error: null }
           if (!(await fv.reserveStorageIfWithinLimit(user, bytes))) return { data: "refused", error: null }
           db.ledger.set(id, { user, bytes, state: "reserved", upload, key: String(args.p_object_key), tag: (args.p_object_tag as string | null) ?? null, at: Date.now() })
           if (db.reserveLosesAnswer) {
@@ -380,6 +389,10 @@ vi.mock("../../lib/supabase.js", () => {
                   // A row written by 983's reserve names no upload: decided as before.
                   if (own.state === "recorded" && own.upload !== undefined && (own.upload !== named || !db.rows.has(String(row.id)))) return notReserved
                   if (own.state === "reserved" && own.upload !== undefined && own.upload !== named) return { data: null, error: { code: "P0001", message: "the upload storage reserved under this id is another upload's" } }
+                } else {
+                  // An insert that names no upload is refused under a named upload's reservation.
+                  const own = db.ledger.get(String(row.id))
+                  if (own?.state === "reserved" && own.upload !== undefined) return { data: null, error: { code: "P0001", message: "the upload storage reserved under this id is another upload's" } }
                 }
                 if (db.rows.has(String(row.id))) return { data: null, error: { code: "23505", message: "duplicate key" } }
                 // The insert trigger (migration 983): a returned reservation refuses the row; a written row takes it over.
@@ -460,6 +473,10 @@ import { uploadLinkLargeRoutes } from "../upload-link-large.js"
 import { takeOverLinkFromLargeUpload } from "../upload-link-takeover.js"
 import { releaseUploadToken, signUploadToken, verifyUploadToken as verifyLinkToken } from "../upload-proxy.js"
 import { config } from "../../lib/config.js"
+/** Where storage is not counted per file (Community, Business): the owner-tagged marker keeps the reservation. */
+const useMarker = () => {
+  config.EDITION = "community"
+}
 import { uploadByKeyRoutes } from "../upload-by-key.js"
 import { uploadAssetIdForKey } from "../../lib/upload-idempotency.js"
 import { redis as appRedis } from "../../lib/queue.js"
@@ -572,7 +589,7 @@ beforeEach(async () => {
   db.updateError = false
   db.insertGate = null
   db.ledger.clear()
-  db.ledgerMissing = false
+  config.EDITION = "cloud"
   db.releaseMissing = false
   db.releaseError = false
   db.claimAll = false
@@ -1023,8 +1040,9 @@ describe("the Media record: written through the upload funnel", () => {
     }
   })
 
-  it("without the ledger, a failed record whose check cannot be read keeps the file and its storage (a written row would otherwise name a deleted file), and answers 500", async () => {
-    db.ledgerMissing = true
+  it("on the marker, with no release to ask the database through, a failed record whose check cannot be read keeps the file and its storage (a written row would otherwise name a deleted file), and answers 500", async () => {
+    useMarker()
+    db.releaseMissing = true
     db.insertError = { code: "XX000", message: "db down" }
     db.lookupError = true
     const err = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -1034,6 +1052,38 @@ describe("the Media record: written through the upload funnel", () => {
       expect(res.json().error.code).toBe("media_record_failed")
       expect(refundStorage).not.toHaveBeenCalled()
       expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    } finally {
+      err.mockRestore()
+    }
+  })
+
+  it("on the marker, a failed record whose check cannot be read is decided by the database's release: a row written after all keeps the file", async () => {
+    useMarker()
+    db.insertError = { message: "connection reset" }
+    db.writesAnyway = true
+    db.lookupError = true
+    const err = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const token = await tokenFor()
+      await post("/v1/uploads/large/complete", { token })
+      expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+      expect(db.rows.size).toBe(1)
+    } finally {
+      err.mockRestore()
+    }
+  })
+
+  it("on the marker, a failed record whose check cannot be read and that the database's release finds unrecorded removes the file, and answers 500", async () => {
+    useMarker()
+    db.insertError = { code: "XX000", message: "db down" }
+    db.lookupError = true
+    const err = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const token = await tokenFor()
+      const res = await post("/v1/uploads/large/complete", { token })
+      expect(res.statusCode).toBe(500)
+      expect(db.rows.size).toBe(0)
+      expect(vi.mocked(deleteKeyRecordingFailure).mock.calls.map((c) => c[0])).toContain(verifyLargeUploadToken(token)!.key)
     } finally {
       err.mockRestore()
     }
@@ -1630,7 +1680,7 @@ describe("take-over edges", () => {
 })
 
 for (const path of ["ledger", "marker"] as const) {
-  describe(`a file's storage is reserved and returned once across runs (${path === "ledger" ? "the database ledger" : "before the ledger exists: the owner-tagged marker"})`, () => {
+  describe(`a file's storage is reserved and returned once across runs (${path === "ledger" ? "the database ledger" : "where storage is not counted per file: the owner-tagged marker"})`, () => {
     const claimOf = (token: string) => `upload:large:complete:${verifyToken(token)!.uploadId}`
     const lapse = (token: string) => {
       store.redis.delete(claimOf(token))
@@ -1644,7 +1694,7 @@ for (const path of ["ledger", "marker"] as const) {
       return n
     }
     beforeEach(() => {
-      db.ledgerMissing = path === "marker"
+      if (path === "marker") useMarker()
     })
 
     it("R1 reserves and stalls at its record; R2 takes over and records; R1 wakes: one row, one reservation, nothing removed", async () => {
@@ -1716,7 +1766,7 @@ describe("give-backs decided by who holds the reservation", () => {
   }
 
   it("marker: R1's record fails after R2 took the reservation over: R1 gives nothing back, removes nothing and is told the upload is being completed; R2 records", async () => {
-    db.ledgerMissing = true
+    useMarker()
     let wakeR1!: () => void
     db.insertGate = new Promise((r) => { wakeR1 = r })
     let wakeR2!: () => void
@@ -2010,13 +2060,11 @@ describe("ledger: removals decided by the database", () => {
     expect(db.rows.size).toBe(1)
   })
 
-  it("the daily cleanup asks the database for a bounded batch, and does nothing where the function is not there yet", async () => {
+  it("the daily cleanup asks the database for a bounded batch", async () => {
     const { returnStaleUploadReservations } = await import("../../lib/upload-storage-ledger.js")
     const { supabase } = await import("../../lib/supabase.js")
     expect(await returnStaleUploadReservations(500)).toBe(7)
     expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith("return_stale_upload_reservations", { p_limit: 500 })
-    db.ledgerMissing = true
-    expect(await returnStaleUploadReservations(500)).toBe(0)
   })
 })
 
@@ -2254,17 +2302,44 @@ describe("unfinished files released by the hourly cleanup (migration 988)", () =
   })
 })
 
-describe("the ledger's functions not in the database yet", () => {
-  it("falls back to the account-total calls with the marker, and asks the database again only after a while", async () => {
-    db.ledgerMissing = true
+describe("where the reservation is kept", () => {
+  it("where storage is not counted per file, the account-total calls with the marker: the database's ledger is never asked", async () => {
+    useMarker()
     const { supabase } = await import("../../lib/supabase.js")
-    const first = await post("/v1/uploads/large/complete", { token: await tokenFor() })
-    expect(first.statusCode).toBe(200)
-    const second = await post("/v1/uploads/large/complete", { token: await tokenFor() })
-    expect(second.statusCode).toBe(200)
-    expect(vi.mocked(supabase.rpc).mock.calls.filter((c) => c[0] === "reserve_upload_storage")).toHaveLength(1)
+    expect((await post("/v1/uploads/large/complete", { token: await tokenFor() })).statusCode).toBe(200)
+    expect((await post("/v1/uploads/large/complete", { token: await tokenFor() })).statusCode).toBe(200)
+    expect(vi.mocked(supabase.rpc).mock.calls.filter((c) => String(c[0]).includes("upload_storage"))).toHaveLength(0)
     expect(reserveStorageIfWithinLimit).toHaveBeenCalledTimes(2)
     expect([...store.redis.keys()].filter((k) => k.startsWith("upload:large:reserved:"))).toHaveLength(2)
+  })
+
+  it("where the ledger's function does not answer, the complete answers 500 upload_failed: never the marker", async () => {
+    const { supabase } = await import("../../lib/supabase.js")
+    const rpc = vi.mocked(supabase.rpc)
+    const real = rpc.getMockImplementation()!
+    rpc.mockImplementation(((name: string, args: Record<string, unknown>) =>
+      name.startsWith("reserve_upload_storage") ? Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) : real(name, args)) as never)
+    try {
+      const token = await tokenFor()
+      const res = await post("/v1/uploads/large/complete", { token })
+      expect(res.statusCode).toBe(500)
+      expect(res.json().error.code).toBe("upload_failed")
+      expect([...store.redis.keys()].filter((k) => k.startsWith("upload:large:reserved:"))).toHaveLength(0)
+      expect(db.rows.size).toBe(0)
+    } finally {
+      rpc.mockImplementation(real)
+    }
+  })
+
+  it("where storage is not counted per file, a link's or key's id is free without asking the database for a reservation row", async () => {
+    useMarker()
+    const { reopenShutReservation } = await import("../../lib/large-upload-release.js")
+    const { supabase } = await import("../../lib/supabase.js")
+    vi.mocked(supabase.from).mockClear()
+    // A row as only the ledger writes it: never read where no ledger is kept.
+    db.ledger.set("id-x", { user: USER, bytes: SIZE, state: "reserved", upload: "up-other", key: `uploads/video/${USER}/id-x.mp4`, tag: "t" })
+    expect(await reopenShutReservation(USER, "id-x", { warn: vi.fn() }, "any")).toBe("free")
+    expect(vi.mocked(supabase.from).mock.calls.filter((c) => c[0] === "upload_storage_reservations")).toHaveLength(0)
   })
 
   it("with the ledger, the reservation is the database's: no marker is written", async () => {
@@ -2505,7 +2580,7 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
     ["another size: 422 idempotency_key_reused", SIZE - 1, 422],
   ] as const) {
     it(`POST /v1/upload records the key's file while complete runs (${label}); this upload's own object and storage are given back (${ledger ? "ledger" : "marker"})`, async () => {
-      db.ledgerMissing = !ledger
+      if (!ledger) useMarker()
       const { token } = (await keyedStart()).json() as Opened
       const ownKey = verifyLargeUploadToken(token)!.key
       let open!: () => void
@@ -2569,7 +2644,7 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
   })
 
   for (const ledger of [true, false]) it(`a record the lane wrote under the key's id that names another object owns the ledger's reservation: nothing is refunded on the ledger, this run's marker reservation is (${ledger ? "ledger" : "marker"})`, async () => {
-    db.ledgerMissing = !ledger
+    if (!ledger) useMarker()
     const { token } = (await keyedStart()).json() as Opened
     const laneRow = { ...directRow(SIZE), metadata: { sent_size_bytes: SIZE } }
     const res = await completeWhileRecorded(token, laneRow)
@@ -2578,7 +2653,7 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
   })
 
   it("marker: a run that took a stopped run's reservation over gives it back once when POST /v1/upload records the key's file", async () => {
-    db.ledgerMissing = true
+    useMarker()
     const { token } = (await keyedStart()).json() as Opened
     const claim = `upload:large:complete:${verifyLargeUploadToken(token)!.uploadId}`
     let open!: () => void
@@ -2642,7 +2717,7 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
   })
 
   for (const ledger of [true, false]) it(`two completes at once for two uploads one key opened (its entry lost): one record, one charge, and neither deletes the object it names (${ledger ? "ledger" : "marker"})`, async () => {
-    db.ledgerMissing = !ledger
+    if (!ledger) useMarker()
     const a = (await keyedStart()).json() as Opened
     store.redis.delete(startKeyRedisKey(USER, KEY))
     const b = (await keyedStart()).json() as Opened
@@ -2751,12 +2826,16 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
     const pa = verifyLargeUploadToken(a.token)!
     db.ledger.set(pa.assetId!, { user: USER, bytes: SIZE, state: "reserved", upload: pa.uploadId, key: pa.key })
     const { supabase } = await import("../../lib/supabase.js")
-    const bigger = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: pa.key, size_bytes: SIZE + MIB }).select("id").single()
+    const named = { upload_reservation: pa.uploadId }
+    const bigger = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: pa.key, size_bytes: SIZE + MIB, metadata: named }).select("id").single()
     expect(bigger.error).not.toBeNull()
-    const elsewhere = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: `${pa.key}-other`, size_bytes: SIZE }).select("id").single()
+    const elsewhere = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: `${pa.key}-other`, size_bytes: SIZE, metadata: named }).select("id").single()
     expect(elsewhere.error).not.toBeNull()
+    // Its own file, by an insert that names no upload: refused too (the reservation names its upload).
+    const unnamed = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: pa.key, size_bytes: SIZE }).select("id").single()
+    expect(unnamed.error).not.toBeNull()
     expect(db.ledger.get(pa.assetId!)!.state).toBe("reserved")
-    const own = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: pa.key, size_bytes: SIZE }).select("id").single()
+    const own = await supabase.from("assets").insert({ id: pa.assetId, user_id: USER, r2_key: pa.key, size_bytes: SIZE, metadata: named }).select("id").single()
     expect(own.error).toBeNull()
     expect(db.ledger.get(pa.assetId!)!.state).toBe("recorded")
   })
@@ -3030,7 +3109,73 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
       expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.filter((c) => c[0] === USER)).toHaveLength(1)
     })
 
-    it("a key read that fails at the check right before the join keeps the reservation held: nothing joined or given back, and the next complete records the file, counted once", async () => {
+    it("the key's recorded file deleted while another Media row still names the key's object: never joined over, the key answered 422, nothing counted", async () => {
+      const first = (await keyedStart()).json() as Opened
+      const a = verifyLargeUploadToken(first.token)!
+      at(LATE)
+      vi.mocked(abortLargeUpload).mockRejectedValueOnce(new Error("storage unavailable"))
+      const second = (await keyedStart()).json() as Opened
+      const b = verifyLargeUploadToken(second.token)!
+      expect((await post("/v1/uploads/large/complete", { token: first.token })).statusCode).toBe(200)
+      // A's Media row is deleted, but another row (another id) still names the object at the key.
+      const kept = { ...db.rows.get(a.assetId!)!, id: "other-row-naming-the-key" }
+      db.rows.delete(a.assetId!)
+      db.rows.set(kept.id, kept)
+      vi.mocked(reserveStorageIfWithinLimit).mockClear()
+      vi.mocked(completeLargeUpload).mockClear()
+      const done = await post("/v1/uploads/large/complete", { token: second.token })
+      expect(done.statusCode).toBe(422)
+      expect(done.json().error.code).toBe("idempotency_key_reused")
+      expect(completeLargeUpload).not.toHaveBeenCalled()
+      expect(store.aborted.has(b.uploadId)).toBe(true)
+      expect(db.ledger.get(a.assetId!)).toMatchObject({ state: "recorded", upload: a.uploadId })
+      expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.filter((c) => c[0] === USER)).toHaveLength(0)
+      expect(db.rows.get(kept.id)).toBe(kept)
+      // Asked again: the same end, never a wait.
+      expect((await post("/v1/uploads/large/complete", { token: second.token })).statusCode).toBe(422)
+    })
+
+    it("with the key's reservation row gone (the stale cleanup) while another Media row names the key's object: never joined over, 422, nothing counted", async () => {
+      const first = (await keyedStart()).json() as Opened
+      const a = verifyLargeUploadToken(first.token)!
+      at(LATE)
+      vi.mocked(abortLargeUpload).mockRejectedValueOnce(new Error("storage unavailable"))
+      const second = (await keyedStart()).json() as Opened
+      const b = verifyLargeUploadToken(second.token)!
+      expect((await post("/v1/uploads/large/complete", { token: first.token })).statusCode).toBe(200)
+      const kept = { ...db.rows.get(a.assetId!)!, id: "other-row-naming-the-key" }
+      db.rows.delete(a.assetId!)
+      db.rows.set(kept.id, kept)
+      db.ledger.delete(a.assetId!)
+      vi.mocked(reserveStorageIfWithinLimit).mockClear()
+      vi.mocked(completeLargeUpload).mockClear()
+      const done = await post("/v1/uploads/large/complete", { token: second.token })
+      expect(done.statusCode).toBe(422)
+      expect(done.json().error.code).toBe("idempotency_key_reused")
+      expect(completeLargeUpload).not.toHaveBeenCalled()
+      expect(store.aborted.has(b.uploadId)).toBe(true)
+      expect(db.ledger.has(a.assetId!)).toBe(false)
+      expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.filter((c) => c[0] === USER)).toHaveLength(0)
+      expect(db.rows.get(kept.id)).toBe(kept)
+    })
+
+    it("a key read that fails at the first check (before anything is reserved or joined) answers 503 large_upload_busy with Retry-After; asked again, it records the file", async () => {
+      const opened = (await keyedStart()).json() as Opened
+      vi.mocked(completeLargeUpload).mockClear()
+      vi.mocked(reserveStorageIfWithinLimit).mockClear()
+      db.lookupError = true
+      const busy = await post("/v1/uploads/large/complete", { token: opened.token })
+      expect(busy.statusCode).toBe(503)
+      expect(busy.json().error.code).toBe("large_upload_busy")
+      expect(busy.headers["retry-after"]).toBeDefined()
+      expect(completeLargeUpload).not.toHaveBeenCalled()
+      expect(vi.mocked(reserveStorageIfWithinLimit).mock.calls.filter((c) => c[0] === USER)).toHaveLength(0)
+      const done = await post("/v1/uploads/large/complete", { token: opened.token })
+      expect(done.statusCode).toBe(200)
+      expect(db.rows.size).toBe(1)
+    })
+
+    it("a key read that fails at the check right before the join keeps the reservation held: answered 503 large_upload_busy with Retry-After, nothing joined or given back, and the next complete records the file, counted once", async () => {
       const opened = (await keyedStart()).json() as Opened
       const t = verifyLargeUploadToken(opened.token)!
       vi.mocked(listLargeUploadParts).mockImplementationOnce(async () => {
@@ -3041,7 +3186,10 @@ describe("POST /v1/uploads/large/start with an Idempotency-Key", () => {
       vi.mocked(completeLargeUpload).mockClear()
       vi.mocked(refundStorage).mockClear()
       const failed = await post("/v1/uploads/large/complete", { token: opened.token })
-      expect(failed.statusCode).toBeGreaterThanOrEqual(500)
+      // Retryable: the SDK lane and the upload page ask the same complete again by themselves.
+      expect(failed.statusCode).toBe(503)
+      expect(failed.json().error.code).toBe("large_upload_busy")
+      expect(Number(failed.headers["retry-after"])).toBeGreaterThan(0)
       expect(completeLargeUpload).not.toHaveBeenCalled()
       expect(refundStorage).not.toHaveBeenCalled()
       expect(db.ledger.get(t.assetId!)).toMatchObject({ state: "reserved", upload: t.uploadId })
@@ -4221,6 +4369,20 @@ describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
     expect(store.redis.get("upload:jti:link-jti-1")).toBe(mark)
   })
 
+  it("a link whose recorded file was deleted while another Media row still names the link's object joins nothing over it and says the link is spent", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    db.ledger.set(LINK_ASSET, { user: USER, bytes: SIZE, state: "recorded", upload: "an-earlier-upload", key: LINK_KEY })
+    db.rows.set("another-row", { id: "another-row", user_id: USER, r2_key: LINK_KEY, restricted_at: null })
+    const res = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("upload_link_spent")
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(abortLargeUpload).toHaveBeenCalled()
+    expect(deleteKeyRecordingFailure).not.toHaveBeenCalled()
+    expect(db.ledger.get(LINK_ASSET)).toMatchObject({ state: "recorded", upload: "an-earlier-upload" })
+    expect(reserveStorageIfWithinLimit).not.toHaveBeenCalled()
+  })
+
   it("a link whose completion gave its storage back (its record failed) takes a file again: the next start reopens it, and the new file is charged once", async () => {
     const { token } = (await linkStart()).json() as { token: string }
     db.insertThrows = true
@@ -4472,6 +4634,26 @@ describe("an MCP upload link's large uploads (/v1/upload-page/large/*)", () => {
     const again = await post("/v1/upload-page/large/complete", { token }, null)
     expect(again.statusCode).toBe(422)
     expect(claimed()).toBe(false)
+  })
+
+  it("a complete whose link record cannot be read right before the join answers 503 large_upload_busy with Retry-After, joins nothing, keeps the mark; asked again, it records the file", async () => {
+    const { token } = (await linkStart()).json() as { token: string }
+    const mark = store.redis.get("upload:jti:link-jti-1")
+    vi.mocked(listLargeUploadParts).mockImplementationOnce(async () => {
+      // The reserve comes next, then the link's record read before the join: that read fails once.
+      db.lookupError = true
+      return store.parts
+    })
+    const first = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(first.statusCode).toBe(503)
+    expect(first.json().error.code).toBe("large_upload_busy")
+    expect(Number(first.headers["retry-after"])).toBeGreaterThan(0)
+    expect(completeLargeUpload).not.toHaveBeenCalled()
+    expect(store.redis.get("upload:jti:link-jti-1")).toBe(mark)
+    expect(db.ledger.get(LINK_ASSET)).toMatchObject({ state: "reserved" })
+    const again = await post("/v1/upload-page/large/complete", { token }, null)
+    expect(again.statusCode).toBe(200)
+    expect(db.rows.has(LINK_ASSET)).toBe(true)
   })
 
   it("an abort while the database cannot say whether a file is recorded answers 503 with the mark unchanged; asked again, it gives the link back", async () => {

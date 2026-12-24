@@ -46,7 +46,9 @@ import {
   UPLOAD_REPLACED,
   dropObject,
   dropOwnJoin,
+  givenUpAnswer,
   linkSpent,
+  recordUnread,
   refused,
   releaseKept,
   releaseReservedFirst,
@@ -305,9 +307,10 @@ async function completeOnce(
   // ── An upload started with an Idempotency-Key: another upload sent with the key may have recorded the file
   // already (two starts whose shared entry was lost, or the same file through POST /v1/upload). Its record is
   // the answer, before anything is joined: joining would write over the recorded file's object (the key's id
-  // names both). ──
+  // names both). A record that cannot be read: nothing is reserved or joined yet, so the complete is asked again. ──
   if (payload.keyed && payload.assetId) {
     const recorded = await keyedRecord(input, payload.assetId, facts)
+    if (recorded?.kind === "failed") return recordUnread(log, recorded.err)
     if (recorded) return recorded
   }
 
@@ -379,7 +382,7 @@ async function completeOnce(
       const recorded = await keyedRecord(input, assetId, facts)
       // A read that failed answers nothing: the reservation stays held (the next complete finds it `held`), nothing
       // is joined, and the complete is asked again. Only a real record gives it back.
-      if (recorded?.kind === "failed") return recorded
+      if (recorded?.kind === "failed") return recordUnread(log, recorded.err)
       if (recorded) {
         if (first.reserved) await reservation.giveBack().catch(() => false)
         return recorded
@@ -517,7 +520,7 @@ async function completeOnce(
         // was. Nothing can be recorded under the id, and nothing names what this run joined, so it goes while this
         // run still holds the work.
         await dropIfStillOurs()
-        return linkSpent(payload, reservation, first) ?? refused(500, "upload_failed", "The upload could not be finished, and nothing was kept. Please upload the file again.")
+        return givenUpAnswer(payload, reservation, outcome, first)
       }
       if (outcome.kind === "busy") {
         // Another upload's reservation holds the id (being released, or its completion still running): the joined
@@ -585,7 +588,7 @@ async function keyedRecord(input: CompletionInput, assetId: string, facts: Facts
  */
 async function recordedBeforeJoin(input: CompletionInput, assetId: string, facts: Facts): Promise<CompletionOutcome> {
   const recorded = await keyedRecord(input, assetId, facts)
-  return recorded ?? { kind: "open", status: 503, body: EARLIER_UPLOAD_BUSY }
+  return recorded?.kind === "failed" ? recordUnread(input.log, recorded.err) : (recorded ?? { kind: "open", status: 503, body: EARLIER_UPLOAD_BUSY })
 }
 
 /** Whether `POST /v1/upload` wrote the record: only it keeps the SHA-256 of what it was sent. */
@@ -669,7 +672,7 @@ async function recordReserved(
       ...(payload.keyed ? { sent_size_bytes: sizeBytes } : {}),
       // Reserved before the join (migration 988): the insert names this upload, and the database records it only
       // while this upload's own reservation is there (the name is removed before the row is stored).
-      ...(first.reserved ? { [UPLOAD_RESERVATION_METADATA_KEY]: payload.uploadId } : {}),
+      ...(first.reserved || reservation.namesUpload() ? { [UPLOAD_RESERVATION_METADATA_KEY]: payload.uploadId } : {}),
     },
   })
   steps.record = Date.now() - t

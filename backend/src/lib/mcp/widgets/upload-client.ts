@@ -222,7 +222,8 @@ export function linkUploadClientScript(): string {
    * all (a refusal before the body is read usually reaches a browser that way) once the server's limits say the link
    * still holds no file: a file that did land is reported as uploaded, never stored twice. After such a lost send, a
    * resend told 409 upload_in_progress (the lost one still arriving) checks the limits again after its wait. At most
-   * START_UNAVAILABLE_TRIES sends in all, within START_BUSY_DEADLINE_MS of the first such answer; Cancel stops it at
+   * START_UNAVAILABLE_TRIES sends in all, within START_BUSY_DEADLINE_MS of the first such answer (checked again right
+   * before each send, so the waits and the check of the limits never carry a send past it); Cancel stops it at
    * once, the check of the limits included (itself bounded by LIMITS_CHECK_TIMEOUT_MS). Any other refusal (another
    * 503 included) is the answer.
    */
@@ -235,6 +236,14 @@ export function linkUploadClientScript(): string {
     function mayResend(waitMs) {
       if (!until) until = Date.now() + START_BUSY_DEADLINE_MS;
       return sends < START_UNAVAILABLE_TRIES && Date.now() + waitMs <= until;
+    }
+    /**
+     * Send again, checked against the deadline right before the send (the waits and the check of the limits before it
+     * may have run past it): past it, orElse() is the answer.
+     */
+    function resend(orElse) {
+      if (job.cancelled) return CANCELLED();
+      return until && Date.now() > until ? orElse() : once();
     }
     /**
      * After waitMs, the link's limits: the file reported as uploaded when stored, sent again (after resendAfterMs)
@@ -250,7 +259,8 @@ export function linkUploadClientScript(): string {
             return failure('A file was already uploaded through this link.', { code: 'token_already_used', alreadyStored: true });
           }
           if (!(state && state.stored === false)) return orElse();
-          return resendAfterMs ? sleep(resendAfterMs, job).then(once) : once();
+          var again = function () { return resend(orElse); };
+          return resendAfterMs ? sleep(resendAfterMs, job).then(again) : again();
         });
       });
     }
@@ -283,7 +293,8 @@ export function linkUploadClientScript(): string {
           var ra = Number(xhr.getResponseHeader('Retry-After'));
           var code = body && body.error && body.error.code;
           if (xhr.status === 503 && code === 'upload_unavailable' && ra > 0 && mayResend(ra * 1000)) {
-            return resolve(sleep(ra * 1000, job).then(once));
+            var unavailable = errorOf(xhr.status, body);
+            return resolve(sleep(ra * 1000, job).then(function () { return resend(function () { return unavailable; }); }));
           }
           if (afterLost && xhr.status === 409 && code === 'upload_in_progress' && mayResend(ra > 0 ? ra * 1000 : BUSY_WAIT_MS)) {
             var refused = errorOf(xhr.status, body);

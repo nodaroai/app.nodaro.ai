@@ -148,7 +148,7 @@ export function useDefaultsSection(held: boolean) {
           <p className="mb-4 text-xs text-muted-foreground">
             Save each default separately. An omitted engine uses the selected engine, or Prism if unavailable.
             Its starting style applies even when you name that engine without a style. Explicit choices take priority.
-            Drafts and 3D previs default to Prism.
+            Drafts, and 3D previs with pictures, default to Prism. 3D previs without pictures uses Wave where offered.
           </p>
           <div className="grid gap-3 lg:grid-cols-3">
             {SURFACES.map((surface) => {

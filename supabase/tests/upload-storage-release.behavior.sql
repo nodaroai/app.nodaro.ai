@@ -33,7 +33,12 @@
 --   * 983's reserve answers 'busy' for a named row still holding its bytes or
 --     being released, and 983's refund returns only unnamed rows;
 --   * a recorded row whose Media row was deleted is taken over by either
---     reserve, counted once and within the limit.
+--     reserve, counted once and within the limit, but never while another
+--     Media row names its object or the key the upload would join at
+--     ('taken' from the named reserve, 'busy' from 983's);
+--   * an insert that names no upload is refused under a named upload's
+--     reserved row; an unnamed insert under a recorded row is decided as
+--     before.
 --
 -- Run locally as the 983 proof is run (see supabase/tests/upload-storage-reservations.behavior.sql).
 -- Expect the last line: NOTICE:  ALL BEHAVIOR ASSERTIONS PASSED
@@ -76,6 +81,17 @@ END $$;
 CREATE FUNCTION pg_temp.record(a uuid, u uuid, k text) RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.record_sized(a, u, k, NULL)
 $$;
+-- A Media row whose insert names its upload (the `upload_reservation` metadata key).
+CREATE FUNCTION pg_temp.record_named(a uuid, u uuid, k text, n bigint, up text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO public.assets (id, user_id, type, filename, mime_type, r2_key, r2_url, size_bytes, upload_source, metadata)
+  VALUES (a, u, 'video', 'f.mp4', 'video/mp4', k, 'https://cdn.test/' || k, n, 'manual_upload',
+          jsonb_build_object('upload_reservation', up, 'sent_size_bytes', n));
+  RETURN 'inserted';
+EXCEPTION
+  WHEN raise_exception THEN RETURN 'refused';
+  WHEN unique_violation THEN RETURN 'duplicate';
+END $$;
 
 -- ── A release: begin, (the server deletes the file), finish. ──
 SELECT pg_temp.assert_eq('reserve names its upload, object and tag',
@@ -131,7 +147,7 @@ SELECT pg_temp.assert_eq('reopen again: the id is free',
 SELECT pg_temp.assert_eq('a new upload reserves the id',
   public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988a1', 250, true, 'up-2', 'k/a1'), 'reserved');
 SELECT pg_temp.assert_eq('and records under it',
-  pg_temp.record('00000000-0000-4000-8000-0000000988a1', '00000000-0000-4000-8000-000000098801', 'k/a1'), 'inserted');
+  pg_temp.record_named('00000000-0000-4000-8000-0000000988a1', '00000000-0000-4000-8000-000000098801', 'k/a1', 250, 'up-2'), 'inserted');
 SELECT pg_temp.assert_eq('the record took the reservation', pg_temp.state('00000000-0000-4000-8000-0000000988a1'), 'recorded');
 SELECT pg_temp.assert_eq('counted once for the new file', pg_temp.used('00000000-0000-4000-8000-000000098801'), '250');
 SELECT pg_temp.assert_eq('reopen never removes a recorded id',
@@ -169,12 +185,16 @@ SELECT pg_temp.assert_eq('A''s reservation and count unchanged',
     || ':' || pg_temp.used('00000000-0000-4000-8000-000000098801'), 'up-b2:400:reserved:400');
 -- The reservation binds its file: another object or another size is refused; the file itself is taken.
 SELECT pg_temp.assert_eq('a larger file under the reservation is refused',
-  pg_temp.record_sized('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/b1', 900), 'refused');
+  pg_temp.record_named('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/b1', 900, 'up-b2'), 'refused');
 SELECT pg_temp.assert_eq('another object under the reservation is refused',
-  pg_temp.record_sized('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/other', 400), 'refused');
-SELECT pg_temp.assert_eq('still reserved after the refusals', pg_temp.state('00000000-0000-4000-8000-0000000988b1'), 'reserved');
+  pg_temp.record_named('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/other', 400, 'up-b2'), 'refused');
+-- An insert that names no upload, under a named upload's reservation (its own file and size): refused, nothing moved.
+SELECT pg_temp.assert_eq('an unnamed insert under a named reservation is refused',
+  pg_temp.record_sized('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/b1', 400), 'refused');
+SELECT pg_temp.assert_eq('still reserved after the refusals, counted once',
+  pg_temp.state('00000000-0000-4000-8000-0000000988b1') || ':' || pg_temp.used('00000000-0000-4000-8000-000000098801'), 'reserved:400');
 SELECT pg_temp.assert_eq('its own file is taken',
-  pg_temp.record_sized('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/b1', 400), 'inserted');
+  pg_temp.record_named('00000000-0000-4000-8000-0000000988b1', '00000000-0000-4000-8000-000000098801', 'k/b1', 400, 'up-b2'), 'inserted');
 SELECT pg_temp.assert_eq('recorded once, counted once', pg_temp.state('00000000-0000-4000-8000-0000000988b1') || ':' || pg_temp.used('00000000-0000-4000-8000-000000098801'), 'recorded:400');
 UPDATE public.profiles SET storage_used_bytes = 0 WHERE id = '00000000-0000-4000-8000-000000098801';
 -- A takeover of a returned row that does not fit leaves the row and the count as they were.
@@ -266,16 +286,6 @@ SELECT pg_temp.assert_eq('the leaving upload reopens nothing it no longer names'
   public.reopen_upload_reservation('00000000-0000-4000-8000-000000098802', '00000000-0000-4000-8000-0000000988f2', 'up-old'), 'reserved');
 
 -- ── An insert that names its upload (the `upload_reservation` metadata key). ──
-CREATE FUNCTION pg_temp.record_named(a uuid, u uuid, k text, n bigint, up text) RETURNS text LANGUAGE plpgsql AS $$
-BEGIN
-  INSERT INTO public.assets (id, user_id, type, filename, mime_type, r2_key, r2_url, size_bytes, upload_source, metadata)
-  VALUES (a, u, 'video', 'f.mp4', 'video/mp4', k, 'https://cdn.test/' || k, n, 'manual_upload',
-          jsonb_build_object('upload_reservation', up, 'sent_size_bytes', n));
-  RETURN 'inserted';
-EXCEPTION
-  WHEN raise_exception THEN RETURN 'refused';
-  WHEN unique_violation THEN RETURN 'duplicate';
-END $$;
 UPDATE public.profiles SET storage_used_bytes = 0, storage_limit_bytes = 100000 WHERE id = '00000000-0000-4000-8000-000000098801';
 SELECT pg_temp.assert_eq('named, with no reservation under the id: refused',
   pg_temp.record_named('00000000-0000-4000-8000-000000098871', '00000000-0000-4000-8000-000000098801', 'k/g1', 10, 'up-g1'), 'refused');
@@ -373,6 +383,52 @@ SELECT pg_temp.assert_eq('983''s reserve refuses it alike',
 SELECT pg_temp.assert_eq('a recorded row with its Media row is still recorded',
   public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-000000098879', 1, true, 'up-other', 'k/g9', 'tag-x'), 'recorded');
 UPDATE public.profiles SET storage_limit_bytes = 100000 WHERE id = '00000000-0000-4000-8000-000000098801';
+-- A recorded row whose Media row is gone while another Media row still names its object (the file a join at the key
+-- would write over): never taken over. The named reserve answers 'taken' (the upload ends), 983's 'busy'.
+SELECT pg_temp.assert_eq('setup: j1 recorded',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ab', 4, true, 'up-j1', 'k/j1', 'tag-j1')
+    || ' ' || pg_temp.record_named('00000000-0000-4000-8000-0000000988ab', '00000000-0000-4000-8000-000000098801', 'k/j1', 4, 'up-j1'), 'reserved inserted');
+INSERT INTO public.assets (id, user_id, type, filename, mime_type, r2_key, r2_url, size_bytes, upload_source, metadata)
+VALUES ('00000000-0000-4000-8000-0000000988ac', '00000000-0000-4000-8000-000000098801', 'video', 'f.mp4', 'video/mp4', 'k/j1', 'https://cdn.test/k/j1', 4, 'manual_upload', '{}');
+DELETE FROM public.assets WHERE id = '00000000-0000-4000-8000-0000000988ab';
+UPDATE public.profiles SET storage_used_bytes = 50 WHERE id = '00000000-0000-4000-8000-000000098801';
+SELECT pg_temp.assert_eq('the named reserve answers taken',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ab', 6, true, 'up-j1b', 'k/j1', 'tag-j1b'), 'taken');
+SELECT pg_temp.assert_eq('983''s reserve answers busy',
+  public.reserve_upload_storage('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ab', 6, true), 'busy');
+SELECT pg_temp.assert_eq('nothing counted, the row unchanged',
+  pg_temp.used('00000000-0000-4000-8000-000000098801') || ' ' || (SELECT state || ' ' || bytes || ' ' || upload_id FROM public.upload_storage_reservations WHERE asset_id = '00000000-0000-4000-8000-0000000988ab'),
+  '50 recorded 4 up-j1');
+-- The object this upload would join at named by another Media row (the row's own key differs): taken too.
+UPDATE public.upload_storage_reservations SET object_key = 'k/j-old' WHERE asset_id = '00000000-0000-4000-8000-0000000988ab';
+SELECT pg_temp.assert_eq('the key it would join at is another row''s: taken',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ab', 6, true, 'up-j1b', 'k/j1', 'tag-j1b'), 'taken');
+DELETE FROM public.assets WHERE id = '00000000-0000-4000-8000-0000000988ac';
+SELECT pg_temp.assert_eq('once no Media row names it, taken over as before',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ab', 6, true, 'up-j1b', 'k/j1', 'tag-j1b')
+    || ' ' || pg_temp.used('00000000-0000-4000-8000-000000098801'), 'reserved 56');
+
+-- No reservation row (none yet, or one the stale cleanup removed) while another Media row names the object this
+-- upload would join at: taken, nothing counted, no row written.
+INSERT INTO public.assets (id, user_id, type, filename, mime_type, r2_key, r2_url, size_bytes, upload_source, metadata)
+VALUES ('00000000-0000-4000-8000-0000000988ae', '00000000-0000-4000-8000-000000098801', 'video', 'f.mp4', 'video/mp4', 'k/j3', 'https://cdn.test/k/j3', 4, 'manual_upload', '{}');
+UPDATE public.profiles SET storage_used_bytes = 50 WHERE id = '00000000-0000-4000-8000-000000098801';
+SELECT pg_temp.assert_eq('no row, another Media row names the object: taken',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988ad', 6, true, 'up-j3', 'k/j3', 'tag-j3'), 'taken');
+SELECT pg_temp.assert_eq('nothing counted, no row written',
+  pg_temp.used('00000000-0000-4000-8000-000000098801') || ' ' || pg_temp.state('00000000-0000-4000-8000-0000000988ad'), '50 <none>');
+-- Another upload's returned row under the id while another Media row names the object: taken, nothing counted.
+SELECT pg_temp.assert_eq('setup: a returned row of another upload',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988af', 4, true, 'up-j4', 'k/j4', 'tag-j4')
+    || ' ' || public.refund_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988af', 'up-j4')::text
+    || ' ' || pg_temp.state('00000000-0000-4000-8000-0000000988af'), 'reserved true refunded');
+INSERT INTO public.assets (id, user_id, type, filename, mime_type, r2_key, r2_url, size_bytes, upload_source, metadata)
+VALUES ('00000000-0000-4000-8000-0000000988a2', '00000000-0000-4000-8000-000000098801', 'video', 'f.mp4', 'video/mp4', 'k/j4', 'https://cdn.test/k/j4', 4, 'manual_upload', '{}');
+SELECT pg_temp.assert_eq('a returned row, another Media row names the object: taken',
+  public.reserve_upload_storage_for('00000000-0000-4000-8000-000000098801', '00000000-0000-4000-8000-0000000988af', 6, true, 'up-j5', 'k/j4', 'tag-j5'), 'taken');
+SELECT pg_temp.assert_eq('nothing counted, the returned row unchanged',
+  pg_temp.used('00000000-0000-4000-8000-000000098801') || ' ' || (SELECT state || ' ' || upload_id FROM public.upload_storage_reservations WHERE asset_id = '00000000-0000-4000-8000-0000000988af'),
+  '50 refunded up-j4');
 
 -- ── 983's own functions meet named rows (a server built before this migration, or one in its first minute). ──
 UPDATE public.profiles SET storage_used_bytes = 0 WHERE id = '00000000-0000-4000-8000-000000098801';

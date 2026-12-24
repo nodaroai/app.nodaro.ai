@@ -582,6 +582,9 @@ describe("an interruption promises a resume only where the key was kept", () => 
     const entries = Object.keys(sessionStorage).map((k) => [k, sessionStorage.getItem(k)])
     expect(entries).toHaveLength(1)
     expect(entries[0]![0]!.startsWith(EDITOR_RESUME_PREFIX)).toBe(true)
+    // Named by a digest of the file's id: no file name, size or content digest is written.
+    expect(entries[0]![0]!.slice(EDITOR_RESUME_PREFIX.length)).toMatch(/^[0-9a-f]{64}$/)
+    expect(JSON.stringify(entries)).not.toContain("clip.mp4")
     expect(entries[0]![1]).toBe(servers.startKeys[0])
 
     servers.log.length = 0

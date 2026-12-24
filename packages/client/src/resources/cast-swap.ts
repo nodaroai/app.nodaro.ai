@@ -75,7 +75,8 @@ import type { NodaroClientCore } from "../core.js"
 
 /**
  * The public engine id. Omitting it uses the API default, initially Wave where offered.
- * Prism is the fallback and the default for drafts and 3D previs.
+ * Prism is the fallback and the default for drafts and for 3D previs with
+ * pictures; 3D previs without pictures uses Wave where offered.
  *
  * - `"nodaro-prism"` (Nodaro Prism): delivered at 720p (the default), 1080p
  *   or 4K (see {@link VideoRemakeResolution}); `draft: true` makes a 480p

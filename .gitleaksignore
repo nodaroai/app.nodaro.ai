@@ -129,3 +129,8 @@ ed2964ded422bef15e6885792e2e2331f0636ea6:backend/src/lib/__tests__/held-objects.
 # used to prove error reports redact it. Not a credential. The live file builds it at run time; this pins the PR
 # branch commit that held it as a literal.
 c8a24585a70113777eaa0e444a2840efeddc3bfc:backend/src/lib/__tests__/http-errors.test.ts:generic-api-key:537
+
+# packages/client/src/__tests__/upload-resume-web-storage.test.ts: a made-up retry key used to prove the browser
+# store keeps only the key. Not a credential. The live file now uses a plain word; this pins the PR branch commit
+# that held the key-shaped literal.
+122e7c251c4353f3feb2e8e531b07bbd4262f861:packages/client/src/__tests__/upload-resume-web-storage.test.ts:generic-api-key:28

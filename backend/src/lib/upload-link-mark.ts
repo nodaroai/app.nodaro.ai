@@ -46,28 +46,36 @@ type Connection = UploadLinkRedis & Pick<Redis, "disconnect" | "quit">
 /**
  * The client's commands, counting timeouts in a row: a connection that keeps timing out (one dropped silently, which
  * TCP may take minutes to notice) is dropped and opened again after {@link RECONNECT_AFTER_TIMEOUTS}, rather than
- * refusing every upload until then. Any answer, or any other error, resets the count.
+ * refusing every upload until then. Any answer, or any other error, resets the count. Only commands sent on the
+ * current connection count: one sent before the last forced disconnect (its timeout arriving late, or the disconnect
+ * failing it) never counts toward dropping the new connection, nor resets the count.
  */
 function reconnectingOnTimeouts(c: Connection): UploadLinkRedis & { readonly connection: Connection } {
   let timeouts = 0
-  const watch = <T>(call: () => Promise<T>): Promise<T> =>
-    Promise.resolve()
+  /** Which connection a command was sent on: moved on at every forced disconnect. */
+  let generation = 0
+  const watch = <T>(call: () => Promise<T>): Promise<T> => {
+    const sentOn = generation
+    return Promise.resolve()
       .then(call)
       .then(
         (value) => {
-          timeouts = 0
+          if (sentOn === generation) timeouts = 0
           return value
         },
         (err: unknown) => {
+          if (sentOn !== generation) throw err
           if (err instanceof Error && /timed out/i.test(err.message)) {
             if (++timeouts >= RECONNECT_AFTER_TIMEOUTS) {
               timeouts = 0
+              generation++
               c.disconnect(true)
             }
           } else timeouts = 0
           throw err
         },
       )
+  }
   type Args = Array<string | number>
   const any = c as unknown as Record<string, (...args: Args) => Promise<unknown>>
   const forward = (name: string) => (...args: Args) => watch(() => any[name]!.apply(c, args))

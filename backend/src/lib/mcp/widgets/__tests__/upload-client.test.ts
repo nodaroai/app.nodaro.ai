@@ -784,6 +784,26 @@ describe("sending in one request", () => {
     expect(sendsTo(LIMITS)).toBeGreaterThanOrEqual(2)
   })
 
+  it("the 2-minute deadline is checked again right before a resend: a check of the limits that runs past it sends nothing more", async () => {
+    vi.useFakeTimers()
+    let sends = 0
+    answer = (req) => {
+      // The check of the limits answers late (within its own bound), after the deadline has passed.
+      if (req.url === LIMITS) return new Promise((r) => setTimeout(() => r(stored(false)), 9_000))
+      sends++
+      // The first send is refused for a moment (the deadline starts: 2 minutes); the second gets no answer at 1:57.
+      if (sends === 1) return UNAVAILABLE
+      if (sends === 2) return new Promise((r) => setTimeout(() => r("error"), 115_000))
+      return { status: 200, body: { ok: true, url: "https://cdn.test/a", asset_id: ASSET } }
+    }
+    const client = loadClient()
+    const done = client.send({ link: client.linkFrom(PAGE), file: fileOf(MIB, "a.png", "image/png"), kind: "image", limits: limits(null), baseLimit: 25 * MIB }).done
+    await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
+    expect(await done).toMatchObject({ ok: false, lost: true })
+    expect(sendsTo(SEND)).toBe(2)
+    expect(sendsTo(LIMITS)).toBe(1)
+  })
+
   it("no answer, and the limits cannot be read: a network error, not sent again", async () => {
     answer = (req) => (req.url === LIMITS ? "error" : "error")
     const client = loadClient()
