@@ -63,11 +63,11 @@ import { readQuoteRecord } from "./motion-price-check/records.js"
 export const FIRST_REMAKE_OPTION_LOCKED = "first_remake_option_locked" as const
 
 export const FIRST_REMAKE_OPTION_LOCKED_MESSAGE =
-  "Your first Remake on us covers a 4-second preview with Nodaro Prism at 480p or Nodaro Pulse at 720p. Add credits to run this one."
+  "Your first Remake on us covers a 4-second preview with Nodaro Prism or Nodaro Wave at 480p, or Nodaro Pulse at 720p. Add credits to run this one."
 
 /** The same refusal for a request whose `resolution` is the size delivered (lib/video-remake-delivered-resolution.ts). */
 export const FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED =
-  "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism or Nodaro Pulse. Add credits to run this one."
+  "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism, Nodaro Pulse or Nodaro Wave. Add credits to run this one."
 
 /**
  * The refusal's sentence: the runs the offer covers, named by the engine's size or by the size delivered, and, once
@@ -82,31 +82,35 @@ export function firstRemakeLockedMessage(delivered: boolean, priceCeiling: numbe
 
 /** One run the offer covers. */
 export interface FirstRemakeAllowedRun {
-  readonly engine: "nodaro-prism" | "nodaro-pulse"
+  readonly engine: "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"
   readonly resolution: "480p" | "720p"
   readonly preview: true
 }
 
-/** The runs the offer covers: a 4 s preview, on Prism at 480p or on Pulse at 720p, each by the size the ENGINE makes. */
+/** The runs the offer covers: a 4 s preview, on Prism or Wave at 480p or on Pulse at 720p, each by the size the ENGINE makes. */
 export const FIRST_REMAKE_ALLOWED_RUNS: readonly FirstRemakeAllowedRun[] = [
   { engine: "nodaro-prism", resolution: "480p", preview: true },
   { engine: "nodaro-pulse", resolution: "720p", preview: true },
+  { engine: "nodaro-wave", resolution: "480p", preview: true },
 ]
 
 /** One covered run named by the size it is DELIVERED at (a request read the new way). */
 export interface FirstRemakeAllowedDeliveredRun {
-  readonly engine: "nodaro-prism" | "nodaro-pulse"
-  readonly resolution: "720p"
+  readonly engine: "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"
+  readonly resolution: "480p" | "720p"
   readonly preview: true
 }
 
 /**
  * The same covered runs as `FIRST_REMAKE_ALLOWED_RUNS`, named by the size delivered: Nodaro Prism's 480p take
- * stepped up once is delivered at 720p, Nodaro Pulse's 720p is delivered as made.
+ * stepped up once is delivered at 720p, Nodaro Pulse's 720p is delivered as made, and Nodaro Wave's 480p take is
+ * delivered as made or stepped up to 720p.
  */
 export const FIRST_REMAKE_ALLOWED_DELIVERED_RUNS: readonly FirstRemakeAllowedDeliveredRun[] = [
   { engine: "nodaro-prism", resolution: "720p", preview: true },
   { engine: "nodaro-pulse", resolution: "720p", preview: true },
+  { engine: "nodaro-wave", resolution: "480p", preview: true },
+  { engine: "nodaro-wave", resolution: "720p", preview: true },
 ]
 
 /**
@@ -204,8 +208,8 @@ export function resetFirstRemakeSchemaCheck(): void {
  * Nodaro Prism read the new way, a run that asks for `quality: "full"` above
  * 480p is not covered (the covered run is the stepped-up one). Everything else
  * in the body is allowed. A trend run is judged the same way: its injected body
- * is the one the engine reads. Only Nodaro Prism and Nodaro Pulse runs are
- * covered (`COVERED_RUN_ON`).
+ * is the one the engine reads. Nodaro Wave is covered as Prism's stepped-up run
+ * is; no per-run choice is ever covered (`COVERED_RUN_ON`).
  */
 export function firstRemakeRunAllowed(body: unknown): boolean {
   if (!isRecord(body)) return false
@@ -240,8 +244,13 @@ const COVERED_RUN_ON: Readonly<Record<CastSwapEngine, (body: Record<string, unkn
     if (body.draft === true || body.quality === "draft") return false
     return resolution === undefined || resolution === "720p"
   },
-  // Nodaro Wave: not covered (no free first remake on it yet).
-  happywan: () => false,
+  // Nodaro Wave: the 480p take, as Prism's (it has no draft): delivered as made, or stepped up to 720p. A Full 720p is
+  // the engine's own dearer take, never covered. Its Prime choice names no engine here, so it is never covered either.
+  happywan: (body, resolution) => {
+    if (body.draft === true || body.quality === "draft") return false
+    if (resolution === undefined || resolution === "480p") return true
+    return resolution === "720p" && body.quality !== "full" && readsDeliveredResolution(body)
+  },
 }
 
 /**

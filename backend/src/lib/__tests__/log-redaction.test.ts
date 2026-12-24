@@ -3,6 +3,14 @@ import Fastify from "fastify"
 import { sanitizeLogUrl, requestLogSerializer } from "../log-redaction.js"
 
 describe("sanitizeLogUrl", () => {
+  it("redacts a signed link token in an upload link's path; the page's own segments stay", () => {
+    expect(sanitizeLogUrl("/v1/upload-page/eyJ1c2VyIjoxfQ.c2lnbmF0dXJl")).toBe("/v1/upload-page/[redacted]")
+    expect(sanitizeLogUrl("/v1/upload-proxy/eyJ1c2VyIjoxfQ.c2lnbmF0dXJl?x=1")).toBe("/v1/upload-proxy/[redacted]?x=1")
+    expect(sanitizeLogUrl("/v1/upload-page/video")).toBe("/v1/upload-page/video")
+    expect(sanitizeLogUrl("/v1/upload-page/send")).toBe("/v1/upload-page/send")
+    expect(sanitizeLogUrl("/v1/upload-page/large/start")).toBe("/v1/upload-page/large/start")
+  })
+
   it("redacts code, state and access_token values", () => {
     expect(sanitizeLogUrl("/v1/social/callback/instagram?code=AQD123&state=abc-def")).toBe(
       "/v1/social/callback/instagram?code=%5Bredacted%5D&state=%5Bredacted%5D",

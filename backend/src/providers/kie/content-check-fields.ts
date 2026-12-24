@@ -95,7 +95,7 @@ export const RUNWAY_GENERATE_SEND: KieSendCheck = { check: { texts: ["prompt"], 
 /** A Runway Aleph send: its prompt, the video it changes and its reference picture. */
 export const ALEPH_SEND: KieSendCheck = { check: { texts: ["prompt"], images: ["referenceImage"], videos: ["videoUrl"] } }
 
-/** An image request: its prompt and negative prompt, each subject's description; every input picture. */
+/** An image request: its prompt and negative prompt, each subject's description; every input picture, and the video a model reads as a reference. */
 export const KIE_IMAGE_SEND: KieSendCheck = {
   check: {
     // A subject's name goes to the provider too: read, never replaced (an answer that would refuses the request).
@@ -110,6 +110,8 @@ export const KIE_IMAGE_SEND: KieSendCheck = {
       // A task-chained model's own picture field: a task id is no address and is skipped, an address is read.
       "task_id",
     ],
+    // Nano Banana 3's video reference (decided 2026-12-23).
+    videos: ["video_url"],
   },
 }
 

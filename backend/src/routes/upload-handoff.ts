@@ -27,21 +27,53 @@
  * sending, and this route checks the form's declared length before reading it
  * and the file's type and bytes as it arrives. Token IS the auth — the user
  * doesn't need a Nodaro session to use the page.
+ *
+ * The link is `<base>/v1/upload-page/<kind>#<token>` (lib/upload-link-address.ts):
+ * the token rides in the fragment, which the browser never sends, so it is in
+ * no request line, log or referrer. The page's script reads it and sends it
+ * only in the `X-Upload-Link` header (`POST /v1/upload-page/send`) or a
+ * JSON body (the large lane, routes/upload-link-large.ts). The page sends no
+ * referrer. The upload widgets' slots are minted the same way (tools/upload.ts).
+ * A page link or widget slot minted before carries the token in the path
+ * (`/v1/upload-page/<token>`): its GET and POST are answered until such links
+ * expire (an hour after they were minted), so both can be removed an hour after
+ * the release that moved the token. The request log redacts that path's token
+ * (lib/log-redaction.ts). A widget page a host cached from before posts to the
+ * slot without its fragment (`POST /v1/upload-page/<kind>`) and is told it is
+ * out of date (`410 widget_outdated`).
+ *
+ * A used link: the same file sent again (its first answer lost) gets the
+ * stored file back, matched by its bytes' digest the first upload recorded
+ * (`sent_sha256`, as the signed-in `POST /v1/upload` does); another file, or
+ * a record that holds no digest, is `409 token_already_used`.
  */
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import multipart from "@fastify/multipart"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
 import {
   verifyUploadToken,
+  claimTakenAnswer,
   claimUploadToken,
+  isLargeUploadClaim,
   isUploadTokenClaimed,
+  readUploadTokenClaim,
   releaseUploadToken,
   refuseFullStorageBeforeBytes,
   holdUploadLink,
   tokenUploadRefusalBody,
+  type TokenPayload,
 } from "./upload-proxy.js"
 import { storeTokenUpload } from "../lib/upload-token-media.js"
+import { linkUploadClientScript } from "../lib/mcp/widgets/upload-client.js"
+import { isLargeUploadKind, largeUploadOrigin } from "../lib/large-upload-storage.js"
+import { uploadLimits, type UploadLimitsResponse } from "./upload-limits.js"
 import { refuseUploadRequest } from "../lib/upload-refusal.js"
+import { IDEMPOTENCY_EXPOSED_HEADERS, readKeyedUpload, sentDigest } from "../lib/upload-idempotency.js"
+import { UPLOAD_LINK_HEADER } from "../lib/upload-link-address.js"
+import { takeOverLinkFromLargeUpload } from "./upload-link-takeover.js"
+import { reopenShutReservation } from "../lib/large-upload-release.js"
+import { hasCredits } from "../lib/config.js"
+import { largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import { readFilePartWithin } from "../lib/upload-part-read.js"
 import { openUploadBufferHold, refuseOverUploadBudget, uploadBufferHoldOf, withUploadHold, reserveRemuxCopy } from "../lib/upload-buffer-budget.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
@@ -94,20 +126,33 @@ function escapeHtml(s: string): string {
   })
 }
 
+/** What the page needs of the server's limits (`GET /v1/uploads/limits`): the direct limits and the large-upload lane. */
+type PageLimits = Pick<UploadLimitsResponse["data"], "direct" | "large">
+
+/** A value for an inline script: JSON that cannot close the script element. */
+function inlineJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c")
+}
+
+/**
+ * The upload page. Its script reads the link's token from the page's own address: the fragment on a link handed out
+ * now (`/v1/upload-page/<kind>#<token>`, never sent to the server), the path on one minted before. The page never
+ * carries it.
+ */
 function renderPage(opts: {
-  token: string
   kind: TokenUploadKind
+  limits: PageLimits
 }): string {
   const accept = escapeHtml(tokenUploadAccept(opts.kind))
   const rule = escapeHtml(tokenUploadRuleSentence(opts.kind))
   const kindLabel = opts.kind.charAt(0).toUpperCase() + opts.kind.slice(1)
-  const escToken = escapeHtml(opts.token)
   const escKind = escapeHtml(opts.kind)
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Upload ${kindLabel} — Nodaro</title>
 <style>
   :root { color-scheme: dark; }
@@ -118,9 +163,10 @@ function renderPage(opts: {
           border-radius: 16px; padding: 32px; box-shadow: 0 12px 48px rgba(0,0,0,0.4); }
   h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
   .subtitle { color: #9a9aa3; font-size: 14px; margin: 0 0 24px; }
-  .drop { border: 2px dashed #3a3a44; border-radius: 12px; padding: 40px 20px; text-align: center;
+  .drop { display: block; border: 2px dashed #3a3a44; border-radius: 12px; padding: 40px 20px; text-align: center;
           transition: border-color .15s, background .15s; cursor: pointer; }
   .drop.over { border-color: #6366f1; background: #1a1a24; }
+  .drop.busy { opacity: .5; pointer-events: none; }
   .drop p { margin: 0; color: #c8c8d0; font-size: 14px; }
   .drop strong { color: #f5f5f7; }
   input[type=file] { display: none; }
@@ -131,14 +177,19 @@ function renderPage(opts: {
   .status { margin-top: 16px; font-size: 14px; min-height: 20px; }
   .status.ok { color: #34d399; }
   .status.err { color: #f87171; }
-  button.upload { margin-top: 20px; width: 100%; padding: 12px; background: #6366f1; color: white;
-                  border: 0; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+  .actions { display: flex; gap: 8px; margin-top: 20px; }
+  button.upload, button.secondary { flex: 1; padding: 12px; border: 0; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
                   transition: background .15s; }
+  button.upload { background: #6366f1; color: white; }
   button.upload:hover:not(:disabled) { background: #5558e3; }
   button.upload:disabled { background: #2a2a30; color: #6a6a72; cursor: not-allowed; }
+  button.secondary { background: #2a2a30; color: #f5f5f7; }
+  button.secondary:hover { background: #34343c; }
+  [hidden] { display: none !important; }
   .footer { margin-top: 20px; font-size: 12px; color: #6a6a72; text-align: center; }
   .nodaro { color: #c8c8d0; font-weight: 600; letter-spacing: 0.2px; }
 </style>
+${linkUploadClientScript()}
 </head>
 <body>
 <div class="card">
@@ -150,9 +201,13 @@ function renderPage(opts: {
     <input type="file" id="file" accept="${accept}">
     <div class="filename" id="filename"></div>
   </label>
-  <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
-  <div class="status" id="status"></div>
-  <button class="upload" id="upload" disabled>Upload</button>
+  <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Upload progress"><div class="bar" id="bar"></div></div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <div class="actions">
+    <button class="upload" id="upload" type="button" disabled>Upload</button>
+    <button class="upload" id="retry" type="button" hidden>Retry</button>
+    <button class="secondary" id="cancel" type="button" hidden>Cancel</button>
+  </div>
   <div class="footer">Powered by <span class="nodaro">Nodaro</span></div>
 </div>
 <script>
@@ -163,28 +218,100 @@ function renderPage(opts: {
   var progress = document.getElementById('progress');
   var bar = document.getElementById('bar');
   var status = document.getElementById('status');
+  var ruleEl = document.getElementById('rule');
   var btn = document.getElementById('upload');
-  var token = ${JSON.stringify(escToken)};
+  var retryBtn = document.getElementById('retry');
+  var cancelBtn = document.getElementById('cancel');
+  var KIND = ${inlineJson(opts.kind)};
+  // The server's limits as this page was served: which files go up in one request, which in parts.
+  var LIMITS = ${inlineJson(opts.limits)};
   var MAX_BYTES = ${tokenUploadLimit(opts.kind)};
-  var TOO_LARGE = ${JSON.stringify(`That file is too large: the most this upload takes is ${megabytes(tokenUploadLimit(opts.kind))}.`)};
+  var TOO_LARGE = ${inlineJson(`That file is too large: the most this upload takes is ${megabytes(tokenUploadLimit(opts.kind))}.`)};
+  var up = window.NodaroLinkUpload;
+  // The link, from the page's own address: its token in the fragment (never sent to the server), or, on a page
+  // opened from a link minted before that, in the path. The page itself never carries it.
+  var link = up.linkFrom(location.href);
   var picked = null;
+  var running = null;
+  var dead = false;
+
+  var note = up.laneNote(KIND, LIMITS);
+  if (note) ruleEl.textContent = ruleEl.textContent + ' ' + note;
+
+  function setStatus(text, cls) {
+    status.className = 'status' + (cls ? ' ' + cls : '');
+    status.textContent = text || '';
+  }
+
+  function linkGone() {
+    dead = true;
+    picked = null;
+    btn.disabled = true;
+    drop.classList.add('busy');
+    setStatus('Link expired or invalid. Ask the assistant to issue a fresh upload link.', 'err');
+  }
+
+  // The link already stored its file (a tab reopened after its upload ended): said so, nothing left to pick.
+  function linkDone() {
+    dead = true;
+    picked = null;
+    btn.disabled = true;
+    retryBtn.hidden = true;
+    drop.classList.add('busy');
+    setStatus('The file was uploaded through this link. Return to your chat.', 'ok');
+  }
+
+  // The link checked (and the limits read again) before anything is picked.
+  if (!link) linkGone();
+  else up.readLimits(link).then(function (fresh) {
+    if (fresh === false) { up.forgetNote(link); return linkGone(); }
+    if (fresh) LIMITS = fresh;
+    if (!running && up.storedAlready(link, fresh)) linkDone();
+  });
+
+  // An upload this tab started and did not finish (the page was reloaded): which file to pick again to continue.
+  var unfinished = link ? up.unfinished(link) : null;
+
+  function tooLarge(limitBytes) {
+    return limitBytes === MAX_BYTES ? TOO_LARGE : 'That file is too large: the most this upload takes is ' + up.sizeText(limitBytes) + '.';
+  }
+
+  function setProgress(sent, total) {
+    var pct = total > 0 ? Math.floor(sent / total * 100) : 0;
+    progress.classList.add('show');
+    progress.setAttribute('aria-valuenow', String(pct));
+    bar.style.width = pct + '%';
+    if (running && !running.finishing) setStatus((running.resumed ? 'Continuing the upload… ' : 'Uploading… ') + pct + '%');
+  }
+
+  function idle() {
+    running = null;
+    drop.classList.remove('busy');
+    cancelBtn.hidden = true;
+  }
 
   function setFile(f) {
-    // Refused here, before any byte is sent: a file over this upload's limit.
-    if (f && f.size > MAX_BYTES) {
+    if (running || dead) return;
+    retryBtn.hidden = true;
+    btn.hidden = false;
+    progress.classList.remove('show');
+    bar.style.width = '0%';
+    // Refused here, before any byte is sent: a file over what this upload takes.
+    var route = f ? up.routeOf(f, KIND, LIMITS, MAX_BYTES) : null;
+    if (route && route.route === 'refused') {
       picked = null;
       filename.textContent = f.name;
-      status.className = 'status err';
-      status.textContent = TOO_LARGE;
+      setStatus(tooLarge(route.limitBytes), 'err');
       btn.disabled = true;
       return;
     }
     picked = f;
-    status.className = 'status';
-    status.textContent = '';
+    setStatus('');
     filename.textContent = f ? f.name + ' (' + Math.round(f.size / 1024) + ' KB)' : '';
     btn.disabled = !f;
   }
+
+  if (unfinished && !dead) setStatus('An upload of ' + unfinished + ' did not finish. Pick the same file again to continue where it stopped.');
 
   fileInput.addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0];
@@ -208,40 +335,65 @@ function renderPage(opts: {
     if (f) setFile(f);
   });
 
-  btn.addEventListener('click', function () {
-    if (!picked) return;
-    var fd = new FormData();
-    fd.append('file', picked);
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/v1/upload-page/' + encodeURIComponent(token));
-    xhr.upload.addEventListener('progress', function (ev) {
-      if (ev.lengthComputable) {
-        progress.classList.add('show');
-        bar.style.width = (ev.loaded / ev.total * 100) + '%';
-      }
-    });
+  function start() {
+    if (!picked || running || dead) return;
+    btn.hidden = false;
     btn.disabled = true;
-    status.className = 'status';
-    status.textContent = 'Uploading…';
-    xhr.onload = function () {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        status.className = 'status ok';
-        status.textContent = 'Uploaded! Return to your chat and say "done".';
-        btn.style.display = 'none';
-      } else {
-        status.className = 'status err';
-        var msg = 'Upload failed (' + xhr.status + ')';
-        try { msg = (JSON.parse(xhr.responseText).error || {}).message || msg; } catch (e) {}
-        status.textContent = msg;
-        btn.disabled = false;
+    retryBtn.hidden = true;
+    cancelBtn.hidden = false;
+    drop.classList.add('busy');
+    running = { resumed: false, finishing: false };
+    setStatus('Uploading…');
+    var sending = up.send({
+      link: link,
+      file: picked,
+      kind: KIND,
+      limits: LIMITS,
+      baseLimit: MAX_BYTES,
+      onProgress: setProgress,
+      onState: function (s) {
+        if (!running) return;
+        if (s === 'resumed') running.resumed = true;
+        if (s === 'direct') running.resumed = false;
+        if (s === 'finishing') {
+          running.finishing = true;
+          cancelBtn.hidden = true;
+          setStatus('Finishing the upload…');
+        }
+      },
+    });
+    running.cancel = sending.cancel;
+    sending.done.then(function (r) {
+      idle();
+      if (r.ok) {
+        setStatus('Uploaded! Return to your chat and say "done".', 'ok');
+        progress.setAttribute('aria-valuenow', '100');
+        bar.style.width = '100%';
+        btn.hidden = true;
+        drop.classList.add('busy');
+        return;
       }
-    };
-    xhr.onerror = function () {
-      status.className = 'status err';
-      status.textContent = 'Network error. Please try again.';
-      btn.disabled = false;
-    };
-    xhr.send(fd);
+      if (r.cancelled) {
+        setStatus('Upload cancelled.');
+        btn.disabled = false;
+        return;
+      }
+      if (r.refused) {
+        setStatus(tooLarge(r.limitBytes), 'err');
+        return;
+      }
+      if (r.alreadyStored) return linkDone();
+      setStatus(r.message, 'err');
+      btn.hidden = true;
+      // A link that can take no file (r.final): a Retry cannot help, the message asks for a new link.
+      retryBtn.hidden = !!r.final;
+    });
+  }
+
+  btn.addEventListener('click', start);
+  retryBtn.addEventListener('click', start);
+  cancelBtn.addEventListener('click', function () {
+    if (running && running.cancel && !running.finishing) running.cancel();
   });
 })();
 </script>
@@ -249,21 +401,92 @@ function renderPage(opts: {
 </html>`
 }
 
+/** The link's own answer for a stored file (the upload's usual answer). */
+type LinkAnswer = { ok: true; url: string; bytes: number; mime: string; asset_id: string }
+
+/**
+ * A used link whose file was stored by a one-request upload that kept what it
+ * was sent (`sent_sha256`): a request that may carry the same file again (a
+ * retry whose first answer was lost) — its declared length is the size the
+ * first upload sent plus at most the form's own bytes — is read, and answered
+ * with the stored file only when its bytes are the same
+ * ({@link REPLAY_BY_REQUEST}). Null otherwise: another size, no declared
+ * length, a record that does not say what was sent (a file sent in parts, or
+ * stored before), or nothing recorded; the link is then answered as used.
+ */
+async function replayCandidate(payload: TokenPayload, contentLength: string | string[] | undefined): Promise<{ sha256: string; answer: LinkAnswer } | null> {
+  if (!payload.assetId) return null
+  const declared = Number(Array.isArray(contentLength) ? contentLength[0] : contentLength)
+  if (!Number.isFinite(declared)) return null
+  const prior = await readKeyedUpload(payload.userId, payload.assetId).catch(() => null)
+  if (prior?.kind !== "stored" || prior.sent.sizeBytes === undefined || !prior.sent.sha256) return null
+  const envelope = declared - prior.sent.sizeBytes
+  if (envelope < 0 || envelope > FORM_ENVELOPE_BYTES) return null
+  return {
+    sha256: prior.sent.sha256,
+    answer: { ok: true, url: prior.data.url, bytes: prior.data.sizeBytes, mime: prior.data.mimeType, asset_id: prior.data.assetId ?? payload.assetId },
+  }
+}
+
+/** A request read only to compare its file with the link's stored one: what to compare and what to answer. */
+const REPLAY_BY_REQUEST = new WeakMap<object, { sha256: string; answer: LinkAnswer }>()
+
+const linkUsedBody = { error: { code: "token_already_used", message: "This upload link has already been used." } }
+const linkBusyBody = {
+  error: { code: "upload_in_progress", message: "This upload link is already receiving a file. Wait for that upload to finish." },
+}
+const unfinishedBody = {
+  error: {
+    code: "upload_unfinished",
+    message: "The file sent earlier through this link was not finished. Send the same file again to finish it.",
+  },
+}
+const spentBody = {
+  error: { code: "upload_link_spent", message: "This upload link can no longer take a file. Ask the assistant for a new upload link." },
+}
+const unavailableBody = { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } }
+
+/**
+ * The refusal for a link this request cannot take: `token_already_used` only when a file is recorded for it;
+ * otherwise another request's upload holds it (`upload_in_progress`, asked again later); `upload_unavailable` when
+ * the database cannot say.
+ */
+async function linkTakenAnswer(payload: TokenPayload): Promise<{ status: number; body: unknown; retryAfter?: number }> {
+  return claimTakenAnswer(payload, linkUsedBody.error.message)
+}
+
+function sendTaken(reply: FastifyReply, answer: { status: number; body: unknown; retryAfter?: number }) {
+  if (answer.retryAfter !== undefined) reply.header("retry-after", String(answer.retryAfter))
+  return reply.status(answer.status).send(answer.body)
+}
+
 /**
  * What the upload page's POST can refuse before it reads the form: a link that
  * is invalid or already used, and a form whose declared length (less its own
- * envelope) is over the link's kind's limit. Null when the form should be read.
+ * envelope) is over the link's kind's limit. A used link may still be read:
+ * to compare a resent file with the stored one (`replay`), or when its only
+ * claim is a large upload left open (taken over at the claim). Null when the
+ * form should be read.
  */
 async function refuseHandoffBeforeBody(
   token: string,
   contentLength: string | string[] | undefined,
-): Promise<{ status: number; body: unknown } | null> {
+): Promise<{ status: number; body: unknown; retryAfter?: number } | { replay: { sha256: string; answer: LinkAnswer } } | null> {
   const payload = verifyUploadToken(token)
   if (!payload || payload.purpose !== "handoff" || !payload.kind) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Link expired or invalid." } } }
   }
   if (await isUploadTokenClaimed(payload)) {
-    return { status: 409, body: { error: { code: "token_already_used", message: "This upload link has already been used." } } }
+    const replay = await replayCandidate(payload, contentLength)
+    if (replay) return { replay }
+    // A large upload left open on the link (a tab closed mid-upload): this request may take the link over.
+    const mark = await readUploadTokenClaim(payload)
+    const recorded = payload.assetId ? await readKeyedUpload(payload.userId, payload.assetId).catch(() => null) : null
+    if (recorded !== null) return { status: 409, body: linkUsedBody }
+    // A mark with no file: "in progress" while large uploads are offered; off, "used", as before.
+    if (!isLargeUploadClaim(mark)) {
+      return largeUploadThresholdBytes() === null ? { status: 409, body: linkUsedBody } : { status: 409, body: linkBusyBody, retryAfter: 2 }
+    }
   }
   const declared = Number(Array.isArray(contentLength) ? contentLength[0] : contentLength)
   if (Number.isFinite(declared) && declared - FORM_ENVELOPE_BYTES > 0) {
@@ -273,23 +496,53 @@ async function refuseHandoffBeforeBody(
   return null
 }
 
+/** The link's token: in the path on a link minted before ({@link UPLOAD_LINK_HEADER}'s route takes it from the header). */
+function linkTokenOf(req: FastifyRequest): string {
+  const fromPath = (req.params as { token?: string } | undefined)?.token
+  if (fromPath) return fromPath
+  const header = req.headers[UPLOAD_LINK_HEADER.toLowerCase()]
+  return (Array.isArray(header) ? header[0] : header) ?? ""
+}
+
+const outdatedWidgetBody = {
+  error: { code: "widget_outdated", message: "This upload widget is out of date. Ask the assistant to open the upload again." },
+}
+
+const linkGonePage = `<!doctype html><html><head><meta name="referrer" content="no-referrer"></head><body style="font-family:system-ui;text-align:center;padding:40px"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>`
+
 export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
   await app.register(multipart, {
     limits: { ...FORM_LIMITS, fileSize: MAX_HANDOFF_BYTES },
   })
 
+  // The page a link opens: `<base>/v1/upload-page/<kind>#<token>`. The token is in the fragment, which the browser
+  // never sends: the page's script reads it (lib/upload-link-address.ts).
+  // Literal paths (the route scan reads them): one per kind, each the address uploadPagePath(kind) names.
+  const servePage = (kind: TokenUploadKind) => async (_req: FastifyRequest, reply: FastifyReply) => {
+    const { direct, large } = uploadLimits(await largeUploadOrigin()).data
+    reply.type("text/html").header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer")
+    return reply.send(renderPage({ kind, limits: { direct, large } }))
+  }
+  app.get("/v1/upload-page/image", servePage("image"))
+  app.get("/v1/upload-page/audio", servePage("audio"))
+  app.get("/v1/upload-page/video", servePage("video"))
+
+  // A page link minted before the token moved to the fragment (`/v1/upload-page/<token>`): answered until it expires,
+  // one hour after it was minted, so this GET can be removed an hour after the release that moved it.
   app.get<{ Params: { token: string } }>(
     "/v1/upload-page/:token",
     async (req, reply) => {
       const payload = verifyUploadToken(req.params.token)
+      reply.header("Referrer-Policy", "no-referrer")
       if (!payload || payload.purpose !== "handoff" || !payload.kind) {
         reply.type("text/html").status(403)
-        return reply.send(
-          `<!doctype html><html><body style="font-family:system-ui;text-align:center;padding:40px"><h2>Link expired or invalid</h2><p>Ask the assistant to issue a fresh upload link.</p></body></html>`,
-        )
+        return reply.send(linkGonePage)
       }
-      reply.type("text/html")
-      return reply.send(renderPage({ token: req.params.token, kind: payload.kind }))
+      // The limits as they stand now, so the page sends a file the way the server takes it (and, with the
+      // deployment's automatic lane use off, exactly as before).
+      const { direct, large } = uploadLimits(await largeUploadOrigin()).data
+      reply.type("text/html").header("Cache-Control", "no-store")
+      return reply.send(renderPage({ kind: payload.kind, limits: { direct, large } }))
     },
   )
 
@@ -297,32 +550,38 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
   // <hash>.claudemcpcontent.com) is handled by the global origin
   // allowlist in app.ts via the CLAUDE_MCP_IFRAME_RE pattern — per-route
   // config.cors overrides aren't honored by @fastify/cors v11.
-  app.post<{ Params: { token: string } }>(
-    "/v1/upload-page/:token",
-    {
+  const receive = {
       // Refused before the form is read: an invalid or spent link, and a form
       // too large for the link's kind. Then a person whose storage is full,
       // from its declared length less the form's own bytes (boundaries and
       // part headers: a few hundred, allowed 1 KB), so a file that fits is
       // never refused here; the reservation weighs the file itself.
-      onRequest: async (req, reply) => {
-        const early = await refuseHandoffBeforeBody(req.params.token, req.headers["content-length"])
-        if (early) return refuseUploadRequest(req, reply, early.status, early.body)
-        const refusal = await refuseFullStorageBeforeBytes(req.params.token, req.headers["content-length"], FORM_ENVELOPE_BYTES)
-        if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
-        const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
+      onRequest: async (req: FastifyRequest, reply: FastifyReply) => {
+        const token = linkTokenOf(req)
+        const early = await refuseHandoffBeforeBody(token, req.headers["content-length"])
+        if (early && "replay" in early) REPLAY_BY_REQUEST.set(req.raw, early.replay)
+        else if (early) {
+          if (early.retryAfter !== undefined) reply.header("retry-after", String(early.retryAfter))
+          return refuseUploadRequest(req, reply, early.status, early.body)
+        }
+        // A resent file is compared, not stored: the storage check is the first upload's.
+        if (!REPLAY_BY_REQUEST.has(req.raw)) {
+          const refusal = await refuseFullStorageBeforeBytes(token, req.headers["content-length"], FORM_ENVELOPE_BYTES)
+          if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
+        }
+        const busy = await holdUploadLink(token, req.raw, reply.raw)
         if (busy) return refuseUploadRequest(req, reply, busy.status, busy.body)
         // The upload's share of the process's upload memory
         // (lib/upload-buffer-budget.ts); a refusal leaves the link unused,
         // and its in-flight place is given back when the answer closes.
-        const payload = verifyUploadToken(req.params.token)
+        const payload = verifyUploadToken(token)
         if (!payload) return
         const budget = openUploadBufferHold("upload-handoff", payload.userId, req, reply)
         if (!budget.ok) return refuseOverUploadBudget(req, reply, budget.refusal)
       },
-    },
-    async (req, reply) => withUploadHold(uploadBufferHoldOf(req.raw), reply, async () => {
-        const payload = verifyUploadToken(req.params.token)
+    }
+  const handle = async (req: FastifyRequest, reply: FastifyReply) => withUploadHold(uploadBufferHoldOf(req.raw), reply, async () => {
+        const payload = verifyUploadToken(linkTokenOf(req))
         if (!payload || payload.purpose !== "handoff" || !payload.kind) {
           return reply.status(403).send({
             error: { code: "invalid_token", message: "Link expired or invalid." },
@@ -384,6 +643,18 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
             error: { code: "empty_body", message: "Empty file." },
           })
         }
+        const sent = { sizeBytes: buffer.length, sha256: sentDigest(buffer) }
+
+        // A used link, read only to compare: the same bytes as the stored file get its answer (nothing stored or
+        // charged again); any other file is refused, as on a used link.
+        const replay = REPLAY_BY_REQUEST.get(req.raw)
+        if (replay) {
+          if (sent.sha256 !== replay.sha256) return reply.status(409).send(linkUsedBody)
+          return reply
+            .header("idempotent-replayed", "true")
+            .header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
+            .send(replay.answer)
+        }
 
         // HEIC/HEIF/AVIF render in few browsers and aren't accepted by
         // downstream image providers. Convert (JPEG, or PNG when it has
@@ -419,11 +690,9 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           // read back up to 500 MB, and fill the global remux slots a genuine upload needs.
           // Read-only — the atomic claim stays where it is, and two simultaneous first
           // posts on one fresh link can still both remux (only one then stores).
-          if (await isUploadTokenClaimed(payload)) {
-            return reply.status(409).send({
-              error: { code: "token_already_used", message: "This upload link has already been used." },
-            })
-          }
+          // (A link whose only claim is a large upload left open is not turned away: the claim below takes it over.)
+          const mark = await readUploadTokenClaim(payload)
+          if (mark !== null && !isLargeUploadClaim(mark)) return sendTaken(reply, await linkTakenAnswer(payload))
           const faststart = await faststartVideoBuffer(finalBuffer, finalMime, { reserveCopy: reserveRemuxCopy(hold) })
           noteFaststartOutcome("upload-handoff", faststart.outcome, faststart.reason)
           finalBuffer = faststart.buffer
@@ -447,11 +716,21 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
 
         // Single-use: claim AFTER validation (so a wrong-kind/decode failure
         // doesn't burn the token) but before the R2 write. A replayed link 409s;
-        // a full storage gives the claim back below.
+        // a full storage gives the claim back below. A link whose only claim is
+        // a large upload left open is taken over (that upload aborted), so a
+        // tab closed mid-upload does not end the link for a smaller file.
         if (!(await claimUploadToken(payload))) {
-          return reply.status(409).send({
-            error: { code: "token_already_used", message: "This upload link has already been used." },
-          })
+          const takeover = await takeOverLinkFromLargeUpload(payload, req.log)
+          if (takeover === "unavailable") return reply.status(503).header("retry-after", "2").send(unavailableBody)
+          if (takeover === "unfinished") return reply.status(409).send(unfinishedBody)
+          if (takeover === "spent") return reply.status(409).send(spentBody)
+          if (takeover !== "taken") return sendTaken(reply, await linkTakenAnswer(payload))
+        } else if (payload.assetId && hasCredits() && payload.purpose === "handoff" && payload.kind && isLargeUploadKind(payload.kind)) {
+          // A link given back with a reservation an earlier large upload left under its Media id (that upload shut, or
+          // its claim lapsed): removed now, so this file can be recorded under the id. This request holds the link's
+          // mark, so no newer large upload can exist (any upload's row may be acted on). Only on a link the large lane
+          // can take (an upload page for video or audio). Best-effort: the record decides.
+          await reopenShutReservation(payload.userId, payload.assetId, req.log, "any")
         }
 
         // The file becomes one of the person's Media files: storage reserved
@@ -463,10 +742,27 @@ export async function uploadHandoffRoutes(app: FastifyInstance): Promise<void> {
           buffer: finalBuffer,
           mime: finalMime,
           filename: data.filename,
+          sent,
           releaseClaim: () => releaseUploadToken(payload),
           log: req.log,
         })
         return reply.status(outcome.status).send(outcome.body)
-    }),
-  )
+    })
+
+  // The page and the widget: the link's token in a header (lib/upload-link-address.ts), never in the address.
+  app.post("/v1/upload-page/send", receive, handle) // UPLOAD_PAGE_SEND_PATH
+  // The path form (`/v1/upload-page/<token>`): a page link or widget slot minted before the token moved to the
+  // fragment, answered until it expires (one hour after it was minted). Both path-form routes can be removed an hour
+  // after the release that moved the token.
+  app.post<{ Params: { token: string } }>("/v1/upload-page/:token", receive, handle)
+  // A widget page a chat host cached from before the token moved posts its file to the slot as written: the address
+  // without its fragment, so without the token. Told plainly, before the body is read, that the widget must be
+  // opened again (the cached page shows the message as it stands).
+  const outdatedWidget = {
+    onRequest: async (req: FastifyRequest, reply: FastifyReply) => refuseUploadRequest(req, reply, 410, outdatedWidgetBody),
+  }
+  const refuseOutdated = async (_req: FastifyRequest, reply: FastifyReply) => reply.status(410).send(outdatedWidgetBody)
+  app.post("/v1/upload-page/image", outdatedWidget, refuseOutdated)
+  app.post("/v1/upload-page/audio", outdatedWidget, refuseOutdated)
+  app.post("/v1/upload-page/video", outdatedWidget, refuseOutdated)
 }

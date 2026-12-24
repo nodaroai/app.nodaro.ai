@@ -24,6 +24,7 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 **Inputs:**
 - `image` — source image from an upstream node (required).
 - `mask` — *optional* inpainting mask (white = edit, black = preserve). Shown, and sent, on the models that take a mask: GPT Image 2.6 Flare and Sunburst (the default included), Nano Banana 3, Ideogram Edit and FLUX Fill. Wire one from a [Generate Mask](./generate-mask.md) or [Paint Mask](./paint-mask.md) node, or paint in place with the Mask Painter in the settings panel.
+- `videoReference` — *optional* one video the model reads as a reference, on Nano Banana 3 only. See [Video reference on Nano Banana 3](#video-reference-on-nano-banana-3).
 
 **Outputs:**
 - `image` — the modified image URL.
@@ -41,11 +42,31 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 - **The mask goes to the model as its own.** Nano Banana 3 edits the area painted white and keeps the black area; the mask is sent as a PNG at the photo's size as it is displayed (a phone photo's orientation applied), whatever file and size it was painted or generated at. Grey is sent as it is, so a soft brush edge stays soft.
 - **The shape follows the photo.** With a mask the edit always runs at Auto, keeping the photo's shape, whatever Aspect Ratio is set. The size set (1K, 2K, 4K or 8K) is kept, and so is its price.
 - **No background setting with a mask.** A Transparent or Opaque background is not sent with a mask (the API and MCP answers name it in their adjustments); the settings panel says so under the mask.
-- **Up to 13 images with a mask**, the photo included (14 without one). A run with more is refused before anything is charged, saying how many to remove, here and in a workflow run alike.
+- **No video with a mask.** Nano Banana 3 takes a video reference or a mask, not both: a run with both is refused before anything is charged.
+- **Up to 13 images with a mask**, the photo included (14 without one). A run with more is refused before anything is charged, saying how many to remove, here and in a workflow run alike. The node's Image input counts what the run sends: the photo and the images wired in, the node's own reference image, its attached characters and images, and every image a wired character or location adds. It marks the connections past the limit as refused; when one connection sends several images, the mark falls after the number of connections that fit.
 - **A mask costs nothing extra:** the edit is priced as the same edit without one, and the mask is not counted as an input image.
 - **Runs on its default provider only.** A masked Nano Banana 3 edit is never sent through an alternate route.
 - The result is the image the model returns: unlike GPT Image 2.6, nothing is pasted back outside the mask.
 - **A node saved with a mask now uses it.** Until this release a mask on a Nano Banana 3 Modify Image node was ignored; a saved node that carries one now runs as a masked edit, with the rules above (the shape follows the photo, no background setting, up to 13 images).
+
+### Video reference on Nano Banana 3
+
+Nano Banana 3 also reads one video as a reference for the edit: wire it into
+the **Video Reference** input. The video must be a file — MP4, MOV or WebM, up
+to 10 minutes and 100 MB, whose file records its length. For a YouTube video,
+put its link in a [Video URL](../input/youtube-video.md) node and wire that in:
+the node saves the video as a file. Or upload it with an Upload Video node. The
+video costs nothing extra: the price is the edit's own.
+
+A run that cannot use the video is refused before anything is charged, with a
+message saying why: the node's model takes no video (only Nano Banana 3 does),
+a mask is wired or painted beside it, more than one video is wired, a YouTube
+or other video site's page reaches it as a link, or the file is not an MP4,
+MOV or WebM video, records no length, runs over 10 minutes or is over 100 MB
+(checked on the server). The settings panel says what the model takes while a
+video is wired, or why the run will be refused. A run with a video runs on its
+default provider only. On the API the field is `referenceVideoUrls` (one link)
+on `POST /v1/image-to-image`, and in MCP `reference_video_url`.
 
 ## Supported Providers
 

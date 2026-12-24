@@ -509,6 +509,10 @@ export async function planImageJob(args: {
     maskUrl,
     strength,
     guidanceScale,
+    // The one video the model reads as a reference (sent as its `video_url`;
+    // the worker sends it only to a model that takes one). The trained-
+    // character model takes none: the route refused such a run before this.
+    ...(!resolvedLora && data.referenceVideoUrls?.length ? { referenceVideoUrls: data.referenceVideoUrls } : {}),
   }
 
   return {

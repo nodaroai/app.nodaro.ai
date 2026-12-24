@@ -1,9 +1,10 @@
 import { SEED_AUDIO_LIMITS, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import { imageReferenceLimit, requestImageLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
 import { nodeIsMasked } from "@nodaro/shared/workflow"
-import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS, imageVideoReferenceLimit } from "@nodaro/shared/model-catalog"
 import { isAnalyzablePicker } from "@nodaro/prompts/picker-catalogs"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
+import { imageRunModels } from "@/lib/image-video-reference-text"
 import {
   PROVIDERS_WITH_END_FRAME,
   PROVIDERS_WITH_REFERENCES,
@@ -35,6 +36,13 @@ export interface HandleConnectionCounts {
   /** Whether the node carries a mask, painted or wired (`nodeIsMasked`, which
    *  needs the edges). Absent = only a painted mask (`data.maskUrl`) counts. */
   readonly masked?: boolean
+  /** Modify Image's image input: the images its run sends beyond one per row
+   *  wired into that input — the node's own reference image, its attached
+   *  characters and images, and the extra images a wired Character or
+   *  Location adds — read from the run's own request
+   *  (`modifyImageSentImages` minus the rows, which needs the graph). Absent =
+   *  only the node's attached images and reference image count. */
+  readonly imagesBesideRows?: number
 }
 
 /** Which of the node's start / end frame handles are wired. */
@@ -194,13 +202,37 @@ export function getHandleConnectionLimit(
     }
   }
 
+  // Generate Image's and Modify Image's video reference: one video, on Nano
+  // Banana 3 only (its catalog `videoReference`, decided 2026-12-23), and none
+  // beside a mask on Modify Image. A run past the limit — a wired video on a
+  // model that takes none, a second video, a video beside a mask — is refused
+  // before anything is held, never sent without it: the popover says so. Every
+  // model of a multi-model run must take it.
+  if ((node.type === "generate-image" || node.type === "modify-image") && handleId === "videoReference") {
+    const data = node.data as { provider?: string } | undefined
+    const fallback = node.type === "generate-image" ? IMAGE_MODEL_ROLE_DEFAULTS.general : IMAGE_MODEL_ROLE_DEFAULTS.edit
+    // The run's own list (`imageRunModels`, as execute-node asks the rule).
+    const providers = imageRunModels(node.data as Record<string, unknown> | undefined, data?.provider || fallback)
+    const masked = node.type === "modify-image" && (counts?.masked ?? nodeIsMasked(node.id, node.data as Record<string, unknown>, []))
+    const limit = Math.min(...providers.map((p) => imageVideoReferenceLimit(p, { masked })))
+    return {
+      limit,
+      providerLabel: providers.length > 1 ? "selected models" : catalogModelLabel(providers[0]),
+      isMultiProviderMin: providers.length > 1,
+      overflowRefused: true,
+    }
+  }
+
   // Modify Image's `image` input carries the photo and its references. A model
   // that takes fewer images with its own mask (its catalog `maskedEdit`: Nano
   // Banana 3, decided 2026-12-19) is held to that while the node carries a
   // mask, painted or wired: a masked run past it is refused before anything
   // is held. The number is the routes' own (`requestImageLimit`), less the
-  // images the node sends that do not come through this input (its attached
-  // images and its reference image), which count in the same total.
+  // images the run sends beyond one per wired row (`imagesBesideRows`, read
+  // from the run's own request), which count in the same total: the rows fit
+  // exactly when the request does. When one row sends several images (a
+  // wired Character or Location), the line falls after the row count that
+  // fits in total, not at the row whose images cross it.
   if (node.type === "modify-image" && handleId === "image") {
     const data = node.data as { provider?: string; extraRefs?: ReadonlyArray<{ url?: string }>; referenceImageUrl?: string } | undefined
     const provider = data?.provider
@@ -210,8 +242,9 @@ export function getHandleConnectionLimit(
     if (!masked || maskedLimit >= requestImageLimit(provider)) return null
     const attached = (data?.extraRefs ?? []).filter((r) => typeof r?.url === "string" && r.url.length > 0).length
     const manual = typeof data?.referenceImageUrl === "string" && data.referenceImageUrl.length > 0 ? 1 : 0
+    const beside = counts?.imagesBesideRows ?? attached + manual
     return {
-      limit: Math.max(0, maskedLimit - attached - manual),
+      limit: Math.max(0, maskedLimit - beside),
       providerLabel: catalogModelLabel(provider),
       isMultiProviderMin: false,
       overflowRefused: true,

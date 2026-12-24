@@ -1,7 +1,7 @@
 ---
 node_type: generate-image
-generated_at: 2026-11-30T22:28:21.336Z
-generated_from: 2ebd108060
+generated_at: 2026-12-23T13:00:42.084Z
+generated_from: 49fe023fe7
 ---
 
 # generate-image
@@ -10,7 +10,7 @@ generated_from: 2ebd108060
 **Type:** `generate-image`
 **Category:** ai
 **Credit cost:** `3-781` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `prompt`, `negative`, `references`, `assets`, `elements`, `look`, `settings`
+**Inputs (target handles):** `prompt`, `negative`, `references`, `videoReference`, `assets`, `elements`, `look`, `settings`
 **Outputs (source handles):** `image`
 
 **Required data fields:**
@@ -108,6 +108,7 @@ generated_from: 2ebd108060
 - `reference_image_urls`
 - `base_image_url`
 - `mask_url`
+- `reference_video_url`
 - `strength`
 - `guidance_scale`
 - `structured`

@@ -29,8 +29,10 @@ jobs:
   # loses ALL its triggers (schedule included) — exactly how the mirror
   # alerting step's mis-indented heredoc killed mirror-to-public.yml's nightly
   # run on 2026-07-13. actionlint fails the PR instead.
-  lint-workflows:
-    runs-on: ubuntu-latest
+  # One job with the identity scan below (decided 2026-12-23): two short jobs
+  # were two billed minutes, or two places in the home queue.
+  check-identities:
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') || github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main') && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     # Repo-guard: run on the repos we own, never on a downstream fork.
     # Both jobs enforce OUR conventions — the author-email allowlist and our
     # gitleaks config — so on a fork they fail every PR for reasons the fork
@@ -42,26 +44,19 @@ jobs:
     if: github.repository_owner == 'nodaroai'
     steps:
       - uses: actions/checkout@v4
+        # Every commit, but no more: the scan reads authors and actionlint the
+        # workflows, and a full clone takes minutes on a home line.
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout: .github
       - name: actionlint
         run: |
           set -euo pipefail
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
-  check-identities:
-    runs-on: ubuntu-latest
-    # Repo-guard: run on the repos we own, never on a downstream fork.
-    # Both jobs enforce OUR conventions — the author-email allowlist and our
-    # gitleaks config — so on a fork they fail every PR for reasons the fork
-    # cannot fix, which is why the SAI fork deleted these two files outright.
-    # Deleting an upstream workflow is a permanent merge conflict; skipping on
-    # a fork costs nothing and lets a fork keep .github/workflows/ untouched.
-    # `repository_owner` rather than a repo name: this file is mirrored to the
-    # public repo, and both should run it.
-    if: github.repository_owner == 'nodaroai'
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
       - name: scan commit identities against the allowlist
+        if: ${{ !cancelled() }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}

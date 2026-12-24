@@ -1,5 +1,8 @@
 import { tx, type MessageKey } from "@/lib/i18n"
 import type { EditPlanSourceIssue } from "@nodaro/shared/edl"
+import { imageVideoReferenceProblem } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
+import { imageVideoReferenceProblemText } from "@/lib/image-video-reference-text"
 
 /**
  * `Node "<label>": <message>` in the interface language — the one shape every
@@ -42,4 +45,22 @@ export function editPlanIssueText(issue: EditPlanSourceIssue, labelOf: (sourceId
     case "transcript-off-clock":
       return tx("nodeRun.editPlanTranscriptOffClock", { source: labelOf(issue.sourceId), master: labelOf(issue.masterId), offset: issue.offsetMs })
   }
+}
+
+/**
+ * Why a Generate Image / Modify Image Run cannot use the video wired into its
+ * Video Reference input (decided 2026-12-23), in the interface language, or
+ * undefined when it can (or none is wired). The route's own rule
+ * (`imageVideoReferenceProblem`), checked before anything is sent so a run on
+ * several models is refused whole rather than model by model.
+ */
+export function videoReferenceRunError(
+  label: string | undefined,
+  args: { readonly models: readonly (string | undefined)[]; readonly videoUrls: readonly string[] | undefined; readonly masked?: boolean },
+): string | undefined {
+  const models = [...new Set(args.models.filter((m): m is string => typeof m === "string" && m.length > 0))]
+  const problem = imageVideoReferenceProblem({ models, videoUrls: args.videoUrls ?? [], masked: args.masked })
+  if (!problem) return undefined
+  const text = imageVideoReferenceProblemText(problem, { multi: models.length > 1, label: (m) => catalogModelLabel(m) })
+  return text ? nodeRunError(label, text.key, text.vars) : nodeRunText(label, problem.message)
 }

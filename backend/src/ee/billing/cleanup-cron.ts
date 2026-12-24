@@ -47,7 +47,8 @@ import { RUN_RELEASE_SWEEP, sweepRunReleases } from "../../lib/run-release.js"
  *   sweepEditPlanTmp and sweepEditorFramesTmp, the editor agent's day-old frames)
  * - sweepAbandonedCopilotWorkflows: every hour at :45 (#904)
  * - sweepEndedJobsStoredObjects: every hour at :50 (ended jobs' kept originals)
- * - returnStaleUploadReservations: daily at 04:50 UTC (large uploads' old storage reservations)
+ * - releaseUnfinishedUploads: hourly at :40 (large uploads' unfinished files, once their upload can no longer complete)
+ * - returnStaleUploadReservations: daily at 04:50 UTC (old storage reservations)
  * - sendStorageWarnings:        daily at 09:00 UTC
  *
  * All jobs are idempotent and wrapped in try/catch to prevent server crashes.
@@ -291,8 +292,35 @@ export function startCleanupCron(): void {
     }
   })
 
-  // Large uploads' storage reservations (migration 983) -- daily at 04:50 UTC:
-  // a reservation older than two days is removed, and one never recorded gives
+  // Large uploads' unfinished files (migration 988) -- hourly at :40.
+  // Storage reserved for a completion that stopped before recording its file
+  // (reserved longer ago than an upload token lives, plus an hour: no
+  // completion of it can start any more), and releases that stopped: each
+  // file is deleted (only while it carries its upload's tag), then its
+  // storage given back (lib/large-upload-release.ts). One database call when
+  // there is nothing to do.
+  cron.schedule("40 * * * *", async () => {
+    try {
+      const { releaseUnfinishedUploads } = await import("../../lib/large-upload-release.js")
+      let released = 0
+      let failed = 0
+      // Short batches (each one database call that locks the accounts it takes, in one order), as many in a run.
+      const BATCH = 100
+      for (let i = 0; i < 40; i++) {
+        const batch = await releaseUnfinishedUploads(console, BATCH)
+        if (batch === null) break
+        released += batch.released
+        failed += batch.failed
+        if (batch.released + batch.failed < BATCH) break
+      }
+      if (released > 0 || failed > 0) console.info(`[cron] Unfinished uploads released: ${released}, left for the next run: ${failed}`)
+    } catch (err) {
+      console.error("[cron] Unfinished upload release failed:", err)
+    }
+  })
+
+  // Large uploads' storage reservations (migrations 983, 988) -- daily at 04:50 UTC.
+  // A reservation older than two days is removed, and one never recorded gives
   // its bytes back. Bounded batches, at most 20 a run.
   cron.schedule("50 4 * * *", async () => {
     try {

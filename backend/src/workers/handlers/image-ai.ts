@@ -16,7 +16,7 @@ import { supabase } from "../../lib/supabase.js"
 import { IMAGE_MASK_MODE, T2I_TO_I2I_VARIANT, TASK_CHAINED_EDIT_PROVIDERS, type ImageGenProvider } from "@nodaro/shared/models"
 import { describeMaskRegion } from "@nodaro/shared/media"
 import { NANO_BANANA_3_UPSCALE_MODEL_ID, NODARO_IMAGE_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution, resolveTopazUpscale } from "@nodaro/shared/credits"
-import { defaultImageModel, defaultOutputFormatOf, isKlingImage4 } from "@nodaro/shared/model-catalog"
+import { defaultImageModel, defaultOutputFormatOf, imageVideoReferenceLimit, isKlingImage4 } from "@nodaro/shared/model-catalog"
 import { EDIT_IMAGE_DEFAULT_PROVIDER, generateImageModelOf } from "./default-models.js"
 import { compositeInpaint, maskBoundingBoxFromUrl, imageDimensions, pasteSourceOutsideMask } from "../../services/inpaint/composite.js"
 
@@ -53,11 +53,29 @@ export function outputFormatParams(levers: {
   }
 }
 
+/**
+ * The model's `video_url`: the one video a run sends as a reference (decided
+ * 2026-12-23), only to a model whose catalog entry takes one, and never beside
+ * the model's own mask where it refuses both. Every path that starts a run
+ * refuses such a request before anything is held; one that reaches here anyway
+ * fails (and is refunded) rather than run without the video it was given.
+ */
+export function videoReferenceParams(model: string, referenceVideoUrls: readonly string[] | undefined, opts: { readonly masked?: boolean } = {}): Record<string, unknown> {
+  const urls = (referenceVideoUrls ?? []).filter((u) => typeof u === "string" && u.length > 0)
+  if (urls.length === 0) return {}
+  if (urls.length > imageVideoReferenceLimit(model, opts)) {
+    throw new Error(`${model} cannot take ${urls.length === 1 ? "this video reference" : `${urls.length} video references`}${opts.masked ? " beside its mask" : ""}; nothing was sent.`)
+  }
+  return { video_url: urls[0] }
+}
+
 const handleGenerateImage: HandlerFn = async function handleGenerateImage(job, ctx) {
-  const { prompt, referenceImageUrls, provider, model, aspectRatio, resolution, quality, background, outputFormat, gifFrames, gifFrameDurationMs, svgLevel, imageSetCount, imageSubjects, negativePrompt, seed, renderingSpeed, styleType, expandPrompt, extraParams: upstreamExtras, baseImageUrl, maskUrl, strength, guidanceScale } = job.data as {
+  const { prompt, referenceImageUrls, provider, model, aspectRatio, resolution, quality, background, outputFormat, gifFrames, gifFrameDurationMs, svgLevel, imageSetCount, imageSubjects, negativePrompt, seed, renderingSpeed, styleType, expandPrompt, extraParams: upstreamExtras, baseImageUrl, maskUrl, strength, guidanceScale, referenceVideoUrls } = job.data as {
     jobId: string
     prompt: string
     referenceImageUrls?: string[]
+    /** The one video the model reads as a reference (Nano Banana 3), sent as its `video_url`. */
+    referenceVideoUrls?: string[]
     provider?: string
     /** Synthetic model id (e.g. "flux-lora-character") when the orchestrator
      *  or single-node route swaps to an internal-only model. The router's
@@ -132,6 +150,8 @@ const handleGenerateImage: HandlerFn = async function handleGenerateImage(job, c
     ...(expandPrompt != null && { expand_prompt: expandPrompt }),
     ...(strength != null && { strength }),
     ...(guidanceScale != null && { guidance_scale: guidanceScale }),
+    // Generate Image's inpaint is a composite: the model is never sent a mask, so a video goes beside one.
+    ...videoReferenceParams(effectiveModel, referenceVideoUrls),
   }
   const hasExtraParams = Object.keys(extraParams).length > 0
   await setJobProgress(job, ctx.jobId, 10)
@@ -362,10 +382,12 @@ const handleEditImage: HandlerFn = async function handleEditImage(job, ctx) {
 }
 
 const handleImageToImage: HandlerFn = async function handleImageToImage(job, ctx) {
-  const { imageUrl, referenceImageUrls, prompt, provider, resolution, quality, background, outputFormat, gifFrames, gifFrameDurationMs, svgLevel, strength, aspectRatio, negativePrompt, seed, renderingSpeed, guidanceScale, maskUrl, attachToCharacterId, attachToColumn, attachName, description, realLifeRefs } = job.data as {
+  const { imageUrl, referenceImageUrls, prompt, provider, resolution, quality, background, outputFormat, gifFrames, gifFrameDurationMs, svgLevel, strength, aspectRatio, negativePrompt, seed, renderingSpeed, guidanceScale, maskUrl, referenceVideoUrls, attachToCharacterId, attachToColumn, attachName, description, realLifeRefs } = job.data as {
     jobId: string
     imageUrl: string
     referenceImageUrls?: string[]
+    /** The one video the model reads as a reference (Nano Banana 3), sent as its `video_url`. */
+    referenceVideoUrls?: string[]
     prompt: string
     provider?: string
     resolution?: string
@@ -415,6 +437,7 @@ const handleImageToImage: HandlerFn = async function handleImageToImage(job, ctx
     ...(renderingSpeed && { rendering_speed: renderingSpeed }),
     ...(guidanceScale != null && { guidance_scale: guidanceScale }),
     ...(maskUrl && { mask_url: maskUrl }),
+    ...videoReferenceParams(resolvedProvider, referenceVideoUrls, { masked: !!maskUrl }),
   }
   const hasExtraParams = Object.keys(extraParams).length > 0
   await setJobProgress(job, ctx.jobId, 10)

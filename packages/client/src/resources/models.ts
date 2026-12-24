@@ -101,6 +101,16 @@ export interface ModelSummary {
    * server); `"auto"`, the default, is never listed.
    */
   referenceTaskTypes?: Array<"reference" | "edit" | "extend">
+  /**
+   * The video an image model takes as a reference beside its prompt and input
+   * images (`nano-banana-3`): at most `maxVideos` (sent as
+   * `referenceVideoUrls`), each an MP4, MOV or WebM file (`formats`) of up to
+   * `maxBytes` and `maxSec` seconds that records its length; `noMask: true`
+   * when the model takes none beside its own mask. A run it cannot use is
+   * refused before anything is charged. Absent on a model that takes no video
+   * (and on an older server).
+   */
+  videoReference?: { maxVideos: number; maxBytes: number; maxSec: number; formats: Array<"mp4" | "mov" | "webm">; noMask?: true }
   /** Compact per-model prompting tips (present when a doctrine exists). */
   promptTips?: string[]
   /** TRUE only when a sourced per-family prompt doctrine exists for this

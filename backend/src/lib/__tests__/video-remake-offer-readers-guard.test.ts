@@ -32,6 +32,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // The reader, and the rules it reads.
   "lib/cast-swap-engines.ts": "THE offer reader",
   "lib/video-remake-offer.ts": "the offer rule record, typed over every engine and choice id",
+  "lib/video-remake-tools-shown.ts": "what Tools shows of what the reader answers; never decides what is offered",
   // Surfaces that offer: each through the reader.
   "ee/routes/cast-swap-style-choice.ts": `${OFFER}: every map of the answer, and its choices, hold only what is offered here`,
   "lib/mcp/tools/cast-swap.ts": `${OFFER}: the argument takes every id (the generated docs are built without an engine package); the texts name, and the call admits, only what is offered`,

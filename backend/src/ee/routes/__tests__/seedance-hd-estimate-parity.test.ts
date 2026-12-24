@@ -19,6 +19,22 @@ import Fastify, { type FastifyInstance } from "fastify"
  */
 
 const resolver = vi.hoisted(() => ({ result: {} as Record<string, unknown> }))
+// A route's refusal of the draft's finish, armed by one case (decided 2026-12-23); else the real answer.
+const routed = vi.hoisted(() => ({ refusal: null as null | (() => Error) }))
+vi.mock("@/ee/billing/video-route-admission.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/ee/billing/video-route-admission.js")>()
+  return {
+    ...real,
+    routedFinalizeCredits: async (...args: Parameters<typeof real.routedFinalizeCredits>) => {
+      if (routed.refusal) throw routed.refusal()
+      return real.routedFinalizeCredits(...args)
+    },
+    admitRoutedVideo: async (...args: Parameters<typeof real.admitRoutedVideo>) => {
+      if (routed.refusal) throw routed.refusal()
+      return real.admitRoutedVideo(...args)
+    },
+  }
+})
 const db = vi.hoisted(() => ({
   modelPricing: new Map<string, number>(),
   jobRow: null as Record<string, unknown> | null,
@@ -137,6 +153,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { await app.close() })
 beforeEach(() => {
+  routed.refusal = null
   db.jobRow = null
   db.reserved = []
   db.modelPricing = new Map()
@@ -202,5 +219,23 @@ describe("estimate == reservation", () => {
       ...PLAN, outputSec: 6, hasRefVideo: true, refVideoDurationsSec: [null], creditId: "seedance-2-5-hd:6s-ref",
     })
     expect(reserved).toBe(quoted)
+  })
+})
+
+describe("a 4K finish of a route draft longer than the route finishes at 4K (decided 2026-12-23)", () => {
+  it("the estimate, the quote and the run give the same refusal and sentence, naming the longest draft; nothing held", async () => {
+    const { draftFinishTooLongRefusal } = await import("../../../lib/video-route-refusal.js")
+    routed.refusal = () => draftFinishTooLongRefusal("seedance-2-5-hd:12s:4k", "4k", 10)
+    resolver.result = { ...PLAN, draftTaskId: "alt:route-task-1", outputSec: 12, creditId: "seedance-2-5-hd:12s:4k", resolution: "4k" }
+    const params = { provider: "seedance-2-5-hd", taskId: "alt:route-task-1", targetResolution: "4k" }
+    const estimate = await app.inject({ method: "POST", url: "/v1/credits/seedance-hd-estimate", payload: { taskId: "alt:route-task-1", targetResolution: "4k" } })
+    const quote = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "video-upscale", params } })
+    const run = await app.inject({ method: "POST", url: "/v1/video-upscale", payload: params })
+    const body = { error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: "A 4K finish is offered for drafts up to 10 seconds. Pick 1080p.", identifier: "seedance-2-5-hd:12s:4k", choice: { setting: "resolution", value: "4k" }, maxDraftSec: 10 } }
+    for (const [name, res] of [["estimate", estimate], ["quote", quote], ["run", run]] as const) {
+      expect(res.statusCode, `${name}: ${res.body}`).toBe(422)
+      expect(res.json(), name).toEqual(body)
+    }
+    expect(db.reserved).toEqual([])
   })
 })

@@ -106,6 +106,17 @@ export interface ImageToImageParams extends GenerationSessionParams {
    * For a mask on any image model, see `GenerateImageParams.maskUrl`.
    */
   maskUrl?: string
+  /**
+   * One video the model reads as a reference beside the prompt and images, on
+   * the models whose `videoReference` (from `models.list`) says so
+   * (`nano-banana-3`): an MP4, MOV or WebM file of up to 100 MB and 10 minutes
+   * that records its length, as a public http(s) URL to the file itself. A
+   * YouTube or other page link is refused: give its video through the Video
+   * URL node or as an uploaded file. Refused with `400` before anything is
+   * charged on a model that takes no video, beside `maskUrl`, with more than
+   * one video, or for a file it cannot use. Costs nothing extra.
+   */
+  referenceVideoUrls?: string[]
   /** Character Studio: the asset's one-line description (up to 1,000 characters); drafted for you when omitted on the studio path. */
   description?: string
   /** Character Studio: real-life reference photos, up to 5. Used on the studio path only. */

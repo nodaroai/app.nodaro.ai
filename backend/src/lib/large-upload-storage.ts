@@ -123,15 +123,41 @@ export async function largeUploadOrigin(): Promise<string | null> {
   // Signed exactly as a real part is (the same function), for a one-byte part of no upload: only its origin is kept.
   partOrigin ??= presignLargeUploadParts("origin", "origin", 1, LARGE_UPLOAD_MIN_PART_BYTES, undefined, 1).then(([signed]) => new URL(signed!).origin)
   try {
-    return await partOrigin
+    knownPartOrigin = await partOrigin
+    return knownPartOrigin
   } catch {
     partOrigin = undefined
     return null
   }
 }
 
-/** Open a multipart upload for `key`; answers its upload id. */
-export async function createLargeUpload(key: string, mimeType: string): Promise<string> {
+/** {@link largeUploadOrigin}'s answer once it has been read. */
+let knownPartOrigin: string | undefined
+
+/**
+ * {@link largeUploadOrigin} for a caller that cannot wait (a widget's
+ * Content-Security-Policy, declared while an MCP session registers): the
+ * origin once it has been read, null before that (the read is started then)
+ * and while the lane is closed. The upload-link routes read it when they
+ * register, at boot.
+ */
+export function largeUploadOriginNow(): string | null {
+  if (!largeUploadLaneOpen()) return null
+  if (knownPartOrigin === undefined) {
+    void largeUploadOrigin()
+    return null
+  }
+  return knownPartOrigin
+}
+
+/** The object metadata entry that names which upload joined the object (`x-amz-meta-upload-tag`). */
+const UPLOAD_TAG_METADATA = "upload-tag"
+
+/**
+ * Open a multipart upload for `key`; answers its upload id. `tag` (a random id the upload's token carries) is
+ * written into the joined object's metadata, so a completion can tell its own join from another file at the same key.
+ */
+export async function createLargeUpload(key: string, mimeType: string, tag?: string): Promise<string> {
   assertLargeUploadLaneOpen()
   const res = await s3.send(
     new CreateMultipartUploadCommand(withObjectAcl({
@@ -139,6 +165,7 @@ export async function createLargeUpload(key: string, mimeType: string): Promise<
       Key: key,
       ContentType: mimeType,
       CacheControl: "public, max-age=31536000, immutable",
+      ...(tag ? { Metadata: { [UPLOAD_TAG_METADATA]: tag } } : {}),
     })),
   )
   if (!res.UploadId) throw new Error("Storage opened no multipart upload")
@@ -239,6 +266,12 @@ export async function completeLargeUpload(key: string, uploadId: string, parts: 
 export async function largeUploadObjectSize(key: string): Promise<number | undefined> {
   const res = await s3.send(new HeadObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key }))
   return res.ContentLength
+}
+
+/** The finished object's byte size and the upload tag it was joined with (none: not joined by a tagged upload). */
+export async function largeUploadObjectFacts(key: string): Promise<{ readonly sizeBytes: number | undefined; readonly tag: string | null }> {
+  const res = await s3.send(new HeadObjectCommand({ Bucket: config.R2_BUCKET_NAME, Key: key }))
+  return { sizeBytes: res.ContentLength, tag: res.Metadata?.[UPLOAD_TAG_METADATA] ?? null }
 }
 
 /**

@@ -166,6 +166,10 @@ export function projectModel(entry: ModelCatalogEntry, prices: ChargedPrices, op
   // What a request's reference media can be declared to be for (Seedance 2.5:
   // `reference`, `edit`, `extend`); absent on a model that takes no declaration.
   if (m.referenceTaskTypes?.length) out.referenceTaskTypes = [...m.referenceTaskTypes]
+  // The one video an image model takes as a reference (Nano Banana 3): how
+  // many, the largest and longest file, its containers, and whether it is
+  // refused beside the model's own mask. A copy, in the catalog's shape.
+  if (m.videoReference) out.videoReference = { ...m.videoReference, formats: [...m.videoReference.formats] }
   const promptTips = getPromptTips(m.id)
   if (promptTips.length) out.promptTips = promptTips
   // Truth flag for optimizer badges ("vendor doctrine · real rewrite"):

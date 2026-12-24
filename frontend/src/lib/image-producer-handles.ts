@@ -62,7 +62,10 @@ export function isValidEditImageConnection(
 // Inputs: image, mask (conditional on provider — predicate accepts it
 // unconditionally so a connection saved with a mask-supporting provider
 // stays valid if the user later switches providers; the config panel
-// hides the pip via supportsMask). Source: image (renamed from `out`).
+// hides the pip via supportsMask). videoReference: one video the model reads
+// as a reference (Nano Banana 3, decided 2026-12-23) — accepted on every model
+// so a saved wire stays valid; a run that cannot use it is refused before
+// anything is held. Source: image (renamed from `out`).
 export function isValidModifyImageConnection(
   targetHandleId: string,
   sourceType: string,
@@ -73,6 +76,8 @@ export function isValidModifyImageConnection(
       return ACCEPTS_IMAGE_OR_DYN(sourceType)
     case "mask":
       return ACCEPTS_IMAGE_OR_DYN(sourceType)
+    case "videoReference":
+      return ACCEPTS_VIDEO_OR_DYN(sourceType)
     case "cinematography":
       return ACCEPTS_CINEMATOGRAPHY(sourceType, isVisualPicker)
     default:
@@ -262,7 +267,7 @@ export function isValidImageToTextConnection(
 
 export const IMAGE_PRODUCER_HANDLE_LABELS: Record<string, Record<string, string>> = {
   "edit-image":        { image: "Image", mask: "Mask", cinematography: "Cinematography" },
-  "modify-image":      { image: "Image", mask: "Mask", cinematography: "Cinematography" },
+  "modify-image":      { image: "Image", mask: "Mask", videoReference: "Video Reference", cinematography: "Cinematography" },
   "image-to-image":    { image: "Image", mask: "Mask", cinematography: "Cinematography" },
   "generate-mask":     { image: "Image" },
   "paint-mask":        { image: "Image", mask: "Mask seed" },

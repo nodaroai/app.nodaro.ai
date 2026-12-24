@@ -27,6 +27,7 @@ import { getExtensionFromMime, refundStorage } from "../utils/file-validation.js
 import { uploadKindFromMime } from "./upload-policy.js"
 import { findUploadedMedia, putUploadObject, recordUploadedMedia, reserveUploadStorage, sanitizeUploadFilename } from "./upload-media.js"
 import { deleteKeyRecordingFailure } from "./storage-delete.js"
+import { sentMetadata, type SentFile } from "./upload-idempotency.js"
 import type { TokenPayload } from "../routes/upload-proxy.js"
 
 /** `assets.source_detail`'s cap (lib/job-source.ts). */
@@ -45,6 +46,13 @@ export interface TokenUploadInput {
   mime: string
   /** The file's own name, when the lane has one (the handoff form). */
   filename?: string
+  /**
+   * What the request sent (before any conversion), when the lane knows it:
+   * kept on the record (`sent_size_bytes`, `sent_sha256`), so a retry of the
+   * same file whose first answer was lost can be told from another file
+   * (routes/upload-handoff.ts) by its bytes, not only its size.
+   */
+  sent?: SentFile
   /** Gives the link back (its single-use claim): called when the file does not fit. */
   releaseClaim: () => Promise<void>
   log: { error: (obj: unknown, msg: string) => void }
@@ -135,6 +143,7 @@ export async function storeTokenUpload(input: TokenUploadInput): Promise<TokenUp
     thumbStem: payload.key.replace(/\.[^./]+$/, ""),
     ext,
     sourceColumns: { source: "mcp", source_detail: payload.client ? payload.client.slice(0, SOURCE_DETAIL_MAX) : null },
+    ...(input.sent ? { recordMetadata: sentMetadata(input.sent) } : {}),
   })
   if (recorded.duplicate) await refundStorage(userId, buffer.length)
   if (recorded.assetId === null) {

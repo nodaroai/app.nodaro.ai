@@ -97,11 +97,13 @@ const WIDGETS = [
   "ui://nodaro/widget/v6/workflow",
   "ui://nodaro/widget/v6/upload-image",
   "ui://nodaro/widget/v7/upload-image",
+  "ui://nodaro/widget/v8/upload-image",
 ]
 
-/** The random parts of an upload link: the signed token, and the key's uuid. */
+/** The random parts of an upload link: the signed token (in the fragment, or in the path), and the key's uuid. */
 function maskUploads(text: string): string {
   return text
+    .replace(/\/v1\/upload-page\/(image|audio|video)#[A-Za-z0-9._-]+/g, "/v1/upload-page/$1#<signed token>")
     .replace(/\/v1\/(upload-proxy|upload-page)\/[A-Za-z0-9._-]+/g, "/v1/$1/<signed token>")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>")
 }

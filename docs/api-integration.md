@@ -1209,6 +1209,31 @@ changed:
     alternate route. Until this release a `maskUrl` sent with `nano-banana-3`
     was ignored, so a saved node or API call that already sends one now runs
     as a masked edit, with these rules.
+- **`referenceVideoUrls`** on `/v1/generate-image` and `/v1/image-to-image`:
+  one public link to a video file the model reads as a reference, on the
+  models whose `GET /v1/models` entry carries `videoReference` (today
+  `nano-banana-3` only), beside reference images or alone. The file must be an
+  MP4, MOV or WebM video of up to 10 minutes and 100 MB whose file records its
+  length (a YouTube or other video site's page is not a file: the Video URL
+  node saves such a video as one, or upload it). The video costs nothing
+  extra. Before anything is reserved the server checks what the request
+  states, then reads the file once, and answers with a message saying why
+  when the request cannot use it. A `400`:
+  `video_reference_not_supported` (the model, or with `models` any of them,
+  takes no video; this comes first, whatever else is wrong),
+  `too_many_video_references` (more than one link),
+  `video_reference_with_mask` (a `maskUrl` beside it on
+  `/v1/image-to-image`), `video_reference_page_link`,
+  `invalid_video_reference_url` (not a public http(s) link),
+  `media_link_bad_host` (a host that does not exist or is not public),
+  `media_link_not_a_file` (the link is not a media file),
+  `video_reference_format`, `video_reference_no_duration`,
+  `video_reference_too_long`, `video_reference_too_large`,
+  `video_reference_no_picture` or `video_reference_unreadable` (the file could
+  not be read). A `503` that is worth retrying when the file could not be read
+  just now: `source_unreachable`, `probe_timeout` or `probe_unavailable`. A
+  request with a video always runs on the model's default provider. A workflow
+  run checks the same before the node's credits are held.
 - The per-model option lists are in `GET /v1/models`; a workflow saved through
   the API or MCP is corrected the same way at write time — except `auto` on a
   generate-image, image-to-image, modify-image or edit-image node, which is
@@ -2221,7 +2246,7 @@ All errors share the same shape:
 | 409 | `batch_in_progress` | — | A batch route (an [image batch](#4g-several-images-in-one-call-count-models); `/v1/generate-character`, `/v1/generate-creature`, `/v1/generate-location` and `/v1/generate-object` with `count` 2 or more; `/v1/video-sfx` with `versions` 2 or more) received a second request with the same `Idempotency-Key` while another request is still creating the batch's jobs (or took the batch over from this one). Nothing more was created or charged by this request. Retry it shortly: it returns the same jobs. |
 | 422 | `idempotency_key_reused` | — | A batch route's `Idempotency-Key` already belongs to a different request: another route's jobs, or the same route's jobs for a different body while any still waits. Nothing is created, charged or queued. Send the same request again, or use a new key. (Use-case runs answer the same situation as a `409`, above.) |
 | 422 | `job_blocked` | — | A job policy or content guard registered by this deployment refused the generation before it ran. `message` is user-facing text written by the deployment's policy (or by the platform, when the policy supplies none) — show it as-is. No job was created and nothing was charged. The platform does not retry a refused request; whether the same request would be judged differently is the deployment's policy's business. Only occurs on deployments that register a job policy — see [deployment.md](./deployment.md#surface-profile-nodaro_surface_profile). Two bookkeeping inserts are the honest exception: the Suno voice-persona ownership rows and the connected-cloud LLM mirror row treat a block as best-effort — the operation proceeds and its row is simply not recorded — so a policy blocking one of those neither stops the call nor reaches you as a 422. |
-| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now), `choice_not_offered` (a setting of the request is one the model is not offered right now: the answer names it in `choice`, `{ "setting": "resolution", "value": "1080p" }`, and `message` says which and to pick another; the model's `GET /v1/models` lists and `models.hiddenChoices` of `GET /v1/surface/availability` leave it out, and a workflow or app run that holds it is refused before its first node runs), `setting_not_offered` (a model that only a route of this deployment runs cannot take a setting you chose, for example web search on: the answer names it in `setting`, as `message` does; change it, turn it off, or pick another model), `step_not_offered` (a model that only a route of this deployment runs cannot be used for this kind of step, for example a lip sync, an extend, an edit, a Generate Video Pro run or a character's picture: pick another model) or `other` (try another model or setting). `setting_not_offered` and `step_not_offered`, like the others, are answered by the run route, by `POST /v1/quote` and by every estimate, and a workflow or app run with such a node is refused before its first node runs. `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. So do the other estimates of a workflow with such a node — `POST /v1/component/estimate-credits`, `POST /v1/workflows/:id/render-final/estimate` and each use-case node's `…/estimate` — the checks a run makes before it starts: a run of named nodes that continues an execution (a Render final, a continue-from-failed), an app run's Retry (`POST /v1/app/:slug/runs/:runId/resume`, its `dryRun` quote included) and a use-case node's run and continue; and a publish (`POST /v1/apps/publish`, `POST /v1/templates/publish`) whose saved settings are refused, or a component's or template's whose user can make a refused choice. An app publish leaves such a choice out instead (see the listed range under [Public API endpoints](#3-public-api-endpoints)), and a run of the app that makes it (its run, Retry, Retry quote or Render final) is refused with this code and the `reason` the route gave at publish. Nothing is created, held or written. `GET /v1/present/:token` and `GET /v1/api/schema` describe the workflow anyway, without its price (see [A model with no price yet](#a-model-with-no-price-yet-llm_model_unpriced)). Retrying the same request does not help: change the setting, the input or the model. |
+| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now), `choice_not_offered` (a setting of the request is one the model is not offered right now: the answer names it in `choice`, `{ "setting": "resolution", "value": "1080p" }`, and `message` says which and to pick another; the model's `GET /v1/models` lists and `models.hiddenChoices` of `GET /v1/surface/availability` leave it out, and a workflow or app run that holds it is refused before its first node runs. A 4K finish of a Seedance 2.5 draft longer than this deployment finishes at 4K is refused this way too, naming `{ "setting": "resolution", "value": "4k" }`, with `maxDraftSec`, the longest draft in whole seconds that is finished at 4K, and a `message` that names it, for example "A 4K finish is offered for drafts up to 10 seconds. Pick 1080p." The run, `POST /v1/quote`, `POST /v1/credits/seedance-hd-estimate` and the finish's node in a workflow, when it runs, give this answer. An estimate of a whole workflow, and the check before its run, do not name the length yet: they price such a finish as before, or refuse it without naming the length), `setting_not_offered` (a model that only a route of this deployment runs cannot take a setting you chose, for example web search on: the answer names it in `setting`, as `message` does; change it, turn it off, or pick another model), `step_not_offered` (a model that only a route of this deployment runs cannot be used for this kind of step, for example a lip sync, an extend, an edit, a Generate Video Pro run or a character's picture: pick another model) or `other` (try another model or setting). `setting_not_offered` and `step_not_offered`, like the others, are answered by the run route, by `POST /v1/quote` and by every estimate, and a workflow or app run with such a node is refused before its first node runs. `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. So do the other estimates of a workflow with such a node — `POST /v1/component/estimate-credits`, `POST /v1/workflows/:id/render-final/estimate` and each use-case node's `…/estimate` — the checks a run makes before it starts: a run of named nodes that continues an execution (a Render final, a continue-from-failed), an app run's Retry (`POST /v1/app/:slug/runs/:runId/resume`, its `dryRun` quote included) and a use-case node's run and continue; and a publish (`POST /v1/apps/publish`, `POST /v1/templates/publish`) whose saved settings are refused, or a component's or template's whose user can make a refused choice. An app publish leaves such a choice out instead (see the listed range under [Public API endpoints](#3-public-api-endpoints)), and a run of the app that makes it (its run, Retry, Retry quote or Render final) is refused with this code and the `reason` the route gave at publish. Nothing is created, held or written. `GET /v1/present/:token` and `GET /v1/api/schema` describe the workflow anyway, without its price (see [A model with no price yet](#a-model-with-no-price-yet-llm_model_unpriced)). Retrying the same request does not help: change the setting, the input or the model. |
 | 409 | `large_upload_unavailable` | — | `POST /v1/uploads/large/start` (or `/complete`) on a deployment that checks every upload's bytes with an upload policy: the large-upload lane would bypass it, so it is closed there. Send the file with `POST /v1/upload` instead. See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
 | 422 | `media_too_long` | — | The file is longer than 30 minutes, the most media imported into the editor may be (`POST /v1/uploads/large/complete`, and `POST /v1/download-video` for a direct file whose header says so). A stored copy was removed and nothing was counted against storage. A direct file that turns out too long once downloaded fails the same way, on its progress stream. |
 | 422 | `media_too_large` | — | The file is over 10 GiB, the most a file imported into the editor may be (`POST /v1/uploads/large/start`, `POST /v1/download-video`). |
@@ -3248,6 +3273,7 @@ naming none lands on. Their capability sheets say so, with these fields
 |---|---|---|
 | `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2, 2.1 and 3 (`nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
 | `resolutionsByAspectRatio` | `{ [ratio]: string[] }` | The aspect ratios at which the model renders fewer sizes than `resolutions`, each with the sizes it renders there, spelled as in `resolutions`. A ratio not listed renders every entry of `resolutions`. A request for a size its ratio does not render runs, and is charged, at the largest size the ratio renders at or below it, and the response's `adjustments` say so ([4d](#4d-parameter-corrections-adjustments)). |
+| `videoReference` | `{ maxVideos, maxBytes, maxSec, formats, noMask? }` | An image model that reads a video as a reference (`referenceVideoUrls`): how many it takes, the largest file in bytes and the longest in seconds, the containers (`mp4`, `mov`, `webm`), and `noMask: true` when it takes no video beside a mask. Nano Banana 3: `{ "maxVideos": 1, "maxBytes": 100000000, "maxSec": 600, "formats": ["mp4", "mov", "webm"], "noMask": true }`. |
 | `transparentResolution` | string | The one size a transparent background (`background: "transparent"`) renders at. A transparent request at another size runs, and is charged, at this one, reported in `adjustments`. |
 | `backgroundOnlyAtTransparentResolution` | `true` | The model takes a background setting only at `transparentResolution`: at any other size none is sent, so `opaque` there renders as `auto` (reported in `adjustments`). |
 
@@ -3492,7 +3518,8 @@ No scopes required.
 | `models.deniedModes` | Modes of a model the deployment offers that it cannot run, each written `<model id>:<mode>`. Today the one it can list is `nodaro-video-upscale:transparent`, on a deployment that cannot run Nodaro Video Upscale's Transparent mode: there a request with no `mode` runs (and is priced) in Sharp, and an explicit `"mode": "transparent"` is refused with `503 provider_unavailable`. Empty where every mode runs. A server that predates the field omits it: read that as none. |
 | `models.ugcClipCeilingSec` | The longest clip, in seconds, that the video models this deployment renders [UGC Clip](./nodes/ai-video/ugc-clip.md) with can make. An estimate made before a run plans each UGC clip at this length: the step after it (Combine Videos, Trim, Loop, Video SFX, Video Depth and the other steps priced by their input's length) is quoted from it, as the server's own estimate and listed price are. It is present only where the deployment names those models. When it is absent, plan each clip at the longest clip any video model in `GET /v1/models` can make. A server that predates the field omits it. |
 | `models.hiddenChoices` | (Cloud edition only) Per model id, the values of each setting the model is not offered right now, for example `{ "<model id>": { "resolution": ["1080p"], "duration": ["15", "auto"], "sound": ["on"] } }`. Each value is text: a length is whole seconds or `auto`, `sound` is `on` or `off`, `aspectRatio` and `referenceTaskType` are the values a request sends, an `input` is `first-frame`, `last-frame`, `reference-image`, `reference-video`, `reference-audio` or `keyframes`, and a `mode` is a model mode (`t2v`, `i2v`, `v2v`, `extend`, `lip-sync`). Do not offer these values: a request that makes one is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the choice), never changed to another value. Present only where some model hides something: absent means every value is offered. |
-| `models.seedanceDraftFinish4k` | (Cloud edition only) `false` where a Seedance 2.5 draft made on this deployment cannot be finished at 4K: its drafts are made on the alternate route, and that route finishes them at 1080p only. Do not offer 4K for a `seedance-2-5-hd` finish then: such a finish is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the resolution) before anything is held. Absent everywhere else: the 4K finish is offered. |
+| `models.seedanceDraftFinish4k` | (Cloud edition only) `false` where a Seedance 2.5 draft made on this deployment cannot be finished at 4K: its drafts are made on the alternate route, and that route finishes them at 1080p only. Do not offer 4K for a `seedance-2-5-hd` finish of a draft the route made, or of one not made yet: such a finish is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the resolution) before anything is held. A draft the default provider made is still finished at 4K. Absent everywhere else: the 4K finish is offered. |
+| `models.seedanceDraftFinish4kMaxSec` | (Cloud edition only) Where this deployment's Seedance 2.5 drafts are made on the alternate route and that route finishes at 4K only drafts up to some length: that length, in whole seconds (for example `10`). A draft is counted in the seconds its finish is billed for: the length of its take less 0.25 s, rounded up, at most the length it was made at, from 4 to 30. Do not offer 4K for a `seedance-2-5-hd` finish of a longer draft the route made (a draft the default provider made is finished by that provider at any length): such a finish is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the resolution, with the same length as `maxDraftSec`) before anything is held. Absent where there is no such limit (and wherever `models.seedanceDraftFinish4k` is `false`). |
 | `models.routeTaskTypes` | Names, per model id, the task types the deployment's alternate route is switched on to take in this environment beyond those it always takes (for example `{ "<model id>": ["edit"] }`); present only where one is on. |
 | `webScrapeSources.denied` / `.hiddenFromUsers` | Web Scrape sources withdrawn with the node that governs them (the Instagram source follows the Instagram node), in the same two views. |
 | `worlds` | Every world of the shared site header — `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app` (the workflow editor) and `studio` — in the deployment's display order (`worlds.order` in its [surface profile](./deployment.md#keys-read-by-client-apps)). A newer server may add a world; handle an id you do not know. |
@@ -5519,7 +5546,7 @@ file size or checksum. Files uploaded before this change are not rewritten. A se
 **A file uploaded through the MCP upload tools is a Media file too.** The
 proxy PUT behind `prepare_*_upload` (`PUT /v1/upload-proxy/:token`) and the
 handoff page and widget behind `request_*_upload` (`POST
-/v1/upload-page/:token`) keep the file in the uploader's Media, as
+/v1/upload-page/send`) keep the file in the uploader's Media, as
 `POST /v1/upload` does: it is listed in their uploads (`GET /v1/library`),
 counts toward their storage, and gives that storage back when permanently
 deleted. Both answer
@@ -5551,6 +5578,120 @@ these refusals uses up the link. A refusal is answered at once, with
 `Connection: close`; what the client is still sending is then read and
 dropped for at most 4 MB or 5 seconds, after which the connection is cut, so
 a client should stop sending when it receives the answer.
+
+**The upload page's link and POST.** `request_*_upload` answers a link of
+the form `<base>/v1/upload-page/<kind>#<token>`. The token is in the
+address's fragment, which a browser never sends: `GET
+/v1/upload-page/image` (or `audio`, `video`) serves the page, whose script
+reads the token and posts the file as a multipart form to `POST
+/v1/upload-page/send` with the token in the `X-Upload-Link` header.
+The page sends no referrer (`Referrer-Policy: no-referrer`). The upload
+widgets' slots (`upload_*_widget`'s `uploads[].upload_url`) have the same
+form, and the widgets post the same way. A link or slot handed out before
+this form carries the token in the path (`/v1/upload-page/<token>`); its
+`GET` and `POST` keep working until it expires, one hour after it was made.
+A widget page a chat host kept from before this form posts to a new slot
+without its fragment (`POST /v1/upload-page/<kind>`) and is answered
+`410 widget_outdated` ("This upload widget is out of date. Ask the assistant
+to open the upload again."), before its body is read.
+
+A retry of the upload page's POST whose first answer was lost is answered
+with the file the link already stored, when it is the same file: a request
+to a used link whose declared length is the size the first upload sent (plus
+at most 1 KB of form) is read, and its bytes are compared with the digest the
+first upload recorded (as `POST /v1/upload` does with an `Idempotency-Key`).
+The same bytes get `200` with the same body and the header
+`Idempotent-Replayed: true`; nothing is stored or charged again. Another file,
+or a stored file recorded without a digest (one sent in parts), is
+`409 token_already_used`, as is any other request to a link with a recorded
+file. While large uploads go through the large-upload lane
+(`LARGE_UPLOAD_AUTO=on`), a link another request holds with no file recorded
+yet (its file still arriving, or a large upload being completed) is
+`409 upload_in_progress` (with `Retry-After`) instead, and
+`token_already_used` always means a file is stored; `503 upload_unavailable`
+(with `Retry-After`) when the server cannot tell. `PUT /v1/upload-proxy/:token`
+answers a taken token the same way. With the setting off, a taken link or token
+is `409 token_already_used`, as before the lane existed.
+
+**Large files through an upload link.** While the deployment sends large
+files through the large-upload lane on its own (`LARGE_UPLOAD_AUTO=on`;
+`large.thresholdBytes` in [the upload limits](#upload-limits)), the upload
+page and the upload widgets send a video or audio file over that threshold
+(or over its kind's direct limit, when that is lower) straight to storage in
+parts, through routes that take the link instead of a sign-in. Each takes a
+JSON body, so neither the link nor the upload's token is ever in an address:
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `POST /v1/upload-page/large/limits` | `{ link }` | What `GET /v1/uploads/limits` answers, and `link: { stored }`: whether the link already stored its file (left out when that cannot be read) |
+| `POST /v1/upload-page/large/start` | `{ link, filename, mimeType, sizeBytes }` | As `POST /v1/uploads/large/start`: `state: "open"` with `token`, `partSize`, `partUrls`, `received` |
+| `POST /v1/upload-page/large/parts` | `{ token }` | As `POST /v1/uploads/large/parts` |
+| `POST /v1/upload-page/large/complete` | `{ token }` | The link's own answer: `{ ok, url, bytes, mime, asset_id }` |
+| `POST /v1/upload-page/large/abort` | `{ token }` or `{ link }` | As `POST /v1/uploads/large/abort`. With `{ link }` (a Cancel pressed before the start answered), the link's open upload is given up; `{ aborted: false, state: "none" }` when it has none, `409 upload_in_progress` (and `Retry-After`) while a start is still opening it |
+
+The file is stored at the address and recorded under the Media id the link
+already announced. The link's kind decides what it takes (a video link a
+video, an audio link an audio file; an image link never takes this lane) and
+the checks are the lane's own: the types of the link's kind, up to 10 GB and
+30 minutes, the storage checked at start and reserved at completion, and the
+uploader's 12 open large uploads and 60 starts an hour (the uploader being
+the account that asked for the link). A start opens the link's one upload and
+marks the link used. A start sent again with the same file answers the same
+upload with the parts storage already holds (a reloaded page sends only the
+rest); one with another file replaces it, unless the open upload is being
+completed (`409 upload_completing`, and `Retry-After`): the replaced upload's
+completion is shut first, so it can no longer be joined. While that upload is open, a
+one-request POST takes the link over: the open upload is given up, and the
+POST's file is stored (one file, one record and one charge per link). Once a
+file is recorded, a start is `409 token_already_used` (a start carries no
+bytes, so it cannot be told to be the same file; `complete` asked again with
+the upload's token still answers the file). A start is refused with
+`409 upload_in_progress` (and `Retry-After`) while a one-request POST's body
+is arriving on the link, or holds it with no file recorded yet, and when
+another start changed the link's upload at the same moment. A start sent
+again with the same file resumes only an upload that still holds the link;
+otherwise it opens a new one in its place. An abort, and a completion refused for good (too
+long, unreadable), give the link back (never while a file is recorded for
+it); an aborted or replaced upload's completion is refused with
+`409 upload_ended` before anything is joined, as is a completion of any
+upload the link no longer belongs to; a repeated abort of it leaves the link
+(and its upload slot) with the upload that holds it now. When a completion
+joined an upload's parts and stopped before recording the file, the same
+file sent again (or `complete` with the upload's token) finishes it; a start
+with another file, an abort and a one-request POST release it first: the
+joined file is deleted and its storage given back once, then the start opens
+its upload, the abort gives the link back and the POST stores its file (the
+newest file sent to a link wins until one is recorded). Where it cannot be
+released (the server cannot reach storage or the database just then), the
+start and the POST are refused with `409 upload_unfinished` and the abort
+answers `{ aborted: false, state: "unfinished" }`, all leaving it as it is.
+When a completion cannot record the file and gives its storage back, it
+answers `409 upload_link_spent` and keeps the link; the link's next start or
+one-request POST makes it usable again (the given-back storage is cleared
+for the link's Media id, which no file holds), and opens or stores the new
+file. Only when that cannot be done is the start or POST answered
+`409 upload_link_spent` too: ask for a new link. A completion that no longer
+holds the upload's completion (it ran past its claim and another request
+took over) answers `409 upload_completing` and changes nothing of the link.
+A file a completion joined and never recorded, and nothing came back for, is
+deleted and its storage given back by an hourly cleanup once the upload can
+no longer be completed (its token, valid 7 hours, has been expired for an
+hour), so within about 9 hours of that complete, never while a Media record
+names it. Storage a completion reserved for an upload
+that is then replaced or cancelled (its join failed, or never happened) is
+given back by that start, abort or one-request POST, without waiting for the
+cleanup.
+When the server cannot read or write the link's state, a start, a complete,
+an abort or a one-request POST that would take over an open upload answers
+`503` with `Retry-After` and changes nothing it cannot put back; when it
+cannot tell whether a file is recorded, the link is left as it is for a
+later request to decide. An upload started while the link was valid may finish after it
+expires: `parts`, `complete` and `abort` take the upload's own token, good for
+its part addresses' life plus an hour (seven hours from the start), and the
+link stays this upload's for as long. A browser that reports no type for the
+file may send an empty `mimeType`: the type is then read from the file name. While the setting is off, or the lane is
+closed, a start is refused with `409 large_upload_unavailable` and the link
+takes only what one request carries.
 
 A link takes one upload at a time: a second request while a file is still
 arriving on it is refused with `409 upload_in_progress` (the link stays
@@ -5705,7 +5846,14 @@ server. Media imported this way is limited mainly by **length**: at most
    that the stored size equals `sizeBytes`, and reads the file's length. It
    answers the same `data` as `POST /v1/upload` (`url`, `thumbnailUrl`,
    `assetId`, `category`, `filename`, `mimeType`, `sizeBytes`, `metadata`,
-   `r2Key`), and only now is the file counted against your storage. The file
+   `r2Key`), and only now is the file counted against your storage (on
+   Cloud, its declared size is reserved just before the parts are joined, so a
+   file that does not fit is refused without being joined). If that complete
+   then fails before the file is recorded and the upload stays open, the size
+   stays counted until the upload is completed again or aborted (or, through
+   an upload link, replaced or cancelled); an upload left as it is is given
+   back by an hourly cleanup once its token has been expired for an hour
+   (within about 9 hours of that complete). The file
    becomes one of your Media files, recorded like a file sent to
    `POST /v1/upload`: `assetId` is fixed when the upload starts, and the name
    is kept without control characters (empty becomes `upload`); `filename`
@@ -5721,12 +5869,16 @@ server. Media imported this way is limited mainly by **length**: at most
    - `422 media_bitrate_implausible`: the file is far larger than its stated
      length allows, as with a short duration written into a big file's header.
    - `400 size_mismatch`.
-   - `413 storage_limit_exceeded`: storage filled up meanwhile.
+   - `413 storage_limit_exceeded`: storage filled up meanwhile. Nothing is
+     joined: the parts are dropped and nothing is counted.
    - `500 media_record_failed`: the Media record could not be written; the
      storage counted for it is given back. This is the one refusal that may
      keep the stored file: unless the server can confirm that no record names
      the file, it keeps the file (and what was counted for it) rather than
-     risk deleting one a record names.
+     risk deleting one a record names. On Cloud a file kept this way, and
+     what was counted for it, stays until the hourly cleanup releases it
+     (within about 9 hours of that complete, and never while a record names
+     the file), or until the upload is replaced or cancelled through its link.
    - `500 upload_failed`: the file could not be finished after its parts were
      joined.
 
@@ -5765,10 +5917,44 @@ server. Media imported this way is limited mainly by **length**: at most
    result — the file, or the refusal that ended the upload — or
    `409 upload_completing` while the first is still running, and never stores
    or counts the file twice. A completed or refused upload frees its
-   open-upload slot; `upload_incomplete` keeps it.
+   open-upload slot; `upload_incomplete` keeps it. When an earlier upload sent
+   with the same `Idempotency-Key` (or through the same upload link) still
+   holds the file's storage reservation, complete answers
+   `503 large_upload_busy` with `Retry-After` and a message saying another
+   upload of the file is still finishing. On Cloud this normally comes before the parts
+   are joined: nothing is joined, the parts stay, and nothing is counted for
+   this upload yet (a complete that carries on from a join already made keeps
+   the joined file while it waits). The earlier upload is ended by this complete (its own complete
+   then answers `409 upload_ended`, and its file and reservation are released)
+   as soon as this upload is the key's or link's newest and no complete of the
+   earlier upload is running; the next complete then records this file and
+   counts it once. Otherwise the wait ends when the earlier upload's complete
+   finishes (it records its file, or ends), within 3 minutes when that
+   complete stopped mid-way and this upload is the key's or link's newest, or
+   when the hourly cleanup releases the earlier reservation (within about 9
+   hours of when it was made). An upload that is no longer the key's or link's
+   newest (a newer upload with the same key or link was started) never waits:
+   complete answers `409 upload_ended`, which is final, gives back what was
+   counted for it and deletes only its own joined file; the newer upload's
+   reservation and file are left alone. When the key's or link's file is
+   recorded by another upload before this one is joined, that record is the
+   answer (as for a key whose file is already recorded), nothing is joined
+   over it, and this upload's parts are dropped. With storage counted per file
+   (Cloud), the reservation taken before the join holds the file's place, so
+   no other record can land first, except for an upload whose token was
+   issued before uploads carried their own tag, or while the deployment's
+   database has not yet been migrated to take that reservation. Without it (Community and Business), the
+   record is asked for again right before the join: that narrows the moment
+   in which another upload's record could land first, but does not close it. If the object at the upload's address turns
+   out to be another upload's after the join (a newer upload of the same key
+   or link replaced it), complete answers `409 upload_ended`: nothing is
+   recorded, nothing of the other upload is deleted, and what was counted for
+   this upload is given back.
 4. To give up, `POST /v1/uploads/large/abort` with `{ token }`. It is
    best-effort, answers `{ data: { aborted } }`, and frees the slot; storage
-   drops the parts it holds. Once complete has been called, abort changes
+   drops the parts it holds, and storage reserved for the file by a complete
+   that failed before joining it is given back. Once complete has been called
+   and is running or has ended, abort changes
    nothing: it answers `{ data: { aborted: false, state } }` with `state`
    `completing`, `completed` or `refused`, and the file being recorded is kept.
    When the server cannot tell whether complete was called, abort changes
@@ -8006,6 +8192,11 @@ are its own limits where it takes less than its engine:
 A server from before it leaves `choices` out: offer the Flash choices `flash`
 answers, and no other.
 
+**What Nodaro Tools lists.** `toolsShown` (`{ engines, choices }`) names the
+engines and choices Nodaro's own Tools pages list. It does not limit your runs:
+every engine in `engines`, and every choice with `offered: true`, can be named
+whatever it says. Left out, Tools lists everything offered.
+
 **Style.** `style` says how the run follows the clip: `"precise"` follows the
 clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
@@ -8284,7 +8475,7 @@ with the same `clipKind` and `previz`.
 ```
 
 Such a plan is refused as a run refuses such a clip, with the same codes:
-`403 previz_not_available`, `400 previz_needs_prism` (Nodaro Pulse), `400
+`403 previz_not_available`, `400 previz_needs_prism` (an engine `previzEngines` does not list), `400
 previz_needs_clip_kind` (`previz` without `clipKind: "previz"`), `400
 previz_role_needs_locator` (a role you already have has pictures and no name)
 and `400 previz_not_for_trends`. Where `planRolesPreviz` is not `true`, send no
@@ -8382,7 +8573,8 @@ included, has nothing to change and is refused with `400 roles_keep_everything`.
 `previz: true` (one boolean, not per engine: `true` only where the engine
 takes such a clip and Nodaro accepts it on this deployment; a server from
 before it leaves it out, read that as `false`), a run and its estimate take
-`clipKind: "previz"`. It says the clip is a 3D previz: simple untextured
+`clipKind: "previz"` on the engines `previzEngines` lists: Nodaro Prism, and
+Nodaro Wave where it takes one (left out: Nodaro Prism alone). It says the clip is a 3D previz: simple untextured
 ("clay") models moved and filmed as the video to make will be. Nothing detects
 it; you state it. Such a clip is not edited: its camera, rhythm, blocking and
 motion are followed, and its look is not. It is rendered into the run's art
@@ -8427,7 +8619,7 @@ It runs on Nodaro Prism only, never as a draft, and has no Full Quality (run
 it again at the resolution you need). The job keeps `clipKind` and `previz`
 in `input_data`. Refusals, on the run and the estimate: `403
 previz_not_available` (not accepted here: send an ordinary clip), `400
-previz_needs_prism` (Nodaro Pulse), `400 previz_not_for_trends`, `400
+previz_needs_prism` (an engine `previzEngines` does not list), `400 previz_not_for_trends`, `400
 previz_no_draft`, `400 previz_role_needs_locator` (a role with pictures and no
 name) and `400 previz_needs_clip_kind` (`previz` without `clipKind:
 "previz"`); a Full Quality asked of such a run answers `409
@@ -8576,7 +8768,7 @@ Refusals, all before anything is charged (bodies are
 | `401` | `unauthorized` | No authenticated user. |
 | `402` | `insufficient_credits` | Your credits cannot cover the run (`POST /v1/video-remake` only; with a `privacyCredits` in the quote, the hold plus it). In a workspace the cap that refused it may answer instead: `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. An account that never bought anything is not refused for that: the [free-credit video limits](features/free-credits.md#video-on-free-credits) do not apply to a Video Remake run or its Full Quality. An account that may still take its [first Remake on us](#first-remake-on-us) is not refused either when the run is one the offer covers. |
 | `402` | `first_remake_in_progress` | Any run, on any route, while your [first Remake on us](#first-remake-on-us) covers part of a run still going: your credits are held for it. Start the run again once it has finished. |
-| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
+| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism, Nodaro Pulse or Nodaro Wave, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
 | `404` | `not_found` | `sessionId` names a session you may not use (`POST /v1/video-remake` only). |
 | `409` | `resolution_unavailable` | A `resolution` the engine choice offers that this request cannot have (both routes): choose a smaller one. |
 | `422` | `job_blocked` | The request was blocked by the job policy (`POST /v1/video-remake` only). |
@@ -8595,12 +8787,13 @@ little above when a step settles lower than its hold). A direct
 run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
 
 - **The runs it covers:** a 4-second preview (`preview: true`) delivered at
-  720p, on Nodaro Prism or on Nodaro Pulse (`resolution: "720p"`, or left out).
-  A Nodaro Prism draft preview (`draft: true`, 480p) is covered too. Where the
+  720p, on Nodaro Prism, Nodaro Pulse or Nodaro Wave (`resolution: "720p"`, or
+  left out). A Nodaro Prism draft preview (`draft: true`, 480p) and a Nodaro Wave
+  preview at 480p are covered too; Nodaro Wave Prime and the Flash choices are not. Where the
   deployment's engine does not deliver resolutions yet (an empty `resolutions`
   in the style choice), and on a trend whose page does not say
   `deliveredResolution`, `resolution` is the engine's size and the covered runs
-  are Nodaro Prism at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
+  are Nodaro Prism and Nodaro Wave at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
   art style and every extra step, as long as the run stays under the price limit below.
 - **Only a run estimated at under 800 credits<!-- credits: n/a -->.** The
   estimate's `expectedCredits` (the "about" figure shown for the run) must be
@@ -8613,7 +8806,7 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   finishes uses the offer, also when your credits paid all of it (the offer
   then covered nothing). A first run your credits can pay is paid with them,
   as any run.
-- **A Full run on Nodaro Prism at 720p is not covered.** The offer covers the
+- **A Full run on Nodaro Prism or Nodaro Wave at 720p is not covered.** The offer covers the
   Economy run (`quality` left out, or `"economy"`): a request that names
   `quality: "full"` there is answered as any other run the offer does not
   cover (`402 first_remake_option_locked`).
@@ -8992,7 +9185,7 @@ with their OWN codes and fixed messages; the engine's message and any
 | `400` | `raw_reference_token` | `details` contains `{image:`, `{video:` or `{audio:`. |
 | `400` | `resolution_unsupported` | (a trend with `deliveredResolution`) The size is not delivered for the trend's engine choice on this deployment right now. |
 | `402` | `insufficient_credits` | Your credits (or a workspace cap: `budget_exceeded`, `member_cap_exceeded`, `user_allowance_exceeded`) cannot cover the run. Passed on as the engine gave it. |
-| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
+| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism or Nodaro Wave at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on any of them), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
 | `409` | `resolution_unavailable` | (a trend with `deliveredResolution`) The size is offered but cannot be made for this run right now: choose a smaller one, or try again later. |
 | `413` | `storage_limit_exceeded` | Your storage is full. |
 | `422` | `job_blocked` | The job policy blocked the run. |

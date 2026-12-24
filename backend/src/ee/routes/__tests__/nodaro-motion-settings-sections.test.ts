@@ -46,6 +46,8 @@ const NOT_SETTINGS: Readonly<Record<string, string>> = {
   "POST /v1/admin/video-remake/settings-sets/:id/live": "the stored sets themselves",
   "POST /v1/admin/video-remake/settings-sets/check": "checks an imported file; writes nothing",
   "POST /v1/admin/video-remake/settings-sets/export": "writes the file of a set; writes nothing",
+  "GET /v1/admin/video-remake/tools-shown": "what the Tools pages list, per environment: saved on its own, never part of a set",
+  "PUT /v1/admin/video-remake/tools-shown": "what the Tools pages list, per environment: saved on its own, never part of a set",
   "GET /v1/admin/video-remake/offer": "where an engine is offered, per environment: loading or saving a settings set never changes it",
   "PUT /v1/admin/video-remake/form-start": "separate browser, API and MCP selections, independent of saved run settings and their imports",
   "PUT /v1/admin/video-remake/offer": "where an engine is offered, per environment: loading or saving a settings set never changes it",

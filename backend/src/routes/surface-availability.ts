@@ -15,7 +15,7 @@ import {
 import { viewerForUser } from "../lib/availability-viewer.js"
 import { routeChoicesNow } from "../lib/route-choices.js"
 import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-ceiling-registry.js"
-import { draftFinishRequest, routeRefusesFinishSize } from "../lib/route-draft-finish.js"
+import { draftFinishRequest, routeFinishLongestSec } from "../lib/route-draft-finish.js"
 
 /** Only expose optional controls when both generation lanes accept them.
  * accepts is a local capability check. No task is submitted. */
@@ -41,14 +41,20 @@ async function klingPreviewControls() {
 }
 
 /**
- * Whether a Seedance 2.5 draft is finished at 4K here (decided 2026-12-22):
- * `{ seedanceDraftFinish4k: false }` only where this deployment's Seedance
- * 2.5 drafts are made on the alternate route (its platform-priced routing
- * takes drafts, or the policy sends both generation lanes to it) and that
- * route finishes them at 1080p but not at 4K — the server refuses such a
- * finish by name before anything is held (lib/route-draft-finish.ts, the one
- * reading both use). Nothing otherwise, so every other answer is the one it
- * always was. `accepts` is a local capability check: no task is started.
+ * Whether a Seedance 2.5 draft is finished at 4K here (decided 2026-12-22),
+ * where this deployment's Seedance 2.5 drafts are made on the alternate route
+ * (its platform-priced routing takes drafts, or the policy sends both
+ * generation lanes to it), read from that route at every length a finish is
+ * sent with (`routeFinishLongestSec`, lib/route-draft-finish.ts, the reading
+ * admission refuses by):
+ *   - `{ seedanceDraftFinish4k: false }` where it finishes them at 1080p but
+ *     not at 4K;
+ *   - `{ seedanceDraftFinish4kMaxSec: N }` where it finishes at 4K only drafts
+ *     up to N seconds (decided 2026-12-23), the server refusing a longer one
+ *     by name before anything is held.
+ * Nothing otherwise (a route that finishes every draft at 4K, or takes no
+ * finish at all), so every other answer is the one it always was. `accepts`
+ * is a local capability check: no task is started.
  */
 async function seedanceDraftFinishControls() {
   if (!hasCredits()) return {}
@@ -65,7 +71,8 @@ async function seedanceDraftFinishControls() {
       jobId: "availability", model, parent: null, service: "video-upscale",
       draftRouteTaskRef: "availability", size: "4k", outputSec: 8,
     })
-    return routeRefusesFinishSize(route, witness) ? { seedanceDraftFinish4k: false } : {}
+    const longest = routeFinishLongestSec(route, witness)
+    return longest === "never" ? { seedanceDraftFinish4k: false as const } : longest !== undefined ? { seedanceDraftFinish4kMaxSec: longest } : {}
   } catch { return {} }
 }
 
@@ -137,7 +144,9 @@ const switchedOnHere = (): Promise<Record<string, string[]>> =>
  *
  * `models.seedanceDraftFinish4k` is false where a Seedance 2.5 draft made here
  * cannot be finished at 4K (`seedanceDraftFinishControls`): the editor then
- * withholds Video Upscale's Seedance 2.5 HD 4K. Absent everywhere else.
+ * withholds Video Upscale's Seedance 2.5 HD 4K. `models.seedanceDraftFinish4kMaxSec`
+ * is the longest such draft finished at 4K where only shorter ones are: the
+ * editor withholds 4K from a finish of a longer draft. Both absent everywhere else.
  */
 export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
   app.get("/v1/surface/availability", async (req, reply) => {

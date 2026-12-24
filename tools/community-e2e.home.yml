@@ -1,0 +1,20 @@
+# Laid over docker-compose.community.yml when Community E2E runs on a home
+# runner (.github/workflows/community-e2e.yml). Several jobs share that machine,
+# so the stack publishes no port on it: the probe runs inside the stack's own
+# network, where http://localhost:3000 is the app exactly as on an install.
+# `restart: "no"`: a stack a killed job leaves behind must not come back up.
+services:
+  redis:
+    restart: "no"
+  db:
+    restart: "no"
+  auth:
+    restart: "no"
+  rest:
+    restart: "no"
+  minio:
+    restart: "no"
+    ports: !reset []
+  nodaro:
+    restart: "no"
+    ports: !reset []

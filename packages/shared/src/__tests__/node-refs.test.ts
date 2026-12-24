@@ -157,6 +157,7 @@ describe("REFERENCE_HANDLE_MAP", () => {
       imageReferences: "referenceImageUrls",
       videoReferences: "referenceVideoUrls",
       audioReferences: "referenceAudioUrls",
+      videoReference: "referenceVideoUrls",
     })
   })
 })
@@ -171,6 +172,8 @@ describe("referenceModalityForHandle", () => {
     expect(referenceModalityForHandle("imageReferences")).toBe("image")
     expect(referenceModalityForHandle("videoReferences")).toBe("video")
     expect(referenceModalityForHandle("audioReferences")).toBe("audio")
+    // Generate Image's / Modify Image's one video reference (decided 2026-12-23)
+    expect(referenceModalityForHandle("videoReference")).toBe("video")
   })
 
   it("returns null for a non-reference handle", () => {

@@ -236,6 +236,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/generate-character-asset` | 95 s |
 | `POST /v1/generate-character-motion` | 95 s |
 | `POST /v1/generate-creature-asset` | 95 s |
+| `POST /v1/generate-image` | 95 s |
 | `POST /v1/generate-object-asset` | 95 s |
 | `POST /v1/generate-video` | 95 s |
 | `POST /v1/image-critic` | 95 s |
@@ -851,6 +852,21 @@ same file again after `retryAfterSec` seconds.
 - `code = "uploads_busy"`, `status = 503`
 - `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
 - **Constructor:** `new UploadsBusyError(message?: string, retryAfterSec?: number)`
+
+### `class LargeUploadBusyError extends NodaroError`
+
+HTTP 503 `large_upload_busy` from the large-upload lane (`uploads.uploadLarge`,
+and `uploads.upload` on the lane): the lane could not answer right now. Nothing
+was refused. From `complete` with a `Retry-After`, another upload sent with
+the same `Idempotency-Key` still holds the file's place: the lane asks
+`complete` again by itself (see `uploadLarge`), and throws this error only once
+`uploadAnswerTimeoutMs` has passed. An upload a newer one with the same key
+replaced is not retried: its `complete` answers `409 upload_ended`. **Retryable:** complete the same upload
+again after `retryAfterSec` seconds.
+
+- `code = "large_upload_busy"`, `status = 503`
+- `retryAfterSec?: number` — the answer's `Retry-After` in seconds (`undefined` when it sent none)
+- **Constructor:** `new LargeUploadBusyError(message?: string, retryAfterSec?: number)`
 
 ### `class TooManyUploadsInProgressError extends RateLimitedError`
 
@@ -3139,7 +3155,7 @@ if (out.partial) console.warn(out.partial.message) // the video covers only the 
 **A forced style** (`styleChoice()`, `VideoRemakeStyleChoice`): Nodaro may fix
 an engine's style for everyone as Motion, and every `run()` and `estimate()` on it then
 uses that style whatever `style` says. `styleChoice()` answers
-`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption, "nodaro-wave"?: VideoRemakeStyleChoiceOption }, choices?: { [engine]?: VideoRemakeChoiceOption[] }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
+`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption, "nodaro-wave"?: VideoRemakeStyleChoiceOption }, choices?: { [engine]?: VideoRemakeChoiceOption[] }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, previzEngines?: VideoRemakeEngine[], roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
 each engine `"user"` (the caller chooses), `"precise"` or `"flex"`
 (`style: "motion"`, fixed as above). `"precise"` changes no request: Nodaro's
 own apps run Precise on that engine and hide their style control, and every
@@ -3164,7 +3180,9 @@ them and Nodaro offers it on this deployment; an older server leaves it out
 (read it as `false`). `previz` is one boolean too: whether a run may state
 that its clip is a 3D previz here (A 3D previz clip, below), `true` only where
 the engine takes such a clip and Nodaro accepts it on this deployment; an
-older server leaves it out (read it as `false`). `planRolesPreviz` is one
+older server leaves it out (read it as `false`). `previzEngines?` comes with
+it: the engines such a run may name, `"nodaro-prism"` and, where it takes one,
+`"nodaro-wave"` (left out: Nodaro Prism alone). `planRolesPreviz` is one
 boolean as well: whether such a clip's roles can be planned
 (`planRoles({ clipKind: "previz" })`, below), `true` only where the engine
 plans them and both `planRoles` and `previz` are `true`; an older server
@@ -9706,7 +9724,7 @@ Throws `UnauthorizedError` (401) when signed out.
 | `allowance` | `BalanceAllowance \| null?` | Deployment-payer instances only: `{ granted, remaining, enforced }`, the caller's own allowance in credits — the figure to show there, since `total` is the personal balance, which does not fund runs on such a deployment. `enforced: false` means it is shown, not enforced. `null` for the billing account itself or when it could not be read (never 0). Absent elsewhere. |
 | `display` | `BalanceDisplay?` | On a deployment that shows its own unit instead of credits: the same figures converted by the server. Render these as they are; never convert credits yourself. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). |
 | `freeVideoLimits` | `FreeVideoLimits?` | `{ enabled, maxSeconds }`, present only while the free-credit video limits apply to this account: it never paid (no credit pack, no paid plan) and the deployment has them on. Absent = nothing is locked. See [Locking video options on free credits](#locking-video-options-on-free-credits). |
-| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
+| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p, Nodaro Wave at 480p and 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism and Nodaro Wave at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
 
 **`BalanceDisplay`:** `unit` (the unit's label), `decimals` (the places its
 figures carry, 0–4), then `total`, `subscription`, `topup`, `dailySpent`,
@@ -10660,8 +10678,11 @@ has passed. The same key with another size or type is
 
 **`complete` is never followed by an abort.** Once `complete` is sent, an
 answer that is lost (a dropped connection, a gateway error, the SDK's own
-timer) or a `409 upload_completing` is asked again (the server answers a
-repeated `complete` with its first result), every 2 to 3 seconds, until
+timer), a `409 upload_completing`, or a `503 large_upload_busy` with a
+`Retry-After` (an earlier upload sent with the same key still holds the file's
+place; waited as it asks, between half a second and 30 seconds) is asked again
+(the server answers a repeated `complete` with its first result), every 2 to 3
+seconds otherwise, until
 `uploadAnswerTimeoutMs` has passed since the first such answer, so at most
 twice that from the first send. The call then throws the last error, with the
 key: the parts stay stored, and a later call with the key, or `byKey`, finds the
@@ -12044,9 +12065,9 @@ users), so it is never shared-cached. Signed out, the answer is a user's.
 
 | Method | Endpoint | Notes |
 |--------|----------|-------|
-| `availability()` | `GET /v1/surface/availability` | `SurfaceAvailability`: `{ nodes: { denied, hiddenFromUsers }, models: { denied, restricted, deniedModes, hiddenChoices?, ugcClipCeilingSec?, seedanceDraftFinish4k? }, webScrapeSources: { denied, hiddenFromUsers }, worlds }`. `hiddenFromUsers` is empty for anyone but an admin. `models.restricted` is `true` when the deployment restricts models (a profile `models.allow` / `models.deny`, or a models override that leaves a model off); a model an admin switched off is denied without being a restriction. An older server omits it: read that as `false`. `models.deniedModes` names the modes of an offered model the deployment cannot run, each `<model id>:<mode>` (`nodaro-video-upscale:transparent` where Nodaro Video Upscale's Transparent mode cannot run: a request with no `mode` then runs Sharp, and an explicit Transparent is refused); an older server omits it: read that as none. `models.hiddenChoices` (Cloud edition only) names, per model id, the values of each setting the model is not offered right now (`SurfaceHiddenChoices`: `mode`, `input`, `resolution`, `duration`, `aspectRatio`, `sound`, `referenceTaskType`, each a list of values as text: a length in whole seconds or `auto`, sound `on` or `off`); do not offer them, as a request that makes one is refused with `route_cannot_take_request` (reason `choice_not_offered`). Present only where some model hides something. `models.ugcClipCeilingSec` is the longest clip, in seconds, of the video models the deployment renders UGC Clip with: the length an estimate made before a run plans each UGC clip at. It is present only where the deployment names those models. When it is absent, the length is the longest clip any video model can make. `worlds` lists every world (`SurfaceAvailabilityWorld`: `{ id, enabled }`) in the deployment's display order: `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app`, `studio`; a newer server may add one. A world is `enabled` when the deployment lets it through and every node type it runs is available to the caller. |
+| `availability()` | `GET /v1/surface/availability` | `SurfaceAvailability`: `{ nodes: { denied, hiddenFromUsers }, models: { denied, restricted, deniedModes, hiddenChoices?, ugcClipCeilingSec?, seedanceDraftFinish4k?, seedanceDraftFinish4kMaxSec? }, webScrapeSources: { denied, hiddenFromUsers }, worlds }`. `hiddenFromUsers` is empty for anyone but an admin. `models.restricted` is `true` when the deployment restricts models (a profile `models.allow` / `models.deny`, or a models override that leaves a model off); a model an admin switched off is denied without being a restriction. An older server omits it: read that as `false`. `models.deniedModes` names the modes of an offered model the deployment cannot run, each `<model id>:<mode>` (`nodaro-video-upscale:transparent` where Nodaro Video Upscale's Transparent mode cannot run: a request with no `mode` then runs Sharp, and an explicit Transparent is refused); an older server omits it: read that as none. `models.hiddenChoices` (Cloud edition only) names, per model id, the values of each setting the model is not offered right now (`SurfaceHiddenChoices`: `mode`, `input`, `resolution`, `duration`, `aspectRatio`, `sound`, `referenceTaskType`, each a list of values as text: a length in whole seconds or `auto`, sound `on` or `off`); do not offer them, as a request that makes one is refused with `route_cannot_take_request` (reason `choice_not_offered`). Present only where some model hides something. `models.ugcClipCeilingSec` is the longest clip, in seconds, of the video models the deployment renders UGC Clip with: the length an estimate made before a run plans each UGC clip at. It is present only where the deployment names those models. When it is absent, the length is the longest clip any video model can make. `worlds` lists every world (`SurfaceAvailabilityWorld`: `{ id, enabled }`) in the deployment's display order: `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app`, `studio`; a newer server may add one. A world is `enabled` when the deployment lets it through and every node type it runs is available to the caller. |
 
-`models.seedanceDraftFinish4k` is `false` only where a Seedance 2.5 draft made on this deployment cannot be finished at 4K (its drafts are made on a route that finishes them at 1080p only): leave 4K out of a `seedance-2-5-hd` finish then, since such a finish is refused with `route_cannot_take_request` before anything is held; it is absent everywhere else.
+`models.seedanceDraftFinish4k` is `false` only where a Seedance 2.5 draft made on this deployment cannot be finished at 4K (its drafts are made on a route that finishes them at 1080p only): leave 4K out of a `seedance-2-5-hd` finish of a draft the route made, or of one not made yet, since such a finish is refused with `route_cannot_take_request` before anything is held (a draft the default provider made is still finished at 4K); it is absent everywhere else. `models.seedanceDraftFinish4kMaxSec` is the longest such draft, in whole seconds, that is finished at 4K where the route finishes only shorter ones at 4K (a draft counted in the seconds its finish is billed for: the length of its take less 0.25 s, rounded up, at most the length it was made at, from 4 to 30). Leave 4K out of the finish of a longer draft the route made (a draft the default provider made is finished at any length): it is refused the same way, and the refusal's body carries the length as `maxDraftSec`. It is absent where there is no such limit.
 
 ```ts
 // The shared header shows only the worlds this person can use.

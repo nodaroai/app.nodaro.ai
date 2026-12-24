@@ -51,14 +51,15 @@ export interface VideoRemakeOfferView {
 
 const body = z.strictObject({ offer: videoRemakeOfferSchema })
 
-const idView = (id: VideoRemakeOfferId): VideoRemakeOfferView["ids"][number] => {
+export const idView = (id: VideoRemakeOfferId): VideoRemakeOfferView["ids"][number] => {
   const choice = videoRemakeChoiceFrom(id)
   return choice
     ? { id, name: videoRemakeChoiceOf(choice).name, type: "choice" }
     : { id, name: NODARO_MOTION_ENGINE_NAMES[id as NodaroMotionEngine], type: "engine" }
 }
 
-async function readStored(): Promise<VideoRemakeOffer> {
+/** The saved offer row, `{}` until saved. */
+export async function readStoredOffer(): Promise<VideoRemakeOffer> {
   const { data, error } = await supabase.from("app_settings").select("value").eq("key", VIDEO_REMAKE_OFFER_KEY).maybeSingle()
   if (error) throw new Error(error.message)
   return (data ? parseVideoRemakeOffer(data.value) : null) ?? {}
@@ -74,7 +75,7 @@ async function environmentsView(): Promise<VideoRemakeOfferView["environments"]>
 }
 
 async function view(offer?: VideoRemakeOffer): Promise<VideoRemakeOfferView> {
-  const [stored, environments] = await Promise.all([offer ?? readStored(), environmentsView()])
+  const [stored, environments] = await Promise.all([offer ?? readStoredOffer(), environmentsView()])
   return { offer: stored, ids: VIDEO_REMAKE_OFFER_LISTED_IDS.map(idView), environments }
 }
 
@@ -93,7 +94,7 @@ export function registerVideoRemakeOfferRoutes(app: FastifyInstance): void {
     const parsed = body.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     try {
-      const [recorded, before] = await Promise.all([listEngineEnvironments().then((envs) => new Set(envs.map((env) => env.env))), readStored()])
+      const [recorded, before] = await Promise.all([listEngineEnvironments().then((envs) => new Set(envs.map((env) => env.env))), readStoredOffer()])
       const offer: VideoRemakeOffer = {}
       for (const id of VIDEO_REMAKE_OFFER_LISTED_IDS) {
         const entry = parsed.data.offer[id]

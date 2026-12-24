@@ -96,6 +96,7 @@ const EXCLUDED: Record<string, string> = {
   "PUT /v1/admin/video-remake/form-start": "Selects a default engine and style for browser, API or MCP requests. It cannot change prices, run a job or move credits.",
   "PUT /v1/admin/video-remake/defaults": "Sets starting choices for Video Remake on this instance; estimates still use the published prices, and the setting cannot change prices or move credits.",
   "PUT /v1/admin/video-remake/offer": "Sets where Video Remake's listed engines and choices are offered, as the Flash offer route does on the same gate; every run is still estimated and charged at the published prices, and the setting cannot change prices or move credits.",
+  "PUT /v1/admin/video-remake/tools-shown": "Sets which of Video Remake's offered models the Tools site shows; the API and MCP keep them all, every run is still estimated and charged at the published prices, and the setting cannot change prices or move credits.",
 }
 
 /**

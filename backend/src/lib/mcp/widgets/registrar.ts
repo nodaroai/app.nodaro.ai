@@ -16,6 +16,8 @@ import { buildWorkflowWidgetTemplate } from "./workflow.js"
 import { buildGalleryWidgetTemplate } from "./gallery.js"
 import { buildAppRunWidgetTemplate } from "./app-run.js"
 import { buildUploadWidget } from "./upload.js"
+import { largeUploadOriginNow } from "../../large-upload-storage.js"
+import { largeUploadThresholdBytes } from "../../upload-limits.js"
 import { buildJobAutoWidget } from "./job-auto.js"
 import { buildRecastWidgetTemplate } from "./recast.js"
 import { WIDGET_MEDIA_ORIGINS } from "./csp-origins.js"
@@ -30,20 +32,29 @@ export const WIDGET_URI = {
   workflow: "ui://nodaro/widget/v6/workflow",
   gallery: "ui://nodaro/widget/v6/gallery",
   appRun: "ui://nodaro/widget/v6/app-run",
-  // v7 for the upload widgets alone (their pickers offer only the accepted
-  // types and check the size before sending): a cached v6 picker would offer
-  // files the upload refuses. v6 still answers, with the current HTML.
-  uploadImage: "ui://nodaro/widget/v7/upload-image",
-  uploadAudio: "ui://nodaro/widget/v7/upload-audio",
-  uploadVideo: "ui://nodaro/widget/v7/upload-video",
+  // v8 for the upload widgets alone (v7: their pickers offer only the
+  // accepted types and check the size before sending; v8: a large video or
+  // audio file goes up in parts, with Cancel and Retry): a cached older picker
+  // would refuse what the upload takes. v7, v6 and older still answer, with
+  // the current HTML.
+  uploadImage: "ui://nodaro/widget/v8/upload-image",
+  uploadAudio: "ui://nodaro/widget/v8/upload-audio",
+  uploadVideo: "ui://nodaro/widget/v8/upload-video",
   recast: "ui://nodaro/widget/v6/recast",
 } as const
+
+/** The upload widgets' own versions before their current one (past the shared current prefix). */
+const UPLOAD_PAST_VERSIONS = ["ui://nodaro/widget/v7/"] as const
 
 const WIDGETS: Array<{
   name: string
   uri: string
   description: string
   build: (addresses: McpLaneAddresses) => string
+  /** Version prefixes past the shared current one this widget was published at, which keep answering with its current page. */
+  pastOwnVersions?: readonly string[]
+  /** Sends files' parts straight to storage (the upload widgets): its policy names the parts' origin. */
+  sendsParts?: boolean
 }> = [
   {
     name: "widget-job-image",
@@ -98,18 +109,24 @@ const WIDGETS: Array<{
     uri: WIDGET_URI.uploadImage,
     description: "In-iframe image upload: file picker + drop-zone + auto-announce URL(s) on success",
     build: () => buildUploadWidget("image"),
+    pastOwnVersions: UPLOAD_PAST_VERSIONS,
+    sendsParts: true,
   },
   {
     name: "widget-upload-audio",
     uri: WIDGET_URI.uploadAudio,
     description: "In-iframe audio upload: file picker + drop-zone + auto-announce URL(s) on success",
     build: () => buildUploadWidget("audio"),
+    pastOwnVersions: UPLOAD_PAST_VERSIONS,
+    sendsParts: true,
   },
   {
     name: "widget-upload-video",
     uri: WIDGET_URI.uploadVideo,
     description: "In-iframe video upload: file picker + drop-zone + auto-announce URL(s) on success",
     build: () => buildUploadWidget("video"),
+    pastOwnVersions: UPLOAD_PAST_VERSIONS,
+    sendsParts: true,
   },
   {
     name: "widget-recast",
@@ -129,18 +146,28 @@ const WIDGETS: Array<{
  * `assets.nodaro.ai`. Getting that domain wrong here causes Claude.ai to
  * block image rendering with "Refused to load — violates img-src directive."
  */
-// The upload widget POSTs the picked file to its `upload_url`
-// (`<uploadPageBase>/v1/upload-page/:token`, tools/upload.ts), so that base is
+// The upload widget POSTs the picked file to its link's host
+// (`<uploadPageBase>/v1/upload-page/send`, tools/upload.ts), so that base is
 // the iframe's one connect-src entry — without it the host blocks the fetch
 // with a CSP violation. Other widgets don't use connect, so the extra entry is
 // harmless for them. Built per session, never once per install: on a
 // deployment that serves MCP by path the upload links follow the host the
 // client connected through (lib/mcp-lane-addresses.ts), and a connect-src
 // naming another host would block every upload made through it.
-function widgetCsp(addresses: McpLaneAddresses) {
+//
+// While the deployment sends large files through the large-upload lane on its
+// own (`LARGE_UPLOAD_AUTO`), the upload widget also sends a large video or
+// audio file's parts straight to storage: the origin the parts are signed for
+// (`large.uploadOrigin` of the upload limits) is then a connect-src entry too.
+// Never a full address: the origin only, as the limits answer it.
+// Named on the upload widgets' policy only: no other widget sends anything to storage. A frame whose policy (or
+// the bucket's cross-origin rule) still refuses the parts falls back to one request for a file that fits it
+// (upload-client.ts).
+function widgetCsp(addresses: McpLaneAddresses, sendsParts: boolean) {
+  const partsOrigin = sendsParts && largeUploadThresholdBytes() !== null ? largeUploadOriginNow() : null
   return {
     resourceDomains: [...WIDGET_MEDIA_ORIGINS],
-    connectDomains: [addresses.uploadPageBase],
+    connectDomains: partsOrigin ? [addresses.uploadPageBase, partsOrigin] : [addresses.uploadPageBase],
   }
 }
 
@@ -184,15 +211,15 @@ const KIND_OF = {
 } as const
 
 export function registerWidgetResources(server: McpServer, addresses: McpLaneAddresses): void {
-  const csp = widgetCsp(addresses)
   for (const w of WIDGETS) {
+    const csp = widgetCsp(addresses, w.sendsParts === true)
     // Derive the kind suffix from the current URI so we can mirror it on each
     // legacy prefix. A widget bumped past the shared current prefix on its own
-    // (the upload widgets, at v7) keeps answering at that prefix too.
+    // (the upload widgets, at v8) keeps answering at that prefix too, and at its own past ones.
     const kind = w.uri.replace(VERSIONED_URI_PREFIX, "")
     const allUris = [
       w.uri,
-      ...[...LEGACY_URI_PREFIXES, CURRENT_URI_PREFIX].map((prefix) => `${prefix}${kind}`).filter((uri) => uri !== w.uri),
+      ...[...LEGACY_URI_PREFIXES, CURRENT_URI_PREFIX, ...(w.pastOwnVersions ?? [])].map((prefix) => `${prefix}${kind}`).filter((uri) => uri !== w.uri),
     ]
     for (let i = 0; i < allUris.length; i++) {
       const uri = allUris[i]!

@@ -49,9 +49,11 @@ describe("the route lane", () => {
 
   it("resolves the caller's palette / moodboard on the body that runs, before the credit guard prices it", () => {
     // (`replayImageBatch` first among them: a keyed batch repeated is answered
-    // from its jobs; only the trained-character hint drop runs before it.)
+    // from its jobs; only the trained-character hint drop runs before it. The
+    // video reference check reads the body that runs, after the direction is
+    // folded and before the guard: decided 2026-12-23.)
     expect(route).toMatch(
-      /preHandler:\s*\[\s*(?:ignoreWithheldTrainedCharacterHint\s*,\s*)?replayImageBatch\s*,\s*applyGenerateImagePreset\s*,\s*userDirectionPreHandler\s*,\s*creditGuard\(resolveImageCreditIdentifier, \{ batchIdentifiers: resolveImageBatchCreditIdentifiers, runModel: resolveImageRunModel \}\)\s*,?\s*\]/,
+      /preHandler:\s*\[\s*(?:ignoreWithheldTrainedCharacterHint\s*,\s*)?replayImageBatch\s*,\s*applyGenerateImagePreset\s*,\s*userDirectionPreHandler\s*,\s*(?:\/\/[^\n]*\n\s*)?refuseUnusableVideoReference\s*,\s*creditGuard\(resolveImageCreditIdentifier, \{ batchIdentifiers: resolveImageBatchCreditIdentifiers, runModel: resolveImageRunModel \}\)\s*,?\s*\]/,
     )
   })
 

@@ -36,16 +36,15 @@ for (const name of consumers) test(`${name} fails closed when preparation fails 
 })
 
 test('independent security guards do not inherit unrelated suite skips', () => {
-  for (const name of ['check-ee-imports', 'check-pricing-leaks', 'check-surface-funnel']) {
+  for (const name of ['check-ee-imports', 'repo-guards']) {
     assert.doesNotMatch(jobs[name], /^    needs:/m)
   }
 })
 
 test('production migrations retain every original prerequisite', () => {
   const needs = jobs.migrate.match(/^    needs: \[(.+)\]/m)[1].split(', ')
-  for (const name of ['frontend-tests', 'backend-tests', 'typecheck', 'tenant-scope-lint',
-    'check-ee-imports', 'check-pricing-leaks', 'check-billing-dumps',
-    'check-public-surface', 'check-surface-funnel', 'backend-boot-smoke',
+  for (const name of ['frontend-tests', 'backend-tests', 'typecheck', 'repo-guards',
+    'check-ee-imports', 'backend-boot-smoke',
     'migration-behavior', 'prepare-packages', 'build-backend',
     // the real-media e2e files left Backend Tests for their own job, and their
     // result still gates production migrations
@@ -125,7 +124,8 @@ test('expensive test steps stop on superseding cancellation', () => {
   }
 })
 
-// Each home job keeps a GitHub-hosted fallback.
+// Each home job keeps a GitHub-hosted fallback. Every job that reads no stored
+// secret is one, releases included (decided 2026-12-23).
 const HOME_JOBS = {
   'prepare-packages': 'ubuntu-latest',
   'frontend-test-shards': 'ubuntu-latest',
@@ -135,36 +135,43 @@ const HOME_JOBS = {
   'build-backend': 'ubuntu-latest',
   'backend-boot-smoke': 'ubuntu-latest',
   'media-e2e': 'ubuntu-latest',
+  'frontend-lint': 'ubuntu-latest',
+  'repo-guards': 'ubuntu-latest',
+  'remotion-tests': 'ubuntu-latest',
+  'ffmpeg-ledger-redis': 'ubuntu-latest',
+  'migration-behavior': 'ubuntu-latest',
+  characterize: 'ubuntu-latest',
+  'agent-dialog-browser': 'ubuntu-24.04',
 }
+// These need Docker (service containers, a job container) or the browsers,
+// which only the machine labelled `itaypc` is known to have.
+const ON_ITAYPC = ['remotion-tests', 'ffmpeg-ledger-redis', 'migration-behavior', 'characterize', 'agent-dialog-browser']
 // Only jobs that do nothing on a verified tree may drop to ubuntu-slim in that
 // mode: Type Check and the builds do their full work on a verified main push.
 const VERIFIED_ON_SLIM = ['frontend-test-shards', 'backend-test-shards']
-// A hosted job keeps exactly its own runner (decided 2026-10-20: the pool gets
-// the heavy jobs only). Key: job, value: [its runner, why it stays hosted].
-const SHORT = 'short: a pool hop queues longer than the job runs'
+// A hosted job keeps exactly its own runner. Key: job, value: [its runner, why
+// it stays hosted].
+const FAN_IN = 'a few seconds at the tail of every run: a place in the home queue takes longer than the job'
+const WAITS = 'only waits, for a dev run that needs the home machines itself'
 const HOSTED_JOBS = {
-  'frontend-tests': ['ubuntu-slim', `the fan-in check, at the tail of every run; ${SHORT}`],
-  'backend-tests': ['ubuntu-slim', `the fan-in check, at the tail of every run; ${SHORT}`],
-  'tenant-scope-lint': ['ubuntu-slim', SHORT],
-  'frontend-lint': ['ubuntu-latest', 'a few minutes with no build (npm ci, then ESLint at ~1 GB); the pool gets the heavy jobs only'],
-  'chrome-i18n-coverage': ['ubuntu-slim', SHORT],
-  'check-no-internal-specs': ['ubuntu-slim', SHORT],
-  'check-ee-imports': ['ubuntu-slim', `${SHORT}; it reads secrets.PRIVATE_LEAK_SYMBOLS, and no secret reaches the pool`],
-  'check-surface-funnel': ['ubuntu-slim', SHORT],
-  'check-pricing-leaks': ['ubuntu-slim', SHORT],
-  'check-public-surface': ['ubuntu-slim', SHORT],
-  'check-billing-dumps': ['ubuntu-slim', SHORT],
-  'changeset-guard': ['ubuntu-slim', SHORT],
-  changes: [`\${{ github.base_ref == 'main' && 'ubuntu-latest' || 'ubuntu-slim' }}`, 'runs the gh CLI (the runner image has none) and heads every path; a PR into main waits longer than ubuntu-slim allows'],
-  'attribute-dev-failure': ['ubuntu-latest', 'runs the gh CLI (the runner image has none)'],
-  'remotion-tests': ['ubuntu-latest', "renders with the hosted runner's Chrome; the image has neither Chrome nor its shared libraries"],
-  'ffmpeg-ledger-redis': ['ubuntu-latest', 'a Redis service container (no Docker on the pool)'],
-  'migration-behavior': ['ubuntu-latest', 'a Postgres service container (no Docker on the pool)'],
-  characterize: ['ubuntu-latest', 'a job container (no Docker on the pool)'],
-  'agent-dialog-browser': ['ubuntu-24.04', "installs three browsers' system packages with apt, on a named image Playwright knows"],
+  'frontend-tests': ['ubuntu-slim', FAN_IN],
+  'backend-tests': ['ubuntu-slim', FAN_IN],
+  'check-ee-imports': ['ubuntu-slim', 'it reads secrets.PRIVATE_LEAK_SYMBOLS, and no secret reaches a home machine'],
+  changes: ['ubuntu-slim', 'heads every path, so a full home queue would hold everything'],
+  'release-wait-1': ['ubuntu-slim', WAITS],
+  'release-wait-2': ['ubuntu-slim', WAITS],
+  'release-wait-3': ['ubuntu-slim', WAITS],
+  'release-wait-4': ['ubuntu-slim', WAITS],
+  'release-wait-5': ['ubuntu-slim', WAITS],
+  'release-wait-6': ['ubuntu-slim', WAITS],
+  'release-wait-7': ['ubuntu-slim', WAITS],
+  'release-wait-8': ['ubuntu-slim', WAITS],
+  'release-wait-9': ['ubuntu-slim', WAITS],
+  'attribute-dev-failure': ['ubuntu-latest', 'its token writes to pull requests'],
   migrate: ['ubuntu-latest', 'production database credentials'],
 }
 const POOL = "'home-ci'"
+const ITAYPC = `fromJSON('["home-ci","itaypc"]')`
 const VERIFIED_PREFIX = "needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || "
 const runsOn = (name) => jobs[name].match(/^    runs-on: (.+)$/m)?.[1]
 const expressionOf = (name) => runsOn(name).match(/^\$\{\{ (.+) \}\}$/)?.[1]
@@ -172,7 +179,9 @@ const expressionOf = (name) => runsOn(name).match(/^\$\{\{ (.+) \}\}$/)?.[1]
 const coreOf = (name) => {
   let expression = expressionOf(name)
   if (VERIFIED_ON_SLIM.includes(name)) expression = expression.slice(VERIFIED_PREFIX.length)
-  return expression.slice(0, -` || '${HOME_JOBS[name]}'`.length)
+  expression = expression.slice(0, -` || '${HOME_JOBS[name]}'`.length)
+  // The machine's label is checked on its own; the condition is one for all.
+  return ON_ITAYPC.includes(name) ? expression.replace(ITAYPC, POOL) : expression
 }
 
 test('every job is either routed to the home pool or listed as hosted, with a reason', () => {
@@ -180,19 +189,24 @@ test('every job is either routed to the home pool or listed as hosted, with a re
   for (const name of all) assert.ok((name in HOME_JOBS) !== (name in HOSTED_JOBS), `${name}: list it in exactly one of HOME_JOBS / HOSTED_JOBS`)
   for (const name of [...Object.keys(HOME_JOBS), ...Object.keys(HOSTED_JOBS)]) assert.ok(all.includes(name), `${name} is listed but is not a job`)
   for (const [name, [label, why]] of Object.entries(HOSTED_JOBS)) assert.equal(runsOn(name), label, `${name} stays on ${label}: ${why}`)
-  // What the pool cannot do keeps a job hosted: Docker (services, a job
-  // container) and the gh CLI.
   for (const name of Object.keys(HOME_JOBS)) {
-    assert.doesNotMatch(jobs[name], /^    (services|container):/m, `${name} needs Docker, which the pool lacks`)
-    assert.doesNotMatch(jobs[name], /\bgh (api|pr|run)\b|ci-mode\.mjs/, `${name} runs the gh CLI, which the runner image lacks`)
-    // No repository secret reaches the pool (decided 2026-10-20); github.token
+    const docker = /^    (services|container):/m.test(jobs[name])
+    assert.equal(expressionOf(name).includes(ITAYPC), ON_ITAYPC.includes(name), name)
+    if (docker) assert.ok(ON_ITAYPC.includes(name), `${name} needs Docker: list it in ON_ITAYPC`)
+    // Several jobs share a home machine: a service takes a free host port.
+    assert.doesNotMatch(jobs[name], /^ {10}- \d+:\d+$/m, `${name} publishes a fixed host port`)
+    assert.doesNotMatch(jobs[name], /\bgh (api|pr|run)\b|ci-mode\.mjs/, `${name} runs the gh CLI, which not every home machine has`)
+    // No repository secret reaches a home machine (decided 2026-10-20); github.token
     // is the job's own short-lived token, not a repository secret.
     assert.doesNotMatch(jobs[name], /secrets\./, `${name} reads a repository secret; keep it hosted`)
   }
 })
 
-// These checks run before npm install. Only the eight tested dev routes
-// above may opt out of hosted Actions in normal CI, even via another flag.
+// These checks run before npm install. Only the tested home
+// routes above, and the secret-free workflow jobs listed here, may leave GitHub's
+// runners, even via another flag.
+const HOME_WORKFLOWS = { 'secret-scan.yml': 1, 'identity-guard.yml': 1, 'community-e2e.yml': 1, 'nightly-coverage.yml': 2, 'nightly-media-e2e.yml': 1 }
+const NIGHTLY = "${{ vars.CI_HOME_BUILD_ENABLED == 'true' && 'home-ci' || 'ubuntu-latest' }}"
 test('release and stored-secret jobs stay on GitHub-hosted workers', () => {
   assert.match(workflow, /^permissions:\n  contents: read\n  pull-requests: read\n\n/m)
   for (const name of Object.keys(HOME_JOBS)) {
@@ -206,7 +220,22 @@ test('release and stored-secret jobs stay on GitHub-hosted workers', () => {
       assert.doesNotMatch(header, /\bsecrets\b\s*[.\[]/)
       continue // every runs-on value checked by the routing tests
     }
+    const homeJobs = body.split(/^(?=  [\w-]+:\n)/m).filter((job) => /^    runs-on: .*home-ci/m.test(job))
+    assert.equal(homeJobs.length, HOME_WORKFLOWS[file] ?? 0, `${file}: its home jobs`)
+    for (const job of homeJobs) {
+      const label = job.match(/^    runs-on: (.+)$/m)[1]
+      const nightly = file.startsWith('nightly-')
+      // A nightly has no pull request to judge: it checks out dev, in our own repository only.
+      if (nightly) {
+        assert.equal(label, NIGHTLY, file)
+        assert.match(job, /^    if: github\.repository == 'nodaroai\/app\.nodaro\.ai-internal'$/m)
+        assert.match(job, /^          ref: dev$/m)
+      } else assert.equal(label.replace(ITAYPC, POOL), `\${{ ${coreOf('frontend-test-shards')} || 'ubuntu-latest' }}`, file)
+      assert.doesNotMatch(job, /\bsecrets\b\s*[.\[]|github\.token|^ +[\w-]+: write$|^    environment:/m, `${file}: a home job reads no secret and writes nothing`)
+      if (!nightly) assert.doesNotMatch(header, /\bwrite\b/, `${file}: the token a home job is given only reads`)
+    }
     for (const [, label] of body.matchAll(/^ +runs-on: *([^\n]*)$/gm)) {
+      if (homeJobs.some((job) => job.includes(`runs-on: ${label}\n`))) continue
       if (/^ubuntu-[\w.-]+$/.test(label)) continue
       if (file === 'community-image.yml' && label === '${{ matrix.runner }}') {
         const labels = [...body.matchAll(/^ +runner: (.+)$/gm)]
@@ -241,7 +270,9 @@ test('every home job routes through the same expression', () => {
 test('the npm download cache moves through GitHub only on hosted runners', () => {
   assert.doesNotMatch(jobs['prepare-packages'], /^          cache: npm$/m)
   assert.match(jobs['prepare-packages'], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m)
-  for (const name of Object.keys(HOME_JOBS).filter((n) => n !== 'prepare-packages' && /run: npm ci$/m.test(jobs[n]))) {
+  // characterize installs inside its own container: no setup-node, so no cache to route.
+  assert.doesNotMatch(jobs.characterize, /actions\/setup-node|actions\/cache/)
+  for (const name of Object.keys(HOME_JOBS).filter((n) => !['prepare-packages', 'characterize'].includes(n) && /run: npm ci$/m.test(jobs[n]))) {
     assert.doesNotMatch(jobs[name], /^          cache: npm$/m, `${name}: cache only on hosted runners`)
     assert.match(jobs[name], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m, name)
     assert.match(jobs[name], /- name: Restore npm downloads on Railway\n(?: {8}if: .*\n)? {8}uses: actions\/cache\/restore@v4\n {8}continue-on-error: true\n {8}timeout-minutes: 2\n {8}with:\n {10}path: ~\/\.npm\n {10}key: node-cache-\$\{\{ runner\.os \}\}-x64-npm-\$\{\{ hashFiles\('package-lock\.json'\) \}\}\n/, name)
@@ -259,21 +290,26 @@ for (const name of Object.keys(HOME_JOBS)) test(`${name} preserves hosted fallba
   const enabled = { CI_HOME_BUILD_ENABLED: 'true' }
   assert.equal(route(base, {}), hosted)
   assert.equal(route(base, { CI_RAILWAY_ENABLED: 'true', CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
-  assert.equal(route(base, enabled), 'home-ci')
+  const home = ON_ITAYPC.includes(name) ? ['home-ci', 'itaypc'] : 'home-ci'
+  assert.deepEqual(route(base, enabled), home)
   assert.equal(route({ ...base, repository: 'public/mirror' }, enabled), hosted)
   assert.equal(route({ ...base, event: { pull_request: { head: { repo: { full_name: 'outsider/fork' } } } } }, enabled), hosted)
-  assert.equal(route({ ...base, base_ref: 'main', head_ref: 'dev' }, enabled), hosted)
+  // Releases too (decided 2026-12-23); the jobs with credentials stay hosted, above.
+  assert.deepEqual(route({ ...base, base_ref: 'main', head_ref: 'dev' }, enabled), home)
+  assert.equal(route({ ...base, base_ref: 'main', head_ref: 'dev' }, {}), hosted)
+  assert.equal(route({ ...base, base_ref: 'release' }, enabled), hosted)
   const main = { ...base, event_name: 'push', ref: 'refs/heads/main', head_ref: '', base_ref: '', event: {} }
-  assert.equal(route(main, enabled), hosted)
+  assert.deepEqual(route(main, enabled), home)
+  assert.equal(route({ ...main, repository: 'public/mirror' }, enabled), hosted)
   assert.equal(route({ ...main, ref: 'refs/heads/other' }, enabled), hosted)
-  assert.equal(route({ ...main, ref: 'refs/heads/dev' }, enabled, 'post-merge'), 'home-ci')
+  assert.deepEqual(route({ ...main, ref: 'refs/heads/dev' }, enabled, 'post-merge'), home)
   if (VERIFIED_ON_SLIM.includes(name)) {
     // A verified tree only prints its reason: the cheapest runner, whatever the routing.
     assert.equal(route(main, enabled, 'verified'), 'ubuntu-slim')
     assert.equal(route(base, enabled, 'verified'), 'ubuntu-slim')
   } else {
     // Everything else does its full work on a verified main push.
-    assert.equal(route(main, enabled, 'verified'), hosted)
+    assert.deepEqual(route(main, enabled, 'verified'), home)
     assert.equal(route(main, {}, 'verified'), hosted)
   }
 })
@@ -427,4 +463,28 @@ for (const project of ['frontend', 'backend']) test(`${project}: only an enforce
   assert.match(shards, /if \[ "\$\{\{ github\.event_name \}\}" = pull_request \] && \[ "\$SELECTION" != shadow \]; then cp "\$RUNNER_TEMP\/planned-/)
   const suite = readFileSync('tools/test-select/run-suite.sh', 'utf8')
   assert.match(suite, /\[ "\$\{GITHUB_EVENT_NAME:-\}" = pull_request \] && \[ "\$\{SELECTION:-\}" != post-merge \]/)
+})
+
+// Community E2E on a home machine shares Docker with other jobs: it names what
+// is its own, removes only that, and publishes no host port.
+test('Community E2E takes nothing shared on a home machine', () => {
+  const source = readFileSync('.github/workflows/community-e2e.yml', 'utf8')
+  const e2e = source.match(/^  e2e:\n[\s\S]*?(?=^  published:\n)/m)[0]
+  assert.match(e2e, /COMPOSE_PROJECT_NAME: community-e2e-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/)
+  assert.match(e2e, /NODARO_IMAGE: nodaro-community:ci-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/)
+  for (const step of e2e.split(/\n(?=      - )/)) {
+    if (!/\bprune\b.*(?:-a?f|--force)|sudo rm -rf/.test(step)) continue
+    assert.match(step, /^        if: runner\.environment == 'github-hosted'$/m, step.split('\n')[0])
+  }
+  // The one retry of a dropped download builds exactly what the first try did.
+  const builds = [...e2e.matchAll(/uses: docker\/build-push-action@v6\n((?: {8,}.*\n)+)/g)].map((m) => m[1].replace(/^ *#.*\n/gm, ''))
+  assert.equal(builds.length, 2)
+  assert.equal(builds[0], builds[1])
+  const overlay = readFileSync('tools/community-e2e.home.yml', 'utf8')
+  const published = readFileSync('docker-compose.community.yml', 'utf8').split(/^(?=  [\w-]+:\n)/m).filter((service) => /^    ports:/m.test(service))
+  assert.ok(published.length >= 2)
+  for (const service of published) {
+    const name = service.match(/^  ([\w-]+):/)[1]
+    assert.match(overlay, new RegExp(`^  ${name}:\\n(?:    .*\\n)*?    ports: !reset \\[\\]$`, 'm'), `${name} publishes a port at home`)
+  }
 })

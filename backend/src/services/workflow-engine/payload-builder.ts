@@ -1,5 +1,5 @@
 import { buildSpeakerViewPayload } from "./speaker-view-payload.js"
-import { manualReferenceImages } from "@nodaro/shared/workflow"
+import { getEffectiveProviders, manualReferenceImages } from "@nodaro/shared/workflow"
 import { klingImage4PricedItems, klingImage4Subjects, type SubjectSourceRef } from "../../lib/kling-image-4-subjects.js"
 import type { SpeakerViewClipFacts, SpeakerViewTracksResolved } from "@nodaro/render-rules"
 import { moodboardWarnings, type ResolvedUserDirection } from "../../lib/user-direction-result.js"
@@ -273,7 +273,7 @@ import { normalizeCollageLabels } from "../../providers/image/collage-badges.js"
 
 // Shared logic from packages/shared — single source of truth
 import { resolveVideoRequestNorm, videoRequestSendsPicture } from "../../lib/video-request-norm.js"
-import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm } from "../../lib/video-run-levers.js"
+import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm, videoGenerationRunNormLog } from "../../lib/video-run-levers.js"
 import { videoCreditIdOf, type VideoCreditIdArgs } from "../../lib/video-credit-id.js"
 import { LEGACY_VIDEO_NODE_DEFAULT_PROVIDER } from "../../lib/generated-video-length.js"
 import {
@@ -339,6 +339,7 @@ import type { CharacterDef, ConnectedReference, SceneData } from "@nodaro/shared
 import { boardQuality, boardResolution, plainEntityCreditIdentifier, workflowEntityCreditIdentifier } from "../../lib/entity-credit-identifier.js"
 import { backendHybridRoles } from "../../lib/reference-format.js"
 import { maskFormatConflict } from "../../lib/image-format-schema.js"
+import { wiredImageVideoReferences } from "../../lib/image-video-reference.js"
 import { selectLoraRoutingForMentions } from "../../lib/character-lora.js"
 import { config, llmMeteredPricing } from "../../lib/config.js"
 import { resolveScriptModelId, type ScriptProvider } from "../../providers/script/script-generator.js"
@@ -3687,6 +3688,14 @@ function buildPayloadOf(
       // to its limit (decided 2026-11-14), so a saved graph keeps running.
       const generateTooMany = lora ? null : imageInputLimitProblem(provider, klingImage4PricedItems(generateSentImages, generateSubjects), "workflow")
       if (generateTooMany) throw new Error(generateTooMany.message)
+      // A wired video reference the run cannot use (decided 2026-12-23): refused
+      // before any job row, as on the route — on a node set to several models,
+      // when any one of them takes none. Generate Image sends no mask of the
+      // model's own (its inpaint is a composite), so a mask does not bar it.
+      const generateVideoRefs = wiredImageVideoReferences({
+        models: [...(getEffectiveProviders(data) ?? []), lora ? FLUX_LORA_CHARACTER_MODEL_ID : imageParams.modelId],
+        videoUrls: resolvedInputs.referenceVideoUrls,
+      })
 
       return {
         jobName: "generate-image",
@@ -3735,6 +3744,8 @@ function buildPayloadOf(
           maskUrl: resolvedInputs.maskUrl || (data.maskUrl as string | undefined),
           strength: data.strength,
           guidanceScale: data.guidanceScale,
+          // The one video the model reads as a reference (its `video_url`).
+          ...(generateVideoRefs ? { referenceVideoUrls: generateVideoRefs } : {}),
           // Pass lora_version + lora_trigger through to ReplicateImageProvider.buildInput.
           extraParams: loraExtras,
           usageLogId,
@@ -3818,6 +3829,14 @@ function buildPayloadOf(
       )
       const modMaskConflict = maskFormatConflict({ outputFormat: modParams.outputFormat, maskUrl: resolvedInputs.maskUrl || data.maskUrl })
       if (modMaskConflict) throw new Error(modMaskConflict)
+      // A wired video reference the run cannot use (decided 2026-12-23): on a
+      // model that takes none (either arm), or beside the mask the model takes
+      // as its own — refused before any job row, as on the route.
+      const modVideoRefs = wiredImageVideoReferences({
+        models: [...(getEffectiveProviders(data) ?? []), provider],
+        videoUrls: resolvedInputs.referenceVideoUrls,
+        masked: Boolean(resolvedInputs.maskUrl || data.maskUrl),
+      })
       if (modParams.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
@@ -3997,6 +4016,8 @@ function buildPayloadOf(
           renderingSpeed: data.renderingSpeed,
           guidanceScale: data.guidanceScale,
           maskUrl: resolvedInputs.maskUrl || (data.maskUrl as string | undefined),
+          // The one video the model reads as a reference (its `video_url`).
+          ...(modVideoRefs ? { referenceVideoUrls: modVideoRefs } : {}),
           usageLogId,
         },
       }
@@ -4206,7 +4227,7 @@ function buildPayloadOf(
       if (i2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
-          i2vNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(provider, i2vNorm.adjustments, data.referenceTaskType),
         )
       }
       // A resolution that takes a start frame only (Grok Imagine Video 1.5 at
@@ -4378,7 +4399,7 @@ function buildPayloadOf(
       if (t2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
-          t2vNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(provider, t2vNorm.adjustments, data.referenceTaskType),
         )
       }
       return videoGenerationResult(
@@ -4768,7 +4789,7 @@ function buildPayloadOf(
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +
-          gvNorm.adjustments.map((a) => `${a.field} "${a.from}" → ${a.to ?? "removed"}`).join("; "),
+          videoGenerationRunNormLog(resolvedProvider, gvNorm.adjustments, data.referenceTaskType),
         )
       }
       const kling4Problem = kling4InputProblem({

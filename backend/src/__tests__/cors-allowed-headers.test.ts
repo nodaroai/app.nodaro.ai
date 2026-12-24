@@ -6,6 +6,7 @@
  * header that is textually there but wrongly resolved still fails.
  */
 // @test-watches packages/client/src/**/*.ts
+import { UPLOAD_LINK_HEADER } from "../lib/upload-link-address.js"
 import { describe, expect, it, vi } from "vitest"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -125,5 +126,70 @@ describe("CORS preflight", () => {
     expect(String(res.headers["access-control-allow-headers"] ?? "").toLowerCase()).toContain(
       WORKSPACE_HEADER.toLowerCase(),
     )
+  })
+
+  // The upload widget runs in the chat host's frame, on that host's origin, and
+  // its large-file calls (`/v1/upload-page/large/*`) send JSON: the browser asks
+  // first, and the answer must let the frame send it and read the reply.
+  it("lets an MCP widget frame send JSON to an upload link's large-file routes", async () => {
+    const frame = "https://0123456789abcdef.claudemcpcontent.com"
+    const app = Fastify({ logger: false })
+    await app.register(cors, buildCorsOptions(MCP_IFRAME_RE) as never)
+    app.post("/v1/upload-page/large/start", async () => ({ ok: true }))
+    await app.ready()
+    const ask = await app.inject({
+      method: "OPTIONS",
+      url: "/v1/upload-page/large/start",
+      headers: { origin: frame, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+    })
+    expect(ask.statusCode).toBeLessThan(300)
+    expect(String(ask.headers["access-control-allow-origin"])).toBe(frame)
+    expect(String(ask.headers["access-control-allow-methods"])).toContain("POST")
+    expect(String(ask.headers["access-control-allow-headers"] ?? "").toLowerCase()).toContain("content-type")
+    const sent = await app.inject({ method: "POST", url: "/v1/upload-page/large/start", headers: { origin: frame }, payload: { link: "x" } })
+    expect(String(sent.headers["access-control-allow-origin"])).toBe(frame)
+    await app.close()
+  })
+
+  // The widget sends its file to `/v1/upload-page/send` with the link's token in a header of its own: the browser
+  // asks first, and the answer must allow that header from the frame's origin.
+  it("lets an MCP widget frame send a file with the link's header to the upload page's send route", async () => {
+    const frame = "https://0123456789abcdef.claudemcpcontent.com"
+    const app = Fastify({ logger: false })
+    await app.register(cors, buildCorsOptions(MCP_IFRAME_RE) as never)
+    app.post("/v1/upload-page/send", async () => ({ ok: true }))
+    await app.ready()
+    const ask = await app.inject({
+      method: "OPTIONS",
+      url: "/v1/upload-page/send",
+      headers: { origin: frame, "access-control-request-method": "POST", "access-control-request-headers": UPLOAD_LINK_HEADER.toLowerCase() },
+    })
+    expect(ask.statusCode).toBeLessThan(300)
+    expect(String(ask.headers["access-control-allow-origin"])).toBe(frame)
+    expect(String(ask.headers["access-control-allow-headers"] ?? "").toLowerCase()).toContain(UPLOAD_LINK_HEADER.toLowerCase())
+    await app.close()
+  })
+
+  // A widget page cached from before the token moved to the fragment posts its file to `/v1/upload-page/<kind>` and
+  // is refused before the body is read (lib/upload-refusal.ts writes the answer itself): the frame can read that
+  // answer, and so show its message, only when it carries the frame's origin.
+  it("an outdated widget's refusal, written before the body is read, still carries the frame's origin", async () => {
+    const { refuseUploadRequest } = await import("../lib/upload-refusal.js")
+    const frame = "https://0123456789abcdef.claudemcpcontent.com"
+    const app = Fastify({ logger: false })
+    await app.register(cors, buildCorsOptions(MCP_IFRAME_RE) as never)
+    const body = { error: { code: "widget_outdated", message: "out of date" } }
+    app.post("/v1/upload-page/video", { onRequest: async (req, reply) => refuseUploadRequest(req, reply, 410, body) }, async () => ({ ok: true }))
+    await app.ready()
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/upload-page/video",
+      headers: { origin: frame, "content-type": "multipart/form-data; boundary=x" },
+      payload: "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\nabc\r\n--x--\r\n",
+    })
+    expect(res.statusCode).toBe(410)
+    expect(String(res.headers["access-control-allow-origin"])).toBe(frame)
+    expect(res.json()).toEqual(body)
+    await app.close()
   })
 })

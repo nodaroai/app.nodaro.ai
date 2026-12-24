@@ -185,6 +185,7 @@ export function GenerateVideoQuickToolbar({
     durationOptions,
     currentDuration,
     durationShort,
+    fixedFields,
     resolutionOptions,
     currentResolution,
     resolutionShort,
@@ -305,8 +306,8 @@ export function GenerateVideoQuickToolbar({
             </ToolbarSetting>
             {aspectOptions.length > 0 && (
               <ToolbarSetting label={t("node.aspect")} icon={<Ratio className="w-3 h-3" />}>
-                <Select disabled={isRunning || wiredFrom.has("aspectRatio")} value={currentAspect} onValueChange={handleAspectChange} onOpenChange={handleOpenChange}>
-                  <SelectTrigger className={ghostPopoverTriggerClass} title={wiredFrom.has("aspectRatio") ? t("node.fromSource", { source: wiredFrom.get("aspectRatio") ?? "" }) : undefined}>
+                <Select disabled={isRunning || wiredFrom.has("aspectRatio") || fixedFields.has("aspectRatio")} value={currentAspect} onValueChange={handleAspectChange} onOpenChange={handleOpenChange}>
+                  <SelectTrigger className={ghostPopoverTriggerClass} title={wiredFrom.has("aspectRatio") ? t("node.fromSource", { source: wiredFrom.get("aspectRatio") ?? "" }) : fixedFields.get("aspectRatio")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="node-menu-surface">
@@ -320,12 +321,12 @@ export function GenerateVideoQuickToolbar({
             {durationOptions.length > 0 && (
               <ToolbarSetting label={t("field.duration")} icon={<Clock className="w-3 h-3" />}>
                 <Select
-                  disabled={wiredFrom.has("duration")}
+                  disabled={wiredFrom.has("duration") || fixedFields.has("duration")}
                   value={currentDuration !== undefined ? String(currentDuration) : ""}
                   onValueChange={handleDurationChange}
                   onOpenChange={handleOpenChange}
                 >
-                  <SelectTrigger className={ghostPopoverTriggerClass} title={wiredFrom.has("duration") ? t("node.fromSource", { source: wiredFrom.get("duration") ?? "" }) : undefined}>
+                  <SelectTrigger className={ghostPopoverTriggerClass} title={wiredFrom.has("duration") ? t("node.fromSource", { source: wiredFrom.get("duration") ?? "" }) : fixedFields.get("duration")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="node-menu-surface">
@@ -413,6 +414,7 @@ export function GenerateVideoQuickToolbar({
         runDisabled={runDisabled}
         runDisabledReason={runDisabledReason}
         lockedFields={wiredFrom}
+        fixedFields={fixedFields}
         onOpenChange={handleOpenChange}
         isMulti={false}
         modelLabel={modelLabel}
@@ -437,12 +439,12 @@ export function GenerateVideoQuickToolbar({
              aspect, matching the original order. */
           durationOptions.length > 0 ? (
             <Select
-              disabled={wiredFrom.has("duration")}
+              disabled={wiredFrom.has("duration") || fixedFields.has("duration")}
               value={currentDuration !== undefined ? String(currentDuration) : ""}
               onValueChange={handleDurationChange}
               onOpenChange={handleOpenChange}
             >
-              <SelectTrigger className={ghostTriggerClass} title={wiredFrom.has("duration") ? t("node.fromSource", { source: wiredFrom.get("duration") ?? "" }) : undefined}>
+              <SelectTrigger className={ghostTriggerClass} title={wiredFrom.has("duration") ? t("node.fromSource", { source: wiredFrom.get("duration") ?? "" }) : fixedFields.get("duration")}>
                 <Clock className="opacity-70" />
                 <SelectValue>{durationShort}</SelectValue>
               </SelectTrigger>

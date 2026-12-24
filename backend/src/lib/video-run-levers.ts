@@ -65,6 +65,30 @@ export function videoGenerationRunNorm(provider: string, data: Readonly<Record<s
   })
 }
 
+/**
+ * The workflow log line naming what a generation lane's normalization moved
+ * (`videoGenerationRunNorm`), as `field "from" → to` pairs. A node that
+ * declares an Edit or an Extend has its ratio settled only once its clips are
+ * measured (`stampSeedanceReferenceTaskType`): when the declaration holds the
+ * clip's own shape is sent, so a ratio move here (Seedance 2.6's "adaptive"
+ * with no picture → 16:9) is named as applying only if it does not. The log
+ * alone: nothing sent, held or charged reads it.
+ */
+export function videoGenerationRunNormLog(
+  provider: string,
+  adjustments: VideoRequestNorm["adjustments"],
+  referenceTaskType: unknown,
+): string {
+  const declared = listedSeedanceTaskType(provider, referenceTaskType)
+  const kept = declared === "edit" || declared === "extend" ? declared : undefined
+  return adjustments
+    .map((a) => {
+      const move = `${a.field} "${a.from}" → ${a.to ?? "removed"}`
+      return kept && a.field === "aspectRatio" ? `${move} (unless its ${kept} holds: an ${kept} keeps its clip's shape)` : move
+    })
+    .join("; ")
+}
+
 /** The levers a generation lane's payload carries, from its normalized request (`videoGenerationRunNorm`). */
 export function videoGenerationRunLevers(
   provider: string,

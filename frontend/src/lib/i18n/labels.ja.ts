@@ -309,6 +309,7 @@ const HANDLE_LABELS_JA: Record<string, string> = {
   "Video": "動画",
   "Video + Audio": "動画＋オーディオ",
   "Video Refs": "動画リファレンス",
+  "Video Reference": "参照動画",
   "Video or Audio": "動画またはオーディオ",
   "Audio or Video": "オーディオまたは動画",
   "Voices": "音声",

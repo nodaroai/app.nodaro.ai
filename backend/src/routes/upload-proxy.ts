@@ -23,6 +23,7 @@ import { createHmac, timingSafeEqual, hkdfSync, randomUUID } from "node:crypto"
 import { Transform } from "node:stream"
 import { config } from "../lib/config.js"
 import { redis } from "../lib/queue.js"
+import { RELEASE_CLAIM_LUA, SETTLE_CLAIM_LUA } from "../lib/large-upload-claim.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
 import { storageRefusalBeforeBytes, type StorageLimitBody } from "../lib/upload-media.js"
@@ -38,6 +39,8 @@ import {
   reserveRemuxCopy,
 } from "../lib/upload-buffer-budget.js"
 import { holdUntilAnswered, takeInflightUpload, uploadLinkId } from "../lib/token-upload-inflight.js"
+import { readKeyedUpload } from "../lib/upload-idempotency.js"
+import { largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import type { ServerResponse } from "node:http"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
 import {
@@ -107,7 +110,7 @@ export async function claimUploadToken(payload: TokenPayload): Promise<boolean> 
   if (!payload.jti) return true
   try {
     const ttlSec = Math.max(1, Math.ceil((payload.exp - Date.now()) / 1000))
-    const res = await redis.set(`upload:jti:${payload.jti}`, "1", "EX", ttlSec, "NX")
+    const res = await redis.set(`upload:jti:${payload.jti}`, ONE_REQUEST_CLAIM, "EX", ttlSec, "NX")
     return res === "OK"
   } catch {
     return true
@@ -123,10 +126,94 @@ export async function claimUploadToken(payload: TokenPayload): Promise<boolean> 
 export async function releaseUploadToken(payload: TokenPayload): Promise<void> {
   if (!payload.jti) return
   try {
-    await redis.del(`upload:jti:${payload.jti}`)
+    // Only the one-request lanes' own mark: never a large upload's that holds the link now.
+    await redis.eval(RELEASE_CLAIM_LUA, 1, `upload:jti:${payload.jti}`, ONE_REQUEST_CLAIM)
   } catch {
     // the claim stays; the agent mints a new link
   }
+}
+
+/**
+ * What a link's single-use mark holds, by who took it: the one-request lanes
+ * (the proxy PUT, the upload page's POST) write {@link ONE_REQUEST_CLAIM}; a
+ * large upload opened through the link (routes/upload-link-large.ts) writes
+ * {@link largeUploadClaim} of its own owner id, so only that upload gives the
+ * link back (a stale abort or completion of an upload since replaced never
+ * frees the mark another upload holds).
+ */
+export const ONE_REQUEST_CLAIM = "1"
+const LARGE_CLAIM_PREFIX = "large:"
+export const largeUploadClaim = (owner: string) => `${LARGE_CLAIM_PREFIX}${owner}`
+export const isLargeUploadClaim = (value: string | null): value is string => value !== null && value.startsWith(LARGE_CLAIM_PREFIX)
+
+const claimKeyOf = (jti: string) => `upload:jti:${jti}`
+
+/** What the link's mark holds: null when it is not set, has no jti, or Redis cannot say. */
+export async function readUploadTokenClaim(payload: TokenPayload): Promise<string | null> {
+  if (!payload.jti) return null
+  try {
+    return await redis.get(claimKeyOf(payload.jti))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Claim the link's mark with `value`, for the large lane: fails closed (throws when Redis cannot answer), and the mark lives
+ * `ttlMs` (the large upload token's life, which may outlast the link).
+ */
+export async function claimUploadTokenStrict(jti: string, value: string, ttlMs: number): Promise<boolean> {
+  return (await redis.set(claimKeyOf(jti), value, "PX", Math.max(1_000, Math.ceil(ttlMs)), "NX")) === "OK"
+}
+
+/** Move the link's mark from `from` to `to` (living `ttlMs`), only while it is still `from`. Throws when Redis cannot answer. */
+export async function moveUploadTokenClaimStrict(jti: string, from: string, to: string, ttlMs: number): Promise<boolean> {
+  return (await redis.eval(SETTLE_CLAIM_LUA, 1, claimKeyOf(jti), from, to, String(Math.max(1_000, Math.ceil(ttlMs))))) === 1
+}
+
+/** Delete the link's mark only while it is still `value`. Throws when Redis cannot answer. */
+export async function releaseUploadTokenClaimStrict(jti: string, value: string): Promise<boolean> {
+  return (await redis.eval(RELEASE_CLAIM_LUA, 1, claimKeyOf(jti), value)) === 1
+}
+
+/** What the link's mark holds (null: not set). Throws when Redis cannot say: for a check that must not guess. */
+export async function readUploadTokenClaimStrict(jti: string): Promise<string | null> {
+  return redis.get(claimKeyOf(jti))
+}
+
+/** A refusal of a link or token whose single-use mark is taken; `retryAfter` (seconds) when it is asked again later. */
+export interface TakenAnswer {
+  readonly status: number
+  readonly body: { readonly error: { readonly code: string; readonly message: string } }
+  readonly retryAfter?: number
+}
+
+/**
+ * The refusal for a link or proxy token whose single-use mark is taken, said as it is: `token_already_used` only when
+ * a file is recorded under its Media id; otherwise another request's upload holds it (`409 upload_in_progress`, asked
+ * again after `Retry-After`), or `503 upload_unavailable` when the database cannot say. Only while the deployment
+ * sends large files through the large-upload lane (`LARGE_UPLOAD_AUTO`, the only setting in which a mark can be held
+ * without a file); off, and for a token that names no Media id, `token_already_used` as before. `usedMessage`: the
+ * lane's own words for "used".
+ */
+export async function claimTakenAnswer(payload: TokenPayload, usedMessage: string): Promise<TakenAnswer> {
+  const used: TakenAnswer = { status: 409, body: { error: { code: "token_already_used", message: usedMessage } } }
+  if (!payload.assetId || largeUploadThresholdBytes() === null) return used
+  try {
+    if (await readKeyedUpload(payload.userId, payload.assetId)) return used
+  } catch {
+    return { status: 503, body: { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } }, retryAfter: 2 }
+  }
+  return {
+    status: 409,
+    body: { error: { code: "upload_in_progress", message: "This upload link is already receiving a file. Wait for that upload to finish." } },
+    retryAfter: 2,
+  }
+}
+
+/** How long the link's mark has left, in ms (-2: not set, -1: no expiry). Throws when Redis cannot say. */
+export async function readUploadTokenClaimTtlStrict(jti: string): Promise<number> {
+  return Number(await redis.pttl(claimKeyOf(jti)))
 }
 
 /**
@@ -260,6 +347,8 @@ function requestBodyType(header: string | undefined): string {
   return (header ?? "").split(";")[0]!.trim().toLowerCase()
 }
 
+const PROXY_USED_MESSAGE = "This upload token has already been used."
+
 async function refuseProxyBeforeBody(
   token: string,
   contentLength: string | string[] | undefined,
@@ -269,9 +358,7 @@ async function refuseProxyBeforeBody(
   if (!payload || (payload.purpose && payload.purpose !== "proxy")) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Token invalid or expired." } } }
   }
-  if (await isUploadTokenClaimed(payload)) {
-    return { status: 409, body: { error: { code: "token_already_used", message: "This upload token has already been used." } } }
-  }
+  if (await isUploadTokenClaimed(payload)) return claimTakenAnswer(payload, PROXY_USED_MESSAGE)
   if (!PROXY_BODY_TYPE.test(requestBodyType(contentType))) {
     return {
       status: 415,
@@ -363,7 +450,10 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
       // storage is full.
       onRequest: async (req, reply) => {
         const early = await refuseProxyBeforeBody(req.params.token, req.headers["content-length"], req.headers["content-type"])
-        if (early) return refuseUploadRequest(req, reply, early.status, early.body)
+        if (early) {
+          if ("retryAfter" in early && early.retryAfter !== undefined) reply.header("retry-after", String(early.retryAfter))
+          return refuseUploadRequest(req, reply, early.status, early.body)
+        }
         const refusal = await refuseFullStorageBeforeBytes(req.params.token, req.headers["content-length"])
         if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
@@ -446,9 +536,9 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
         // Single-use: reject a replayed token (claimed before the R2 write so a
         // concurrent second PUT can't also write the key).
         if (!(await claimUploadToken(payload))) {
-          return reply.status(409).send({
-            error: { code: "token_already_used", message: "This upload token has already been used." },
-          })
+          const taken = await claimTakenAnswer(payload, PROXY_USED_MESSAGE)
+          if (taken.retryAfter !== undefined) reply.header("retry-after", String(taken.retryAfter))
+          return reply.status(taken.status).send(taken.body)
         }
 
         // MP4/MOV with the index at the END is rewritten with it in front (a

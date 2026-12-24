@@ -11,7 +11,8 @@
  */
 import { defineConfig, devices } from "@playwright/test"
 
-const PORT = 4329
+// Set by CI on a machine several jobs share, so two runs never want one port.
+const PORT = Number(process.env.AGENT_DIALOG_PORT || 4329)
 
 export default defineConfig({
   testDir: "./playwright/agent-dialog",

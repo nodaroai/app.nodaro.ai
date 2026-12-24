@@ -57,6 +57,8 @@ interface LaneBehaviour {
   loseCompleteAnswers?: number
   /** How many `complete` calls answer `409 upload_completing` first. */
   completingFirst?: number
+  /** How many `complete` calls answer `503 large_upload_busy` first, and the `Retry-After` they send (none: no header). */
+  keyBusyFirst?: { readonly calls: number; readonly retryAfter?: string }
   /** Holds `complete`'s answer this long (ms). */
   completeDelayMs?: number
   /** Holds each part's answer this long (ms). */
@@ -207,6 +209,10 @@ async function startLane(behaviour: LaneBehaviour = {}): Promise<LaneServers> {
       if (!upload || upload.aborted) return send(res, 410, { error: { code: "upload_gone", message: "gone" } })
       if (completeCalls <= (behaviour.completingFirst ?? 0)) {
         return send(res, 409, { error: { code: "upload_completing", message: "This upload is being completed." } })
+      }
+      if (behaviour.keyBusyFirst && completeCalls <= behaviour.keyBusyFirst.calls) {
+        const retryAfter = behaviour.keyBusyFirst.retryAfter
+        return send(res, 503, { error: { code: "large_upload_busy", message: "busy" } }, retryAfter === undefined ? {} : { "Retry-After": retryAfter })
       }
       const stored = [...upload.parts.values()].reduce((a, b) => a + b, 0)
       if (stored !== upload.sizeBytes) return send(res, 400, { error: { code: "upload_incomplete", message: "parts missing" } })
@@ -801,6 +807,28 @@ describe.each([
       const s = await serve({ completingFirst: 1 })
       await expect(clientFor(s).uploads.uploadLarge(video(6000))).resolves.toMatchObject({ sizeBytes: 6000 })
       expect(api(s).filter((l) => l.endsWith("/complete"))).toHaveLength(2)
+    })
+
+    it("503 large_upload_busy with Retry-After (an earlier upload with the key still holds the file) is asked again, never aborted", async () => {
+      const s = await serve({ keyBusyFirst: { calls: 2, retryAfter: "0" } })
+      await expect(clientFor(s).uploads.uploadLarge(video(6000))).resolves.toMatchObject({ sizeBytes: 6000 })
+      expect(api(s).filter((l) => l.endsWith("/complete"))).toHaveLength(3)
+      expect(api(s)).not.toContain("POST /v1/uploads/large/abort")
+    })
+
+    it("503 large_upload_busy past the answer allowance is thrown with the key, nothing aborted", async () => {
+      const s = await serve({ keyBusyFirst: { calls: 1000, retryAfter: "0" } })
+      const err = await clientFor(s, { uploadAnswerTimeoutMs: 300 }).uploads.uploadLarge(video(6000)).catch((e: unknown) => e)
+      expect(err).toMatchObject({ status: 503, code: "large_upload_busy", retryAfterSec: 0 })
+      expect(idempotencyKeyOf(err)).toMatch(UPLOAD_KEY_PATTERN)
+      expect(api(s)).not.toContain("POST /v1/uploads/large/abort")
+    })
+
+    it("503 large_upload_busy without Retry-After (a server that does not say it will clear) is thrown at once", async () => {
+      const s = await serve({ keyBusyFirst: { calls: 1 } })
+      const err = await clientFor(s).uploads.uploadLarge(video(6000)).catch((e: unknown) => e)
+      expect(err).toMatchObject({ status: 503, code: "large_upload_busy" })
+      expect(api(s).filter((l) => l.endsWith("/complete"))).toHaveLength(1)
     })
 
     it(

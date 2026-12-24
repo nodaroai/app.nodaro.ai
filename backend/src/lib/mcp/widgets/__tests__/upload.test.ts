@@ -42,8 +42,9 @@ describe("upload widget template (per-kind)", () => {
       })
 
       it("announces each file's Media id: the upload's answer `asset_id`, else the slot's", () => {
-        expect(html).toContain("done.asset_id")
-        expect(html).toContain("slot.asset_id")
+        // The upload's answer (lib/mcp/widgets/upload-client.ts reads `asset_id` from it), else the slot's own.
+        expect(html).toContain("body.asset_id")
+        expect(html).toContain("r.assetId || j.slot.asset_id")
         expect(html).toContain("u.asset_id")
         expect(html).toContain("(Media id ")
         // The runtime scripts still parse.
@@ -77,7 +78,8 @@ describe("upload widget template (per-kind)", () => {
       const html = buildUploadWidget(kind)
       expect(html).toContain(`up to ${shown[kind]} each`)
       expect(html).toContain(`var MAX_BYTES = ${getSizeLimit(kind)};`)
-      expect(html).toContain("picked[i].size > MAX_BYTES")
+      // The size the server's limits allow (MAX_BYTES while they are not known), before a byte is sent.
+      expect(html).toContain("routeOf(picked[i], KIND, LIMITS, MAX_BYTES)")
     }
   })
 

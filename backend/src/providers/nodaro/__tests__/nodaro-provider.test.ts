@@ -149,6 +149,36 @@ describe("NodaroCloudImageProvider", () => {
     expect(mockFetch.mock.calls[1]![0]).toBe("/v1/jobs/cloud-job-1")
   })
 
+  // A video reference (Nano Banana 3, decided 2026-12-23): the worker's
+  // `video_url` is carried as the cloud route's `referenceVideoUrls`, never
+  // dropped — the cloud's wallet pays for an image that must see it.
+  it("carries the worker's video_url as the cloud body's referenceVideoUrls", async () => {
+    queueResponses(jsonResponse(200, { jobId: "cloud-job-1" }), completedJob({ imageUrl: "https://r2.example/img-a.png" }))
+    await new NodaroCloudImageProvider().generateImage("a dancer", ["https://r2.example/ref.png"], "nano-banana-3", {
+      resolution: "1K",
+      video_url: "https://r2.example/clip.mp4",
+    })
+    const [createPath, createInit] = mockFetch.mock.calls[0]!
+    expect(createPath).toBe("/v1/generate-image")
+    expect(JSON.parse(String(createInit?.body))).toEqual({
+      prompt: "a dancer",
+      provider: "nano-banana-3",
+      referenceImageUrls: ["https://r2.example/ref.png"],
+      resolution: "1K",
+      referenceVideoUrls: ["https://r2.example/clip.mp4"],
+    })
+  })
+
+  it("a video the cloud can neither reach nor be sent refuses the run before any cloud job is created", async () => {
+    await expect(
+      new NodaroCloudImageProvider().generateImage("a dancer", undefined, "nano-banana-3", { video_url: "http://192.168.1.50/clip.mp4" }),
+    ).rejects.toThrow(/can't reach|doesn't own/)
+    await expect(
+      new NodaroCloudImageProvider().generateImage("a dancer", undefined, "nano-banana-3", { video_url: 42 }),
+    ).rejects.toThrow("the video reference is not a link; nothing was sent.")
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
   it("relays the cloud's 402 insufficient_credits message", async () => {
     queueResponses(
       jsonResponse(402, {

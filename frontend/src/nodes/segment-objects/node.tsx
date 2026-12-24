@@ -16,6 +16,7 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useFileUpload } from "@/hooks/use-file-upload"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
+import { useResultJobInput } from "@/hooks/use-result-generation-settings"
 import { useUpstreamImageAspect } from "@/hooks/use-upstream-image-aspect"
 import { unitInputConnectionAccepted } from "@/lib/ffmpeg-handles"
 import { useT } from "@/lib/i18n"
@@ -42,20 +43,33 @@ interface ShownObject {
 }
 
 /**
+ * The object names a take was made with: its job's own input (`objects`, as
+ * the route and the workflow run record it), never the names the node holds
+ * now, which may have changed since. Undefined for a take made from a marked
+ * picture alone.
+ */
+export function segmentObjectsNamesOfJobInput(input: Readonly<Record<string, unknown>>): readonly string[] | undefined {
+  return objectSegmentObjects(input.objects)
+}
+
+/**
  * The cutouts the node shows: the active take's own when the take carries
  * them, else the node's (unit-compose.ts, `read: "take"` — what a plain wire
- * from the Objects pip reads too). Each is labelled with its object's name
- * when the node shows one cutout per name, else numbered. The take carries
- * neither the names it ran with nor how many cutouts the model returned, so
- * this cannot apply the Library's rule (recover.ts `segmentObjectsDelivered`,
- * which counts the cutouts returned before the extras past the hold are
- * dropped) and reads the node's current names.
+ * from the Objects pip reads too). Each is labelled with the name it was made
+ * for when the take's run asked for exactly as many names as it shows
+ * cutouts, else numbered. `takeNames` are the names the active take's own job
+ * ran with ({@link segmentObjectsNamesOfJobInput}); undefined while that job
+ * is not known (loading, a view-only canvas), when every cutout is numbered.
+ * The take does not carry how many cutouts the model returned, so this cannot
+ * apply the Library's rule (recover.ts `segmentObjectsDelivered`, which counts
+ * the cutouts returned before the extras past the hold are dropped): when the
+ * model returned more cutouts than names and the take kept the first ones,
+ * they are labelled in order here although the Library files them unnamed.
  */
-function shownObjects(data: Readonly<Record<string, unknown>>): ShownObject[] {
+export function shownObjects(data: Readonly<Record<string, unknown>>, takeNames: readonly string[] | undefined): ShownObject[] {
   const urls = unitPipList(definition, data, "objects", "take")?.items ?? []
-  const names = objectSegmentObjects(data.objects)
-  const named = names !== undefined && names.length === urls.length
-  return urls.map((url, i) => ({ url, name: named && names[i] ? names[i] : undefined }))
+  const named = takeNames !== undefined && takeNames.length === urls.length
+  return urls.map((url, i) => ({ url, name: named && takeNames[i] ? takeNames[i] : undefined }))
 }
 
 /**
@@ -102,7 +116,9 @@ function SegmentObjectsNode({ id, data, selected }: NodeProps) {
   const upstreamImageUrl = useUnitUpstreamOutput(id, "image")
   const sourceUrl = upstreamImageUrl ?? nodeData.imageUrl
   const hasResult = !isRunning && !!activeUrl
-  const objects = isRunning ? [] : shownObjects(nodeData)
+  // The names the shown take was made with, from its own job (never the node's current ones).
+  const takeNames = useResultJobInput(activeResult?.jobId, segmentObjectsNamesOfJobInput)
+  const objects = isRunning ? [] : shownObjects(nodeData, takeNames)
   const notSaved = isRunning ? 0 : objectsNotSavedOf(nodeData)
   const objectName = (i: number) => objects[i]?.name ?? t("segmentObjects.objectN", { n: i + 1 })
 

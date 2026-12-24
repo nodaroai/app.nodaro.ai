@@ -24,6 +24,7 @@ import { PROVIDER_SAFETY_OVERRIDES_KEY } from "../../lib/provider-safety-setting
 import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsKey } from "../../lib/content-check-settings.js"
 import { START_KEYS } from "../../lib/video-remake-form-start.js"
 import { VIDEO_REMAKE_OFFER_KEY } from "../../lib/video-remake-offer.js"
+import { VIDEO_REMAKE_TOOLS_SHOWN_KEY } from "../../lib/video-remake-tools-shown.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { markupSettingError } from "../billing/service-margin.js"
@@ -46,6 +47,7 @@ const DEDICATED_SETTING_ROUTES: Readonly<Record<string, string>> = Object.freeze
   // Its route takes listed ids and recorded environments only, and audits what it replaced.
   ...Object.fromEntries(Object.values(START_KEYS).map((key) => [key, "PUT /v1/admin/video-remake/form-start"])),
   [VIDEO_REMAKE_OFFER_KEY]: "PUT /v1/admin/video-remake/offer",
+  [VIDEO_REMAKE_TOOLS_SHOWN_KEY]: "PUT /v1/admin/video-remake/tools-shown",
   // A row with one malformed entry reads as never saved (every switch off): saved validated, both together.
   [VIDEO_ROUTE_TASK_TYPES_KEY]: "PUT /v1/admin/video-routes/switches",
   [VIDEO_ROUTE_RETRY_KEY]: "PUT /v1/admin/video-routes/switches",

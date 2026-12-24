@@ -45,6 +45,8 @@ import {
 } from "./generate-image-plan.js"
 import { imageCreditIdentifierFor, modelCreditIdentifier, resolveImageCreditIdentifier, resolveImageRunModel } from "./generate-image-credit-id.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
+import { imageVideoReferencePreHandler } from "../lib/image-video-reference.js"
+import { generateImageRunModelOfBody } from "../lib/generate-image-run-model.js"
 
 // Re-exported for the key-set drift guard in `__tests__/generate-image.test.ts`.
 // The canonical definition now lives in `lib/connected-reference-schema.ts`
@@ -208,8 +210,22 @@ async function ignoreWithheldTrainedCharacterHint(req: FastifyRequest): Promise<
   }
 }
 
+/**
+ * A video reference the run cannot use (a model that takes none — on a
+ * fan-out, any one of its models — more than one video, a YouTube page, a
+ * file it cannot read) is refused before the credit check, with the rule's
+ * sentence (decided 2026-12-23). Generate Image never sends the model a mask
+ * of its own (its inpaint is a composite), so a mask does not bar a video here.
+ */
+const refuseUnusableVideoReference = imageVideoReferencePreHandler({
+  runModels: (body) => (body.models !== undefined ? rawImageBatchOf(body)?.models ?? undefined : [generateImageRunModelOfBody(body)]),
+})
+
 export async function generateImageRoutes(app: FastifyInstance) {
   app.post("/v1/generate-image", {
+    // A video reference is read once before the credit check (one probe, up
+    // to 30 s): the slow-route limits apply.
+    config: { slowRoute: true },
     // `replayImageBatch` first: a repeat of a keyed batch is answered from its
     // jobs, or priced for the jobs it still pays for, before any check.
     // `applyGenerateImagePreset` next: the preset is applied to the body before
@@ -228,6 +244,8 @@ export async function generateImageRoutes(app: FastifyInstance) {
       replayImageBatch,
       applyGenerateImagePreset,
       userDirectionPreHandler,
+      // On the body that will run (a preset applied), before anything is held.
+      refuseUnusableVideoReference,
       creditGuard(resolveImageCreditIdentifier, { batchIdentifiers: resolveImageBatchCreditIdentifiers, runModel: resolveImageRunModel }),
     ],
   }, async (req, reply) => {

@@ -385,6 +385,23 @@ describe("list_models tool (always available)", () => {
   })
 })
 
+describe("list_models serves an image model's video reference (decided 2026-12-23)", () => {
+  it("Nano Banana 3 lists its one video, its limits and its refusal beside a mask; Nano Banana 2 lists none", async () => {
+    const server = buildServer()
+    registerModels({ server, session: newSession({ userId: "u1", scopes: [] as Scope[], clientName: "Claude" }), fastify: Fastify() })
+    const result = await callTool(server, "list_models", { kind: "image" })
+    expect(result.isError).toBeUndefined()
+    const body = JSON.parse(result.content[0]?.text ?? "") as {
+      sections: Array<{ families: Array<{ models: Array<{ id: string; videoReference?: unknown }> }> }>
+    }
+    const models = body.sections.flatMap((s) => s.families.flatMap((f) => f.models))
+    expect(models.find((m) => m.id === "nano-banana-3")?.videoReference).toEqual({
+      maxVideos: 1, maxBytes: 100_000_000, maxSec: 600, formats: ["mp4", "mov", "webm"], noMask: true,
+    })
+    expect(models.find((m) => m.id === "nano-banana-2")).not.toHaveProperty("videoReference")
+  })
+})
+
 describe("list_models price lookup (priceIds)", () => {
   const lookup = async (priceIds: string[]) => {
     const server = buildServer()

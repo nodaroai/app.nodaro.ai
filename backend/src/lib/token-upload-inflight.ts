@@ -46,6 +46,16 @@ export function uploadLinkId(token: string, jti: string | undefined): string {
 }
 
 /**
+ * Whether a one-request upload is arriving on this link right now (its lock is
+ * held): what a large upload's start asks before it claims the link
+ * (routes/upload-link-large.ts). Throws when Redis cannot say: that start
+ * fails closed.
+ */
+export async function isUploadLinkInFlight(link: string, client: { get(key: string): Promise<string | null> } = redis as unknown as { get(key: string): Promise<string | null> }): Promise<boolean> {
+  return (await client.get(inflightLinkKey(link))) !== null
+}
+
+/**
  * KEYS[1] link lock, KEYS[2] account set. ARGV: now ms, expiry ms, member,
  * max in flight, ttl ms. Answers 0 taken, 1 link busy, 2 too many in flight.
  */

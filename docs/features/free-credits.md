@@ -113,8 +113,8 @@ includes are on the [pricing page](https://app.nodaro.ai/pricing).
 
 Until an account buys anything (a free trial that ended unpaid does not
 count), its first Video Remake run is on us when its credits cannot cover
-it: a 4-second preview at 720p on Nodaro Prism or on
-Nodaro Pulse, with any roles, pictures, style or extra steps, estimated at
+it: a 4-second preview at 720p on Nodaro Prism, Nodaro Pulse or
+Nodaro Wave, with any roles, pictures, style or extra steps, estimated at
 under 800 credits<!-- credits: n/a --> (the "about" figure shown for the run). The run
 shows its real price, with "Your first Remake: we cover what your credits
 don't (this once)" beside it. It runs, it is charged as any run, and the
@@ -122,8 +122,8 @@ offer covers what your credits could not, so your balance ends at 0.
 
 - The offer is your first Video Remake run: once it finishes, the offer is
   used, also when your credits paid for all of it.
-- On Nodaro Prism the offer covers the Economy run (the default Quality), not
-  a Full one at 720p.
+- On Nodaro Prism and Nodaro Wave the offer covers the Economy run (the default
+  Quality), not a Full one at 720p.
 - The offer's credits are held for that run alone: they are not added to
   your balance, and only that run's steps draw on them, after your own credits.
 - While the offer covers part of that run, another run you start is refused

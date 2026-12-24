@@ -20,7 +20,7 @@ import { registerTask } from "../tasks.js"
 import { mcpInject } from "../internal-request.js"
 import { normalizeAspectRatio, normalizeModel, normalizeQuality, normalizeResolution, requestedAspectRatio } from "../normalize.js"
 import { cardResultText, dispatchJob, errorResult, parseFailure, routeAdjustments, type SingleJobStructuredContent } from "./_verb-helpers.js"
-import { presetCallFields } from "./_image-preset-call.js"
+import { presetCallFields, referenceVideoBody } from "./_image-preset-call.js"
 
 /**
  * The tool's two arguments, kept to the bytes the per-tool wire budget leaves:
@@ -154,6 +154,7 @@ export async function presetFanOutPayload(
     models,
     ...(count ? { count } : {}),
     ...(await presetCallFields(args, session, models)),
+    ...referenceVideoBody(args),
     ...(args.aspect_ratio !== undefined ? { aspectRatio: isAutoAspectToken(args.aspect_ratio) ? "auto" : spelled.aspectRatio } : {}),
     ...(args.resolution !== undefined && spelled.resolution !== undefined ? { resolution: spelled.resolution } : {}),
     ...(args.quality !== undefined && spelled.quality !== undefined ? { quality: spelled.quality } : {}),

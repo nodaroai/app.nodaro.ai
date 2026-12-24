@@ -247,6 +247,22 @@ describe("GET /v1/video-remake/style-choice with Nodaro Wave listed", () => {
     expect(JSON.parse((await inEnvironment("staging", answer)).body).defaults["nodaro-wave"]).toEqual({ style: "precise" })
   })
 
+  it("answers what Tools shows beside the full offer, never instead of it", async () => {
+    _resetPluginSupportsForTests()
+    setPluginSupports({ castSwap: WAVE_CASTSWAP as never })
+    h.settings = { ...NO_ROWS, video_remake_offer: WAVE_HERE }
+    const byDefault = JSON.parse((await inEnvironment("staging", answer)).body)
+    expect(byDefault.toolsShown).toEqual({ engines: ["nodaro-wave"], choices: [] })
+    expect(Object.keys(byDefault.engines)).toEqual(expect.arrayContaining(["nodaro-prism", "nodaro-pulse", "nodaro-wave"]))
+    h.settings = { ...h.settings, video_remake_tools_shown: { staging: ["nodaro-prism", "nodaro-wave", "nodaro-wave-prime"] } }
+    const saved = JSON.parse((await inEnvironment("staging", answer)).body)
+    expect(saved.toolsShown).toEqual({ engines: ["nodaro-prism", "nodaro-wave"], choices: ["nodaro-wave-prime"] })
+    expect({ ...saved, toolsShown: null }).toEqual({ ...byDefault, toolsShown: null })
+    // Nothing shown is offered: no key, so Tools shows everything offered.
+    h.settings = NO_ROWS
+    expect(JSON.parse((await inEnvironment("staging", answer)).body).toolsShown).toBeUndefined()
+  })
+
   it("lists the Prime choice as not offered where the row lists Nodaro Wave alone", async () => {
     _resetPluginSupportsForTests()
     setPluginSupports({ castSwap: WAVE_CASTSWAP as never })

@@ -533,6 +533,35 @@ describe("server-error telemetry → app_reports", () => {
     await vi.waitFor(() => expect(insertAppReport).toHaveBeenCalledTimes(2))
   })
 
+  it("reports and logs a request whose path carries a link token with that token redacted", async () => {
+    // A link token's shape (payload.signature), built here so no key-shaped literal sits in the file.
+    const token = ["eyJ1c2VyIjoxfQ", "c2lnbmF0dXJl"].join(".")
+    const reply = makeReply()
+    const { req, error } = makeReq()
+    Object.assign(req, { url: `/v1/upload-page/${token}?x=1`, routeOptions: { url: "/v1/upload-page/:token" } })
+    sendInternalError(reply as unknown as FastifyReply, req, new Error("storage write failed"), "Upload failed")
+    await flushReports()
+    const report = vi.mocked(insertAppReport).mock.calls[0][0]
+    expect(report.payload).toMatchObject({ route: "/v1/upload-page/:token", path: "/v1/upload-page/[redacted]" })
+    expect(JSON.stringify(report)).not.toContain(token)
+    expect(JSON.stringify(error.mock.calls)).not.toContain(token)
+
+    // The sanitizer's own log line (a route that composed its internal_error 500 by hand).
+    const app = Fastify()
+    const logged: unknown[] = []
+    registerInternalErrorSanitizer(app)
+    app.addHook("onRequest", async (r) => {
+      r.log.error = ((obj: unknown) => void logged.push(obj)) as typeof r.log.error
+    })
+    app.get("/v1/upload-page/:token", async (_req, r) => r.status(500).send({ error: { code: "internal_error", message: "raw detail" } }))
+    await app.ready()
+    await app.inject({ method: "GET", url: `/v1/upload-page/${token}` })
+    expect(logged.length).toBeGreaterThan(0)
+    expect(JSON.stringify(logged)).toContain("/v1/upload-page/[redacted]")
+    expect(JSON.stringify(logged)).not.toContain(token)
+    await app.close()
+  })
+
   it("registerErrorTelemetry reports UNCAUGHT route throws without altering the response", async () => {
     const app = Fastify()
     registerErrorTelemetry(app)

@@ -373,6 +373,36 @@ describe("getHandleConnectionLimit (modify-image image, with a mask)", () => {
   })
 })
 
+describe("getHandleConnectionLimit (the video reference, decided 2026-12-23)", () => {
+  const node = (type: "generate-image" | "modify-image", data: Record<string, unknown>) =>
+    ({ id: "v", type, data }) as unknown as WorkflowNode
+
+  it("one video on Nano Banana 3, on both nodes, a run past it refused (never dropped)", () => {
+    for (const type of ["generate-image", "modify-image"] as const) {
+      expect(getHandleConnectionLimit(node(type, { provider: "nano-banana-3" }), "videoReference")).toEqual({
+        limit: 1, providerLabel: "Nano Banana 3", isMultiProviderMin: false, overflowRefused: true,
+      })
+    }
+  })
+
+  it("none on a model that takes no video, and none beside a mask on Modify Image — refused, so the edge is not dimmed as unused", () => {
+    const other = getHandleConnectionLimit(node("generate-image", { provider: "nano-banana-2" }), "videoReference")
+    expect(other).toMatchObject({ limit: 0, providerLabel: "Nano Banana 2", overflowRefused: true })
+    expect(handleTakesNothing(other)).toBe(false)
+    expect(getHandleConnectionLimit(node("modify-image", { provider: "nano-banana-3", maskUrl: "https://x/m.png" }), "videoReference")?.limit).toBe(0)
+    expect(getHandleConnectionLimit(node("modify-image", { provider: "nano-banana-3" }), "videoReference", { masked: true })?.limit).toBe(0)
+    // Generate Image's mask is its own composite: it does not bar a video.
+    expect(getHandleConnectionLimit(node("generate-image", { provider: "nano-banana-3", maskUrl: "https://x/m.png" }), "videoReference")?.limit).toBe(1)
+  })
+
+  it("a node set to several models: the run's own list, so one model that takes none makes the limit none", () => {
+    const multi = getHandleConnectionLimit(node("generate-image", { provider: "nano-banana-3", providers: ["nano-banana-3", "nano-banana-2"] }), "videoReference")
+    expect(multi).toMatchObject({ limit: 0, providerLabel: "selected models", isMultiProviderMin: true })
+    // A list of one is not a multi-model run: the node's model decides.
+    expect(getHandleConnectionLimit(node("generate-image", { provider: "nano-banana-3", providers: ["nano-banana-2"] }), "videoReference")?.limit).toBe(1)
+  })
+})
+
 describe("getHandleConnectionLimit (generate-image references)", () => {
   const node = (data: Record<string, unknown>) =>
     ({ id: "n", type: "generate-image", data }) as unknown as WorkflowNode

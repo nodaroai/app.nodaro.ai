@@ -26,7 +26,7 @@ import { getModelIdentifier } from "../helpers"
 import { WiredSettingsScope } from "../wired-settings-context"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, isAutoVideoDuration } from "@nodaro/shared/model-catalog"
-import { SEEDANCE_EDIT_REF_VIDEO_SEC } from "@nodaro/shared/models"
+import { SEEDANCE_EDIT_REF_VIDEO_SEC, refVideoRunRendersRequestedLength, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import type { ComponentProps, ReactElement } from "react"
 import type * as LabelUi from "@/components/ui/label"
 import type * as TextareaUi from "@/components/ui/textarea"
@@ -709,6 +709,45 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
     expect(getByTestId("masked-edit-note")).toBeTruthy()
   })
 
+  it("nano-banana-3 with a mask says it takes no video reference", () => {
+    const data = baseModifyImageData({ provider: "nano-banana-3", maskUrl: "https://example.com/mask.png" })
+    const { getByTestId } = render(<ModifyImageConfig {...commonProps(vi.fn<OnUpdate>(), data)} />)
+    expect(getByTestId("masked-edit-note").textContent).toContain("no video reference with a mask")
+  })
+
+  // A wired Video Reference (decided 2026-12-23): the panel says what the model
+  // takes, or why the Run will be refused before anything is sent.
+  describe("the video reference note", () => {
+    const VIDEO_EDGE = { id: "ev", source: "uv", target: "n1", targetHandle: "videoReference" }
+
+    it("on Nano Banana 3: one file, its formats, length and size", () => {
+      const props = commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "nano-banana-3" }))
+      const { getByTestId } = render(<ModifyImageConfig {...props} edges={[VIDEO_EDGE]} />)
+      expect(getByTestId("video-reference-note").textContent).toBe(
+        "Nano Banana 3 reads the wired video as a reference: one video file (MP4, MOV, WebM), up to 10 minutes and 100 MB.",
+      )
+    })
+
+    it("beside a mask on Modify Image: the run is refused, and says why", () => {
+      const props = commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "nano-banana-3", maskUrl: "https://example.com/mask.png" }))
+      const { getByTestId } = render(<ModifyImageConfig {...props} edges={[VIDEO_EDGE]} />)
+      expect(getByTestId("video-reference-note").textContent).toContain("cannot use a video together with a mask")
+    })
+
+    it("on a model that takes no video, on either node: names the model and the one that does", () => {
+      const mod = render(<ModifyImageConfig {...commonProps(vi.fn<OnUpdate>(), baseModifyImageData({ provider: "gpt-image-2-6-flare-i2i" }))} edges={[VIDEO_EDGE]} />)
+      expect(mod.getByTestId("video-reference-note").textContent).toMatch(/takes no video reference; only Nano Banana 3 does/)
+      mod.unmount()
+      const gen = render(<GenerateImageConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateImageData({ provider: "gpt-image-2" }))} edges={[VIDEO_EDGE]} />)
+      expect(gen.getByTestId("video-reference-note").textContent).toMatch(/takes no video reference; only Nano Banana 3 does/)
+    })
+
+    it("no note without a wired video", () => {
+      const { queryByTestId } = render(<GenerateImageConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateImageData({ provider: "nano-banana-3" }))} />)
+      expect(queryByTestId("video-reference-note")).toBeNull()
+    })
+  })
+
   it("no note without a mask, or on a mask model whose mask limits nothing", () => {
     for (const data of [
       baseModifyImageData({ provider: "nano-banana-3" }),
@@ -974,6 +1013,55 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     expect(p.wroteRatioOrLength()).toBe(false)
   })
 
+  it("Edit: the fixed controls show what the run takes, the clip's shape and its own length (Auto), never the stored 16:9 and 5 s", () => {
+    const p = open({ referenceTaskType: "edit" }, 6)
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+    // The Auto it shows is explained as Seedance 2.5 holds and settles it.
+    expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+    expect(p.wroteRatioOrLength()).toBe(false)
+  })
+
+  // Its menu offers no Auto, so the generic Auto line (a hold refunded down to
+  // the delivered length, which a 2.6 Flash edit is not) never shows on it.
+  it("Seedance 2.6 Flash edit: Adaptive and Auto though its menu lists no Auto, and no generic Auto line", () => {
+    const p = open({ provider: "seedance-2-6-flash", referenceTaskType: "edit", duration: 8 }, 6)
+    expect(p.ratioLocked()).toBe(true)
+    expect(p.lengthLocked()).toBe(true)
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+    expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+    expect(p.queryByText(/^Auto: the model picks the length/)).toBeNull()
+    expect(p.wroteRatioOrLength()).toBe(false)
+  })
+
+  it("a Seedance 2.5 edit at a stored Auto keeps the Auto line, which describes how its edit is held and settled", () => {
+    const p = open({ referenceTaskType: "edit", duration: VIDEO_DURATION_AUTO }, 6)
+    expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+    expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+    expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+  })
+
+  // The other models whose Edit runs by the same rule (`resolveSeedanceTaskType`:
+  // "adaptive" and Auto) and is held as the Auto line says: an Auto edit whose
+  // length follows its clip (held at the longest clip rounded up plus a
+  // second, charged what it delivers). Only Seedance 2.6 Flash's edit is
+  // charged its source clip whatever comes back, and its menu offers no Auto.
+  for (const provider of ["seedance-2-5-flash", "happywan", "happywan-prime"]) {
+    it(`${provider} edit: Adaptive and Auto, fixed, with the Edit line and the Auto line its hold makes true`, () => {
+      expect(supportsAutoVideoDuration(provider)).toBe(true)
+      expect(refVideoRunRendersRequestedLength(provider, "edit")).toBe(false)
+      const p = open({ provider, referenceTaskType: "edit" }, 6)
+      expect(p.ratioLocked()).toBe(true)
+      expect(p.lengthLocked()).toBe(true)
+      expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+      expect(p.length().getAttribute("data-value")).toBe(String(VIDEO_DURATION_AUTO))
+      expect(p.getAllByText(EDIT_LINE)).toHaveLength(1)
+      expect(p.getByText(/^Auto: the model picks the length/)).toBeTruthy()
+      expect(p.wroteRatioOrLength()).toBe(false)
+    })
+  }
+
   it("Edit with a clip of unknown length locks too (the price assumes the same)", () => {
     const p = open({ referenceTaskType: "edit" }, undefined)
     expect(p.ratioLocked()).toBe(true)
@@ -1001,6 +1089,9 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     const p = open({ referenceTaskType: "extend" })
     expect(p.ratioLocked()).toBe(true)
     expect(p.lengthLocked()).toBe(false)
+    // The fixed ratio shows the clip's shape; the length stays the stored one.
+    expect(p.ratio().getAttribute("data-value")).toBe("adaptive")
+    expect(p.length().getAttribute("data-value")).toBe(String(STORED.duration))
     expect(p.getAllByText(EXTEND_LINE)).toHaveLength(1)
     expect(p.queryByText(EDIT_LINE)).toBeNull()
     expect(p.queryByText(EXTEND_AUTO_LINE)).toBeNull()

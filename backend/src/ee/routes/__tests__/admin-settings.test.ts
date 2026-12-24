@@ -353,6 +353,16 @@ describe("PUT /v1/admin/settings — where Video Remake offers its engines has i
     expect(supabase.from).not.toHaveBeenCalled()
   })
 
+  it("refuses video_remake_tools_shown and names its route", async () => {
+    const res = await app.inject({
+      method: "PUT", url: "/v1/admin/settings/video_remake_tools_shown",
+      payload: { value: { production: ["nodaro-wave"] }, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toBe("video_remake_tools_shown is set through PUT /v1/admin/video-remake/tools-shown")
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+
   it("refuses video_remake_offer and names its route", async () => {
     const res = await app.inject({
       method: "PUT", url: "/v1/admin/settings/video_remake_offer",

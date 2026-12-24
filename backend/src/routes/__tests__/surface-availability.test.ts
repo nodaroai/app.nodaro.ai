@@ -376,4 +376,55 @@ describe("GET /v1/surface/availability — a Seedance 2.5 draft's 4K finish", ()
   it("no route loaded: absent", async () => {
     expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4k")
   })
+
+  /**
+   * `models.seedanceDraftFinish4kMaxSec` (decided 2026-12-23): the longest draft
+   * the route finishes at 4K where it finishes only shorter ones, read from its
+   * `accepts` at each length a finish is sent with.
+   */
+  const routeUpTo = (maxSec: number, draftsOnRoute = true) => {
+    const accepts = vi.fn((req: PluginAlternateRouteRequest) =>
+      req.kind === "draft-finalize" && req.model === "seedance-2-5" && (req.resolution === "1080p" || (req.resolution === "4k" && (req.outputSec ?? 0) <= maxSec)) ? { routeId: "route-1" } : null)
+    setPluginServices({
+      alternateRoutes: {
+        accepts, start: vi.fn(), poll: vi.fn(), prices: () => [],
+        platformRouteDrafts: draftsOnRoute,
+        platformRouteWanted: (model: string) => draftsOnRoute && model === "seedance-2-5",
+      } as unknown as PluginAlternateRoutesService,
+    })
+    return accepts
+  }
+
+  it("a route that finishes at 4K only drafts up to 10 s: the limit, for everyone, and 4K is not withheld outright", async () => {
+    routeUpTo(10)
+    for (const who of [USER, ADMIN]) {
+      const models = (await get(who)).json().models
+      expect(models.seedanceDraftFinish4kMaxSec).toBe(10)
+      expect(models).not.toHaveProperty("seedanceDraftFinish4k")
+    }
+  })
+
+  it("a limit under the 8 s it was once asked at is still a limit, never 'no 4K'", async () => {
+    routeUpTo(6)
+    const models = (await get(USER)).json().models
+    expect(models.seedanceDraftFinish4kMaxSec).toBe(6)
+    expect(models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("a route that finishes at 4K every draft it is sent (up to 30 s): neither field", async () => {
+    routeUpTo(30)
+    const models = (await get(USER)).json().models
+    expect(models).not.toHaveProperty("seedanceDraftFinish4kMaxSec")
+    expect(models).not.toHaveProperty("seedanceDraftFinish4k")
+  })
+
+  it("a route that finishes at 1080p only: false and no limit, as before", async () => {
+    route(["1080p"])
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4kMaxSec")
+  })
+
+  it("drafts made on the default provider here: no limit, whatever the route finishes", async () => {
+    routeUpTo(10, false)
+    expect((await get(USER)).json().models).not.toHaveProperty("seedanceDraftFinish4kMaxSec")
+  })
 })

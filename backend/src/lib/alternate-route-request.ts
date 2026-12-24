@@ -85,11 +85,16 @@ export const ROUTE_SENTENCES_SHOWN: ReadonlyArray<readonly [said: string, shown:
   [ALTERNATE_ROUTE_DRAFT_MESSAGE, ALTERNATE_ROUTE_DRAFT_MESSAGE_SHOWN],
 ]
 
-/** `jobs.provider_task_id` prefix of an alternate route's task reference. */
-export const ALTERNATE_ROUTE_REF_PREFIX = "alt:"
-
-/** `jobs.provider_task_id` of a job claimed for an alternate route whose task reference is not saved yet. Never a reference. */
-export const ALTERNATE_ROUTE_CLAIM_REF = `${ALTERNATE_ROUTE_REF_PREFIX}claimed`
+// The saved task id's route prefix and its reading, declared once in
+// @nodaro/render-rules so the editor reads a take's route the same way (decided 2026-12-23).
+export {
+  ALTERNATE_ROUTE_CLAIM_REF,
+  ALTERNATE_ROUTE_REF_PREFIX,
+  ALTERNATE_ROUTE_RESENDING_PREFIX,
+  alternateRouteReference,
+  alternateRouteTaskRefOf,
+  isAlternateRouteResending,
+} from "@nodaro/render-rules"
 
 /**
  * The route's record on the job's `input_data`. A `__` key: server-only,
@@ -173,31 +178,6 @@ export interface AlternateRouteRecord {
   readonly env?: string
 }
 
-/**
- * `jobs.provider_task_id` prefix of a job whose recovery is sending the default
- * request. The resend's claim writes a fresh, never-repeated value under it, so
- * every compare-and-set keyed on the task id the row held before misses from
- * then on (a worker's fallback, its reference save, a second resend). Never a
- * reference.
- */
-export const ALTERNATE_ROUTE_RESENDING_PREFIX = `${ALTERNATE_ROUTE_REF_PREFIX}resending:`
-
-/** True for a saved task id that marks a resend in progress. */
-export function isAlternateRouteResending(saved: unknown): boolean {
-  return typeof saved === "string" && saved.startsWith(ALTERNATE_ROUTE_RESENDING_PREFIX)
-}
-
-/** The task reference saved for `taskRef`. */
-export function alternateRouteReference(taskRef: string): string {
-  return `${ALTERNATE_ROUTE_REF_PREFIX}${taskRef}`
-}
-
-/** The plugin's task reference inside a saved `provider_task_id`, or undefined for the claim, another kind's id, or nothing. */
-export function alternateRouteTaskRefOf(saved: unknown): string | undefined {
-  if (typeof saved !== "string" || !saved.startsWith(ALTERNATE_ROUTE_REF_PREFIX) || saved === ALTERNATE_ROUTE_CLAIM_REF || isAlternateRouteResending(saved)) return undefined
-  const ref = saved.slice(ALTERNATE_ROUTE_REF_PREFIX.length)
-  return ref.length > 0 ? ref : undefined
-}
 
 function savedDefaultRequestOf(v: unknown): SavedDefaultRequest | undefined {
   if (typeof v !== "object" || v === null) return undefined

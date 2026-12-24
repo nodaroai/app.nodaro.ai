@@ -36,6 +36,7 @@ import {
   extractReferencedLabels,
   canonicalVarName,
   REFERENCE_HANDLE_MAP,
+  IMAGE_VIDEO_REFERENCE_NODE_TYPES,
   referenceModalityForHandle,
   parseGroupHandle
 } from "@nodaro/shared/workflow"
@@ -1498,6 +1499,8 @@ function routeVideoOutput(
   targetType: string,
   sourceNodeId: string,
   duration: number | undefined,
+  /** The pip the wire enters, where a lane decides by it (Generate Image's `videoReference`). */
+  targetHandle?: string | null,
 ): void {
   if (targetType === "combine-videos" || targetType === "assemble-narrated-video") {
     inputs.videoUrls = [...(inputs.videoUrls ?? []), output]
@@ -1515,6 +1518,11 @@ function routeVideoOutput(
         { url: output, sourceNodeId, sourceType: "video" as const },
       ]
     }
+  } else if (IMAGE_VIDEO_REFERENCE_NODE_TYPES.has(targetType) && targetHandle === "videoReference") {
+    // Generate Image / Modify Image take a video only as a reference (their
+    // `videoReference` handle, decided 2026-12-23): a group's, a scraper's or
+    // a trigger's video lane on it lands where the direct wire does.
+    inputs.referenceVideoUrls = [...(inputs.referenceVideoUrls ?? []), output]
   } else if (targetType === "mix-audio") {
     // A video into Mix Audio is a track: the mix reads its audio stream
     // (ffmpeg maps [i:a] on every input). Before this branch the URL landed on
@@ -1927,7 +1935,7 @@ function routeOutput(
         inputs.imageUrl = output
       }
     } else if (lane === "video") {
-      routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
+      routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output), edge.targetHandle)
     } else if (lane === "audio") {
       routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     } else {
@@ -1950,7 +1958,7 @@ function routeOutput(
         inputs.imageUrl = output
       }
     } else if (handle === "video") {
-      routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
+      routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output), edge.targetHandle)
     } else {
       inputs.prompt = output
     }
@@ -2377,7 +2385,7 @@ function routeOutput(
       return
     }
     if (out?.imageUrl) inputs.imageUrl = out.imageUrl
-    if (out?.videoUrl) routeVideoOutput(inputs, out.videoUrl, targetType, src.id, lengthOf(out.videoUrl))
+    if (out?.videoUrl) routeVideoOutput(inputs, out.videoUrl, targetType, src.id, lengthOf(out.videoUrl), edge.targetHandle)
     if (out?.audioUrl) routeAudioOutput(inputs, out.audioUrl, targetType, src.id, edge.targetHandle)
     // Text goes to prompt/caption context — never into an image-ref array.
     if (out?.text) {

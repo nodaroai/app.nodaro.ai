@@ -542,6 +542,43 @@ describe("image-to-image handler", () => {
 })
 
 // ---------------------------------------------------------------------------
+// A video reference (Nano Banana 3, decided 2026-12-23): sent as the
+// provider's `video_url` only by a model whose catalog entry takes one, and
+// never beside the model's own mask. The routes and the workflow run refuse
+// those cases before anything is held; the worker is the last line.
+// ---------------------------------------------------------------------------
+
+describe("a video reference reaches the provider as video_url", () => {
+  const CLIP = "https://cdn.example.com/clip.mp4"
+
+  it("generate-image on Nano Banana 3 sends the one video", async () => {
+    await imageAIHandlers["generate-image"](makeJob("generate-image", { prompt: "a dancer", provider: "nano-banana-3", referenceVideoUrls: [CLIP] }) as never, makeCtx())
+    const [, model, , extra] = mocks.mockGenerateImage.mock.calls.at(-1)!
+    expect(model).toBe("nano-banana-3")
+    expect(extra).toMatchObject({ video_url: CLIP })
+  })
+
+  it("image-to-image on Nano Banana 3 sends the one video beside the source", async () => {
+    await imageAIHandlers["image-to-image"](makeJob("image-to-image", { imageUrl: "https://main.png", prompt: "the pose", provider: "nano-banana-3", referenceVideoUrls: [CLIP] }) as never, makeCtx())
+    const [, , images, extra] = mocks.mockGenerateImage.mock.calls.at(-1)!
+    expect(images).toEqual(["https://main.png"])
+    expect(extra).toMatchObject({ video_url: CLIP })
+  })
+
+  it("no video sends no video_url", async () => {
+    await imageAIHandlers["generate-image"](makeJob("generate-image", { prompt: "a dancer", provider: "nano-banana-3" }) as never, makeCtx())
+    const extra = mocks.mockGenerateImage.mock.calls.at(-1)![3] as Record<string, unknown> | undefined
+    expect(extra?.video_url).toBeUndefined()
+  })
+
+  it("a model that takes no video, or a mask beside it, fails before anything is sent", async () => {
+    await expect(imageAIHandlers["generate-image"](makeJob("generate-image", { prompt: "a", provider: "nano-banana-2", referenceVideoUrls: [CLIP] }) as never, makeCtx())).rejects.toThrow(/nothing was sent/)
+    await expect(imageAIHandlers["image-to-image"](makeJob("image-to-image", { imageUrl: "https://main.png", maskUrl: "https://mask.png", prompt: "a", provider: "nano-banana-3", referenceVideoUrls: [CLIP] }) as never, makeCtx())).rejects.toThrow(/beside its mask; nothing was sent/)
+    expect(mocks.mockGenerateImage).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // topaz-image-upscale — the sent factor matches the billed tier
 // ---------------------------------------------------------------------------
 

@@ -29,6 +29,7 @@
  * Written only through `nodaro-motion-previz-store.ts`. This module is pure
  * (no database, no deployment read).
  */
+import type { NodaroMotionEngine } from "@nodaro/shared/models"
 import { z } from "zod"
 
 export const NODARO_MOTION_PREVIZ_KEY = "nodaro_motion_previz"
@@ -86,4 +87,13 @@ export function previzForPlugin(setting: NodaroMotionPreviz | null | undefined, 
 /** Whether a (loaded or recorded) Cast Swap engine takes a 3D previz clip (`castSwap.previz`). An engine without it drops `clipKind` and never reads the row. */
 export function engineTakesPreviz(cs: { readonly previz?: boolean } | undefined): boolean {
   return cs?.previz === true
+}
+
+/**
+ * The engines a 3D previz clip runs on, in the engine list's order: Nodaro Prism on every package that takes one, Nodaro
+ * Wave where the package says so too (`castSwap.previzWave`), Nodaro Pulse never; none on a package that takes no such clip.
+ */
+export function enginesTakingPreviz(cs: { readonly previz?: boolean; readonly previzWave?: boolean } | undefined): NodaroMotionEngine[] {
+  if (!engineTakesPreviz(cs)) return []
+  return cs?.previzWave === true ? ["nodaro-prism", "nodaro-wave"] : ["nodaro-prism"]
 }

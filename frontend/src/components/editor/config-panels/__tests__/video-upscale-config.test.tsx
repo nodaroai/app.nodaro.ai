@@ -48,12 +48,14 @@ vi.mock("@/components/editor/node-docs/compare-models-link", () => ({ CompareMod
 // Whether the deployment serves Nodaro Video Upscale, as the fetched availability answers it.
 // And whether it can run its Transparent mode (`models.deniedModes`), and
 // whether a Seedance 2.5 draft is finished at 4K here (`models.seedanceDraftFinish4k`).
-const offered = vi.hoisted(() => ({ nodaro: false, transparent: true, finish4kWithheld: false }))
+// And the longest draft finished at 4K here, where there is one (`models.seedanceDraftFinish4kMaxSec`).
+const offered = vi.hoisted(() => ({ nodaro: false, transparent: true, finish4kWithheld: false, finish4kMaxSec: undefined as number | undefined }))
 vi.mock("@/lib/surface-availability", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isModelUnavailable: (id: string) => id === "nodaro-video-upscale" && !offered.nodaro,
   isModelModeUnavailable: (id: string) => id === "nodaro-video-upscale:transparent" && !offered.transparent,
   seedanceDraftFinish4kWithheld: () => offered.finish4kWithheld,
+  seedanceDraftFinish4kMaxSec: () => offered.finish4kMaxSec,
 }))
 
 import { VideoUpscaleConfig } from "../video-configs"
@@ -190,6 +192,87 @@ describe("VideoUpscaleConfig — Seedance 2.5 HD (from draft)", () => {
       expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ targetResolution: "1080p" }))
     } finally {
       offered.finish4kWithheld = false
+    }
+  })
+
+  it("where the route here does not finish drafts at 4K: a take the default provider made is still offered 4K; a route take and a draft not yet made keep it withheld", () => {
+    offered.finish4kWithheld = true
+    /** The panel of node `up`, wired from a Seedance 2.5 draft node with `draft` data. */
+    const wiredDraft = (draft: Record<string, unknown>, upscale: VideoUpscaleData) => ({
+      ...EXTRA,
+      nodeId: "up",
+      nodes: [
+        { id: "draft", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Draft", provider: "seedance-2-5", draft: true, duration: 8, ...draft } },
+        { id: "up", type: "video-upscale", position: { x: 300, y: 0 }, data: upscale },
+      ],
+      edges: [{ id: "e1", source: "draft", target: "up", sourceHandle: "video", targetHandle: "video" }],
+    }) as unknown as Omit<ConfigProps<VideoUpscaleData>, "data" | "onUpdate">
+    const takeBy = (taskId: string) => ({ kieTaskId: taskId, generatedResults: [{ url: "https://cdn.example/draft.mp4", duration: 8 }] })
+    try {
+      const fromDefault = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredDraft(takeBy("provider-task-1"), hd())} />)
+      expect((screen.getByRole("button", { name: "4K" }) as HTMLButtonElement).disabled).toBe(false)
+      fromDefault.unmount()
+      const heldDefault = hd({ targetResolution: "4k" })
+      const heldFromDefault = render(<VideoUpscaleConfig data={heldDefault} onUpdate={vi.fn()} {...wiredDraft(takeBy("provider-task-1"), heldDefault)} />)
+      expect((screen.getByRole("button", { name: "4K" }) as HTMLButtonElement).disabled).toBe(false)
+      heldFromDefault.unmount()
+      const fromRoute = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredDraft(takeBy("alt:route-task-1"), hd())} />)
+      expect(screen.queryByRole("button", { name: /^4K/ })).toBeNull()
+      fromRoute.unmount()
+      const notYetMade = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredDraft({}, hd())} />)
+      expect(screen.queryByRole("button", { name: /^4K/ })).toBeNull()
+      notYetMade.unmount()
+    } finally {
+      offered.finish4kWithheld = false
+    }
+  })
+
+  it("where the route here finishes at 4K only drafts up to 10 s (decided 2026-12-23): 4K left out over a longer wired draft with a note saying why, or kept greyed with the limit on a node that holds it", () => {
+    offered.finish4kMaxSec = 10
+    /** The panel of node `up`, wired from a Seedance 2.5 draft whose take, made by the route (`alt:` task id) unless `taskId` says otherwise, is `sec` long. */
+    const wiredTo = (sec: number, upscale: VideoUpscaleData, duration = Math.round(sec), taskId = "alt:route-task-1") => ({
+      ...EXTRA,
+      nodeId: "up",
+      nodes: [
+        { id: "draft", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Draft", provider: "seedance-2-5", draft: true, duration, kieTaskId: taskId, generatedResults: [{ url: "https://cdn.example/draft.mp4", duration: sec }] } },
+        { id: "up", type: "video-upscale", position: { x: 300, y: 0 }, data: upscale },
+      ],
+      edges: [{ id: "e1", source: "draft", target: "up", sourceHandle: "video", targetHandle: "video" }],
+    }) as unknown as Omit<ConfigProps<VideoUpscaleData>, "data" | "onUpdate">
+    try {
+      for (const [sec, duration, fourK] of [[8, 8, true], [10.2, 10, true], [10.4, 10, true], [10.4, 12, false], [12, 12, false]] as const) {
+        const { unmount } = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredTo(sec, hd(), duration)} />)
+        expect(screen.getByRole("button", { name: "1080p" })).toBeTruthy()
+        expect(screen.queryByRole("button", { name: /^4K/ }) !== null, `${sec} s of ${duration} s`).toBe(fourK)
+        // Left out for length, the menu says why; offered, it says nothing.
+        expect(screen.queryByTestId("seedance-finish-4k-length-note")?.textContent ?? null, `${sec} s of ${duration} s`).toBe(fourK ? null : "4K is offered for drafts up to 10 seconds.")
+        unmount()
+      }
+      // A take the default provider made is finished by that provider at any length: 4K offered for 15 s, no note.
+      const fromDefault = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredTo(15, hd(), 15, "provider-task-1")} />)
+      expect((screen.getByRole("button", { name: "4K" }) as HTMLButtonElement).disabled).toBe(false)
+      expect(screen.queryByTestId("seedance-finish-4k-length-note")).toBeNull()
+      fromDefault.unmount()
+      // The same take made by the route: left out.
+      const fromRoute = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...wiredTo(15, hd(), 15)} />)
+      expect(screen.queryByRole("button", { name: /^4K/ })).toBeNull()
+      fromRoute.unmount()
+      // No draft wired (its length not known): offered.
+      const { unmount } = render(<VideoUpscaleConfig data={hd()} onUpdate={vi.fn()} {...EXTRA} />)
+      expect((screen.getByRole("button", { name: "4K" }) as HTMLButtonElement).disabled).toBe(false)
+      unmount()
+      const onUpdate = vi.fn()
+      const held = hd({ targetResolution: "4k" })
+      render(<VideoUpscaleConfig data={held} onUpdate={onUpdate} {...wiredTo(12, held)} />)
+      const row = screen.getByRole("button", { name: /^4K/ }) as HTMLButtonElement
+      expect(row.disabled).toBe(true)
+      expect(row.textContent).toMatch(/Offered for drafts up to 10 seconds/)
+      // The greyed row says why: no second line under the menu.
+      expect(screen.queryByTestId("seedance-finish-4k-length-note")).toBeNull()
+      expect(screen.getByLabelText("Resolution").textContent).toBe("4k")
+      expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ targetResolution: "1080p" }))
+    } finally {
+      offered.finish4kMaxSec = undefined
     }
   })
 

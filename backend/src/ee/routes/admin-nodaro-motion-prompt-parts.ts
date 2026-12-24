@@ -121,7 +121,7 @@ import {
 } from "../lib/nodaro-motion-prompt-check.js"
 import { promptWordingOf } from "../../lib/nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_SHOT_LOCKS, shotLockMayBeOn, shotLockShownOn, type NodaroMotionShotLockValue } from "../../lib/nodaro-motion-shot-lock.js"
-import { engineTakesPreviz } from "../../lib/nodaro-motion-previz.js"
+import { engineTakesPreviz, enginesTakingPreviz } from "../../lib/nodaro-motion-previz.js"
 import { PREVIZ_REFUSED_FOR, platformHoldOfPrevizPromptParts, previzPromptPartsSetOrChanged } from "../lib/nodaro-motion-previz-prompt-parts-gate.js"
 import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { FLEX_REFUSED_FOR } from "../../lib/nodaro-motion-motion.js"
@@ -332,6 +332,8 @@ async function view() {
     updatedAt,
     engines: NODARO_MOTION_ENGINES.map((id) => ({ id, name: NODARO_MOTION_ENGINE_NAMES[id], internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION[id] })),
     styles: shownKeys(),
+    /** The engines whose `previz` prompt can be shown and saved here. */
+    previzEngines: enginesTakingPreviz(getPluginSupports().castSwap),
   }
 }
 

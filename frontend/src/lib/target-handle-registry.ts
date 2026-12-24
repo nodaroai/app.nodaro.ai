@@ -227,6 +227,7 @@ const GENERATE_IMAGE_HANDLE_LABELS: Record<string, string> = {
   prompt: "Prompt",
   negative: "Negative",
   references: "References",
+  videoReference: "Video Reference",
   assets: "Assets",
   elements: "Elements",
   look: "Look",
@@ -704,6 +705,7 @@ const BASE_TARGET_HANDLE_ACCEPTS: Record<string, ReadonlyArray<TargetHandleEntry
   "modify-image": [
     { handleId: "image",          label: IMAGE_PRODUCER_HANDLE_LABELS["modify-image"].image,          accepts: (s) => isValidModifyImageConnection("image",          s, isVisualPickerType) },
     { handleId: "mask",           label: IMAGE_PRODUCER_HANDLE_LABELS["modify-image"].mask,           accepts: (s) => isValidModifyImageConnection("mask",           s, isVisualPickerType) },
+    { handleId: "videoReference", label: IMAGE_PRODUCER_HANDLE_LABELS["modify-image"].videoReference, accepts: (s) => isValidModifyImageConnection("videoReference", s, isVisualPickerType) },
     { handleId: "cinematography", label: IMAGE_PRODUCER_HANDLE_LABELS["modify-image"].cinematography, accepts: (s) => isValidModifyImageConnection("cinematography", s, isVisualPickerType) },
   ],
   "image-to-image": [

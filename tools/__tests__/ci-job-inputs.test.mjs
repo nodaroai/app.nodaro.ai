@@ -14,6 +14,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { WAIT_TURN_MS, WAIT_TURNS } from "../test-select/ci-mode.mjs"
 import { matchesAny } from "../test-select/glob.mjs"
 import {
   cssLoads, gateJobs, isCovered, isGlobCovered, loadJobInputs, localReach, pageBuilds, playwrightInvocation, playwrightTestDir, staticJobReach, vitestInvocation, workflowJobs,
@@ -467,16 +468,54 @@ test("a failed declaration check fails the job but never hides the tests' result
 })
 
 test("a hung gate cannot hold the Diff Gate", () => {
-  // A number — or, for a PR into main, which waits for the dev run on its
-  // head (tools/test-select/ci-mode.mjs), a longer number; still bounded.
-  assert.match(jobs.changes, /^    timeout-minutes: (?:\d+|\$\{\{ github\.base_ref == 'main' && \d+ \|\| \d+ \}\})$/m)
+  assert.match(jobs.changes, /^    timeout-minutes: \d+$/m)
   assert.match(jobs.changes.match(/- name: Decide the gated jobs\n((?: {8}.*\n)+)/)[1], /^ {8}timeout-minutes: \d+$/m)
 })
 
-test("a PR into main's Diff Gate is not cut off by ubuntu-slim's 15-minute job limit", () => {
-  // ubuntu-slim cancels any job at 15 minutes, ignoring timeout-minutes, so a
-  // wait longer than that has to run on a runner without the limit.
-  const runsOn = jobs.changes.match(/^    runs-on: (.+)$/m)[1]
-  const wait = Number(jobs.changes.match(/^    timeout-minutes: \$\{\{ github\.base_ref == 'main' && (\d+) \|\|/m)?.[1] ?? 0)
-  if (wait > 15) assert.equal(runsOn, "${{ github.base_ref == 'main' && 'ubuntu-latest' || 'ubuntu-slim' }}")
+// GitHub skips a job by default when ANY job above it was skipped, however far
+// up, and the release-wait jobs are skipped on everything but a release PR: a
+// job left to that default would never run on a push, the production migrations
+// first of all.
+test("no job below the skipped release waits is left to GitHub's default condition", () => {
+  const needs = (name) => {
+    const block = jobs[name].match(/^    needs: *(?:\[([^\]]+)\]|((?:\n +- .+)+)|(.+))/m)
+    return block ? (block[1] ?? block[2] ?? block[3]).split(/[,\n]/).map((s) => s.replace(/^\s*-?\s*/, "").trim()).filter(Boolean) : []
+  }
+  const above = (name) => needs(name).flatMap((n) => [n, ...above(n)])
+  const below = Object.keys(jobs).filter((name) => !name.startsWith("release-wait-") && above(name).includes("release-wait-1"))
+  assert.ok(below.includes("changes") && below.includes("migrate") && below.length > 10)
+  for (const name of below) assert.match(jobs[name].match(/^    if: (.+)$/m)?.[1] ?? "", /!cancelled\(\)|always\(\)/, name)
+
+  // GitHub's `needs.*` in a job's condition also holds the jobs above the needs
+  // (measured 2026-12-24), so it finds the skipped waits: each need by its name.
+  for (const [name, block] of Object.entries(jobs)) assert.doesNotMatch(block.match(/^    if: (.+)$/m)?.[1] ?? "", /needs\.\*/, name)
+  const condition = jobs.migrate.match(/^    if: \$\{\{ (.+) \}\}$/m)[1].replaceAll("!cancelled()", "true").replace(/needs\.([\w-]+)/g, "needs['$1']")
+  const list = needs("migrate")
+  const migrates = (changed = {}, github = {}) => Function("needs", "github", `return Boolean(${condition})`)(
+    Object.fromEntries(list.map((n) => [n, { result: changed[n] ?? "success" }])),
+    { repository: "nodaroai/app.nodaro.ai-internal", ref: "refs/heads/main", event_name: "push", ...github })
+  assert.ok(list.includes("changes") && list.length > 10)
+  assert.equal(migrates(), true)
+  for (const n of list) for (const bad of ["failure", "cancelled", "skipped"]) assert.equal(migrates({ [n]: bad }), false, `${n}: ${bad}`)
+  for (const github of [{ ref: "refs/heads/dev" }, { event_name: "pull_request" }, { repository: "nodaroai/app.nodaro.ai" }]) assert.equal(migrates({}, github), false)
+})
+
+test("a PR into main waits in turns the cheapest runner allows, then the Diff Gate looks once", () => {
+  // ubuntu-slim cancels any job at 15 minutes, whatever timeout-minutes says.
+  assert.ok(WAIT_TURN_MS <= 13 * 60_000, "a turn leaves room for its checkout")
+  const turns = Object.keys(jobs).filter((name) => name.startsWith("release-wait-"))
+  assert.equal(turns.length, WAIT_TURNS)
+  const runs = (name, github, settled) => Function("github", "needs", `return (${jobs[name].match(/^    if: (.+)$/m)[1].replace(/needs\.([\w-]+)/g, "needs['$1']")})`)(
+    github, Object.fromEntries(turns.map((t) => [t, { outputs: { settled } }])))
+  const release = { event_name: "pull_request", base_ref: "main" }
+  turns.forEach((name, i) => {
+    assert.match(jobs[name], /^    runs-on: ubuntu-slim$/m)
+    assert.match(jobs[name], /^    continue-on-error: true$/m, "a failed turn never blocks a release: the Diff Gate decides")
+    assert.match(jobs[name], /run: node tools\/test-select\/ci-mode\.mjs wait$/m)
+    assert.doesNotMatch(jobs[name], /secrets\.|: write$/m)
+    assert.equal(runs(name, release, "false"), true, name)
+    for (const settled of ["true", ""]) assert.equal(runs(name, release, settled), i === 0, `${name} after settled=${settled}`)
+    for (const github of [{ event_name: "pull_request", base_ref: "dev" }, { event_name: "push", base_ref: "" }]) assert.equal(runs(name, github, "false"), false)
+  })
+  assert.match(jobs.changes, /^    needs: \[release-wait-1, release-wait-2, release-wait-3, release-wait-4, release-wait-5, release-wait-6, release-wait-7, release-wait-8, release-wait-9\]\n    if: \$\{\{ !cancelled\(\) \}\}\n    runs-on: ubuntu-slim$/m)
 })

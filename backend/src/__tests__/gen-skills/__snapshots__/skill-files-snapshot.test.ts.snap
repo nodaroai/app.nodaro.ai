@@ -73,6 +73,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`reference_image_urls\`
 - \`base_image_url\`
 - \`mask_url\`
+- \`reference_video_url\`
 - \`strength\`
 - \`guidance_scale\`
 - \`structured\`
@@ -87,7 +88,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
   "node-data-shape": "**Type:** \`generate-image\`
 **Category:** ai
 **Credit cost:** \`3-781\` charged on Nodaro Cloud — the price a run is charged is \`GET /v1/credits/model-cost?model=<model id>\` (MCP: \`list_models\`); \`GET /v1/nodes\` gives this node's figure live.
-**Inputs (target handles):** \`prompt\`, \`negative\`, \`references\`, \`assets\`, \`elements\`, \`look\`, \`settings\`
+**Inputs (target handles):** \`prompt\`, \`negative\`, \`references\`, \`videoReference\`, \`assets\`, \`elements\`, \`look\`, \`settings\`
 **Outputs (source handles):** \`image\`
 
 **Required data fields:**

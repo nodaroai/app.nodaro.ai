@@ -13,6 +13,7 @@ import { NODARO_MOTION_STYLE_KEY, parseNodaroMotionStyle, type NodaroMotionStyle
 import { VIDEO_REMAKE_DEFAULTS_KEY, parseVideoRemakeDefaults, type VideoRemakeDefaults } from "./video-remake-defaults.js"
 import { START_KEYS, parseVideoRemakeFormStart, type VideoRemakeFormStart } from "./video-remake-form-start.js"
 import { VIDEO_REMAKE_OFFER_KEY, parseVideoRemakeOffer, type VideoRemakeOffer } from "./video-remake-offer.js"
+import { VIDEO_REMAKE_TOOLS_SHOWN_KEY, parseVideoRemakeToolsShown, type VideoRemakeToolsShown } from "./video-remake-tools-shown.js"
 import { NODARO_MOTION_PROMPT_WORDING_KEY, parseNodaroMotionPromptWording, type NodaroMotionPromptWording } from "./nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_KEY, parseNodaroMotionStyleOnly, type NodaroMotionStyleOnly } from "./nodaro-motion-style-only.js"
 import { NODARO_MOTION_NO_PERSON_KEY, parseNodaroMotionNoPerson, type NodaroMotionNoPerson } from "./nodaro-motion-no-person.js"
@@ -176,6 +177,8 @@ export interface AppSettings {
    * (cast-swap-engines.ts). Absent or null = never saved (offered nowhere).
    */
   video_remake_offer?: VideoRemakeOffer | null
+  /** Which engines and choices Nodaro Tools shows, per environment (video-remake-tools-shown.ts). Never what a run may name. */
+  video_remake_tools_shown?: VideoRemakeToolsShown | null
   /**
    * Video Remake's Flex prompt wording per engine
    * (nodaro-motion-prompt-wording.ts), for direct runs: the engines an admin
@@ -517,6 +520,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === VIDEO_REMAKE_OFFER_KEY) {
       settings.video_remake_offer = parseVideoRemakeOffer(row.value)
+      continue
+    }
+    if (row.key === VIDEO_REMAKE_TOOLS_SHOWN_KEY) {
+      settings.video_remake_tools_shown = parseVideoRemakeToolsShown(row.value)
       continue
     }
     if (row.key === NODARO_MOTION_PROMPT_WORDING_KEY) {

@@ -2,6 +2,7 @@
 
 import { ImageSetField } from "./image-set-field"
 import { MaskedEditNote } from "./masked-edit-note"
+import { VideoReferenceNote } from "./video-reference-note"
 import { nodeIsMasked } from "@nodaro/shared/workflow"
 import { nodeAspectRatio } from "@nodaro/shared/nodes"
 import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
@@ -807,6 +808,7 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
               />
             </>
           )}
+          <VideoReferenceNote models={providersList} videoCount={wiredVideoReferenceCount(nodeId, edges)} />
           {supportsRenderingSpeed && (
             <div>
               <Label className="text-xs">{t("field.renderingSpeed")}</Label>
@@ -999,6 +1001,12 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
 // e.g. an unrelated async load (userId), fullscreen toggle, or mobile-sheet
 // drag — skips reconciling this ~840-line subtree.
 export const GenerateImageConfig = memo(GenerateImageConfigImpl)
+
+/** How many wires feed the node's Video Reference input (Generate Image, Modify Image). */
+function wiredVideoReferenceCount(nodeId: string | undefined, edges: readonly { target: string; targetHandle?: string | null }[] | undefined): number {
+  if (!nodeId) return 0
+  return (edges ?? []).filter((e) => e.target === nodeId && e.targetHandle === "videoReference").length
+}
 
 function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, nodeId }: ConfigProps<ModifyImageData> & { nodeId?: string }) {
   const localizeOption = useLocalizeOptionLabel()
@@ -1605,6 +1613,11 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
         }
         label={t("field.injectedReferences")}
         primaryLabel={isNanoBananaEdit ? t("imgcfg.imageToEdit") : t("imgcfg.mainImage")}
+      />
+      <VideoReferenceNote
+        models={[currentProvider]}
+        videoCount={wiredVideoReferenceCount(nodeId, edges)}
+        masked={nodeIsMasked(nodeId ?? "", data as Record<string, unknown>, edges ?? [])}
       />
 
       {/* Connected upstream images with ordering — kept alongside the unified

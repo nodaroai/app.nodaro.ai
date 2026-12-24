@@ -76,7 +76,10 @@ services:
       # manually as supabase_admin.
       - ./docker/selfhost/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres"]
+      # Over TCP, not the default Unix socket: on the first start the image runs
+      # a temporary server on the socket only, and a check that passes there
+      # starts auth and rest while the database still refuses connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       timeout: 5s
       retries: 12
