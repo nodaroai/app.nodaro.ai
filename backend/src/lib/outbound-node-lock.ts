@@ -110,6 +110,9 @@ export const NAMED_DESTINATION_FIELDS: ReadonlySet<string> = new Set([
   // is this single word. Who can see the result stays the user's decision, on
   // the canvas.
   "privacy",
+  // TikTok's per-post declarations (a paid partnership, AI-generated content,
+  // who may duet): the account owner makes them, never a caller for them.
+  "tiktok",
 ])
 
 /**

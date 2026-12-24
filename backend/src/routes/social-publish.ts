@@ -13,6 +13,7 @@ import {
 import type { PublishRequest } from "../services/social/platforms/index.js"
 import { providerIds } from "../services/social/providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../services/social/providers/types.js"
+import { tiktokChoiceProblem, tiktokSettingsSchema } from "../services/social/tiktok-settings.js"
 import { extractWorkflowId, extractForcePrivate } from "../lib/request-helpers.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
@@ -53,6 +54,7 @@ const publishSchema = z.object({
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
+  tiktok: tiktokSettingsSchema.optional(),
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 })
@@ -70,12 +72,17 @@ export async function socialPublishRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: { code: "validation_error", message: parsed.error.message } })
     }
 
-    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, chatId, parseMode } = parsed.data
+    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, chatId, parseMode } = parsed.data
 
     if (MEDIA_REQUIRED_ACTIONS.has(action) && !mediaUrl && (!mediaItems || mediaItems.length === 0)) {
       return reply.status(400).send({
         error: { code: "validation_error", message: `Action "${action}" requires media` },
       })
+    }
+
+    const tiktokProblem = platform === "tiktok" ? tiktokChoiceProblem(tiktok) : null
+    if (tiktokProblem) {
+      return reply.status(400).send({ error: { code: "validation_error", message: tiktokProblem } })
     }
 
     // Instagram carousel rules: min/max items, all same type, no mixing.
@@ -128,7 +135,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
     if (reply.sent) return
 
     try {
-      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy }
+      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok }
       const extraMetadata: Record<string, unknown> = {}
       if (chatId) extraMetadata.chatId = chatId
       if (parseMode) extraMetadata.parseMode = parseMode
@@ -154,6 +161,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
           output_data: {
             platformPostId: result.platformPostId,
             platformPostUrl: result.platformPostUrl,
+            ...(result.processing ? { processing: true } : {}),
           },
         })
         .eq("id", job.id)
@@ -176,6 +184,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
         success: true,
         platformPostId: result.platformPostId,
         platformPostUrl: result.platformPostUrl,
+        ...(result.processing ? { processing: true } : {}),
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Publish failed"

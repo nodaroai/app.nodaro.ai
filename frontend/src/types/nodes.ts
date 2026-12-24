@@ -4743,6 +4743,7 @@ export type SocialPostData = {
   description?: string
   tags?: string[]
   privacy?: string
+  tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean } // TikTok only
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
   fieldMappings: FieldMappings

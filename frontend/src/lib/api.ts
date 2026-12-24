@@ -10419,6 +10419,7 @@ export async function socialPublishApi(params: {
   description?: string
   tags?: string[]
   privacy?: string
+  tiktok?: import("@/lib/tiktok-post").TiktokPostSettings
   chatId?: string
   parseMode?: string
 }): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string }> {
@@ -10431,6 +10432,7 @@ export async function socialPublishApi(params: {
   if (params.description) body.description = params.description
   if (params.tags && params.tags.length > 0) body.tags = params.tags
   if (params.privacy) body.privacy = params.privacy
+  if (params.tiktok) body.tiktok = params.tiktok
   if (params.chatId) body.chatId = params.chatId
   if (params.parseMode) body.parseMode = params.parseMode
 
@@ -10439,6 +10441,15 @@ export async function socialPublishApi(params: {
     workflowId: true,
     label: "apiErr.publishToSocialMedia",
   })
+}
+
+/** What a connected TikTok account may post right now: its name, visibility options and limits. */
+export async function getTiktokCreatorInfo(connectionId: string): Promise<import("@/lib/tiktok-post").TiktokCreatorInfo> {
+  const res = await apiJson<{ creatorInfo: import("@/lib/tiktok-post").TiktokCreatorInfo }>(
+    `/v1/social/connections/${encodeURIComponent(connectionId)}/creator-info`,
+    { method: "GET", label: "apiErr.fetchTiktokCreatorInfo" },
+  )
+  return res.creatorInfo
 }
 
 export async function getSocialConnections(): Promise<{ connections: Array<SocialConnection & { created_at: string }> }> {

@@ -409,6 +409,11 @@ OAuth app credentials are set. Unconfigured networks still appear in
 Each OAuth app must whitelist the redirect URI
 `https://YOUR-DOMAIN/v1/social/callback/{network}`.
 
+For TikTok, the app needs Login Kit and the Content Posting API with Direct Post
+turned on, and the domain that serves your media verified under **URL
+properties**: TikTok downloads each video from it and does not follow redirects.
+Until TikTok has audited the app, it can only post to private accounts.
+
 When a Facebook/Instagram login manages more than one Page or Instagram
 account, the connect popup shows an **account picker** — the user chooses
 which account to connect (single-account logins connect directly, as before).

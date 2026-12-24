@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase.js"
-import { decryptToken, encryptToken } from "./encryption.js"
-import { refreshAccessToken } from "./oauth.js"
+import { markReconnectNeeded, usableAccessToken } from "./connection-token.js"
+import { decryptToken } from "./encryption.js"
 import { discardPhotoCopies, fitRequestPhotos } from "./photo-fit.js"
 import type { PublishRequest } from "./platforms/index.js"
 import { getProvider } from "./providers/registry.js"
@@ -77,13 +77,8 @@ export interface ExecutePublishSuccess {
   connectionId: string
   platformPostId?: string
   platformPostUrl?: string
-}
-
-async function markReconnectNeeded(connectionId: string, needed: boolean): Promise<void> {
-  await supabase
-    .from("social_connections")
-    .update({ reconnect_needed: needed, updated_at: new Date().toISOString() })
-    .eq("id", connectionId)
+  /** Taken by the network, which was still processing it (TikTok). */
+  processing?: boolean
 }
 
 /**
@@ -135,50 +130,8 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
     )
   }
 
-  // Decrypt access token; refresh if expired.
-  let accessToken = decryptToken(connection.access_token_encrypted)
-  const expired =
-    connection.token_expires_at && new Date(connection.token_expires_at) <= new Date()
-
-  if (expired) {
-    if (!connection.refresh_token_encrypted || !provider.oauth) {
-      if (provider.capabilities.refresh === "reconnect") {
-        await markReconnectNeeded(connection.id, true)
-      }
-      const err = new RefreshTokenError(
-        `Your ${input.platform} connection has expired. Please reconnect.`,
-      )
-      ;(err as RefreshTokenError & { code: string }).code = "token_expired"
-      throw err
-    }
-    try {
-      const refreshToken = decryptToken(connection.refresh_token_encrypted)
-      const refreshed = await refreshAccessToken(provider, refreshToken)
-      accessToken = refreshed.accessToken
-
-      const updateData: Record<string, unknown> = {
-        access_token_encrypted: encryptToken(refreshed.accessToken),
-        reconnect_needed: false,
-        updated_at: new Date().toISOString(),
-      }
-      if (refreshed.refreshToken) {
-        updateData.refresh_token_encrypted = encryptToken(refreshed.refreshToken)
-      }
-      if (refreshed.expiresIn) {
-        updateData.token_expires_at = new Date(Date.now() + refreshed.expiresIn * 1000).toISOString()
-      }
-      await supabase.from("social_connections").update(updateData).eq("id", connection.id)
-    } catch {
-      if (provider.capabilities.refresh === "reconnect") {
-        await markReconnectNeeded(connection.id, true)
-      }
-      const err = new RefreshTokenError(
-        `Failed to refresh ${input.platform} token. Please reconnect.`,
-      )
-      ;(err as RefreshTokenError & { code: string }).code = "refresh_failed"
-      throw err
-    }
-  }
+  // Refreshed first when it has expired (connection-token.ts).
+  const accessToken = await usableAccessToken(connection, provider)
 
   // Connection metadata (+ decrypted page token) + per-request extras.
   const metadata: Record<string, unknown> = { ...(connection.metadata ?? {}) }
@@ -204,6 +157,11 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
     // "MAY have been published" both misinforms the user and suppresses a
     // retry that is provably duplicate-free.
     if (err instanceof NotPublishedError || err instanceof BadBodyError) throw err
+    // The network refused the sign-in itself, before taking the post.
+    if (err instanceof RefreshTokenError) {
+      await markReconnectNeeded(connection.id, true)
+      throw err
+    }
     const msg = err instanceof Error ? err.message : "Publish failed"
     throw new UnknownOutcomeError(`Publish outcome unknown — the post MAY have been published: ${msg}`, err)
   } finally {
@@ -222,5 +180,6 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
     connectionId: connection.id,
     platformPostId: result.platformPostId,
     platformPostUrl: result.platformPostUrl,
+    ...(result.processing ? { processing: true } : {}),
   }
 }

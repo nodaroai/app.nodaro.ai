@@ -103,7 +103,7 @@ export async function generateAuthUrl(provider: SocialProvider, userId: string):
   if (configId) {
     params.set("config_id", configId)
   } else {
-    params.set("scope", oauth.scopes.join(" "))
+    params.set("scope", oauth.scopes.join(oauth.scopeSeparator ?? " "))
   }
 
   if (codeVerifier) {
@@ -160,7 +160,7 @@ export async function exchangeCodeForTokens(
     accessToken: data.access_token as string,
     refreshToken: data.refresh_token as string | undefined,
     expiresIn: data.expires_in as number | undefined,
-    scopes: data.scope ? (data.scope as string).split(" ") : undefined,
+    scopes: data.scope ? (data.scope as string).split(/[\s,]+/).filter(Boolean) : undefined,
   }
 }
 

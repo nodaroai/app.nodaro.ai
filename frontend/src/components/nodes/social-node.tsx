@@ -12,6 +12,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { NodeJobProgress } from "./node-job-progress"
 import { PLATFORM_LABELS } from "@/lib/social-media-specs"
+import { isTiktokPost, tiktokPostProblem } from "@/lib/tiktok-post"
 import type { SocialPostData, SocialPlatformType } from "@/types/nodes"
 
 const PLATFORM_ICONS: Record<SocialPlatformType, React.ReactNode> = {
@@ -32,6 +33,7 @@ function SocialNodeComponent({ id, data, selected }: NodeProps) {
   const platform = nodeData.platform
   const icon = PLATFORM_ICONS[platform] || PLATFORM_ICONS.instagram
   const status = nodeData.executionStatus ?? "idle"
+  const problem = isTiktokPost(undefined, platform) ? tiktokPostProblem(nodeData) : null
   const credits = useModelCredits("social-publish", 1)
   const listTotal = (nodeData as Record<string, unknown>).__listTotal as number | undefined
 
@@ -53,7 +55,7 @@ function SocialNodeComponent({ id, data, selected }: NodeProps) {
         minWidth={220}
         hideHeader
         topToolbarContent={
-                      <RunNodeButton nodeId={id} credits={credits} isRunning={status === "running"} onRun={(nid) => runSingleNode?.(nid)} />
+                      <RunNodeButton nodeId={id} credits={credits} isRunning={status === "running"} onRun={(nid) => runSingleNode?.(nid)} disabled={problem !== null} disabledReason={problem ? t(problem) : undefined} />
         }
         handles={[
           { id: "in", type: "target", position: Position.Left, customStyle: { top: 'calc(100% - 24px)', left: '-29px' }, hideHandle: true },

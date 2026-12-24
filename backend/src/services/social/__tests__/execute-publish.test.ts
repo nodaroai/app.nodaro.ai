@@ -26,6 +26,9 @@ vi.mock("../oauth.js", () => ({
   refreshAccessToken: (...args: unknown[]) => refreshMock(...args),
 }))
 
+// ---- one refresh at a time (Redis) ------------------------------------------
+vi.mock("../refresh-lock.js", () => ({ withRefreshLock: (_id: string, run: () => unknown) => run() }))
+
 // ---- photo fitting (its own suite: photo-fit.test.ts) -------------------------
 const fitRequestPhotosMock = vi.fn()
 const discardPhotoCopiesMock = vi.fn()
@@ -279,5 +282,18 @@ describe("executePublish: photos over the network's byte limit", () => {
     expect(err).toBeInstanceOf(NotPublishedError)
     expect(err).not.toBeInstanceOf(UnknownOutcomeError)
     expect(publishMock).not.toHaveBeenCalled()
+  })
+
+  it("uses the token another call saved when its own refresh lost the race", async () => {
+    connectionRows = [conn({ token_expires_at: past, refresh_token_encrypted: "enc:r1" })]
+    refreshMock.mockImplementation(async () => {
+      // The other call refreshed first: its new token is in the row, ours is refused.
+      connectionRows = [conn({ access_token_encrypted: "enc:tok-new" })]
+      throw new Error("invalid_grant")
+    })
+    publishMock.mockResolvedValue({ success: true, platformPostId: "p1" })
+
+    await executePublish({ userId: "u1", platform: "prov", jobId: "job-1", request: { action: "post-image" } })
+    expect(publishMock).toHaveBeenCalledWith("tok-new", expect.anything(), expect.any(Object))
   })
 })

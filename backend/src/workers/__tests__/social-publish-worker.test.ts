@@ -293,5 +293,19 @@ describe("processScheduledPost — the job row gates the publish", () => {
     expect(insertInternalJobMock).not.toHaveBeenCalled()
     expect(executeMock).toHaveBeenCalled()
   })
+
+  it("follows a post a cut-off run already sent, and saves the id of a new one", async () => {
+    executeMock.mockResolvedValue({ connectionId: "c1", platformPostId: "p1" })
+    scheduledRow = baseRow({ status: "publishing", platform_post_id: "pub-1", job_id: "job-1" })
+    await processScheduledPost(fakeJob())
+    expect(executeMock.mock.calls[0]![0].extraMetadata.submittedPostId).toBe("pub-1")
+
+    scheduledRow = baseRow({ platform_post_id: "old" }) // queued again: a new post, not a cut-off one
+    await processScheduledPost(fakeJob())
+    const { submittedPostId, onSubmitted } = executeMock.mock.calls[1]![0].extraMetadata
+    expect(submittedPostId).toBeUndefined()
+    await onSubmitted("pub-2")
+    expect(rowUpdates.at(-1)).toMatchObject({ platform_post_id: "pub-2" })
+  })
 })
 
