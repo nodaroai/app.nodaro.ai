@@ -4,7 +4,7 @@
 # repo; curated public design notes belong in docs/design/. Single source of
 # the tree check, run by both:
 #   - scripts/publish-to-public.sh   publish time (nightly mirror + manual path)
-#   - ci.yml "No Internal Specs In Repo"   every PR and push
+#   - ci.yml "Repo Guards"                 every PR and push
 # The history half (a commit that added such a file, even one deleted later) is
 # tools/check-history-surface.mjs, whose INTERNAL_DOC_DIRS must equal the list
 # below (tools/__tests__/check-history-surface.test.mjs holds them equal).

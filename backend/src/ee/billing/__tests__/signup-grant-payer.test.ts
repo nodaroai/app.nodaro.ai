@@ -94,6 +94,24 @@ afterEach(() => {
   __resetDeploymentPayerForTests()
 })
 
+it("pauses automatic, extension and first-purchase grants without consuming eligibility", async () => {
+  tableResponses.set("app_settings", { data: [{ key: "signup_grant_enabled", value: false }], error: null })
+  const { invalidateSettingsCache } = await import("@/lib/app-settings.js")
+  invalidateSettingsCache()
+  try {
+    const input = { userId: USER, browserKey: HEX64, deviceKey: null, ipHash: "h" }
+    for (const options of [{}, { markConsentPending: true }, { requireConsent: true }]) {
+      expect(await runSignupGrantClaim(input, LOG, options)).toMatchObject({ granted: false, state: "unclaimed" })
+    }
+    expect(await activateSignupGrantOnPurchase(USER)).toMatchObject({ activated: false })
+    expect(mockEvaluate).not.toHaveBeenCalled()
+    expect(mockRpc).not.toHaveBeenCalled()
+  } finally {
+    tableResponses.delete("app_settings")
+    invalidateSettingsCache()
+  }
+})
+
 describe("on a deployment with a single payer, no transition moves a free credit", () => {
   beforeEach(() => __setDeploymentPayerForTests(PAYER))
 

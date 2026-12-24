@@ -18,6 +18,7 @@ import { MemoryRouter } from "react-router-dom"
 
 const surface = vi.hoisted(() => ({
   /** What GET /v1/billing/surface answers; a Promise holds the answer back. */
+  credits: 300 as number | null,
   answer: { deploymentPayer: false } as { deploymentPayer: boolean } | Promise<{ deploymentPayer: boolean }> | "fails",
 }))
 
@@ -66,10 +67,12 @@ async function signInPage() {
 }
 
 beforeEach(() => {
+  surface.credits = 300
   surface.answer = { deploymentPayer: false }
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url.includes("/v1/billing/plans")) return { ok: true, json: async () => ({ data: [{ id: "free", signupCredits: surface.credits }] }) } as Response
       if (url.includes("/v1/sso/providers")) return { ok: true, json: async () => ({ providers: [] }) } as Response
       if (url.includes("/v1/billing/surface")) {
         const answer = await surface.answer
@@ -89,16 +92,22 @@ afterEach(() => {
 import LoginPage from "../login/page"
 
 describe("the sign-in page's free-credits line", () => {
-  it("Nodaro (no surface profile, no payer): the whole page, byte for byte, on the first paint and once settled", async () => {
+  it("shows no offer while paused", async () => {
+    surface.credits = null
     const page = await signInPage()
-    expect(page.firstPaint).toBe(NODARO_SIGN_IN_PAGE)
+    expect(page.settled()).not.toMatch(PROMISE)
+  })
+
+  it("shows the offer only after the platform states a grant", async () => {
+    const page = await signInPage()
+    expect(page.firstPaint).toBe(NODARO_SIGN_IN_PAGE.replace(FREE_CREDITS_LINE, ""))
     expect(page.settled()).toBe(NODARO_SIGN_IN_PAGE)
   })
 
   it("a billing surface that cannot be read changes nothing: the page stays as it was", async () => {
     surface.answer = "fails"
     const page = await signInPage()
-    expect(page.firstPaint).toBe(NODARO_SIGN_IN_PAGE)
+    expect(page.firstPaint).toBe(NODARO_SIGN_IN_PAGE.replace(FREE_CREDITS_LINE, ""))
     expect(page.settled()).toBe(NODARO_SIGN_IN_PAGE)
   })
 

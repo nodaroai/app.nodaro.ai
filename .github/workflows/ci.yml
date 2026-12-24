@@ -53,11 +53,11 @@ env:
 # identical (tested by tools/__tests__/ci-preparation-gates.test.mjs).
 jobs:
   # A PR into main waits for the dev run on its head, so it can reuse that run
-  # instead of repeating it (tools/test-select/ci-mode.mjs). Up to three turns of
-  # 13 minutes, each skipped once the answer is in: waiting is all they do, so
+  # instead of repeating it (tools/test-select/ci-mode.mjs). Up to nine turns of
+  # 13 minutes, about two hours, each skipped once the answer is in: waiting is all they do, so
   # they take the cheapest runner, which ends every job at 15 minutes.
   release-wait-1:
-    name: Release Wait (1/3)
+    name: Release Wait (1/9)
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-slim
     timeout-minutes: 15
@@ -81,7 +81,7 @@ jobs:
         run: node tools/test-select/ci-mode.mjs wait
 
   release-wait-2:
-    name: Release Wait (2/3)
+    name: Release Wait (2/9)
     needs: [release-wait-1]
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-1.outputs.settled == 'false'
     runs-on: ubuntu-slim
@@ -106,9 +106,159 @@ jobs:
         run: node tools/test-select/ci-mode.mjs wait
 
   release-wait-3:
-    name: Release Wait (3/3)
+    name: Release Wait (3/9)
     needs: [release-wait-2]
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-2.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-4:
+    name: Release Wait (4/9)
+    needs: [release-wait-3]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-3.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-5:
+    name: Release Wait (5/9)
+    needs: [release-wait-4]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-4.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-6:
+    name: Release Wait (6/9)
+    needs: [release-wait-5]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-5.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-7:
+    name: Release Wait (7/9)
+    needs: [release-wait-6]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-6.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-8:
+    name: Release Wait (8/9)
+    needs: [release-wait-7]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-7.outputs.settled == 'false'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      settled: ${{ steps.wait.outputs.settled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/test-select
+      - name: Wait for the dev run on this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/test-select/ci-mode.mjs wait
+
+  release-wait-9:
+    name: Release Wait (9/9)
+    needs: [release-wait-8]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.release-wait-8.outputs.settled == 'false'
     runs-on: ubuntu-slim
     timeout-minutes: 15
     continue-on-error: true
@@ -155,7 +305,7 @@ jobs:
     name: Diff Gate
     # Heads every path. A PR into main comes here once its release-wait turns are
     # over; for every other run those are skipped and this starts at once.
-    needs: [release-wait-1, release-wait-2, release-wait-3]
+    needs: [release-wait-1, release-wait-2, release-wait-3, release-wait-4, release-wait-5, release-wait-6, release-wait-7, release-wait-8, release-wait-9]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
@@ -2368,8 +2518,11 @@ jobs:
     runs-on: ubuntu-latest
     # Said in full, never left to the default: the release-wait jobs above the Diff
     # Gate are skipped on a push, and the default skips every job below a skipped
-    # one, however far up. Every need, the Diff Gate too, has to have succeeded.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') && github.repository == 'nodaroai/app.nodaro.ai-internal' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    # one, however far up. Every need, the Diff Gate too, has to have succeeded, each
+    # by name: in a job's condition `needs.*` also holds the jobs above the needs,
+    # the skipped waits among them, and that skipped this job on the first release
+    # (2026-12-24, no migration was in it).
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.prepare-packages.result == 'success' && needs.build-backend.result == 'success' && needs.frontend-tests.result == 'success' && needs.backend-tests.result == 'success' && needs.ffmpeg-ledger-redis.result == 'success' && needs.media-e2e.result == 'success' && needs.typecheck.result == 'success' && needs.repo-guards.result == 'success' && needs.frontend-lint.result == 'success' && needs.check-ee-imports.result == 'success' && needs.backend-boot-smoke.result == 'success' && needs.migration-behavior.result == 'success' && github.repository == 'nodaroai/app.nodaro.ai-internal' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     # migration-behavior is in this list on purpose and must stay: it is the
     # only job that applies the migration chain to a real Postgres and asserts
     # what the tenancy rules DO (RLS, SECURITY DEFINER helpers, the RPCs).

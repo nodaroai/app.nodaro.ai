@@ -9,6 +9,7 @@ import {
   TooManyUploadsInProgressError,
   UploadTooLargeForServerError,
   UploadsBusyError,
+  LargeUploadBusyError,
   throwFromResponse,
 } from "../errors.js"
 
@@ -26,6 +27,15 @@ describe("upload buffer budget refusals", () => {
     const err = thrown(503, "uploads_busy", { "Retry-After": "10" })
     expect(err).toBeInstanceOf(UploadsBusyError)
     expect(err).toMatchObject({ status: 503, code: "uploads_busy", retryAfterSec: 10, message: "m-uploads_busy" })
+  })
+
+  it("503 large_upload_busy is LargeUploadBusyError with its Retry-After, still a NodaroError with the same code", () => {
+    const err = thrown(503, "large_upload_busy", { "Retry-After": "3" })
+    expect(err).toBeInstanceOf(LargeUploadBusyError)
+    expect(err).toBeInstanceOf(NodaroError)
+    expect(err).not.toBeInstanceOf(UploadsBusyError)
+    expect(err).toMatchObject({ status: 503, code: "large_upload_busy", retryAfterSec: 3 })
+    expect(thrown(503, "large_upload_busy")).toMatchObject({ retryAfterSec: undefined })
   })
 
   it("429 too_many_uploads_in_progress is TooManyUploadsInProgressError, still a RateLimitedError, with its Retry-After", () => {

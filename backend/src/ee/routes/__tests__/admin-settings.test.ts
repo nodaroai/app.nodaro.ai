@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase.js", () => {
 })
 
 vi.mock("@/lib/config.js", () => ({
-  config: { EDITION: "cloud", SUPABASE_URL: "https://test.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test" },
+  config: { EDITION: "cloud" },
   isCloud: () => true, hasCredits: () => true, isCommunity: () => false, isBusiness: () => false, hasAdmin: () => true,
 }))
 
@@ -640,5 +640,16 @@ describe("GET /v1/admin/settings — the built-in values a setting starts from",
     const builtIn = res.json().defaults.welcome_email_optin_off_countries as string[]
     for (const country of ["DE", "FR", "GB", "CH", "BR", "TR", "IL", "CA", "AU"]) expect(builtIn).toContain(country)
     expect(builtIn).not.toContain("US")
+  })
+})
+
+describe("signup credit controls", () => {
+  it.each([-1, 1.5, "500", true, 1e17])("rejects invalid monthly limit %s", async (value) => {
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/settings/signup_grant_monthly_limit", payload: { value, userId: "admin-1" } })
+    expect(res.statusCode).toBe(400)
+  })
+  it("rejects a string as the master switch", async () => {
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/settings/signup_grant_enabled", payload: { value: "false", userId: "admin-1" } })
+    expect(res.statusCode).toBe(400)
   })
 })

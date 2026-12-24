@@ -1,7 +1,7 @@
 // @reads-none talks to the database and Redis; reads no repo file
 import { hasCredits } from "./config.js"
 import { adoptReservation, markReserved, reservationTag, takeReservation, wasReserved } from "./large-upload-claim.js"
-import { reserveFileStorage, returnFileStorage } from "./upload-storage-ledger.js"
+import { reserveFileStorage, reserveNamedFileStorage, returnFileStorage } from "./upload-storage-ledger.js"
 import { findUploadedMedia, reserveUploadStorage, storageLimitBody, type StorageLimitBody } from "./upload-media.js"
 import { refundStorage } from "../utils/file-validation.js"
 
@@ -35,10 +35,19 @@ export type ReserveOutcome =
   | { readonly kind: "refused"; readonly body: StorageLimitBody }
   /** Another run gave the file up (its storage returned, its file removed): do not record it. */
   | { readonly kind: "given-up" }
+  /** An earlier file under the same id is being released (deleted, then given back): ask again in a moment. */
+  | { readonly kind: "busy" }
 
 export interface FileReservation {
   /** Reserve the file's storage (once across runs). */
   reserve(): Promise<ReserveOutcome>
+  /**
+   * Reserve the file's declared size BEFORE its parts are joined, so every joined object has a reservation row the
+   * hourly cleanup can find, and a file that does not fit is never joined. Null where that is not possible (the
+   * marker, or the database without migration 988): the caller keeps the order it had (join, then {@link reserve}).
+   * A later {@link reserve} of the same file answers `ok` (held).
+   */
+  reserveBeforeJoin(): Promise<ReserveOutcome | null>
   /**
    * Give back this run's reservation, when it may. True when it did and
    * nothing names the file, so the caller may remove it; false when another
@@ -61,6 +70,11 @@ export interface FileReservation {
    * marker decides once this run holds a reservation.
    */
   decidesRemoval(): boolean
+  /**
+   * Whether the file's Media id can no longer be recorded under: on the ledger, once its storage was given back
+   * (a Media row under a returned id is refused). Never on the marker (keyed by the upload, not the id).
+   */
+  idGivenUp(): boolean
 }
 
 export interface ReservationInput {
@@ -68,6 +82,10 @@ export interface ReservationInput {
   readonly uploadId: string
   readonly assetId: string
   readonly sizeBytes: number
+  /** Where the file is stored (the ledger keeps it, so an unfinished file can be found and released). */
+  readonly objectKey: string
+  /** The tag the upload wrote on its stored object (the ledger keeps it: a release deletes only that object). */
+  readonly objectTag?: string
   /** This run's claim owner (the marker's tag). */
   readonly owner: string
   /** How long a marker is kept (ms). */
@@ -85,11 +103,17 @@ function ledgerReservation(input: ReservationInput): FileReservation {
   /** This run's reserve counted the bytes (not another run's, not a record's). */
   let countedHere = false
   let returned = false
+  let givenUp = false
   return {
     decidesRemoval: () => (fallback ? fallback.decidesRemoval() : true),
-    async reserve() {
-      // A reserve that throws may have been counted before its answer was lost: `giveBack` asks the ledger.
-      const answer = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes)
+    idGivenUp: () => (fallback ? fallback.idGivenUp() : givenUp),
+    async reserveBeforeJoin() {
+      if (fallback) return null
+      const answer = await reserveNamedFileStorage(input.userId, input.assetId, input.sizeBytes, {
+        uploadId: input.uploadId,
+        objectKey: input.objectKey,
+        objectTag: input.objectTag,
+      })
       switch (answer) {
         case "reserved":
           countedHere = true
@@ -99,7 +123,38 @@ function ledgerReservation(input: ReservationInput): FileReservation {
         case "recorded":
           return { kind: "recorded" }
         case "refunded":
+          givenUp = true
           return { kind: "given-up" }
+        case "busy":
+        case "releasing":
+          return { kind: "busy" }
+        case "refused":
+          return { kind: "refused", body: await storageLimitBody(input.userId, input.sizeBytes) }
+        case "unavailable":
+          return null
+      }
+    },
+    async reserve() {
+      // A reserve that throws may have been counted before its answer was lost: `giveBack` asks the ledger.
+      const answer = await reserveFileStorage(input.userId, input.assetId, input.sizeBytes, {
+        uploadId: input.uploadId,
+        objectKey: input.objectKey,
+        objectTag: input.objectTag,
+      })
+      switch (answer) {
+        case "reserved":
+          countedHere = true
+          return { kind: "ok" }
+        case "held":
+          return { kind: "ok" }
+        case "recorded":
+          return { kind: "recorded" }
+        case "refunded":
+          givenUp = true
+          return { kind: "given-up" }
+        case "busy":
+        case "releasing":
+          return { kind: "busy" }
         case "refused":
           // The same refusal body every upload lane answers.
           return { kind: "refused", body: await storageLimitBody(input.userId, input.sizeBytes) }
@@ -110,7 +165,9 @@ function ledgerReservation(input: ReservationInput): FileReservation {
     },
     async giveBack() {
       if (fallback) return fallback.giveBack()
-      if ((await returnFileStorage(input.userId, input.assetId)) !== true) return false
+      // Only this upload's reservation: another upload's under the same id (it may be recording now) is never returned.
+      if ((await returnFileStorage(input.userId, input.assetId, input.uploadId)) !== true) return false
+      givenUp = true
       // Given back: the ledger saw no Media row, and none can be written now. Checked again all the same.
       return (await findUploadedMedia(input.userId, input.assetId).catch(() => "unknown" as const)) === null
     },
@@ -133,6 +190,8 @@ function markerReservation(input: ReservationInput): FileReservation {
   let reservedHere = false
   return {
     decidesRemoval: () => tag !== null,
+    idGivenUp: () => false,
+    reserveBeforeJoin: async () => null,
     async reserve() {
       const adopted = reservationTag("adopted", input.owner)
       if (await wasReserved(input.uploadId)) {

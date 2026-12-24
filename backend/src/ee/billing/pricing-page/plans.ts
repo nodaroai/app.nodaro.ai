@@ -123,7 +123,7 @@ export function plansPart(list: BillingPlans, content: PricingPageContent, price
   return {
     currency: list.topUpRange.currency,
     plans,
-    freePlan: free ? { signupCredits: free.signupCredits ?? 0, features: featuresOf(free, priceRows, free.freeVideoLimits) } : null,
+    freePlan: free && free.signupCredits !== null ? { signupCredits: free.signupCredits, features: featuresOf(free, priceRows, free.freeVideoLimits) } : null,
     packs,
     customAmount: {
       min: list.topUpRange.min,

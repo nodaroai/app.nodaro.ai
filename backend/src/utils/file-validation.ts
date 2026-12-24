@@ -565,7 +565,7 @@ export async function accountStorage(
 
 // ============================================================
 // The MCP upload lanes (`PUT /v1/upload-proxy/:token`,
-// `POST /v1/upload-page/:token`)
+// `POST /v1/upload-page/send`, and `/v1/upload-page/:token` for a link minted before)
 // ============================================================
 
 /** The kind an MCP upload link is minted for. */

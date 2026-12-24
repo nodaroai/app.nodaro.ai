@@ -18,8 +18,17 @@ const { mockGetBalance, mockReadFreeGrant, mockReadClaimSignal, mockRunSignupGra
   mockRunSignupGrantClaim: vi.fn(),
 }))
 
-// Only the two transition functions are doubled — `fallbackClaimDue` and
-// `isForeignOrigin` are the REAL implementations, which is the point.
+const { purchases, activate } = vi.hoisted(() => ({ purchases: vi.fn(async () => 0), activate: vi.fn() }))
+vi.mock("@/ee/billing/signup-grant-policy.js", async (original) => ({
+  ...(await original<typeof import("@/ee/billing/signup-grant-policy.js")>()),
+  countPurchases: purchases,
+}))
+
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/ee/billing/signup-grant.js", async () => {
   const actual = await vi.importActual<typeof import("@/ee/billing/signup-grant.js")>(
     "@/ee/billing/signup-grant.js",
@@ -27,6 +36,7 @@ vi.mock("@/ee/billing/signup-grant.js", async () => {
   return {
     ...actual,
     readFreeGrant: mockReadFreeGrant,
+    activateSignupGrant: activate,
     readClaimSignal: mockReadClaimSignal,
     runSignupGrantClaim: mockRunSignupGrantClaim,
   }
@@ -72,8 +82,6 @@ vi.mock("@/lib/config.js", () => ({
   config: {
     EDITION: "cloud",
     PUBLIC_URL: "https://app.nodaro.ai",
-    SUPABASE_URL: "https://test.supabase.co",
-    SUPABASE_SERVICE_ROLE_KEY: "test",
   },
   isCloud: () => true,
   hasCredits: () => true,
@@ -83,6 +91,7 @@ vi.mock("@/lib/config.js", () => ({
   hasOrganizations: () => true,
 }))
 
+import { signupGrantsEnabled } from "../../billing/free-grant-scope.js"
 import { creditsRoutes, invalidateBalanceCache } from "../credits.js"
 
 const BALANCE = { subscriptionCredits: 0, topupCredits: 0, dailySpent: 0, tier: "free" }
@@ -202,6 +211,25 @@ describe("GET /v1/user/credits — free-grant fallback vs. the caller's origin",
     expect(res.statusCode).toBe(200)
     expect(res.json().data.freeGrantState).toBe("granted")
     expect(mockRunSignupGrantClaim).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("first purchase during a pause", () => {
+  it("waits until enabled, then uses the settled purchase without a second payment", async () => {
+    const userId = nextUserId()
+    mockReadFreeGrant.mockResolvedValue({ state: "withheld", createdAt: new Date() })
+    purchases.mockResolvedValueOnce(1)
+    activate.mockResolvedValueOnce({ state: "granted", activated: true, credits: 300 })
+    vi.mocked(signupGrantsEnabled).mockResolvedValueOnce(false)
+    await getCredits(userId)
+    expect(purchases).not.toHaveBeenCalled()
+    expect(activate).not.toHaveBeenCalled()
+
+    invalidateBalanceCache(userId)
+    const res = await getCredits(userId)
+    expect(activate).toHaveBeenCalledWith(userId, expect.stringContaining("first purchase"))
+    expect(res.json().data.freeGrantState).toBe("granted")
+    expect(mockGetBalance).toHaveBeenCalledTimes(3)
   })
 })
 

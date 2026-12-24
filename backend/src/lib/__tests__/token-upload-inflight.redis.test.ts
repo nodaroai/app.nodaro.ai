@@ -60,29 +60,29 @@ if (!redis && process.env.FFMPEG_LEDGER_REQUIRE_REDIS === "1") {
 describe.skipIf(!redis)("token-upload in-flight scripts, on a real Redis", () => {
   it("takes a link once, refuses it while held, and gives it back only to its holder", async () => {
     const a = link()
-    const held = await takeInflightUpload(USER, a, Date.now(), client)
+    const held = await takeInflightUpload(USER, a, Date.now(), client, client)
     expect(held.taken).toBe(true)
-    expect(await takeInflightUpload(USER, a, Date.now(), client)).toEqual({ taken: false, reason: "link_busy" })
+    expect(await takeInflightUpload(USER, a, Date.now(), client, client)).toEqual({ taken: false, reason: "link_busy" })
     // Another request's release (a different holder) leaves the lock in place.
     await redis!.set(inflightLinkKey(a), "someone-else", "PX", 60_000)
     if (held.taken) await held.release()
     expect(await redis!.get(inflightLinkKey(a))).toBe("someone-else")
     await redis!.del(inflightLinkKey(a))
-    expect((await takeInflightUpload(USER, a, Date.now(), client)).taken).toBe(true)
+    expect((await takeInflightUpload(USER, a, Date.now(), client, client)).taken).toBe(true)
   })
 
   it("holds an account to its cap, and frees a place when one is given back", async () => {
     await redis!.del(inflightUploadsKey(USER))
     const held = []
     for (let i = 0; i < MAX_INFLIGHT_TOKEN_UPLOADS; i++) {
-      const h = await takeInflightUpload(USER, link(), Date.now(), client)
+      const h = await takeInflightUpload(USER, link(), Date.now(), client, client)
       expect(h.taken).toBe(true)
       held.push(h)
     }
-    expect(await takeInflightUpload(USER, link(), Date.now(), client)).toEqual({ taken: false, reason: "too_many" })
+    expect(await takeInflightUpload(USER, link(), Date.now(), client, client)).toEqual({ taken: false, reason: "too_many" })
     const first = held[0]!
     if (first.taken) await first.release()
-    expect((await takeInflightUpload(USER, link(), Date.now(), client)).taken).toBe(true)
+    expect((await takeInflightUpload(USER, link(), Date.now(), client, client)).taken).toBe(true)
     await redis!.del(inflightUploadsKey(USER))
   })
 
@@ -92,14 +92,14 @@ describe.skipIf(!redis)("token-upload in-flight scripts, on a real Redis", () =>
     for (let i = 0; i < MAX_INFLIGHT_TOKEN_UPLOADS; i++) {
       await redis!.zadd(inflightUploadsKey(USER), past, `dead-${i}`)
     }
-    expect((await takeInflightUpload(USER, link(), Date.now(), client)).taken).toBe(true)
+    expect((await takeInflightUpload(USER, link(), Date.now(), client, client)).taken).toBe(true)
     expect(await redis!.zcard(inflightUploadsKey(USER))).toBe(1)
     await redis!.del(inflightUploadsKey(USER))
   })
 
   it("sets both keys to expire after the hold's lifetime", async () => {
     const a = link()
-    await takeInflightUpload(USER, a, Date.now(), client)
+    await takeInflightUpload(USER, a, Date.now(), client, client)
     const lockTtl = await redis!.pttl(inflightLinkKey(a))
     const setTtl = await redis!.pttl(inflightUploadsKey(USER))
     expect(lockTtl).toBeGreaterThan(INFLIGHT_UPLOAD_TTL_MS - 5_000)

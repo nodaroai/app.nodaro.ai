@@ -3,7 +3,7 @@ import { z } from "zod"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
 import { fallbackClaimDue, retryKeylessWithhold, runSignupGrantClaim } from "../billing/signup-grant.js"
-import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsApply } from "../billing/free-grant-scope.js"
+import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { supabase } from "../../lib/supabase.js"
 import { clientAddress } from "../../lib/client-address.js"
@@ -120,7 +120,7 @@ export async function claimSignupGrantRoutes(app: FastifyInstance) {
       // A deployment with a single payer bills every run to its billing
       // account: no free grant applies (free-grant-scope.ts). Refused before
       // the profile read and the signup cookie — nothing is recorded or set.
-      if (!signupGrantsApply()) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
+      if (!(await signupGrantsEnabled())) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
 
       try {
         const { data: profile, error: profileError } = await supabase

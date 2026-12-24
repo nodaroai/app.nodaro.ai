@@ -1787,7 +1787,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                     className="shrink-0 whitespace-nowrap h-8 px-4 rounded-full text-sm font-medium text-white bg-cta hover:bg-cta-hover flex items-center gap-2 transition-all duration-200"
                   >
                     <Sparkles className="h-4 w-4" />
-                    {t(getCreditsCtaKey(userCredits?.tier, deploymentPayer))}
+                    {t(getCreditsCtaKey(userCredits?.freeGrantState === "unclaimed" ? userCredits.tier : undefined, deploymentPayer))}
                   </button>
                 ) : (
                   <>
@@ -2182,7 +2182,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                   className="shrink-0 whitespace-nowrap h-10 px-4 rounded-full text-sm font-medium text-white bg-cta hover:bg-cta-hover flex items-center gap-2 transition-all duration-200 touch-manipulation"
                 >
                   <Sparkles className="h-4 w-4" />
-                  {t(getCreditsCtaKey(userCredits?.tier, deploymentPayer))}
+                  {t(getCreditsCtaKey(userCredits?.freeGrantState === "unclaimed" ? userCredits.tier : undefined, deploymentPayer))}
                 </button>
               ) : (
                 <button

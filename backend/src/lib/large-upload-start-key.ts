@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { redis } from "./queue.js"
 import { RELEASE_CLAIM_LUA, SETTLE_CLAIM_LUA } from "./large-upload-claim.js"
 import { answered } from "./upload-idempotency.js"
+import { verifyLargeUploadToken, type LargeUploadTokenPayload } from "./large-upload-token.js"
 
 /**
  * Which open large upload an `Idempotency-Key` started
@@ -29,8 +30,39 @@ export const STARTING_TTL_MS = 60_000
 
 const STARTING_PREFIX = "starting:"
 
-export const startKeyRedisKey = (userId: string, key: string) =>
-  `upload:large:key:${userId}:${createHash("sha256").update(key).digest("hex")}`
+/** The key's digest, as its entry is named (and as an upload's token carries it: never the key itself). */
+export const startKeyDigest = (key: string) => createHash("sha256").update(key).digest("hex")
+
+export const startKeyRedisKey = (userId: string, key: string) => startKeyDigestRedisKey(userId, startKeyDigest(key))
+
+const startKeyDigestRedisKey = (userId: string, digest: string) => `upload:large:key:${userId}:${digest}`
+
+/**
+ * Whether the upload `payload` names is the one its key's entry names now (the newest upload sent with that key):
+ * `current`, `not` (another upload's valid token: this one can never be the newest again), `starting` (a start
+ * opening another upload, which may still fail), `unknown` (Redis cannot say), or null when it cannot be told: the
+ * token carries no digest of its key (signed before it was added), the entry holds no valid token, or it is gone (a start whose
+ * entry could not be named still answers its upload, so a missing entry says nothing about which upload is newest). An upload started without a key
+ * is under a Media id of its own, which no other upload shares: always `current`.
+ */
+export async function keyedUploadIsCurrent(
+  payload: LargeUploadTokenPayload,
+  client: StartKeyClient = appClient(),
+): Promise<"current" | "not" | "starting" | "unknown" | null> {
+  if (!payload.keyed) return "current"
+  if (!payload.startKeyDigest) return null
+  let held: string | null
+  try {
+    held = await answered(client.get(startKeyDigestRedisKey(payload.userId, payload.startKeyDigest)))
+  } catch {
+    return "unknown"
+  }
+  if (held === null) return null
+  if (held.startsWith(STARTING_PREFIX)) return "starting"
+  const named = verifyLargeUploadToken(held)
+  if (!named) return null
+  return named.uploadId === payload.uploadId ? "current" : "not"
+}
 
 /** The slice of a Redis client the entry uses (a test passes its own). */
 export interface StartKeyClient {

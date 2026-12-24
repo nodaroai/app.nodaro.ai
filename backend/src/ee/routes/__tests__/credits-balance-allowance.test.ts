@@ -31,6 +31,11 @@ const { mockGetBalance, mockReadFreeGrant, mockRunSignupGrantClaim, mockAllowanc
   state: { payerActive: false, enforce: false, payerId: null as string | null },
 }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/ee/billing/signup-grant.js", async () => {
   const actual = await vi.importActual<typeof import("@/ee/billing/signup-grant.js")>("@/ee/billing/signup-grant.js")
   return { ...actual, readFreeGrant: mockReadFreeGrant, runSignupGrantClaim: mockRunSignupGrantClaim }

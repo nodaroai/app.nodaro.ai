@@ -329,7 +329,9 @@ export function readCommits(revs, cwd) {
   }
   return rows.map((row) => {
     const [sha, ...parents] = row.split(" ")
-    const message = git(["show", "--no-patch", "--format=%B", sha], cwd)
+    // `git log`, not `git show`: on a merge, show runs rename detection on its diff
+    // even with --no-patch, which reads file versions a blobless checkout never fetched.
+    const message = git(["log", "-1", "--format=%B", sha], cwd)
     const diff = parents.length > 1 ? ["--remerge-diff"] : []
     const show = ["show", ...diff, "--format=", "--no-color", "--no-renames"]
     return {

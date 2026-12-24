@@ -4,7 +4,7 @@ import { sendInternalError } from "../../lib/http-errors.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
 import { grantedCreditsFigure, readFreeGrant, runSignupGrantClaim, type FreeGrantState } from "../billing/signup-grant.js"
-import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsApply } from "../billing/free-grant-scope.js"
+import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { readWelcomePopupAnswered, recordWelcomePopupLater, recordWelcomePopupShown, type WelcomePopupEvent } from "../billing/welcome-popup.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
 import { consentLocaleField } from "../lib/consent-locale.js"
@@ -130,7 +130,7 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
     async (req, reply) => {
       const userId = requireBrowserUser(req, reply)
       if (!userId) return
-      if (!signupGrantsApply()) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
+      if (!(await signupGrantsEnabled())) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
 
       const cfg = await getWelcomeOfferConfig()
       if (!cfg.enabled) {
@@ -231,7 +231,7 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
     async (req, reply) => {
       const userId = requireBrowserUser(req, reply)
       if (!userId) return
-      if (!signupGrantsApply()) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
+      if (!(await signupGrantsEnabled())) return reply.status(409).send(SIGNUP_GRANTS_NOT_APPLICABLE)
 
       // Same gate as the claim: the columns exist only from migration 426, and
       // with the offer off there is no popup to have seen.

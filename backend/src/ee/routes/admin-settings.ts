@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase.js"
 import { VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY, invalidateSettingsCache } from "../../lib/app-settings.js"
 import { invalidateConsentConfigCache } from "../lib/consent-config.js"
 import { WELCOME_OFFER_ENABLED_KEY, invalidateWelcomeOfferConfigCache } from "../lib/welcome-offer-config.js"
+import { signupCreditBudget } from "../billing/signup-credit-budget.js"
 import { invalidateSignupGrantConfigCache } from "../lib/signup-grant-config.js"
 import { emailOffCountriesError, invalidateEmailOptInConfigCache, WELCOME_EMAIL_OFF_COUNTRIES_KEY } from "../lib/email-optin-config.js"
 import { EMAIL_OFF_DEFAULT_COUNTRIES } from "../lib/consent-region.js"
@@ -106,7 +107,8 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     // an edit must start from the real value (a list that replaces it whole).
     const defaults = { [WELCOME_EMAIL_OFF_COUNTRIES_KEY]: [...EMAIL_OFF_DEFAULT_COUNTRIES] }
 
-    return { settings, defaults }
+    const budget = await signupCreditBudget()
+    return { settings, defaults, ...(budget ? { signupCreditBudget: budget } : {}) }
   })
 
   // Get single setting by key
@@ -276,10 +278,23 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     // `metered_sweep_return_unknown_cost` (lib/app-settings.ts
     // METERED_SWEEP_RETURN_UNKNOWN_COST_KEY): read as on only when `true` is
     // stored, so a typo would silently stay off; refused here instead.
-    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY || key === "metered_sweep_return_unknown_cost") {
+    if (key === "consent_enabled" || key === "signup_grant_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY || key === "metered_sweep_return_unknown_cost") {
       if (typeof value !== "boolean") {
         return reply.status(400).send({
           error: { code: "validation_error", message: `${key} must be a boolean` },
+        })
+      }
+    }
+
+    if (key === "signup_grant_monthly_limit") {
+      if (value !== "unlimited" && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)) {
+        return reply.status(400).send({
+          error: { code: "validation_error", message: "Enter a non-negative whole number of credits or unlimited." },
+        })
+      }
+      if (value !== "unlimited" && !(await signupCreditBudget())) {
+        return reply.status(503).send({
+          error: { code: "unavailable", message: "The monthly signup credit counter is unavailable. No limit was saved." },
         })
       }
     }

@@ -21,6 +21,7 @@ export {
   StorageExceededError,
   FileTooLargeError,
   UploadsBusyError,
+  LargeUploadBusyError,
   TooManyUploadsInProgressError,
   UploadTooLargeForServerError,
   UploadInProgressError,

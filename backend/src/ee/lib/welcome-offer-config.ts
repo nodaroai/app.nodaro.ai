@@ -1,3 +1,4 @@
+import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { supabase } from "../../lib/supabase.js"
 import { appSettingsChangedSince, appSettingsVersion, forgetAppSettingsVersion } from "../../lib/app-settings-version.js"
 
@@ -32,6 +33,7 @@ let cachedVersion: number | null = null
 let inflight: Promise<WelcomeOfferConfig> | null = null
 
 export async function getWelcomeOfferConfig(): Promise<WelcomeOfferConfig> {
+  if (!(await signupGrantsEnabled())) return { enabled: false }
   const now = Date.now()
   const hit = cached
   if (hit && now - cachedAt < CACHE_TTL_MS && !(await appSettingsChangedSince(cachedVersion)) && cached === hit) return hit

@@ -46,6 +46,7 @@ vi.mock("../../lib/queue.js", () => ({
       if (nonce.existsThrows) throw new Error("redis down")
       return nonce.claimed ? 1 : 0
     }),
+    get: vi.fn(async () => (nonce.claimed ? "1" : null)),
     // The in-flight hold (lib/token-upload-inflight.ts), always taken here.
     eval: vi.fn(async () => 0),
   },
@@ -250,6 +251,7 @@ describe.skipIf(!ffmpegAvailable)("upload lanes — faststart", () => {
       const { payload, headers } = multipart(moovLast, "obs.mp4", "video/mp4")
       const res = await app.inject({ method: "POST", url: `/v1/upload-page/${token()}`, payload, headers })
       expect(res.statusCode).toBe(409)
+      // Claimed, with large uploads off (this test's default): used, as before the large-upload lane.
       expect(res.json().error.code).toBe("token_already_used")
       expect(launcher.launched).toBe(0)
       expect(stored.puts).toHaveLength(0)
@@ -272,11 +274,15 @@ describe.skipIf(!ffmpegAvailable)("upload lanes — faststart", () => {
       expect(redis.set).not.toHaveBeenCalled()
     })
 
-    it("fails open when Redis cannot answer the peek, like the claim does", async () => {
+    it("refuses retryably, before any remux, when Redis cannot answer the peek (the claim would refuse the same way)", async () => {
       nonce.existsThrows = true
       const { payload, headers } = multipart(moovLast, "obs.mp4", "video/mp4")
       const res = await app.inject({ method: "POST", url: `/v1/upload-page/${token()}`, payload, headers })
-      expect(res.statusCode).toBe(200)
+      expect(res.statusCode).toBe(503)
+      expect(res.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+      expect(res.headers["retry-after"]).toBe("2")
+      expect(launcher.launched).toBe(0)
+      expect(stored.puts).toHaveLength(0)
     })
   })
 

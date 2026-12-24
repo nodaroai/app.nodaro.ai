@@ -1,3 +1,6 @@
+import { canIssueSignupGrant, signupCreditBudget } from "./signup-credit-budget.js"
+import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
+import { getAppSettings } from "../../lib/app-settings.js"
 import { deploymentPayerActive } from "../../lib/deployment-payer.js"
 
 /**
@@ -24,6 +27,20 @@ import { deploymentPayerActive } from "../../lib/deployment-payer.js"
  */
 export function signupGrantsApply(): boolean {
   return !deploymentPayerActive()
+}
+
+/** Missing means the original offer. An unreadable setting cannot authorize a new grant.
+ * Explicit admin corrections still use the deployment scope alone. */
+export async function signupGrantsEnabled(): Promise<boolean> {
+  if (!signupGrantsApply()) return false
+  try {
+    const settings = await getAppSettings()
+    if (settingsReadFailed(settings) || settings.signup_grant_enabled === false) return false
+    const limit = settings.signup_grant_monthly_limit
+    return limit === undefined || canIssueSignupGrant(limit, await signupCreditBudget())
+  } catch {
+    return false
+  }
 }
 
 /**

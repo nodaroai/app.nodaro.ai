@@ -106,14 +106,14 @@ const GRANTS: ReadonlyArray<readonly Scope[]> = [
 const PINNED: ReadonlyArray<{ id: string; token: RegExp; why: string; followedBy?: RegExp }> = [
   { id: "engine id", token: /^nodaro-(?:(?:prism|pulse)(?:-flash)?|wave(?:-prime)?)$/, why: "a Video Remake engine's public id (or one of its choices': Flash, Prime), which a client sends as `engine` and reads back" },
   { id: "engine name", token: /^(?:Nodaro|NODARO)$/, followedBy: /^\s+(?:Prism|Pulse|Wave|PRISM|PULSE|WAVE)\b/, why: "a Video Remake engine's name (Nodaro Prism, Nodaro Pulse, Nodaro Wave), the same on every deployment" },
-  { id: "widget resource URI", token: /^ui:\/\/nodaro\/widget\/(?:v[2-7]\/)?[a-z-]+$/, why: "the resource a tool's `_meta.ui.resourceUri` names: an id the host stores with the tool list and asks for by name" },
+  { id: "widget resource URI", token: /^ui:\/\/nodaro\/widget\/(?:v[2-8]\/)?[a-z-]+$/, why: "the resource a tool's `_meta.ui.resourceUri` names: an id the host stores with the tool list and asks for by name" },
   { id: "house model id", token: /^nodaro-(?:image|video)-upscale$/, why: "a model id a client passes as `model` (its label is the deployment's: \"Acme Studio Image Upscale\")" },
   { id: "maker id", token: /^nodaro$/, why: "`maker.id` of the platform's own models in list_models, and the `_meta.nodaro` key of the Studio tools: ids, beside a maker name that says the deployment's" },
   { id: "package name", token: /^@nodaro\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/, why: "a public package's name, where a document points at the contract or type it publishes (`@nodaro/shared` `Edl`)" },
   { id: "plan document kind", token: /^nodaro-studio-production$/, why: "the kind a Studio plan document declares and the validator checks" },
   { id: "error code", token: /^nodaro_connection_required$/, why: "a refusal's code, which a client matches on" },
   { id: "skill name", token: /^nodaro-film-director$/, why: "the Film Director skill's `name` in its front matter: the id a client files the skill under" },
-  { id: "widget script identifier", token: /^(?:window\.)?NodaroMCP(?:\.[A-Za-z]+)?$|^\[NodaroMCP\.[A-Za-z]+\]$|^\[nodaro-widget\]$/, why: "names inside a widget page's script (its bridge object and a console tag): code, never text the page shows" },
+  { id: "widget script identifier", token: /^(?:window\.)?Nodaro(?:MCP|LinkUpload)(?:\.[A-Za-z]+)?$|^\[NodaroMCP\.[A-Za-z]+\]$|^\[nodaro-widget\]$/, why: "names inside a widget page's script (its bridge object, the shared link upload code's object and a console tag): code, never text the page shows" },
   { id: "picker picture", token: /^https:\/\/cdn\.nodaro\.ai\/(?:cdn-cgi\/(?:image|media)\/[\w=,]+\/)?picker-renders\/[\w./%-]+$/, why: "a picker option's picture where the deployment shows the platform's pictures (`catalogs.images` \"default\"): the picture its own editor shows, an image address and never a link a sentence offers (`none` or `own` serves none of them)" },
   { id: "media host", token: /^https:\/\/(?:cdn|assets)\.nodaro\.ai$/, why: "the hosts a widget may load media from (`_meta.ui.csp.resourceDomains`, the page's own allowlist): where media is served, not a link a sentence offers; dropping them would blank media a deployment serves from them" },
 ]

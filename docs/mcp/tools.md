@@ -4112,11 +4112,37 @@ generation.
     bytes themselves otherwise.
 
   - `409 upload_in_progress`: the link is already receiving a file (one
-    upload per link at a time).
+    upload per link at a time), or, while the deployment sends large files in
+    parts, another request holds it with no file recorded yet. Then
+    `409 token_already_used` always means the link stored a file; the upload
+    page and widgets say "uploaded" only after the server confirms that.
+  - `409 upload_unfinished`: a file sent earlier in parts through the link was
+    joined but not recorded, and could not be released just then; sending the
+    same file again finishes it. Another file normally releases it (the newest
+    file sent to a link wins until one is recorded).
+  - `409 upload_link_spent`: the link's file could not be recorded and its
+    storage was given back. From a completion, the next upload on the link
+    makes it usable again (the page and widgets offer Retry). From a start or
+    a one-request upload, the link takes no other file: the page and widgets
+    offer no Retry, and the agent asks for a new link.
   - `429 too_many_uploads`: the user already has 12 uploads arriving at once
     (the widget sends up to 10 together).
-  - `503 upload_unavailable`: the server cannot count uploads in progress just
-    then; try again.
+  - `503 upload_unavailable` (with `Retry-After`): the server could not read
+    or claim the link's single use, or could not count uploads in progress.
+    Each such check gives up after two seconds, and a claim with no answer
+    takes up to two more to clear, so this answer comes within about four
+    seconds (longer while the link is being handed over from a large upload
+    left open). Nothing is stored and no Media file is
+    recorded. Send the same file again to the same link after that many
+    seconds: the link stays usable (should the server stop before it can
+    clear its own claim, the link answers as in use until it expires, and a
+    new link is needed). When this answer comes before the file is sent, a
+    browser usually sees only a dropped connection. The upload page and
+    widgets resend a one-request upload by themselves on this answer, or on
+    no answer at all once the server says the link still holds no file (a
+    file that did arrive is shown as uploaded and never stored twice): up to
+    three sends in all within two minutes of the first such answer, then
+    Retry.
   - `503 uploads_busy` (with `Retry-After`): the server is already holding as
     many uploads in memory as it allows; it can come while the file is still
     being sent. Send it again after that many seconds, on the same link.
@@ -4135,13 +4161,70 @@ generation.
   fits. A HEIC or HEIF image is stored converted to JPEG (or PNG), as on the
   web. The file's content is not inspected beyond this, the same as on the
   web: a file is stored and served as the type it was accepted as.
+- **Large video and audio files.** On a deployment that sends large files
+  through the large-upload lane on its own (`LARGE_UPLOAD_AUTO=on`, shown as
+  `large.thresholdBytes` in `GET /v1/uploads/limits`), the upload page and the
+  widgets send a video or audio file over 64 MB (or over its kind's limit
+  above, when that is lower) straight to storage in parts, as the editor
+  does: up to 10 GB and 30 minutes long, and the page and the widget say so.
+  The file is stored at the link's `public_url` and recorded under its
+  `asset_id`, exactly like a file sent in one request; the tools' answers do
+  not change. Otherwise (the setting off, the default) a link takes only what
+  one request carries, and a larger file is refused before it is sent, as
+  before. `prepare_*_upload` always takes one request.
+- **Progress, Cancel and Retry.** The upload page and the widgets show each
+  file's progress as a percentage (it never goes back, and reaches 100 % only
+  once the file is stored), can cancel an upload while it is sending, and
+  offer Retry after a failure. Retry sends the same file to the same link: a
+  link names one file, so a retry, or picking the same file again after the
+  page is reloaded, continues the link's own upload (the parts already sent
+  are not sent again), never a second one. To say which file that is after a
+  reload, the page and the widget keep, in that browser tab only and only
+  while an upload is unfinished, the link's Media id and the file's name;
+  never the link, its token or any address. A widget whose frame has no
+  storage keeps nothing. A reloaded page or widget whose link has since
+  stored its file says the file was uploaded instead. Cancelling a large
+  upload gives the link back, so it can take another file, also when Cancel
+  is pressed while the upload is still being opened. A link kept busy by
+  another upload for more than two minutes ends with a message and Retry. Another large file sent while a large upload is open
+  on the link replaces it; a file small enough for one request takes the link
+  over (the open upload is given up first), so a tab closed in the middle of
+  a large upload does not end the link. Where storage cannot be reached from
+  the page or the widget's frame (the parts are refused before any is sent),
+  a file small enough for one request is sent that way instead, to the same
+  link; a larger one ends with a message saying so.
+- **After the link expires.** An upload started on a link within its hour may
+  finish after the link expires: its later steps use the upload's own token,
+  which is good for its part addresses' life plus an hour (seven hours from
+  the start). A Retry in the same tab goes on with that upload (it asks which
+  parts storage holds, sends the rest and completes), also after the link
+  expired; after a reload past the link's hour, the page and the widget say
+  the link expired. Nothing can be started on an expired link.
+- **The link's owner's limits.** A large upload on a link counts against the
+  account that asked for the link: its open uploads and its uploads started
+  each hour, the same limits as the editor's large uploads.
+- **The link's token** is in the address's fragment
+  (`…/v1/upload-page/<kind>#<token>`), which the browser never sends: the
+  page sends it only in a request header or body, and sends no referrer. A
+  The widgets' slots (`uploads[].upload_url`) have the same form. A page link
+  or slot handed out before this form (`…/v1/upload-page/<token>`) keeps
+  working until it expires. A widget page a chat host kept from before this
+  form cannot send to the new slots: it shows "This upload widget is out of
+  date. Ask the assistant to open the upload again.", and works once the host
+  fetches the widget again.
 - **How long the file is kept.** The same rules as a web upload: on a free
   plan, an uploaded file is removed after 60 days, and deleting it from Media
   deletes the file, even when an earlier generation used it as an input.
 - **A link that is never used** leaves nothing behind: no Media file and no
   storage charge. A link is used once: sending to it again after a finished
   upload is refused (`409 token_already_used`), and never makes a second
-  Media file or a second charge. An upload that fails after the file arrived
+  Media file or a second charge. The one exception is the same file sent
+  again in one request to the upload page's or a widget's link (a retry whose
+  first answer was lost): its bytes are compared with the stored file's, and
+  only the same bytes are answered with the file the link already stored
+  (`200`, with the header `Idempotent-Replayed: true`); nothing is stored or
+  charged again. Any other file is refused. An
+  upload that fails after the file arrived
   (the file could not be stored: `502 r2_upload_failed`; or it could not be
   added to the Media: `500 media_record_failed`) leaves nothing behind — no
   Media file, no storage charge, the stored file taken down again — and gives

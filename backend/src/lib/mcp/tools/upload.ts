@@ -22,6 +22,7 @@
  * All uploads are scoped to the authenticated user under
  * `uploads/{kind}/{userId}/{uuid}.{ext}` and gated on `assets:write`.
  */
+import { uploadLinkAddress } from "../../upload-link-address.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { randomUUID } from "node:crypto"
@@ -135,7 +136,7 @@ export function registerUploadTools({ server, session }: RegisterUploadOpts): vo
 /**
  * `upload_image_widget` — opens the in-iframe upload UI. Mints the same
  * handoff token the static upload page uses, so the existing `POST
- * /v1/upload-page/:token` endpoint receives the multipart from the
+ * /v1/upload-page/send` endpoint (the link's token in a header) receives the multipart from the
  * widget without any new route. Once the upload lands, the widget
  * itself calls `pushUserMessage("...uploaded at <url>...")` so the LLM
  * picks the URL up on the next turn — no manual "done" needed.
@@ -146,9 +147,9 @@ export function registerUploadTools({ server, session }: RegisterUploadOpts): vo
  * accept-MIME and copy.
  */
 const WIDGET_URI_FOR_KIND: Record<KindMeta["kind"], string> = {
-  image: "ui://nodaro/widget/v7/upload-image",
-  audio: "ui://nodaro/widget/v7/upload-audio",
-  video: "ui://nodaro/widget/v7/upload-video",
+  image: "ui://nodaro/widget/v8/upload-image",
+  audio: "ui://nodaro/widget/v8/upload-audio",
+  video: "ui://nodaro/widget/v8/upload-video",
 }
 
 /** Reasonable upper bound — identity-training flows typically accept up to ~10 photos. */
@@ -260,7 +261,12 @@ function registerWidgetUpload(
           client: tokenClientName(session.clientName),
         })
         uploads.push({
-          upload_url: `${publicBase}/v1/upload-page/${token}`,
+          // The slot carries the token in its fragment, like the page a person opens (`request_*_upload`): the
+          // widget reads it from there and sends it in a header (`POST /v1/upload-page/send`), so the token is in
+          // no request line. A widget page a host cached from before posts to the slot as written, which reaches
+          // `POST /v1/upload-page/<kind>` without the token and is told the widget is out of date
+          // (routes/upload-handoff.ts).
+          upload_url: uploadLinkAddress(publicBase, meta.kind, token),
           public_url: `${config.R2_PUBLIC_URL}/${key}`,
           asset_id: assetId,
         })
@@ -393,7 +399,7 @@ function registerHandoffUpload(
         assetId,
         client: tokenClientName(session.clientName),
       })
-      const uploadPageUrl = `${session.addresses.handoffPageBase}/v1/upload-page/${token}`
+      const uploadPageUrl = uploadLinkAddress(session.addresses.handoffPageBase, meta.kind, token)
       const publicUrl = `${config.R2_PUBLIC_URL}/${key}`
       return {
         content: [

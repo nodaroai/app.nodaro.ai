@@ -5,7 +5,7 @@
  * stores them and records them under that id, and `editor_add_media` then
  * takes the id. Covered end to end, tool → route → record → editor:
  *   - prepare_*_upload → PUT /v1/upload-proxy/:token
- *   - request_*_upload (and the widgets, the same POST) → POST /v1/upload-page/:token
+ *   - request_*_upload and the widgets → POST /v1/upload-page/send (the token in a header)
  * plus: a link never used leaves nothing; a retried completion neither
  * records nor charges twice; a full storage is refused before any byte (at
  * the tool, and from the declared length), and a refusal at the reservation
@@ -40,6 +40,16 @@ const db = vi.hoisted(() => ({
   inflight: new Map<string, Map<string, number>>(),
   /** Make every in-flight script call fail (Redis unavailable). */
   evalFails: false,
+  /** Make the link's single-use claim (`SET NX`) answer an error, everything else still answering. */
+  setFails: false,
+  /** Make giving a link's claim back answer an error. */
+  releaseFails: false,
+  /** Make the next claim write its value and then time out (applied, its reply never came). */
+  setAppliesThenTimesOut: false,
+  /** Make the onRequest check of the link's mark answer an error. */
+  existsFails: false,
+  /** Make the next in-flight take apply and then time out (its reply never came). */
+  takeAppliesThenTimesOut: false,
   /** Delay the in-flight take by this many ms (a slow Redis round trip). */
   takeDelayMs: 0,
 }))
@@ -59,23 +69,61 @@ vi.mock("../../lib/storage.js", () => ({
   withObjectAcl: <T>(x: T) => x,
   uploadBufferToR2: vi.fn(),
 }))
+// The handoff's takeover of a link a large upload holds, replaced for one call where a test says so.
+const takeoverOnce = vi.hoisted(() => ({ next: null as null | ((...args: unknown[]) => Promise<string>) }))
+vi.mock("../upload-link-takeover.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../upload-link-takeover.js")>()
+  return {
+    ...real,
+    takeOverLinkFromLargeUpload: vi.fn(async (...args: Parameters<typeof real.takeOverLinkFromLargeUpload>) => {
+      const once = takeoverOnce.next
+      takeoverOnce.next = null
+      return once ? once(...args) : real.takeOverLinkFromLargeUpload(...args)
+    }),
+  }
+})
+// A one-request upload on a free link asks the large-upload release to remove a reservation an earlier large upload
+// left under the link's Media id (spied here; its own behaviour is covered in large-upload.test.ts).
+const reopenShutReservation = vi.hoisted(() => vi.fn(async () => "free" as const))
+vi.mock("../../lib/large-upload-release.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/large-upload-release.js")>()),
+  reopenShutReservation,
+}))
 vi.mock("../../lib/storage-delete.js", () => ({
   deleteKeyRecordingFailure: vi.fn(async (key: string) => { db.deleted.push(key) }),
 }))
 vi.mock("../../lib/queue.js", () => ({
   redis: {
     set: vi.fn(async (key: string, value: string) => {
+      if (db.setFails) throw new Error("redis unavailable")
+      if (db.setAppliesThenTimesOut) {
+        db.setAppliesThenTimesOut = false
+        db.redis.set(key, value)
+        throw new Error("Command timed out")
+      }
       if (db.redis.has(key)) return null
       db.redis.set(key, value)
       return "OK"
     }),
-    exists: vi.fn(async (key: string) => (db.redis.has(key) ? 1 : 0)),
+    exists: vi.fn(async (key: string) => {
+      if (db.existsFails) throw new Error("Command timed out")
+      return db.redis.has(key) ? 1 : 0
+    }),
+    get: vi.fn(async (key: string) => db.redis.get(key) ?? null),
     del: vi.fn(async (key: string) => (db.redis.delete(key) ? 1 : 0)),
     // A twin of the two in-flight scripts (lib/token-upload-inflight.ts), told apart by the
     // module's own exported scripts. The scripts themselves run against a real Redis in
     // lib/__tests__/token-upload-inflight.redis.test.ts.
     eval: vi.fn(async (script: string, _n: number, lockKey: string, setKey: string, ...args: string[]) => {
       if (db.evalFails) throw new Error("redis unavailable")
+      // The link's mark given back only while it is still the given value (lib/large-upload-claim.ts).
+      const claim = await import("../../lib/large-upload-claim.js")
+      if (script === claim.RELEASE_CLAIM_LUA) {
+        if (db.releaseFails) throw new Error("redis unavailable")
+        if (db.redis.get(lockKey) !== setKey) return 0
+        db.redis.delete(lockKey)
+        return 1
+      }
       const scripts = await import("../../lib/token-upload-inflight.js")
       const set = db.inflight.get(setKey) ?? new Map<string, number>()
       db.inflight.set(setKey, set)
@@ -88,6 +136,10 @@ vi.mock("../../lib/queue.js", () => ({
         if (set.size >= max) return 2
         db.locks.set(lockKey, { member, exp: now + ttl })
         set.set(member, exp)
+        if (db.takeAppliesThenTimesOut) {
+          db.takeAppliesThenTimesOut = false
+          throw new Error("Command timed out")
+        }
         return 0
       }
       if (script !== scripts.RELEASE_INFLIGHT_UPLOAD_LUA) throw new Error("unknown script")
@@ -173,6 +225,7 @@ vi.mock("../../utils/thumbnail.js", () => ({
 
 import { signUploadToken, uploadProxyRoutes } from "../upload-proxy.js"
 import { uploadHandoffRoutes } from "../upload-handoff.js"
+import { UPLOAD_LINK_HEADER, UPLOAD_PAGE_SEND_PATH } from "../../lib/upload-link-address.js"
 import { newSession } from "../../lib/mcp/session.js"
 import type { Scope } from "../../lib/scopes.js"
 import { buildServer, callTool, listTools } from "../../lib/mcp/tools/__tests__/_helpers.js"
@@ -198,6 +251,8 @@ import { observeStructuredFailure } from "../../lib/http-errors.js"
 import { getSizeLimit, tokenUploadAccept, tokenUploadTypes } from "../../utils/file-validation.js"
 import { openUploadBufferHold, setUploadBufferBudgetForTests, uploadBufferBytesInUse, uploadBufferOpenHolds } from "../../lib/upload-buffer-budget.js"
 import { EventEmitter } from "node:events"
+import { Writable } from "node:stream"
+import { LOG_REDACT, requestLogSerializer } from "../../lib/log-redaction.js"
 import type { FastifyReply, FastifyRequest } from "fastify"
 
 const USER = "00000000-0000-4000-8000-0000000000aa"
@@ -211,6 +266,28 @@ function tools() {
 
 /** The route path of a tool-minted address (the host differs per deployment). */
 const pathOf = (url: string) => url.replace(/^[a-z]+:\/\/[^/]+/i, "").replace(/^.*?(\/v1\/)/, "$1")
+
+/**
+ * A request as the page sends it to a link handed out now (`/v1/upload-page/<kind>#<token>`): the page is fetched
+ * without the fragment, and the file is posted to `/v1/upload-page/send` with the token in its header. Any other
+ * request is sent as written (a link minted before, the curl link).
+ */
+function asSent<T extends { method?: string; url?: string; path?: string; headers?: Record<string, string> }>(o: T): T {
+  const at = o.url ?? o.path
+  if (!at || !at.includes("/v1/upload-page/") || !at.includes("#")) return o
+  const [page, token] = at.split("#") as [string, string]
+  const where = o.method === "POST" ? UPLOAD_PAGE_SEND_PATH : page
+  const headers = o.method === "POST" ? { ...(o.headers ?? {}), [UPLOAD_LINK_HEADER]: token } : o.headers
+  return { ...o, ...(o.url !== undefined ? { url: where } : { path: where }), headers }
+}
+/** The link's token, from either form. */
+const tokenOf = (url: string) => (url.includes("#") ? url.slice(url.indexOf("#") + 1) : pathOf(url).split("/").pop()!)
+
+/** The app, answering requests as the page sends them ({@link asSent}). */
+function sendsAsPage(app: FastifyInstance): void {
+  const inject = app.inject.bind(app) as (o: Record<string, unknown>) => ReturnType<FastifyInstance["inject"]>
+  ;(app as unknown as { inject: unknown }).inject = (o: Record<string, unknown>) => inject(asSent(o as never))
+}
 /** The object key a minted public url names. */
 const keyOf = (publicUrl: string) => publicUrl.slice(`${config.R2_PUBLIC_URL}/`.length)
 
@@ -229,9 +306,11 @@ describe("MCP uploads become the person's Media files", () => {
     await app.register(uploadProxyRoutes)
     await app.register(uploadHandoffRoutes)
     await app.ready()
+    sendsAsPage(app)
   })
   afterAll(async () => { await app.close() })
   beforeEach(() => {
+    reopenShutReservation.mockClear()
     db.assets.length = 0
     db.puts.length = 0
     db.countedAtPut.length = 0
@@ -248,6 +327,12 @@ describe("MCP uploads become the person's Media files", () => {
     db.locks.clear()
     db.inflight.clear()
     db.evalFails = false
+    db.setFails = false
+    db.releaseFails = false
+    db.setAppliesThenTimesOut = false
+    db.existsFails = false
+    db.takeAppliesThenTimesOut = false
+    takeoverOnce.next = null
     db.takeDelayMs = 0
   })
 
@@ -293,6 +378,190 @@ describe("MCP uploads become the person's Media files", () => {
     expect(res.json()).toMatchObject({ asset_id: minted.asset_id, url: minted.public_url })
     expect(db.assets).toHaveLength(1)
     expect(db.assets[0]).toMatchObject({ id: minted.asset_id, filename: "headshot.png", source: "mcp" })
+    // An image link is never the large lane's: nothing of a large upload can be under its id, so nothing is read.
+    expect(reopenShutReservation).not.toHaveBeenCalled()
+  })
+
+  it("request_video_upload: before recording, a reservation an earlier large upload left under the id is removed (the request holds the link: any upload's row)", async () => {
+    const result = await callTool(tools(), "request_video_upload", {})
+    const minted = result.structuredContent as { upload_page_url: string; asset_id: string }
+    const mp4 = Buffer.from("0000001866747970697366366d0000000069736f6d6d703432", "hex")
+    const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(mp4, "clip.mp4", "video/mp4") })
+    expect(res.statusCode).toBe(200)
+    expect(reopenShutReservation).toHaveBeenCalledWith(expect.any(String), minted.asset_id, expect.anything(), "any")
+  })
+
+  it("the upload page: the same file sent again to a used link (its first answer lost) gets the stored file back; another file is refused", async () => {
+    const result = await callTool(tools(), "request_image_upload", {})
+    const minted = result.structuredContent as { upload_page_url: string; public_url: string; asset_id: string }
+    const first = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(first.statusCode).toBe(200)
+    expect(db.assets[0]).toMatchObject({ metadata: expect.objectContaining({ sent_size_bytes: PNG.length }) })
+    // The column the database answers for an unrestricted row (this stand-in writes only what is inserted).
+    db.assets[0]!.restricted_at = null
+
+    const again = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBe("true")
+    expect(again.json()).toMatchObject({ ok: true, url: minted.public_url, asset_id: minted.asset_id })
+    const bigger = Buffer.concat([PNG, Buffer.alloc(4096)])
+    const other = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(bigger, "other.png", "image/png") })
+    expect(other.statusCode).toBe(409)
+    expect(other.json()).toMatchObject({ error: { code: "token_already_used" } })
+    expect(db.assets).toHaveLength(1)
+    expect(db.used).toBe(PNG.length)
+  })
+
+  it("the upload page, large uploads on: a link whose mark is the one-request upload's with no file recorded (another request's file still arriving) answers upload_in_progress, never 'used'", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "on"
+    try {
+      const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+      db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+      const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.statusCode).toBe(409)
+      expect(res.json()).toMatchObject({ error: { code: "upload_in_progress" } })
+      expect(res.headers["retry-after"]).toBeDefined()
+      expect(db.assets).toHaveLength(0)
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the upload page, large uploads off: a taken link with no file recorded answers as before (token_already_used)", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "off"
+    try {
+      const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+      db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+      const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.statusCode).toBe(409)
+      expect(res.json()).toEqual({ error: { code: "token_already_used", message: "This upload link has already been used." } })
+      expect(db.assets).toHaveLength(0)
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the upload proxy answers a taken token as the link lane does: in progress while large uploads are on, used when a file is recorded or the lane is off", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    try {
+      for (const auto of ["on", "off"] as const) {
+        config.LARGE_UPLOAD_AUTO = auto
+        const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+        const token = decodeURIComponent(minted.upload_page_url.slice(minted.upload_page_url.indexOf("#") + 1))
+        db.redis.set(`upload:jti:${verifyUploadToken(token)!.jti}`, "1")
+        const proxy = signUploadToken({ ...verifyUploadToken(token)!, purpose: "proxy" } as never)
+        const res = await app.inject({ method: "PUT", url: `/v1/upload-proxy/${proxy}`, headers: { "content-type": "image/png" }, payload: PNG })
+        expect(res.statusCode).toBe(409)
+        expect(res.json().error.code).toBe(auto === "on" ? "upload_in_progress" : "token_already_used")
+      }
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the upload page: a different file of the same size sent to a used link is refused (its bytes are compared, not its size)", async () => {
+    const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+    expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })).statusCode).toBe(200)
+    expect(db.assets[0]).toMatchObject({ metadata: expect.objectContaining({ sent_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }) })
+    db.assets[0]!.restricted_at = null
+    const twin = Buffer.from(PNG)
+    twin[twin.length - 1] = twin[twin.length - 1]! ^ 0xff
+    expect(twin.length).toBe(PNG.length)
+    const other = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(twin, "headshot.png", "image/png") })
+    expect(other.statusCode).toBe(409)
+    expect(other.json()).toMatchObject({ error: { code: "token_already_used" } })
+    expect(other.headers["idempotent-replayed"]).toBeUndefined()
+    expect(db.assets).toHaveLength(1)
+  })
+
+  it("the upload page: a used link whose record does not say what was sent answers nothing back, even for the same file", async () => {
+    const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })).statusCode).toBe(200)
+    db.assets[0]!.restricted_at = null
+    const metadata = { ...(db.assets[0]!.metadata as Record<string, unknown>) }
+    delete metadata.sent_sha256
+    db.assets[0]!.metadata = metadata
+    const again = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(again.statusCode).toBe(409)
+    expect(db.assets).toHaveLength(1)
+  })
+
+  it("the link carries its token in the address's fragment only; the page never names it, and sends no referrer", async () => {
+    const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    expect(minted.upload_page_url).toMatch(/\/v1\/upload-page\/image#[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
+    const token = tokenOf(minted.upload_page_url)
+    const page = await app.inject({ method: "GET", url: "/v1/upload-page/image" })
+    expect(page.statusCode).toBe(200)
+    expect(page.headers["referrer-policy"]).toBe("no-referrer")
+    expect(page.body).toContain('<meta name="referrer" content="no-referrer">')
+    expect(page.body).not.toContain(token)
+    expect(page.body).toContain("var link = up.linkFrom(location.href);")
+    // The file goes to the send route with the token in a header (asSent), never in the address.
+    const sent = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "a.png", "image/png") })
+    expect(sent.statusCode).toBe(200)
+    // The send route with no token, or a forged one, is refused before the form is read.
+    const none = await app.inject({ method: "POST", url: "/v1/upload-page/send", ...multipart(PNG, "a.png", "image/png") })
+    expect(none.statusCode).toBe(403)
+  })
+
+  it("a link minted before the token moved to the fragment (`/v1/upload-page/<token>`) still opens its page and takes its file", async () => {
+    const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+    const old = `/v1/upload-page/${tokenOf(minted.upload_page_url)}`
+    const page = await app.inject({ method: "GET", url: old })
+    expect(page.statusCode).toBe(200)
+    expect(page.headers["referrer-policy"]).toBe("no-referrer")
+    expect(page.body).not.toContain(tokenOf(minted.upload_page_url))
+    const res = await app.inject({ method: "POST", url: old, ...multipart(PNG, "old.png", "image/png") })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ asset_id: minted.asset_id })
+    expect(db.assets).toHaveLength(1)
+    // One file per link, whichever form sent it.
+    db.assets[0]!.restricted_at = null
+    const other = Buffer.concat([PNG, Buffer.alloc(16)])
+    expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(other, "b.png", "image/png") })).statusCode).toBe(409)
+  })
+
+  it("a widget's slots carry the token in the fragment too; a widget page cached from before, posting to the slot as written, is told it is out of date", async () => {
+    const widget = (await callTool(tools(), "upload_video_widget", { max_files: 2 })).structuredContent as { uploads: Array<{ upload_url: string }> }
+    for (const slot of widget.uploads) expect(slot.upload_url).toMatch(/\/v1\/upload-page\/video#[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
+    // The browser drops the fragment: the old page's POST reaches the kind's address with no token.
+    const raw = app.inject.bind(app) as unknown as (o: Record<string, unknown>) => ReturnType<FastifyInstance["inject"]>
+    for (const kind of ["image", "audio", "video"]) {
+      const res = await raw({ method: "POST", url: `/v1/upload-page/${kind}`, ...multipart(PNG, "a.png", "image/png") })
+      expect(res.statusCode).toBe(410)
+      expect(res.json()).toEqual({ error: { code: "widget_outdated", message: "This upload widget is out of date. Ask the assistant to open the upload again." } })
+    }
+    expect(db.assets).toEqual([])
+  })
+
+  it("the upload page states the server's limits for its kind and sends through the shared link upload code", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    try {
+      for (const auto of ["off", "on"] as const) {
+        config.LARGE_UPLOAD_AUTO = auto
+        const result = await callTool(tools(), "request_video_upload", {})
+        const minted = result.structuredContent as { upload_page_url: string }
+        const page = await app.inject({ method: "GET", url: pathOf(minted.upload_page_url) })
+        expect(page.statusCode).toBe(200)
+        expect(page.headers["cache-control"]).toBe("no-store")
+        const html = page.body
+        expect(html).toContain("window.NodaroLinkUpload")
+        const limits = JSON.parse(html.match(/var LIMITS = (.*);\n/)![1]!) as { large: { thresholdBytes: number | null } }
+        // Off: no threshold, so the page sends what one request takes and refuses the rest, as before.
+        expect(limits.large.thresholdBytes).toBe(auto === "on" ? 64 * 1024 * 1024 : null)
+        expect(html).toContain('id="cancel"')
+        expect(html).toContain('id="retry"')
+        for (const block of html.match(/<script>([\s\S]*?)<\/script>/g) ?? []) {
+          expect(() => new Function(block.replace(/^<script>|<\/script>$/g, ""))).not.toThrow()
+        }
+      }
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
   })
 
   it("an id an upload answered is accepted by editor_add_media's resolution; the address is still refused", async () => {
@@ -422,6 +691,156 @@ describe("MCP uploads become the person's Media files", () => {
     expect(replay.json()).toMatchObject({ error: { code: "token_already_used" } })
     expect(db.assets).toHaveLength(1)
     expect(db.used).toBe(PNG.length)
+  })
+
+  it("a claim store that answers an error refuses both lanes retryably (503 with Retry-After): nothing stored, no Media row, the same link uploads once it answers", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    try {
+      for (const auto of ["on", "off"] as const) {
+        config.LARGE_UPLOAD_AUTO = auto
+        db.assets.length = 0
+        db.puts.length = 0
+        db.used = 0
+        // The PUT minted by prepare_*_upload.
+        const proxy = await preparePng()
+        db.setFails = true
+        const refused = await put(proxy.upload_url)
+        expect(refused.statusCode).toBe(503)
+        expect(refused.json()).toEqual({ error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } })
+        expect(refused.headers["retry-after"]).toBe("2")
+        // The page's POST, from a widget on another origin: its Retry-After is readable there.
+        const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+        const refusedPage = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+        expect(refusedPage.statusCode).toBe(503)
+        expect(refusedPage.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+        expect(refusedPage.headers["retry-after"]).toBe("2")
+        expect(String(refusedPage.headers["access-control-expose-headers"])).toContain("Retry-After")
+        expect(db.puts).toEqual([])
+        expect(db.assets).toEqual([])
+        expect(db.used).toBe(0)
+        expect(db.reserveCalls).toBe(0)
+
+        // The same links, once the store answers (the link was not left busy or spent).
+        db.setFails = false
+        const ok = await put(proxy.upload_url)
+        expect(ok.statusCode).toBe(200)
+        expect(ok.json()).toMatchObject({ asset_id: proxy.asset_id })
+        const okPage = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+        expect(okPage.statusCode).toBe(200)
+        expect(okPage.json()).toMatchObject({ asset_id: page.asset_id })
+        expect(db.assets.map((a) => a.id).sort()).toEqual([proxy.asset_id, page.asset_id].sort())
+        db.reserveCalls = 0
+      }
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("the link's in-flight hold that cannot be read refuses with Retry-After too", async () => {
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    db.evalFails = true
+    const res = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+    expect(res.headers["retry-after"]).toBe("2")
+    expect(db.assets).toEqual([])
+  })
+
+  it("a claim that timed out with its write applied removes its own mark: refused retryably, and the link takes the next upload", async () => {
+    const minted = await preparePng()
+    db.setAppliesThenTimesOut = true
+    const refused = await put(minted.upload_url)
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    expect(db.redis.size).toBe(0)
+    expect(db.puts).toEqual([])
+    const ok = await put(minted.upload_url)
+    expect(ok.statusCode).toBe(200)
+    expect(db.assets).toHaveLength(1)
+  })
+
+  it("a takeover whose mark move was applied and then timed out: 503, and this attempt's value is deleted again, so the link takes the next upload", async () => {
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string; asset_id: string }
+    const key = `upload:jti:${verifyUploadToken(tokenOf(page.upload_page_url))!.jti}`
+    db.redis.set(key, "large:left-open")
+    takeoverOnce.next = async (_link, _log, attempt) => {
+      // The move landed (the large upload was already aborted and settled), and its reply never came.
+      db.redis.set(key, String(attempt))
+      return "unavailable"
+    }
+    const refused = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    expect(db.redis.has(key)).toBe(false)
+    const ok = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json()).toMatchObject({ asset_id: page.asset_id })
+  })
+
+  it("an in-flight take that was applied and then timed out: 503, the link's lock and the account's place given back, and the same link uploads", async () => {
+    const minted = await preparePng()
+    db.takeAppliesThenTimesOut = true
+    const refused = await put(minted.upload_url)
+    expect(refused.statusCode).toBe(503)
+    expect(refused.headers["retry-after"]).toBe("2")
+    await new Promise((r) => setTimeout(r, 0))
+    expect([...db.locks.keys()]).toEqual([])
+    expect([...db.inflight.values()].every((set) => set.size === 0)).toBe(true)
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
+  })
+
+  it("another attempt's mark on the link is taken (both lanes)", async () => {
+    const savedAuto = config.LARGE_UPLOAD_AUTO
+    config.LARGE_UPLOAD_AUTO = "off"
+    try {
+      const minted = await preparePng()
+      const proxyJti = verifyUploadToken(minted.upload_url.slice(minted.upload_url.lastIndexOf("/") + 1))!.jti
+      db.redis.set(`upload:jti:${proxyJti}`, "1:another")
+      expect((await put(minted.upload_url)).json()).toMatchObject({ error: { code: "token_already_used" } })
+      const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      db.redis.set(`upload:jti:${verifyUploadToken(tokenOf(page.upload_page_url))!.jti}`, "1:another")
+      const res = await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") })
+      expect(res.json()).toMatchObject({ error: { code: "token_already_used" } })
+      expect(db.assets).toEqual([])
+    } finally {
+      config.LARGE_UPLOAD_AUTO = savedAuto
+    }
+  })
+
+  it("a link whose mark cannot be read before the body is refused retryably before any byte is stored (both lanes)", async () => {
+    const minted = await preparePng()
+    const page = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+    db.existsFails = true
+    for (const res of [
+      await put(minted.upload_url),
+      await app.inject({ method: "POST", url: pathOf(page.upload_page_url), ...multipart(PNG, "headshot.png", "image/png") }),
+    ]) {
+      expect(res.statusCode).toBe(503)
+      expect(res.json()).toMatchObject({ error: { code: "upload_unavailable" } })
+      expect(res.headers["retry-after"]).toBe("2")
+      expect(String(res.headers["access-control-expose-headers"])).toContain("Retry-After")
+    }
+    expect(db.puts).toEqual([])
+    db.existsFails = false
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
+  })
+
+  it("a failed write whose own mark cannot be given back at once still answers the failure, and the mark is deleted on the second try", async () => {
+    const minted = await preparePng()
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      db.failNextPut = true
+      db.releaseFails = true
+      expect((await put(minted.upload_url)).statusCode).toBe(502)
+      expect(db.used).toBe(0)
+      db.releaseFails = false
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(db.redis.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+    // The same link takes the file now.
+    expect((await put(minted.upload_url)).statusCode).toBe(200)
   })
 
   it("a failed write gives back the reservation and the link", async () => {
@@ -615,7 +1034,8 @@ describe("MCP uploads become the person's Media files", () => {
     }
 
     /** Send as told; resolve with what came back, how much was sent, how long it took and whether the server cut the connection. */
-    function rawSend(port: number, o: RawSend): Promise<{ status: number; headers: string; body: string; written: number; ms: number; cut: boolean }> {
+    function rawSend(port: number, sent: RawSend): Promise<{ status: number; headers: string; body: string; written: number; ms: number; cut: boolean }> {
+      const o = asSent(sent)
       const started = Date.now()
       return new Promise((resolve) => {
         const socket = connect(port, "127.0.0.1")
@@ -806,6 +1226,20 @@ describe("MCP uploads become the person's Media files", () => {
       }
     })
 
+    it("upload page: a video sent again to its used link is answered back by its bytes, as sent (the digest is taken before any rewrite)", async () => {
+      const mkv = Buffer.from("1a45dfa39f4286810142f7810142f2810442f381084282886d6174726f736b61", "hex")
+      const minted = await handoffLink("video")
+      expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(mkv, "clip.mkv", "video/x-matroska") })).statusCode).toBe(200)
+      db.assets[0]!.restricted_at = null
+      const again = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(mkv, "clip.mkv", "video/x-matroska") })
+      expect(again.statusCode).toBe(200)
+      expect(again.headers["idempotent-replayed"]).toBe("true")
+      const twin = Buffer.from(mkv)
+      twin[twin.length - 1] = twin[twin.length - 1]! ^ 0xff
+      expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(twin, "clip.mkv", "video/x-matroska") })).statusCode).toBe(409)
+      expect(db.assets).toHaveLength(1)
+    })
+
     it("upload page: an alias is stored under the canonical type (image/jpg is image/jpeg)", async () => {
       const minted = await handoffLink()
       const res = await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "a.jpg", "image/jpg") })
@@ -825,7 +1259,7 @@ describe("MCP uploads become the person's Media files", () => {
     })
     describe("one request per link, a bounded number per account, media bodies only, a one-file form", () => {
       const settled = () => new Promise((r) => setTimeout(r, 30))
-      const linkOf = (url: string) => verifyUploadToken(pathOf(url).split("/").pop()!)!.jti!
+      const linkOf = (url: string) => verifyUploadToken(tokenOf(url))!.jti!
       const noHolds = () => db.locks.size === 0 && [...db.inflight.values()].every((set) => set.size === 0)
 
       it("a successful upload gives its hold back", async () => {
@@ -1087,7 +1521,9 @@ describe("MCP uploads become the person's Media files", () => {
           socket.on("error", () => undefined)
           await new Promise<void>((resolve) => socket.on("connect", () => resolve()))
           const type = lane === "proxy" ? "image/png" : "multipart/form-data; boundary=----never"
-          socket.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: ${type}\r\nContent-Length: 1000000\r\n\r\n`)
+          const req = asSent({ method, path, headers: { "Content-Type": type } as Record<string, string> })
+          const lines = Object.entries(req.headers ?? {}).map(([k, v]) => `${k}: ${v}\r\n`).join("")
+          socket.write(`${method} ${req.path} HTTP/1.1\r\nHost: 127.0.0.1\r\n${lines}Content-Length: 1000000\r\n\r\n`)
           const opened = Date.now()
           while (uploadBufferOpenHolds() === before) {
             if (Date.now() - opened > 3_000) throw new Error("the hold was never opened")
@@ -1288,6 +1724,34 @@ describe("MCP uploads become the person's Media files", () => {
  * refuse a file over it, from its declared length before the body where one
  * is declared. Set to 1 MiB here, under every kind's own limit.
  */
+describe("the upload page's link in the request log", () => {
+  it("never logs the link's token: not from the send route's header (even at trace level), not from a link minted in the path form", async () => {
+    const lines: string[] = []
+    const stream = new Writable({ write(chunk, _enc, done) { lines.push(chunk.toString()); done() } })
+    const app = Fastify({ logger: { level: "trace", stream, serializers: { req: requestLogSerializer }, redact: LOG_REDACT }, routerOptions: { maxParamLength: 2048 } })
+    await app.register(uploadProxyRoutes)
+    await app.register(uploadHandoffRoutes)
+    await app.ready()
+    sendsAsPage(app)
+    try {
+      const minted = (await callTool(tools(), "request_image_upload", {})).structuredContent as { upload_page_url: string }
+      const token = tokenOf(minted.upload_page_url)
+      expect((await app.inject({ method: "GET", url: pathOf(minted.upload_page_url) })).statusCode).toBe(200)
+      expect((await app.inject({ method: "POST", url: pathOf(minted.upload_page_url), ...multipart(PNG, "a.png", "image/png") })).statusCode).toBe(200)
+      await app.inject({ method: "GET", url: `/v1/upload-page/${token}` })
+      await app.inject({ method: "POST", url: `/v1/upload-page/${token}`, ...multipart(PNG, "a.png", "image/png") })
+      const text = lines.join("")
+      expect(text).toContain("/v1/upload-page/send")
+      // The multipart parser's trace line names the request's headers: the link's is censored there.
+      expect(text).toContain('"x-upload-link":"[redacted]"')
+      expect(text).not.toContain(token)
+      expect(text).not.toContain(token.split(".")[1]!)
+    } finally {
+      await app.close()
+    }
+  })
+})
+
 describe("UPLOAD_DIRECT_MAX_MB lowers every MCP upload and what states it", () => {
   const CAP = 1024 * 1024
   let app: FastifyInstance
@@ -1300,6 +1764,7 @@ describe("UPLOAD_DIRECT_MAX_MB lowers every MCP upload and what states it", () =
     await app.register(uploadProxyRoutes)
     await app.register(uploadHandoffRoutes)
     await app.ready()
+    sendsAsPage(app)
   })
   afterAll(async () => {
     config.UPLOAD_DIRECT_MAX_MB = saved

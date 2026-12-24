@@ -37,6 +37,37 @@ export interface LargeUploadTokenPayload {
    * before the parts are joined). Absent otherwise.
    */
   readonly keyed?: true
+  /**
+   * Opened through an MCP upload link (`POST /v1/upload-page/large/start`,
+   * routes/upload-link-large.ts) rather than by a signed-in caller: only that
+   * lane's routes take it, and only those routes' tokens are taken there.
+   */
+  readonly via?: "upload-link"
+  /** The MCP client that minted the link (an upload link's token only): the Media file's `source_detail`. */
+  readonly client?: string
+  /** The link's own id (its single-use mark), so a cancelled or refused upload can give the link back (an upload link's token only). */
+  readonly linkId?: string
+  /**
+   * The value this upload wrote into the link's single-use mark (an upload
+   * link's token only, routes/upload-proxy.ts `largeUploadClaim`): its abort or
+   * a refusal for good gives the link back only while the mark is still this.
+   */
+  readonly linkClaim?: string
+  /**
+   * When the link expires, epoch milliseconds (an upload link's token only): its mark lives as long, so a mark gone
+   * after then is the link's expiry, not the link given back.
+   */
+  readonly linkExp?: number
+  /**
+   * A random id written into the joined object's metadata (lib/large-upload-storage.ts `createLargeUpload`): an
+   * object at the key without it is not this upload's join. Absent from a token signed before it was added.
+   */
+  readonly objectTag?: string
+  /**
+   * Started with a key: the digest its start entry is named by (lib/large-upload-start-key.ts), never the key itself,
+   * so a completion can ask whether this is still the key's newest upload. Absent otherwise, and from older tokens.
+   */
+  readonly startKeyDigest?: string
   /** Expiry, epoch milliseconds. */
   readonly exp: number
 }
@@ -67,7 +98,13 @@ function isPayload(value: unknown): value is LargeUploadTokenPayload {
     (p.category === "video" || p.category === "audio") &&
     typeof p.exp === "number" &&
     (p.assetId === undefined || (typeof p.assetId === "string" && UUID_RE.test(p.assetId))) &&
-    (p.keyed === undefined || p.keyed === true)
+    (p.keyed === undefined || p.keyed === true) &&
+    (p.via === undefined || p.via === "upload-link") &&
+    (p.client === undefined || typeof p.client === "string") &&
+    (p.linkId === undefined || typeof p.linkId === "string") &&
+    (p.linkClaim === undefined || typeof p.linkClaim === "string") && (p.linkExp === undefined || typeof p.linkExp === "number") &&
+    (p.objectTag === undefined || typeof p.objectTag === "string") &&
+    (p.startKeyDigest === undefined || (typeof p.startKeyDigest === "string" && /^[0-9a-f]{64}$/.test(p.startKeyDigest)))
   )
 }
 

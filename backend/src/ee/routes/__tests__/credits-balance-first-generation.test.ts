@@ -17,6 +17,11 @@ const { mockGetBalance, mockReadFreeGrant, mockReadFirstGenerationAt } = vi.hois
   mockReadFirstGenerationAt: vi.fn(),
 }))
 
+vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
+  const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
+  return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
+})
+
 vi.mock("@/ee/lib/first-generation.js", () => ({ readFirstGenerationAt: mockReadFirstGenerationAt }))
 
 vi.mock("@/ee/billing/signup-grant.js", async () => {

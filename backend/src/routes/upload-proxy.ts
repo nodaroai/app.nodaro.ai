@@ -18,11 +18,12 @@
  * utils/file-validation.ts), checked from the token and the declared length
  * before the body is read, and on the bytes themselves after.
  */
-import type { FastifyError, FastifyInstance } from "fastify"
+import type { FastifyError, FastifyInstance, FastifyReply } from "fastify"
 import { createHmac, timingSafeEqual, hkdfSync, randomUUID } from "node:crypto"
 import { Transform } from "node:stream"
 import { config } from "../lib/config.js"
-import { redis } from "../lib/queue.js"
+import { claimLinkMark, closeUploadLinkRedis, dropOwnMark, oneRequestAttempt, uploadLinkRedis, type LinkMarkClaim } from "../lib/upload-link-mark.js"
+import { RELEASE_CLAIM_LUA, SETTLE_CLAIM_LUA } from "../lib/large-upload-claim.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
 import { storageRefusalBeforeBytes, type StorageLimitBody } from "../lib/upload-media.js"
@@ -37,7 +38,9 @@ import {
   withUploadHold,
   reserveRemuxCopy,
 } from "../lib/upload-buffer-budget.js"
-import { holdUntilAnswered, takeInflightUpload, uploadLinkId } from "../lib/token-upload-inflight.js"
+import { holdUntilAnswered, takeInflightUpload, uploadLinkId, type InflightClient } from "../lib/token-upload-inflight.js"
+import { IDEMPOTENCY_EXPOSED_HEADERS, readKeyedUpload } from "../lib/upload-idempotency.js"
+import { largeUploadThresholdBytes } from "../lib/upload-limits.js"
 import type { ServerResponse } from "node:http"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
 import {
@@ -96,37 +99,152 @@ export function signUploadToken(payload: TokenPayload): string {
 }
 
 /**
- * Atomically claim an upload token's single-use nonce. Returns true on the
- * FIRST consume, false on replay (already claimed). Fail-OPEN on a Redis error
- * or a missing jti: single-use is defense-in-depth (the token is still
- * HMAC-signed, TTL-bound, and key-scoped), so a Redis hiccup must not break
- * legitimate uploads. Call at consume time (PUT proxy / handoff POST), never on
- * the handoff GET (page render must not burn the token).
+ * What claiming a link's single-use mark found: `claimed` (this request holds it now), `taken` (another request or a
+ * stored file holds it), or `unavailable` (Redis did not answer in time, or answered an error: whether the link is
+ * free is unknown).
  */
-export async function claimUploadToken(payload: TokenPayload): Promise<boolean> {
-  if (!payload.jti) return true
+export type UploadTokenClaim = LinkMarkClaim
+
+/**
+ * Atomically claim an upload token's single-use nonce, on the one-request
+ * lanes (the proxy PUT, the upload page's POST), with this request's own
+ * `attempt` value ({@link oneRequestAttempt}) on the bounded upload-link
+ * connection (lib/upload-link-mark.ts). Fails closed: `unavailable` when Redis
+ * does not answer, and the lane refuses with {@link sendUploadUnavailable}
+ * (retryable) and stores nothing; a write that was applied anyway is deleted
+ * again by its own value, so the link stays usable. A reply lost and the claim
+ * sent again reads the attempt's own value back: `claimed`. A token with no jti
+ * has no mark to claim (`claimed`). Call at consume time, never on the handoff
+ * GET (page render must not burn the token).
+ */
+export async function claimUploadToken(payload: TokenPayload, attempt: string): Promise<UploadTokenClaim> {
+  if (!payload.jti) return "claimed"
+  const ttlSec = (payload.exp - Date.now()) / 1000
   try {
-    const ttlSec = Math.max(1, Math.ceil((payload.exp - Date.now()) / 1000))
-    const res = await redis.set(`upload:jti:${payload.jti}`, "1", "EX", ttlSec, "NX")
-    return res === "OK"
+    return await claimLinkMark(await uploadLinkRedis(), claimKeyOf(payload.jti), attempt, ttlSec)
   } catch {
-    return true
+    return "unavailable"
   }
 }
 
+/** The refusal of a one-request upload whose link's single-use check cannot be reached: nothing stored, asked again. */
+export const UPLOAD_UNAVAILABLE_BODY = {
+  error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." },
+} as const
+/** Seconds a client waits before asking again after {@link UPLOAD_UNAVAILABLE_BODY}. */
+export const UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC = 2
+
+/** Sets `Retry-After`, readable by a page on another origin (the upload widgets). */
+export function setRetryAfter(reply: FastifyReply, seconds: number): FastifyReply {
+  return reply.header("retry-after", String(seconds)).header("access-control-expose-headers", IDEMPOTENCY_EXPOSED_HEADERS)
+}
+
+/** `503 upload_unavailable` with `Retry-After`: the link stays as it was, and the same request may be sent again. */
+export function sendUploadUnavailable(reply: FastifyReply): FastifyReply {
+  return setRetryAfter(reply, UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC).status(503).send(UPLOAD_UNAVAILABLE_BODY)
+}
+
 /**
- * Give a claimed token back: the upload it was claimed for was refused for a
- * reason the person can fix (their storage is full), so the same link — and
- * the address and Media id it announced — stays usable. Best-effort, like the
- * claim: a Redis error leaves the token spent.
+ * Give a claimed token back: the upload it was claimed for was refused or
+ * failed (storage full, the write or the record failed), so the same link —
+ * and the address and Media id it announced — stays usable. Deletes only this
+ * request's own `attempt` value (never a large upload's, nor another
+ * request's). Bounded: when Redis does not answer within the connection's
+ * timeout the answer goes out and the failure is logged; the delete is then
+ * sent on the shared queueing connection (applied once Redis answers) and
+ * tried once more on the bounded one ({@link dropOwnMark}).
  */
-export async function releaseUploadToken(payload: TokenPayload): Promise<void> {
+export async function releaseUploadToken(
+  payload: TokenPayload,
+  attempt: string,
+  log?: { error: (obj: unknown, msg: string) => void },
+): Promise<void> {
   if (!payload.jti) return
+  const dropped = await uploadLinkRedis()
+    .then((client) => dropOwnMark(client, claimKeyOf(payload.jti!), attempt))
+    .catch(() => false)
+  if (!dropped) log?.error({}, "[upload-token] could not give the link back at once after a failed upload; sent again in the background")
+}
+
+/**
+ * What a link's single-use mark holds, by who took it: the one-request lanes
+ * (the proxy PUT, the upload page's POST) write their attempt's own value
+ * (`1:<id>`, lib/upload-link-mark.ts), and a large upload's file once recorded,
+ * or a mark written before attempts had values, is {@link ONE_REQUEST_CLAIM}; a
+ * large upload opened through the link (routes/upload-link-large.ts) writes
+ * {@link largeUploadClaim} of its own owner id, so only that upload gives the
+ * link back (a stale abort or completion of an upload since replaced never
+ * frees the mark another upload holds).
+ */
+export const ONE_REQUEST_CLAIM = "1"
+const LARGE_CLAIM_PREFIX = "large:"
+export const largeUploadClaim = (owner: string) => `${LARGE_CLAIM_PREFIX}${owner}`
+export const isLargeUploadClaim = (value: string | null): value is string => value !== null && value.startsWith(LARGE_CLAIM_PREFIX)
+
+const claimKeyOf = (jti: string) => `upload:jti:${jti}`
+
+/** What the link's mark holds: null when it is not set or has no jti. Throws when Redis cannot say (bounded). */
+export async function readUploadTokenClaim(payload: TokenPayload): Promise<string | null> {
+  if (!payload.jti) return null
+  return (await uploadLinkRedis()).get(claimKeyOf(payload.jti))
+}
+
+/**
+ * Claim the link's mark with `value`, for the large lane: fails closed (throws when Redis cannot answer), and the mark lives
+ * `ttlMs` (the large upload token's life, which may outlast the link).
+ */
+export async function claimUploadTokenStrict(jti: string, value: string, ttlMs: number): Promise<boolean> {
+  return (await (await uploadLinkRedis()).set(claimKeyOf(jti), value, "PX", Math.max(1_000, Math.ceil(ttlMs)), "NX")) === "OK"
+}
+
+/** Move the link's mark from `from` to `to` (living `ttlMs`), only while it is still `from`. Throws when Redis cannot answer. */
+export async function moveUploadTokenClaimStrict(jti: string, from: string, to: string, ttlMs: number): Promise<boolean> {
+  return (await (await uploadLinkRedis()).eval(SETTLE_CLAIM_LUA, 1, claimKeyOf(jti), from, to, String(Math.max(1_000, Math.ceil(ttlMs))))) === 1
+}
+
+/** Delete the link's mark only while it is still `value`. Throws when Redis cannot answer. */
+export async function releaseUploadTokenClaimStrict(jti: string, value: string): Promise<boolean> {
+  return (await (await uploadLinkRedis()).eval(RELEASE_CLAIM_LUA, 1, claimKeyOf(jti), value)) === 1
+}
+
+/** What the link's mark holds (null: not set). Throws when Redis cannot say: for a check that must not guess. */
+export async function readUploadTokenClaimStrict(jti: string): Promise<string | null> {
+  return (await uploadLinkRedis()).get(claimKeyOf(jti))
+}
+
+/** A refusal of a link or token whose single-use mark is taken; `retryAfter` (seconds) when it is asked again later. */
+export interface TakenAnswer {
+  readonly status: number
+  readonly body: { readonly error: { readonly code: string; readonly message: string } }
+  readonly retryAfter?: number
+}
+
+/**
+ * The refusal for a link or proxy token whose single-use mark is taken, said as it is: `token_already_used` only when
+ * a file is recorded under its Media id; otherwise another request's upload holds it (`409 upload_in_progress`, asked
+ * again after `Retry-After`), or `503 upload_unavailable` when the database cannot say. Only while the deployment
+ * sends large files through the large-upload lane (`LARGE_UPLOAD_AUTO`, the only setting in which a mark can be held
+ * without a file); off, and for a token that names no Media id, `token_already_used` as before. `usedMessage`: the
+ * lane's own words for "used".
+ */
+export async function claimTakenAnswer(payload: TokenPayload, usedMessage: string): Promise<TakenAnswer> {
+  const used: TakenAnswer = { status: 409, body: { error: { code: "token_already_used", message: usedMessage } } }
+  if (!payload.assetId || largeUploadThresholdBytes() === null) return used
   try {
-    await redis.del(`upload:jti:${payload.jti}`)
+    if (await readKeyedUpload(payload.userId, payload.assetId)) return used
   } catch {
-    // the claim stays; the agent mints a new link
+    return { status: 503, body: UPLOAD_UNAVAILABLE_BODY, retryAfter: UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC }
   }
+  return {
+    status: 409,
+    body: { error: { code: "upload_in_progress", message: "This upload link is already receiving a file. Wait for that upload to finish." } },
+    retryAfter: 2,
+  }
+}
+
+/** How long the link's mark has left, in ms (-2: not set, -1: no expiry). Throws when Redis cannot say. */
+export async function readUploadTokenClaimTtlStrict(jti: string): Promise<number> {
+  return Number(await (await uploadLinkRedis()).pttl(claimKeyOf(jti)))
 }
 
 /**
@@ -159,20 +277,21 @@ export async function refuseFullStorageBeforeBytes(
  * any byte of the body is read. The refusal when the link is already being
  * uploaded to (409 `upload_in_progress`, the link stays usable), when the
  * account has too many uploads running (429 `too_many_uploads`), or when the
- * count cannot be read (503 `upload_unavailable`, failing closed). Null when held.
+ * count cannot be read (503 `upload_unavailable` with `retryAfter`, failing closed). Null when held.
  */
 export async function holdUploadLink(
   token: string,
   req: { destroyed: boolean },
   res: ServerResponse,
-): Promise<{ status: number; body: unknown } | null> {
+): Promise<{ status: number; body: unknown; retryAfter?: number } | null> {
   const payload = verifyUploadToken(token)
   if (!payload) return null
   let outcome: Awaited<ReturnType<typeof takeInflightUpload>>
   try {
-    outcome = await takeInflightUpload(payload.userId, uploadLinkId(token, payload.jti))
+    // The take on the bounded connection (never waits on a store that does not answer); the release on the shared one.
+    outcome = await takeInflightUpload(payload.userId, uploadLinkId(token, payload.jti), Date.now(), (await uploadLinkRedis()) as unknown as InflightClient)
   } catch {
-    return { status: 503, body: { error: { code: "upload_unavailable", message: "Uploads are unavailable for a moment. Please try again." } } }
+    return { status: 503, body: UPLOAD_UNAVAILABLE_BODY, retryAfter: UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC }
   }
   if (!outcome.taken) {
     return outcome.reason === "link_busy"
@@ -189,16 +308,14 @@ export async function holdUploadLink(
  * that does expensive work BEFORE it can claim (the handoff's faststart remux
  * runs ahead of the policy check, which must be able to deny without burning
  * the link) can turn a replay away first instead of paying for the work and
- * then 409ing. Same fail-open contract as the claim: no jti or a Redis error
- * reads as "not claimed"; the atomic claim at consume time stays the real gate.
+ * then 409ing. No jti reads as "not claimed". Throws when Redis does not
+ * answer (bounded, lib/upload-link-mark.ts): the lanes then refuse before the
+ * body is read (`503 upload_unavailable`, retryable), since the claim after it
+ * would refuse the same way.
  */
 export async function isUploadTokenClaimed(payload: TokenPayload): Promise<boolean> {
   if (!payload.jti) return false
-  try {
-    return (await redis.exists(`upload:jti:${payload.jti}`)) > 0
-  } catch {
-    return false
-  }
+  return (await (await uploadLinkRedis()).exists(claimKeyOf(payload.jti))) > 0
 }
 
 export function verifyUploadToken(token: string): TokenPayload | null {
@@ -260,18 +377,24 @@ function requestBodyType(header: string | undefined): string {
   return (header ?? "").split(";")[0]!.trim().toLowerCase()
 }
 
+const PROXY_USED_MESSAGE = "This upload token has already been used."
+
 async function refuseProxyBeforeBody(
   token: string,
   contentLength: string | string[] | undefined,
   contentType: string | undefined,
-): Promise<{ status: number; body: unknown } | null> {
+): Promise<{ status: number; body: unknown; retryAfter?: number } | null> {
   const payload = verifyUploadToken(token)
   if (!payload || (payload.purpose && payload.purpose !== "proxy")) {
     return { status: 403, body: { error: { code: "invalid_token", message: "Token invalid or expired." } } }
   }
-  if (await isUploadTokenClaimed(payload)) {
-    return { status: 409, body: { error: { code: "token_already_used", message: "This upload token has already been used." } } }
+  let claimed: boolean
+  try {
+    claimed = await isUploadTokenClaimed(payload)
+  } catch {
+    return { status: 503, body: UPLOAD_UNAVAILABLE_BODY, retryAfter: UPLOAD_UNAVAILABLE_RETRY_AFTER_SEC }
   }
+  if (claimed) return claimTakenAnswer(payload, PROXY_USED_MESSAGE)
   if (!PROXY_BODY_TYPE.test(requestBodyType(contentType))) {
     return {
       status: 415,
@@ -334,6 +457,10 @@ function countedBody(payload: NodeJS.ReadableStream, limit: number, hold: Upload
 }
 
 export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
+  // The upload link's bounded connection (lib/upload-link-mark.ts) is closed with the app.
+  app.addHook("onClose", async () => {
+    await closeUploadLinkRedis()
+  })
   // Register a body parser that captures arbitrary binary content as a
   // Buffer. Fastify's default JSON parser would 415 on image/video bytes.
   app.addContentTypeParser(
@@ -363,11 +490,17 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
       // storage is full.
       onRequest: async (req, reply) => {
         const early = await refuseProxyBeforeBody(req.params.token, req.headers["content-length"], req.headers["content-type"])
-        if (early) return refuseUploadRequest(req, reply, early.status, early.body)
+        if (early) {
+          if (early.retryAfter !== undefined) setRetryAfter(reply, early.retryAfter)
+          return refuseUploadRequest(req, reply, early.status, early.body)
+        }
         const refusal = await refuseFullStorageBeforeBytes(req.params.token, req.headers["content-length"])
         if (refusal) return refuseUploadRequest(req, reply, 413, refusal)
         const busy = await holdUploadLink(req.params.token, req.raw, reply.raw)
-        if (busy) return refuseUploadRequest(req, reply, busy.status, busy.body)
+        if (busy) {
+          if (busy.retryAfter !== undefined) setRetryAfter(reply, busy.retryAfter)
+          return refuseUploadRequest(req, reply, busy.status, busy.body)
+        }
         // The upload's share of the process's upload memory
         // (lib/upload-buffer-budget.ts); a refusal leaves the link unused,
         // and its in-flight place is given back when the answer closes.
@@ -444,11 +577,15 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
         if (tooLarge) return reply.status(tooLarge.status).send(tokenUploadRefusalBody(tooLarge))
 
         // Single-use: reject a replayed token (claimed before the R2 write so a
-        // concurrent second PUT can't also write the key).
-        if (!(await claimUploadToken(payload))) {
-          return reply.status(409).send({
-            error: { code: "token_already_used", message: "This upload token has already been used." },
-          })
+        // concurrent second PUT can't also write the key). A claim store that
+        // cannot answer refuses (503, retryable): nothing is stored.
+        const attempt = oneRequestAttempt()
+        const claim = await claimUploadToken(payload, attempt)
+        if (claim === "unavailable") return sendUploadUnavailable(reply)
+        if (claim === "taken") {
+          const taken = await claimTakenAnswer(payload, PROXY_USED_MESSAGE)
+          if (taken.retryAfter !== undefined) setRetryAfter(reply, taken.retryAfter)
+          return reply.status(taken.status).send(taken.body)
         }
 
         // MP4/MOV with the index at the END is rewritten with it in front (a
@@ -503,7 +640,7 @@ export async function uploadProxyRoutes(app: FastifyInstance): Promise<void> {
           payload,
           buffer,
           mime: storedMime,
-          releaseClaim: () => releaseUploadToken(payload),
+          releaseClaim: () => releaseUploadToken(payload, attempt, req.log),
           log: req.log,
         })
         return reply.status(outcome.status).send(outcome.body)

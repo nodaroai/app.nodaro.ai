@@ -25,14 +25,16 @@
  *   to {@link LANE_TIMING} `abortMs`) — unless complete was already sent.
  * - **Once complete is sent the upload is never aborted.** An answer lost on
  *   the way (a cut connection, a gateway, the SDK's own timer) or
- *   `409 upload_completing` is asked again (complete is safe to repeat: the
+ *   `409 upload_completing`, or `503 large_upload_busy` with a `Retry-After`
+ *   (an earlier upload with the key still holds the file's place), is asked
+ *   again (complete is safe to repeat: the
  *   server answers its first result) until the answer allowance
  *   (`uploadAnswerTimeoutMs`) has passed since the first loss; then the last
  *   error is thrown, with the key, and the parts are left for that call.
  */
 import type { NodaroClientCore } from "./core.js"
-import { LargeUploadUnavailableError, NodaroError, UploadInProgressError } from "./errors.js"
-import { abortableSleep, answerLost, retryWait, withKey } from "./upload-key.js"
+import { LargeUploadBusyError, LargeUploadUnavailableError, NodaroError, UploadInProgressError } from "./errors.js"
+import { UPLOAD_RECOVERY_TIMING, abortableSleep, answerLost, retryWait, withKey } from "./upload-key.js"
 import { sendCountedBody, UploadClock } from "./upload-transport.js"
 import { canReportUploadProgress } from "./xhr-transport.js"
 
@@ -105,6 +107,9 @@ type Started<T> =
 
 const isCompleting = (err: unknown): boolean => err instanceof NodaroError && err.status === 409 && err.code === "upload_completing"
 
+/** A complete answered `503 large_upload_busy` with a `Retry-After`: an earlier upload with the key still holds the file's place. */
+const isKeyBusy = (err: unknown): err is LargeUploadBusyError => err instanceof LargeUploadBusyError && err.retryAfterSec !== undefined
+
 /** `err` with the call's key, when it has one. */
 const keyed = (err: unknown, lane: LaneFile): unknown => (lane.key === undefined ? err : withKey(err, lane.key, lane.signal))
 
@@ -175,9 +180,15 @@ async function abortUpload(client: NodaroClientCore, token: string): Promise<voi
   await client.request("POST", "/v1/uploads/large/abort", { body: { token }, timeoutMs: LANE_TIMING.abortMs }).catch(() => undefined)
 }
 
+/** The wait a `503 large_upload_busy` asks for, held to the same bounds as `409 upload_in_progress`'s. */
+function keyBusyWait(err: LargeUploadBusyError): number {
+  const timing = UPLOAD_RECOVERY_TIMING
+  return Math.min(Math.max((err.retryAfterSec ?? 0) * 1000, timing.minWaitMs), timing.maxWaitMs)
+}
+
 /**
- * Complete, asked again while its answer is lost or the server is still
- * completing, within the answer allowance from the first such answer. Never
+ * Complete, asked again while its answer is lost, the server is still
+ * completing, or an earlier upload with the key still holds the file's place, within the answer allowance from the first such answer. Never
  * aborts: a refusal from the server is thrown as it is, anything else after
  * the allowance as the last error, each with the key.
  */
@@ -197,11 +208,11 @@ async function complete<T>(client: NodaroClientCore, lane: LaneFile, token: stri
     } catch (err) {
       // The caller's abort: complete was sent, so the upload is left to the server (nothing is aborted).
       if (lane.signal?.aborted) throw keyed(err, lane)
-      const busy = isCompleting(err)
+      const busy = isCompleting(err) || isKeyBusy(err)
       if (!busy && !answerLost(err)) throw keyed(err, lane)
       deadline ??= Date.now() + allowance
       const left = deadline - Date.now()
-      const waitMs = busy ? LANE_TIMING.busyWaitMs : LANE_TIMING.unansweredWaitMs
+      const waitMs = isKeyBusy(err) ? keyBusyWait(err) : busy ? LANE_TIMING.busyWaitMs : LANE_TIMING.unansweredWaitMs
       if (left <= waitMs) throw keyed(err, lane)
       await abortableSleep(waitMs, lane.signal)
     }

@@ -1,5 +1,5 @@
 import Fastify, { type FastifyRequest } from "fastify"
-import { requestLogSerializer } from "./lib/log-redaction.js"
+import { requestLogSerializer, LOG_REDACT } from "./lib/log-redaction.js"
 import { installLaneRequestScope } from "./lib/concurrency-lanes/request-scope.js"
 import { randomUUID } from "node:crypto"
 import cors from "@fastify/cors"
@@ -51,7 +51,9 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
     // exposed by that route itself, so no other response changes.) Its Edit with AI panel names
     // its paired agent session with EDITOR_PANEL_HEADER (`/v1/editor-agent/sessions/:sid/*`), and
     // names an agent-started run with EDITOR_RUN_HEADER on that run's job requests (lib/editor-agent-run.ts).
-    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER],
+    // The MCP upload widget sends a file with its link's token in UPLOAD_LINK_HEADER (lib/upload-link-address.ts),
+    // from the chat host's frame on another origin.
+    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER, UPLOAD_LINK_HEADER],
     credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   }
@@ -77,6 +79,7 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
     },
   }
 }
+import { UPLOAD_LINK_HEADER } from "./lib/upload-link-address.js"
 import { loadPrivatePlugins } from "./lib/private-plugins/load.js"
 import { createRoutePricingRegistry } from "./lib/route-pricing-registry.js"
 import { installRequestTimeoutLog, requestTimeoutServerOptions } from "./lib/request-timeout.js"
@@ -147,6 +150,7 @@ import { uploadLimitsRoutes } from "./routes/upload-limits.js"
 import { uploadByKeyRoutes } from "./routes/upload-by-key.js"
 import { uploadProxyRoutes } from "./routes/upload-proxy.js"
 import { uploadHandoffRoutes } from "./routes/upload-handoff.js"
+import { uploadLinkLargeRoutes } from "./routes/upload-link-large.js"
 import { mediaProcessRoutes } from "./routes/media-process.js"
 import { mediaDiscardRoutes } from "./routes/media-discard.js"
 import { youtubeAudioRoutes } from "./routes/youtube-audio.js"
@@ -579,7 +583,8 @@ export async function buildApp() {
     // OAuth secrets (code/state/access_token query values) out of logged
     // URLs — with the plain default, every /v1/social/callback hit wrote a
     // live authorization code into the deployment logs (lib/log-redaction.ts).
-    logger: { serializers: { req: requestLogSerializer } },
+    // Credentials a line logs outside the serializer (the multipart parser's options) are censored too.
+    logger: { serializers: { req: requestLogSerializer }, redact: LOG_REDACT },
     // A request id unique across replicas and restarts. Fastify's default is
     // `req-<n>`, a per-process counter: two replicas hand out the same id, and
     // the content rights ledger keys a spend's retry on it (`rights_events.
@@ -596,7 +601,7 @@ export async function buildApp() {
     // live streams (a silent GET /mcp, SSE). See lib/request-timeout.ts.
     ...requestTimeoutServerOptions(config.HTTP_REQUEST_TIMEOUT_MS),
     // Default is 100 chars per path param. Our HMAC-signed upload-page
-    // tokens (`/v1/upload-page/:token`) are ~330 chars (base64url-encoded
+    // tokens (`/v1/upload-page/:token`, a link minted before they moved to the fragment) are ~330 chars (base64url-encoded
     // JSON payload + signature), and routes with longer params 404 as
     // "Route not found" with the default. Bump to a generous 4 KB so any
     // signed-token route works. Same applies to `:token` in upload-proxy
@@ -839,6 +844,7 @@ export async function buildApp() {
   await app.register(uploadByKeyRoutes)
   await app.register(uploadProxyRoutes)
   await app.register(uploadHandoffRoutes)
+  await app.register(uploadLinkLargeRoutes)
   await app.register(mediaProcessRoutes)
   await app.register(mediaDiscardRoutes)
   await app.register(youtubeAudioRoutes)

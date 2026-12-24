@@ -5546,7 +5546,7 @@ file size or checksum. Files uploaded before this change are not rewritten. A se
 **A file uploaded through the MCP upload tools is a Media file too.** The
 proxy PUT behind `prepare_*_upload` (`PUT /v1/upload-proxy/:token`) and the
 handoff page and widget behind `request_*_upload` (`POST
-/v1/upload-page/:token`) keep the file in the uploader's Media, as
+/v1/upload-page/send`) keep the file in the uploader's Media, as
 `POST /v1/upload` does: it is listed in their uploads (`GET /v1/library`),
 counts toward their storage, and gives that storage back when permanently
 deleted. Both answer
@@ -5579,13 +5579,141 @@ these refusals uses up the link. A refusal is answered at once, with
 dropped for at most 4 MB or 5 seconds, after which the connection is cut, so
 a client should stop sending when it receives the answer.
 
+**The upload page's link and POST.** `request_*_upload` answers a link of
+the form `<base>/v1/upload-page/<kind>#<token>`. The token is in the
+address's fragment, which a browser never sends: `GET
+/v1/upload-page/image` (or `audio`, `video`) serves the page, whose script
+reads the token and posts the file as a multipart form to `POST
+/v1/upload-page/send` with the token in the `X-Upload-Link` header.
+The page sends no referrer (`Referrer-Policy: no-referrer`). The upload
+widgets' slots (`upload_*_widget`'s `uploads[].upload_url`) have the same
+form, and the widgets post the same way. A link or slot handed out before
+this form carries the token in the path (`/v1/upload-page/<token>`); its
+`GET` and `POST` keep working until it expires, one hour after it was made.
+A widget page a chat host kept from before this form posts to a new slot
+without its fragment (`POST /v1/upload-page/<kind>`) and is answered
+`410 widget_outdated` ("This upload widget is out of date. Ask the assistant
+to open the upload again."), before its body is read.
+
+A retry of the upload page's POST whose first answer was lost is answered
+with the file the link already stored, when it is the same file: a request
+to a used link whose declared length is the size the first upload sent (plus
+at most 1 KB of form) is read, and its bytes are compared with the digest the
+first upload recorded (as `POST /v1/upload` does with an `Idempotency-Key`).
+The same bytes get `200` with the same body and the header
+`Idempotent-Replayed: true`; nothing is stored or charged again. Another file,
+or a stored file recorded without a digest (one sent in parts), is
+`409 token_already_used`, as is any other request to a link with a recorded
+file. While large uploads go through the large-upload lane
+(`LARGE_UPLOAD_AUTO=on`), a link another request holds with no file recorded
+yet (its file still arriving, or a large upload being completed) is
+`409 upload_in_progress` (with `Retry-After`) instead, and
+`token_already_used` always means a file is stored; `503 upload_unavailable`
+(with `Retry-After`) when the server cannot tell. `PUT /v1/upload-proxy/:token`
+answers a taken token the same way. With the setting off, a taken link or token
+is `409 token_already_used`, as before the lane existed.
+
+**Large files through an upload link.** While the deployment sends large
+files through the large-upload lane on its own (`LARGE_UPLOAD_AUTO=on`;
+`large.thresholdBytes` in [the upload limits](#upload-limits)), the upload
+page and the upload widgets send a video or audio file over that threshold
+(or over its kind's direct limit, when that is lower) straight to storage in
+parts, through routes that take the link instead of a sign-in. Each takes a
+JSON body, so neither the link nor the upload's token is ever in an address:
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `POST /v1/upload-page/large/limits` | `{ link }` | What `GET /v1/uploads/limits` answers, and `link: { stored }`: whether the link already stored its file (left out when that cannot be read) |
+| `POST /v1/upload-page/large/start` | `{ link, filename, mimeType, sizeBytes }` | As `POST /v1/uploads/large/start`: `state: "open"` with `token`, `partSize`, `partUrls`, `received` |
+| `POST /v1/upload-page/large/parts` | `{ token }` | As `POST /v1/uploads/large/parts` |
+| `POST /v1/upload-page/large/complete` | `{ token }` | The link's own answer: `{ ok, url, bytes, mime, asset_id }` |
+| `POST /v1/upload-page/large/abort` | `{ token }` or `{ link }` | As `POST /v1/uploads/large/abort`. With `{ link }` (a Cancel pressed before the start answered), the link's open upload is given up; `{ aborted: false, state: "none" }` when it has none, `409 upload_in_progress` (and `Retry-After`) while a start is still opening it |
+
+The file is stored at the address and recorded under the Media id the link
+already announced. The link's kind decides what it takes (a video link a
+video, an audio link an audio file; an image link never takes this lane) and
+the checks are the lane's own: the types of the link's kind, up to 10 GB and
+30 minutes, the storage checked at start and reserved at completion, and the
+uploader's 12 open large uploads and 60 starts an hour (the uploader being
+the account that asked for the link). A start opens the link's one upload and
+marks the link used. A start sent again with the same file answers the same
+upload with the parts storage already holds (a reloaded page sends only the
+rest); one with another file replaces it, unless the open upload is being
+completed (`409 upload_completing`, and `Retry-After`): the replaced upload's
+completion is shut first, so it can no longer be joined. While that upload is open, a
+one-request POST takes the link over: the open upload is given up, and the
+POST's file is stored (one file, one record and one charge per link). Once a
+file is recorded, a start is `409 token_already_used` (a start carries no
+bytes, so it cannot be told to be the same file; `complete` asked again with
+the upload's token still answers the file). A start is refused with
+`409 upload_in_progress` (and `Retry-After`) while a one-request POST's body
+is arriving on the link, or holds it with no file recorded yet, and when
+another start changed the link's upload at the same moment. A start sent
+again with the same file resumes only an upload that still holds the link;
+otherwise it opens a new one in its place. An abort, and a completion refused for good (too
+long, unreadable), give the link back (never while a file is recorded for
+it); an aborted or replaced upload's completion is refused with
+`409 upload_ended` before anything is joined, as is a completion of any
+upload the link no longer belongs to; a repeated abort of it leaves the link
+(and its upload slot) with the upload that holds it now. When a completion
+joined an upload's parts and stopped before recording the file, the same
+file sent again (or `complete` with the upload's token) finishes it; a start
+with another file, an abort and a one-request POST release it first: the
+joined file is deleted and its storage given back once, then the start opens
+its upload, the abort gives the link back and the POST stores its file (the
+newest file sent to a link wins until one is recorded). Where it cannot be
+released (the server cannot reach storage or the database just then), the
+start and the POST are refused with `409 upload_unfinished` and the abort
+answers `{ aborted: false, state: "unfinished" }`, all leaving it as it is.
+When a completion cannot record the file and gives its storage back, it
+answers `409 upload_link_spent` and keeps the link; the link's next start or
+one-request POST makes it usable again (the given-back storage is cleared
+for the link's Media id, which no file holds), and opens or stores the new
+file. Only when that cannot be done is the start or POST answered
+`409 upload_link_spent` too: ask for a new link. A completion that no longer
+holds the upload's completion (it ran past its claim and another request
+took over) answers `409 upload_completing` and changes nothing of the link.
+A file a completion joined and never recorded, and nothing came back for, is
+deleted and its storage given back by an hourly cleanup once the upload can
+no longer be completed (its token, valid 7 hours, has been expired for an
+hour), so within about 9 hours of that complete, never while a Media record
+names it. Storage a completion reserved for an upload
+that is then replaced or cancelled (its join failed, or never happened) is
+given back by that start, abort or one-request POST, without waiting for the
+cleanup.
+When the server cannot read or write the link's state, a start, a complete,
+an abort or a one-request POST that would take over an open upload answers
+`503` with `Retry-After` and changes nothing it cannot put back; when it
+cannot tell whether a file is recorded, the link is left as it is for a
+later request to decide. An upload started while the link was valid may finish after it
+expires: `parts`, `complete` and `abort` take the upload's own token, good for
+its part addresses' life plus an hour (seven hours from the start), and the
+link stays this upload's for as long. A browser that reports no type for the
+file may send an empty `mimeType`: the type is then read from the file name. While the setting is off, or the lane is
+closed, a start is refused with `409 large_upload_unavailable` and the link
+takes only what one request carries.
+
 A link takes one upload at a time: a second request while a file is still
 arriving on it is refused with `409 upload_in_progress` (the link stays
 usable once the first finishes or fails). An account can have at most 12
 uploads arriving on these two routes at once (the widget sends up to 10
 files together); one more is refused with `429 too_many_uploads`. When the
-server cannot count uploads in progress it refuses with
-`503 upload_unavailable` rather than take the file. The proxy PUT takes only
+server cannot count uploads in progress, or cannot read or claim the link's
+single use (each link takes one file), it refuses with
+`503 upload_unavailable` and `Retry-After: 2` rather than take the file. Each
+check gives up after two seconds and a claim with no answer takes up to two
+more to clear, so the answer comes within about four seconds (longer while the
+link is being handed over from a large upload left open). It refuses
+before the body is read when it can tell that early (a client still sending
+the body may then see the connection closed instead of the answer). Nothing is
+stored and no Media file is recorded, and the link stays usable: send the same
+request again after that many seconds. (Should the server stop before it can
+clear its own claim, the link answers as in use until it expires, and a new
+link is needed.) The upload page and widgets resend a one-request upload by
+themselves on this answer, or on a dropped connection once
+`POST /v1/upload-page/large/limits` says the link still holds no file (a file
+that did arrive is shown as uploaded and never stored twice): up to three
+sends in all within two minutes of the first. The proxy PUT takes only
 a body sent as a media type (`image/*`, `audio/*`, `video/*`) or
 `application/octet-stream`; any other `Content-Type` is refused with
 `415 unsupported_content_type` before the body is read. The upload page's
@@ -5732,7 +5860,14 @@ server. Media imported this way is limited mainly by **length**: at most
    that the stored size equals `sizeBytes`, and reads the file's length. It
    answers the same `data` as `POST /v1/upload` (`url`, `thumbnailUrl`,
    `assetId`, `category`, `filename`, `mimeType`, `sizeBytes`, `metadata`,
-   `r2Key`), and only now is the file counted against your storage. The file
+   `r2Key`), and only now is the file counted against your storage (on
+   Cloud, its declared size is reserved just before the parts are joined, so a
+   file that does not fit is refused without being joined). If that complete
+   then fails before the file is recorded and the upload stays open, the size
+   stays counted until the upload is completed again or aborted (or, through
+   an upload link, replaced or cancelled); an upload left as it is is given
+   back by an hourly cleanup once its token has been expired for an hour
+   (within about 9 hours of that complete). The file
    becomes one of your Media files, recorded like a file sent to
    `POST /v1/upload`: `assetId` is fixed when the upload starts, and the name
    is kept without control characters (empty becomes `upload`); `filename`
@@ -5748,12 +5883,16 @@ server. Media imported this way is limited mainly by **length**: at most
    - `422 media_bitrate_implausible`: the file is far larger than its stated
      length allows, as with a short duration written into a big file's header.
    - `400 size_mismatch`.
-   - `413 storage_limit_exceeded`: storage filled up meanwhile.
+   - `413 storage_limit_exceeded`: storage filled up meanwhile. Nothing is
+     joined: the parts are dropped and nothing is counted.
    - `500 media_record_failed`: the Media record could not be written; the
      storage counted for it is given back. This is the one refusal that may
      keep the stored file: unless the server can confirm that no record names
      the file, it keeps the file (and what was counted for it) rather than
-     risk deleting one a record names.
+     risk deleting one a record names. On Cloud a file kept this way, and
+     what was counted for it, stays until the hourly cleanup releases it
+     (within about 9 hours of that complete, and never while a record names
+     the file), or until the upload is replaced or cancelled through its link.
    - `500 upload_failed`: the file could not be finished after its parts were
      joined.
 
@@ -5792,10 +5931,44 @@ server. Media imported this way is limited mainly by **length**: at most
    result — the file, or the refusal that ended the upload — or
    `409 upload_completing` while the first is still running, and never stores
    or counts the file twice. A completed or refused upload frees its
-   open-upload slot; `upload_incomplete` keeps it.
+   open-upload slot; `upload_incomplete` keeps it. When an earlier upload sent
+   with the same `Idempotency-Key` (or through the same upload link) still
+   holds the file's storage reservation, complete answers
+   `503 large_upload_busy` with `Retry-After` and a message saying another
+   upload of the file is still finishing. On Cloud this normally comes before the parts
+   are joined: nothing is joined, the parts stay, and nothing is counted for
+   this upload yet (a complete that carries on from a join already made keeps
+   the joined file while it waits). The earlier upload is ended by this complete (its own complete
+   then answers `409 upload_ended`, and its file and reservation are released)
+   as soon as this upload is the key's or link's newest and no complete of the
+   earlier upload is running; the next complete then records this file and
+   counts it once. Otherwise the wait ends when the earlier upload's complete
+   finishes (it records its file, or ends), within 3 minutes when that
+   complete stopped mid-way and this upload is the key's or link's newest, or
+   when the hourly cleanup releases the earlier reservation (within about 9
+   hours of when it was made). An upload that is no longer the key's or link's
+   newest (a newer upload with the same key or link was started) never waits:
+   complete answers `409 upload_ended`, which is final, gives back what was
+   counted for it and deletes only its own joined file; the newer upload's
+   reservation and file are left alone. When the key's or link's file is
+   recorded by another upload before this one is joined, that record is the
+   answer (as for a key whose file is already recorded), nothing is joined
+   over it, and this upload's parts are dropped. With storage counted per file
+   (Cloud), the reservation taken before the join holds the file's place, so
+   no other record can land first, except for an upload whose token was
+   issued before uploads carried their own tag, or while the deployment's
+   database has not yet been migrated to take that reservation. Without it (Community and Business), the
+   record is asked for again right before the join: that narrows the moment
+   in which another upload's record could land first, but does not close it. If the object at the upload's address turns
+   out to be another upload's after the join (a newer upload of the same key
+   or link replaced it), complete answers `409 upload_ended`: nothing is
+   recorded, nothing of the other upload is deleted, and what was counted for
+   this upload is given back.
 4. To give up, `POST /v1/uploads/large/abort` with `{ token }`. It is
    best-effort, answers `{ data: { aborted } }`, and frees the slot; storage
-   drops the parts it holds. Once complete has been called, abort changes
+   drops the parts it holds, and storage reserved for the file by a complete
+   that failed before joining it is given back. Once complete has been called
+   and is running or has ended, abort changes
    nothing: it answers `{ data: { aborted: false, state } }` with `state`
    `completing`, `completed` or `refused`, and the file being recorded is kept.
    When the server cannot tell whether complete was called, abort changes
@@ -6695,7 +6868,7 @@ account's runs. The shape, with placeholders for the figures:
 | `prices.monthly.firstMonth` | `{ amount, couponId }`: what an account that never paid for a plan pays for the first month, with the month's full credits; the next month is `amount`. Checkout applies it by itself, and only for such an account. Absent on a plan without one. |
 | `prices` | `null` for the free plan. Otherwise `monthly` and `yearly`: `amount` in the currency's major unit, `currency` an ISO-4217 code, and `yearly.perMonth` the yearly amount spread over its months. A price Stripe cannot sell right now (it could not be read, or it is archived) is `null` — show it as unavailable, never as free. |
 | `prices.*.credits` | What the price grants: `{ amount, per }`, `per` being `"month"` or `"year"`. A yearly price grants the plan's credits every month, as a monthly price does; unused subscription credits expire at each monthly reset, and top-up credits are untouched. `null` when the price does not state it. |
-| `signupCredits` | The free plan's one-time grant at sign-up; `null` on a paid plan, whose credits come with each price. |
+| `signupCredits` | The one-time signup grant. Paid plans and paused offers return `null`. The admin setting `signup_grant_enabled` defaults to true. Set `signup_grant_monthly_limit` to a nonnegative whole credit amount or `"unlimited"` (default). Admin settings report `signupCreditBudget` with the Israel calendar month start, credits issued and full grant size. When paused manually or by the monthly limit, pricing reports `freePlan: null`, balances omit signup offers and notices, and claims return 409. |
 | `freeVideoLimits` | The free plan's video limits: what an account that never paid may generate as video ([Free credits § Video on free credits](./features/free-credits.md#video-on-free-credits)). `{ enabled, maxSeconds }`; `enabled: false` means no limits. `null` on a paid plan, since any payment lifts them. Readable signed out, so a page can lock the same options before sign-in; once signed in, `GET /v1/user/credits` says whether they apply to that account. |
 | `parallelism` | How many nodes of one workflow run at once. |
 | `storageBytes` | Storage for your media, in bytes. |

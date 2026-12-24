@@ -259,11 +259,11 @@ describe("where neither answer can be read", () => {
     expect(mockStartLoadCheckout).toHaveBeenCalledWith(40)
   })
 
-  it("a guest is asked to sign in, and keeps the free strip's Start Free, naming no figure", () => {
+  it("a guest is asked to sign in, without promising a grant", () => {
     pricingPage()
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy()
-    expect(screen.getByText("Try everything for free — no credit card.")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Start Free" })).toBeTruthy()
+    expect(screen.queryByText("Try everything for free — no credit card.")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Start Free" })).toBeNull()
     expect(document.body.textContent).not.toMatch(/\d+ free credits/)
   })
 })
