@@ -7895,8 +7895,9 @@ allows), and the route refuses what it cannot run.
 **Browser, MCP and API defaults.** In Admin → Video Remake → Video Remake defaults,
 save an engine and starting style separately for each client. Each starts at
 Nodaro Wave in Precise where offered. An unavailable default falls back to
-Prism and its own run defaults. Drafts and 3D previs use Prism when you omit
-the engine. Explicit choices still follow availability and forced-style rules.
+Prism and its own run defaults. Drafts use Prism when you omit the engine.
+3D previs uses Wave where offered when no role or reference has a picture, and
+Prism otherwise; an omitted size is Prism's default (720p) on both. Explicit choices still follow availability and forced-style rules.
 
 - **API** applies to direct API and SDK requests, including role planning,
   intent checks, estimates and runs. Planning uses only the engine. An

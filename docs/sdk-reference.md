@@ -2821,7 +2821,7 @@ sideBySide(jobId: string): Promise<VideoRemakeSideBySide> // POST /v1/video-rema
 ```
 
 `run()`, `estimate()` and role planning use the [API engine default](./api-integration.md#13f-video-remake-cloud-edition) when you omit the engine.
-It starts at Wave where offered, with Prism as fallback and for drafts and 3D previs.
+It starts at Wave where offered, with Prism as fallback, for drafts and for 3D previs with pictures (3D previs without pictures uses Wave where offered).
 For that engine an omitted style takes the API starting style (initially Precise on Wave).
 Pass the same engine and style to the quote and the run to keep them fixed.
 `styleChoice()` describes browser defaults. Admins can set API, browser and MCP defaults independently.

@@ -4,6 +4,7 @@ import { getAppSettings, settingsReadFailed } from "../lib/app-settings.js"
 import { getPluginSupports } from "../lib/private-plugins/supports-registry.js"
 import { offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../lib/video-remake-defaults.js"
 import { deliveredResolutionsOffered, type VideoRemakeResolutions, type VideoRemakeDeliveredSize } from "../lib/video-remake-delivered-resolution.js"
+import { enginesTakingPreviz } from "../lib/nodaro-motion-previz.js"
 import { castSwapSpelling } from "../lib/video-remake-paths.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../lib/video-remake-quality.js"
 import { enginePreciseUpscale } from "../lib/video-remake-upscale-choice.js"
@@ -15,6 +16,28 @@ import { IMPORT_VIA_HEADER } from "../lib/import-via.js"
 
 const PLAN = "/v1/cast-swap/plan-roles"
 const ROUTES = new Set(["/v1/cast-swap", "/v1/cast-swap/estimate", "/v1/cast-swap/intent", PLAN])
+
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+
+/** Whether a role or a fixed reference of the body brings a picture. Read before validation, so any shape is tolerated. */
+function bringsPictures(body: Record<string, unknown>): boolean {
+  return [...listOf(body.roles), ...listOf(body.references)].some((item) => listOf((item as { images?: unknown } | null)?.images).length > 0)
+}
+
+/**
+ * A 3D previz clip that names no engine and brings no picture runs on Nodaro Wave, where it is offered and takes one:
+ * it makes real people and places of the clip's models from the words alone. With a picture, or anything Wave does not
+ * take (a draft, a MOV), the engine stays the one of an omitted `engine`, Nodaro Prism. This follows neither the admin's
+ * starting engine nor Wave's saved run defaults. An omitted size stays the one Prism delivers: Wave's own smallest is
+ * lower. The SAME object when there is nothing to add.
+ */
+export function withPrevizDefaultEngine(body: Record<string, unknown>, waveTakesPreviz: boolean, resolutions: VideoRemakeResolutions): Record<string, unknown> {
+  if (!waveTakesPreviz || body.clipKind !== "previz" || body.engine !== undefined || body.trendRun !== undefined) return body
+  if (body.draft === true || body.quality === "draft" || body.editOutputFormat === "mov" || bringsPictures(body)) return body
+  const size = resolutions["nodaro-prism"]?.[0]
+  const keepsSize = body.resolution === undefined && size !== undefined && resolutions["nodaro-wave"]?.includes(size)
+  return { ...body, engine: castSwapEngineOfRun("nodaro-wave"), ...(keepsSize ? { resolution: size } : {}) }
+}
 
 export function withVideoRemakeDefaults(
   body: Record<string, unknown>,
@@ -56,7 +79,8 @@ export function registerVideoRemakeDefaultsHook(app: FastifyInstance): void {
     const cs = getPluginSupports().castSwap
     // preValidation precedes the auth hook. Only trust the MCP marker on a verified internal request.
     const mcp = req.headers[IMPORT_VIA_HEADER] === "mcp" && internalSecretMatches(firstHeaderValue(req.headers["x-internal-orchestrator-secret"]))
-    const start = requestStart(settings, mcp ? "mcp" : "api", videoRemakeOfferedIn(settings, cs).engines, cs)
+    const { engines } = videoRemakeOfferedIn(settings, cs)
+    const start = requestStart(settings, mcp ? "mcp" : "api", engines, cs)
     if (route === PLAN) {
       // The role planner takes an engine, never a style, quality or size.
       const plan = body as Record<string, unknown>
@@ -65,6 +89,11 @@ export function registerVideoRemakeDefaultsHook(app: FastifyInstance): void {
     }
     const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs)
     const resolutions = deliveredResolutionsOffered(cs, precise)
+    if ((body as Record<string, unknown>).clipKind === "previz") {
+      const wave = engines.includes("nodaro-wave") && enginesTakingPreviz(cs).includes("nodaro-wave")
+      req.body = withPrevizDefaultEngine(body as Record<string, unknown>, wave, resolutions)
+      return
+    }
     const quality = qualityOffered(cs, precise)
     const defaults = offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality)
     req.body = withVideoRemakeDefaults(body as Record<string, unknown>, defaults, resolutions, quality, start)
