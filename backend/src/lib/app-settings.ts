@@ -343,8 +343,8 @@ export interface AppSettings {
  * One row for every environment that shares the database, so they all flip
  * at once. Switch it on only once the analytics lane function
  * (`analytics_run_lane`) maps `anthropic-sync-heartbeat` as it maps
- * `anthropic-sync`: while it is on, streamed runs carry that kind, and are
- * otherwise filed under an unknown lane in the admin numbers.
+ * `anthropic-sync` (migration 993): while it is on, streamed runs carry that
+ * kind, and are otherwise filed under an unknown lane in the admin numbers.
  */
 export const METERED_SWEEP_RETURN_UNKNOWN_COST_KEY = "metered_sweep_return_unknown_cost"
 
