@@ -16,7 +16,7 @@ import { SITE_STEP_MARKS } from "../../routes/site-step.js"
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../../../../supabase/migrations")
 
 function migration(): string {
-  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_site_step_signin_outcomes\.sql$/.test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d+_site_step_signin_outcomes\.sql$/.test(f))
   expect(files, "exactly one NNN_site_step_signin_outcomes.sql").toHaveLength(1)
   // Statements only: comments removed, so prose can never satisfy a check.
   return readFileSync(join(MIGRATIONS, files[0]!), "utf8").replace(/--.*$/gm, "")

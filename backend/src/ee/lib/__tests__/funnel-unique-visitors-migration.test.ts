@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const MIGRATIONS = join(HERE, "../../../../../supabase/migrations")
 
 function migration(): string {
-  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_funnel_unique_visitors\.sql$/.test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d+_funnel_unique_visitors\.sql$/.test(f))
   expect(files, "exactly one NNN_funnel_unique_visitors.sql").toHaveLength(1)
   // Statements only: comments removed, so prose can never satisfy a check.
   return readFileSync(join(MIGRATIONS, files[0]!), "utf8").replace(/--.*$/gm, "")

@@ -594,7 +594,7 @@ export function priceTs(o) {
     return [
       "// Enterprise License (the .ee. filename). The per-run fee: a run reserves it on its",
       "// wrapper job, and its steps bill as their own jobs at their own rows. A price change",
-      "// ships with its model_pricing seed migration (supabase/migrations/NNN_*.sql) in the",
+      "// ships with its model_pricing seed migration (supabase/migrations/<number>_*.sql) in the",
       "// same PR: static-costs-match-migrations.test.ts holds the two together.",
       'import type { UnitPrice } from "../kit.js"',
       "",
@@ -606,7 +606,7 @@ export function priceTs(o) {
   }
   return [
     "// Enterprise License (the .ee. filename). A price change ships with its",
-    "// model_pricing seed migration (supabase/migrations/NNN_*.sql) in the same PR:",
+    "// model_pricing seed migration (supabase/migrations/<number>_*.sql) in the same PR:",
     "// static-costs-match-migrations.test.ts holds the two together. Flat-priced: a",
     "// run reserves its type's row. A unit priced by its settings adds creditId(data)",
     "// here and the same rule in its frontend price-id.ts (tools/units/README.md).",

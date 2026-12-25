@@ -37,7 +37,7 @@ const RUNNER = "backend/scripts/build-deferred-indexes.mjs"
 const WORKFLOW = ".github/workflows/build-deferred-indexes.yml"
 
 const migrations = readdirSync(new URL("supabase/migrations/", root))
-  .filter((name) => /^\d{3}_.*\.sql$/.test(name))
+  .filter((name) => /^\d+_.*\.sql$/.test(name))
   .map((name) => ({ name, text: read(`supabase/migrations/${name}`) }))
 const lookup = newestLookupMigration(migrations)
 const places = lookupPlaces(lookup.text)

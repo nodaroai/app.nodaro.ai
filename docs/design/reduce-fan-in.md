@@ -189,7 +189,7 @@ const FAN_IN_NODE_TYPES = new Set(["collect"])
   - `"collect:vote": 0`
   - `"collect:merge-json": 0`
 - `CREDIT_COSTS` entry for `collect` resolves to the strategy-specific key via `data.strategyId`.
-- Migration `NNN_collect_node_pricing.sql` inserts the 6 composite keys into `model_pricing` (per CLAUDE.md pitfall 3 — admin UI reads DB, not `STATIC_CREDIT_COSTS`).
+- Migration `149_collect_node_pricing.sql` inserts the 6 composite keys into `model_pricing` (per CLAUDE.md pitfall 3 — admin UI reads DB, not `STATIC_CREDIT_COSTS`).
 
 ### 6. Frontend UX
 

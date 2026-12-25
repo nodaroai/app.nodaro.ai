@@ -21,7 +21,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const MIGRATIONS = join(HERE, "../../../../../supabase/migrations")
 
 function migration(): { file: string; code: string } {
-  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_site_step_counts\.sql$/.test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d+_site_step_counts\.sql$/.test(f))
   expect(files, "exactly one NNN_site_step_counts.sql").toHaveLength(1)
   const file = files[0]!
   // Statements only: comments removed, so prose can never satisfy a check.
@@ -170,7 +170,7 @@ describe("the site_step_counts migration", () => {
   it("takes a number the sequence has reached", () => {
     const { file } = migration()
     const sequence = Number(readFileSync(join(MIGRATIONS, ".sequence"), "utf8").trim())
-    expect(Number(file.slice(0, 3))).toBeLessThanOrEqual(sequence)
-    expect(Number(file.slice(0, 3))).toBeGreaterThan(889)
+    expect(Number.parseInt(file, 10)).toBeLessThanOrEqual(sequence)
+    expect(Number.parseInt(file, 10)).toBeGreaterThan(889)
   })
 })

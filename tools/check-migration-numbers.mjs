@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Migration-number guard: fails a PR whose new supabase/migrations/NNN_*.sql
+// Migration-number guard: fails a PR whose new supabase/migrations/<number>_*.sql
 // takes a number that the LATEST base branch (dev) already holds under a
-// different filename, and names the free number to use instead.
+// different filename, or one that sorts differently as text and as a number,
+// and names the free number to use instead.
 //
 // Why `.sequence` was not enough: every migration PR bumps the one-line
 // supabase/migrations/.sequence, meant to turn a parallel allocation into a
@@ -13,8 +14,10 @@
 // dev-push half of the workflow re-runs it on every open migration PR.
 //
 // The free number is max(base, every other open PR's new migrations, this
-// PR's own non-colliding ones) + 1. Listing open PRs is best-effort: when the
-// token cannot, the number comes from the base branch alone (and says so).
+// PR's own non-colliding ones) + 1, except that 998 is followed by 999000: the
+// Supabase CLI compares numbers as text (MIGRATION NUMBERS below). Listing open
+// PRs is best-effort: when the token cannot, the number comes from the base
+// branch alone (and says so).
 //
 // A free number BELOW the base's highest is flagged too (out of order): if the
 // higher one is promoted to main first, the later promote carries a migration
@@ -37,6 +40,7 @@ import { resolve } from "node:path"
 
 const MIGRATIONS_DIR = "supabase/migrations"
 const TOP_LEVEL_MIGRATION = /^(\d+)_[^/]*\.sql$/
+const ALL_NINES = /^9+$/
 const NEW_FILE_STATUSES = new Set(["added", "renamed", "copied"])
 const PAGE = 100
 
@@ -49,15 +53,52 @@ const RECHECK_POLL_MS = 10_000
 
 const basename = (p) => p.slice(p.lastIndexOf("/") + 1)
 
-/** The NNN of a top-level `supabase/migrations/NNN_*.sql` (or a bare filename); null otherwise. */
+// ── MIGRATION NUMBERS ───────────────────────────────────────────────────────
+//
+// `supabase db push` never reads a migration's number as a number. It lists the
+// local files in FILE NAME order, reads the applied versions `ORDER BY version`
+// on a text column, and walks the two lists together comparing strings
+// (ListLocalMigrations and FindPendingMigrations in the CLI's pkg/migration,
+// read and run at the version ci.yml pins, 2.105.0). So:
+//   - 1000 sorts before 989: the push refuses it as older than what is applied.
+//   - Only a number that starts with 999 sorts after 999, but its FILE sorts
+//     before 999's ("0" is below "_" in 999000_b.sql / 999_a.sql). With both
+//     present the push reports 999 as missing locally and refuses to run.
+// Hence 999 is never used: 998 is followed by 999000, then 999001 and on. The
+// same step repeats at the end of each range (999998, then 999999000).
+// A newer pin does not lift the rule: 3.8.0 orders the files by version, which
+// settles the second case, but still as text, so it refuses 1000 the same way.
+
+/** Whether a number, as written in the file name, sorts the same as text and as a number. */
+export function sortsAsText(version) {
+  return (
+    version.length % 3 === 0 &&
+    version.startsWith("9".repeat(Math.max(0, version.length - 3))) &&
+    !ALL_NINES.test(version)
+  )
+}
+
+/** The number that follows `n`: n + 1, except that 998 and 999 are both followed by 999000. */
+export function nextMigrationNumber(n) {
+  const next = n >= 999 && ALL_NINES.test(String(n)) ? n : n + 1
+  return next >= 999 && ALL_NINES.test(String(next)) ? next * 1000 : next
+}
+
+/** The number of a top-level `supabase/migrations/<number>_*.sql` (or a bare filename); null otherwise. */
 export function migrationNumber(path) {
+  const version = migrationVersion(path)
+  return version === null ? null : Number(version)
+}
+
+/** The same number exactly as the file name writes it, which is what the CLI compares. */
+function migrationVersion(path) {
   let name = path
   if (path.includes("/")) {
     if (!path.startsWith(`${MIGRATIONS_DIR}/`)) return null
     name = path.slice(MIGRATIONS_DIR.length + 1)
   }
   const m = TOP_LEVEL_MIGRATION.exec(name)
-  return m ? Number(m[1]) : null
+  return m ? m[1] : null
 }
 
 /**
@@ -113,12 +154,21 @@ export function evaluate({ added, removed = [], baseFiles, openPrs }) {
       .map((f) => ({ pr: pr.number, file: f, number: migrationNumber(f) })),
   )
 
-  const baseHighest = Math.max(0, ...baseSlots)
+  // A number that sorts wrongly must not drag the free number after it.
+  const counts = (n) => sortsAsText(String(n).padStart(3, "0")) || ALL_NINES.test(String(n))
+  const baseHighest = Math.max(0, ...[...baseSlots].filter(counts))
   const colliding = []
   const below = []
   const own = []
-  for (const file of [...added].sort()) {
+  const unsortable = []
+  // By number, the order the PR means its files to run in: as text, 1000 comes before 999.
+  const inOrder = [...added].sort().sort((a, b) => migrationNumber(a) - migrationNumber(b))
+  for (const file of inOrder) {
     const number = migrationNumber(file)
+    if (!sortsAsText(migrationVersion(file))) {
+      unsortable.push({ file, version: migrationVersion(file) })
+      continue
+    }
     const taken = (baseByNumber.get(number) ?? []).filter((name) => name !== basename(file))
     if (taken.length > 0) colliding.push({ file, number, baseFiles: taken })
     else {
@@ -128,10 +178,21 @@ export function evaluate({ added, removed = [], baseFiles, openPrs }) {
     }
   }
 
-  const highest = Math.max(baseHighest, ...pending.map((p) => p.number), ...own.map((o) => o.number))
-  const nextFree = highest + 1
-  const collisions = colliding.map((c, i) => ({ ...c, suggested: nextFree + i }))
-  const outOfOrder = below.map((o, i) => ({ ...o, suggested: nextFree + collisions.length + i }))
+  const highest = Math.max(baseHighest, ...pending.map((p) => p.number).filter(counts), ...own.map((o) => o.number))
+  const nextFree = nextMigrationNumber(highest)
+  // New numbers follow that same order, whatever each file is flagged for, so
+  // two files that both get one never swap places.
+  const flagged = new Set([...unsortable, ...colliding, ...below].map((entry) => entry.file))
+  const suggestions = new Map()
+  let free = nextFree
+  for (const file of inOrder.filter((f) => flagged.has(f))) {
+    suggestions.set(file, free)
+    free = nextMigrationNumber(free)
+  }
+  const suggest = (entry) => ({ ...entry, suggested: suggestions.get(entry.file) })
+  const wrongOrder = unsortable.map(suggest)
+  const collisions = colliding.map(suggest)
+  const outOfOrder = below.map(suggest)
 
   const openPrClashes = own.flatMap(({ file, number }) =>
     pending
@@ -139,7 +200,7 @@ export function evaluate({ added, removed = [], baseFiles, openPrs }) {
       .map((p) => ({ file, number, pr: p.pr, prFile: p.file })),
   )
 
-  return { collisions, outOfOrder, openPrClashes, nextFree, openPrsKnown: openPrs !== null }
+  return { wrongOrder, collisions, outOfOrder, openPrClashes, nextFree, openPrsKnown: openPrs !== null }
 }
 
 const renamed = (file, number) => `${number}_${basename(file).replace(/^\d+_/, "")}`
@@ -151,8 +212,17 @@ const renamed = (file, number) => `${number}_${basename(file).replace(/^\d+_/, "
 export function formatReport(result, { base, outOfOrderFails = OUT_OF_ORDER_FAILS }) {
   const source = result.openPrsKnown ? `${base} and every open PR` : `${base} only — open PRs could not be listed`
   const outOfOrder = result.outOfOrder ?? []
-  const renames = [...result.collisions, ...outOfOrder]
-  const sequenceTo = renames.length > 0 ? renames[renames.length - 1].suggested : null
+  const renames = [...result.wrongOrder, ...result.collisions, ...outOfOrder]
+  const sequenceTo = renames.length > 0 ? Math.max(...renames.map((r) => r.suggested)) : null
+  const wrongOrderLines = result.wrongOrder.map((w) => ({
+    file: w.file,
+    message:
+      `${basename(w.file)} takes migration number ${w.version}, which does not sort the same as text and as a number. ` +
+      `The Supabase CLI compares migration numbers as text, so \`supabase db push\` on main would refuse to run, ` +
+      `which skips the production deploy. Numbers have three digits up to 998, then go on from 999000 (999 is never used). ` +
+      `Rename it to ${renamed(w.file, w.suggested)} (the next free number across ${source}) ` +
+      `and set ${MIGRATIONS_DIR}/.sequence to ${sequenceTo}.`,
+  }))
   const collisionLines = result.collisions.map((c) => ({
     file: c.file,
     message:
@@ -169,14 +239,14 @@ export function formatReport(result, { base, outOfOrderFails = OUT_OF_ORDER_FAIL
       `Rename it to ${renamed(o.file, o.suggested)} (the next free number across ${source}) ` +
       `and set ${MIGRATIONS_DIR}/.sequence to ${sequenceTo}.`,
   }))
-  const errorLines = outOfOrderFails ? [...collisionLines, ...outOfOrderLines] : collisionLines
+  const errorLines = outOfOrderFails ? [...wrongOrderLines, ...collisionLines, ...outOfOrderLines] : [...wrongOrderLines, ...collisionLines]
   const errors = errorLines.map((e) => e.message)
-  let next = result.nextFree + renames.length
+  let next = sequenceTo === null ? result.nextFree : nextMigrationNumber(sequenceTo)
   const warnings = result.openPrClashes.map((c) => {
     const msg =
       `${basename(c.file)} and open PR #${c.pr} (${basename(c.prFile)}) both add migration ${c.number}; ` +
       `whichever merges second will fail this check. ${next} is free now.`
-    next += 1
+    next = nextMigrationNumber(next)
     return msg
   })
   return {

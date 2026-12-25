@@ -23,7 +23,7 @@ const MIGRATIONS = join(HERE, "../../../../../supabase/migrations")
 const PROOF = join(HERE, "../../../../../supabase/tests/concurrency-lanes.behavior.sql")
 
 function laneMigration(): { file: string; code: string } {
-  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_concurrency_lanes\.sql$/.test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d+_concurrency_lanes\.sql$/.test(f))
   expect(files, "exactly one NNN_concurrency_lanes.sql").toHaveLength(1)
   const file = files[0]!
   // Statements only: comments removed, so prose can never satisfy a check.
@@ -32,7 +32,7 @@ function laneMigration(): { file: string; code: string } {
 }
 
 function indexMigration(name = "jobs_lane_queued_index"): { file: string; code: string } {
-  const files = readdirSync(MIGRATIONS).filter((f) => new RegExp(`^\\d{3}_${name}\\.sql$`).test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => new RegExp(`^\\d+_${name}\\.sql$`).test(f))
   expect(files, `exactly one NNN_${name}.sql`).toHaveLength(1)
   const file = files[0]!
   return { file, code: readFileSync(join(MIGRATIONS, file), "utf8").replace(/--.*$/gm, "") }
@@ -154,7 +154,7 @@ describe("concurrency-lanes migration", () => {
   it("the queued-jobs index is alone in a later migration: lock bound, then the partial index, nothing else", () => {
     const lanes = laneMigration()
     const { file, code } = indexMigration()
-    expect(Number(file.slice(0, 3))).toBeGreaterThan(Number(lanes.file.slice(0, 3)))
+    expect(Number.parseInt(file, 10)).toBeGreaterThan(Number.parseInt(lanes.file, 10))
     const statements = code.split(";").map((st) => st.trim().replace(/\s+/g, " ")).filter(Boolean)
     expect(statements).toEqual([
       "SET LOCAL lock_timeout = '2s'",
@@ -165,7 +165,7 @@ describe("concurrency-lanes migration", () => {
   it("the queued-runs indexes are alone in a later migration: lock bound, then the two partial indexes, the busier table last", () => {
     const jobsIndex = indexMigration()
     const { file, code } = indexMigration("run_lane_queued_indexes")
-    expect(Number(file.slice(0, 3))).toBeGreaterThan(Number(jobsIndex.file.slice(0, 3)))
+    expect(Number.parseInt(file, 10)).toBeGreaterThan(Number.parseInt(jobsIndex.file, 10))
     const statements = code.split(";").map((st) => st.trim().replace(/\s+/g, " ")).filter(Boolean)
     // Each predicate is implied by the sweep's query (readLaneQueuedRows: the waiting status, `lane_queued_at IS NOT NULL`).
     expect(statements).toEqual([

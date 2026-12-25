@@ -429,7 +429,9 @@ half-migrated schema. Skip to 2d.
 **Managed Supabase project:** set `RUN_MIGRATIONS_ON_BOOT=false` and apply
 them yourself. In the Supabase dashboard, open **SQL editor** and
 paste each file from `supabase/migrations/` in **filename order**
-(zero-padded prefixes are intentional — `001_…sql`, `002_…sql`, …).
+(zero-padded prefixes are intentional — `001_…sql`, `002_…sql`, …; after
+`998_…sql` the numbers go on from `999000_…sql`, so filename order stays the
+order to apply them in).
 
 Faster path with the Supabase CLI:
 
