@@ -23,6 +23,14 @@ export interface UseCaseSourceSpan {
 /** One delivered clip of a Clip Pack run (`output_data.clips[]`), in plan order. */
 export interface ClipPackClip {
   readonly url: string
+  /**
+   * The file kept untouched beside `url` (an HDR, 10-bit or HEVC result as the
+   * model made it), as a job's own output names it: download this one, play
+   * `url`. Present only for the owner of the job that made the video, when that
+   * job keeps an original (never for a restricted file); absent from an older
+   * server.
+   */
+  readonly originalVideoUrl?: string
   readonly quality: "proxy" | "final"
   /** The plan clip it renders: `"<first inMs>-<last outMs>"` of that clip, the same two numbers as `sourceStartMs` and `sourceEndMs`. */
   readonly clipKey?: string

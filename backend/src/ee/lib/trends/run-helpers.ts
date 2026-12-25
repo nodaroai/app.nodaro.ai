@@ -29,6 +29,7 @@ import { jobOutputShown, redactPrivateJobData, TRASHED_JOB_COLUMN } from "../../
 import { creditsChargedOf, runCreditsFor, runCreditsOf, type RunCredits } from "../../../lib/job-credit-status.js"
 import { getPluginSupports } from "../../../lib/private-plugins/supports-registry.js"
 import { sendInternalError } from "../../../lib/http-errors.js"
+import { namedOriginalOf } from "../../../lib/video-record-originals.js"
 import { isMissingTableError } from "../../../lib/postgrest-errors.js"
 import {
   engineDrawsRoleOutlines,
@@ -107,6 +108,14 @@ export interface TrendRun {
   engine: NodaroMotionEngine | VideoRemakeChoiceId
   engineName: string
   videoUrl: string | null
+  /**
+   * The file kept untouched beside `videoUrl` (an HDR, 10-bit or HEVC result
+   * as the model made it), named as a job's own output names it: what a
+   * Download gives. Present only on a completed run whose job keeps one that
+   * is not restricted (lib/video-record-originals.ts); on the caller's own run
+   * lists (`withRunOriginals`).
+   */
+  originalVideoUrl?: string
   posterUrl: string | null
   /**
    * What the run was charged once settled, every step it ran included (its
@@ -201,7 +210,10 @@ export interface RunJobRow {
   usage_log_id: string | null
   /** The run's own hold (read for its run's figures). */
   credits?: number | null
-  /** The owner, on a list over several (the admin test runs): whose steps the run's charge reads. */
+  /**
+   * The owner: on a list over several (the admin test runs), whose steps the run's charge reads; on the caller's own
+   * run reads, who may be told of the run's kept original (`withRunOriginals`).
+   */
   user_id?: string | null
 }
 
@@ -498,6 +510,32 @@ export async function toTrendRuns(
     const run = toTrendRun(r, fqByDraft.get(r.id), credits, audience, hiding)
     return run ? [run] : []
   })
+}
+
+/**
+ * `runs` (made from `rows`), each naming the kept original its own job
+ * records beside its video, to the run's owner only (decided 2026-12-25).
+ * The run IS that job, so its row is the proof and nothing more is read. A
+ * row names its original only when its own `user_id` is `readerUserId`: a
+ * row read without `user_id`, or owned by someone else (an admin's list over
+ * several owners), names none, whatever its caller filtered by. `rows` must
+ * be jobs out of the Trash (a run that is not completed has no `videoUrl`,
+ * so it names none).
+ */
+export async function withRunOriginals(
+  rows: readonly RunJobRow[],
+  runs: readonly TrendRun[],
+  readerUserId: string | null | undefined,
+): Promise<TrendRun[]> {
+  const rowOf = new Map(rows.map((r) => [r.id, r]))
+  return Promise.all(
+    runs.map(async (run) => {
+      const row = rowOf.get(run.jobId)
+      if (!readerUserId || !row || row.user_id !== readerUserId) return run
+      const original = await namedOriginalOf(run.videoUrl, row.output_data)
+      return original ? { ...run, originalVideoUrl: original } : run
+    }),
+  )
 }
 
 // ── dispatching a run ───────────────────────────────────────────────────────

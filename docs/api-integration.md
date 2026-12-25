@@ -1675,6 +1675,10 @@ A shared **job** is `{ id, type, mediaKind, outputUrl, outputUrls?, width?,
 height?, durationSec?, title, songTitle?, toolName, coverUrl, createdAt, prompt,
 displayPrompt, negativePrompt?, model, settings, references?, trend? }`:
 
+- `outputUrl` is the normal clip: a shared video never names the original
+  its job may keep beside it (see
+  [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)).
+
 - `toolName` is what a person calls the tool that made it (`"Song Mashup"`,
   `"Text to Speech"`, `"Image to Video"`), never a model's or a vendor's name;
   `null` for a tool with no public name. `songTitle` is a song's own title (of
@@ -1845,6 +1849,27 @@ assembled file. The ordered clips stay available. A delivery with
 MCP job views (`get_job`, `wait_for_job`) carry it in `outputData.originalVideoUrl`;
 `outputUrl` is the playable file. See the [design note](./design/video-original-and-preview.md).
 
+**Other records that show a video name its original the same way.** Each
+carries `originalVideoUrl` beside the address it plays, only when that video's
+job keeps an original:
+
+| Record | Route | Plays | Original |
+|---|---|---|---|
+| A trend run | `GET /v1/trends/runs`, `GET /v1/trends/runs/:jobId` | `videoUrl` | `originalVideoUrl` |
+| A library file | `GET /v1/library` | `url` | `originalVideoUrl` |
+| A clip or a format of a run | `GET /v1/jobs/:id`: each row of `output_data.clips` and `output_data.formats` | the row's `url` | the row's `originalVideoUrl` |
+
+The field is named only to the owner of the job that made the video: a
+library item another person shared names none, and neither does an admin's
+read of another person's run. A share link (`GET /v1/public/shares/:token` and
+its items) serves the normal clip: a shared result never names an original.
+The field is read from the job each time, by the rule the download route
+below follows: it is absent for an image or a sound, an upload, an H.264
+`yuv420p` video, a watermarked run, a restricted file, and a video whose job
+is in the Trash or deleted for good. A clip or a format rendered by an editing
+step is H.264 `yuv420p`, so it names none. Download `originalVideoUrl` when it
+is present; keep playing the record's own address.
+
 **Download in the app gives the original.** Every Download the app offers for a
 video result (canvas nodes, the editor's Library browser, job history, app
 results, the agent widgets) saves the original when the job kept one, under
@@ -1863,7 +1888,10 @@ original included. A job in the Trash, a watermarked run and a result with no
 `originalVideoUrl` download the file itself. No answer to `original=1` is
 cached (`Cache-Control: private, no-store`). A `HEAD` returns the headers
 without reading the file. Requests with `original=1` are limited to 120 a
-minute from one caller (`429 rate_limit_exceeded` past that, not cached either);
+minute from one caller (`429 rate_limit_exceeded` past that, not cached either;
+its `Retry-After` header gives the wait in seconds, and a page on an allowed
+origin can read it: the route lists `Retry-After` and the `X-RateLimit-*`
+headers in `Access-Control-Expose-Headers`);
 a request without it is not limited. With `open=1` the `302` replaces the `429`:
 the caller gets the file at the address it asked for straight from storage, and
 the server looks up no original and streams nothing. (When that address is a
@@ -6202,7 +6230,9 @@ throws `LargeUploadUnavailableError`.
 
 `GET /v1/library` lists your media, newest first: by default the files you
 saved to your library plus the shared library; with `owned=true`, every file
-you own (uploads and generations, saved or not). Query:
+you own (uploads and generations, saved or not). A video a job of yours made
+carries `originalVideoUrl` when that job keeps its untouched original beside `url`
+(see [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)). Query:
 
 | Param | Meaning |
 |---|---|
@@ -9233,7 +9263,7 @@ answered as a guest. Every other route below needs a signed-in caller.
 | `GET` | `/v1/trends/:slug` | A trend's page: `{ data: TrendDetail }` (its original, slots, examples, preview length, `engine` and `resolutions`). `original` is the clip every run starts from, as you may show it: `{ videoUrl, posterUrl?, width, height, durationSec, previewStartSec? }`, a browser-safe (H.264 MP4) copy, with where the 4 s preview starts when the trend has one (`0` included). `examples` may be empty (a trend with only its original); the card's `cover` is then the original. On a trend that hides its original clip, `original` is its first example (that example's video, poster, size and length, with the trend's own `previewStartSec`) and `examples` starts from its second example; the original clip is never sent. `engine` is the engine every run of the trend uses (its public id, with the display name in `engineName`), and `resolutions` the resolutions a run may ask for, its default first: `["480p", "720p", "1080p"]` on Nodaro Prism (480p is plain; a run makes a draft only with `draft: true`), `["720p", "1080p"]` on Nodaro Pulse (no draft). Where the page says `deliveredResolution: true`, `resolutions` are instead the sizes a run is delivered at for the trend's engine choice on this deployment, exactly as [`GET /v1/video-remake/style-choice`](#13f-video-remake-cloud-edition) lists them in its `resolutions` (for example `["720p", "1080p", "4k"]`), and a run's `resolution` names the size the video comes back at; without the field (and from a server before it) the sizes are read as listed above. Each slot is `{ key, label, kind, required, hint?, hintImageUrl?, defaultImages?, emptyFill?, chips, defaults? }` (`hintImageUrl`: a picture of who or what the slot is in the original; `defaultImages`: an optional slot's original look, 1–3 https pictures of that role as it is in the original, the ones a run sends for it when you leave it empty; on a trend that hides its original, the pictures of the example shown as its `original` for that slot (the slot's own are never shown there); absent on a required slot; `emptyFill`, on an optional slot only: what a run takes when you leave it empty, `"default"` its original look, `"example"` the chosen example's pictures for it (none when that example has none: then it stays as in the original), or `"original"` no pictures, the role as in the original): `chips` lists the chips you may set on it, in the kind's order (`[]` = none, so show no chips row), and `defaults` the starting value of those. Query: `locale`. |
 | `POST` | `/v1/trends/:slug/estimate` | Quote a run before starting it. Free. Returns `{ data: { expectedCredits, holdCredits, engine, engineName, breakdown, privacyCredits?, firstRemakeOffer? } }` (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us)): `holdCredits` is reserved when the run starts, `expectedCredits` is what it is expected to be charged. `engine` is the engine the run was priced on, the trend's own (as on its page), with its name in `engineName`. `breakdown` names the quote's parts for display only (some sit outside the totals: read the totals, never the sum). `privacyCredits`, on some trends: credits charged only if the run needs a second attempt; in neither `expectedCredits` nor `holdCredits`; 0 when none can apply. |
 | `POST` | `/v1/trends/:slug/runs` | Start a run. Returns `202 { data: { jobId } }`; follow the job like any other (`GET /v1/jobs/:id`). Takes an `Idempotency-Key`: a repeat with the same key answers with the first run's job and starts nothing new. |
-| `GET` | `/v1/trends/runs` | Your trend runs, newest first: `{ data: TrendRun[], next }`. Query: `trend` (a slug), `cursor`, `limit` (1–60, default 30). A run stays readable after its trend moves on to a new version, is unpublished or is archived. |
+| `GET` | `/v1/trends/runs` | Your trend runs, newest first: `{ data: TrendRun[], next }`. Query: `trend` (a slug), `cursor`, `limit` (1–60, default 30). A run stays readable after its trend moves on to a new version, is unpublished or is archived. A completed run whose job keeps its untouched original names it as `originalVideoUrl` beside `videoUrl` (see [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)). |
 | `GET` | `/v1/trends/runs/:jobId` | One of your trend runs, in the same shape: `{ data: TrendRun }`. `404` for a job that is not your own trend run (another user's, a step inside another job, any other kind of job). |
 | `GET` | `/v1/trends/tags` | The tags in use on published trends, most used first: `{ data: [{ tag, label, count }] }`. `label` is in `?locale=` (as below), else English, else the tag itself; pass `tag` to `GET /v1/trends?tag=`. |
 | `PUT` | `/v1/trends/:slug/favorite` | Add the trend to your favorites. `204`. |

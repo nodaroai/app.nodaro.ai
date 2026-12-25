@@ -25,6 +25,7 @@ import { readWithLaneStamp } from "../lib/concurrency-lanes/columns.js"
 import { runJobsProviderWords } from "../lib/provider-words-readers.js"
 import { adminSeesProviderDetails } from "../lib/provider-details.js"
 import { jobRowRunMetaShownTo } from "../lib/provider-meta-shown.js"
+import { withListedOriginals } from "../lib/video-record-originals.js"
 
 const batchStatusBody = z.object({
   jobIds: z.array(z.string().min(1)).min(1).max(100),
@@ -357,14 +358,22 @@ export async function jobRoutes(app: FastifyInstance) {
     // A run's job keeps its provider words only for a reader who can open the run's workflow.
     const [judged] = await runJobsProviderWords([job], { isAdmin: seesDetails, userId })
 
+    // An old render has no stored Preview label: fill it from the order
+    // (read-time only; the Executions tab reads this job).
+    // The reader: the job's owner reads its owner-only output fields (an admin reading it does not), and
+    // its task where the deployment hides its provider details: an admin reading another person's job
+    // reads none (lib/provider-meta-shown.ts), its presence alone would tell the route the job took.
+    const shown = jobRowRunMetaShownTo(sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, seesDetails, { userId }), job.user_id, userId)
+    // A run of several clips or formats: each listed video names the original
+    // its own step keeps, to the run's owner only (decided 2026-12-25; one read
+    // of the reader's own jobs, none for any other job).
+    const answered = shown as { status?: unknown; output_data?: unknown }
+    const outputData = answered.status === "completed" ? await withListedOriginals(answered.output_data, userId) : answered.output_data
+
     return {
       data: {
-        // An old render has no stored Preview label: fill it from the order
-        // (read-time only; the Executions tab reads this job).
-        // The reader: the job's owner reads its owner-only output fields (an admin reading it does not), and
-        // its task where the deployment hides its provider details: an admin reading another person's job
-        // reads none (lib/provider-meta-shown.ts), its presence alone would tell the route the job took.
-        ...jobRowRunMetaShownTo(sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, seesDetails, { userId }), job.user_id, userId),
+        ...shown,
+        output_data: outputData,
         credit_status: runCredits.get(job.id)?.status ?? null,
         // What the run was charged once its hold settled, its steps included,
         // and the run's hold; `credits` stays the job's own hold.

@@ -2045,6 +2045,15 @@ its 8-bit H.264 preview (an HDR original's tone-mapped to SDR). Download
 `originalVideoUrl` when it is present. `videoPreviewUnavailable: true` means the
 preview could not be made, so `videoUrl` is the original itself. A watermarked
 run keeps no original.
+
+Other records that show a video name its original in the same field, only
+to the owner of the job that made the video and only when that job keeps one:
+`TrendRun.originalVideoUrl` (beside `videoUrl`),
+`LibraryAsset.originalVideoUrl` (beside `url`) and, on `jobs.get`, each row
+of a run's `output_data.clips` (`ClipPackClip`) and `output_data.formats`
+(`{ format, url, originalVideoUrl? }`, no exported type), beside its `url`. Absent for anything else, for a library item another
+person shared, for a restricted file and from an older server. A share link's
+`SharedJob` never names one: a link serves the normal clip.
 [Design note](./design/video-original-and-preview.md).
 
 ```ts
@@ -10966,7 +10975,9 @@ Trash by its own star — together with `type`, `source`, `q` and the cursor,
 however many favorites you have. A server whose database does not have upload
 favorites yet answers the filter with a 503 `not_available`. Each row carries
 `favorited` (absent when the server could not read it, and from servers before
-this field: never read absent as `false`).
+this field: never read absent as `false`). A video a job of yours made carries
+`originalVideoUrl` when that job keeps its untouched original beside `url`:
+download that file, play `url`.
 
 ```ts
 const { data, nextCursor } = await client.library.list({ type: "image", q: "poster" })

@@ -225,6 +225,26 @@ A completed video job's `output_data`:
 The SDK types this as `VideoJobOutput`. MCP's job views return it in
 `outputData`, and `outputUrl` stays the playable file.
 
+A record that shows a job's video without being that job's output names the
+original in the same field, `originalVideoUrl`, beside the address it plays
+(since 2026-12-25): a trend run (`GET /v1/trends/runs`, beside `videoUrl`), a
+library file (`GET /v1/library`, beside `url`) and each row of a run's
+`output_data.clips` (`ClipPackClip`) and `output_data.formats`
+(`{ format, url }`) on `GET /v1/jobs/:id` (beside the row's `url`). Nothing is stored for it: each read asks the job the
+preview's key names, by the Download rule below
+(`backend/src/lib/video-record-originals.ts`): completed, not in the Trash,
+its `videoUrl` naming that very preview and its `originalVideoUrl` a kept
+original beside it. A restricted preview or original names none. A trend run
+reads its own row; a list of addresses (a library page, a run's clips) asks
+every job in one read.
+
+The field is named only to the owner of the job that made the video, the
+reader the job's own read answers as its owner (`jobs.user_id`). A library
+item another person shared, and an admin's read of another person's run,
+name none. A share link serves the normal clip: its results never name an
+original. A job's own `output_data.originalVideoUrl` is not part of this: it
+is answered to whoever the job read answers (its owner, and an admin).
+
 In the editor, a result with no preview copy that the browser cannot decode
 or does not support (MediaError 3 or 4) shows a short message and a Download
 button that saves the file under its own extension, on the

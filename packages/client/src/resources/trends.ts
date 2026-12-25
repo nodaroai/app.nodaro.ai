@@ -486,6 +486,14 @@ export interface TrendRun {
   engineName?: string
   /** The result, once completed. */
   videoUrl: string | null
+  /**
+   * The file kept untouched beside `videoUrl` (an HDR, 10-bit or HEVC result as the
+   * model made it), as a job's own output names it: download this one, play
+   * `videoUrl`. Present only for the owner of the job that made the video, when that
+   * job keeps an original (never for a restricted file); absent from an older
+   * server.
+   */
+  originalVideoUrl?: string
   posterUrl: string | null
   /**
    * What the run was charged once settled, every step it ran included; `null`

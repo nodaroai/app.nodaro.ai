@@ -171,6 +171,46 @@ describe("GET /v1/download with open=1: past the rate limit", () => {
     expect(res.headers.location).toBeUndefined()
   })
 
+  it("a 429 to an allowed origin can be read by its page: allow-origin, and Retry-After exposed with the wait in seconds", async () => {
+    await exhaustLimit()
+    const res = await get(PREVIEW, "&original=1", { origin: ALLOWED_ORIGIN })
+    expect(res.statusCode).toBe(429)
+    expect(res.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN)
+    expect(res.headers["access-control-allow-credentials"]).toBe("true")
+    const exposed = String(res.headers["access-control-expose-headers"]).split(",").map((n) => n.trim().toLowerCase())
+    expect(exposed).toEqual(["retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"])
+    const wait = Number(res.headers["retry-after"])
+    expect(Number.isInteger(wait)).toBe(true)
+    expect(wait).toBeGreaterThan(0)
+    expect(wait).toBeLessThanOrEqual(60)
+    expect(res.json().error.code).toBe("rate_limit_exceeded")
+  })
+
+  it("a 429 to an origin the app does not allow carries no allow-origin and exposes nothing", async () => {
+    await exhaustLimit()
+    const res = await get(PREVIEW, "&original=1", { origin: "https://elsewhere.test" })
+    expect(res.statusCode).toBe(429)
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined()
+    expect(res.headers["access-control-expose-headers"]).toBeUndefined()
+  })
+
+  it("a file answer to an allowed origin is as before, with the wait headers exposed; a refused origin's exposes nothing", async () => {
+    m.target = ORIGINAL
+    vi.mocked(safeFetch).mockResolvedValue(upstream("video/quicktime", "original-bytes"))
+    const res = await get(PREVIEW, "&original=1", { origin: ALLOWED_ORIGIN })
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toBe("original-bytes")
+    expect(res.headers["content-type"]).toBe("video/quicktime")
+    expect(res.headers["content-disposition"]).toBe(`attachment; filename="${JOB}-original.mov"`)
+    expect(res.headers["cache-control"]).toBe("private, no-store")
+    expect(res.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN)
+    expect(res.headers["access-control-expose-headers"]).toBe("Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset")
+    vi.mocked(safeFetch).mockResolvedValue(upstream("video/quicktime", "original-bytes"))
+    const refused = await get(PREVIEW, "&original=1", { origin: "https://elsewhere.test" })
+    expect(refused.headers["access-control-allow-origin"]).toBeUndefined()
+    expect(refused.headers["access-control-expose-headers"]).toBeUndefined()
+  })
+
   it("a restricted address stays refused: 429, never a redirect", async () => {
     await exhaustLimit()
     m.restricted = new Set([PREVIEW])

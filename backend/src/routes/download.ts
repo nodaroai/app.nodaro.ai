@@ -129,6 +129,30 @@ function isTabFallbackError(error: unknown): boolean {
 const CORS_ANSWER_HEADERS = ["access-control-allow-origin", "access-control-allow-credentials", "access-control-expose-headers", "vary"] as const
 
 /**
+ * What a page on another origin may read off this route's answers beside the
+ * body (decided 2026-12-25): how long to wait after the limiter's 429
+ * (`Retry-After`), and the limiter's own count where it sends one. Without
+ * them a page that saves several originals cannot tell when to try again.
+ */
+export const DOWNLOAD_EXPOSED_HEADERS = ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"] as const
+
+/**
+ * Lets a page on an ALLOWED origin read {@link DOWNLOAD_EXPOSED_HEADERS}: added
+ * to `Access-Control-Expose-Headers` only on a reply the app's own CORS rule
+ * already answered with an allow-origin (app.ts `buildCorsOptions`, whose hook
+ * runs first), so no origin is allowed that was not, and a refused origin
+ * gets nothing. Kept beside anything that rule exposes itself.
+ */
+function exposeWaitHeaders(reply: FastifyReply): void {
+  if (reply.getHeader("access-control-allow-origin") === undefined) return
+  const already = reply.getHeader("access-control-expose-headers")
+  const names = [...(typeof already === "string" && already.length > 0 ? already.split(",").map((n) => n.trim()) : []), ...DOWNLOAD_EXPOSED_HEADERS]
+  const seen = new Set<string>()
+  const unique = names.filter((n) => n.length > 0 && !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()))
+  reply.header("Access-Control-Expose-Headers", unique.join(", "))
+}
+
+/**
  * The headers of a file the route writes itself (`writeHead`, which skips
  * Fastify's own): the app's CORS answer, as every other answer of this route
  * carries it (decided 2026-12-24), then the file's own. Every name lower-case,
@@ -150,9 +174,12 @@ export async function downloadRoutes(app: FastifyInstance) {
     {
       config: { rateLimit: { ...DOWNLOAD_RATE_LIMIT, allowList: (req: FastifyRequest) => !asksOriginal(req) } },
       // Ahead of the limiter's own hook (it is added after the route's), so
-      // its 429 to `original=1` is not cached either.
+      // its 429 to `original=1` is not cached either, and a page on an allowed
+      // origin can read how long to wait (the 429 is thrown by that hook,
+      // before the handler runs; the app's CORS hook has already answered).
       onRequest: async (req, reply) => {
         if (asksOriginal(req)) reply.header("Cache-Control", NO_STORE)
+        exposeWaitHeaders(reply)
       },
       // A Download opened in a tab never ends on an error body: the limiter's
       // 429 (thrown by its hook, before the handler runs) and a server error
