@@ -18,6 +18,8 @@
 --   3. What each table lets each kind of caller read and write, as before 926:
 --      the owner's rows, the public or enabled rows, an admin's reach, the
 --      service role's rows on the developer-app tables, and nothing else.
+--      One table changed since: people write no developer app (992; its own
+--      proof is developer-apps-read-only.behavior.sql).
 --
 -- Own uuid range ...-000000921000 upward.
 -- Run against the migrated disposable database, never the shared cloud project.
@@ -191,13 +193,11 @@ SELECT pg_temp.assert_eq('the owner cannot hand their shot to someone else',
   pg_temp.attempt($q$UPDATE public.cine_shots SET owner_id = '00000000-0000-4000-8000-000000921002' WHERE id = 'rls921-o-private'$q$), '42501');
 SELECT pg_temp.assert_eq('the owner deletes their own shot',
   pg_temp.attempt($q$DELETE FROM public.cine_shots WHERE id = 'rls921-o-private'$q$), 'rows=1');
-SELECT pg_temp.assert_eq('the owner renames their app',
-  pg_temp.attempt($q$UPDATE public.developer_apps SET name = 'renamed' WHERE client_id = 'rls921-o-app'$q$), 'rows=1');
-SELECT pg_temp.assert_eq('the owner cannot hand their app to someone else',
-  pg_temp.attempt($q$UPDATE public.developer_apps SET owner_user_id = '00000000-0000-4000-8000-000000921002' WHERE client_id = 'rls921-o-app'$q$), '42501');
-SELECT pg_temp.assert_eq('the owner adds an app of their own',
+SELECT pg_temp.assert_eq('the owner writes no app directly (992)',
+  pg_temp.attempt($q$UPDATE public.developer_apps SET name = 'renamed' WHERE client_id = 'rls921-o-app'$q$), '42501');
+SELECT pg_temp.assert_eq('the owner adds no app directly (992)',
   pg_temp.attempt($q$INSERT INTO public.developer_apps (owner_user_id, name, redirect_uris, client_id, client_secret_hash)
-                     VALUES ('00000000-0000-4000-8000-000000921001', 'n', ARRAY['https://n.test/cb'], 'rls921-new-app', 'x')$q$), 'rows=1');
+                     VALUES ('00000000-0000-4000-8000-000000921001', 'n', ARRAY['https://n.test/cb'], 'rls921-new-app', 'x')$q$), '42501');
 SELECT pg_temp.assert_eq('the owner cannot change a token',
   pg_temp.attempt($q$UPDATE public.developer_app_tokens SET token_prefix = 'q'$q$), 'rows=0');
 SELECT pg_temp.assert_eq('the owner deactivates their own template',
@@ -222,7 +222,7 @@ SELECT pg_temp.assert_eq('another person changes nothing of the owner''s',
   pg_temp.attempt($q$UPDATE public.cine_shots SET visibility = 'private' WHERE id = 'rls921-o-public'$q$)
   || ' ' || pg_temp.attempt($q$DELETE FROM public.developer_apps WHERE client_id = 'rls921-o-app'$q$)
   || ' ' || pg_temp.attempt($q$UPDATE public.workflow_templates SET name = 'taken' WHERE name = 'rls921-o-active'$q$),
-  'rows=0 rows=0 rows=0');
+  'rows=0 42501 rows=0');
 RESET ROLE;
 
 -- ---------------------------------------------------------------- an admin
@@ -237,7 +237,7 @@ SELECT pg_temp.assert_eq('an admin adds a listing and a tutorial category',
   || ' ' || pg_temp.attempt($q$INSERT INTO public.tutorial_categories (name, slug) VALUES ('n', 'rls921-new')$q$),
   'rows=1 rows=1');
 SELECT pg_temp.assert_eq('an admin changes no app (admins only read them)',
-  pg_temp.attempt($q$UPDATE public.developer_apps SET name = 'admin'$q$), 'rows=0');
+  pg_temp.attempt($q$UPDATE public.developer_apps SET name = 'admin'$q$), '42501');
 RESET ROLE;
 
 -- ---------------------------- a request whose claims name the service role

@@ -178,7 +178,7 @@ Highlights:
 | `assets` | Generated files in R2 (image/video/audio), keyed by `r2_key`. |
 | `model_pricing` | Credit cost per model identifier; admin-configurable. |
 | `credit_transactions` | Audit log for grants, charges, refunds. |
-| `developer_apps` | OAuth client registry. |
+| `developer_apps` | OAuth client registry. Written only through the API; an owner reads their own apps. |
 | `developer_app_authorizations` | Per-(user, app) consent grant; carries scopes. |
 | `developer_app_tokens` | Issued OAuth access tokens (`ndr_app_…`). |
 | `api_tokens` | Personal API tokens (`ndr_…`). |
