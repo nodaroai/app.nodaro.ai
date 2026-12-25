@@ -42,8 +42,8 @@ describe("the default provider's figure of a price id", () => {
     expect(defaultCostUsdOf("kling-4-5-preview:45s:1080p")).toBeCloseTo(45 * 0.221, 10)
     // MiniMax H3: its 2K row carries no size segment; its 768P row does.
     expect(canonicalSendOf("minimax-h3:5s")).toMatchObject({ provider: "minimax-h3", body: { duration: 5, resolution: "2K" } })
-    expect(defaultCostUsdOf("minimax-h3:8s")).toBeCloseTo(36.5 * 8 * 0.005, 10)
-    expect(defaultCostUsdOf("minimax-h3:8s:768p")).toBeCloseTo(22.5 * 8 * 0.005, 10)
+    expect(defaultCostUsdOf("minimax-h3:8s")).toBeCloseTo(13 * 8 * 0.005, 10)
+    expect(defaultCostUsdOf("minimax-h3:8s:768p")).toBeCloseTo(8 * 8 * 0.005, 10)
   })
 
   it("says nothing for an id it cannot read back with confidence", () => {

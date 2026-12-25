@@ -126,13 +126,13 @@ export function minimaxH3TaskModel(defaultModel: string, input: Record<string, u
  * (`KIE_CREDIT_USD` each), per second of output plus reference video, at the
  * size it renders (models.ts, the `minimax-h3` entries).
  */
-export const MINIMAX_H3_KIE_CREDITS_PER_SEC: Readonly<Record<"2K" | "768P", number>> = { "2K": 36.5, "768P": 22.5 }
+export const MINIMAX_H3_KIE_CREDITS_PER_SEC: Readonly<Record<"2K" | "768P", number>> = { "2K": 13, "768P": 8 }
 
 /** The input images a run sends free; each one past them is billed {@link MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS}. */
 export const MINIMAX_H3_FREE_INPUT_IMAGES = 5
 
 /** What the provider bills for each input image past the first {@link MINIMAX_H3_FREE_INPUT_IMAGES}, in its credits. */
-export const MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS = 11
+export const MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS = 4
 
 /** The length the runner sends when none is asked (its default request's `duration`). */
 export const MINIMAX_H3_DEFAULT_DURATION_SEC = 6
