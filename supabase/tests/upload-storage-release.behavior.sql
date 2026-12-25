@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Behavioral proof: releasing an unfinished upload's storage, and using a
--- given-up file id again (migration 988, on top of 983).
+-- given-up file id again (migrations 988 and 990, on top of 983).
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
 -- rolls back. Its own uuid range (...-000000098801 upward).

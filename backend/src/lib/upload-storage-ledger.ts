@@ -47,7 +47,7 @@ export const UPLOAD_RESERVATION_METADATA_KEY = "upload_reservation"
 
 /**
  * `busy`: another upload's reservation still holds the id (it may still be completing); asked again. `taken`
- * (migration 988's reserve only): the id's record is gone while another Media row still names its object, or the key
+ * (988's reserve since migration 990): the id's record is gone while another Media row still names its object, or the key
  * this upload would join at; a join there would write over that file, so the upload ends with nothing joined.
  */
 export type ReserveFileStorageAnswer = "reserved" | "held" | "recorded" | "refunded" | "releasing" | "busy" | "taken" | "refused" | "unavailable"
