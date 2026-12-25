@@ -426,6 +426,59 @@ describe("a publish whose listed price is more than a price can be", () => {
     expect(writes).toEqual([])
   })
 
+  // On the limit itself, with a fee. The fee: base + flat + ceil(base × percent / 100). At 100 % a base of
+  // 1,073,741,823 doubles to 2,147,483,646; a flat fee of 1 lands on 2,147,483,647 (the most a price can
+  // be: stored), a flat fee of 2 on 2,147,483,648 (one past it: refused, nothing written).
+  const BOUNDARY_BASE = 1_073_741_823
+  const AT_LIMIT = 2_147_483_647
+  const FEE_WORDING = /creator's fee lifts .* past 2,147,483,647 credits.*Lower the fee/
+
+  it.each([
+    ["exactly 2,147,483,647 is stored", 1, true],
+    ["exactly 2,147,483,648 is refused and nothing is written", 2, false],
+  ])("a monetized REPUBLISH whose price with the fee is %s", async (_what, flatFee, stored) => {
+    serve({ workflows: WORKFLOW, published_apps: { ...monetizedLive, monetization_flat_fee: flatFee, monetization_percent: 100 } })
+    estimates.listing.mockResolvedValue({ preview: BOUNDARY_BASE, final: 0, previewPerMinute: 0, finalPerMinute: 0 })
+    const res = await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    if (stored) {
+      expect(res.statusCode).toBeLessThan(300)
+      expect(insertInto("published_apps")).toMatchObject({ base_estimated_credits: BOUNDARY_BASE, estimated_credits: AT_LIMIT })
+    } else {
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error).toMatchObject({ code: "validation_error", reason: "listing_price_too_large", maxCredits: AT_LIMIT, message: expect.stringMatching(FEE_WORDING) })
+      expect(writes).toEqual([])
+    }
+  })
+
+  it.each([
+    ["exactly 2,147,483,647 is stored", 1, true],
+    ["exactly 2,147,483,648 is refused and nothing is written", 2, false],
+  ])("a fee change whose price with the fee is %s", async (_what, flatFee, stored) => {
+    serve({
+      published_apps: {
+        id: APP_ID,
+        creator_id: OWNER,
+        base_estimated_credits: BOUNDARY_BASE,
+        estimated_credits: BOUNDARY_BASE,
+        monetization_enabled: false,
+        monetization_flat_fee: 0,
+        monetization_percent: 0,
+        slug: "cut-app-abc123",
+        workflow_id: WORKFLOW_ID,
+      },
+    })
+    const res = await app.inject({ method: "PATCH", url: `/v1/apps/${APP_ID}`, headers: { "x-user-id": OWNER }, payload: { monetizationEnabled: true, monetizationFlatFee: flatFee, monetizationPercent: 100 } })
+    if (stored) {
+      expect(res.statusCode).toBeLessThan(300)
+      const update = writes.find((w) => w.table === "published_apps" && w.op === "update")
+      expect(update?.payload).toMatchObject({ estimated_credits: AT_LIMIT, monetization_flat_fee: 1, monetization_percent: 100 })
+    } else {
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error).toMatchObject({ code: "validation_error", reason: "listing_price_too_large", maxCredits: AT_LIMIT, message: expect.stringMatching(FEE_WORDING) })
+      expect(writes).toEqual([])
+    }
+  })
+
   it("a flat fee past what its column holds is refused by the schema", async () => {
     serve({ published_apps: { id: APP_ID, creator_id: OWNER, base_estimated_credits: 10, estimated_credits: 10, monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 0, slug: "cut-app-abc123", workflow_id: WORKFLOW_ID } })
     const res = await app.inject({ method: "PATCH", url: `/v1/apps/${APP_ID}`, headers: { "x-user-id": OWNER }, payload: { monetizationFlatFee: 2_147_483_648 } })

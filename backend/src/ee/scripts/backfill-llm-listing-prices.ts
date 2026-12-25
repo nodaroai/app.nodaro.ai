@@ -74,6 +74,7 @@ import { resolve } from "node:path"
 import { supabase } from "../../lib/supabase.js"
 import { config, hasCredits, llmMeteredPricing } from "../../lib/config.js"
 import { listingRefusalSkip } from "../../lib/listing-refusal.js"
+import { refuseListedColumnsAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { SYSTEM_ACCOUNT_EMAIL_PATTERN } from "../../lib/system-account.js"
 import { leftOutChoicesWrite, ugcChains, type LeftOutChoices } from "@nodaro/render-rules"
 import { probeLlmMeteredSchemaNow } from "../../lib/llm-metered-schema-gate.js"
@@ -119,14 +120,18 @@ export function hasMeteredLlmNode(snapshotNodes: unknown, snapshotEdges?: unknow
   return ugcChains(typed as Parameters<typeof ugcChains>[0], edges).some((c) => c.members.some((m) => m.part !== null && UGC_PARTS_WITH_READINGS.has(m.part)))
 }
 
-/** An app's / component's listing columns, priced as the publish route prices them (its own fee on the preview part). */
+/**
+ * An app's / component's listing columns, priced as the publish route prices them (its own fee on the
+ * preview part). A fee that lifts one past what a listed price can be stored at throws the listing's
+ * refusal, as a publish answers it (`listing_price_too_large`): the run prices inside its guarded step.
+ */
 export function appListingColumns(
   row: { monetization_enabled: boolean | null; monetization_flat_fee: number | null; monetization_percent: number | null },
   listing: StoredListing,
 ): Columns {
   const monetization = { enabled: row.monetization_enabled === true, flatFee: row.monetization_flat_fee ?? 0, percent: row.monetization_percent ?? 0 }
   const from = appListingPrice(listing, monetization)
-  return {
+  return refuseListedColumnsAboveCreditLimit({
     base_estimated_credits: from.base,
     estimated_credits: from.estimated,
     base_per_minute_credits: from.basePerMinute,
@@ -136,7 +141,7 @@ export function appListingColumns(
     ...appListingMaxColumns(listing.ceiling ?? listing, monetization),
     // The listing's own flag (R47): false under the rollback, where nothing is an estimate.
     ...estimateFlagColumn(listing),
-  }
+  })
 }
 
 /** A template's: both parts unmarked (a template has no fee), and its ceiling's. */
@@ -311,8 +316,9 @@ export async function runLlmListingBackfill(
     try {
       ;({ after, leftOut } = await price())
     } catch (err) {
-      // A listing refused rather than priced — a metered model with no price (R49), or a UGC video whose
-      // estimate failed for a choice (ugc_listing_unpriced): reported and left as it is.
+      // A listing refused rather than priced — a metered model with no price (R49), a UGC video whose
+      // estimate failed for a choice (ugc_listing_unpriced), or a price past what a listed price can be
+      // stored at, the row's own fee included (listing_price_too_large): reported and left as it is.
       const skipped = listingRefusalSkip(err)
       if (skipped === null) throw err
       report.push({ table, slug: row.slug, before: Object.fromEntries(columns.map((c) => [c, row[c]])), changed: false, skipped })
@@ -366,7 +372,7 @@ export async function runLlmListingBackfill(
 
   const changed = report.filter((r) => r.changed).length
   const skipped = report.filter((r) => r.skipped).length
-  console.log(`[llm-listing-backfill] ${report.length} row(s), ${changed} differ, ${skipped} skipped (refused: unpriced model or UGC estimate)${opts.apply ? `, ${written} written` : " (dry run — nothing written)"}`)
+  console.log(`[llm-listing-backfill] ${report.length} row(s), ${changed} differ, ${skipped} skipped (refused: unpriced model, UGC estimate, or a price past the limit)${opts.apply ? `, ${written} written` : " (dry run — nothing written)"}`)
   writeFileSync(opts.report, JSON.stringify({ generatedAt: new Date().toISOString(), apply: opts.apply, metered, rows: report }, null, 2))
   console.log(`[llm-listing-backfill] report: ${opts.report}`)
   return { ok: true, rows: report.length, changed, written, skipped }

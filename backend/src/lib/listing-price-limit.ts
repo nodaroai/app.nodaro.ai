@@ -23,22 +23,43 @@ interface ListingParts {
   readonly finalPerItem?: number
 }
 
+/**
+ * What lifts the price past the limit: the workflow's own estimate (`"estimate"`),
+ * or the creator's fee on an estimate that fits (`"fee"`). It words the message only.
+ */
+export type ListingPriceTooLargeCause = "estimate" | "fee"
+
+const LIMIT_IN_WORDS = `${MAX_CREDIT_COST.toLocaleString("en-US")} credits, the most a price can be`
+const RUN_FEWER_TIMES = "its nodes run fewer times (fewer list items, layers or objects)"
+
+function tooLargeMessage(liftedBy: ListingPriceTooLargeCause): string {
+  return liftedBy === "fee"
+    ? `The creator's fee lifts this workflow's listed price past ${LIMIT_IN_WORDS}, so it cannot be listed at that fee. Lower the fee, or make ${RUN_FEWER_TIMES}.`
+    : `This workflow's listed price would be more than ${LIMIT_IN_WORDS}, so it cannot be published. Make ${RUN_FEWER_TIMES}.`
+}
+
 export class ListingPriceTooLargeError extends Error {
   readonly code = "listing_price_too_large" as const
   /** The most a listed price may be, in credits. */
   readonly maxCredits = MAX_CREDIT_COST
 
-  constructor() {
-    super(
-      `This workflow's listed price would be more than ${MAX_CREDIT_COST.toLocaleString("en-US")} credits, the most a price can be, so it cannot be published. Make its nodes run fewer times (fewer list items, layers or objects).`,
-    )
+  /** What lifts the price past the limit (it words the message). */
+  readonly liftedBy: ListingPriceTooLargeCause
+
+  constructor(liftedBy: ListingPriceTooLargeCause = "estimate") {
+    super(tooLargeMessage(liftedBy))
+    this.liftedBy = liftedBy
     this.name = "ListingPriceTooLargeError"
   }
 }
 
-/** Whether any figure is past what a price column holds. */
-function aboveCreditLimit(figures: ReadonlyArray<number | null | undefined>): boolean {
-  return figures.some((credits) => typeof credits === "number" && credits > MAX_CREDIT_COST)
+/**
+ * Whether any figure cannot be stored as a price: past what a price column holds, or not a finite
+ * number at all (NaN, ±Infinity: a write would store it as nothing). A missing figure (null,
+ * undefined) and a column that is not a figure (the estimate flag) are none.
+ */
+function aboveCreditLimit(figures: ReadonlyArray<unknown>): boolean {
+  return figures.some((credits) => typeof credits === "number" && !(Number.isFinite(credits) && credits <= MAX_CREDIT_COST))
 }
 
 /**
@@ -70,7 +91,18 @@ export function refuseListingAboveCreditLimit<T extends ListingParts & { readonl
  * The refusal for the price columns an app or component is about to write
  * (its listed prices with the creator's fee, and their "up to"), or null when
  * every one fits. Read before the first write of a publish or a fee change.
+ * The estimate these columns come from already fits, so the refusal names the fee.
  */
-export function listedColumnsRefusal(columns: Readonly<Record<string, number | null | undefined>>): ListingPriceTooLargeError | null {
-  return aboveCreditLimit(Object.values(columns)) ? new ListingPriceTooLargeError() : null
+export function listedColumnsRefusal(columns: Readonly<Record<string, unknown>>): ListingPriceTooLargeError | null {
+  return aboveCreditLimit(Object.values(columns)) ? new ListingPriceTooLargeError("fee") : null
+}
+
+/**
+ * The columns as given, or `ListingPriceTooLargeError` thrown when `listedColumnsRefusal` refuses
+ * them: for a caller that prices inside a guarded step (a listing backfill's skip wrapper).
+ */
+export function refuseListedColumnsAboveCreditLimit<T extends Readonly<Record<string, unknown>>>(columns: T): T {
+  const refusal = listedColumnsRefusal(columns)
+  if (refusal) throw refusal
+  return columns
 }

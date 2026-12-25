@@ -60,6 +60,7 @@ import { estimateWorkflowListingCredits, type EstimateEdge, type EstimateNode, t
 import { usecaseViewerForEveryone } from "../../lib/use-case/inner-availability.js"
 import { loadAvailabilityOverridesForScript } from "../../lib/availability-override.js"
 import { unpricedSkip } from "./backfill-listing-range.js"
+import { refuseListedColumnsAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { exitWhenDone, loadPricingPlugins } from "../lib/priced-script-entry.js"
 
 // ---------------------------------------------------------------------------
@@ -111,9 +112,14 @@ export interface Price {
   readonly listed: number
 }
 
-/** The stored pair from the listing's two parts, the way the publish route derives it (the fee on the preview part only; the final part unmarked). */
+/**
+ * The stored pair from the listing's two parts, the way the publish route derives it (the fee on the
+ * preview part only; the final part unmarked). A fee that lifts it past what a listed price can be
+ * stored at throws the listing's refusal (`listing_price_too_large`): call it inside `unpricedSkip`.
+ */
 export function recomputePrice(row: Pick<AppRow, "monetization_enabled" | "monetization_flat_fee" | "monetization_percent">, split: AppListingSplit): Price {
   const { base, estimated } = appListingPrice(split, { enabled: row.monetization_enabled === true, flatFee: row.monetization_flat_fee ?? 0, percent: row.monetization_percent ?? 0 })
+  refuseListedColumnsAboveCreditLimit({ base_estimated_credits: base, estimated_credits: estimated })
   return { base, listed: estimated }
 }
 
@@ -171,7 +177,7 @@ export interface CandidateLine {
   readonly after: Price
   readonly changed: boolean
   readonly speech: string
-  /** Not priced, and left as stored: its graph holds a metered LLM model with no price (`llm_model_unpriced: <model>`). */
+  /** Not priced, and left as stored: a listing refusal (`llm_model_unpriced: <model>`, `listing_price_too_large: …`). */
   readonly skipped?: string
 }
 
@@ -261,15 +267,19 @@ export async function runBackfill(opts: BackfillOptions): Promise<{ ok: boolean;
     const publishType: ListingPublishType = row.publish_type === "component" ? "component" : "app"
     const kind = row.publish_type === "component" ? "component" : "app"
     const stored: Price = { base: row.base_estimated_credits ?? 0, listed: row.estimated_credits ?? 0 }
-    const priced = await unpricedSkip(() => recomputeListing(row, publishType))
+    // The pair is priced inside the guarded step: a fee that lifts it past the limit skips the row as
+    // the estimate's own refusal does, before anything is written.
+    const priced = await unpricedSkip(async () => {
+      const listing = await recomputeListing(row, publishType)
+      return { ...listing, after: recomputePrice(row, listing.split) }
+    })
     if ("skipped" in priced) {
       const line: CandidateLine = { kind, id: row.id, slug: row.slug, monetized: row.monetization_enabled === true, before: stored, after: stored, changed: false, speech: "", skipped: priced.skipped }
       lines.push(line)
       console.warn(formatLine(line))
       continue
     }
-    const { split, caps, nodes } = priced.value
-    const after = recomputePrice(row, split)
+    const { split, caps, nodes, after } = priced.value
     const perMinute = hasPerMinutePart(split)
     const write = perMinute ? null : planWrite(row, after)
     const line: CandidateLine = {

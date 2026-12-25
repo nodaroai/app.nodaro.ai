@@ -241,3 +241,41 @@ describe("a candidate with an unpriced metered LLM model (R49)", () => {
     log.mockRestore()
   })
 })
+
+// The estimate fits; the row's own fee (500 % on top) lifts the listed price past what a listed price can
+// be stored at. The write would fail on the integer column: the row is skipped as a publish would refuse it.
+describe("a monetized candidate whose fee lifts the price past the limit", () => {
+  it.each([
+    ["--apply", true],
+    ["a dry run", false],
+  ])("%s: it is reported and skipped, never written; the candidate after it is still priced", async (_mode, apply) => {
+    flag.on = true
+    flag.credits = true
+    const HALF_BILLION = 500_000_000
+    const before = est.split
+    est.split = { preview: HALF_BILLION, final: 0, previewPerMinute: 0, finalPerMinute: 0 }
+    const speech = { id: "t", type: "text-to-speech", data: { textSource: "direct", provider: "elevenlabs-v4", directText: "hello" } }
+    const base = { publish_type: "app", creator_id: "u", snapshot_nodes: [speech], snapshot_edges: [], snapshot_settings: {}, base_estimated_credits: 1, estimated_credits: 1, monetization_enabled: true, monetization_flat_fee: 0 }
+    // 500 %: 500,000,000 + 2,500,000,000 = 3,000,000,000 (past the limit). 300 %: 2,000,000,000 (fits).
+    const updates = serveRows({
+      published_apps: [
+        { ...base, id: "a1", slug: "fee-too-large", monetization_percent: 500 },
+        { ...base, id: "a2", slug: "fee-fits", monetization_percent: 300 },
+      ],
+    })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined)
+    try {
+      const result = await runBackfill({ apply, includeTemplates: false, allowFlagOff: false, report: join(tmpdir(), `speech-fee-too-large-${apply ? "apply" : "dry"}-${process.pid}.json`) })
+      expect(result.ok).toBe(true)
+      expect(result.lines.find((l) => l.slug === "fee-too-large")).toMatchObject({ skipped: "listing_price_too_large: more than 2147483647 credits", changed: false, after: { base: 1, listed: 1 } })
+      expect(result.lines.find((l) => l.slug === "fee-fits")).toMatchObject({ changed: true, after: { base: HALF_BILLION, listed: 4 * HALF_BILLION } })
+      expect(updates).toEqual(apply ? [{ table: "published_apps", payload: { base_estimated_credits: HALF_BILLION, estimated_credits: 4 * HALF_BILLION } }] : [])
+      expect(warn.mock.calls.flat().join(" ")).toContain("fee-too-large · app · SKIPPED (listing_price_too_large: more than 2147483647 credits) — left as stored")
+    } finally {
+      est.split = before
+      warn.mockRestore()
+      log.mockRestore()
+    }
+  })
+})

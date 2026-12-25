@@ -61,6 +61,7 @@ vi.mock("@/lib/canvas-result-ids.js", () => ({ resolveCanvasResultIds: async (no
 import { readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { ListingPriceTooLargeError } from "../../../lib/listing-price-limit.js"
 import { appMaxColumns, parseRangeArgs, planAppRangeWrite, planRangeWrite, runRangeBackfill, templateMaxColumns } from "../backfill-listing-range.js"
 
 /**
@@ -199,6 +200,50 @@ describe("backfill-listing-range — a row whose UGC video could not be priced",
     expect(warn.mock.calls.flat().join(" ")).toContain("ugc-app · app · SKIPPED (ugc_listing_unpriced")
     warn.mockRestore()
     log.mockRestore()
+  })
+})
+
+// The estimate fits; the row's own fee (500 % on top) lifts the "up to" past what a listed price can be
+// stored at. The write would fail on the integer column: the row is skipped as a publish would refuse it.
+describe("backfill-listing-range — a monetized row whose fee lifts the price past the limit", () => {
+  const HALF_BILLION = 500_000_000
+  const app = (id: string, slug: string, percent: number) => ({
+    id, slug, creator_id: "u", publish_type: "app", snapshot_nodes: [{ id: "g", type: "generate-image", data: {} }], snapshot_edges: [], snapshot_settings: {},
+    monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: percent,
+  })
+
+  it("the columns themselves refuse it, with the listing's own error naming the fee", () => {
+    const split = { preview: HALF_BILLION, final: 0 }
+    expect(() => appMaxColumns({ monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 500 }, split)).toThrow(ListingPriceTooLargeError)
+    expect(() => appMaxColumns({ monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 500 }, split)).toThrow(/creator's fee/)
+    expect(appMaxColumns({ monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 300 }, split).max_estimated_credits).toBe(4 * HALF_BILLION)
+  })
+
+  it.each([
+    ["--apply", true],
+    ["a dry run", false],
+  ])("%s: it is reported and skipped, never written; the row after it is still priced", async (_mode, apply) => {
+    const report = join(tmpdir(), `range-fee-too-large-${apply ? "apply" : "dry"}-${process.pid}.json`)
+    const before = est.split
+    est.split = { preview: HALF_BILLION, final: 0, previewPerMinute: 0, finalPerMinute: 0 }
+    // 500 %: 500,000,000 + 2,500,000,000 = 3,000,000,000 (past the limit). 300 %: 2,000,000,000 (fits).
+    const updates = serveRows({ published_apps: [app("a1", "fee-too-large", 500), app("a2", "fee-fits", 300)] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined)
+    try {
+      const result = await runRangeBackfill({ apply, includeTemplates: false, report })
+      expect(result).toMatchObject({ ok: true, written: apply ? 1 : 0, rows: 2 })
+      expect(updates).toEqual(apply ? [{ table: "published_apps", payload: expect.objectContaining({ max_estimated_credits: 4 * HALF_BILLION }) }] : [])
+      const rows = (JSON.parse(readFileSync(report, "utf8")) as { rows: Array<{ slug: string; skipped?: string; changed: boolean; after: unknown }> }).rows
+      expect(rows.find((r) => r.slug === "fee-too-large")).toMatchObject({ skipped: "listing_price_too_large: more than 2147483647 credits", changed: false, after: null })
+      expect(rows.find((r) => r.slug === "fee-fits")).toMatchObject({ changed: true })
+      expect(rows.find((r) => r.slug === "fee-fits")).not.toHaveProperty("skipped")
+      expect(warn.mock.calls.flat().join(" ")).toContain("fee-too-large · app · SKIPPED (listing_price_too_large: more than 2147483647 credits) — left as stored")
+    } finally {
+      est.split = before
+      warn.mockRestore()
+      log.mockRestore()
+    }
   })
 })
 
