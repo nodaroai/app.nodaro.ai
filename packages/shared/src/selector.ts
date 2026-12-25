@@ -109,13 +109,29 @@ export function resolveIndex(
 }
 
 /**
+ * The step a range selector walks by, read the same way by every reader (the
+ * walk, the indices it picks, its label, whether it is the default, and the
+ * estimate's count of what it keeps): a whole number of positions. A number
+ * as it is and a numeric string as its number (an API or MCP client may write
+ * `"2"`), each rounded toward zero; 0, a missing step, or anything that is
+ * not a finite number walks every item (1).
+ */
+export function selectorRangeStep(step: unknown): number {
+  const n = typeof step === "number" ? step : typeof step === "string" && step.trim() !== "" ? Number(step) : Number.NaN
+  const whole = Number.isFinite(n) ? Math.trunc(n) : 0
+  return whole === 0 ? 1 : whole
+}
+
+/**
  * Applies range and step slicing to a list of strings.
  *
  * `from` and `to` are 1-based index expressions (see `resolveIndex`).
- * `step` controls iteration direction and stride:
+ * `step` controls iteration direction and stride, read by
+ * {@link selectorRangeStep} (a numeric string as its number, a fraction
+ * rounded toward zero):
  * - positive step: forward iteration (from must be <= to)
  * - negative step: reverse iteration (from must be >= to)
- * - step 0 is treated as step 1
+ * - step 0 (or no step, or one that is not a number) is treated as step 1
  *
  * Returns empty array if direction mismatches (e.g., from < to with negative step).
  */
@@ -129,7 +145,7 @@ export function applyRange(
 
   const fromIdx = resolveIndex(from ?? "1", list.length, "1")
   const toIdx = resolveIndex(to ?? "last", list.length, "last")
-  const effectiveStep = step === 0 || step === undefined ? 1 : step
+  const effectiveStep = selectorRangeStep(step)
 
   if (effectiveStep > 0 && fromIdx > toIdx) return []
   if (effectiveStep < 0 && fromIdx < toIdx) return []
@@ -209,7 +225,7 @@ function buildItemLabel(
 
   const from = rangeFrom ?? "1"
   const to = rangeTo ?? "last"
-  const step = rangeStep ?? 1
+  const step = selectorRangeStep(rangeStep)
   const isDefaultRange = from === "1" && to === "last"
   const isDefaultStep = step === 1
   if (isDefaultRange && isDefaultStep) return undefined
@@ -238,6 +254,17 @@ export function parseListExpression(
 ): { ok: true } | { ok: false; error: string } {
   const result = parseListTerms(expr.trim())
   return result.ok ? { ok: true } : { ok: false, error: result.error }
+}
+
+/**
+ * A list expression's terms in order, as {@link resolveListExpression} walks
+ * them — to count what it keeps without building the list. Undefined when the
+ * expression is malformed (the walk then keeps every item); none for an empty
+ * one (every item too).
+ */
+export function listExpressionTerms(expr: string): readonly SelectorListTerm[] | undefined {
+  const result = parseListTerms(expr.trim())
+  return result.ok ? result.terms : undefined
 }
 
 /** Internal: validates a single index token ("1", "last", "last-3"). */
@@ -414,9 +441,7 @@ function canonicalRange(
 ): CanonicalRange {
   const from = ((edgeData?.rangeFrom ?? "").trim() || "1")
   const to = ((edgeData?.rangeTo ?? "").trim() || "last")
-  const rawStep = edgeData?.rangeStep
-  const step = rawStep === undefined || rawStep === 0 ? 1 : rawStep
-  return { from, to, step }
+  return { from, to, step: selectorRangeStep(edgeData?.rangeStep) }
 }
 
 
@@ -533,9 +558,16 @@ function buildRangeSelectionPhrase(r: CanonicalRange): SelectionPhrase {
   return { kind: "items", text }
 }
 
-type ListTerm =
-  | { kind: "index"; token: string }
-  | { kind: "range"; from: string; to: string; step: number }
+/**
+ * One term of a list expression, as {@link parseListExpression} reads it: an
+ * index token (`"2"`, `"last"`, `"last-1"`), or a range of two tokens walked
+ * by a whole step (never 0).
+ */
+export type SelectorListTerm =
+  | { readonly kind: "index"; readonly token: string }
+  | { readonly kind: "range"; readonly from: string; readonly to: string; readonly step: number }
+
+type ListTerm = SelectorListTerm
 
 type ParseResult =
   | { ok: true; terms: ListTerm[] }
@@ -694,7 +726,7 @@ export function applyRangeIndices(
   if (length === 0) return []
   const fromIdx = resolveIndex(from ?? "1", length, "1")
   const toIdx = resolveIndex(to ?? "last", length, "last")
-  const effectiveStep = step === 0 || step === undefined ? 1 : step
+  const effectiveStep = selectorRangeStep(step)
   if (effectiveStep > 0 && fromIdx > toIdx) return []
   if (effectiveStep < 0 && fromIdx < toIdx) return []
   const result: number[] = []

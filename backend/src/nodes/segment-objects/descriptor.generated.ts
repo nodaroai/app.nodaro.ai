@@ -49,7 +49,9 @@ export const descriptor = {
         "label": "Objects",
         "kind": "image",
         "from": "generatedObjectUrls",
-        "list": true
+        "list": true,
+        "listRule": "object-segment-cutouts",
+        "listLimit": 6
       }
     ]
   },

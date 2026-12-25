@@ -55,7 +55,9 @@ export {
   migrateEdgeOutputMode,
   resolveListExpression,
   parseListExpression,
+  listExpressionTerms,
   selectListItems,
+  selectorRangeStep,
   describeEdgeBehavior,
   isDefaultSelectorConfig,
   runSelector,
@@ -74,6 +76,7 @@ export type {
   SelectorConfig,
   SelectorPredicateOp,
   SelectorResult,
+  SelectorListTerm,
 } from "../selector.js"
 export { REPEATABLE_NODE_TYPES, REPEAT_PLACEHOLDER, PROVIDER_PLACEHOLDER_PREFIX, encodeProviderItem, decodeProviderItem, getEffectiveRepeatCount, getEffectiveProviders, expandItemsWithRepeat } from "../repeat-types.js"
 export {

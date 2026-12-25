@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { segmentObjectsNamesOfJobInput, shownObjects } from "../node"
+import { segmentObjectsNamesOfJobInput, segmentObjectsReturnedOfJobOutput, shownObjects } from "../node"
 
 /**
  * A take's cutouts are labelled with the names THAT take was made with — read
@@ -38,6 +38,29 @@ describe("Segment Objects cutout labels follow the take", () => {
       { url: "u1", name: undefined },
       { url: "u2", name: undefined },
     ])
+  })
+
+  it("the model returned more cutouts than names and the take kept the first ones: numbered, as the Library files them", () => {
+    // Two names, four cutouts returned, two kept: nothing says which two are the named ones.
+    const data = { generatedResults: [take(["u1", "u2"])], activeResultIndex: 0 }
+    expect(shownObjects(data, ["the mug", "the laptop"], 4).every((o) => o.name === undefined)).toBe(true)
+    // One cutout per name returned: labelled.
+    expect(shownObjects(data, ["the mug", "the laptop"], 2).map((o) => o.name)).toEqual(["the mug", "the laptop"])
+    // A job from before the count was recorded: labelled when it shows one cutout per name, as before.
+    expect(shownObjects(data, ["the mug", "the laptop"], undefined).map((o) => o.name)).toEqual(["the mug", "the laptop"])
+  })
+
+  it("one cutout per name returned but one not saved: numbered (which one was lost is not known)", () => {
+    const data = { generatedResults: [take(["u1", "u2"])], activeResultIndex: 0 }
+    expect(shownObjects(data, ["the mug", "the laptop", "the lamp"], 3).every((o) => o.name === undefined)).toBe(true)
+  })
+
+  it("the returned count comes from the job's recorded output; absent on an older job", () => {
+    expect(segmentObjectsReturnedOfJobOutput({ objectsReturned: 4 })).toBe(4)
+    expect(segmentObjectsReturnedOfJobOutput({ objectsReturned: 0 })).toBe(0)
+    expect(segmentObjectsReturnedOfJobOutput({})).toBeUndefined()
+    expect(segmentObjectsReturnedOfJobOutput({ objectsReturned: "4" })).toBeUndefined()
+    expect(segmentObjectsReturnedOfJobOutput({ objectsReturned: 2.5 })).toBeUndefined()
   })
 
   it("the names come from the job's recorded input, as the run normalized them; a marked picture alone has none", () => {

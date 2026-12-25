@@ -63,6 +63,7 @@ vi.mock("@/lib/node-registry.js", () => ({
 }))
 
 import { publishedAppsRoutes } from "../published-apps.js"
+import { ListingPriceTooLargeError } from "../../lib/listing-price-limit.js"
 import { workflowTemplatesRoutes } from "../workflow-templates.js"
 import { supabase } from "../../lib/supabase.js"
 import {
@@ -337,6 +338,99 @@ describe("a publish whose graph holds an unpriced metered LLM model", () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error).toMatchObject({ reason: "llm_model_unpriced" })
     expect(writes.filter((w) => w.table === "published_apps")).toEqual([])
+  })
+})
+
+// A listing past what a listed price can be stored at (the integer columns) is refused before anything is
+// written, worded as the unpriced model's refusal (decided 2026-12-24) — never a database error and a 500.
+describe("a publish whose listed price is more than a price can be", () => {
+  const tooLarge = () => new ListingPriceTooLargeError()
+  const componentBody = {
+    workflowId: WORKFLOW_ID,
+    name: "Cut part",
+    publishType: "component",
+    componentMetadata: { inputs: [], outputs: [{ id: "tail", name: "Picture", type: "image", required: true, mediaPreview: true, fieldKey: "imageUrl" }], exposedSettings: [] },
+  }
+
+  // A component never holds a Preview render (that refusal comes first): its render is at Final.
+  const finalRender = { ...WORKFLOW, nodes: NODES.map((n) => (n.id === "cut" ? { ...n, data: { quality: "final" } } : n)) }
+
+  it.each([
+    ["an app", "/v1/apps/publish", "published_apps", { workflowId: WORKFLOW_ID, name: "Cut" }, WORKFLOW],
+    ["a component", "/v1/apps/publish", "published_apps", componentBody, finalRender],
+    ["a template", "/v1/templates/publish", "workflow_templates", { workflowId: WORKFLOW_ID, name: "Cut" }, WORKFLOW],
+  ])("%s answers 400 listing_price_too_large and stores nothing", async (_what, url, table, payload, workflow) => {
+    serve({ workflows: workflow })
+    estimates.listing.mockRejectedValue(tooLarge())
+    const res = await app.inject({ method: "POST", url, headers: { "x-user-id": OWNER }, payload })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toEqual({
+      code: "validation_error",
+      reason: "listing_price_too_large",
+      maxCredits: 2_147_483_647,
+      message: tooLarge().message,
+    })
+    expect(res.json().error.message).toMatch(/more than 2,147,483,647 credits/)
+    expect(writes.find((w) => w.table === table && w.op === "insert")).toBeUndefined()
+  })
+
+  it("a REPUBLISH refused for it writes nothing: the live version is not retired", async () => {
+    serve({
+      workflows: WORKFLOW,
+      published_apps: { id: APP_ID, version: 3, slug: "cut-app-abc123", is_listed: true, monetization_enabled: false, monetization_flat_fee: 0, monetization_percent: 0 },
+    })
+    estimates.listing.mockRejectedValue(tooLarge())
+    const res = await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBe(400)
+    expect(writes).toEqual([])
+  })
+
+  // The estimate fits; the creator's fee (up to 500 % on top) lifts the stored price past the limit.
+  const HALF_BILLION = 500_000_000
+  const monetizedLive = { id: APP_ID, version: 3, slug: "cut-app-abc123", is_listed: true, monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 500 }
+
+  it("a monetized REPUBLISH whose fee lifts the price past the limit answers 400 and writes nothing: the live version is not retired", async () => {
+    serve({ workflows: WORKFLOW, published_apps: monetizedLive })
+    estimates.listing.mockResolvedValue({ preview: HALF_BILLION, final: 0, previewPerMinute: 0, finalPerMinute: 0 })
+    const res = await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toMatchObject({ code: "validation_error", reason: "listing_price_too_large", maxCredits: 2_147_483_647 })
+    expect(writes).toEqual([])
+  })
+
+  it("the same republish under the fee that fits is stored as before", async () => {
+    serve({ workflows: WORKFLOW, published_apps: { ...monetizedLive, monetization_percent: 300 } })
+    estimates.listing.mockResolvedValue({ preview: HALF_BILLION, final: 0, previewPerMinute: 0, finalPerMinute: 0 })
+    const res = await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBeLessThan(300)
+    expect(insertInto("published_apps").estimated_credits).toBe(4 * HALF_BILLION)
+  })
+
+  it("a fee change that lifts the stored price past the limit answers 400 and writes nothing", async () => {
+    serve({
+      published_apps: {
+        id: APP_ID,
+        creator_id: OWNER,
+        base_estimated_credits: HALF_BILLION,
+        estimated_credits: HALF_BILLION,
+        monetization_enabled: false,
+        monetization_flat_fee: 0,
+        monetization_percent: 0,
+        slug: "cut-app-abc123",
+        workflow_id: WORKFLOW_ID,
+      },
+    })
+    const res = await app.inject({ method: "PATCH", url: `/v1/apps/${APP_ID}`, headers: { "x-user-id": OWNER }, payload: { monetizationEnabled: true, monetizationPercent: 500 } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toMatchObject({ reason: "listing_price_too_large" })
+    expect(writes).toEqual([])
+  })
+
+  it("a flat fee past what its column holds is refused by the schema", async () => {
+    serve({ published_apps: { id: APP_ID, creator_id: OWNER, base_estimated_credits: 10, estimated_credits: 10, monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 0, slug: "cut-app-abc123", workflow_id: WORKFLOW_ID } })
+    const res = await app.inject({ method: "PATCH", url: `/v1/apps/${APP_ID}`, headers: { "x-user-id": OWNER }, payload: { monetizationFlatFee: 2_147_483_648 } })
+    expect(res.statusCode).toBe(400)
+    expect(writes).toEqual([])
   })
 })
 

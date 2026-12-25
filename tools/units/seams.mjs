@@ -131,8 +131,10 @@ export const DATA_FILES = [
   { id: "use-case-rows", out: "packages/render-rules/src/unit-use-cases.generated.ts", live: true },
   // Each unit's list outputs as the run estimate counts an Each wire from one
   // (@nodaro/render-rules node-fan-out.ts): the field holding the list a run
-  // made and, when declared (listMax), the most items a run makes — counted
-  // before a first run. Private package, never published.
+  // made and, when declared, the unit's own run rule that says how many items
+  // a run makes (listRule, a key of UNIT_LIST_RULES) — counted before a first
+  // run, never above the most one run can make (listLimit). Private package,
+  // never published.
   { id: "list-outputs", out: "packages/render-rules/src/unit-list-outputs.generated.ts", live: true },
 ]
 

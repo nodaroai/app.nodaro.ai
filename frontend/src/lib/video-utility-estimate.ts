@@ -36,7 +36,7 @@ import {
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { unitQuoteCredits, unitQuoteIdFor } from "@/lib/unit-quote"
 import { maskCompositeUnits } from "@nodaro/shared/media"
-import { combineVideosRunFields, fanInClipCount, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, loopVideoRunFields, maskCompositeLeadSec, measuredWireLengthSec, runWireFps, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, dubbingQuotedMinutes, dubbingSourceHandle, VIDEO_UTILITY_READING, trimVideoRunFields, videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo, videoUtilityUnitsOf, type MeasuredInputStepType, type MeasuredWireLengthOptions, type VideoUtilityStepType, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId } from "@nodaro/render-rules"
+import { combineVideosRunFields, fanInClipCount, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, loopVideoRunFields, maskCompositeLeadSec, measuredWireLengthSec, runWireFps, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, dubbingQuotedMinutes, dubbingSourceHandle, VIDEO_UTILITY_READING, trimVideoRunFields, videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type MeasuredInputStepType, type MeasuredWireLengthOptions, type VideoUtilityStepType, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId } from "@nodaro/render-rules"
 import { applyDefaultVideoSelection, NODARO_VIDEO_UPSCALE_PROVIDER, type TopazVideoResolution } from "@nodaro/shared/models"
 import { drivingAudioQuoteId, isDrivingAudioLipSyncProvider, takesDrivingAudio } from "@nodaro/shared/credits"
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
@@ -44,7 +44,7 @@ import { withWiredSettings } from "@nodaro/shared/nodes"
 import { aiAvatarAudioSourceId, aiAvatarPlaysAudio, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuotedAudioSec, NEMOTRON_WIRE_READ_OPTIONS, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleDecidedMode, NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID, nodaroVideoUpscaleRefusesLength, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, type TopazWiredSource } from "@nodaro/render-rules"
 import { readPlan } from "@/lib/apply-edl-estimate"
 import { isModelModeUnavailable, servedUgcClipCeilingSec } from "@/lib/surface-availability"
-import { getCombineUpstreamDurations, getUpstreamDuration, type WireDurationReader } from "@/lib/upstream-duration"
+import { getCombineUpstreamClipRuns, getUpstreamDuration, type WireDurationReader } from "@/lib/upstream-duration"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /**
@@ -343,15 +343,14 @@ export function estimateVideoUtilityBaseCredits(
         [getUpstreamDuration(node.id, nodes, edges, fpsOf)],
       ))
     case "combine-videos": {
-      // One length per clip it receives: a Bundle from a fanned-out source hands it every run's clip
-      // (`fanInClipCount`, the count the server's estimate reads).
-      const clipsOf = (e: WorkflowEdge) => fanInClipCount(e, nodes, edges, rerunIds)
-      return credits(videoUtilityUnitsOf(
+      // Each wire's clips, counted: a Bundle from a fanned-out source hands it every run's clip
+      // (`fanInClipCount`, the count the server's estimate reads), priced per wire, never clip by clip.
+      const wireFanInCount = (e: WorkflowEdge) => fanInClipCount(e, nodes, edges, rerunIds)
+      return credits(videoUtilityUnitsOfRuns(
         node.type,
         // The fields the workflow run prices by, with its defaults — never per-join `transitions` it does not send.
         combineVideosRunFields(data),
-        getCombineUpstreamDurations(node, nodes, edges, durationOf, clipsOf),
-        getCombineUpstreamDurations(node, nodes, edges, fpsOf, clipsOf),
+        getCombineUpstreamClipRuns(node, edges, durationOf, fpsOf, wireFanInCount),
       ))
     }
     case "assemble-narrated-video": {

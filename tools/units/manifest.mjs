@@ -3,7 +3,7 @@
 // and gen:skills (backend/scripts/lib/gen-skills/parse-node-definitions.ts)
 // both read units through it, so they can never disagree about what a unit
 // is. Built-ins only: the tools self-test job runs it without npm install.
-// @reads frontend/src/nodes/** backend/src/nodes/** tools/units/legacy-nodes.json tools/units/reserved-credit-ids.json frontend/src/lib/node-families.ts docs/nodes/README.md frontend/src/lib/node-options.tsx frontend/src/lib/*macro*.ts backend/src/ee/billing/credits.ts packages/render-rules/src/use-case-specs.ts packages/shared/src/preview-gate.ts packages/render-rules/src/render-final-set.ts
+// @reads frontend/src/nodes/** backend/src/nodes/** tools/units/legacy-nodes.json tools/units/reserved-credit-ids.json frontend/src/lib/node-families.ts docs/nodes/README.md frontend/src/lib/node-options.tsx frontend/src/lib/*macro*.ts backend/src/ee/billing/credits.ts packages/render-rules/src/use-case-specs.ts packages/render-rules/src/unit-list-rules.ts packages/shared/src/preview-gate.ts packages/render-rules/src/render-final-set.ts
 //
 // A unit is one node type, named by its type id. Its manifest,
 // frontend/src/nodes/<type>/unit.json, is the source of truth; the backend
@@ -26,6 +26,17 @@ const MEDIA_KINDS = ["audio", "video", "image"]
 // backend/src/nodes/<type>/price.ee.ts (Enterprise License), prompt content in
 // @nodaro/prompts. A key that names a price is refused anywhere in the manifest.
 const PRICE_KEY = /credit|price|cost/i
+/** The rules a list output is sized by before a first run (handles.outputs[].listRule names a key). */
+export const UNIT_LIST_RULES_FILE = "packages/render-rules/src/unit-list-rules.ts"
+
+/** The keys of UNIT_LIST_RULES, read as text: its `  "<key>": <rule>,` lines. */
+export function unitListRulesFrom(source) {
+  const start = source.indexOf("export const UNIT_LIST_RULES")
+  if (start < 0) return new Set()
+  const end = source.indexOf("} as const", start)
+  const body = source.slice(start, end < 0 ? undefined : end)
+  return new Set([...body.matchAll(/^ {2}"([a-z][a-z0-9-]*)": /gm)].map((m) => m[1]))
+}
 const PROMPT_KEY = /prompt|doctrine|instruction/i
 const LANE_PREFIX = "lane:"
 /** The concurrency-lane capabilities (tools/units/capabilities.mjs): a worker unit carries exactly one. */
@@ -228,6 +239,7 @@ export function repoContext(root) {
     }),
     optionTypes: optionTypesFrom(text("frontend/src/lib/node-options.tsx")),
     useCaseBuilders: useCaseBuildersFrom(text(USE_CASE_SPECS_FILE)),
+    unitListRules: unitListRulesFrom(text(UNIT_LIST_RULES_FILE)),
     // The field names an app field may not take (the label, the field mappings, what the override merge deletes).
     // Throws when a list file is absent: a real repo always has them.
     reservedAppFields: reservedAppFieldsFrom((p) => (existsSync(path.join(root, p)) ? readFileSync(path.join(root, p), "utf8") : null)),
@@ -300,10 +312,24 @@ function checkHandles(h, errors) {
             if (handle.runtimeTyped !== undefined) errors.push(`${at}.list: a list output's medium is its kind, never decided at run time — remove runtimeTyped`)
           }
         }
-        // The most items one run makes on a list output: a defaultData number the run estimate counts before a first run.
-        if (handle.listMax !== undefined) {
-          if (handle.list !== true) errors.push(`${at}.listMax: only on a list output (list: true)`)
-          if (!isNonEmptyString(handle.listMax)) errors.push(`${at}.listMax must name a node-data field`)
+        // How many items one run makes on a list output, before a first run: the unit's own run rule
+        // (decided 2026-12-24), named by its key in UNIT_LIST_RULES — the same reading of the node's settings
+        // the run makes, so the estimate never reads a field its own way (validateUnit checks the key exists).
+        if (handle.listRule !== undefined) {
+          if (handle.list !== true) errors.push(`${at}.listRule: only on a list output (list: true)`)
+          if (!isNonEmptyString(handle.listRule)) errors.push(`${at}.listRule must name a rule of UNIT_LIST_RULES (${UNIT_LIST_RULES_FILE})`)
+        }
+        // The old field readings: a list sized by a field read its own way could quote what the run never makes.
+        for (const gone of ["listMax", "listCount"]) {
+          if (handle[gone] !== undefined) errors.push(`${at}.${gone}: no longer read — name the unit's own run rule with listRule (a key of UNIT_LIST_RULES in ${UNIT_LIST_RULES_FILE})`)
+        }
+        // The most items one run can make on a list output — what the run itself accepts (decided 2026-12-24).
+        // The rule's count is never quoted above it, so no setting quotes more than can run; a rule needs it.
+        if (handle.listLimit !== undefined) {
+          if (handle.list !== true) errors.push(`${at}.listLimit: only on a list output (list: true)`)
+          if (!Number.isInteger(handle.listLimit) || handle.listLimit < 1) errors.push(`${at}.listLimit must be a whole number of items, at least 1 (the most one run makes, as the run accepts)`)
+        } else if (handle.list === true && handle.listRule !== undefined) {
+          errors.push(`${at}: a list output sized by its run rule (listRule) states listLimit, the most items one run can make, so no setting quotes more than can run`)
         }
         // A JSON output whose entries line up one for one with a list output's
         // items: after a run once per upstream item both hand on every row's,
@@ -559,11 +585,10 @@ export function validateUnit(unit, ctx, knownTypes, unitFamilies = new Map()) {
   checkHandles(m.handles, errors)
   if (!isObject(m.defaultData)) errors.push("defaultData must be an object")
   else {
-    // A list output's listMax names a defaultData field holding a whole number of items, at least 1.
+    // A list output's listRule names a rule that exists (a key of UNIT_LIST_RULES).
     for (const [i, h] of (Array.isArray(m.handles?.outputs) ? m.handles.outputs : []).entries()) {
-      if (!isObject(h) || h.list !== true || typeof h.listMax !== "string" || !h.listMax) continue
-      const v = m.defaultData[h.listMax]
-      if (!Number.isInteger(v) || v < 1) errors.push(`handles.outputs[${i}].listMax: defaultData.${h.listMax} must be a whole number of items, at least 1 (the most a run makes, counted before a first run)`)
+      if (!isObject(h) || h.list !== true || !isNonEmptyString(h.listRule) || !ctx.unitListRules) continue
+      if (!ctx.unitListRules.has(h.listRule)) errors.push(`handles.outputs[${i}].listRule "${h.listRule}" is not a rule of UNIT_LIST_RULES in ${UNIT_LIST_RULES_FILE} — write the rule there first`)
     }
     for (const [k, v] of Object.entries(m.defaultData)) {
       if (PROMPT_KEY.test(k) && typeof v === "string" && v !== "") errors.push(`defaultData.${k}: no prompt text in a manifest — prompt content belongs in @nodaro/prompts`)

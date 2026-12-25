@@ -513,7 +513,7 @@ as its run would be ([A model with no price yet](#a-model-with-no-price-yet-llm_
 estimate failed at the saved settings or for a choice the app's user can make — is
 never listed as free: it is refused `503 { "error": { "code": "ugc_listing_unpriced", "reason": "ugc_listing_unpriced", "choice", "message" } }`
 (`reason`, as the unpriced-model refusal carries its own), where `choice` names it (`"a choice its users can make (Hebrew, 60 s)"`;
-`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A preview picked automatically for an app or a
+`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A publish whose listed price, the creator's fee included, would be more than 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be (a graph whose nodes run billions of times: a List fanned out through chained splits, say), is refused `400 validation_error` with `reason: "listing_price_too_large"` and `maxCredits`, as the unpriced-model refusal is worded, and nothing is written; so is a fee change that would lift an app's stored price past it, and a flat fee is at most that many credits. The run estimate still answers its figure. A preview picked automatically for an app or a
 template is read from what ships, so it is never one of those renders (a
 template that includes its run starts from that run's captioned video), nor
 the author's photo or anything on its path. A

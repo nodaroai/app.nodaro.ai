@@ -7,7 +7,7 @@ import {
 } from "../selector.js"
 import { parseListExpression } from "../selector"
 import { resolveListExpression } from "../selector"
-import { selectListItems } from "../selector"
+import { applyRangeIndices, isDefaultSelectorConfig, listExpressionTerms, selectListItems, selectorRangeStep, type SelectorFields } from "../selector"
 
 // ---------------------------------------------------------------------------
 // resolveIndex
@@ -1147,5 +1147,62 @@ describe("resolveSelectorRefs", () => {
       variables,
     )
     expect(out.namedKeyValue).toBe("knight-v2")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// selectorRangeStep — the one reading of a range's step
+// ---------------------------------------------------------------------------
+
+describe("selectorRangeStep", () => {
+  it("a whole number as it is, a numeric string as its number, a fraction toward zero; 0, none or not a number walks every item", () => {
+    const table: Array<[unknown, number]> = [
+      [undefined, 1], [null, 1], [0, 1], [1, 1], [2, 2], [-1, -1], [-3, -3],
+      ["2", 2], [" 3 ", 3], ["-2", -2], ["0", 1], ["", 1], ["  ", 1], ["abc", 1], ["1e1", 10],
+      [2.9, 2], [-2.9, -2], [0.5, 1], [-0.5, 1], [Number.NaN, 1], [Number.POSITIVE_INFINITY, 1], [Number.NEGATIVE_INFINITY, 1],
+      [true, 1], [[2], 1], [{}, 1],
+    ]
+    for (const [step, expected] of table) expect(selectorRangeStep(step), JSON.stringify(step)).toBe(expected)
+  })
+
+  it("every reader walks a string step as its number: the items, their indices, the label and the default check agree", () => {
+    const items = ["a", "b", "c", "d", "e", "f"]
+    const asString = { rangeFrom: "1", rangeTo: "last", rangeStep: "2" as unknown as number }
+    expect(applyRange(items, "1", "last", "2" as unknown as number)).toEqual(["a", "c", "e"])
+    expect(applyRangeIndices(items.length, "1", "last", "2" as unknown as number)).toEqual([0, 2, 4])
+    expect(selectListItems(items, asString)).toEqual(["a", "c", "e"])
+    expect(buildRangeLabel("each", "1", "last", "2" as unknown as number)).toBe(buildRangeLabel("each", "1", "last", 2))
+    expect(isDefaultSelectorConfig(asString)).toBe(false)
+    expect(isDefaultSelectorConfig({ rangeFrom: "1", rangeTo: "last", rangeStep: "1" as unknown as number })).toBe(true)
+  })
+
+  it("a step a JSON write can leave (null) walks every item, and never hangs walking backward", () => {
+    const items = ["a", "b", "c"]
+    const nullStep = null as unknown as number
+    expect(applyRange(items, "last", "1", nullStep)).toEqual([])
+    expect(applyRange(items, "1", "last", nullStep)).toEqual(["a", "b", "c"])
+    expect(applyRangeIndices(items.length, "last", "1", nullStep)).toEqual([])
+    // A one-item range (from = to) used to loop without end too: its item.
+    expect(applyRange(items, "2", "2", nullStep)).toEqual(["b"])
+    expect(applyRangeIndices(items.length, "2", "2", nullStep)).toEqual([1])
+  })
+
+  it("a fractional step is read whole (2.5 as 2): never a position between items", () => {
+    const items = ["a", "b", "c", "d", "e"]
+    expect(applyRange(items, "1", "last", 2.5)).toEqual(["a", "c", "e"])
+    expect(applyRange(items, "1", "last", "2" as unknown as number)).toEqual(["a", "c", "e"])
+  })
+})
+
+describe("listExpressionTerms", () => {
+  it("a list expression's terms in order; none when empty; undefined when malformed", () => {
+    expect(listExpressionTerms("1, 3..last:2, last-1")).toEqual([
+      { kind: "index", token: "1" },
+      { kind: "range", from: "3", to: "last", step: 2 },
+      { kind: "index", token: "last-1" },
+    ])
+    expect(listExpressionTerms("  ")).toEqual([])
+    expect(listExpressionTerms("1,,2")).toBeUndefined()
+    expect(listExpressionTerms("bogus")).toBeUndefined()
   })
 })

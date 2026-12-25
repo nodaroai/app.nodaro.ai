@@ -35,7 +35,7 @@ The node runs on Nano Banana 3 Segment and is charged for each cutout it returns
 
 Wire a list of pictures into **Image** and the node runs once per picture; each run is its own take, and **Objects** hands on every picture's cutouts, picture by picture.
 
-Before the first run, the run estimate counts an Each wire from **Objects** as one run of the next node; after a run, it counts the cutouts the run made.
+Before the first run, the run estimate counts an Each wire from **Objects** as one run of the next node per object named (never more than 6, the most one run takes), times the pictures when the node runs once per picture: three names quote three upscales. With no names (a marked image alone says what to cut), it counts 6 runs of the next node: the most cutouts one run returns, and the cutouts the node itself is held for. After a run, it counts the cutouts the run made, whatever the names say. The price of a published app, template or component built on the workflow counts the same way.
 
 ## Configuration
 
@@ -50,7 +50,7 @@ Before the first run, the run estimate counts an Each wire from **Objects** as o
 
 A run needs at least one name or a marked image. It is refused before any credits are held when it has neither, more than 6 names, an empty name, a name longer than 200 characters, or extra instructions longer than 500 characters; the node shows the problem under the names, and in a workflow run the node fails with the same message. A **Marked image** that is wired to a node that made no picture also refuses the run, rather than running without it.
 
-When the model returns exactly one cutout per name, the cutouts after the first are filed in your Library under their objects' names. When it returns a different number (with a marked image alone, when it could not find one of the objects, or when it found more), they are filed unnamed. The node labels each cutout it shows with its object's name when it shows one cutout per name, and numbers them otherwise. The names are the ones the run that made the take was given: names you change afterwards label the next run, not the takes already made.
+When the model returns exactly one cutout per name, the cutouts after the first are filed in your Library under their objects' names. When it returns a different number (with a marked image alone, when it could not find one of the objects, or when it found more), they are filed unnamed. The node labels each cutout it shows with its object's name only when the model returned exactly one cutout per name and every one was saved, and numbers them otherwise: when one of them could not be saved, the node numbers the cutouts it shows while the Library still files the saved ones under their names. The names are the ones the run that made the take was given: names you change afterwards label the next run, not the takes already made.
 
 ### In a published app
 
@@ -81,4 +81,4 @@ Every cutout is filed in your Library. The first is filed as the run's own image
 
 `POST /v1/quote` prices the same body without running it: the hold, with a note that the run settles to the cutouts it returns.
 
-The finished job's `output_data.imageUrl` is the first cutout, `output_data.objects` every cutout saved, in order (the first included), and `output_data.objectsNotSaved` the number the model returned that could not be saved (0 when every one was saved). See [API Integration](../../api-integration.md) and the [SDK Reference](../../sdk-reference.md) (`client.media.segmentObjects`). MCP: `segment_objects`. CLI: `nodaro media segment-objects`.
+The finished job's `output_data.imageUrl` is the first cutout, `output_data.objects` every cutout saved, in order (the first included), `output_data.objectsNotSaved` the number the model returned that could not be saved (0 when every one was saved), and `output_data.objectsReturned` how many cutouts the model returned, any past the cutouts the run was held for included (those are not kept); the cutouts are filed under their names only when it equals the number of names. See [API Integration](../../api-integration.md) and the [SDK Reference](../../sdk-reference.md) (`client.media.segmentObjects`). MCP: `segment_objects`. CLI: `nodaro media segment-objects`.

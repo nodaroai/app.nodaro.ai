@@ -4,6 +4,9 @@ import {
   estimateLoopVideoCredits,
   estimateTrimVideoCredits,
   estimateCombineVideosCredits,
+  estimateCombineVideosCreditsOfRuns,
+  type CombineVideosClipRun,
+  type CombineVideosEstimatorInput,
 } from "../credit-estimators/video-utils.js"
 import {
   estimateLoopTrimAddonCredits,
@@ -246,6 +249,53 @@ describe("estimateCombineVideosCredits", () => {
   it("uses default transitionDuration 0.5 when missing on a non-cut", () => {
     // [10, 10] fade, no transitionDuration → 20 - 0.5 = 19.5 → ceil(19.5/5)=4 units × 10 credits
     expect(estimateCombineVideosCredits({ transition: "fade" }, [10, 10])).toBe(40)
+  })
+})
+
+describe("estimateCombineVideosCreditsOfRuns", () => {
+  const expand = (runs: readonly CombineVideosClipRun[]) => runs.flatMap((r) => Array.from({ length: r.count }, () => r.sec))
+  const SETTINGS: CombineVideosEstimatorInput[] = [
+    {},
+    { transition: "cut" },
+    { transition: "fade", transitionDuration: 1 },
+    { transition: "fade", transitionDuration: 30 },
+    { trimStartFrames: 1, trimEndFrames: 2 },
+    { trimStartFrames: 12, trimEndFrames: 36, trimFramesPerSecond: 30 },
+    { transition: "fade", transitionDuration: 0.5, trimStartFrames: 1, trimEndFrames: 2, transitions: [{ index: 0, transition: "cut" }, { index: 2, transition: "dissolve", duration: 2 }, { index: 2, duration: 0.25 }, { index: 99, duration: 5 }] },
+  ]
+  const LAYOUTS: CombineVideosClipRun[][] = [
+    [],
+    [{ sec: 4, count: 1 }],
+    [{ sec: 4, count: 2 }],
+    [{ sec: 4, count: 3 }],
+    [{ sec: 6.2, count: 5 }],
+    [{ sec: undefined, count: 4 }],
+    [{ sec: 3, count: 1 }, { sec: 9, count: 4 }, { sec: 0.4, count: 2 }],
+    [{ sec: 12, count: 3 }, { sec: undefined, count: 1 }, { sec: 2.5, count: 6 }],
+    [{ sec: 1, count: 1 }, { sec: 1, count: 1 }, { sec: 20, count: 1 }],
+  ]
+
+  it("prices runs of clips exactly as every clip listed one by one", () => {
+    for (const data of SETTINGS) {
+      for (const runs of LAYOUTS) {
+        expect(estimateCombineVideosCreditsOfRuns(data, runs), `${JSON.stringify(data)} ${JSON.stringify(runs)}`).toBe(estimateCombineVideosCredits(data, expand(runs)))
+      }
+    }
+  })
+
+  it("a run that stands for very many clips costs the same to price as one clip, and prices finitely", () => {
+    const runs = [{ sec: 4, count: 192_119_202 }]
+    const started = performance.now()
+    const credits = estimateCombineVideosCreditsOfRuns({ transition: "fade", transitionDuration: 0.5, trimStartFrames: 1, trimEndFrames: 2 }, runs)
+    expect(performance.now() - started).toBeLessThan(50)
+    expect(Number.isFinite(credits)).toBe(true)
+    expect(credits).toBeGreaterThan(192_119_202)
+  })
+
+  it("a count that is not a whole number of at least 1 adds no clip; one past the largest exact integer counts as it", () => {
+    expect(estimateCombineVideosCreditsOfRuns({}, [{ sec: 4, count: 0 }, { sec: 4, count: Number.NaN }, { sec: 4, count: -2 }])).toBe(estimateCombineVideosCredits({}, []))
+    expect(estimateCombineVideosCreditsOfRuns({}, [{ sec: 4, count: 2.7 }])).toBe(estimateCombineVideosCredits({}, [4, 4]))
+    expect(Number.isFinite(estimateCombineVideosCreditsOfRuns({}, [{ sec: 4, count: Number.POSITIVE_INFINITY }]))).toBe(true)
   })
 })
 

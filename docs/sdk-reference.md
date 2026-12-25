@@ -775,7 +775,9 @@ A listing refused rather than priced reaches a raw REST call of a publish route
 (the SDK has no publish method) as `503 ugc_listing_unpriced` — a UGC video whose
 estimate failed for the saved settings or a choice the app's user can make — with
 `reason: "ugc_listing_unpriced"` and `choice`, as the unpriced-model refusal
-(`400 validation_error`, `reason: "llm_model_unpriced"`) carries its own `reason`;
+(`400 validation_error`, `reason: "llm_model_unpriced"`) carries its own `reason`,
+and as a listed price past 2,147,483,647 credits<!-- credits: n/a --> is refused (`400 validation_error`,
+`reason: "listing_price_too_large"`, with `maxCredits`);
 read through the SDK's error mapping it is a `NodaroError` with that `code` and
 `status` ([API integration](./api-integration.md)).
 

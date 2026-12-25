@@ -259,7 +259,7 @@ seams: a capability, an input kind (`ACCEPTS_KINDS`) or a category
 | the kept-length sets (`LENGTH_KEEPING_VIDEO_TYPES` / `EXACT_LENGTH_VIDEO_TYPES`, the `length:*` capabilities — the run estimates, the run's charge and, through them, the listing's `VIDEO_OUTPUT_LENGTH_RULES`) | `packages/render-rules/src/kept-length.ts` ∪ `unit-kept-lengths.generated.ts` |
 | the image typing sets (the server's `IMAGE_SOURCE_TYPES`; the editor's `IMAGE_SOURCE_TYPES` and `IMAGE_RESULT_TYPES`: every unit whose `contract.producer` is `image`) and the routing of a unit's image pip (as an Upload Image, both engines' `routedAs`) | `workflow-engine/execution-graph.ts` and `input-resolver.ts` (through `unit-descriptors.ts`); `lib/preview-node-types.ts`, `config-panels/results-gallery-media.ts` and `workflow-editor/node-input-resolver.ts` (through `unit-definitions.ts`) |
 | the list pips (`LIST_OUTPUT_HANDLES` / `isListOutputHandle`, read by `defaultEdgeOutputMode`: a wire leaving a list pip runs the next node once per item by default) | `packages/shared/src/producer-types.ts` ∪ `generated/unit-contracts.ts` `UNIT_LIST_PIPS` (each unit's `handles.outputs[].list`) |
-| the run estimate's count of an Each wire from a list pip (`baseFanOut`: the list the source holds when it is not re-run — after a run once per upstream item, every row's; before a first run, or when it re-runs, the most items a run makes — the `defaultData` field named by the output's `listMax`, as saved on the node, else its default — times the runs the source itself makes; with no `listMax`, the list held; and from the unit's media take pip, the batch it holds, or one run per run the source makes when it re-runs) | `packages/render-rules/src/node-fan-out.ts` reads the `list-outputs` data file `unit-list-outputs.generated.ts` (`UNIT_LIST_OUTPUTS`: type, pip, `from`, `max`, `take`) |
+| the run estimate's count of an Each wire from a list pip (`baseFanOut`: the list the source holds when it is not re-run — after a run once per upstream item, every row's; before a first run, or when it re-runs, the most items a run makes — the unit's own run rule named by the output's `listRule` (a key of `UNIT_LIST_RULES`, `packages/render-rules/src/unit-list-rules.ts`) over the node's saved settings, never above its `listLimit` (`unitListMost`) — times the runs the source itself makes; with no rule, the list held; and from the unit's media take pip, the batch it holds, or one run per run the source makes when it re-runs) | `packages/render-rules/src/node-fan-out.ts` reads the `list-outputs` data file `unit-list-outputs.generated.ts` (`UNIT_LIST_OUTPUTS`: type, pip, `from`, `rule`, `limit`, `take`) |
 | the editor's credit id of a unit priced by its settings (`UNIT_PRICE_IDS`, each unit's `price-id.ts`) | `frontend/src/lib/unit-price-ids.ts` (`unitCreditIdOf(type, data)`), read by `getModelIdentifier` (`config-panels/helpers.ts`) and `estimateNodeCredits` (`workflow-editor/types.ts`) |
 | a provider-lane worker's provider (its `provider:*` capability) | `backend/src/lib/concurrency-lanes/provider-of.ts`, through `providerOf` (`lib/unit-descriptors.ts`) |
 | a unit's `/v1/nodes` category (`registry.category`, projected as `registryCategory`) | `backend/src/lib/node-registry.ts` (`registryCategoryOf`, `lib/unit-compose.ts`) |
@@ -399,13 +399,25 @@ URLs) beside the media keys every media node writes; both engines are held to
   post makes each item a media item, and a UGC node's handle takes each item
   on that handle (the last is its value). The list operators read every item
   (`collectItemsForEdge`); a look pip lists its own JSON entries, never the
-  take batch. `listMax` (optional, list outputs only) names a
-  `defaultData` field holding the most items one run makes (a whole number,
-  at least 1): the run estimate counts an Each wire from the pip at that
-  before a first run — times the runs the source itself makes, when it runs
-  once per upstream item — and the list held after one (`list-outputs` data
-  file, `UNIT_LIST_OUTPUTS`, read by `node-fan-out.ts`). Without it an unrun
-  list pip quotes one run. A list output may also report how many items its run
+  take batch. `listRule` (optional, list outputs only) names the unit's own
+  run rule that says how many items one run makes, given the node's
+  settings: a key of `UNIT_LIST_RULES` (`packages/render-rules/src/unit-list-rules.ts`,
+  keyed by the rule's name, never a node type), the same function the run
+  reads its settings with (Split into Layers' layers delivered; Segment
+  Objects' cutouts held — one per object named, the most a run makes when a
+  marked copy alone says what to cut). The run estimate counts an Each wire
+  from the pip at that before a first run — times the runs the source itself
+  makes, when it runs once per upstream item — and the list held after one
+  (`list-outputs` data file, `UNIT_LIST_OUTPUTS`, read by `node-fan-out.ts`
+  `unitListMost`), so a hostile or mistyped setting is counted exactly as the
+  run counts it (decided 2026-12-24). A rule needs `listLimit`: the most items
+  one run can make, as the run itself accepts (Segment Objects' 6 objects,
+  Split into Layers' 99 layers), which the count is never quoted above. The
+  validator refuses a rule key the file does not have, and the old field
+  readings (`listMax`, `listCount`). The count is arithmetic
+  (`selectedFanOutCount`), never a list built item by item. Without a rule an
+  unrun list pip quotes one run. A
+  list output may also report how many items its run
   made but could not store: the job's `output_data["<id>NotSaved"]` (a whole
   number, 0 when it stored every one) — on the server's node output as
   `unitListsNotSaved` (by output id), landed on the node and the take as
@@ -833,7 +845,8 @@ which the two engines' parity tests read.)
 | `handles.outputs[].from` (use-case) | absent: the use-case reader (`use-case-io.ts` in the editor, `use-case-output.ts` on the server) reads a use-case node's outputs, never `from`. |
 | `handles.outputs[].runtimeTyped: true` | only on an audio/video/image output with `contract.producer: "dynamic"`: the pip's kind is decided at run time, so it gets no `HANDLE_OUTPUT_TYPES` row. |
 | `handles.outputs[].list: true` | the output carries one run's LIST of files (`LIST_OUTPUT_KINDS`: an image, video or audio output) with a `from`, never `runtimeTyped`; a side output of the media take, which is the unit's first output ("A worker unit's media take and its side outputs"). gen:units writes its `UNIT_LIST_PIPS` row (`@nodaro/shared`, a published row: type id and pip ids) and its `UNIT_LIST_OUTPUTS` row (`@nodaro/render-rules`, private: the run estimate's count). |
-| `handles.outputs[].listMax: "<field>"` | only on a list output: the `defaultData` field (a whole number, at least 1) holding the most items one run makes — what the run estimate counts an Each wire from the pip at before a first run. |
+| `handles.outputs[].listRule: "<key>"` | only on a list output: the unit's own run rule that says how many items one run makes, given the node's settings — a key of `UNIT_LIST_RULES` (`packages/render-rules/src/unit-list-rules.ts`). What the run estimate counts an Each wire from the pip at before a first run. |
+| `handles.outputs[].listLimit: <n>` | only on a list output, required with `listRule`: the most items one run can make (a whole number, at least 1), as the run itself accepts. The rule's count is never quoted above it. |
 | `handles.outputs[].alignedWith: "<list output id>"` | only on a `look` output, naming a list output (`list: true`) of the same unit, never on a use-case node: its entries line up with that list's items one for one. After a run once per upstream item both hand on every row's, row by row, and each entry carries its row (`row`) — "A worker unit's media take and its side outputs" (`json-output-rules.mjs`). |
 | `registry.category` | the `/v1/nodes` category (`SERVER_CATEGORIES`) of a unit whose own category the server does not share; refused when it does. |
 | `picker.alsoOnTabs` | picker tabs (other than its family's own) that also list the node (`TAB_SUPERSET`). |

@@ -92,7 +92,10 @@ async function firstStoreRefundable(finalize: Promise<FinalizeOutcome>): Promise
  * stored is dropped and the run completes with the rest, charged for the
  * cutouts really stored, never above the hold. `objects` lists every stored
  * cutout in order, the first (the run's own image) included;
- * `objectsNotSaved` counts the ones dropped.
+ * `objectsNotSaved` counts the ones dropped; `objectsReturned` is how many the
+ * model returned, before the extras past the hold are dropped — what the
+ * Library's names were judged on (one cutout per name), recorded so a reader
+ * never takes the count from the names when the model returned another number.
  */
 export async function deliverSegmentObjects(d: SegmentObjectsDelivery): Promise<FinalizeOutcome> {
   const settings = d.settings
@@ -122,6 +125,7 @@ export async function deliverSegmentObjects(d: SegmentObjectsDelivery): Promise<
     extraOutputData: (stored, dropped, firstUrl) => ({
       objects: [firstUrl, ...(stored.objects ?? [])],
       objectsNotSaved: (dropped.objects ?? []).length,
+      objectsReturned: d.result.urls.length,
     }),
     // The row of the cutouts stored (the first and each stored other), never above the hold's.
     meteredBaseCredits: async (stored) => creditIdBaseCredits(objectSegmentSettledCreditId(descriptor.type, settings, (stored.objects?.length ?? 0) + 1)),

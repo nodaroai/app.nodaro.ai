@@ -87,6 +87,38 @@ describe("a Social Search wire set to Each", () => {
   })
 })
 
+// A node unit's list output sized by its run rule (its manifest's listRule): Segment
+// Objects returns one cutout per object named, so a published app lists the next
+// node once per name the creator typed (decided 2026-12-24); with no names (a marked
+// picture alone) the most one run makes, what the node holds for (decided
+// 2026-12-24). The names are not an app field, so the count is the creator's.
+describe("a Segment Objects wire from Objects", () => {
+  const segment = (objects: string[]): N => ({ id: "seg", type: "segment-objects", data: { objects, resolution: "1K", placement: "original" } })
+  const upscale: N = { id: "up", type: "upscale-image", data: { provider: "recraft-upscale" } }
+  const wire: E[] = [{ source: "seg", target: "up", sourceHandle: "objects", targetHandle: "image" }]
+  const appListed = (nodes: N[]) =>
+    CreditsService.estimateWorkflowBaseListing(nodes, wire, "app", {
+      replaceableMediaNodeIds: exposedMediaNodeIds(null, nodes),
+      exposedListNodeIds: exposedListNodeIds(null, nodes),
+    }).preview
+
+  it("lists the next node once per object named, in a template and in an app", () => {
+    const names = ["the mug", "the lamp", "the cat"]
+    expect(listed([segment(names), upscale], wire)).toBe(listed([segment(names)]) + 3 * listed([upscale]))
+    expect(appListed([segment(names), upscale])).toBe(listed([segment(names)]) + 3 * listed([upscale]))
+  })
+
+  it("a creator's earlier run does not change it: a published run cuts the objects again", () => {
+    const ran: N = { ...segment(["a", "b", "c", "d"]), data: { ...segment(["a", "b", "c", "d"]).data, generatedObjectUrls: ["o1", "o2"] } }
+    expect(listed([ran, upscale], wire)).toBe(listed([segment(["a", "b", "c", "d"])]) + 4 * listed([upscale]))
+  })
+
+  it("no names (a marked picture alone): the most one run makes, what the node holds for — six runs of the next node", () => {
+    expect(listed([segment([]), upscale], wire)).toBe(listed([segment([])]) + 6 * listed([upscale]))
+    expect(appListed([segment([]), upscale])).toBe(listed([segment([])]) + 6 * listed([upscale]))
+  })
+})
+
 const DOCS = join(__dirname, "..", "..", "..", "..", "..", "docs")
 const SENTENCES = ["nodes/processing-video/apply-edl.md", "app-view-modes.md", "deployment.md"]
 

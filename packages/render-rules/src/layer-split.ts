@@ -293,6 +293,17 @@ export function layerSplitRunImagesDelivered(data: Readonly<Record<string, unkno
 }
 
 /**
+ * The most LAYERS a run of `data` delivers on the node's Layers list, the base
+ * picture apart: the images it delivers less the base
+ * (`layerSplitRunImagesDelivered`). The delivery keeps the model's first ones
+ * up to this, and the run estimate counts an Each wire from Layers by it
+ * before a first run (unit.json `listRule`), so the two never disagree.
+ */
+export function layerSplitRunLayersDelivered(data: Readonly<Record<string, unknown>> | null | undefined): number {
+  return Math.max(0, layerSplitRunImagesDelivered(data) - 1)
+}
+
+/**
  * The credit id a run of `data` settles on when `images` images were stored
  * (the base included): the same model and size or resolution as its hold, at
  * the images stored — never above the hold.

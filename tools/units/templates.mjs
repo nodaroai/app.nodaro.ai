@@ -284,10 +284,11 @@ export function useCaseRowsSource(units, legacyTypes = []) {
  * packages/render-rules/src/unit-list-outputs.generated.ts — each unit's list
  * outputs (handles.outputs[].list) as the run estimate counts them
  * (node-fan-out.ts): the field holding the list a run made, and — when
- * declared (listMax) — the field holding the most items a run makes, with its
- * default, counted before a first run — and the unit's media take pip (`take`,
- * its first output when that is not a list), whose Each wire lists the batch of
- * a run once per upstream item.
+ * declared — the unit's own run rule that says how many items a run makes
+ * (listRule, a key of UNIT_LIST_RULES), counted before a first run and never
+ * above the most one run can make (listLimit) — and the unit's media take pip
+ * (`take`, its first output when that is not a list), whose Each wire lists
+ * the batch of a run once per upstream item.
  */
 export function listOutputsSource(units, legacyTypes = []) {
   const rows = inPositionOrder(units, legacyTypes).flatMap((u) => {
@@ -297,18 +298,23 @@ export function listOutputsSource(units, legacyTypes = []) {
     return outputs
       .filter((h) => h?.list === true)
       .map((h) => {
-        const max = typeof h.listMax === "string" ? `, max: { field: ${JSON.stringify(h.listMax)}, default: ${Number(u.manifest.defaultData?.[h.listMax])} }` : ""
-        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${max}${take} }, ${tag(u.type)}`
+        const rule = typeof h.listRule === "string" ? `, rule: ${JSON.stringify(h.listRule)}` : ""
+        const limit = Number.isInteger(h.listLimit) ? `, limit: ${h.listLimit}` : ""
+        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${rule}${limit}${take} }, ${tag(u.type)}`
       })
   })
   return [
     GENERATED_HEADER,
     "// The node units' list outputs (handles.outputs[].list), in position order, as the run estimate",
-    "// counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the most items a run",
-    "// makes (`max`, listMax), counted before a first run, and the unit's media take pip (`take`), whose",
-    "// Each wire lists a run once per upstream item's batch. render-rules is private (never published).",
+    "// counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run",
+    "// rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted",
+    "// before a first run and never above the most one run can make (`limit`, listLimit), and the unit's",
+    "// media take pip (`take`), whose Each wire lists a run once per upstream item's batch. render-rules",
+    "// is private (never published).",
     "",
-    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly max?: { readonly field: string; readonly default: number }; readonly take?: string }> = [",
+    'import type { UnitListRule } from "./unit-list-rules"',
+    "",
+    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly take?: string }> = [",
     ...rows,
     "]",
     "",

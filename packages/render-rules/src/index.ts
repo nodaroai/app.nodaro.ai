@@ -94,6 +94,8 @@ export {
   selectedFanOutCount,
   type FanOutGraphEdge,
 } from "./clip-fan-out"
+export { selectedItemCount } from "./selected-count"
+export { UNIT_LIST_RULES, type UnitListRule } from "./unit-list-rules"
 export {
   baseFanOut,
   EACH_WIRE_FAN_OUT,
@@ -102,6 +104,8 @@ export {
   nodeProviders,
   PRODUCER_FAN_OUT,
   type ProducerFanOut,
+  unitListMost,
+  type UnitListSizing,
 } from "./node-fan-out"
 export { TYPICAL_EPISODE_MINUTES, typicalEpisodeCredits } from "./typical-episode"
 export {
@@ -299,7 +303,7 @@ export { videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo }
 export { AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, TAIL_RECIPE_WINDOWS, generatedVideoRenderedSec, generateVideoProClampedSec, generateVideoProLengthSec, isTailRecipeProvider, longestModelClipSec, referenceClipOutputSec, referenceClipWorstCaseSec, pixverseExtendSeconds, tailRecipeSeconds, videoProviderRenderedSec, type GeneratedVideoLengthOptions } from "./generated-video-length"
 export { AUDIO_LENGTH_RULES, CLIP_REMAKING_KEPT_LENGTH_TYPES, DYNAMIC_VIDEO_OUTPUT_TYPES, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, PASS_THROUGH_VIDEO_TYPES, SLIDESHOW_MAX_IMAGES, VIDEO_LENGTH_RULES, VIDEO_LENGTH_UNBOUNDED_REASONS, knownOutputLength, lengthRuleOf, longestCatalogVideoSec, longestClipOfVideoModels, motionTransferCeilingSec, seedanceEditChargedLength, usecaseLength, wireKindOf, type OutputLengthContext, type MeasuredFileReading, type OutputLengthNode, type OutputLengthRule, type OutputWireInput, type OutputWireKind, type OutputWireLength } from "./video-output-length"
 export { ENGINE_SKIPPED_NODE_TYPES } from "./engine-skipped-types"
-export { combineTargetFps, combineVideosRunFields, GRACED_VIDEO_UTILITY_TYPES, UNREADABLE_CLIP_FPS, trimVideoBranches, trimVideoCutsFixedWindow, trimVideoRunFields, videoUtilityPricedClipSec, videoUtilityUnitsOf, type TrimVideoBranch } from "./video-utility-units"
+export { combineTargetFps, combineVideosRunFields, GRACED_VIDEO_UTILITY_TYPES, UNREADABLE_CLIP_FPS, trimVideoBranches, trimVideoCutsFixedWindow, trimVideoRunFields, videoUtilityPricedClipSec, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type TrimVideoBranch, type VideoUtilityClipRun } from "./video-utility-units"
 export { lipSyncAudioSourceId, lipSyncRateQuoteSeconds, lipSyncRateQuotedAudioSec, type LipSyncRunEngine } from "./lip-sync-audio-source"
 export { AAC_FRAME_SAMPLES, AAC_LOWEST_SAMPLE_RATE_HZ, recordingDecodeOverhangSec } from "./recorded-audio-decode"
 export { EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC, GENERATED_VOICE_NODE_TYPES, LENGTH_DECIDING_MAPPABLE_FIELDS, MASK_COMPOSITE_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_READING, VIDEO_OVERLAY_READING, RECORDING_SOURCE_TYPES, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, mappedLengthFields, NEMOTRON_WIRE_READ_OPTIONS, recordedTakeSec, VIDEO_OVERLAY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PRICE_GRACE_SEC, VIDEO_UTILITY_READING, measuredWireLengthSec, plannedVideoLengthSec, recordingLengthSec, type MeasuredInputStepType, type MeasuredWireKnownOnlyRead, type MeasuredWireLengthOptions, type MeasuredWirePlanningRead, type MeasuredWireReadOptions, type PlannedVideoLengthOptions, type VideoUtilityStepType } from "./measured-wire-length"
@@ -1165,6 +1169,7 @@ export {
   layerSplitNb3Resolution,
   layerSplitRunImagesDelivered,
   layerSplitRunImagesHeld,
+  layerSplitRunLayersDelivered,
   layerSplitRunSettings,
   type LayerSplitRunSettings,
   type LayerSplitNb3RunSettings,

@@ -23,9 +23,7 @@ import {
   decodeProviderItem,
   expandItemsWithRepeat,
   getEffectiveRepeatCount,
-  isDefaultSelectorConfig,
   REPEATABLE_NODE_TYPES,
-  selectListItems,
   type SelectorFields,
 } from "@nodaro/shared/workflow"
 import {
@@ -47,6 +45,7 @@ import { editPlanClipFanOut, heldBatchFanOut, inheritedClipFanOut, selectedFanOu
 import { SPLIT_MEDIA_ASSUMED_SOURCE_SEC, SPLIT_SHOTS_ASSUMED_SHOT_SEC, splitMediaPartCount, splitMediaParts } from "./split-media-parts"
 import { runWireLengthSec } from "./utility-wire-length"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
+import { UNIT_LIST_RULES } from "./unit-list-rules"
 import { unitHeldBatch, unitSideFieldOf } from "./unit-batch-side-outputs"
 
 /** Downstream runs one run of a producer makes the node after it run. */
@@ -61,10 +60,9 @@ const dataOf = (n: EstimateGraphNode): Record<string, unknown> => (n.data as Rec
 const edgeDataOf = (e: FanOutGraphEdge): Record<string, unknown> | undefined =>
   e.data && typeof e.data === "object" ? (e.data as Record<string, unknown>) : undefined
 
-/** How many of `items` a selector keeps: 0 when it keeps one or none. */
-function fanOutCount(items: readonly string[], selector: SelectorFields | undefined): number {
-  const count = isDefaultSelectorConfig(selector) ? items.length : selectListItems([...items], selector).length
-  return count > 1 ? count : 0
+/** How many of `items` a selector keeps: 0 when it keeps one or none (counted by their number alone). */
+function fanOutCount(items: readonly unknown[], selector: SelectorFields | undefined): number {
+  return selectedFanOutCount(items.length, selector)
 }
 
 /** `n` items, of which the selector keeps; at least 1. */
@@ -201,19 +199,41 @@ function listFanOut(data: Record<string, unknown>, selector: SelectorFields | un
   const items = fanOutCount(listItemsOf(data), selector)
   if (items > 0) return items
   const rows = data.rows as unknown[] | undefined
-  if (Array.isArray(rows) && rows.length > 1) return fanOutCount(rows.map((_, i) => String(i + 1)), selector)
+  if (Array.isArray(rows) && rows.length > 1) return fanOutCount(rows, selector)
   return 0
+}
+
+/** How a node unit's list output is sized before a first run: its manifest's `listRule` and `listLimit`, as generated. */
+export type UnitListSizing = Pick<(typeof UNIT_LIST_OUTPUTS)[number], "rule" | "limit">
+
+/**
+ * The most items one run of a node unit makes on a list output, as its
+ * manifest sizes it before the run (`sizing`, from unit-list-outputs.generated.ts),
+ * for the node's settings (`data`): the unit's own run rule (`listRule`, a key
+ * of `UNIT_LIST_RULES`) — the same reading of its settings the run makes, so
+ * a hostile or mistyped value is counted as the run counts it (decided
+ * 2026-12-24) — and never above `listLimit`, the most any run makes.
+ * Undefined for an output with no rule: the estimate then counts the list the
+ * node holds, else one run.
+ */
+export function unitListMost(sizing: UnitListSizing, data: Readonly<Record<string, unknown>>): number | undefined {
+  const rule = sizing.rule === undefined ? undefined : UNIT_LIST_RULES[sizing.rule]
+  if (!rule) return undefined
+  const made = rule(data)
+  const most = Number.isFinite(made) && made > 0 ? Math.floor(made) : 0
+  return sizing.limit === undefined ? most : Math.min(most, sizing.limit)
 }
 
 /**
  * The runs an Each wire from a node unit's LIST output makes (a list one run
- * produced on that pip — each layer of a split image): before a first run, or
- * when the source re-runs, the most items a run makes (its `listMax` field,
- * else the field's default) times the runs the source itself makes
- * (`sourceRuns`: a source run once per upstream item hands on every run's
- * list, row by row — unit-batch-side-outputs.ts); after one, the list an Each
- * wire reads (`unitSideFieldOf` "list": while it holds the batch of a run once
- * per item, that whole list; else its active take's own). 0 when it fans
+ * produced on that pip — each layer of a split image, each object cut out):
+ * before a first run, or when the source re-runs, the most items a run makes
+ * (`unitListMost`: the unit's own run rule, at most its limit) times the runs
+ * the source itself makes (`sourceRuns`: a source run once per upstream item
+ * hands on every run's list, row by row — unit-batch-side-outputs.ts); after
+ * one, the list an Each wire reads (`unitSideFieldOf` "list": while it holds
+ * the batch of a run once per item, that whole list; else its active take's
+ * own). An output with no rule counts the list it holds. 0 when it fans
  * nothing out.
  * Rows from the manifests (unit-list-outputs.generated.ts), so no unit is
  * named here.
@@ -233,11 +253,11 @@ function unitListFanOut(
   const value = unitSideFieldOf(data, row.from, "list")
   const held = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : []
   if (!rerun && held.length > 0) return fanOutCount(held, selector)
-  if (!row.max) return fanOutCount(held, selector)
-  const set = Number(data[row.max.field])
-  const most = Number.isFinite(set) && set >= 1 ? Math.floor(set) : row.max.default
-  const runs = Math.max(1, sourceRuns())
-  return fanOutCount(Array.from({ length: most * runs }, (_, i) => String(i + 1)), selector)
+  const most = unitListMost(row, data)
+  if (most === undefined) return fanOutCount(held, selector)
+  // Counted, never built: `most` is at most the output's limit, and the runs
+  // the source makes may themselves be a product of nested fan-outs.
+  return selectedFanOutCount(most * Math.max(1, sourceRuns()), selector)
 }
 
 /**
@@ -258,7 +278,7 @@ function unitTakeBatchFanOut(
   const row = UNIT_LIST_OUTPUTS.find((r) => r.type === source.type && r.take !== undefined)
   if (!row || (sourceHandle != null && sourceHandle !== row.take)) return undefined
   if (!rerun) return fanOutCount(unitHeldBatch(dataOf(source)), selector)
-  return fanOutCount(Array.from({ length: Math.max(1, sourceRuns()) }, (_, i) => String(i + 1)), selector)
+  return selectedFanOutCount(Math.max(1, sourceRuns()), selector)
 }
 
 /** An Each wire whose producer emits nothing on it: 0 runs. */
@@ -277,6 +297,19 @@ function eachWireCarriesNothing(
   return inheritedClipFanOut(source, nodes, edges, rerunIds, planOutputOf) === 0
 }
 
+/**
+ * One count's walk up the graph: the nodes on the path being counted (a node
+ * met again on its own path is a cycle, which never runs: counted once) and
+ * the runs already counted for a node, so a node many wires reach is counted
+ * once however many paths lead to it.
+ */
+interface FanOutWalk {
+  readonly path: ReadonlySet<string>
+  readonly counted: Map<string, number>
+}
+
+const newWalk = (): FanOutWalk => ({ path: new Set(), counted: new Map() })
+
 /** The runs `node`'s incoming Each wires make it (1 when none; 0 when one carries nothing). */
 export function baseFanOut(
   node: EstimateGraphNode,
@@ -284,6 +317,18 @@ export function baseFanOut(
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
+): number {
+  return eachWireRuns(node, nodes, edges, rerunIds, planOutputOf, newWalk())
+}
+
+/** {@link baseFanOut} within one count's walk. */
+function eachWireRuns(
+  node: EstimateGraphNode,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  rerunIds: ReadonlySet<string>,
+  planOutputOf: EditPlanOutputReader,
+  walk: FanOutWalk,
 ): number {
   const incoming = edges.filter((e) => e.target === node.id)
   // A wire that carries nothing (an Edit Plan whose review or selection keeps
@@ -322,10 +367,11 @@ export function baseFanOut(
 
     // A node unit's list output (a split image's layers): its most items before a first run — every
     // run's, when the source itself runs once per upstream item — and its list after.
-    const unitList = unitListFanOut(source, edge.sourceHandle, rerunIds.has(source.id), selector, () => runsOf(source, nodes, edges, rerunIds, planOutputOf))
+    const sourceRuns = () => runsOf(source, nodes, edges, rerunIds, planOutputOf, walk)
+    const unitList = unitListFanOut(source, edge.sourceHandle, rerunIds.has(source.id), selector, sourceRuns)
     if (unitList !== undefined && unitList > 1) return unitList
     // …and its media take pip: the batch of a run once per upstream item (one take per picture).
-    const takeBatch = unitTakeBatchFanOut(source, edge.sourceHandle, rerunIds.has(source.id), selector, () => runsOf(source, nodes, edges, rerunIds, planOutputOf))
+    const takeBatch = unitTakeBatchFanOut(source, edge.sourceHandle, rerunIds.has(source.id), selector, sourceRuns)
     if (takeBatch !== undefined && takeBatch > 1) return takeBatch
 
     // Transitive: a Text node fed by a List on an Each wire.
@@ -371,19 +417,29 @@ export function nodeFanOut(
 ): number {
   // A Teleport pair passes on exactly what entered it — counted as the run
   // fans out through it (both engines read the bypassed graph).
-  return runsOf(node, nodes, bypassTeleports(nodes, edges), rerunIds, planOutputOf)
+  return runsOf(node, nodes, bypassTeleports(nodes, edges), rerunIds, planOutputOf, newWalk())
 }
 
-/** {@link nodeFanOut} over edges whose Teleport pairs are already bypassed. */
+/**
+ * {@link nodeFanOut} over edges whose Teleport pairs are already bypassed,
+ * within one count's walk: a node already on the path (a cycle, which never
+ * runs) counts once, and a node already counted is not walked again.
+ */
 function runsOf(
   node: EstimateGraphNode,
   nodes: readonly EstimateGraphNode[],
   carried: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
+  walk: FanOutWalk,
 ): number {
+  if (walk.path.has(node.id)) return 1
+  const known = walk.counted.get(node.id)
+  if (known !== undefined) return known
   const repeat = REPEATABLE_NODE_TYPES.has(node.type ?? "") ? getEffectiveRepeatCount(dataOf(node)) : 1
-  return baseFanOut(node, nodes, carried, rerunIds, planOutputOf) * repeat
+  const runs = eachWireRuns(node, nodes, carried, rerunIds, planOutputOf, { path: new Set([...walk.path, node.id]), counted: walk.counted }) * repeat
+  walk.counted.set(node.id, runs)
+  return runs
 }
 
 /**

@@ -16,7 +16,7 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useFileUpload } from "@/hooks/use-file-upload"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
-import { useResultJobInput } from "@/hooks/use-result-generation-settings"
+import { useResultJobInput, useResultJobOutput } from "@/hooks/use-result-generation-settings"
 import { useUpstreamImageAspect } from "@/hooks/use-upstream-image-aspect"
 import { unitInputConnectionAccepted } from "@/lib/ffmpeg-handles"
 import { useT } from "@/lib/i18n"
@@ -53,22 +53,36 @@ export function segmentObjectsNamesOfJobInput(input: Readonly<Record<string, unk
 }
 
 /**
+ * How many cutouts the model returned for a take, as its job recorded it
+ * (`output_data.objectsReturned`, counted before the extras past the hold are
+ * dropped). Undefined for a job that predates the record.
+ */
+export function segmentObjectsReturnedOfJobOutput(output: Readonly<Record<string, unknown>>): number | undefined {
+  const v = output.objectsReturned
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined
+}
+
+/**
  * The cutouts the node shows: the active take's own when the take carries
  * them, else the node's (unit-compose.ts, `read: "take"` — what a plain wire
  * from the Objects pip reads too). Each is labelled with the name it was made
- * for when the take's run asked for exactly as many names as it shows
- * cutouts, else numbered. `takeNames` are the names the active take's own job
- * ran with ({@link segmentObjectsNamesOfJobInput}); undefined while that job
- * is not known (loading, a view-only canvas), when every cutout is numbered.
- * The take does not carry how many cutouts the model returned, so this cannot
- * apply the Library's rule (recover.ts `segmentObjectsDelivered`, which counts
- * the cutouts returned before the extras past the hold are dropped): when the
- * model returned more cutouts than names and the take kept the first ones,
- * they are labelled in order here although the Library files them unnamed.
+ * for by the Library's rule (recover.ts `segmentObjectsDelivered`): only when
+ * the model returned exactly one cutout per name (`returned`, the take's job's
+ * own count) and the node shows every one of them; else numbered — a model
+ * that returned more cutouts than names, of which the take kept the first
+ * ones, says nothing about which are the named ones. `takeNames` are the names
+ * the active take's own job ran with ({@link segmentObjectsNamesOfJobInput});
+ * undefined while that job is not known (loading, a view-only canvas), when
+ * every cutout is numbered. A take whose job predates the returned count
+ * (`returned` undefined) is labelled when it shows one cutout per name.
  */
-export function shownObjects(data: Readonly<Record<string, unknown>>, takeNames: readonly string[] | undefined): ShownObject[] {
+export function shownObjects(
+  data: Readonly<Record<string, unknown>>,
+  takeNames: readonly string[] | undefined,
+  returned?: number,
+): ShownObject[] {
   const urls = unitPipList(definition, data, "objects", "take")?.items ?? []
-  const named = takeNames !== undefined && takeNames.length === urls.length
+  const named = takeNames !== undefined && takeNames.length === urls.length && (returned === undefined || returned === takeNames.length)
   return urls.map((url, i) => ({ url, name: named && takeNames[i] ? takeNames[i] : undefined }))
 }
 
@@ -118,7 +132,9 @@ function SegmentObjectsNode({ id, data, selected }: NodeProps) {
   const hasResult = !isRunning && !!activeUrl
   // The names the shown take was made with, from its own job (never the node's current ones).
   const takeNames = useResultJobInput(activeResult?.jobId, segmentObjectsNamesOfJobInput)
-  const objects = isRunning ? [] : shownObjects(nodeData, takeNames)
+  // …and how many cutouts its model returned, from the same job (one lookup).
+  const returned = useResultJobOutput(activeResult?.jobId, segmentObjectsReturnedOfJobOutput)
+  const objects = isRunning ? [] : shownObjects(nodeData, takeNames, returned)
   const notSaved = isRunning ? 0 : objectsNotSavedOf(nodeData)
   const objectName = (i: number) => objects[i]?.name ?? t("segmentObjects.objectN", { n: i + 1 })
 

@@ -19,7 +19,7 @@
     ],
     "outputs": [
       { "id": "base", "label": "Base", "kind": "image", "from": "generatedImageUrl" },
-      { "id": "layers", "label": "Layers", "kind": "image", "from": "generatedLayerUrls", "list": true, "listMax": "maxLayers" },
+      { "id": "layers", "label": "Layers", "kind": "image", "from": "generatedLayerUrls", "list": true, "listRule": "layer-split-layers", "listLimit": 99 },
       { "id": "layerData", "label": "Layer data", "kind": "look", "from": "generatedLayerData", "alignedWith": "layers" }
     ]
   },

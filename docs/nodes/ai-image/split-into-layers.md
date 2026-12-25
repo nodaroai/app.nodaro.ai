@@ -84,7 +84,7 @@ A run on one picture gives layer data without `row`, as above.
 
 **A later run on one picture ends the batch.** Run the node again on a single picture and the batch is over: **Base** no longer lists the earlier pictures, and **Base**, **Layers** and **Layer data** all hand on the take you are looking at — the new one, or an older one you pick, each with its own layers and layer data. An Each wire from **Base** then fans out over nothing: the next node runs once, on that take. A run that fails, or that you discard or stop, keeps the batch as it was.
 
-Before the first run, the run estimate counts an Each wire from **Layers** at Max layers for every picture, and an Each wire from **Base** at one run per picture; after a run, it counts what each wire will hand on.
+Before the first run, the run estimate counts an Each wire from **Layers** at the most layers one run delivers, for every picture: with Seedream 5.5 its Max layers; with Nano Banana 3 its **Layers** number less the background, else one fewer than its **Layer descriptions**, else (on Auto, when the model decides) 99, the most layers a run delivers. An Each wire from **Base** counts one run per picture. After a run, it counts what each wire will hand on.
 
 ## Configuration
 

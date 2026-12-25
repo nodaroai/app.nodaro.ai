@@ -40,7 +40,7 @@ export function segmentObjectsDescription(nodeType: string): string {
     `Pass \`image_url\` or \`image_asset_id\`, and \`objects\` (${min}–${max} names, ${maxChars} characters each, e.g. "the red mug") and/or a marked copy ` +
     "(`marked_image_url` / `marked_image_asset_id`: the same picture, same width and height, with a red box or circle around each object; with names too, the names describe the marked objects). " +
     `\`placement\` \`original\` (default: the picture's shape, the object in place, the rest transparent) or \`centered\` (tightly cropped, redrawn, sizes vary); \`resolution\` ${OBJECT_SEGMENT_RESOLUTIONS.join("/")} (default ${OBJECT_SEGMENT_DEFAULT_RESOLUTION}); \`prompt\` optional extra instructions (≤${OBJECT_SEGMENT_PROMPT_MAX} characters). ` +
-    "Returns a job_id; read `get_job` / `wait_for_job` `outputData`: `{ imageUrl, objects, objectsNotSaved }` — `imageUrl` the first cutout, `objects` every cutout saved in order (the first included). " +
+    "Returns a job_id; read `get_job` / `wait_for_job` `outputData`: `{ imageUrl, objects, objectsNotSaved, objectsReturned }` — `imageUrl` the first cutout, `objects` every cutout saved in order (the first included), `objectsReturned` how many the model returned. " +
     `Price (one cutout at ${OBJECT_SEGMENT_DEFAULT_RESOLUTION}): ${creditHint(`${nodeType}:${OBJECT_SEGMENT_DEFAULT_RESOLUTION}`)}. ` +
     `A run holds one cutout per name (${OBJECT_SEGMENT_MAX_OBJECTS} with a marked copy alone) at its resolution and is charged per cutout returned, never more than the hold.`
   )

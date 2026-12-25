@@ -20,7 +20,7 @@
     ],
     "outputs": [
       { "id": "object", "label": "First object", "kind": "image", "from": "generatedImageUrl" },
-      { "id": "objects", "label": "Objects", "kind": "image", "from": "generatedObjectUrls", "list": true }
+      { "id": "objects", "label": "Objects", "kind": "image", "from": "generatedObjectUrls", "list": true, "listRule": "object-segment-cutouts", "listLimit": 6 }
     ]
   },
   "defaultData": {

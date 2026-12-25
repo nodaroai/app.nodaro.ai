@@ -157,10 +157,41 @@ export function estimateCombineVideosCredits(
   data: CombineVideosEstimatorInput,
   upstreamDurations: ReadonlyArray<number | undefined>,
 ): number {
-  if (upstreamDurations.length === 0) return unitsToCredits(1)
+  return estimateCombineVideosCreditsOfRuns(data, upstreamDurations.map((sec) => ({ sec, count: 1 })))
+}
 
+/**
+ * Clips a Combine Videos joins, given as runs in join order: `count` clips in
+ * a row, each `sec` seconds long (undefined, or not a length: the fallback).
+ * A run of one clip is one entry of `estimateCombineVideosCredits`'
+ * `upstreamDurations`.
+ */
+export interface CombineVideosClipRun {
+  readonly sec: number | undefined
+  readonly count: number
+}
+
+/**
+ * {@link estimateCombineVideosCredits} over clips given as runs
+ * ({@link CombineVideosClipRun}): the same price as listing every clip one by
+ * one, worked out per run, so it costs the same however many clips a run
+ * stands for (an estimate of a join fed by a fanned-out source can stand for
+ * very many). A count that is not a whole number of at least 1 contributes no
+ * clip; counts past the largest exact integer count as that integer.
+ */
+export function estimateCombineVideosCreditsOfRuns(
+  data: CombineVideosEstimatorInput,
+  clipRuns: ReadonlyArray<CombineVideosClipRun>,
+): number {
   const fallback = VIDEO_UTIL_PRICING.FALLBACK_DURATION_SECONDS
-  const n = upstreamDurations.length
+  const runs = clipRuns.flatMap((r) => {
+    const count = typeof r.count === "number" && r.count >= 1 ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(r.count)) : 0
+    if (count === 0) return []
+    const sec = typeof r.sec === "number" && Number.isFinite(r.sec) && r.sec >= 0 ? r.sec : fallback
+    return [{ sec, count }]
+  })
+  const n = Math.min(Number.MAX_SAFE_INTEGER, runs.reduce((sum, r) => sum + r.count, 0))
+  if (n === 0) return unitsToCredits(1)
 
   const trimFps =
     data.trimFramesPerSecond !== undefined && Number.isFinite(data.trimFramesPerSecond) && data.trimFramesPerSecond > 0
@@ -170,12 +201,20 @@ export function estimateCombineVideosCredits(
   const endSec = (data.trimEndFrames ?? 0) / trimFps
   // Each clip as the join cuts it: the trims come off only where two clips
   // meet — the start of every clip but the first, the end of every clip but
-  // the last. The film's own first and last frames are kept.
-  const clips = upstreamDurations.map((d, i) => {
-    const sec = typeof d === "number" && Number.isFinite(d) && d >= 0 ? d : fallback
-    return sec - (i > 0 ? startSec : 0) - (i < n - 1 ? endSec : 0)
-  })
-  let total = clips.reduce((sum, sec) => sum + sec, 0)
+  // the last. The film's own first and last frames are kept. A run's clips at
+  // positions `at` to `at + count − 1` of the `n`.
+  const cutAt = (sec: number, i: number) => sec - (i > 0 ? startSec : 0) - (i < n - 1 ? endSec : 0)
+  let total = 0
+  let shortest = Number.POSITIVE_INFINITY
+  let at = 0
+  for (const { sec, count } of runs) {
+    const notFirst = count - (at === 0 ? 1 : 0)
+    const notLast = count - (at + count >= n ? 1 : 0)
+    total += count * sec - notFirst * startSec - notLast * endSec
+    // The shortest clip of the run: its first, its last, or one between them (cut at both ends).
+    shortest = Math.min(shortest, cutAt(sec, at), cutAt(sec, at + count - 1), count > 2 ? sec - startSec - endSec : Number.POSITIVE_INFINITY)
+    at += count
+  }
 
   // Each join's overlap, as the join renders it: its own transition where one
   // is set, else the global one; at most 90 % of the shortest clip.
@@ -187,8 +226,10 @@ export function estimateCombineVideosCredits(
     const overlap = positiveSeconds(entry.duration)
     overrides.set(index, entry.transition === "cut" ? 0 : overlap)
   }
-  const maxOverlap = Math.max(0, Math.min(...clips) * COMBINE_MAX_OVERLAP_SHARE)
-  for (let k = 0; k < n - 1; k++) total -= Math.min(overrides.get(k) ?? globalOverlap, maxOverlap)
+  const maxOverlap = Math.max(0, shortest * COMBINE_MAX_OVERLAP_SHARE)
+  // The joins without a transition of their own, all at the global overlap; then each that has one.
+  total -= (n - 1 - overrides.size) * Math.min(globalOverlap, maxOverlap)
+  for (const overlap of overrides.values()) total -= Math.min(overlap, maxOverlap)
 
   const base = fiveSecondUnits(Math.max(0, total))
   const inputAdder = Math.max(0, n - 2)
