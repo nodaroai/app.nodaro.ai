@@ -2994,15 +2994,15 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-videoedit:1080p:per-4s": 240,
   "wan-t2v": 270,                // (T2V 5s 1080p default)
   "wan-turbo-t2v": 200,           // (T2V 5s 720p default)
-  // Wan 2.7 T2I — 1K/2K/4K (estimated, adjust after audit-credits post-ship)
-  "wan-2.7": 20,        // (1K default)
-  "wan-2.7:2K": 40,     // ( est.)
-  "wan-2.7:4K": 80,    // ( est.)
+  // Wan 2.7 T2I — one price per image at 1K, 2K and 4K (the provider's own is flat)
+  "wan-2.7": 12,
+  "wan-2.7:2K": 12,
+  "wan-2.7:4K": 12,
 
-  // Wan 2.7 Pro T2I — 1K/2K/4K (estimated)
-  "wan-2.7-pro": 120,        // (1K)
-  "wan-2.7-pro:2K": 60,     // ( est.)
-  "wan-2.7-pro:4K": 120,    // ( est.)
+  // Wan 2.7 Pro T2I — one price per image at 1K, 2K and 4K, as above
+  "wan-2.7-pro": 30,
+  "wan-2.7-pro:2K": 30,
+  "wan-2.7-pro:4K": 30,
 
   // ⚠️ UNDERCHARGE (deferred — needs owner cost data): the wan-2.7-i2v/t2v
   // entries below are FLAT prices for "5s 720p", but the nodes expose 2–15s
