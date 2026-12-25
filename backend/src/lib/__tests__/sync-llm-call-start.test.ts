@@ -101,7 +101,8 @@ describe("stampSyncLlmCallStart", () => {
     const r = reply()
     expect(await stampSyncLlmCallStart("job-1", metered, r as never)).toBe(false)
     expect(h.settleImpl).toHaveBeenCalledTimes(1)
-    expect(h.failed).toHaveBeenCalledTimes(1)
+    // The answer asks for a retry: the failed job gives the request's Idempotency-Key back, so that one starts.
+    expect(h.failed.mock.calls).toEqual([["job-1", { error_message: expect.stringContaining("could not be started"), extra: { idempotency_key: null } }]])
     expect(r.code).toBe(503)
   })
 

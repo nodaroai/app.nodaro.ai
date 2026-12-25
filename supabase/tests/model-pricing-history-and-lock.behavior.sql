@@ -33,11 +33,15 @@ END $$;
 CREATE FUNCTION pg_temp.version() RETURNS bigint
 LANGUAGE sql AS $$ SELECT version FROM public.model_pricing_version WHERE id = 1 $$;
 
+-- Every row this proof writes has the same changed_at (one transaction), so the
+-- last one is told by cmin, the order the transaction wrote them in. Not by ctid,
+-- where a row sits on disk: when autovacuum runs during the proof, the next row
+-- goes into space it freed on an earlier page, and an older change reads as the last.
 CREATE FUNCTION pg_temp.last_change(p_id text) RETURNS public.model_pricing_changes
 LANGUAGE sql AS $$
   SELECT c.* FROM public.model_pricing_changes AS c
    WHERE c.model_identifier = p_id
-   ORDER BY c.changed_at DESC, c.ctid DESC
+   ORDER BY c.changed_at DESC, c.cmin::text::bigint DESC
    LIMIT 1
 $$;
 

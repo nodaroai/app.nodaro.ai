@@ -1,7 +1,7 @@
-// @test-units-by-name names no node unit: it reads only the wan-2.7 rows of STATIC_CREDIT_COSTS (an image model, no node type)
+// @test-units-by-name names no node unit: it reads only the gpt-image-2 rows of STATIC_CREDIT_COSTS (an image model, no node type)
 /**
  * The credit audit (theoretical mode), for a key WITH a bare row and dearer
- * composite rows (`wan-2.7`: its bare row, and its per-size rows above it).
+ * composite rows (`gpt-image-2`: its bare row, and its per-size rows above it).
  * The bare row is the one a task of the key is charged at; a dearer composite
  * row covering a billed amount says only that SOME charge of the key covers
  * it. So each billed amount is judged by the row that would be charged:
@@ -29,8 +29,8 @@ const { KIE_CREDIT_USD } = await import("../../../providers/kie/models.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
 const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
 
-const KEY = "wan-2.7"
-const WIRE = "wan/2-7-image"
+const KEY = "gpt-image-2"
+const WIRE = "gpt-image-2-text-to-image"
 const BARE = STATIC_CREDIT_COSTS[KEY]!
 const ROWS = Object.entries(STATIC_CREDIT_COSTS).filter(([id]) => id.startsWith(`${KEY}:`)).map(([, c]) => c).sort((a, b) => a - b)
 

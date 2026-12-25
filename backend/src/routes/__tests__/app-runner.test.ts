@@ -585,8 +585,13 @@ describe("POST /v1/app/:slug/run", () => {
   })
 
   // ── audit 2026-09-06 follow-up: idempotency-key header ──
+  // (A repeat whose run is already there is answered before this: app-runner-repeat.test.ts.)
   it("forwards a well-formed header to the core as the idempotency key and echoes a dedup hit", async () => {
     setupSuccessfulRunMocks()
+    // The route's own look finds nothing started under the key yet; the core's insert does.
+    const tables = vi.mocked(supabase.from).getMockImplementation()!
+    vi.mocked(supabase.from).mockImplementation(((table: string) =>
+      table === "workflow_executions" ? createChainMock({ data: null, error: null }) : tables(table)) as never)
     mockExecuteAppRun.mockResolvedValueOnce({ executionId: TEST_EXECUTION_ID, appRunId: TEST_RUN_ID, deduped: true })
     const res = await app.inject({
       method: "POST",

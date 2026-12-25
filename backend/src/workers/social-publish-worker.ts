@@ -14,7 +14,7 @@ import {
   UnknownOutcomeError,
 } from "../services/social/execute-publish.js"
 import { resolveMediaRefs, type ScheduledMediaRef } from "../services/social/media-refs.js"
-import type { PublishRequest } from "../services/social/platforms/index.js"
+import type { PublishRequest, SubmissionHooks } from "../services/social/platforms/index.js"
 import { BadBodyError, RefreshTokenError } from "../services/social/providers/types.js"
 import { commitJobCredits, isFinalJobAttempt, refundJobCredits } from "./shared.js"
 import { mapReserveError } from "../lib/reserve-errors.js"
@@ -54,6 +54,7 @@ interface ScheduledPostRow {
   status: string
   attempts: number
   job_id: string | null
+  platform_post_id?: string | null
 }
 
 async function updateRow(id: string, patch: Record<string, unknown>): Promise<void> {
@@ -152,6 +153,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       description: payload.description as string | undefined,
       tags: payload.tags as string[] | undefined,
       privacy: payload.privacy as string | undefined,
+      tiktok: payload.tiktok as PublishRequest["tiktok"],
     }
     const media = resolveMediaRefs(row.media ?? [])
     if (media.length === 1) request.mediaUrl = media[0]!.url
@@ -160,6 +162,14 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     const extraMetadata: Record<string, unknown> = {}
     if (payload.chatId) extraMetadata.chatId = payload.chatId
     if (payload.parseMode) extraMetadata.parseMode = payload.parseMode
+
+    // A row still "publishing" with an id was sent by a run that was cut off
+    // (a deploy): follow that post instead of sending it a second time.
+    const submission: SubmissionHooks = {
+      ...(row.status === "publishing" && row.platform_post_id ? { submittedPostId: row.platform_post_id } : {}),
+      onSubmitted: (submittedPostId) => updateRow(row.id, { platform_post_id: submittedPostId }),
+    }
+    Object.assign(extraMetadata, submission)
 
     const result = await executePublish({
       userId: row.user_id,
@@ -185,6 +195,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
           output_data: {
             platformPostId: result.platformPostId,
             platformPostUrl: result.platformPostUrl,
+            ...(result.processing ? { processing: true } : {}),
             scheduledPostId: row.id,
           },
         })
@@ -211,7 +222,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       mapReserveError(err)?.code === "spending_paused"
 
     if (definitive || isFinalJobAttempt(job)) {
-      await updateRow(row.id, { status: "error", last_error: message })
+      await updateRow(row.id, { status: "error", last_error: message, platform_post_id: null })
       if (jobId) {
         await supabase
           .from("jobs")
@@ -226,7 +237,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     // Retryable (failed BEFORE the provider call): refund this attempt's
     // reservation — the next attempt re-reserves — and let BullMQ back off.
     if (jobId) await refundJobCredits(usageLogId, jobId, err)
-    await updateRow(row.id, { status: "queued", last_error: message })
+    await updateRow(row.id, { status: "queued", last_error: message, platform_post_id: null })
     throw err
   } finally {
     await releaseConnectionLock(row.connection_id, lockToken)

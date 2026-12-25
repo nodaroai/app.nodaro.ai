@@ -44,6 +44,7 @@ import { kieTaskOwnedByAnother } from "../lib/kie-task-ownership.js"
 import { videoQueue } from "../lib/queue.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
+import { noteRetiredModelNotice } from "../middleware/retired-video-provider.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -57,6 +58,7 @@ import {
   canonicalVideoProvider,
   isCatalogExtendProvider,
   readVeoExtendTier,
+  retiredVeoExtendTierNotice,
   veoExtendTier,
   isGrokExtendProvider,
   isPixverseExtendProvider,
@@ -451,6 +453,14 @@ async function prepareExtendPrice(req: FastifyRequest, reply: FastifyReply): Pro
   if (data.provider === "veo-extend" && data.model !== undefined && namedTier !== null && data.model !== namedTier) {
     req.body = { ...(req.body as Record<string, unknown>), model: namedTier }
   }
+  // A retired tier (`fast`, `quality`, as named) is told, as a correction of
+  // `model` (`retiredVeoExtendTierNotice`, @nodaro/shared): the run's answer
+  // net says it on every answer that names its job, a replay included (this
+  // runs before the guard that answers one), and the quote in its own words.
+  // Read from the value as named, before the rewrite above, so a second pass
+  // over the rewritten body says nothing more. Lite or no tier says nothing.
+  const tierNotice = data.provider === "veo-extend" ? retiredVeoExtendTierNotice(data.model) : undefined
+  if (tierNotice) noteRetiredModelNotice(req, tierNotice)
   const problem = extendRequestProblem(data)
   if (problem) {
     return reply.status(400).send({ error: { code: "validation_error", message: problem } })
@@ -520,7 +530,11 @@ export const extendVideoPricing: RoutePricing = {
 }
 
 export async function extendVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/extend-video", { config: { slowRoute: true },
+  app.post("/v1/extend-video", {
+    // A retired extend model named in `provider` (`seedance-2-extend`) is told on every answer
+    // that starts or replays its job, as a correction of `provider` (the request rewrite's answer net);
+    // a retired VEO Extend tier named in `model` (`fast`, `quality`), as a correction of `model`.
+    config: { slowRoute: true, retiredModelNotice: true },
     preHandler: [...extendVideoPricing.prechecks, creditGuard(extendVideoPricing.modelResolver, extendVideoPricing.opts)],
   }, async (req, reply) => {
     // Validated in the preHandler; parsed again for its types.

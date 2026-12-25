@@ -219,7 +219,8 @@ export async function stampSyncLlmCallStart(jobId: string, reserve: LlmReserveRe
   } catch (err) {
     console.error(`[llm-billing] job ${jobId}: releasing the hold of a call never sent failed — left to the reconcile sweep:`, err)
   }
-  if (started === "error") await markJobFailed(jobId, { error_message: "The request could not be started — nothing was charged. Please retry." })
+  // Its Idempotency-Key goes back with the failure: the answer asks for a retry, which is then a new request.
+  if (started === "error") await markJobFailed(jobId, { error_message: "The request could not be started — nothing was charged. Please retry.", extra: { idempotency_key: null } })
   if (!reply.sent) {
     reply.status(started === "not-live" ? 409 : 503).send({
       error: started === "not-live"

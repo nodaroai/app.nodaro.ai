@@ -222,7 +222,7 @@ describe("a keyed child chat call", () => {
     // The key and the body's fingerprint landed with the row itself.
     expect(fx.jobs[0]).toMatchObject({ idempotency_key: KEY, input_fingerprint: expect.any(String) })
     // The repeat never reached the credit guard; the first reached it without the key,
-    // so the guard's own short `{ jobId, deduped }` answer can never be sent.
+    // so the guard's own bare `{ jobId, deduped }` answer can never be sent.
     expect(fx.guardSawKey).toEqual([undefined])
   })
 

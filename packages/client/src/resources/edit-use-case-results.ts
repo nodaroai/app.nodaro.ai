@@ -68,7 +68,8 @@ export interface UseCaseRequestOptions {
   /**
    * Sent as the `Idempotency-Key` header. Reuse the same value when retrying
    * the same request and the server answers the run it already started
-   * (`deduped: true`) instead of starting a second one.
+   * (`deduped: true`) instead of starting a second one. Omitted → the SDK
+   * sends a new one with each call.
    */
   idempotencyKey?: string
 }

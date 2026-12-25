@@ -5,10 +5,10 @@
  * the size's tier at Max layers + 1 — inserts the job and queues it on the
  * video queue under the node's type, with the provider model named for the
  * pickup's safety check. A retry with the Idempotency-Key of a run already
- * started gets that run back at any age, before the price is resolved or any
- * credit check runs (quote.ts, the guard's `beforePricing` step). A queue
- * that refuses the job fails it, refunds it and frees its key at once
- * (lib/enqueue-route-job.ts), so a retry with that key starts a new run.
+ * started gets that run back (the credit guard's own answer, given here by its
+ * stand-in). A queue that refuses the job fails it, refunds it and frees its
+ * key at once (lib/enqueue-route-job.ts), so a retry with that key starts a
+ * new run.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
@@ -52,22 +52,18 @@ vi.mock("@/lib/job-failure.js", () => ({ markJobFailedDetailed: m.markJobFailedD
 vi.mock("@/lib/credits-job-lifecycle.js", () => ({ refundJobHoldsConfirmed: m.refund }))
 vi.mock("@/lib/app-reports.js", () => ({ insertAppReport: vi.fn().mockResolvedValue(true) }))
 vi.mock("@/middleware/credit-guard.js", async () => ({
-  // In the real guard's order: it keeps the request's Idempotency-Key, runs the
-  // route's `beforePricing` step (which may answer the request: the guard then
-  // stops), and only then resolves the price and checks the balance.
-  creditGuard: (
-    resolver: (req: FastifyRequest) => string,
-    opts?: { beforePricing?: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown> },
-  ) => async (req: FastifyRequest, reply: FastifyReply) => {
-    // As the real guard keeps a request's Idempotency-Key for the route's insert:
-    // trimmed, and only from its minimum length (a shorter key dedups nothing).
-    const { MIN_IDEMPOTENCY_KEY_LENGTH } = await import("@/lib/dedup-fingerprint.js")
+  // In the real guard's order: a request whose Idempotency-Key already names a
+  // job is answered with it; else the key is kept for the route's insert
+  // (trimmed, and only from its minimum length: a shorter one dedups nothing),
+  // the price is resolved and the balance checked.
+  creditGuard: (resolver: (req: FastifyRequest) => string) => async (req: FastifyRequest, reply: FastifyReply) => {
+    const { MIN_IDEMPOTENCY_KEY_LENGTH, findStartedJob } = await import("@/lib/dedup-fingerprint.js")
     const raw = req.headers["idempotency-key"]
     const key = typeof raw === "string" ? raw.trim() : ""
-    if (key.length >= MIN_IDEMPOTENCY_KEY_LENGTH) req.idempotencyKey = key
-    if (opts?.beforePricing) {
-      await opts.beforePricing(req, reply)
-      if (reply.sent) return
+    if (req.userId && key.length >= MIN_IDEMPOTENCY_KEY_LENGTH) {
+      const started = await findStartedJob(req.userId, key)
+      if (started) return reply.header("X-Dedup-Hit", "1").send({ jobId: started.id, deduped: true })
+      req.idempotencyKey = key
     }
     m.resolved.push(resolver(req))
     if (m.balanceShort) return reply.code(402).send({ error: { code: "insufficient_credits", message: "Not enough credits" } })
@@ -79,7 +75,6 @@ vi.mock("@/middleware/credit-guard.js", async () => ({
 }))
 
 import { route } from "../route.js"
-import { quote } from "../quote.js"
 
 const USER_ID = "00000000-0000-4000-8000-000000000001"
 const OTHER_USER_ID = "00000000-0000-4000-8000-000000000002"
@@ -87,7 +82,7 @@ const URL = "/v1/split-into-layers"
 const IMAGE = "https://media.test/poster.png"
 /** One press's Idempotency-Key, re-sent when the press may have reached the server. */
 const KEY = "poster-1-layers"
-/** The run that press started, two minutes ago: past the guard's own 10 s lookup. */
+/** The run that press started, two minutes ago. */
 const firstRun = (over: Record<string, unknown> = {}) => ({
   id: "job-first",
   user_id: USER_ID,
@@ -371,31 +366,11 @@ describe("POST /v1/split-into-layers: a retry with the key of a run already star
     expect(m.insertJob.mock.calls[0]![2]).toBe(KEY)
   })
 
-  it("another kind of job under the key is not answered here: the request goes on to the checks and the insert, as before", async () => {
-    m.jobs = [firstRun({ id: "job-image", provider: "kie", job_type: "generate-image", run_type: "generate-image" })]
-    m.insertJob.mockResolvedValueOnce({ row: { id: "job-image" }, created: false })
-    const app = await makeApp()
-    const res = await post(app)
-    expect(m.resolved).toEqual(["split-into-layers:1k:10"])
-    expect(m.insertJob).toHaveBeenCalledTimes(1)
-    expect(res.json()).toEqual({ jobId: "job-image", deduped: true })
-    expect(m.reserveIds).toEqual([])
-  })
-
-  it("a request without a key the guard kept (a quote, or a key under the minimum) looks nothing up", async () => {
+  it("a key under the minimum is no key: nothing is looked up, and the run starts", async () => {
     m.jobs = [firstRun({ idempotency_key: "short" })]
     const app = await makeApp()
     const res = await post(app, "short")
     expect(res.json()).toEqual({ jobId: "job-1" })
-    expect(m.jobReads).toBe(0)
-
-    // POST /v1/quote runs the same step on a request no guard has kept a key on.
-    const sent: unknown[] = []
-    const reply = { sent: false, header: () => reply, code: () => reply, status: () => reply, send: (b: unknown) => (sent.push(b), reply) }
-    const quoteReq = { userId: USER_ID, headers: { "idempotency-key": KEY }, body: { imageUrl: IMAGE } } as unknown as FastifyRequest
-    m.jobs = [firstRun()]
-    await quote.pricing.opts!.beforePricing!(quoteReq, reply as unknown as FastifyReply)
-    expect(sent).toEqual([])
     expect(m.jobReads).toBe(0)
   })
 })

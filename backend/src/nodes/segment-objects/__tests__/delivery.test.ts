@@ -77,7 +77,22 @@ describe("segment-objects delivery", () => {
     expect(f.extraOutputData({ objects: ["https://r2/o-1.png"] }, { objects: [1] }, "https://r2/first.png")).toEqual({
       objects: ["https://r2/first.png", "https://r2/o-1.png"],
       objectsNotSaved: 1,
+      objectsReturned: 3,
     })
+  })
+
+  it("records how many cutouts the model returned, before the extras past the hold are dropped", async () => {
+    // Two names, four back: two delivered, four recorded — the reason none is named.
+    await deliver(urls(4), { objects: ["a", "b"] })
+    expect(sentToFinalize().extraOutputData({ objects: [] }, {}, "https://r2/first.png")).toEqual({
+      objects: ["https://r2/first.png"],
+      objectsNotSaved: 0,
+      objectsReturned: 4,
+    })
+    // A marked image alone that returned eight: six delivered, eight recorded.
+    m.finalize.mockClear()
+    await deliver(urls(8), {})
+    expect(sentToFinalize().extraOutputData({ objects: urls(5) }, {}, "https://r2/first.png")).toMatchObject({ objectsReturned: 8 })
   })
 
   it("settles on the row of the cutouts stored (the first and each stored other), never above the hold", async () => {

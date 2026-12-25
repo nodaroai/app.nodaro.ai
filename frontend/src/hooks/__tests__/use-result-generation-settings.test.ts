@@ -7,6 +7,7 @@ import {
   selectSettings,
   useResultGenerationSettings,
   useResultJobInput,
+  useResultJobOutput,
   type ResultGenerationSettings,
 } from "@/hooks/use-result-generation-settings"
 import type { Job } from "@/lib/api"
@@ -255,6 +256,29 @@ describe("useResultJobInput — one reading of the job that made a result", () =
   it("is undefined, and asks nothing, for a synthetic or missing job id", async () => {
     for (const id of ["image-edit-1781549390289", undefined]) {
       const { result } = renderHook(() => useResultJobInput(id, namesOf), { wrapper })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(result.current).toBeUndefined()
+    }
+    expect(mockGetJobStatus).not.toHaveBeenCalled()
+  })
+})
+
+describe("useResultJobOutput — what the job that made a result recorded about its run", () => {
+  beforeEach(() => vi.clearAllMocks())
+  const JOB = "0b8f7c52-5d0e-4c55-9a4b-3f6f2b2c9e11"
+  const returnedOf = (output: Readonly<Record<string, unknown>>) => output.objectsReturned as number | undefined
+  const namesOf = (input: Readonly<Record<string, unknown>>) => input.objects as string[] | undefined
+
+  it("reads the job's recorded output through the caller's select, from the same one lookup as its input", async () => {
+    mockGetJobStatus.mockResolvedValue({ input_data: { objects: ["a", "b"] }, output_data: { objectsReturned: 4 } } as unknown as Job)
+    const { result } = renderHook(() => ({ names: useResultJobInput(JOB, namesOf), returned: useResultJobOutput(JOB, returnedOf) }), { wrapper })
+    await waitFor(() => expect(result.current).toEqual({ names: ["a", "b"], returned: 4 }))
+    expect(mockGetJobStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("is undefined, and asks nothing, for a synthetic or missing job id", async () => {
+    for (const id of ["image-edit-1781549390289", undefined]) {
+      const { result } = renderHook(() => useResultJobOutput(id, returnedOf), { wrapper })
       await new Promise((r) => setTimeout(r, 0))
       expect(result.current).toBeUndefined()
     }

@@ -11,6 +11,7 @@ import { assetSourceColumns, JOB_SOURCES } from "../lib/job-source.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { fillAssetRenderQuality } from "../lib/render-label-fill.js"
+import { keptOriginalsOf } from "../lib/video-record-originals.js"
 import { embeddedJobCover } from "../lib/job-cover/library-embed.js"
 import { ASSET_SEARCH_COLUMNS, searchTextParam, textSearchFilters } from "../lib/text-search.js"
 import { cleanAssetName, savedSongName } from "../lib/asset-names.js"
@@ -86,7 +87,7 @@ export function embeddedJobTitle(embed: unknown): string | null {
 }
 
 /** A listed file as the route answers it; `favorited` absent when it could not be read. */
-function toLibraryItem(a: LibraryAssetRow, favorited: boolean | undefined) {
+function toLibraryItem(a: LibraryAssetRow, favorited: boolean | undefined, originalVideoUrl?: string) {
   return {
     id: a.id,
     type: a.type,
@@ -94,6 +95,11 @@ function toLibraryItem(a: LibraryAssetRow, favorited: boolean | undefined) {
     mimeType: a.mime_type,
     sizeBytes: a.size_bytes,
     url: a.r2_url,
+    // A video a job of the caller's made, whose job keeps its untouched
+    // original beside this file: that original, as the job's own output names
+    // it (what a Download gives; lib/video-record-originals.ts). Absent on
+    // every other row, another person's shared item included.
+    ...(originalVideoUrl ? { originalVideoUrl } : {}),
     thumbnailUrl: (a.metadata as Record<string, unknown>)?.thumbnail_url ?? null,
     // Without the row's companions (lib/asset-companions.ts): the keys of the
     // job's hidden files, kept for the row's delete and refund, never answered.
@@ -235,7 +241,12 @@ export async function libraryRoutes(app: FastifyInstance) {
     // none when no file needs one (decided 2026-10-05; read-time, never written).
     const items = await fillAssetRenderQuality(pageRows)
     const favoritedOf = await favoritedFlags(req, userId, pageRows, listing.favorited)
-    const assets = items.map((a) => toLibraryItem(a, favoritedOf ? favoritedOf(a) : undefined))
+    // The kept original beside each listed video, named only to the owner of
+    // the job that made it (decided 2026-12-25): a shared item of another
+    // person's names none. One read of the caller's own jobs for the page,
+    // none when no row is a job's stored video.
+    const originals = await keptOriginalsOf(items.map((a) => (a.type === "video" ? a.r2_url : null)), userId)
+    const assets = items.map((a) => toLibraryItem(a, favoritedOf ? favoritedOf(a) : undefined, a.type === "video" ? originals.get(a.r2_url) : undefined))
 
     return { data: assets, nextCursor, ...(totalCount !== null && { totalCount }) }
   })

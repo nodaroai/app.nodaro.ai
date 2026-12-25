@@ -442,6 +442,21 @@ describe("GET /v1/public/shares/:token — a shared result", () => {
     }
   })
 
+  it("a shared video is the normal clip: its kept original is named to no viewer, signed in or not, nor to its owner here", async () => {
+    const preview = `https://cdn.example/videos/${JOB}.mp4`
+    const original = `https://cdn.example/videos/${JOB}-master.mov`
+    db.jobs.length = 0
+    db.jobs.push(jobRow({ job_type: "text-to-video", input_data: { type: "text-to-video", prompt: "a red car" }, output_data: { videoUrl: preview, originalVideoUrl: original } }))
+    const token = await shareJob()
+    for (const headers of [{}, { "x-user-id": "00000000-0000-4000-8000-0000000000ee" }, as]) {
+      const res = await app.inject({ method: "GET", url: `/v1/public/shares/${token}`, headers })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data.job).toMatchObject({ mediaKind: "video", outputUrl: preview })
+      expect(res.body).not.toContain("originalVideoUrl")
+      expect(res.body).not.toContain("-master")
+    }
+  })
+
   it("hands out the references only with allow copy", async () => {
     const token = await shareJob(true)
     const res = await app.inject({ method: "GET", url: `/v1/public/shares/${token}` })
@@ -576,6 +591,20 @@ describe("GET /v1/public/shares/:token/items — a session's results", () => {
   async function sessionToken(allowCopy = false): Promise<string> {
     return (await put({ kind: "session", targetId: SESSION, shared: true, allowCopy })).json().data.token
   }
+
+  it("each listed video is the normal clip: its kept original is named to no viewer, signed in or not", async () => {
+    const token = await sessionToken()
+    const id = "00000000-0000-4000-8000-0000000000b7"
+    const preview = `https://cdn.example/videos/${id}.mp4`
+    db.items.push(item(id, "2026-11-19T10:00:00.000000+00:00", { job_type: "text-to-video", output_data: { videoUrl: preview, originalVideoUrl: `https://cdn.example/videos/${id}-master.mov` } }))
+    for (const headers of [{}, { "x-user-id": "00000000-0000-4000-8000-0000000000ee" }, as]) {
+      const res = await app.inject({ method: "GET", url: `/v1/public/shares/${token}/items`, headers })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data[0]).toMatchObject({ mediaKind: "video", outputUrl: preview })
+      expect(res.body).not.toContain("originalVideoUrl")
+      expect(res.body).not.toContain("-master")
+    }
+  })
 
   it("reads only live links of live, finished, top-level, unrestricted, public-able jobs of the owner", async () => {
     const token = await sessionToken()

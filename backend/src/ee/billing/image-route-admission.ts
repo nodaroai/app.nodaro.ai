@@ -458,15 +458,17 @@ function lateDecision(jobId: string): null {
  * the job fails with the sentence of the reason it gave (none: `unavailable`,
  * the platform's "try again later"; `choice_not_offered`: the setting is not
  * offered, a 422 as video's) (the failure
- * funnel, from a status no worker has taken yet: a compare-and-set), and its
- * hold is released (the refund funnel). A job that started or ended meanwhile
+ * funnel, from a status no worker has taken yet: a compare-and-set), giving the
+ * request's Idempotency-Key back in the same write (nothing was started, so the
+ * same request sent again later is a new one), and its hold is released (the
+ * refund funnel). A job that started or ended meanwhile
  * is not refused (its own path settles it): null, the run goes on as it is. A
  * failure write that did not answer still releases the hold: the caller never
  * queues a refused job. The refusal returned is what the caller answers or
  * raises. Nothing is ever sent for it, so nothing is ever charged.
  */
 async function refusePlatformImageRun(args: { jobId: string; priceId: string }, model: string, reason: RouteRefusalReason): Promise<RouteCannotTakeRequestError | null> {
-  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES[reason], error_detail: null, from: NOT_STARTED })
+  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES[reason], error_detail: null, from: NOT_STARTED, extra: { idempotency_key: null } })
   if (failed === "missed") {
     console.warn(`[image-route] job ${args.jobId}: the route refused it at the platform's price, but it had started or ended meanwhile; not refused`)
     return null

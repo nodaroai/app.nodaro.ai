@@ -367,15 +367,17 @@ async function storeDecision(jobId: string, keys: Record<string, unknown>): Prom
 /**
  * The route refused a request it was asked to take at the platform's price:
  * the job fails with the platform's "try again later" sentence (the failure
- * funnel, from a status no worker has taken yet: a compare-and-set), its hold
- * is released (the refund funnel), and the refusal is counted for the admin.
+ * funnel, from a status no worker has taken yet: a compare-and-set), giving the
+ * request's Idempotency-Key back in the same write (nothing was started, so the
+ * same request sent again later is a new one), its hold is released (the refund
+ * funnel), and the refusal is counted for the admin.
  * A job that started or ended meanwhile is not refused (its own path settles
  * it): null, the run goes on as it is. A failure write that did not answer
  * still releases the hold: the caller never queues a refused job. The refusal
  * returned is what the caller answers or raises.
  */
 async function refusePlatformRun(args: PlatformAsk, who: { model: string; service: string }): Promise<RouteCannotTakeRequestError | null> {
-  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES.unavailable, error_detail: null, from: NOT_STARTED })
+  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES.unavailable, error_detail: null, from: NOT_STARTED, extra: { idempotency_key: null } })
   if (failed === "missed") {
     console.warn(`[video-route] job ${args.jobId}: the route refused it at the platform's price, but it had started or ended meanwhile; not refused`)
     return null

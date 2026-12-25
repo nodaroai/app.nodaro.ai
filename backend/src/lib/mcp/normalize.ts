@@ -14,7 +14,7 @@
  * resolved model). Validation errors are SWALLOWED, not surfaced.
  */
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, defaultImageModel, defaultResolutionFor, isAutoAspectToken, isAutoVideoDuration, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
-import { IMAGE_GEN_PROVIDERS, IMAGE_TO_VIDEO_PROVIDERS, MODIFY_IMAGE_PROVIDERS, TEXT_TO_VIDEO_PROVIDERS, canonicalVideoProvider, explicitFourKOf, resolutionsALooseRequestMayLandOn, resolveVideoProviderForMode, videoProviderRequiresImage } from "@nodaro/shared/models"
+import { IMAGE_GEN_PROVIDERS, IMAGE_TO_VIDEO_PROVIDERS, MODIFY_IMAGE_PROVIDERS, TEXT_TO_VIDEO_PROVIDERS, canonicalVideoProvider, explicitFourKOf, resolutionsALooseRequestMayLandOn, resolveVideoProviderForMode, retiredVideoProviderNotice, videoProviderRequiresImage, type RetiredModelNotice } from "@nodaro/shared/models"
 import { imageToImageAspectRatio } from "../image-auto-aspect.js"
 
 /**
@@ -517,6 +517,21 @@ export interface NormalizedVideoParams {
   resolution?: string
   duration?: number
   modelEntry: ModelCatalogEntry | undefined
+  /** The retired model the call (or its saved default) named, which `model` runs in place of; absent otherwise. */
+  retired?: RetiredModelNotice
+}
+
+/**
+ * The notice for a retired video model a call named (`retiredVideoProviderNotice`),
+ * read as `normalizeModelStrict` reads a name (trimmed, in any letter case:
+ * "VEO3.1"), when the model that runs is the one it became; undefined for
+ * any other name, so a model that is not retired says nothing.
+ */
+export function retiredVideoModelNamed(named: string | null | undefined, runs: string): RetiredModelNotice | undefined {
+  if (typeof named !== "string") return undefined
+  const trimmed = named.trim()
+  const notice = retiredVideoProviderNotice(trimmed) ?? retiredVideoProviderNotice(trimmed.toLowerCase())
+  return notice?.to === runs ? notice : undefined
 }
 
 /**
@@ -539,6 +554,8 @@ export function normalizeVideoInput(
   },
   saved: {
     model?: string
+    /** The saved model as the person saved it, before `savedVideoModel` read it: a retired id there is told. */
+    modelNamed?: string
     aspectRatio?: string
     resolution?: string
     duration?: number
@@ -551,6 +568,10 @@ export function normalizeVideoInput(
     savedRunsAs && MODEL_CATALOG[savedRunsAs] ? savedRunsAs : undefined
   const model = explicitModel ?? savedModel ?? fallbackModel
   const modelEntry = MODEL_CATALOG[model]
+  // A retired model named by the call, else by the saved default that won, is said in the call's answer.
+  const retired = explicitModel !== undefined
+    ? retiredVideoModelNamed(raw.model, model)
+    : savedModel !== undefined ? retiredVideoModelNamed(saved.modelNamed ?? saved.model, model) : undefined
 
   // `normalizeAspectRatio` never answers empty for a model with ratios (an unset
   // value is its 16:9 fallback), so a `?? saved` after it would never be
@@ -581,5 +602,5 @@ export function normalizeVideoInput(
     normalizeDuration(raw.duration, modelEntry?.durations, modelEntry?.autoDuration)
     ?? normalizeDuration(saved.duration, modelEntry?.durations, modelEntry?.autoDuration)
 
-  return { model, aspectRatio, resolution, duration, modelEntry }
+  return { model, aspectRatio, resolution, duration, modelEntry, ...(retired ? { retired } : {}) }
 }

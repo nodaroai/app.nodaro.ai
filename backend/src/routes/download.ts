@@ -1,11 +1,12 @@
-import type { FastifyInstance, FastifyRequest } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
+import type { OutgoingHttpHeader } from "node:http"
 import { Readable, pipeline } from "node:stream"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { safeFetch } from "../lib/safe-fetch.js"
 import { config } from "../lib/config.js"
 import { isOurCdnUrl } from "../lib/cdn-host.js"
-import { isRestrictedAddress } from "../lib/content-restrictions.js"
+import { isKeptOriginalBesideRestricted, isRestrictedAddress } from "../lib/content-restrictions.js"
 import { videoDownloadTargetOf } from "../lib/video-download-original.js"
 import path from "path"
 
@@ -34,7 +35,10 @@ const downloadQuery = z.object({
   /**
    * With `original`: when there is no original, send the browser to the file
    * itself (a 302 to the address just checked as ours) instead of streaming
-   * it, so a Download that opened the file in a new tab keeps doing so.
+   * it, so a Download that opened the file in a new tab keeps doing so. The
+   * same 302 answers a failure that is not a refusal (the rate limit, a fetch
+   * that failed, a server error), so the tab never ends on an error body
+   * (decided 2026-12-24; {@link tabFallbackOf}).
    */
   open: z.literal("1").optional(),
 })
@@ -72,15 +76,124 @@ function isMissingAnswer(status: number): boolean {
   return status === 404 || status >= 500
 }
 
+/** Whether a request is a Download opened in a tab (`original=1&open=1`). */
+function isTabDownload(query: { original?: "1"; open?: "1" }): boolean {
+  return query.original !== undefined && query.open !== undefined
+}
+
+/** The address a redirect names: the checked address, normalized by the URL parser (never the query's raw text). */
+function redirectAddress(url: string): string {
+  return new URL(url).href
+}
+
+/**
+ * Where a Download opened in a tab goes when its answer would be a failure
+ * that is not a refusal: the address asked for, once it passes the same gates
+ * the route holds every address to (our storage's allowlist, then the content
+ * restrictions), and no kept original beside it is restricted. Null for any
+ * other request, and for an address that fails a gate: that one keeps the
+ * answer it had, so this never sends a browser off our storage or around a
+ * restriction. Which original a job names is not looked up here, so any
+ * restricted original beside the preview keeps the refusal (the handler
+ * itself answers such an original with a 451). Reads no job and fetches
+ * nothing (the restricted set is held in memory), so a caller past the rate
+ * limit costs no more than its refusal did, and its original stays limited:
+ * the redirect points the tab at storage, never at a stream of ours.
+ */
+async function tabFallbackOf(query: unknown): Promise<string | null> {
+  const parsed = downloadQuery.safeParse(query)
+  if (!parsed.success || !isTabDownload(parsed.data)) return null
+  const { url } = parsed.data
+  if (!isOurCdnUrl(url, config.R2_PUBLIC_URL, config.R2_PUBLIC_FALLBACK_DOMAIN)) return null
+  if (await isRestrictedAddress(url)) return null
+  if (await isKeptOriginalBesideRestricted(url)) return null
+  return redirectAddress(url)
+}
+
+/**
+ * An error the tab fallback answers: the limiter's 429, and a server error
+ * (5xx, or a throw that names no status). A refusal (any other 4xx) never is.
+ */
+function isTabFallbackError(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode
+  return status === undefined || status === 429 || (typeof status === "number" && status >= 500)
+}
+
+/**
+ * The app's CORS answer, as `@fastify/cors` put it on the reply from the app's
+ * one origin rule (app.ts `buildCorsOptions`): the only headers of the reply a
+ * file the route writes itself carries over. Nothing else rides along (no
+ * limiter count, nothing a later hook sets), so a file answer differs from
+ * before only in what lets a page on an allowed origin read it.
+ */
+const CORS_ANSWER_HEADERS = ["access-control-allow-origin", "access-control-allow-credentials", "access-control-expose-headers", "vary"] as const
+
+/**
+ * What a page on another origin may read off this route's answers beside the
+ * body (decided 2026-12-25): how long to wait after the limiter's 429
+ * (`Retry-After`), and the limiter's own count where it sends one. Without
+ * them a page that saves several originals cannot tell when to try again.
+ */
+export const DOWNLOAD_EXPOSED_HEADERS = ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"] as const
+
+/**
+ * Lets a page on an ALLOWED origin read {@link DOWNLOAD_EXPOSED_HEADERS}: added
+ * to `Access-Control-Expose-Headers` only on a reply the app's own CORS rule
+ * already answered with an allow-origin (app.ts `buildCorsOptions`, whose hook
+ * runs first), so no origin is allowed that was not, and a refused origin
+ * gets nothing. Kept beside anything that rule exposes itself.
+ */
+function exposeWaitHeaders(reply: FastifyReply): void {
+  if (reply.getHeader("access-control-allow-origin") === undefined) return
+  const already = reply.getHeader("access-control-expose-headers")
+  const names = [...(typeof already === "string" && already.length > 0 ? already.split(",").map((n) => n.trim()) : []), ...DOWNLOAD_EXPOSED_HEADERS]
+  const seen = new Set<string>()
+  const unique = names.filter((n) => n.length > 0 && !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()))
+  reply.header("Access-Control-Expose-Headers", unique.join(", "))
+}
+
+/**
+ * The headers of a file the route writes itself (`writeHead`, which skips
+ * Fastify's own): the app's CORS answer, as every other answer of this route
+ * carries it (decided 2026-12-24), then the file's own. Every name lower-case,
+ * so none is sent twice.
+ */
+function fileHeaders(reply: FastifyReply, own: Record<string, string>): Record<string, OutgoingHttpHeader> {
+  const out: Record<string, OutgoingHttpHeader> = {}
+  for (const name of CORS_ANSWER_HEADERS) {
+    const value = reply.getHeader(name)
+    if (value !== undefined) out[name] = value
+  }
+  for (const [name, value] of Object.entries(own)) out[name.toLowerCase()] = value
+  return out
+}
+
 export async function downloadRoutes(app: FastifyInstance) {
   app.get(
     "/v1/download",
     {
       config: { rateLimit: { ...DOWNLOAD_RATE_LIMIT, allowList: (req: FastifyRequest) => !asksOriginal(req) } },
       // Ahead of the limiter's own hook (it is added after the route's), so
-      // its 429 to `original=1` is not cached either.
+      // its 429 to `original=1` is not cached either, and a page on an allowed
+      // origin can read how long to wait (the 429 is thrown by that hook,
+      // before the handler runs; the app's CORS hook has already answered).
       onRequest: async (req, reply) => {
         if (asksOriginal(req)) reply.header("Cache-Control", NO_STORE)
+        exposeWaitHeaders(reply)
+      },
+      // A Download opened in a tab never ends on an error body: the limiter's
+      // 429 (thrown by its hook, before the handler runs) and a server error
+      // send the tab to the address asked for when it passes both gates
+      // (tabFallbackOf). Anything else goes to the app's error handler as before.
+      errorHandler: async (error, req, reply) => {
+        if (!reply.sent && !reply.raw.headersSent && isTabFallbackError(error)) {
+          const to = await tabFallbackOf(req.query).catch(() => null)
+          if (to) {
+            req.log.warn({ err: error, status: (error as { statusCode?: unknown }).statusCode, url: to }, "[download] a tab's Download failed; sending it to the file itself")
+            return reply.redirect(to, 302)
+          }
+        }
+        throw error
       },
     },
     async (req, reply) => {
@@ -131,12 +244,24 @@ export async function downloadRoutes(app: FastifyInstance) {
         // that opened it in a new tab always did. `url` passed the allowlist
         // above, so this never sends anyone off our own storage. (An address
         // that IS a kept original — a job that completed on it — is saved.)
-        return reply.redirect(url, 302)
+        return reply.redirect(redirectAddress(url), 302)
       }
 
       // A HEAD asks the file's headers only, never its bytes.
       const method = req.method === "HEAD" ? "HEAD" : "GET"
       const fetchFile = (address: string, timeoutMs: number) => safeFetch(address, { method, timeoutMs, signal: gone.signal })
+      // A file that cannot be given: a 502, except to a Download opened in a
+      // tab, which goes to the address asked for (it passed both gates above;
+      // an original that failed one was refused before this). Never to a
+      // caller that already went away.
+      const tabDownload = isTabDownload(parsed.data)
+      const proxyFailure = (message: string) => {
+        if (tabDownload && !gone.signal.aborted) {
+          req.log.warn({ url, reason: message }, "[download] a tab's Download failed; sending it to the file itself")
+          return reply.redirect(redirectAddress(url), 302)
+        }
+        return reply.status(502).send({ error: { code: "proxy_error", message } })
+      }
 
       // safeFetch: defense-in-depth. The origin allowlist above is the
       // primary gate (only our R2 bucket reaches this line), but routing the
@@ -151,9 +276,7 @@ export async function downloadRoutes(app: FastifyInstance) {
       } catch (error) {
         if (target === url || gone.signal.aborted) {
           req.log.warn({ err: error, url: target }, "[download] upstream fetch failed")
-          return reply.status(502).send({
-            error: { code: "proxy_error", message: "Failed to fetch upstream file" },
-          })
+          return proxyFailure("Failed to fetch upstream file")
         }
         req.log.warn({ err: error, url: target }, "[download] the original could not be fetched; serving the address asked for")
       }
@@ -167,31 +290,28 @@ export async function downloadRoutes(app: FastifyInstance) {
           upstream = await fetchFile(url, DOWNLOAD_TIMEOUT_MS)
         } catch (error) {
           req.log.warn({ err: error, url }, "[download] upstream fetch failed")
-          return reply.status(502).send({
-            error: { code: "proxy_error", message: "Failed to fetch upstream file" },
-          })
+          return proxyFailure("Failed to fetch upstream file")
         }
       }
-      if (!upstream) {
-        return reply.status(502).send({ error: { code: "proxy_error", message: "Failed to fetch upstream file" } })
-      }
+      if (!upstream) return proxyFailure("Failed to fetch upstream file")
 
       if (!upstream.ok) {
-        return reply.status(502).send({
-          error: { code: "proxy_error", message: `Upstream returned ${upstream.status}` },
-        })
+        await upstream.body?.cancel().catch(() => undefined)
+        return proxyFailure(`Upstream returned ${upstream.status}`)
       }
 
       // The file served names itself: a kept original keeps its own extension
       // (`.mov`, `.webm`, `.mkv`) and the content type it was stored with.
       const contentType = upstream.headers.get("content-type") ?? "application/octet-stream"
       const contentLength = upstream.headers.get("content-length")
-      const headers = {
-        "Content-Type": contentType,
-        "Content-Disposition": `attachment; filename="${downloadFileName(served, servesOriginal)}"`,
-        "Cache-Control": parsed.data.original ? NO_STORE : "public, max-age=3600",
-        ...(contentLength ? { "Content-Length": contentLength } : {}),
-      }
+      // The app's CORS answer rides on the file as on every other answer of
+      // this route, so a page on an allowed origin can read it (fileHeaders).
+      const headers = fileHeaders(reply, {
+        "content-type": contentType,
+        "content-disposition": `attachment; filename="${downloadFileName(served, servesOriginal)}"`,
+        "cache-control": parsed.data.original ? NO_STORE : "public, max-age=3600",
+        ...(contentLength ? { "content-length": contentLength } : {}),
+      })
 
       if (method === "HEAD") {
         reply.raw.writeHead(200, headers)
@@ -199,11 +319,7 @@ export async function downloadRoutes(app: FastifyInstance) {
         return reply
       }
 
-      if (!upstream.body) {
-        return reply.status(502).send({
-          error: { code: "proxy_error", message: "Upstream returned no body" },
-        })
-      }
+      if (!upstream.body) return proxyFailure("Upstream returned no body")
 
       // Stream the body straight through instead of buffering the whole object
       // into a single Buffer. This route is PUBLIC + unauthenticated and R2

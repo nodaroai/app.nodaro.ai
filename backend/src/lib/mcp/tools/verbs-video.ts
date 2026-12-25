@@ -234,6 +234,10 @@ const LENGTH_EXTEND_WINDOWS = [
  * `seedance-2-extend`) is still accepted, never listed, and read as the model
  * it runs as (`canonicalVideoProvider`). `nonoptional()` keeps it listed as
  * required: a preprocess alone is listed as optional, its input being anything.
+ * The preprocess reads the id before the handler, so a retired id named here
+ * is not told in the result, as `generate_video` tells one: an argument that
+ * kept the id it was given would have to list it, in the tool list or in its
+ * refusal, which this tool never does.
  */
 const extendModelArg = z
   .preprocess(
@@ -551,6 +555,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         // string); a run with references may move to the image-to-video lane,
         // which takes every such id too.
         model: savedVideoModel(userVid.model as string | undefined, TEXT_TO_VIDEO_PROVIDERS),
+        modelNamed: userVid.model as string | undefined,
         aspectRatio: userVid.aspectRatio as string | undefined,
         resolution: userVid.resolution as string | undefined,
         duration: userVid.duration as number | undefined,
@@ -662,6 +667,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         url: lane === "image-to-video" ? "/v1/generate-video" : "/v1/text-to-video",
         payload,
         label: "generate-video",
+        // A retired model the call named runs as the model it became; the answer says so.
+        ...(named.retired ? { notes: [named.retired.message] } : {}),
         widgetKind: "video",
         widgetData: {
           prompt: compositePrompt,
@@ -833,6 +840,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       const i2vSaved = {
         // Only a model /v1/generate-video takes (the saved slot takes any string).
         model: savedVideoModel(userVid.model as string | undefined, VIDEO_GEN_PROVIDERS),
+        modelNamed: userVid.model as string | undefined,
         aspectRatio: userVid.aspectRatio as string | undefined,
         resolution: userVid.resolution as string | undefined,
         duration: userVid.duration as number | undefined,
@@ -954,6 +962,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         url: "/v1/generate-video",
         payload,
         label: "generate-video",
+        // A retired model the call named runs as the model it became; the answer says so.
+        ...(named.retired ? { notes: [named.retired.message] } : {}),
         widgetKind: "video",
         widgetData: {
           prompt: args.prompt ?? "(animate image)",

@@ -26,10 +26,15 @@ interface RoutableVideoModel {
    * The leading segment (`<head>:…`) of every platform price id the model's
    * routed runs are priced on, and the kind of run each prices: a generation
    * at the model's own id, Seedance 2.5's draft finalize, and the Extend Video
-   * ids of the models whose extensions are routed (the Seedance 2.x family's,
-   * HappyWan's and HappyWan Prime's).
+   * ids of the models whose extensions are routed (Seedance 2.5's, Seedance
+   * 2.5 Flash's, HappyWan's and HappyWan Prime's).
    * A price head under the model's name that is not listed here (an extend
-   * lane, an add-on priced beside the clip) is never a routed run's.
+   * lane, an add-on priced beside the clip) is never a routed run's. A model
+   * with no `extend` head here has its Extend Video runs on the default
+   * provider whatever its saved routing says (decided 2026-12-24,
+   * {@link routeTakesExtend}): admission, the listings and the estimates price
+   * them at the default price, and the default send's gate never asks the
+   * route about them (backend `lib/default-run-gate.ts`).
    */
   readonly priceHeads: Readonly<Record<string, RoutedPriceKind>>
   /**
@@ -140,7 +145,10 @@ const NOTHING_ASKED: RouteRequestDefaults = { sound: false }
 
 /** The models written out here: every routable model the platform also has a request of its own for. */
 const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>> = {
-  "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  // Seedance 2.0: its generations route; its Extend Video run
+  // (`seedance-2-0-extend`, decided 2026-12-24) has no price head, so it runs
+  // on the default provider whatever the routing says (`routeTakesExtend`).
+  "seedance-2": { priceHeads: { "seedance-2": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
@@ -351,4 +359,25 @@ export function routedPriceHeadOf(priceId: unknown): { readonly model: string; r
 /** Whether `priceId` may be a routed run's (its head names a routable model's run). Pure: nothing about routing is read. */
 export function isRoutablePriceId(priceId: unknown): boolean {
   return routedPriceHeadOf(priceId) !== undefined
+}
+
+/** The routable models a route may take Extend Video runs of: each one an `extend` price head names (a route-only model's included). */
+const ROUTE_TAKES_EXTEND: ReadonlySet<string> = new Set(
+  Object.values(ROUTED_PRICE_HEADS).filter((head) => head.kind === "extend").map((head) => head.model),
+)
+
+/**
+ * Whether a route may take `model`'s Extend Video runs: its entry lists an
+ * `extend` price head (Seedance 2.5 and 2.5 Flash, HappyWan and HappyWan
+ * Prime, and a route-only model's own). A routable model with none (Seedance
+ * 2.0, Kling 4.0, Muse Video 2.0, Gemini Omni Flash 1.2) has its extensions
+ * on the default provider whatever its routing says (decided 2026-12-24): no
+ * routed id prices them (backend `routedPriceIdOf`), so they are priced, held
+ * and charged at the default price and never offered to the route, and the
+ * default send's gate never asks the route about an `extend-video` job's send
+ * of it. `model` is the model the run generates on (an extension's tail
+ * recipe's), never the extend provider's id.
+ */
+export function routeTakesExtend(model: unknown): boolean {
+  return typeof model === "string" && ROUTE_TAKES_EXTEND.has(model)
 }

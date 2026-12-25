@@ -1,14 +1,14 @@
 // tools/__tests__/units-manifest.test.mjs
 // The unit manifest validator (G6) and loader, tools/units/manifest.mjs, on
 // the fixture unit (tools/units/__fixtures__/tree) and on mutations of it.
-// @test-watches tools/units/** packages/render-rules/src/use-case-*.ts frontend/src/lib/node-families.ts frontend/src/lib/node-options.tsx frontend/src/lib/*macro*.ts backend/src/ee/billing/credits.ts
+// @test-watches tools/units/** packages/render-rules/src/use-case-*.ts packages/render-rules/src/unit-list-rules.ts frontend/src/lib/node-families.ts frontend/src/lib/node-options.tsx frontend/src/lib/*macro*.ts backend/src/ee/billing/credits.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { LANE_CAPABILITIES, familyIdsFrom, familyTypesFrom, insertAtPositions, loadUnits, optionTypesFrom, repoContext, reservedIdsFrom, validateUnits } from "../units/manifest.mjs"
+import { LANE_CAPABILITIES, familyIdsFrom, familyTypesFrom, insertAtPositions, loadUnits, optionTypesFrom, repoContext, reservedIdsFrom, unitListRulesFrom, validateUnits } from "../units/manifest.mjs"
 import { ALL_SEAM_IDS, liveSeams } from "../units/seams.mjs"
 import { useCaseBuildersFrom } from "../units/use-case-rules.mjs"
 import { CAPABILITIES } from "../units/capabilities.mjs"
@@ -37,6 +37,7 @@ const ctxFor = (root, over = {}) => ({
   live: allLive(),
   capabilities: {},
   useCaseBuilders: new Set(["fixture"]),
+  unitListRules: new Set(["layer-split-layers", "object-segment-cutouts"]),
   exists: (p) => { try { readFileSync(path.join(root, p)); return true } catch { return false } },
   readText: (p) => { try { return readFileSync(path.join(root, p), "utf8") } catch { return null } },
   ...over,
@@ -620,14 +621,51 @@ test("a list output: only true, only on an image/video/audio output, with from, 
   expectProblem(listAt((o) => { o[1].runtimeTyped = true }), /^fixture-echo: handles\.outputs\[1\]\.list: a list output's medium is its kind, never decided at run time — remove runtimeTyped$/)
 })
 
-test("listMax: only on a list output, naming a defaultData whole number of at least 1", () => {
-  const maxAt = (edit) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; edit(m) }))
-  assert.deepEqual(maxAt((m) => { m.handles.outputs[1].listMax = "maxLayers" }), [])
-  expectProblem(maxAt((m) => { m.handles.outputs[0].listMax = "maxLayers" }), /^fixture-echo: handles\.outputs\[0\]\.listMax: only on a list output \(list: true\)$/)
-  expectProblem(maxAt((m) => { m.handles.outputs[1].listMax = "" }), /^fixture-echo: handles\.outputs\[1\]\.listMax must name a node-data field$/)
-  expectProblem(maxAt((m) => { m.handles.outputs[1].listMax = "nope" }), /^fixture-echo: handles\.outputs\[1\]\.listMax: defaultData\.nope must be a whole number of items, at least 1/)
-  expectProblem(maxAt((m) => { m.handles.outputs[1].listMax = "maxLayers"; m.defaultData.maxLayers = 0 }), /defaultData\.maxLayers must be a whole number of items, at least 1/)
-  expectProblem(maxAt((m) => { m.handles.outputs[1].listMax = "maxLayers"; m.defaultData.maxLayers = 2.5 }), /defaultData\.maxLayers must be a whole number of items, at least 1/)
+test("listRule: only on a list output, naming a rule of UNIT_LIST_RULES; the old field readings are refused", () => {
+  const ruleAt = (edit, over) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; m.handles.outputs[1].listLimit = 99; edit(m) }), over)
+  assert.deepEqual(ruleAt((m) => { m.handles.outputs[1].listRule = "layer-split-layers" }), [])
+  expectProblem(ruleAt((m) => { m.handles.outputs[0].listRule = "layer-split-layers" }), /^fixture-echo: handles\.outputs\[0\]\.listRule: only on a list output \(list: true\)$/)
+  expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = "" }), /^fixture-echo: handles\.outputs\[1\]\.listRule must name a rule of UNIT_LIST_RULES \(packages\/render-rules\/src\/unit-list-rules\.ts\)$/)
+  expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = 3 }), /^fixture-echo: handles\.outputs\[1\]\.listRule must name a rule of UNIT_LIST_RULES/)
+  expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = "nope" }), /^fixture-echo: handles\.outputs\[1\]\.listRule "nope" is not a rule of UNIT_LIST_RULES in packages\/render-rules\/src\/unit-list-rules\.ts — write the rule there first$/)
+  for (const gone of ["listMax", "listCount"]) {
+    expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = "layer-split-layers"; m.handles.outputs[1][gone] = "maxLayers" }), new RegExp(`^fixture-echo: handles\\.outputs\\[1\\]\\.${gone}: no longer read — name the unit's own run rule with listRule`))
+  }
+})
+
+test("unitListRulesFrom: the keys of UNIT_LIST_RULES, read as text", () => {
+  assert.deepEqual([...unitListRulesFrom('export const UNIT_LIST_RULES = {\n  /** a */\n  "a-rule": a,\n  "b-rule": b,\n} as const satisfies X\nconst OTHER = {\n  "c-rule": c,\n}')], ["a-rule", "b-rule"])
+  assert.deepEqual([...unitListRulesFrom("")], [])
+  // The real registry reads as its keys, so every manifest naming one validates (the repo check below).
+  const real = unitListRulesFrom(readFileSync(path.join(REPO, "packages/render-rules/src/unit-list-rules.ts"), "utf8"))
+  assert.ok(real.has("layer-split-layers") && real.has("object-segment-cutouts"), [...real].join(", "))
+})
+
+test("listLimit: only on a list output, a whole number of at least 1, required with listRule", () => {
+  const limitAt = (edit) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; edit(m.handles.outputs, m) }))
+  // A list output sized by nothing needs none, and may still state one.
+  assert.deepEqual(limitAt(() => {}), [])
+  assert.deepEqual(limitAt((o) => { o[1].listLimit = 4 }), [])
+  assert.deepEqual(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = 99 }), [])
+  expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers" }), /^fixture-echo: handles\.outputs\[1\]: a list output sized by its run rule \(listRule\) states listLimit/)
+  expectProblem(limitAt((o) => { o[0].listLimit = 6 }), /^fixture-echo: handles\.outputs\[0\]\.listLimit: only on a list output \(list: true\)$/)
+  for (const bad of [0, -1, 2.5, "6", null]) {
+    expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = bad }), /^fixture-echo: handles\.outputs\[1\]\.listLimit must be a whole number of items, at least 1/)
+  }
+})
+
+// Every real list output tells the run estimate how many items one run makes before the run
+// (listRule). One that cannot — its count truly unknown until it runs — is listed here with
+// the reason, and its Each wires are quoted one run before a first run. The list only shrinks
+// (decided 2026-12-24).
+const LIST_OUTPUTS_SIZED_ONLY_AFTER_A_RUN = {}
+
+test("every real list output is sized before a first run (listRule), or listed with its reason", () => {
+  const unsized = loadUnits(REPO).flatMap((u) => (u.manifest.handles?.outputs ?? [])
+    .filter((h) => h?.list === true && h.listRule === undefined)
+    .map((h) => `${u.manifest.type}:${h.id}`))
+  assert.deepEqual(unsized.filter((k) => !(k in LIST_OUTPUTS_SIZED_ONLY_AFTER_A_RUN)), [], "name the unit's own run rule (listRule, a key of UNIT_LIST_RULES), or list the output here with why its count is unknown before the run")
+  assert.deepEqual(Object.keys(LIST_OUTPUTS_SIZED_ONLY_AFTER_A_RUN).filter((k) => !unsized.includes(k)), [], "a listed output is now sized (or gone): remove it")
 })
 
 test("alignedWith: only on a JSON (look) output, naming a list output of the same unit", () => {

@@ -1,0 +1,7 @@
+---
+"@nodaro/shared": minor
+---
+
+A retired video model now says that it ran as another. `retiredVideoProviderNotice(id)` returns, for an id in `RETIRED_VIDEO_PROVIDERS` (`veo3.1`, `veo3`, `seedance`, `seedance-2-extend`), a `RetiredModelNotice`: `code: "model_retired"`, the `field` it was named in (`provider`), the id named (`from`), the id that runs and is priced (`to`), both display names (`fromLabel`, `toLabel`) and one English sentence (`message`, e.g. "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."). Any other value gives `undefined`. `RETIRED_VIDEO_PROVIDER_LABELS` holds the names the retired ids had (they have no catalog entry); `RETIRED_MODEL_NOTICE_TEMPLATE` and `retiredModelSentence` are the sentence; `retiredChoiceNotice` builds a notice from a field, two values and their names; `retiredModelAdjustment` turns one into the `{ field, from, to, reason }` correction the run routes answer in `adjustments`. `MODEL_INPUT_ADJUSTMENT_FIELDS` (and so `ModelInputAdjustmentField`) gains `"provider"`: a run naming a retired model is answered with that correction. Nothing changes which model runs or what it costs.
+
+`PRESET_EXCLUDED_KEYS` gains `__retiredChoices`: the retired model a workflow node was saved on, which the editor keeps on the node (`{ provider: "veo3.1" }`) for the note under its model. A node preset never captures it, so `extractPresetData` leaves it out.

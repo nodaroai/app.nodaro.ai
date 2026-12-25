@@ -448,11 +448,11 @@ describe("a Split into Chunks wire set to Each", () => {
   })
 })
 
-// A node unit's list output (Split into Layers' Layers, `listMax: "maxLayers"`):
-// an Each wire — the pip's default — runs the next node once per layer. Before a
-// first run (or when the split re-runs) that is its Max layers; after one, the
-// layers it holds. Rows from the manifests (UNIT_LIST_OUTPUTS), no type named in
-// the estimate.
+// A node unit's list output (Split into Layers' Layers, `listRule:
+// "layer-split-layers"`): an Each wire — the pip's default — runs the next node
+// once per layer. Before a first run (or when the split re-runs) that is the
+// layers its run delivers (its Max layers); after one, the layers it holds.
+// Rows from the manifests (UNIT_LIST_OUTPUTS), no type named in the estimate.
 describe("a node unit's list output on an Each wire", () => {
   const SPLIT = "split-into-layers"
   const up = n("up", "upscale-image", {})
@@ -562,5 +562,92 @@ describe("a node unit's list output on an Each wire", () => {
   it("while it holds the batch, whichever take is selected: every picture's layers", () => {
     const ran = split({ maxLayers: 4, generatedLayerUrls: ["a1", "a2", "c1", "c2", "c3"], __listResults: ["a", "b", "c"], generatedResults: batchTakes, activeResultIndex: 2 })
     expect(getFanOutMultiplier(up, [pictures, ran, up], [intoSplit, wire("layers")], ids(up))).toBe(5)
+  })
+})
+
+// A node unit's list output sized by its run rule (Segment Objects' Objects,
+// `listRule: "object-segment-cutouts"`, the node's own hold): one cutout per
+// object named, so before a first run (or when the node re-runs) an Each wire
+// runs the next node once per name typed on the node (decided 2026-12-24).
+// With no names (a marked image alone says what to cut) the most one run
+// makes, what the node holds for (decided 2026-12-24). After a run, the
+// cutouts it holds win. Rows from the manifests, no type named in the estimate.
+describe("a node unit's list output sized by a setting on an Each wire", () => {
+  const up = n("up", "upscale-image", {})
+  const wire = (sourceHandle: string, outputMode?: string): WorkflowEdge =>
+    ({ id: `s-up-${sourceHandle}`, source: "s", target: "up", sourceHandle, targetHandle: "image", ...(outputMode ? { data: { outputMode } } : {}) }) as WorkflowEdge
+  const seg = (data: Record<string, unknown> = {}) => n("s", "segment-objects", { objects: [], resolution: "1K", ...data })
+
+  it("before a first run: one run per name typed on the node", () => {
+    const s = seg({ objects: ["the mug", "the lamp", "the cat"] })
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects")], ids(s, up))).toBe(3)
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects", "each")], ids(s, up))).toBe(3)
+    // Not re-run but holding no cutouts yet: still the names.
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects")], ids(up))).toBe(3)
+  })
+
+  it("no names (a marked image alone): the most one run makes, what the node holds for", () => {
+    expect(getFanOutMultiplier(up, [seg(), up], [wire("objects")], ids(seg(), up))).toBe(6)
+    expect(getFanOutMultiplier(up, [seg({ objects: undefined }), up], [wire("objects")], ids(seg(), up))).toBe(6)
+    expect(getFanOutMultiplier(up, [seg({ objects: "the mug" }), up], [wire("objects")], ids(seg(), up))).toBe(6)
+  })
+
+  it("after a run, not re-run: the cutouts it holds, whatever the names say; re-run: the names again", () => {
+    // Three names, two cutouts returned: the next run reads the two.
+    const ran = seg({ objects: ["a", "b", "c"], generatedObjectUrls: ["o1", "o2"] })
+    expect(getFanOutMultiplier(up, [ran, up], [wire("objects")], ids(up))).toBe(2)
+    expect(getFanOutMultiplier(up, [ran, up], [wire("objects")], ids(ran, up))).toBe(3)
+    // A marked image alone that returned four: the four, though no name was typed.
+    const marked = seg({ generatedObjectUrls: ["o1", "o2", "o3", "o4"] })
+    expect(getFanOutMultiplier(up, [marked, up], [wire("objects")], ids(up))).toBe(4)
+  })
+
+  it("a Bundle or Selected wire runs the next node once; the First object pip never fans out", () => {
+    const s = seg({ objects: ["a", "b", "c"] })
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects", "bundle")], ids(s, up))).toBe(1)
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects", "selected")], ids(s, up))).toBe(1)
+    expect(getFanOutMultiplier(up, [s, up], [wire("object")], ids(s, up))).toBe(1)
+  })
+
+  it("prices the next node per name in the run estimate", () => {
+    const s = seg({ objects: ["a", "b", "c", "d"] })
+    const line = estimateRunCreditLines([s, up], [s, up], [wire("objects")], () => 6).find((l) => l.nodeId === "up")!
+    expect(line.quantity.fanOut).toBe(4)
+    expect(line.credits).toBe(24)
+  })
+
+  const pictures = n("l", "list", { items: "https://r2/a.png\nhttps://r2/b.png" })
+  const intoSeg = { id: "l-s", source: "l", target: "s", targetHandle: "image" } as WorkflowEdge
+
+  it("run once per picture: pictures × names before a first run; the wire's selector keeps what it picks", () => {
+    const s = seg({ objects: ["a", "b", "c"] })
+    expect(getFanOutMultiplier(s, [pictures, s, up], [intoSeg, wire("objects")], ids(pictures, s, up))).toBe(2)
+    expect(getFanOutMultiplier(up, [pictures, s, up], [intoSeg, wire("objects")], ids(pictures, s, up))).toBe(6)
+    const first4 = { ...wire("objects"), data: { selectorMode: "range", rangeFrom: "1", rangeTo: "4" } } as WorkflowEdge
+    expect(getFanOutMultiplier(up, [pictures, s, up], [intoSeg, first4], ids(pictures, s, up))).toBe(4)
+  })
+})
+
+// The whole run estimate over a graph whose counts are astronomically large
+// (decided 2026-12-24): a List of two pictures through five chained Split into
+// Layers at Max layers 99 is 2 × 99⁵ runs of what follows, and a Bundle into a
+// Combine Videos hands it as many clips. Every line is counted and priced in
+// arithmetic — a finite figure at once, never a list one entry per run.
+describe("a run estimate over counts too large to list", () => {
+  it("five chained splits at 99 layers, bundled into a Combine Videos: finite lines, at once", () => {
+    const pictures = n("l", "list", { items: "https://r2/a.png\nhttps://r2/b.png" })
+    const splits = Array.from({ length: 5 }, (_, i) => n(`s${i}`, "split-into-layers", { maxLayers: 99 }))
+    const join = n("join", "combine-videos", {})
+    const edges = [
+      { id: "l-s0", source: "l", target: "s0", targetHandle: "image" },
+      ...splits.slice(1).map((s, i) => ({ id: `s${i}-${s.id}`, source: `s${i}`, target: s.id, sourceHandle: "layers", targetHandle: "image" })),
+      { id: "to-join", source: "s4", target: "join", sourceHandle: "layers", targetHandle: "in", data: { outputMode: "all" } },
+    ] as WorkflowEdge[]
+    const nodes = [pictures, ...splits, join]
+    const started = performance.now()
+    const lines = estimateRunCreditLines(nodes, nodes, edges, () => 6)
+    expect(performance.now() - started).toBeLessThan(5_000)
+    for (const line of lines) expect(Number.isFinite(line.credits), line.nodeId).toBe(true)
+    expect(Number.isFinite(sumRunCreditLines(lines))).toBe(true)
   })
 })

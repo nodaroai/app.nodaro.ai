@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto"
 import { supabase } from "./supabase.js"
 
-/** Anti-double-click dedup window. Long enough for a human double-click +
- *  any frontend auto-retry on transient error; short enough that a user
- *  re-clicking the same Generate button a minute later starts a fresh job. */
-export const DEDUP_TTL_MS = 10_000
-
 /** Minimum length of a client-supplied Idempotency-Key. Below this we reject
  *  the header and fall back to fingerprint — short keys (empty string, "x")
  *  would collide across unrelated requests from buggy clients. 8 chars is
@@ -34,36 +29,29 @@ export function computeFingerprint(routeKey: string, body: unknown): string {
 }
 
 /**
- * SELECT the most-recent matching jobs row for this user + key within the
- * dedup window. Returns null if no recent match. The `key` parameter is
- * either a client-supplied Idempotency-Key (preferred) or the SHA-256
- * fingerprint (backstop). `creditGuard` writes both `idempotency_key` and
- * `input_fingerprint` columns on every job INSERT — for fingerprint-only
- * requests the values are identical; with a header they diverge. We query
- * the new authoritative column (`idempotency_key`, migration 163) so the
- * header path works. Race-proof correctness lives in
- * `insertWithIdempotencyKey`, which uses the same column's UNIQUE
- * constraint — this SELECT is just a best-effort fast path that avoids
- * the INSERT roundtrip for obvious double-clicks.
+ * The job this caller already started under an Idempotency-Key, at any age:
+ * what a repeat of that request is answered with (`creditGuard`). Null when
+ * there is none.
  *
- * Best-effort: any error (DB blip, missing column on pre-migration deploys,
- * etc.) returns null so the request proceeds normally — never breaks a
- * generation because dedup couldn't run.
+ * A key names its job for as long as the job keeps it: the unique index on
+ * `(user_id, idempotency_key)` (migration 163) answers a repeat at the insert
+ * too, and is what makes that race-proof. This read only comes first, ahead of
+ * the checks whose answer the first request may itself have changed (the
+ * balance it holds, a cap it used up), so a repeat is never refused by them.
+ *
+ * `input_data` comes along so a replay answers what the STORED job was granted
+ * (a deferred settlement).
+ *
+ * Best effort: a read that fails is null, and the request goes on to the
+ * insert.
  */
-export async function findRecentMatchingJob(
-  userId: string,
-  key: string,
-): Promise<{ id: string; input_data?: unknown } | null> {
+export async function findStartedJob(userId: string, key: string): Promise<{ id: string; input_data?: unknown } | null> {
   try {
-    const since = new Date(Date.now() - DEDUP_TTL_MS).toISOString()
     const { data } = await supabase
       .from("jobs")
-      // `input_data` so a replay answers what the STORED job was granted (a deferred settlement).
       .select("id, input_data")
       .eq("user_id", userId)
       .eq("idempotency_key", key)
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle()
     return (data as { id: string; input_data?: unknown } | null) ?? null
@@ -92,10 +80,10 @@ export function keyedJobOf(row: { readonly id: string } & Readonly<Record<string
 
 /**
  * The caller's job under this idempotency key, at any age, with its kind and
- * run type (null when there is none or the read fails). A route whose job
- * outlives the guard's `DEDUP_TTL_MS` window asks this before any check that
- * could answer a retry differently from the original (a re-probe, a balance
- * check), so a keyed retry of a live run always gets that run back.
+ * run type (null when there is none or the read fails). For a route whose own
+ * checks come before the credit guard's answer to a repeat
+ * ({@link findStartedJob}), or that answers a key used for another kind of job
+ * differently.
  */
 export async function findJobByIdempotencyKey(
   userId: string,

@@ -60,6 +60,7 @@ vi.mock("@/ee/billing/credits.js", async (importOriginal) => ({
   }),
 }))
 
+import { ListingPriceTooLargeError } from "../../../lib/listing-price-limit.js"
 import {
   appListingColumns,
   hasMeteredLlmNode,
@@ -290,6 +291,32 @@ describe("backfill-llm-listing-prices — the run", () => {
     expect(warn.mock.calls.flat().join(" ")).toContain("ugc-bad · published_apps · SKIPPED: ugc_listing_unpriced")
     warn.mockRestore()
     listing.ugcFailSlugs.clear()
+  })
+
+  // The estimate fits; the row's own fee (500 % on top) lifts the listed price past what a listed price can
+  // be stored at. The write would fail on the integer column: the row is skipped as a publish would refuse it.
+  it.each([
+    ["--apply", true],
+    ["a dry run", false],
+  ])("%s: a monetized listing whose fee lifts the price past the limit is reported skipped and left as it is; the row after it is still priced", async (_mode, apply) => {
+    const HALF_BILLION = 500_000_000
+    listing.value = { preview: HALF_BILLION, final: 0, previewPerMinute: 0, finalPerMinute: 0 }
+    // 500 %: 500,000,000 + 2,500,000,000 = 3,000,000,000 (past the limit). 300 %: 2,000,000,000 (fits).
+    const TOO_LARGE = { ...LLM_APP, id: "app-fee", slug: "fee-too-large", monetization_enabled: true, monetization_percent: 500 }
+    const FITS = { ...LLM_APP, monetization_enabled: true, monetization_percent: 300 }
+    tableReads({ published_apps: [TOO_LARGE, FITS] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const r = await runLlmListingBackfill({ apply, includeTemplates: false, allowRollback: false, report })
+    expect(r).toMatchObject({ ok: true, rows: 2, changed: 1, skipped: 1, written: apply ? 1 : 0 })
+    expect(db.updates).toEqual(apply ? [{ table: "published_apps", id: "app-1", values: expect.objectContaining({ base_estimated_credits: HALF_BILLION, estimated_credits: 4 * HALF_BILLION }) }] : [])
+    expect(warn.mock.calls.flat().join(" ")).toContain("fee-too-large · published_apps · SKIPPED: listing_price_too_large: more than 2147483647 credits")
+    warn.mockRestore()
+  })
+
+  it("the columns themselves refuse a fee-lifted price, with the listing's own error naming the fee", () => {
+    const row = { monetization_enabled: true, monetization_flat_fee: 0, monetization_percent: 500 }
+    expect(() => appListingColumns(row, { preview: 500_000_000, final: 0 })).toThrow(ListingPriceTooLargeError)
+    expect(() => appListingColumns(row, { preview: 500_000_000, final: 0 })).toThrow(/creator's fee/)
   })
 
   it("an app's choice the route refuses is stored in its settings as left out, as its publish would; a component is skipped", async () => {

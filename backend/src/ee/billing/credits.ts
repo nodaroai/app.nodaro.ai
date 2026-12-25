@@ -161,6 +161,7 @@ import { registeredUgcClipCeilingSec } from "../../lib/private-plugins/ugc-clip-
 import { previewStopsForListing, previewStopsWhenEnabled } from "../../lib/preview-stop-rule.js"
 import { ugcGraphVideos, ugcRunSetVideos, ugcVideoEstimate } from "./ugc-run-set.js"
 import { UgcListingUnpricedError, UgcPartUnpricedError } from "./ugc-listing-unpriced.js"
+import { refuseListingAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { replaceAudioNodeCreditId } from "@nodaro/render-rules"
 import { AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, fanInClipCount, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeFanOut, nodeProviders, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType } from "@nodaro/render-rules"
 import { editPlanPerMinuteActive } from "../../lib/private-plugins/edit-plan-per-minute.js"
@@ -215,7 +216,7 @@ import { kling45PreviewStaticCosts } from "./kling-45-preview-pricing.js"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, priceReadsInputImages, pricedEstimatedImages, resolutionAtAspectRatio, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { AI_AVATAR_RATE_USD_PER_SEC, aiAvatarHoldCredits } from "../../lib/pricing/ai-avatar-cost.js"
 import { applyServiceMarkup } from "./service-margin.js"
-import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityUnits } from "../../lib/video-utility-credits.js"
+import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityEstimateUnits } from "../../lib/video-utility-credits.js"
 import { priceMarginKey, speechUnitRowServed } from "../../lib/speech-credits.js"
 import { wholeRequestQuoteOf } from "./whole-request-quotes.js"
 import { modelOfPriceId, routedListedPrice, routedListingRefusal, type RoutedListing } from "./video-route-listing.js"
@@ -2994,15 +2995,15 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-videoedit:1080p:per-4s": 240,
   "wan-t2v": 270,                // (T2V 5s 1080p default)
   "wan-turbo-t2v": 200,           // (T2V 5s 720p default)
-  // Wan 2.7 T2I — 1K/2K/4K (estimated, adjust after audit-credits post-ship)
-  "wan-2.7": 20,        // (1K default)
-  "wan-2.7:2K": 40,     // ( est.)
-  "wan-2.7:4K": 80,    // ( est.)
+  // Wan 2.7 T2I — one price per image at 1K, 2K and 4K (the provider's own is flat)
+  "wan-2.7": 12,
+  "wan-2.7:2K": 12,
+  "wan-2.7:4K": 12,
 
-  // Wan 2.7 Pro T2I — 1K/2K/4K (estimated)
-  "wan-2.7-pro": 120,        // (1K)
-  "wan-2.7-pro:2K": 60,     // ( est.)
-  "wan-2.7-pro:4K": 120,    // ( est.)
+  // Wan 2.7 Pro T2I — one price per image at 1K, 2K and 4K, as above
+  "wan-2.7-pro": 30,
+  "wan-2.7-pro:2K": 30,
+  "wan-2.7-pro:4K": 30,
 
   // ⚠️ UNDERCHARGE (deferred — needs owner cost data): the wan-2.7-i2v/t2v
   // entries below are FLAT prices for "5s 720p", but the nodes expose 2–15s
@@ -7508,35 +7509,26 @@ const recordedSourceSec = (origin: { type?: string | null; data?: unknown }): nu
   RECORDING_SOURCE_TYPES.has(origin.type ?? "") ? recordingLengthSec(origin) : undefined
 
 /**
- * A video-utility estimate body with the length of each wire that feeds it,
- * in wire order (the order of `videoUrls`): Combine Videos prices each clip at
- * its own length, Trim and Loop their one input's. A wire with no known length
- * stays `undefined`, and the estimator falls back for that position. The
- * listing and the run estimate both build their price through this.
+ * The wires into `node`, each with the number of CLIPS it hands the node in
+ * one run: a Bundle wire (a fan-in) every clip its source hands on
+ * (`fanInClipCount`: every run of a fanned-out source, every item of a list),
+ * any other wire one. Trim / Loop / Combine Videos / Assemble Narrated Video
+ * are priced by these, as the run accumulates every clip into them (decided
+ * 2026-10-13) — per wire, by count, never clip by clip, so a price costs the
+ * same however many clips a wire stands for.
  */
-function withUpstreamLengths(type: string, body: Record<string, unknown>, secs: ReadonlyArray<number | undefined>): Record<string, unknown> {
-  return type === "combine-videos" ? { ...body, upstreamDurations: secs } : { ...body, upstreamDuration: secs[0] }
-}
-
-/**
- * The wires into `node`, one entry per CLIP they hand it in one run: a Bundle
- * wire (a fan-in) once per clip its source hands on (`fanInClipCount`: every
- * run of a fanned-out source, every item of a list), any other wire once.
- * Trim / Loop / Combine Videos / Assemble Narrated Video are priced by these,
- * as the run accumulates every clip into them (decided 2026-10-13).
- */
-function fanInClipWires(
+function fanInClipGroups(
   node: EstimateNode,
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
   rerunIds: ReadonlySet<string>,
-): EstimateEdge[] {
+): Array<{ readonly edge: EstimateEdge; readonly clips: number }> {
   if (node.id === undefined || !edges) return []
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = listingGateEdges(edges)
   return edges
     .filter((e) => e.target === node.id)
-    .flatMap((e) => Array.from({ length: e.source === undefined ? 1 : fanInClipCount({ ...e, source: e.source }, gateNodes, gateEdges, rerunIds) }, () => e))
+    .map((e) => ({ edge: e, clips: e.source === undefined ? 1 : fanInClipCount({ ...e, source: e.source }, gateNodes, gateEdges, rerunIds) }))
 }
 
 /**
@@ -7657,22 +7649,24 @@ function estimateNodeCredits(
   // what they make — the same unit count the route and the workflow run
   // charge (lib/video-utility-credits.ts), each unit at the node's own row,
   // marked up once as a whole.
-  // One entry per clip that reaches it: a Bundle wire from a fanned-out
+  // Each wire with the clips it hands the node: a Bundle wire from a fanned-out
   // source (List → Trim on Each → Combine on Bundle) hands it every run's clip.
-  const clipWires = fanInClipWires(node, nodes, edges, rerunIds)
-  const utilityBody = videoUtilityEstimateBody(node, clipWires)
-  if (utilityBody) {
+  if (videoUtilityEstimateBody(node) !== undefined) {
     // Trim, Loop and Combine Videos are charged the length their run measures
-    // (lib/video-utility-length.ts), so each clip is read by the measured walk
+    // (lib/video-utility-length.ts), so each wire is read by the measured walk
     // the editor's quote reads (`measuredWireLengthSec`: a clip a node makes
     // in the run at its planned length plus the slack, a node outside the run
     // at its take, an upload at its measured length). A clip nothing can size
-    // stands at the estimators' 8-second fallback, a minimum.
-    const secs = clipWires.map((e) =>
-      MEASURED_VIDEO_UTILITY_JOBS.has(node.type) ? wires.measuredSec(e.source, node.type as VideoUtilityStepType) : wireSec(e.source))
-    const body = secs.some((sec) => sec !== undefined) ? withUpstreamLengths(node.type, utilityBody, secs) : utilityBody
-    // Frame trims at each clip's rate where the graph knows it (`runWireFps`), else none cut: the bound (decided 2026-11-14).
-    const units = videoUtilityUnits(node.type, body, clipWires.map((e) => wires.trimFps(e.source)))
+    // stands at the estimators' 8-second fallback, a minimum. Frame trims at
+    // each clip's rate where the graph knows it (`runWireFps`), else none
+    // cut: the bound (decided 2026-11-14).
+    const clipWires = fanInClipGroups(node, nodes, edges, rerunIds).map(({ edge: e, clips }) => ({
+      sec: MEASURED_VIDEO_UTILITY_JOBS.has(node.type) ? wires.measuredSec(e.source, node.type as VideoUtilityStepType) : wireSec(e.source),
+      fps: wires.trimFps(e.source),
+      count: clips,
+      targetHandle: e.targetHandle,
+    }))
+    const units = videoUtilityEstimateUnits(node, clipWires)
     const credits = units === undefined ? undefined : chargedCredits(prices, node.type, units)
     if (credits !== undefined) return credits
   }
@@ -8541,13 +8535,15 @@ function utilityListingParts(
   /** The listing's measured walk (`listingUtilityWireSecOf`): the steps a run charges the length it measures read their clips through it. */
   measuredSec?: MeasuredWireSecOf,
 ): ListingParts | undefined {
-  // One entry per clip that reaches it (a Bundle from a fanned-out source counts each clip), as the run estimate reads it.
-  const incoming = fanInClipWires(node, nodes, edges, rerunIds)
+  // Each wire with the clips it hands the node (a Bundle from a fanned-out source counts each clip), as the run
+  // estimate reads it: priced per wire, by count.
+  const groups = fanInClipGroups(node, nodes, edges, rerunIds)
+  const incoming = groups.map((g) => g.edge)
   const episodeIds = episodeRecordingIds(nodes, edges, replacedMediaIds)
   const step = listingMeasuringStepOf(node.type, node.data?.provider)
   // A video-utility job (Trim, Loop, Combine Videos): where the measured walk cannot size a clip, the listing's
   // own reading takes a Video to Video Seedance edit at the most it can make (`chargedVideoOutputLength`).
-  const chargedByLength = videoUtilityEstimateBody(node, incoming) !== undefined
+  const chargedByLength = videoUtilityEstimateBody(node) !== undefined
   const wires = incoming.map((e): WireLength => {
     const listed = wireInputLength(e.source, nodes, edges, replacedMediaIds, episodeIds, rerunIds, speechTextCaps, chargedByLength)
     // A length that follows the episode is listed per minute of it, as before.
@@ -8593,15 +8589,20 @@ function utilityListingParts(
       const base = prices.base(id)
       return base === undefined ? undefined : { id, base }
     }
-    const body = videoUtilityEstimateBody(node, incoming)
+    const body = videoUtilityEstimateBody(node)
     if (!body) return undefined
     // A Trim's fixed window on a length that follows the episode (a recording the user replaces) is listed at
     // its window whatever the recording (`trimVideoCutsFixedWindow`): cut at a shorter recording its price stops
     // rising, which the steepest rise per minute would over-state. On a fixed length (a generation, a sample
     // upload) the window is cut at that length, as the estimate, the pill and the charge cut it.
-    const secs = node.type === "trim-video" && perEpisode && trimVideoCutsFixedWindow(body) ? [] : lengths.map((l) => secAt(l, minutes))
+    const fixedWindow = node.type === "trim-video" && perEpisode && trimVideoCutsFixedWindow(body)
     // Each unit at the node's own row, the price its run reserves (`unitRateBaseCredits`).
-    const units = videoUtilityUnits(node.type, withUpstreamLengths(node.type, body, secs), clipRates)
+    const units = videoUtilityEstimateUnits(node, groups.map((g, i) => ({
+      sec: fixedWindow ? undefined : secAt(lengths[i], minutes),
+      fps: clipRates[i],
+      count: g.clips,
+      targetHandle: g.edge.targetHandle,
+    })))
     const unit = prices.base(node.type)
     return units === undefined || unit === undefined ? undefined : { id: node.type, base: quoteBaseCredits(unit, units) }
   }
@@ -10220,7 +10221,8 @@ export async function checkRunSetCredits(
  * preview stop rule shapes run estimates only, never the listing (decided
  * 2026-10-05). Every publish path calls this, never `estimateWorkflowCredits`
  * — a guard test (`__tests__/listing-estimate-sites.test.ts`) fails the build
- * otherwise.
+ * otherwise. A listing with a figure past what its columns hold is refused
+ * here (`ListingPriceTooLargeError`, `lib/listing-price-limit.ts`).
  */
 export async function estimateWorkflowListingCredits(
   savedNodes: ReadonlyArray<EstimateNode>,
@@ -10238,11 +10240,13 @@ export async function estimateWorkflowListingCredits(
   // A saved graph (a stale use-case continuation dropped), priced on the graph
   // the run executes (teleport pairs bypassed, in `listingPricer`).
   const nodes = asSavedGraph(savedNodes)
+  // A figure past what a listed price can be stored at refuses the listing, before anything is
+  // written (decided 2026-12-24) — one check for every publish path and backfill, all of which list here.
   if (options.snapshotSettings !== undefined) {
     const { floor, ceiling, leftOut } = await estimateWorkflowListingRange(nodes, rawEdges, options)
-    return { ...floor, ceiling, leftOutChoices: leftOut }
+    return refuseListingAboveCreditLimit({ ...floor, ceiling, leftOutChoices: leftOut })
   }
-  return (await listingPricer(nodes, rawEdges, options)).saved(nodes)
+  return refuseListingAboveCreditLimit((await listingPricer(nodes, rawEdges, options)).saved(nodes))
 }
 
 /** What a listing estimate is asked for (see `estimateWorkflowListingCredits`). */

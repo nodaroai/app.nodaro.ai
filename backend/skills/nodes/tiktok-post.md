@@ -1,7 +1,7 @@
 ---
 node_type: tiktok-post
-generated_at: 2026-11-30T23:25:00.321Z
-generated_from: a81d2099e5
+generated_at: 2026-12-24T14:11:28.737Z
+generated_from: e4f0984367
 ---
 
 # TikTok Post
@@ -26,6 +26,7 @@ generated_from: a81d2099e5
 - `description?: string`
 - `tags?: string[]`
 - `privacy?: string`
+- `tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean }`
 - `chatId?: string`
 - `parseMode?: string`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`

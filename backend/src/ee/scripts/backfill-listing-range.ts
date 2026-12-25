@@ -58,6 +58,7 @@ import { estimateWorkflowListingCredits, type EstimateEdge, type EstimateNode, t
 import { usecaseViewerForEveryone } from "../../lib/use-case/inner-availability.js"
 import { loadAvailabilityOverridesForScript } from "../../lib/availability-override.js"
 import { listingRefusalSkip } from "../../lib/listing-refusal.js"
+import { refuseListedColumnsAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { leftOutChoicesWrite, type LeftOutChoices } from "@nodaro/render-rules"
 import { exitWhenDone, loadPricingPlugins } from "../lib/priced-script-entry.js"
 
@@ -67,12 +68,16 @@ import { exitWhenDone, loadPricingPlugins } from "../lib/priced-script-entry.js"
 
 type Columns = Record<string, number>
 
-/** An app's / component's "up to" columns: the ceiling priced with the row's own fee, as at publish. */
+/**
+ * An app's / component's "up to" columns: the ceiling priced with the row's own fee, as at publish.
+ * A fee that lifts one past what a listed price can be stored at throws the listing's refusal, as a
+ * publish answers it (`listing_price_too_large`): call it inside `unpricedSkip`.
+ */
 export function appMaxColumns(
   row: { monetization_enabled: boolean | null; monetization_flat_fee: number | null; monetization_percent: number | null },
   ceiling: AppListingSplit,
 ): Columns {
-  return appListingMaxColumns(ceiling, { enabled: row.monetization_enabled === true, flatFee: row.monetization_flat_fee ?? 0, percent: row.monetization_percent ?? 0 })
+  return refuseListedColumnsAboveCreditLimit(appListingMaxColumns(ceiling, { enabled: row.monetization_enabled === true, flatFee: row.monetization_flat_fee ?? 0, percent: row.monetization_percent ?? 0 }))
 }
 
 /** A template's "up to" columns: the ceiling's two parts, unmarked (a template has no fee). */
@@ -84,9 +89,10 @@ export function templateMaxColumns(ceiling: AppListingSplit): Columns {
 }
 
 /**
- * A row whose listing is refused rather than priced — a metered LLM model with no price (R49), or a
- * UGC video whose estimate failed for its saved settings or a choice (`ugc_listing_unpriced`): it is
- * REPORTED and skipped — never written, never stopping the rows after it. Any other failure throws.
+ * A row whose listing is refused rather than priced — a metered LLM model with no price (R49), a
+ * UGC video whose estimate failed for its saved settings or a choice (`ugc_listing_unpriced`), or a
+ * price past what a listed price can be stored at, the row's own fee included
+ * (`listing_price_too_large`): it is REPORTED and skipped — never written, never stopping the rows after it. Any other failure throws.
  */
 export async function unpricedSkip<T>(price: () => Promise<T>): Promise<{ value: T } | { skipped: string }> {
   try {
@@ -212,13 +218,18 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
   for (const row of apps) {
     const publishType: ListingPublishType = row.publish_type === "component" ? "component" : "app"
     const before = Object.fromEntries(MAX_COLUMNS.published_apps.map((c) => [c, row[c]]))
-    const priced = await unpricedSkip(() => ceilingOf(row, publishType))
+    // The columns are priced inside the guarded step: a fee that lifts one past the limit skips the row
+    // as the estimate's own refusal does, before anything is written.
+    const priced = await unpricedSkip(async () => {
+      const { ceiling, leftOut } = await ceilingOf(row, publishType)
+      return { after: appMaxColumns(row as never, ceiling), leftOut }
+    })
     if ("skipped" in priced) {
       report.push({ table: "published_apps", slug: row.slug, before, after: null, changed: false, skipped: priced.skipped })
       console.warn(`${row.slug} · ${publishType} · SKIPPED (${priced.skipped}) — left as stored`)
       continue
     }
-    const after = appMaxColumns(row as never, priced.value.ceiling)
+    const { after } = priced.value
     const write = planAppRangeWrite(row, after, priced.value.leftOut)
     const leftOutCount = priced.value.leftOut?.choices.length ?? 0
     report.push({ table: "published_apps", slug: row.slug, before, after, changed: write !== null, ...(leftOutCount > 0 ? { leftOutChoices: leftOutCount } : {}) })
@@ -258,7 +269,7 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
 
   const changed = report.filter((r) => r.changed).length
   const skipped = report.filter((r) => r.skipped !== undefined).length
-  if (skipped > 0) console.warn(`[range-backfill] ${skipped} row(s) skipped: a metered LLM model with no price (llm_model_unpriced), a UGC video whose estimate failed (ugc_listing_unpriced), or a route refusal a publish would refuse too (route_cannot_take_request: the saved settings, or a component's or template's choice)`)
+  if (skipped > 0) console.warn(`[range-backfill] ${skipped} row(s) skipped: a metered LLM model with no price (llm_model_unpriced), a UGC video whose estimate failed (ugc_listing_unpriced), a price past what a listed price can be stored at, the row's fee included (listing_price_too_large), or a route refusal a publish would refuse too (route_cannot_take_request: the saved settings, or a component's or template's choice)`)
   console.log(`[range-backfill] ${report.length} row(s), ${changed} differ${opts.apply ? `, ${written} written` : " (dry run — nothing written)"}`)
   writeFileSync(opts.report, JSON.stringify({ generatedAt: new Date().toISOString(), apply: opts.apply, rows: report }, null, 2))
   console.log(`[range-backfill] report: ${opts.report}`)

@@ -36,6 +36,8 @@ const m = vi.hoisted(() => ({
   packRow: null as Record<string, unknown> | null,
   packRuns: [] as Array<{ id: string }>,
   packUpdates: [] as Array<Record<string, unknown>>,
+  // The job a request's Idempotency-Key already names, whatever kind it is.
+  keyedRow: null as Record<string, unknown> | null,
 }))
 vi.mock("@/lib/supabase.js", () => ({
   supabase: {
@@ -43,7 +45,7 @@ vi.mock("@/lib/supabase.js", () => ({
       const chain: Record<string, unknown> = {}
       for (const k of ["select", "eq"]) chain[k] = () => chain
       chain.maybeSingle = async () => ({ data: m.packRow, error: null })
-      chain.limit = async () => ({ data: m.packRuns, error: null })
+      chain.limit = () => Object.assign(Promise.resolve({ data: m.packRuns, error: null }), { maybeSingle: async () => ({ data: m.keyedRow, error: null }) })
       chain.update = (row: Record<string, unknown>) => {
         m.packUpdates.push(row)
         const done = { eq: () => done, then: (r: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(r) }
@@ -127,14 +129,15 @@ const BODY = {
   speakerNames: { speaker_0: "Dana" },
   tools: { "tighten-episode": { planTier: "standard" }, "clip-pack": { count: 5, mediaUrls: ["https://evil/x.mp4"], __coveredBy: "forged" } },
 }
-const post = async (body: Record<string, unknown> = BODY, url = "/v1/podcast-pack") => (await makeApp()).inject({ method: "POST", url, payload: body })
+const post = async (body: Record<string, unknown> = BODY, url = "/v1/podcast-pack", headers: Record<string, string> = {}) =>
+  (await makeApp()).inject({ method: "POST", url, payload: body, headers })
 const runCalls = () => m.calls.filter((c) => !c.url.endsWith("/estimate"))
 
 beforeEach(() => {
   Object.assign(m, {
     durationSec: 512, masterSec: null, measuredWith: [], prepare: { ok: true }, guardBase: [], reserved: [], reserveRefuses: false, inserted: [], completed: [], failed: [],
     committed: [], refunded: [], calls: [], answers: {}, authKind: "jwt", outcome: "completed", cancelled: [],
-    packRow: null, packRuns: [], packUpdates: [],
+    packRow: null, packRuns: [], packUpdates: [], keyedRow: null,
   })
 })
 
@@ -237,6 +240,28 @@ describe("POST /v1/podcast-pack", () => {
       expect(res.statusCode, JSON.stringify(tools)).toBe(400)
     }
     expect(m.calls).toEqual([])
+  })
+})
+
+describe("a request under a key that already names a job", () => {
+  const repeat = () => post(BODY, "/v1/podcast-pack", { "idempotency-key": "episode-12-pack" })
+  const nothingDone = () => expect([m.guardBase, m.inserted, m.reserved, m.calls]).toEqual([[], [], [], []])
+
+  it("the pack it started, however long ago: answered with it before the price is checked, and nothing starts", async () => {
+    m.keyedRow = { id: PACK, provider: "podcast-pack", job_type: "podcast-pack", run_type: "podcast-pack" }
+    const res = await repeat()
+    expect(res.statusCode, res.body).toBe(202)
+    expect(res.json()).toEqual({ jobId: PACK, deduped: true })
+    expect(res.headers["x-dedup-hit"]).toBe("1")
+    nothingDone()
+  })
+
+  it("another kind of job: refused as a reused key, never answered with that job", async () => {
+    m.keyedRow = { id: "job-image", provider: "kie", job_type: "generate-image", run_type: "generate-image" }
+    const res = await repeat()
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("idempotency_key_reused")
+    nothingDone()
   })
 })
 

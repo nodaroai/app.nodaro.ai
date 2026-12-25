@@ -8,30 +8,16 @@
  * model named for the pickup's safety check.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify"
 
 const m = vi.hoisted(() => ({
   resolved: [] as string[],
   reserveIds: [] as string[],
   insertJob: vi.fn(),
   queueAdd: vi.fn(),
-  jobs: [] as Array<Record<string, unknown>>,
 }))
 
-vi.mock("@/lib/supabase.js", () => ({
-  supabase: {
-    from: () => {
-      const filters: Array<[string, unknown]> = []
-      const q = {
-        select: () => q,
-        eq: (col: string, v: unknown) => (filters.push([col, v]), q),
-        limit: () => q,
-        maybeSingle: async () => ({ data: m.jobs.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
-      }
-      return q
-    },
-  },
-}))
+vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/lib/url-validator.js", async () => {
   const { z } = await import("zod")
   return { safeUrlSchema: z.string().url() }
@@ -42,14 +28,7 @@ vi.mock("@/lib/job-failure.js", () => ({ markJobFailedDetailed: vi.fn().mockReso
 vi.mock("@/lib/credits-job-lifecycle.js", () => ({ refundJobHoldsConfirmed: vi.fn().mockResolvedValue(true) }))
 vi.mock("@/lib/app-reports.js", () => ({ insertAppReport: vi.fn().mockResolvedValue(true) }))
 vi.mock("@/middleware/credit-guard.js", async () => ({
-  creditGuard: (
-    resolver: (req: FastifyRequest) => string,
-    opts?: { beforePricing?: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown> },
-  ) => async (req: FastifyRequest, reply: FastifyReply) => {
-    if (opts?.beforePricing) {
-      await opts.beforePricing(req, reply)
-      if (reply.sent) return
-    }
+  creditGuard: (resolver: (req: FastifyRequest) => string) => async (req: FastifyRequest) => {
     m.resolved.push(resolver(req))
   },
   reserveCreditsForJob: async (_req: unknown, _reply: unknown, _jobId: string, id: string) => {
@@ -81,7 +60,6 @@ const queued = () => m.queueAdd.mock.calls[0]![1] as Record<string, unknown>
 beforeEach(() => {
   m.resolved = []
   m.reserveIds = []
-  m.jobs = []
   m.insertJob.mockReset().mockResolvedValue({ row: { id: "job-1" }, created: true })
   m.queueAdd.mockReset().mockResolvedValue({ id: "q-1" })
 })

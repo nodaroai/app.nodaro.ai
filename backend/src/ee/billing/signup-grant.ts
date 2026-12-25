@@ -44,6 +44,7 @@ import { isHostingAddress } from "../../lib/hosting-ranges.js"
 
 // The state list lives in its own import-free module; re-exported here so
 // every existing reader keeps importing it from the grant module.
+import { readGrantIdentity } from "./signup-grant-identity.js"
 import { FREE_GRANT_STATES, type FreeGrantState } from "./free-grant-states.js"
 export { FREE_GRANT_STATES, type FreeGrantState }
 
@@ -399,6 +400,8 @@ export async function takeBackFromSiblings(
     for (const sibling of siblings) {
       try {
         if ((await countPurchases(sibling, log)) > 0) continue
+        // An account the deployment's identity provider vouches for is a person of its own, not the first of a series.
+        if ((await readGrantIdentity(sibling, log)).vouched) continue
         const out = await revokeSignupGrant(sibling, null)
         if (!out.changed) continue
         taken.push(sibling)

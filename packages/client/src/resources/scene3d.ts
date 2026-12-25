@@ -1,22 +1,11 @@
 import { SCENE3D_V2_LIMITS, type Scene3DAssetRef } from "@nodaro/shared/scene3d"
 import type { NodaroClientCore } from "../core.js"
+import { newIdempotencyKey } from "../idempotency.js"
 import type { RunNodeResult, RunAndWaitOptions, NodeJobOutput, NodesResource } from "./nodes.js"
 import type { EditScene3DParams, GenerateScene3DParams, Pro3DRenderJobOutput, Pro3DRenderParams, Pro3DRenderQuote, Pro3DRenderRunOptions, Pro3DRenderRunParams, RenderScene3DParams, Scene3DCapabilities, Scene3DJobOutput } from "./scene3d-types.js"
 import type { RetainedScene3DEditParams, RetainedScene3DEditResult } from "./scene3d-types.js"
 import { SCENE3D_DELIVERY_ASSET_USAGE } from "./scene3d-types.js"
 import type { Scene3DDelivery, Scene3DDeliveryAsset } from "./scene3d-types.js"
-
-/**
- * A fresh per-call retry token.
- *
- * Random rather than derived from the request: two deliberate calls with the
- * same parameters are two runs, and collapsing them would silently swallow the
- * second. A caller who wants retry safety passes its own key.
- */
-function newIdempotencyKey(): string {
-  const random = globalThis.crypto?.randomUUID?.()
-  return `sdk-pro3d-${random ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`}`
-}
 
 /** Scene authoring and render-only export through the same platform nodes. */
 export class Scene3DResource {
@@ -141,7 +130,7 @@ export class Scene3DResource {
    */
   runPro(params: Pro3DRenderRunParams, options?: Pro3DRenderRunOptions): Promise<RunNodeResult> {
     return this.client.nodes.run("pro-3d-render", params, {
-      idempotencyKey: options?.idempotencyKey ?? newIdempotencyKey(),
+      idempotencyKey: options?.idempotencyKey ?? newIdempotencyKey("sdk-pro3d"),
     })
   }
 
@@ -181,7 +170,7 @@ export class Scene3DResource {
         : (await this.quotePro(params)).quoteId
     return this.client.nodes.runAndWait("pro-3d-render", { ...params, quoteId }, {
       ...options,
-      idempotencyKey: options?.idempotencyKey ?? newIdempotencyKey(),
+      idempotencyKey: options?.idempotencyKey ?? newIdempotencyKey("sdk-pro3d"),
     })
   }
 

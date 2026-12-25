@@ -8,6 +8,8 @@ import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
 import { estimateWorkflowListingCredits, type EstimateNode, type EstimateEdge } from "../ee/billing/credits.js"
 import { replyIfListingRefused } from "../lib/listing-refusal.js"
+import { listedColumnsRefusal } from "../lib/listing-price-limit.js"
+import { MAX_CREDIT_COST } from "../lib/credit-column-limit.js"
 import { estimateFlagColumn, listingEstimateFlag, selectWithEstimateFlag, writeWithEstimateFlag } from "../lib/listing-estimate-flag-column.js"
 import { usecaseViewerForEveryone } from "../lib/use-case/inner-availability.js"
 import { invalidateAppCache } from "./app-runner.js"
@@ -245,7 +247,8 @@ const updateBodySchema = z.object({
   supportsRemix: z.boolean().optional(),
   // Monetization fields
   monetizationEnabled: z.boolean().optional(),
-  monetizationFlatFee: z.number().int().min(0).optional(),
+  // A flat fee is stored in an integer column: past its limit is a clear 400, never a database error.
+  monetizationFlatFee: z.number().int().min(0).max(MAX_CREDIT_COST).optional(),
   monetizationPercent: z.number().int().min(0).max(500).optional(),
 })
 
@@ -742,35 +745,6 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
     // Reuse slug from previous version so the app URL stays stable across versions
     const inheritedSlug = prevVersion?.slug ?? null
 
-    // Auto-deactivate live previous versions and retire their slugs to free
-    // the UNIQUE constraint. Deleted rows are skipped so their slugs stay
-    // intact for restore.
-    if (prevVersion) {
-      const { data: allOldVersions } = await supabase
-        .from("published_apps")
-        .select("id, version, slug")
-        .eq("workflow_id", workflowId)
-        .eq("creator_id", userId)
-        .is("deleted_at", null)
-
-      if (allOldVersions) {
-        // Independent per-row updates — run concurrently instead of awaiting
-        // each network round-trip in sequence.
-        await Promise.all(
-          allOldVersions.map((old) =>
-            supabase
-              .from("published_apps")
-              .update({
-                is_active: false,
-                is_listed: false,
-                slug: `${old.slug}-v${old.version}`,
-              })
-              .eq("id", old.id),
-          ),
-        )
-      }
-    }
-
     // Carry forward listing status from previous version if not explicitly set
     const prevWasListed = prevVersion?.is_listed ?? false
     const effectiveIsListed = isListed ?? prevWasListed
@@ -815,6 +789,57 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
       flatFee: inheritedMonetizationFlatFee,
       percent: inheritedMonetizationPercent,
     })
+    // The "up to" columns, priced as the "from" (the fee on the preview part).
+    const listingMaxColumns = appListingMaxColumns(listingCeiling, {
+      enabled: inheritedMonetizationEnabled,
+      flatFee: inheritedMonetizationFlatFee,
+      percent: inheritedMonetizationPercent,
+    })
+    // A price the creator's fee lifts past what a listed price can be stored at is refused here, before
+    // the version step below retires the live version (decided 2026-12-24): never a database error.
+    const tooLarge = listedColumnsRefusal({
+      base_estimated_credits: baseEstimatedCredits,
+      estimated_credits: estimatedCredits,
+      base_per_minute_credits: basePerMinuteCredits,
+      per_minute_credits: perMinuteCredits,
+      base_per_item_credits: basePerItemCredits,
+      per_item_credits: perItemCredits,
+      ...listingMaxColumns,
+    })
+    if (tooLarge) {
+      await replyIfListingRefused(reply, tooLarge)
+      return reply
+    }
+
+    // Auto-deactivate live previous versions and retire their slugs to free
+    // the UNIQUE constraint. Deleted rows are skipped so their slugs stay
+    // intact for restore.
+    if (prevVersion) {
+      const { data: allOldVersions } = await supabase
+        .from("published_apps")
+        .select("id, version, slug")
+        .eq("workflow_id", workflowId)
+        .eq("creator_id", userId)
+        .is("deleted_at", null)
+
+      if (allOldVersions) {
+        // Independent per-row updates — run concurrently instead of awaiting
+        // each network round-trip in sequence.
+        await Promise.all(
+          allOldVersions.map((old) =>
+            supabase
+              .from("published_apps")
+              .update({
+                is_active: false,
+                is_listed: false,
+                slug: `${old.slug}-v${old.version}`,
+              })
+              .eq("id", old.id),
+          ),
+        )
+      }
+    }
+
 
     // Auto-derive preview media from snapshot nodes if not provided. A preview the author chose — one
     // sent with the publish, or the thumbnail node they picked — ships as they chose it, their photo
@@ -879,11 +904,7 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
           per_minute_credits: perMinuteCredits,
           base_per_item_credits: basePerItemCredits,
           per_item_credits: perItemCredits,
-          ...appListingMaxColumns(listingCeiling, {
-            enabled: inheritedMonetizationEnabled,
-            flatFee: inheritedMonetizationFlatFee,
-            percent: inheritedMonetizationPercent,
-          }),
+          ...listingMaxColumns,
           monetization_enabled: inheritedMonetizationEnabled,
           monetization_flat_fee: inheritedMonetizationFlatFee,
           monetization_percent: inheritedMonetizationPercent,
@@ -1104,6 +1125,25 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
       Object.assign(updates, relistedAppPrices(existing, { enabled: !!enabled, flatFee: flat, percent: pct }))
       // The "up to" columns are re-priced the same way (a row without them stays without).
       Object.assign(updates, relistedAppMaxPrices(existing, { enabled: !!enabled, flatFee: flat, percent: pct }))
+      // A fee that lifts a listed price past what its column holds is refused before anything is
+      // written, as a publish is (decided 2026-12-24).
+      const tooLarge = listedColumnsRefusal({
+        estimated_credits: updates.estimated_credits,
+        base_per_minute_credits: updates.base_per_minute_credits,
+        per_minute_credits: updates.per_minute_credits,
+        base_per_item_credits: updates.base_per_item_credits,
+        per_item_credits: updates.per_item_credits,
+        base_max_estimated_credits: updates.base_max_estimated_credits,
+        max_estimated_credits: updates.max_estimated_credits,
+        base_max_per_minute_credits: updates.base_max_per_minute_credits,
+        max_per_minute_credits: updates.max_per_minute_credits,
+        base_max_per_item_credits: updates.base_max_per_item_credits,
+        max_per_item_credits: updates.max_per_item_credits,
+      })
+      if (tooLarge) {
+        await replyIfListingRefused(reply, tooLarge)
+        return reply
+      }
 
       invalidateAppCache(existing.slug)
 

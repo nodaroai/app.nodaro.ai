@@ -7,7 +7,7 @@
 // stall re-pick, lib/reconcile/kie.ts) calls it with the same inputs, read
 // back from the job's saved task and `input_data`, so a recovered job is
 // delivered and charged exactly as the worker would have delivered it.
-import { layerSplitModel, layerSplitNb3Resolution, layerSplitRunImagesDelivered, layerSplitSettledCreditId } from "@nodaro/render-rules"
+import { layerSplitModel, layerSplitNb3Resolution, layerSplitRunLayersDelivered, layerSplitSettledCreditId } from "@nodaro/render-rules"
 import { creditIdBaseCredits } from "../../lib/credit-id-base.js"
 import { finalizeJobWithMedia, type FinalizeClaimant, type FinalizeOutcome } from "../../lib/job-finalize.js"
 import { isPostProcessingError } from "../../lib/post-processing-error.js"
@@ -138,14 +138,16 @@ export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<Finalize
   const settings = d.settings
   const nb3 = isNb3LayerSplit(settings)
   // The layers returned, never more than the run was held for (decided
-  // 2026-12-21: layerSplitRunImagesDelivered) — Seedream's Max layers, or the
+  // 2026-12-21: layerSplitRunLayersDelivered, the images delivered less the
+  // base; the run estimate counts an Each wire from Layers by the same rule)
+  // — Seedream's Max layers, or the
   // layers a Nano Banana 3 run names (its layer count, else its number of layer
   // descriptions), the first ones in the model's order; extras are neither
   // delivered nor charged. When Nano Banana 3 decides the count itself, every
   // layer it returns is delivered (up to the node's 99) and the charge stops at
   // its hold of 10. A run that found no element completes with its base alone,
   // at the one-image row.
-  const layers = d.result.layers.slice(0, layerSplitRunImagesDelivered(settings) - 1)
+  const layers = d.result.layers.slice(0, layerSplitRunLayersDelivered(settings))
   // Recorded only (jobs.provider_cost): the task's own bill, else (Nano Banana
   // 3, billed per image returned) its per-image figure for every image returned.
   const recorded = kieRecoveredCostUsd(d.result.kieCredits)

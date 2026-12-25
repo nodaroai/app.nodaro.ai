@@ -324,3 +324,11 @@ describe("extractPresetData — a type's own run results under generic names", (
     expect(extractPresetData({ quote: "a quote to show" })).toEqual({ quote: "a quote to show" })
   })
 })
+
+describe("the retired model a node was saved on is never a preset setting", () => {
+  it("a preset saved from a node remembering a retired model carries the model it runs as, not the memory", () => {
+    const preset = extractPresetData({ label: "Shot", provider: "veo3_lite", duration: 8, __retiredChoices: { provider: "veo3.1" } }, "generate-video")
+    expect(preset).toEqual({ provider: "veo3_lite", duration: 8 })
+    expect(PRESET_EXCLUDED_KEYS.has("__retiredChoices")).toBe(true)
+  })
+})

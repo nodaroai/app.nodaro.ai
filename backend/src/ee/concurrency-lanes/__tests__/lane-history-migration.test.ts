@@ -19,7 +19,7 @@ const MIGRATIONS = join(HERE, "../../../../../supabase/migrations")
 const PROOF = join(HERE, "../../../../../supabase/tests/lane-usage-history.behavior.sql")
 
 function historyMigration(): { file: string; code: string } {
-  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_lane_usage_daily\.sql$/.test(f))
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d+_lane_usage_daily\.sql$/.test(f))
   expect(files, "exactly one NNN_lane_usage_daily.sql").toHaveLength(1)
   const file = files[0]!
   // Statements only: comments removed, so prose can never satisfy a check.

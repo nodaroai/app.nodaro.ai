@@ -325,6 +325,22 @@ describe("normalizeVideoInput", () => {
     }
   })
 
+  // The call is told: the notice names the model named and the one that runs (RetiredModelNotice).
+  it("says which retired model the call, or its saved default, named; nothing for any other", () => {
+    for (const model of ["veo3.1", "VEO3.1", " veo3.1 "]) {
+      expect(normalizeVideoInput({ model }, {}, "seedance-2-fast").retired, model).toMatchObject({ from: "veo3.1", to: "veo3_lite", message: "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." })
+    }
+    expect(normalizeVideoInput({ model: "SEEDANCE" }, {}, "seedance-2-fast").retired).toMatchObject({ from: "seedance", to: "seedance-2-mini" })
+    // A saved retired default that wins is told; one the call's own model beats is not.
+    expect(normalizeVideoInput({}, { model: "veo3_lite", modelNamed: "veo3" }, "seedance-2-fast").retired).toMatchObject({ from: "veo3", to: "veo3_lite" })
+    expect(normalizeVideoInput({}, { model: "veo3" }, "seedance-2-fast").retired).toMatchObject({ from: "veo3", to: "veo3_lite" })
+    expect(normalizeVideoInput({ model: "kling-4" }, { model: "veo3_lite", modelNamed: "veo3" }, "seedance-2-fast").retired).toBeUndefined()
+    // A model that is not retired, an unknown name and the fallback say nothing.
+    for (const model of ["veo3_lite", "seedance-2-mini", "made-up-model", undefined]) {
+      expect(normalizeVideoInput({ model }, {}, "seedance-2-fast"), String(model)).not.toHaveProperty("retired")
+    }
+  })
+
   it("uses the saved model, size and duration the same way", () => {
     const saved = normalizeVideoInput({}, { model: "veo3_lite", resolution: "1080p", duration: 6 }, "seedance-2-fast")
     expect([saved.model, saved.resolution, saved.duration]).toEqual(["veo3_lite", "1080p", 6])

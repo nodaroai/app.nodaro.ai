@@ -108,7 +108,7 @@ describe("profiles.public_outputs has one writer", () => {
 
   it("no migration after 706 sets it outside make_outputs_private", () => {
     const later = readdirSync(MIGRATIONS)
-      .filter((name) => /^\d{3}_.*\.sql$/.test(name) && Number(name.slice(0, 3)) > 706)
+      .filter((name) => /^\d+_.*\.sql$/.test(name) && Number.parseInt(name, 10) > 706)
       .filter((name) => {
         // A later redefinition of make_outputs_private itself is the one allowed place.
         const sql = readFileSync(join(MIGRATIONS, name), "utf8").replace(

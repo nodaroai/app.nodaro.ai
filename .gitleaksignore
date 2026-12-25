@@ -134,3 +134,8 @@ c8a24585a70113777eaa0e444a2840efeddc3bfc:backend/src/lib/__tests__/http-errors.t
 # store keeps only the key. Not a credential. The live file now uses a plain word; this pins the PR branch commit
 # that held the key-shaped literal.
 122e7c251c4353f3feb2e8e531b07bbd4262f861:packages/client/src/__tests__/upload-resume-web-storage.test.ts:generic-api-key:28
+
+# docs/api-integration.md: a made-up UUID, the example value of an Idempotency-Key header in a curl
+# command, read as a key by the generic rule. Not a credential. The live page uses a plain word; this
+# pins the already-pushed PR branch commit that first carried it.
+5eecffa6a6ec12702ca3c6de40f0bbd2458de122:docs/api-integration.md:generic-api-key:2203

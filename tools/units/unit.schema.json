@@ -217,9 +217,14 @@
                 "const": true,
                 "description": "The output carries one run's list of files (an image, video or audio output with from): an Each wire runs the next node once per item (the default), a plain wire reads the first item. Its field holds the list; the job writes it under the output's id."
               },
-              "listMax": {
+              "listRule": {
                 "type": "string",
-                "description": "Only with list: the node-data field (a whole number in defaultData) holding the most items one run makes on this output — what the run estimate counts before a first run."
+                "description": "Only with list: the unit's own run rule that says how many items one run makes on this output, given the node's settings — a key of UNIT_LIST_RULES (packages/render-rules/src/unit-list-rules.ts), the same reading of the settings the run makes. What the run estimate counts an Each wire from this output at before a first run (decided 2026-12-24)."
+              },
+              "listLimit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Only with list, and required with listRule: the most items one run can make on this output — what the run itself accepts (the most objects a run takes, the most layers). The rule's count is never quoted above it."
               },
               "alignedWith": {
                 "type": "string",

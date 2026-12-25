@@ -13,6 +13,7 @@ import {
 import type { PublishRequest } from "../services/social/platforms/index.js"
 import { providerIds } from "../services/social/providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../services/social/providers/types.js"
+import { tiktokChoiceProblem, tiktokSettingsSchema } from "../services/social/tiktok-settings.js"
 import { extractWorkflowId, extractForcePrivate } from "../lib/request-helpers.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
@@ -53,9 +54,21 @@ const publishSchema = z.object({
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
+  tiktok: tiktokSettingsSchema.optional(),
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 })
+
+/**
+ * Whether a failed publish is KNOWN to have posted nothing: no account to post
+ * to, a sign-in the network refused before taking the post, or a publisher that
+ * stopped before the post (the typed errors' meanings:
+ * services/social/execute-publish.ts). Anything else MAY have posted, a network
+ * that answered with an error (`BadBodyError`) included: it can store the post
+ * and fail after it.
+ */
+const postedNothing = (err: unknown): boolean =>
+  err instanceof NotConnectedError || err instanceof RefreshTokenError || err instanceof NotPublishedError
 
 export async function socialPublishRoutes(app: FastifyInstance) {
   app.post("/v1/social/publish", { config: { slowRoute: true },
@@ -70,12 +83,17 @@ export async function socialPublishRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: { code: "validation_error", message: parsed.error.message } })
     }
 
-    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, chatId, parseMode } = parsed.data
+    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, chatId, parseMode } = parsed.data
 
     if (MEDIA_REQUIRED_ACTIONS.has(action) && !mediaUrl && (!mediaItems || mediaItems.length === 0)) {
       return reply.status(400).send({
         error: { code: "validation_error", message: `Action "${action}" requires media` },
       })
+    }
+
+    const tiktokProblem = platform === "tiktok" ? tiktokChoiceProblem(tiktok) : null
+    if (tiktokProblem) {
+      return reply.status(400).send({ error: { code: "validation_error", message: tiktokProblem } })
     }
 
     // Instagram carousel rules: min/max items, all same type, no mixing.
@@ -128,7 +146,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
     if (reply.sent) return
 
     try {
-      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy }
+      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok }
       const extraMetadata: Record<string, unknown> = {}
       if (chatId) extraMetadata.chatId = chatId
       if (parseMode) extraMetadata.parseMode = parseMode
@@ -154,6 +172,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
           output_data: {
             platformPostId: result.platformPostId,
             platformPostUrl: result.platformPostUrl,
+            ...(result.processing ? { processing: true } : {}),
           },
         })
         .eq("id", job.id)
@@ -176,12 +195,21 @@ export async function socialPublishRoutes(app: FastifyInstance) {
         success: true,
         platformPostId: result.platformPostId,
         platformPostUrl: result.platformPostUrl,
+        ...(result.processing ? { processing: true } : {}),
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Publish failed"
       app.log.error({ err, platform, action }, "Social publish failed")
 
-      await markJobFailed(job.id, { error_message: message, extra: { output_data: { error: message } } })
+      // Where nothing was posted, the failed job gives the request's
+      // Idempotency-Key back in the same write: the same request sent again (a
+      // 503 `publish_retryable` asks for it, a reconnected account allows it)
+      // publishes, instead of being answered with this job as if it had. A post
+      // that may be out keeps its key, so that its repeat never posts twice.
+      await markJobFailed(job.id, {
+        error_message: message,
+        extra: { output_data: { error: message }, ...(postedNothing(err) ? { idempotency_key: null } : {}) },
+      })
 
       // Refund reserved credits on failure
       if (reservation?.usageLogId) {

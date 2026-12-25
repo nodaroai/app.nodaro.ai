@@ -74,6 +74,28 @@ export function keptOriginalNamedBeside(previewUrl: string, output: VideoOutputP
   return originalKey !== null && keptOriginalKeysOf(previewKey).includes(originalKey) ? original : undefined
 }
 
+/**
+ * The job a preview belongs to: the UUID head of its id (`<jobId>`,
+ * `<jobId>-merged`…), read off the original's key beside it (the same id,
+ * `-master` added). Undefined for any key that is not a preview's.
+ */
+function jobIdOfPreviewKey(key: string): string | undefined {
+  const beside = keptOriginalKeysOf(key)[0]
+  return beside ? jobIdOfKeptOriginalKey(beside) : undefined
+}
+
+/**
+ * The job whose record can name a kept original beside `url`: the one a
+ * preview's address names. Undefined for any other address (a kept original's
+ * own, an upload, a file off our storage). Every reader that looks an original
+ * up from an address starts here (this module's Download, and the records
+ * that name an original: lib/video-record-originals.ts).
+ */
+export function jobIdOfPreviewAddress(url: string): string | undefined {
+  const key = keyOf(url)
+  return key ? jobIdOfPreviewKey(key) : undefined
+}
+
 /** What a Download of an address serves: the address to fetch, and whether that file is a kept original. */
 export interface VideoDownloadTarget {
   readonly url: string
@@ -92,10 +114,7 @@ export async function videoDownloadTargetOf(url: string): Promise<VideoDownloadT
   const key = keyOf(url)
   if (!key) return { url, isOriginal: false }
   if (isKeptOriginalKey(key)) return { url, isOriginal: true }
-  if (!isPreviewKey(key)) return { url, isOriginal: false }
-  // The job a preview belongs to: the UUID head of its id (`<jobId>`, `<jobId>-merged`…),
-  // read off the original's key beside it (the same id, `-master` added).
-  const jobId = jobIdOfKeptOriginalKey(keptOriginalKeysOf(key)[0]!)
+  const jobId = jobIdOfPreviewKey(key)
   if (!jobId) return { url, isOriginal: false }
   try {
     const { data, error } = await supabase

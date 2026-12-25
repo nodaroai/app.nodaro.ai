@@ -9,14 +9,20 @@ The TikTok Post node publishes video content from your workflow directly to a co
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | Action | enum | `"post-video"` | Publishing action. Currently: `post-video`. |
-| Caption | string | `""` | Post caption text. Maximum 4,000 characters. |
+| Caption | string | `""` | Post caption text. Maximum 2,200 characters. |
 | Connection | selector | none | Connected TikTok account (configured in Integrations). |
+| Who can see this post | selector | none | `public` (Everyone), `friends`, `followers` or `private` (Only me). Required, and never pre-selected. Only the options TikTok offers this account are listed, and choosing another account clears it. |
+| Comment, Duet, Stitch | toggles | off | What viewers may do with the video. One the account turned off in TikTok cannot be turned on here. |
+| Disclose commercial content | toggle | off | Turn on when the video promotes something, then choose **Your brand**, **Branded content** or both. Branded content cannot be visible only to you. |
+| Label as AI-generated | toggle | on | Shows TikTok's AI-generated label on the video. |
+
+The settings panel reads the account's options and limits from TikTok each time it opens. The node does not run until you choose who can see the post.
 
 ### Content Specifications
 
 | Content Type | Dimensions | Max Duration | Text Limit |
 |-------------|-----------|-------------|------------|
-| Video | 1080 x 1920 | 600s (10 min) | 4,000 chars |
+| Video | 1080 x 1920 | Set by TikTok per account, up to 600s (10 min) | 2,200 chars |
 
 ## Inputs & Outputs
 
@@ -37,7 +43,10 @@ None. This is a terminal output node.
 - Posting workflow outputs on a schedule using trigger nodes.
 
 ## Tips
-- TikTok's API processes uploads asynchronously. The node waits for confirmation before marking as complete.
+- TikTok processes the video after it receives it, which can take a few minutes. The node waits for the result for about a minute (up to 8 minutes for a scheduled post). If TikTok is still working then, the node completes without a link: the video was sent and appears on your profile when TikTok finishes. Check your profile before running the node again, so the video is not posted twice.
+- TikTok downloads the video from this app's own storage. A link to a video on another site is refused: save the video to storage first.
+- Until TikTok has reviewed an app, it can only post to TikTok accounts set to private, with the visibility **Only me**. Self-hosted installs use their own TikTok app, so this applies to them until TikTok reviews that app.
+- TikTok limits how many posts an account can receive from apps each day.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
 - One TikTok account can be connected per user.
 - Combine with other social output nodes (Instagram, YouTube, etc.) to publish the same content across platforms simultaneously.

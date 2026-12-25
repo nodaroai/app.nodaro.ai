@@ -106,6 +106,7 @@ import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
 import { ttsOutputFormatOf } from "@/lib/speech-output-format";
 import { sunoSeparateRunOutputFields } from "@/lib/named-run-outputs";
 import { socialPostRunFields } from "@/lib/social-post-run";
+import { isTiktokPost, tiktokPostProblem } from "@/lib/tiktok-post";
 import {
   resolveEditPlanSources,
   describeAudioSyncOffsetIssue,
@@ -7258,10 +7259,10 @@ function executeNodeCore(
           // Three response shapes (see videoSfx() docstring in lib/api.ts):
           //   versions === 1            → { jobId }
           //   versions  >  1            → { jobIds: [a, b, ...] }
-          //   anti-double-click dedup   → { jobId, deduped: true }
+          //   a repeat of either        → the same, with deduped: true
           // The deduped branch is success — the original click already
-          // reserved credits and enqueued the worker. Attach to that jobId
-          // exactly like a fresh single-job response (no error toast).
+          // reserved credits and enqueued the worker. Attach to its job(s)
+          // exactly like a fresh response (no error toast).
           const jobIds: ReadonlyArray<string> = res.jobIds && res.jobIds.length > 0
             ? res.jobIds
             : [res.jobId];
@@ -10998,6 +10999,16 @@ function executeNodeCore(
       return Promise.reject(new Error(msg));
     }
 
+    // TikTok needs the person's own choice of who sees the post (its rules
+    // forbid a default), so stop here rather than after credits are held.
+    const tiktokProblem = isTiktokPost(runType, d.platform) ? tiktokPostProblem(d) : null;
+    if (tiktokProblem) {
+      const msg = tx(tiktokProblem);
+      updateNodeData(node.id, { executionStatus: "failed", errorMessage: msg });
+      toast.error(msg);
+      return Promise.reject(new Error(msg));
+    }
+
     const mediaUrl = overrideMediaUrl ?? inputs.videoUrl ?? inputs.imageUrl ?? inputs.audioUrl;
 
     // Typed-primary caption resolution via the shared helper — identical to the
@@ -11051,6 +11062,7 @@ function executeNodeCore(
         description: d.description || undefined,
         tags: d.tags,
         privacy: d.privacy,
+        tiktok: isTiktokPost(runType, d.platform) ? d.tiktok : undefined,
         chatId: d.chatId,
       }).then(
         (result) => {
@@ -11203,7 +11215,7 @@ function executeNodeCore(
       ...llmAdvancedParams(d as unknown as Record<string, unknown>),
     }).then(
       async (result) => {
-        // Dedup short-circuit: credit-guard may return { jobId, deduped: true } within 10s.
+        // Dedup short-circuit: credit-guard answers a repeat under the same key { jobId, deduped: true }.
         let payload: {
           jobId: string;
           score: number;

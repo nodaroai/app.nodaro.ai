@@ -480,7 +480,7 @@ describe("a route that refuses the request ({ refuse: true })", () => {
     expect(isRouteCannotTakeRequestError(answer)).toBe(true)
     expect(answer).toMatchObject({ code: "route_cannot_take_request", reason: "unavailable", status: 503, priceId: PRICE, message: ROUTE_REFUSAL_MESSAGES.unavailable })
     // Failed only from a status no worker has taken yet: a compare-and-set, like the decision's own write.
-    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.unavailable, from: ["pending", "queued"] }))
+    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.unavailable, from: ["pending", "queued"], extra: { idempotency_key: null } }))
     expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
     // No decision is stored; the refusal is counted for the admin.
     const input = stored()!

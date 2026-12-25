@@ -375,6 +375,19 @@ export {
   PRICING_DEFAULT_RESOLUTION,
 } from "../model-constants.js"
 export type { VideoStartFrameOnlyProblem } from "../model-constants.js"
+export {
+  RETIRED_MODEL_NOTICE_CODE,
+  RETIRED_VIDEO_PROVIDER_LABELS,
+  RETIRED_VEO_EXTEND_TIER_LABELS,
+  RETIRED_MODEL_NOTICE_TEMPLATE,
+  retiredModelSentence,
+  retiredChoiceNotice,
+  retiredVideoProviderNotice,
+  retiredVeoExtendTierOf,
+  retiredVeoExtendTierNotice,
+  retiredModelAdjustment,
+} from "../retired-model-notice.js"
+export type { RetiredChoiceField, RetiredModelNotice } from "../retired-model-notice.js"
 export type { VideoDynamicRange, VideoHdrResolutionProblem, VideoNamedFrameProblem } from "../model-constants.js"
 export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"

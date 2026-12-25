@@ -531,7 +531,9 @@ export class EditResource {
    * Trailer (`POST /v1/episode-trailer`): cut a 20–40 s trailer of a recording
    * and deliver it in each chosen format (padded, never cropped), optionally
    * after an intro card, in one call. The finished job's `output_data.formats`
-   * is `{ format, url }[]` in format order, the first also `output_data.videoUrl`;
+   * is `{ format, url, originalVideoUrl? }[]` in format order (`originalVideoUrl`:
+   * the untouched original kept beside `url`, for the run's owner, when its
+   * step keeps one), the first also `output_data.videoUrl`;
    * a format that failed is named in `output_data.failedFormats` (the run keeps
    * the others). With `reviewBeforeRender` the run stops at a preview
    * (`videoUrl`, no formats yet). Priced as its steps at their own rates plus

@@ -65,7 +65,8 @@ import type { GenerateTextTemplate } from "@/lib/generate-text-templates"
 import { migrateGenerateImageHandles } from "@/lib/generate-image-handle-migration"
 import { migrateGenerateVideoNodes } from "@/lib/generate-video-handle-migration"
 import { migrateListLoopNodes } from "@/lib/list-loop-migration"
-import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
+import { migrateRetiredVeoExtendTiers, migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
+import { rememberRetiredChoices } from "@/lib/retired-choices"
 import { migrateGenerateVideoAudioInput } from "@/lib/generate-video-audio-migration"
 import { migratePersonNodes } from "@/lib/person-value-migration"
 import { migrateDescribeToPickerNodes } from "@/lib/describe-to-picker-migration"
@@ -2301,7 +2302,13 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // workflow write runs (`withListedReferenceTaskTypes`) — so it can never
     // come back on a later switch to Seedance 2.5. In memory here; the load
     // writes it back (use-workflow-persistence), never on a read-only document.
-    const nodes = withListedReferenceTaskTypes(withRunOverrides(loadedNodes, undefined))
+    // First of all, on the graph as stored: a node saved on a retired video
+    // model, or a VEO Extend node on a retired tier, remembers it in its own
+    // data (`__retiredChoices`), before any migration below gives it what it
+    // runs as (Generate Video's already does); the migrations spread a node's
+    // data, so the memory rides through.
+    // The note under its model reads it, and the first ordinary save stores it.
+    const nodes = withListedReferenceTaskTypes(withRunOverrides(rememberRetiredChoices(loadedNodes), undefined))
     // What was set in an unsaved workflow's trigger panels never carries over.
     discardUnsavedAccountTriggerIntents()
     // Node ids name other nodes in another workflow.
@@ -2524,8 +2531,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       migratedNodes = result.nodes
       migratedEdges = result.edges
     }
-    // A retired video model (Seedance 1.5) loads as the model it runs as.
-    migratedNodes = migrateRetiredVideoProviders(migratedNodes)
+    // A retired video model (Seedance 1.5) loads as the model it runs as, and a
+    // VEO Extend node's retired tier (fast, quality) as Lite, the tier it runs as.
+    migratedNodes = migrateRetiredVeoExtendTiers(migrateRetiredVideoProviders(migratedNodes))
     // Generate Video's retired "Audio" input loads as what it did: a Merge
     // Video & Audio node after the clip (LTX 2.3 Pro: its Audio Refs).
     {
@@ -2857,7 +2865,10 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // normalize legacy `items` strings, exactly as `loadWorkflow` does — a raw
     // `loop` node arriving via realtime would otherwise be mishandled by the
     // now-`list`-only type-sets until a full reload. Idempotent; null/empty-safe.
-    const migrated = migrateListLoopNodes(migrateRetiredVideoProviders(migrateRetiredImageNodes(nodes)), edges)
+    // A node the remote graph stores on a retired video model (or VEO Extend
+    // tier) remembers it first, as `loadWorkflow` does; one already remembering
+    // keeps it.
+    const migrated = migrateListLoopNodes(migrateRetiredVeoExtendTiers(migrateRetiredVideoProviders(migrateRetiredImageNodes(rememberRetiredChoices(nodes)))), edges)
     // Defense-in-depth: a realtime snapshot (e.g. a Studio write) can carry
     // positionless nodes just like a fresh load. Guarantee finite positions
     // so React Flow doesn't crash reading node.position.x on adoption.

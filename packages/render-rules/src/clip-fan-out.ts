@@ -29,6 +29,7 @@ import {
   EDIT_PLAN_MAX_CLIP_COUNT,
 } from "@nodaro/shared/edl"
 import type { EditPlanOutputReader, EstimateGraphNode } from "./apply-edl-estimate"
+import { selectedItemCount } from "./selected-count"
 import { bypassTeleports } from "./teleport-bypass"
 
 /** A wire as the fan-out reads it: the estimate's, plus its data (mode and selector). */
@@ -44,10 +45,13 @@ const dataOf = (n: EstimateGraphNode): Record<string, unknown> => (n.data as Rec
 const edgeDataOf = (e: FanOutGraphEdge): Record<string, unknown> | undefined =>
   e.data && typeof e.data === "object" ? (e.data as Record<string, unknown>) : undefined
 
-/** How many of `count` items a selector keeps: 0 when it keeps one or none. */
+/**
+ * How many of `count` items a selector keeps: 0 when it keeps one or none.
+ * Counted (`selectedItemCount`), never built item by item, so a count read off
+ * a setting or multiplied through nested fan-outs costs no memory.
+ */
 export function selectedFanOutCount(count: number, selector: SelectorFields | undefined): number {
-  const items = Array.from({ length: count }, (_, i) => String(i + 1))
-  const kept = isDefaultSelectorConfig(selector) ? items.length : selectListItems(items, selector).length
+  const kept = selectedItemCount(count, selector)
   return kept > 1 ? kept : 0
 }
 

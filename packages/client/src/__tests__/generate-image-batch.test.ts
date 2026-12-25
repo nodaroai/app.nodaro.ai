@@ -39,10 +39,11 @@ const BATCH: GenerateImageBatchResult = {
   totalCredits: 210,
 }
 
-/** POST answers `runBody`; GET /v1/jobs/:id/status answers per job from `statusOf`. */
+/** POST answers `runBody`; GET /v1/jobs/:id/status answers per job from `statusOf`; the server's limits are there. */
 function batchFetch(runBody: unknown, statusOf: (jobId: string) => Record<string, unknown>): FetchMock {
   return vi.fn((url: string, init: { method: string }) => {
     if (init.method === "POST") return mockOk(runBody)
+    if (url.endsWith("/v1/uploads/limits")) return mockOk({ data: {} })
     const jobId = decodeURIComponent(url.split("/v1/jobs/")[1]!.split("/")[0]!)
     return mockOk({ data: { id: jobId, progress: 100, ...statusOf(jobId) } })
   }) as unknown as FetchMock

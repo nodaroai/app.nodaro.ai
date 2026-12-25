@@ -77,6 +77,7 @@ Text-to-image, image-to-image, editing, upscaling, and background removal. For e
 | Qwen (I2I) | Alibaba | Everyday | 11<!-- credits: qwen-i2i --> | i2i | Image-to-image with Qwen. |
 | Seedream 5 Flash | Bytedance | Everyday | 11<!-- credits: seedream-5-flash --> | t2i | Fast, low-cost Seedream 5 — quick generations at 1K or 2K, same price at either size. |
 | Seedream 5 Flash (I2I) | Bytedance | Everyday | 11<!-- credits: seedream-5-flash-i2i --> | i2i | Image-to-image with Seedream 5 Flash — fast edits from up to 10 input images at 1K or 2K, same price at either size. |
+| Wan 2.7 | Alibaba | Standard | 14<!-- credits: wan-2.7 --> | t2i | Wan 2.7 text-to-image — 1K/2K/4K, up to 9 optional style/character reference images. |
 | Flux 2 Pro | Black Forest Labs | Standard | 15<!-- credits: flux --> | t2i | Flux 2 Pro text-to-image. Strong realism, fast. Resolution lever to 2K. |
 | Flux 2 Pro (I2I) | Black Forest Labs | Standard | 15<!-- credits: flux-pro-i2i --> | i2i | Image-to-image with Flux Pro. Cheaper than Flex variant, good general edits. |
 | Flux Kontext Pro | Black Forest Labs | Standard | 15<!-- credits: flux-kontext --> | t2i, edit | Context-aware editing and style transfer. Strong at preserving subject identity through edits. |
@@ -101,7 +102,6 @@ Text-to-image, image-to-image, editing, upscaling, and background removal. For e
 | Nano Banana 2 | Google | Premium | 22<!-- credits: nano-banana-2 --> | t2i, i2i | Newer Nano Banana with native resolution control (1K/2K/4K) and Google Search context. |
 | Nano Banana 3 | Google | Premium | 22<!-- credits: nano-banana-3 --> | t2i, i2i | Google's newest Nano Banana for generation and editing — up to 14 references, one video as a reference, a transparent or opaque background, and output up to 8K. Its edits take an inpainting mask (up to 13 images with one, and no video; the result keeps the photo's shape). |
 | Seedream 5.5 (I2I) | Bytedance | Premium | 22<!-- credits: seedream-5-5-i2i --> | i2i | Seedream 5.5 edits - change what you ask, round after round, and the rest of the picture stays as it was. Up to 10 input images, priced per image; a transparent background, PNG or JPEG, at 1K, 1.5K, 2K (the default) or 3K. |
-| Wan 2.7 | Alibaba | Premium | 22<!-- credits: wan-2.7 --> | t2i | Wan 2.7 text-to-image — 1K/2K/4K, up to 9 optional style/character reference images. |
 | Nano Banana 3 Upscale | Google | Premium | 25<!-- credits: nano-banana-3-upscale --> | upscale | Upscales one PNG or JPEG to 2K, 4K or 8K while keeping its composition and aspect ratio. No prompt. Priced by the target size. |
 | Flux 2 Pro (Safety Tolerance) | Black Forest Labs | Premium | 26<!-- credits: flux-2-pro --> | t2i, i2i | BFL Flux 2 Pro flagship via Replicate. Accepts up to 4 reference images. |
 | Flux Kontext Max | Black Forest Labs | Premium | 28<!-- credits: flux-kontext-max --> | t2i, edit | Premium Kontext — highest fidelity context-aware edits. |
@@ -111,13 +111,13 @@ Text-to-image, image-to-image, editing, upscaling, and background removal. For e
 | Imagen 4 Ultra | Google | Premium | 33<!-- credits: imagen4-ultra --> | t2i | Premium Imagen 4 — highest fidelity, slower / more credits. |
 | Kling Image 4.0 (I2I) | Kuaishou | Premium | 33<!-- credits: kling-image-4-i2i --> | i2i | Kling Image 4.0 with input images: up to 10 reference images and named subjects in all (a wired character with 2 to 4 views is one subject, called by name in the prompt), at 2K, 4K or 8K, one picture or a set of 2 to 10. |
 | Kontext Multi (Open) | Black Forest Labs | Premium | 33<!-- credits: kontext-multi --> | i2i, edit | Multi-image Flux Kontext Pro via Replicate — up to 4 input images. |
+| Wan 2.7 Pro | Alibaba | Premium | 33<!-- credits: wan-2.7-pro --> | t2i | Wan 2.7 Pro text-to-image — higher quality, 1K/2K/4K, no image input. |
 | Flux 2 Flex | Black Forest Labs | Premium | 39<!-- credits: flux-flex --> | t2i | Flux 2 Flex — premium fidelity, more flexible composition. Pricier than Pro. |
 | Ideogram Edit | Ideogram | Premium | 50<!-- credits: ideogram-edit --> | edit | Inpainting / mask-based editing with Ideogram. Pair with a mask URL. |
 | Ideogram Remix | Ideogram | Premium | 50<!-- credits: ideogram-remix --> | i2i | Ideogram remix — character-aware restyling driven by reference images. |
 | Nano Banana Pro | Google | Premium | 50<!-- credits: nano-banana-pro --> | t2i, i2i | Top-tier Nano Banana — best for text rendering, diagrams, and complex compositions. |
 | Flux 2 Flex (I2I) | Black Forest Labs | Premium | 66<!-- credits: flux-i2i --> | i2i | Image-to-image with Flux Flex. Honors source image structure while applying prompt. |
 | Flux 2 Max (Safety Tolerance) | Black Forest Labs | Premium | 77<!-- credits: flux-2-max --> | t2i, i2i | BFL Flux 2 Max — even larger sibling of Pro via Replicate, up to 8 reference images. Variable pricing by MP and ref count. |
-| Wan 2.7 Pro | Alibaba | Premium | 132<!-- credits: wan-2.7-pro --> | t2i | Wan 2.7 Pro text-to-image — higher quality, 1K/2K/4K, no image input. |
 <!-- AUTO-GEN:END model-table-image -->
 
 ## Video models

@@ -500,6 +500,15 @@ export interface NodeUiState {
    * capture (`PRESET_EXCLUDED_KEYS` in `@nodaro/shared`).
    */
   readonly __promptFinalView?: readonly string[]
+  /**
+   * Display memory: the retired value the node was saved on, by the field that
+   * held it (`{ provider: "veo3.1" }`), written by the load when it gave the
+   * node what that value runs as (`lib/retired-choices.ts`). The note under the
+   * model reads it until a pick in that field or the note's close button
+   * clears it. Persisted with the workflow; nothing that runs or is charged
+   * reads it; excluded from preset capture (`PRESET_EXCLUDED_KEYS`).
+   */
+  readonly __retiredChoices?: Readonly<Partial<Record<import("@nodaro/shared/models").RetiredChoiceField, string>>>
 }
 
 // --- Input Node Data ---
@@ -4743,6 +4752,7 @@ export type SocialPostData = {
   description?: string
   tags?: string[]
   privacy?: string
+  tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean } // TikTok only
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
   fieldMappings: FieldMappings

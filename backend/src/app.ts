@@ -426,6 +426,7 @@ import { socialAuthRoutes } from "./routes/social-auth.js"
 import { nodaroConnectRoutes } from "./routes/nodaro-connect.js"
 import { socialPublishRoutes } from "./routes/social-publish.js"
 import { scheduledPostsRoutes } from "./routes/scheduled-posts.js"
+import { socialCreatorInfoRoutes } from "./routes/social-creator-info.js"
 import { telegramWebhookRoutes } from "./routes/telegram-webhook.js"
 import { telegramChannelRoutes } from "./routes/telegram-channel.js"
 import { publishedAppsRoutes } from "./routes/published-apps.js"
@@ -1207,6 +1208,7 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(workflowViewRoutes)
   await app.register(apiTokenRoutes)
   await app.register(socialAuthRoutes)
+  await app.register(socialCreatorInfoRoutes)
   // Community cloud-connect, instance side (Phase 4a): self-hosted editions
   // connect to Nodaro Cloud as a provider. Meaningless on cloud itself.
   if (!isCloud()) await app.register(nodaroConnectRoutes)

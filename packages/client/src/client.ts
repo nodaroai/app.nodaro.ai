@@ -240,6 +240,8 @@ export class NodaroClient extends NodaroClientCore {
     // The upload limits are the deployment's, the same in every workspace: the
     // clone keeps and reads them with this client, not anew.
     clone.uploads["limitsState"] = this.uploads["limitsState"]
+    // So is what the deployment does with an Idempotency-Key.
+    clone["keyProof"] = this["keyProof"]
     return clone
   }
 }

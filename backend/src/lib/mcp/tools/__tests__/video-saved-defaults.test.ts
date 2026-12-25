@@ -203,3 +203,77 @@ describe("the saved video model: used only when the route takes it", () => {
     return { body, url }
   }
 })
+
+// A retired model the call names, or its saved default names, runs as the model it became, and
+// the result says so once, as a note after the result text (RetiredModelNotice, @nodaro/shared).
+describe.each(["generate_video", "animate_image"] as const)("%s — a retired model is told", (tool) => {
+  const FAST = "Note: VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."
+
+  async function told(args: Record<string, unknown>): Promise<{ text: string; provider: unknown }> {
+    const fastify = Fastify()
+    let provider: unknown
+    for (const path of ["/v1/text-to-video", "/v1/generate-video"]) {
+      fastify.post(path, async (req) => {
+        provider = (req.body as Record<string, unknown>).provider
+        return { jobId: "j-video" }
+      })
+    }
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const base = tool === "generate_video" ? { prompt: "a lighthouse at dusk" } : { image_url: START, prompt: "the waves roll in" }
+    const result = await callTool(server, tool, { ...base, ...args })
+    expect(result.isError).toBeUndefined()
+    const text = (result.content as Array<{ type: string; text?: string }>).map((c) => c.text ?? "").join("\n")
+    return { text, provider }
+  }
+
+  it("names the model named and the one that runs, once", async () => {
+    const { text, provider } = await told({ model: "veo3.1" })
+    expect(provider).toBe("veo3_lite")
+    expect(text.split(FAST)).toHaveLength(2)
+  })
+
+  it("in any letter case", async () => {
+    expect((await told({ model: "VEO3.1" })).text).toContain(FAST)
+  })
+
+  it("for a saved default on a retired model", async () => {
+    savedVideo = { model: "veo3" }
+    const { text, provider } = await told({})
+    expect(provider).toBe("veo3_lite")
+    expect(text).toContain("Note: VEO 3.1 Quality is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price.")
+  })
+
+  it("says nothing for a model that is not retired, or a saved retired default the call's model beats", async () => {
+    expect((await told({ model: "veo3_lite" })).text).not.toContain("retired")
+    savedVideo = { model: "veo3" }
+    expect((await told({ model: "kling-4" })).text).not.toContain("retired")
+  })
+})
+
+// End to end through the app's own request rewrite (registerRetiredVideoProviderHook) and run
+// routes opted into its answer net, as app.ts mounts them: the MCP call sends the model that runs,
+// so the route has nothing to tell, and the note is said once, by the tool.
+describe("a retired model through the registered request rewrite", () => {
+  it.each(["generate_video", "animate_image"] as const)("%s: the route runs veo3_lite with nothing to tell, the note is said once", async (tool) => {
+    const { registerRetiredVideoProviderHook } = await import("../../../../middleware/retired-video-provider.js")
+    const fastify = Fastify()
+    registerRetiredVideoProviderHook(fastify)
+    const seen: Array<{ provider: unknown; pending: unknown }> = []
+    for (const path of ["/v1/text-to-video", "/v1/generate-video"]) {
+      fastify.post(path, { config: { retiredModelNotice: path === "/v1/generate-video" ? { alsoInWarnings: true } : true } }, async (req) => {
+        seen.push({ provider: (req.body as Record<string, unknown>).provider, pending: req.retiredModelNotices })
+        return { jobId: "j-video" }
+      })
+    }
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const base = tool === "generate_video" ? { prompt: "a lighthouse at dusk" } : { image_url: START, prompt: "the waves roll in" }
+    const result = await callTool(server, tool, { ...base, model: "veo3.1" })
+    expect(result.isError).toBeUndefined()
+    // The route was sent the model that runs, so the rewrite left it nothing to tell.
+    expect(seen).toEqual([{ provider: "veo3_lite", pending: undefined }])
+    const text = (result.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n")
+    expect(text.split("VEO 3.1 Fast is retired.")).toHaveLength(2)
+  })
+})

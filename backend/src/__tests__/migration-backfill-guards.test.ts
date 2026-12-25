@@ -164,7 +164,7 @@ function insideFunctionBody(lines: readonly string[], index: number): boolean {
 
 const orgMigrations = readdirSync(MIGRATIONS_DIR)
   .filter((f) => /^\d+_.*\.sql$/.test(f))
-  .filter((f) => Number.parseInt(f.slice(0, 3), 10) >= FLOOR)
+  .filter((f) => Number.parseInt(f, 10) >= FLOOR)
   .sort()
 
 describe("migrations — a bulk UPDATE never silently rewrites updated_at", () => {

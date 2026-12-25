@@ -5,8 +5,9 @@
  * one cutout per name at its resolution, else 6 — inserts the job and queues
  * it on the video queue under the node's type, with the provider model named
  * for the pickup's safety check. A quote runs the same chain and says the hold
- * is the most the run can cost. A retry with the Idempotency-Key of a run
- * already started gets that run back before any credit check.
+ * is the most the run can cost. The job's row carries the request's
+ * Idempotency-Key, so a repeat that reaches the insert is answered with the run
+ * the first one started.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
@@ -16,23 +17,9 @@ const m = vi.hoisted(() => ({
   reserveIds: [] as string[],
   insertJob: vi.fn(),
   queueAdd: vi.fn(),
-  jobs: [] as Array<Record<string, unknown>>,
 }))
 
-vi.mock("@/lib/supabase.js", () => ({
-  supabase: {
-    from: () => {
-      const filters: Array<[string, unknown]> = []
-      const q = {
-        select: () => q,
-        eq: (col: string, v: unknown) => (filters.push([col, v]), q),
-        limit: () => q,
-        maybeSingle: async () => ({ data: m.jobs.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
-      }
-      return q
-    },
-  },
-}))
+vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/lib/url-validator.js", async () => {
   const { z } = await import("zod")
   return { safeUrlSchema: z.string().url() }
@@ -43,21 +30,12 @@ vi.mock("@/lib/job-failure.js", () => ({ markJobFailedDetailed: vi.fn() }))
 vi.mock("@/lib/credits-job-lifecycle.js", () => ({ refundJobHoldsConfirmed: vi.fn() }))
 vi.mock("@/lib/app-reports.js", () => ({ insertAppReport: vi.fn().mockResolvedValue(true) }))
 vi.mock("@/middleware/credit-guard.js", async () => ({
-  // In the real guard's order: it keeps the request's Idempotency-Key, runs the
-  // route's `beforePricing` step (which may answer the request), and only then
-  // resolves the price.
-  creditGuard: (
-    resolver: (req: FastifyRequest) => string,
-    opts?: { beforePricing?: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown> },
-  ) => async (req: FastifyRequest, reply: FastifyReply) => {
+  // As the real guard does, it keeps the request's Idempotency-Key for the route's insert.
+  creditGuard: (resolver: (req: FastifyRequest) => string) => async (req: FastifyRequest) => {
     const { MIN_IDEMPOTENCY_KEY_LENGTH } = await import("@/lib/dedup-fingerprint.js")
     const raw = req.headers["idempotency-key"]
     const key = typeof raw === "string" ? raw.trim() : ""
     if (key.length >= MIN_IDEMPOTENCY_KEY_LENGTH) req.idempotencyKey = key
-    if (opts?.beforePricing) {
-      await opts.beforePricing(req, reply)
-      if (reply.sent) return
-    }
     m.resolved.push(resolver(req))
   },
   reserveCreditsForJob: async (_req: unknown, _reply: unknown, _jobId: string, id: string) => {
@@ -90,7 +68,6 @@ afterEach(() => clearPromptPolicies())
 beforeEach(() => {
   m.resolved = []
   m.reserveIds = []
-  m.jobs = []
   m.insertJob.mockReset().mockResolvedValue({ row: { id: "job-1" }, created: true })
   m.queueAdd.mockReset().mockResolvedValue({ id: "q-1" })
 })
@@ -174,14 +151,15 @@ describe("POST /v1/segment-objects", () => {
     expect(m.resolved).toEqual([])
   })
 
-  it("a retry with the key of a run already started answers that run, before any price is resolved", async () => {
-    m.jobs = [{ id: "job-first", user_id: USER_ID, idempotency_key: "desk-1-mug-key", job_type: "segment-objects", run_type: "segment-objects", status: "processing", created_at: new Date(Date.now() - 120_000).toISOString() }]
+  it("the row carries the request's key, and a repeat that loses the insert to the first request is answered with its run", async () => {
+    m.insertJob.mockResolvedValueOnce({ row: { id: "job-first" }, created: false })
     const app = await makeApp()
     const res = await app.inject({ method: "POST", url: URL, headers: { "idempotency-key": "desk-1-mug-key" }, payload: { imageUrl: IMAGE, objects: ["a"] } })
+    expect(m.insertJob.mock.calls[0]![2]).toBe("desk-1-mug-key")
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ jobId: "job-first", deduped: true })
-    expect(m.resolved).toEqual([])
-    expect(m.insertJob).not.toHaveBeenCalled()
+    expect(m.reserveIds).toEqual([])
+    expect(m.queueAdd).not.toHaveBeenCalled()
   })
 })
 

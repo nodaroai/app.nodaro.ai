@@ -163,11 +163,12 @@ export interface RunWorkflowOptions {
   /**
    * Sent as the `Idempotency-Key` header (at least 8 characters; the server
    * ignores a shorter one). Reuse the same value when retrying the same
-   * request: the server answers the run it already started (`deduped: true`)
-   * instead of starting a second one — or, once that run is under way or has
-   * superseded the one it continued, refuses with `already_running` (an
-   * `AlreadyRunningError` carrying its `executionId`) or
-   * `continuation_superseded` naming it. Either way nothing runs twice.
+   * request: the server answers the run it already started (`deduped: true`),
+   * whatever its state is by then, instead of starting a second one. (An older
+   * self-hosted server may refuse the retry instead, naming that run:
+   * `already_running`, an `AlreadyRunningError` carrying its `executionId`, or
+   * `continuation_superseded`. Either way nothing runs twice.) Omitted → the
+   * SDK sends a new one with each call.
    */
   idempotencyKey?: string
 }

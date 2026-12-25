@@ -115,6 +115,12 @@ describe("characters train", () => {
     expect(emit).toHaveBeenCalledWith(STARTED, expect.objectContaining({ json: true }))
   })
 
+  it("a request that arrived twice names only the job: no trigger word is printed", async () => {
+    characters.train.mockResolvedValueOnce({ jobId: "job-1", deduped: true })
+    await runCmd("characters", "train", "c1")
+    expect(vi.mocked(success)).toHaveBeenCalledWith("training started — job job-1")
+  })
+
   it("--watch follows the training's job until it settles", async () => {
     characters.train.mockResolvedValueOnce(STARTED)
     jobs.get

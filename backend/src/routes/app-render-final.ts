@@ -85,7 +85,7 @@ import {
   continuationSeeds,
   loadContinuationSource,
 } from "../services/workflow-engine/run-continuation.js"
-import { executeAppRenderFinal } from "../services/app-render-final.js"
+import { executeAppRenderFinal, findStartedAppFinal } from "../services/app-render-final.js"
 import { RENDER_FINAL_ALREADY_RUNNING, RENDER_FINAL_NOT_PREVIEW } from "../lib/render-final-codes.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
 import { APP_NOT_FOUND, publishedAppWithheld } from "../lib/published-app-access.js"
@@ -174,6 +174,23 @@ export async function appRenderFinalRoutes(app: FastifyInstance) {
       return reply.status(400).send({
         error: { code: PREVIEW_RENDER_NESTED, message: "A component cannot stop for a review, so it has no Render final." },
       })
+    }
+
+    // The client's retry token: a repeat of a request is answered with the
+    // final its first copy started, ahead of every check that final has itself
+    // changed the answer of (one final at a time; its render is a Preview no more).
+    const headerKeyRaw = req.headers["idempotency-key"]
+    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
+    const idempotencyKey = headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined
+    if (idempotencyKey) {
+      try {
+        const started = await findStartedAppFinal(runId, userId, idempotencyKey)
+        if (started) {
+          return reply.header("X-Dedup-Hit", "1").status(200).send({ executionId: started, runId, status: "pending", deduped: true })
+        }
+      } catch (err) {
+        return sendInternalError(reply, req, err, "Failed to start Render final")
+      }
     }
 
     const nodes = appRow.snapshot_nodes ?? []
@@ -326,8 +343,6 @@ export async function appRenderFinalRoutes(app: FastifyInstance) {
       if (refusal) return reply.status(refusal.status).send({ error: refusal.error })
     }
 
-    const headerKeyRaw = req.headers["idempotency-key"]
-    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
     try {
       const result = await executeAppRenderFinal({
         runId,
@@ -342,7 +357,7 @@ export async function appRenderFinalRoutes(app: FastifyInstance) {
         // How the final was started: its imports of links are held to the same authorization as the caller's own.
         ...(importViaOf(req) ? { importVia: importViaOf(req)! } : {}),
         billingContext: req.billingContext ?? personalPayer(userId),
-        idempotencyKey: headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined,
+        idempotencyKey,
       })
       if (result.deduped) reply.header("X-Dedup-Hit", "1")
       return reply.status(result.deduped ? 200 : 202).send({

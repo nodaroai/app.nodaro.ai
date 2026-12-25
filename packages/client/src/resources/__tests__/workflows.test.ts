@@ -123,7 +123,7 @@ describe("workflows resource", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ continueFromExecutionId: "ex-failed", continueMode: "from-failed" })
   })
 
-  it("run sends an Idempotency-Key only when asked, never in the body; a retry's deduped answer comes back", async () => {
+  it("run sends the caller's Idempotency-Key, else a new one, never in the body; a retry's deduped answer comes back", async () => {
     const fetchMock = vi
       .fn()
       .mockReturnValueOnce(mockOk({ executionId: "ex-5", status: "pending" }))
@@ -131,7 +131,7 @@ describe("workflows resource", () => {
     const c = createClient({ baseUrl: "https://api.example.com", auth: new StaticTokenAuth("t"), fetch: fetchMock })
     const params = { continueFromExecutionId: "ex-failed", continueMode: "from-failed" } satisfies RunWorkflowParams
     await c.workflows.run("wf-1", params)
-    expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeUndefined()
+    expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toMatch(/^sdk-/)
     const retry = await c.workflows.run("wf-1", params, { idempotencyKey: "retry-key-1" } satisfies RunWorkflowOptions)
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe("retry-key-1")
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ continueFromExecutionId: "ex-failed", continueMode: "from-failed" })

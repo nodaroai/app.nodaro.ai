@@ -9,7 +9,7 @@ import { executionOutcome } from "@nodaro/shared/workflow"
 
 import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
 import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, type StopRuleRow } from "../lib/stop-rule.js"
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { assertCanvasExecutionAllowed, SequenceExecutionRequiredError } from "@nodaro/shared/pipeline"
 import {
@@ -185,6 +185,16 @@ openApiRegistry.registerPath({
     },
   },
   responses: {
+    200: {
+      description:
+        "This request already started a run (an earlier request of yours carried the same Idempotency-Key header): that run, whatever " +
+        "its state is by now, and nothing new",
+      content: {
+        "application/json": {
+          schema: z.object({ executionId: z.string().uuid(), status: z.literal("pending"), deduped: z.literal(true) }),
+        },
+      },
+    },
     202: {
       description: "Execution accepted",
       content: {
@@ -386,6 +396,25 @@ function withoutRunInputs(rows: readonly JobChargeRow[]): JobChargeRow[] {
   return rows.map(({ input_data: _input, ...row }) => row)
 }
 
+/**
+ * Answers a run request whose Idempotency-Key has already started a run with
+ * that run (`200`, `deduped: true`), and says whether it answered. A read, so
+ * racy on its own: the keyed insert stays the race-proof backstop.
+ */
+async function replyWithStartedRun(req: FastifyRequest, reply: FastifyReply, userId: string, idempotencyKey: string | undefined): Promise<boolean> {
+  if (!idempotencyKey) return false
+  let started: { id: string } | null
+  try {
+    started = await findIdempotentRow<{ id: string }>("workflow_executions", userId, idempotencyKey)
+  } catch (err) {
+    sendInternalError(reply, req, err, "Failed to start workflow execution")
+    return true
+  }
+  if (!started) return false
+  reply.header("X-Dedup-Hit", "1").status(200).send({ executionId: started.id, status: "pending", deduped: true })
+  return true
+}
+
 export async function workflowExecutionRoutes(app: FastifyInstance) {
   // --- Run workflow ---
   // Spend-surface threading (D1 v2): the surface flag is captured here, at
@@ -499,6 +528,16 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
         },
       })
     }
+
+    // A request that already started its run (the same Idempotency-Key, sent
+    // again on its way or by its caller) is answered with that run, before the
+    // checks the run itself has changed the answer of: it is active now, a
+    // continuation of its source is newer, the balance is spent.
+    const headerKeyRaw = req.headers["idempotency-key"]
+    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
+    const idempotencyKey =
+      headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined
+    if (await replyWithStartedRun(req, reply, req.userId, idempotencyKey)) return reply
 
     let rawInputOverrides: unknown = body.inputOverrides
     if (renderFinalNodeId !== undefined) {
@@ -1016,6 +1055,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
       .limit(1)
 
     if (activeExec && activeExec.length > 0) {
+      // It may be this very request's run, started by its other copy since the look above.
+      if (await replyWithStartedRun(req, reply, req.userId, idempotencyKey)) return reply
       return reply.status(409).send({
         error: {
           code: "already_running",
@@ -1036,10 +1077,7 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     //
     // No header → undefined key → plain INSERT → no dedup. That's the
     // correct behavior: two distinct user clicks must produce two rows.
-    const headerKeyRaw = req.headers["idempotency-key"]
-    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
-    const idempotencyKey =
-      headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined
+    // The key itself is read above, right after the access checks.
 
     // P14: the payer is resolved HERE, once per execution — under the
     // requester and the RUN'S workflow (the workflow's home workspace may
@@ -1087,18 +1125,7 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
       // A retry of a request that already started its run (the same
       // Idempotency-Key) is answered with that run, as the insert below would
       // answer it — never refused for the balance that run has since spent.
-      if (idempotencyKey) {
-        let earlier: { id: string } | null
-        try {
-          earlier = await findIdempotentRow<{ id: string }>("workflow_executions", req.userId, idempotencyKey)
-        } catch (err) {
-          return sendInternalError(reply, req, err, "Failed to start workflow execution")
-        }
-        if (earlier) {
-          reply.header("X-Dedup-Hit", "1")
-          return reply.status(200).send({ executionId: earlier.id, status: "pending", deduped: true })
-        }
-      }
+      if (await replyWithStartedRun(req, reply, req.userId, idempotencyKey)) return reply
       let credits: Awaited<ReturnType<typeof renderFinalCredits>>
       try {
         credits = await renderFinalCredits({

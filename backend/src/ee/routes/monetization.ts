@@ -12,9 +12,11 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { hasCredits } from "../../lib/config.js"
 import { requireAppScope } from "../../lib/scope-prehandler.js"
+import { MAX_CREDIT_COST } from "../../lib/credit-column-limit.js"
 
 const defaultsSchema = z.object({
-  flatFee: z.number().int().min(0),
+  // Stored in an integer column: past its limit is a clear 400, never a database error.
+  flatFee: z.number().int().min(0).max(MAX_CREDIT_COST),
   percent: z.number().int().min(0).max(500),
 })
 
@@ -48,7 +50,7 @@ export async function monetizationRoutes(app: FastifyInstance) {
 
     const parsed = defaultsSchema.safeParse(req.body)
     if (!parsed.success) {
-      return reply.status(400).send({ error: { code: "bad_request", message: "Invalid body: flatFee (int >= 0), percent (int 0-500)" } })
+      return reply.status(400).send({ error: { code: "bad_request", message: `Invalid body: flatFee (int 0-${MAX_CREDIT_COST}), percent (int 0-500)` } })
     }
 
     const { flatFee, percent } = parsed.data

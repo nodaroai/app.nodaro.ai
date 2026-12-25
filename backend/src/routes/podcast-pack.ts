@@ -19,14 +19,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { hasCredits } from "../lib/config.js"
 import { insertSyncJob, insertSyncJobIdempotent } from "../lib/insert-job.js"
-import { KEYED_JOB_COLUMNS, keyedJobOf } from "../lib/dedup-fingerprint.js"
+import { KEYED_JOB_COLUMNS, keyedJobOf, type KeyedJob } from "../lib/dedup-fingerprint.js"
 import { creditGuard, reserveCreditsForJob } from "../middleware/credit-guard.js"
 import { markJobFailed } from "../lib/job-failure.js"
 import { commitReservedCreditsForJob, refundReservedCreditsForJob } from "../lib/credits-job-lifecycle.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { unitRateBaseCredits } from "../lib/credit-base-cost.js"
 import { loadChargedPrices } from "../lib/pricing/charged-prices.js"
-import { IDEMPOTENCY_KEY_REUSED, adoptForwardedPayer, idempotencyKeyOf } from "../lib/use-case/lanes.js"
+import { IDEMPOTENCY_KEY_REUSED, adoptForwardedPayer, idempotencyKeyOf, keyedRetryOf } from "../lib/use-case/lanes.js"
 import { PODCAST_PACK_JOB_TYPE } from "../lib/use-case/pack-cover.js"
 import { PODCAST_PACK_RATE_ID, PODCAST_PACK_TOOLS, type PodcastPackTool } from "../lib/use-case/pack-price.js"
 import { packToolsChosen, packToolsReviewing, type PodcastPackBody } from "../lib/use-case/pack-body.js"
@@ -72,6 +72,9 @@ async function stopPackRuns(jobIds: readonly string[], userId: string, req: Fast
   }
 }
 
+/** Is the job under a key a pack? Only a pack answers a repeat of this route's request. */
+const isPack = (found: KeyedJob): boolean => found.provider === PODCAST_PACK_JOB_TYPE
+
 export async function podcastPackRoutes(app: FastifyInstance) {
   app.post("/v1/podcast-pack/estimate", { config: { slowRoute: true } }, async (req, reply) => {
     const parsed = packBodyOf(req)
@@ -87,7 +90,7 @@ export async function podcastPackRoutes(app: FastifyInstance) {
 
   app.post(
     "/v1/podcast-pack",
-    { config: { slowRoute: true }, preHandler: [adoptForwardedPayer, creditGuard(() => PODCAST_PACK_RATE_ID, { computeCredits: packBaseCredits })] },
+    { config: { slowRoute: true }, preHandler: [adoptForwardedPayer, keyedRetryOf(isPack), creditGuard(() => PODCAST_PACK_RATE_ID, { computeCredits: packBaseCredits })] },
     async (req, reply) => {
       const parsed = packBodyOf(req)
       if (!parsed.ok) return send(reply, parsed)
@@ -129,7 +132,7 @@ export async function podcastPackRoutes(app: FastifyInstance) {
           const dedup = await insertSyncJobIdempotent<{ id: string } & Record<string, unknown>>(req, packRow, headerKey, KEYED_JOB_COLUMNS)
           if (!dedup.created) {
             // The key is taken: only a pack answers it (the pack it started).
-            if (keyedJobOf(dedup.row).provider !== PODCAST_PACK_JOB_TYPE) return reply.status(409).send({ error: IDEMPOTENCY_KEY_REUSED })
+            if (!isPack(keyedJobOf(dedup.row))) return reply.status(409).send({ error: IDEMPOTENCY_KEY_REUSED })
             reply.header("X-Dedup-Hit", "1")
             return reply.status(202).send({ jobId: dedup.row.id, deduped: true })
           }

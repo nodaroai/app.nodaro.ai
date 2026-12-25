@@ -1,3 +1,37 @@
+
+/**
+ * The clips one wire hands a video-utility node in one run, as an ESTIMATE
+ * prices them: `count` clips (a Bundle wire from a fanned-out source hands
+ * every run's, `fanInClipCount`), each at `sec` seconds and `fps` frames a
+ * second where known, on the wire's `targetHandle` (Assemble Narrated Video
+ * counts the clips on its `video` input).
+ */
+export interface VideoUtilityEstimateWire extends VideoUtilityClipRun {
+  readonly targetHandle?: string | null
+}
+
+/**
+ * The pricing units an ESTIMATE counts for a video-utility node (Trim, Loop,
+ * Combine Videos, Assemble Narrated Video): its settings with the defaults the
+ * workflow run applies ({@link videoUtilityEstimateBody}) on the clips its
+ * wires hand it, in wire order, each wire's clips counted, never listed one by
+ * one — the same units as {@link videoUtilityUnits} over every clip listed,
+ * at a cost that does not grow with how many clips a wire stands for.
+ * Undefined for any other node.
+ */
+export function videoUtilityEstimateUnits(
+  node: { type: string; data?: Record<string, unknown> },
+  wires: readonly VideoUtilityEstimateWire[],
+): number | undefined {
+  if (node.type === "assemble-narrated-video") {
+    // Each clip on its video input is one block (the `blocks` the run sends).
+    const blocks = wires.reduce((n, w) => (w.targetHandle === "video" ? Math.min(Number.MAX_SAFE_INTEGER, n + w.count) : n), 0)
+    return assembleNarratedVideoUnitsOf(blocks)
+  }
+  const body = videoUtilityEstimateBody(node)
+  return body === undefined ? undefined : videoUtilityUnitsOfRuns(node.type, body, wires)
+}
+
 /**
  * The price of a video-utility run (Trim Video, Loop Video, Combine Videos,
  * Assemble Narrated Video), read from its request body: how many pricing UNITS
@@ -18,7 +52,7 @@
  * itself, so an administrator's retune moves the quote and the charge together.
  */
 import { VIDEO_UTIL_PRICING, assembleNarratedVideoCredits } from "@nodaro/shared/credits"
-import { combineVideosRunFields, loopVideoRunFields, trimVideoRunFields, UNREADABLE_CLIP_FPS, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_READING, videoUtilityUnitsOf, type VideoUtilityStepType } from "@nodaro/render-rules"
+import { combineVideosRunFields, loopVideoRunFields, trimVideoRunFields, UNREADABLE_CLIP_FPS, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_READING, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type VideoUtilityClipRun, type VideoUtilityStepType } from "@nodaro/render-rules"
 import { unitRateBaseCredits } from "./credit-base-cost.js"
 import type { ClipLengthReading } from "./video-utility-probe.js"
 
@@ -59,8 +93,12 @@ export function combineVideosUnits(body: Body, clipFps: ClipRates = []): number 
 
 /** Read the block count before any defaults: 1..60 blocks, the route's own bound. */
 export function assembleNarratedVideoUnits(body: Body): number {
-  const n = Array.isArray(body.blocks) ? body.blocks.length : 0
-  return unitsOf(assembleNarratedVideoCredits(Math.max(1, Math.min(60, n))))
+  return assembleNarratedVideoUnitsOf(Array.isArray(body.blocks) ? body.blocks.length : 0)
+}
+
+/** The units of an Assemble Narrated Video of `blocks` blocks: 1..60, the route's own bound. */
+function assembleNarratedVideoUnitsOf(blocks: number): number {
+  return unitsOf(assembleNarratedVideoCredits(Math.max(1, Math.min(60, blocks))))
 }
 
 /** Each input clip's frame rate, in input order; `undefined` where it is not known. */

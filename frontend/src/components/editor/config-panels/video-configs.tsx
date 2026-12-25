@@ -123,6 +123,8 @@ import { FramesAndReferencesTip } from "./frames-references-tip"
 import { FrameFitFields, previewFrameDelivery, supportsReferenceDelivery, isFrameFit, isFrameDelivery } from "./frame-fit-fields"
 import { removeMentionToken, makeRemoveWiredSource, appendSuppressedSlug } from "./injected-reference-helpers"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import { RetiredModelNote } from "./retired-model-note"
+import { repickForgets, withPickedChoice } from "@/lib/retired-choices"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { PromptFieldFinalView, PromptFieldModeToggle } from "./prompt-field-final-view"
 import { useFinalPromptSegments, negativeRoutingCaption } from "./use-final-prompt-segments"
@@ -3711,10 +3713,12 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         />
       )}
 
-      <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
+      <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video"
+        note={<RetiredModelNote data={data} field="provider" value={currentProvider} onUpdate={onUpdate} />}>
         <ModelSearchSelect
           value={currentProvider}
-          onChange={(v) => onUpdate({ provider: v as ImageToVideoData["provider"] })}
+          // A pick (the running model again included) forgets the retired model the node was saved on.
+          onChange={(v) => onUpdate(withPickedChoice(data, "provider", { provider: v as ImageToVideoData["provider"] }))}
           options={withoutDeniedModels(VIDEO_GEN_MODELS, { nodeType: "generate-video" })}
           getTooltip={getVideoModelCapabilitiesTooltip}
           // An audio-to-video model with a clip wired is judged by its shortest audio-driven clip.
@@ -5119,10 +5123,13 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
 
   return (
     <div className="flex flex-col gap-3">
-      <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
+      <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video"
+        note={<RetiredModelNote data={data} field="provider" value={currentProvider} onUpdate={onUpdate} />}>
         <Select
           value={currentProvider}
-          onValueChange={(v) => onUpdate({ provider: v as GenerateVideoProNodeData["provider"] })}
+          // A pick (the running model again included) forgets the retired model the node was saved on.
+          onValueChange={(v) => onUpdate(withPickedChoice(data, "provider", { provider: v as GenerateVideoProNodeData["provider"] }))}
+          onRepick={repickForgets(data, "provider", onUpdate)}
         >
           <SelectTrigger aria-label={t("field.provider")}><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -5962,7 +5969,9 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
       <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
         <Select
           value={data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER}
-          onValueChange={(v) => onUpdate({ provider: v as ExtendVideoData["provider"] })}
+          // A pick (the running model again included) forgets the retired model the node was saved on.
+          onValueChange={(v) => onUpdate(withPickedChoice(data, "provider", { provider: v as ExtendVideoData["provider"] }))}
+          onRepick={repickForgets(data, "provider", onUpdate)}
         >
           <SelectTrigger aria-label={t("field.provider")}><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -5972,6 +5981,10 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
           </SelectContent>
         </Select>
       </MappableField>
+      {/* Beside the field, not in its `note`: a run of this node takes no model from a source (NODE_MAPPABLE_FIELDS), so what the note says is what runs. */}
+      <RetiredModelNote data={data} field="provider" value={data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER} onUpdate={onUpdate} />
+      {/* A node saved on VEO Extend's retired tier (fast, quality) runs on Lite: said while it is on VEO Extend, until closed (no tier to pick). */}
+      <RetiredModelNote data={data} field="model" value={data.provider === "veo-extend" ? (data as Record<string, unknown>).model : undefined} onUpdate={onUpdate} />
 
       <MappableField field="prompt" label={isCatalogExtend || isGrok ? t("vidcfg.whatHappensNext") : t("node.prompt")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} labelAction={<span className="inline-flex items-center gap-0.5">
         <PromptFieldModeToggle mode={promptFieldMode.mode} onToggle={promptFieldMode.toggle} />

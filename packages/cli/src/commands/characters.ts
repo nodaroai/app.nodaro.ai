@@ -577,7 +577,8 @@ export function charactersCommand(): Command {
             emit(result, opts)
             return
           }
-          success(`training started — job ${result.jobId} (trigger word ${result.triggerWord})`)
+          // A request that arrived twice is answered with the job alone (`characters training` has the rest).
+          success(`training started — job ${result.jobId}${result.triggerWord ? ` (trigger word ${result.triggerWord})` : ""}`)
           if (!opts.watch) {
             dim(`follow: nodaro characters training ${id} --watch`)
             return

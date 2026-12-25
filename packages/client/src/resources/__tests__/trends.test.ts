@@ -287,7 +287,7 @@ describe("trends resource", () => {
     expect(init.method).toBe("POST")
     expect(url.pathname).toBe("/v1/trends/dance-off/runs")
     expect(JSON.parse(init.body as string)).toEqual(request)
-    expect(Object.keys(init.headers).map((k) => k.toLowerCase())).not.toContain("idempotency-key")
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
   it("run sends the client app's origin in the body", async () => {
@@ -300,7 +300,7 @@ describe("trends resource", () => {
     expect(JSON.parse(call(fetchMock).init.body as string)).toEqual({ ...request, origin: "tools" })
   })
 
-  it("run sends idempotencyKey as the Idempotency-Key header (an empty one sends none)", async () => {
+  it("run sends idempotencyKey as the Idempotency-Key header (an empty one is no key: a new one is sent)", async () => {
     const fetchMock = vi.fn().mockReturnValue(mockOk({ data: { jobId: "job-1" } }, 202))
     const client = make(fetchMock)
 
@@ -308,7 +308,7 @@ describe("trends resource", () => {
     await client.trends.run("dance-off", request, { idempotencyKey: "" })
 
     expect(call(fetchMock, 0).init.headers["Idempotency-Key"]).toBe("retry-key-0001")
-    expect(Object.keys(call(fetchMock, 1).init.headers).map((k) => k.toLowerCase())).not.toContain("idempotency-key")
+    expect(call(fetchMock, 1).init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
   it("runs GETs /v1/trends/runs with trend, cursor and limit and returns the page as sent", async () => {

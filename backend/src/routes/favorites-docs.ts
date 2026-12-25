@@ -159,6 +159,10 @@ const LibraryAsset = z
     mimeType: z.string().nullable(),
     sizeBytes: z.number().nullable(),
     url: z.string(),
+    originalVideoUrl: z
+      .string()
+      .optional()
+      .describe("A video a job of yours made, whose job keeps its untouched original beside `url` (an HDR, 10-bit or HEVC result as the model made it): that original, the file a download gives. Absent on every other file, a shared item another person made included."),
     thumbnailUrl: z.string().nullable(),
     metadata: z.record(z.string(), z.unknown()),
     isLibraryItem: z.boolean(),

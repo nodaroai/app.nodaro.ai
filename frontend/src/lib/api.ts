@@ -7408,16 +7408,16 @@ export async function seedAudioDialogueApi(params: {
  *
  *   versions === 1                   → { jobId: string }
  *   versions  >  1                   → { jobIds: string[] }
- *   anti-double-click dedup hit (10s window, all versions) → { jobId: string, deduped: true }
+ *   a repeat of either               → the same, with `deduped: true`
  *
- * The `deduped: true` branch is set by the core `creditGuard` preHandler
- * (see `backend/src/middleware/credit-guard.ts`) when an identical POST
- * arrives within 10s of a still-pending job from the same user. The route
- * NEVER reaches its own handler in that case, so credits are not reserved
- * twice and the worker is not enqueued. Callers MUST treat this as success
- * and attach polling to the returned `jobId` (the existing in-flight job) —
- * showing an error here would be wrong: the user's original click already
- * succeeded, this is just the dedup short-circuit for a rapid second click.
+ * A repeat is a POST under an Idempotency-Key that already started a job:
+ * it is answered with what that key started (one take by the core
+ * `creditGuard` preHandler, `backend/src/middleware/credit-guard.ts`; several
+ * by `backend/src/lib/keyed-batch-replay.ts`). The route NEVER reaches its own
+ * handler in that case, so credits are not reserved twice and the worker is
+ * not enqueued. Callers MUST treat this as success and attach polling to the
+ * returned id(s) — showing an error here would be wrong: the user's original
+ * click already succeeded.
  */
 export async function videoSfx(payload: {
   videoUrl: string
@@ -10419,6 +10419,7 @@ export async function socialPublishApi(params: {
   description?: string
   tags?: string[]
   privacy?: string
+  tiktok?: import("@/lib/tiktok-post").TiktokPostSettings
   chatId?: string
   parseMode?: string
 }): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string }> {
@@ -10431,6 +10432,7 @@ export async function socialPublishApi(params: {
   if (params.description) body.description = params.description
   if (params.tags && params.tags.length > 0) body.tags = params.tags
   if (params.privacy) body.privacy = params.privacy
+  if (params.tiktok) body.tiktok = params.tiktok
   if (params.chatId) body.chatId = params.chatId
   if (params.parseMode) body.parseMode = params.parseMode
 
@@ -10439,6 +10441,15 @@ export async function socialPublishApi(params: {
     workflowId: true,
     label: "apiErr.publishToSocialMedia",
   })
+}
+
+/** What a connected TikTok account may post right now: its name, visibility options and limits. */
+export async function getTiktokCreatorInfo(connectionId: string): Promise<import("@/lib/tiktok-post").TiktokCreatorInfo> {
+  const res = await apiJson<{ creatorInfo: import("@/lib/tiktok-post").TiktokCreatorInfo }>(
+    `/v1/social/connections/${encodeURIComponent(connectionId)}/creator-info`,
+    { method: "GET", label: "apiErr.fetchTiktokCreatorInfo" },
+  )
+  return res.creatorInfo
 }
 
 export async function getSocialConnections(): Promise<{ connections: Array<SocialConnection & { created_at: string }> }> {

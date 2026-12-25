@@ -1012,6 +1012,8 @@ export interface SegmentObjectsOutput {
   objects: string[]
   /** Cutouts the model returned that could not be saved (each is tried a few times first); 0 when every one was saved. The run is charged only for the cutouts saved. */
   objectsNotSaved?: number
+  /** How many cutouts the model returned, any past the cutouts the run was held for included (those are not kept). The cutouts are filed under their names only when it equals the number of names. Absent on a job finished before it was recorded. */
+  objectsReturned?: number
   /** The cutouts after the first as they were filed in the Library, each under its object's name when the model returned one cutout per name. */
   libraryImages?: Array<{ url: string; name?: string }>
 }

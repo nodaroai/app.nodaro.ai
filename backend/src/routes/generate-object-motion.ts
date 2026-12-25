@@ -89,6 +89,9 @@ export async function generateObjectMotionRoutes(app: FastifyInstance) {
   app.post(
     "/v1/generate-object-motion",
     {
+      // A retired video model named in `provider` (`seedance` runs as Seedance 2 Mini, at its
+      // price) is told in the answer, by the request rewrite's answer net.
+      config: { retiredModelNotice: true },
       preHandler: creditGuard((req) => {
         const b = req.body as Record<string, unknown>
         const provider = extractProvider(req.body, "kling-turbo")

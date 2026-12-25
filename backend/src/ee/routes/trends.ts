@@ -108,6 +108,7 @@ import {
   parseJson,
   publicRefusal,
   toTrendRuns,
+  withRunOriginals,
   unavailableOrInternal,
   type RunJobRow,
 } from "../lib/trends/run-helpers.js"
@@ -638,7 +639,8 @@ export async function trendRoutes(app: FastifyInstance) {
     const read = async (from: Keyset | null, n: number) => {
       let query = supabase
         .from("jobs")
-        .select(RUN_JOB_COLS)
+        // `user_id`: who may be told of a run's kept original (withRunOriginals).
+        .select(`${RUN_JOB_COLS}, user_id`)
         .is(TRASHED_JOB_COLUMN, null)
         // A child job (a run's step) is shown only through its run, as on every job list.
         .is(CHILD_JOB_COLUMN, null)
@@ -659,7 +661,7 @@ export async function trendRoutes(app: FastifyInstance) {
       const page = await listedRunsPage(read, after, limit, userId)
       const next = page.next ? encodeCursor(page.next) : null
       if (page.rows.length === 0) return { data: [], next }
-      return { data: await toTrendRuns(page.rows, userId), next }
+      return { data: await withRunOriginals(page.rows, await toTrendRuns(page.rows, userId), userId), next }
     } catch (e) {
       return unavailableOrInternal(reply, req, e, "Failed to list trend runs")
     }
@@ -674,7 +676,8 @@ export async function trendRoutes(app: FastifyInstance) {
     try {
       const { data, error } = await supabase
         .from("jobs")
-        .select(RUN_JOB_COLS)
+        // `user_id`: who may be told of a run's kept original (withRunOriginals).
+        .select(`${RUN_JOB_COLS}, user_id`)
         .is(TRASHED_JOB_COLUMN, null)
         .eq("id", jobId)
         .eq("user_id", userId)
@@ -684,7 +687,8 @@ export async function trendRoutes(app: FastifyInstance) {
         .maybeSingle()
       if (error) throw new Error(`Could not read job ${jobId}: ${error.message}`)
       if (!data) return err(reply, 404, "not_found", "Run not found")
-      const [run] = await toTrendRuns([data as unknown as RunJobRow], userId)
+      const row = data as unknown as RunJobRow
+      const [run] = await withRunOriginals([row], await toTrendRuns([row], userId), userId)
       if (!run) return err(reply, 404, "not_found", "Run not found")
       return { data: run }
     } catch (e) {

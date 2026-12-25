@@ -1,4 +1,4 @@
-import { runForwardedVideoLengthSec } from "@nodaro/render-rules"
+import { runForwardedVideoLengthSec, type VideoUtilityClipRun } from "@nodaro/render-rules"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
 /**
@@ -39,30 +39,50 @@ export function getUpstreamDuration(
   return durationOf(incoming.source)
 }
 
+/** Combine Videos' incoming wires in the order its estimate reads them: clipOrder if set, else sorted by edge id (stable). */
+function combineWiresInOrder(
+  node: Pick<WorkflowNode, "id" | "type" | "data">,
+  edges: ReadonlyArray<WorkflowEdge>,
+): WorkflowEdge[] {
+  const data = node.data as Record<string, unknown>
+  const clipOrder = data.clipOrder as string[] | undefined
+  const incoming = edges.filter((e) => e.target === node.id)
+  return clipOrder?.length
+    ? clipOrder.flatMap((id) => incoming.filter((e) => e.source === id).slice(0, 1))
+    : [...incoming].sort((a, b) => a.id.localeCompare(b.id))
+}
+
 /** Multi-input combine-videos, one entry per incoming WIRE (an estimate's
  *  view, before a run knows each wire's clips) — clipOrder if set, else
  *  incoming edges sorted by edge id (stable). Each entry may be undefined. A
- *  run sends one length per CLIP instead: {@link combineRunUpstreamDurations}. */
+ *  run sends one length per CLIP instead: {@link combineRunUpstreamDurations};
+ *  an estimate counts each wire's clips with {@link getCombineUpstreamClipRuns}. */
 export function getCombineUpstreamDurations(
   node: Pick<WorkflowNode, "id" | "type" | "data">,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
   durationOf: WireDurationReader = runWireDurationReader(nodes, edges),
-  /** How many clips a wire hands the node (an estimate passes `fanInClipCount`: a Bundle from a fanned-out source counts each). */
-  clipsOf: (edge: WorkflowEdge) => number = () => 1,
 ): Array<number | undefined> {
-  const data = node.data as Record<string, unknown>
-  const clipOrder = data.clipOrder as string[] | undefined
-  const incoming = edges.filter((e) => e.target === node.id)
+  return combineWiresInOrder(node, edges).map((e) => durationOf(e.source))
+}
 
-  let ordered: WorkflowEdge[]
-  if (clipOrder?.length) {
-    ordered = clipOrder.flatMap((id) => incoming.filter((e) => e.source === id).slice(0, 1))
-  } else {
-    ordered = [...incoming].sort((a, b) => a.id.localeCompare(b.id))
-  }
-
-  return ordered.flatMap((e) => Array.from({ length: Math.max(1, clipsOf(e)) }, () => durationOf(e.source)))
+/**
+ * Combine Videos' clips as an estimate prices them: one run per incoming wire,
+ * in {@link getCombineUpstreamDurations}' order — `count` the clips the wire
+ * hands the node in one run (`wireFanInCount`: an estimate passes `fanInClipCount`,
+ * so a Bundle from a fanned-out source counts every run's clip), each at the
+ * wire's length (`durationOf`) and frame rate (`fpsOf`). Counted, never
+ * listed clip by clip, so the estimate costs the same however many clips a
+ * wire stands for.
+ */
+export function getCombineUpstreamClipRuns(
+  node: Pick<WorkflowNode, "id" | "type" | "data">,
+  edges: ReadonlyArray<WorkflowEdge>,
+  durationOf: WireDurationReader,
+  fpsOf: WireDurationReader,
+  wireFanInCount: (edge: WorkflowEdge) => number,
+): VideoUtilityClipRun[] {
+  return combineWiresInOrder(node, edges).map((e) => ({ sec: durationOf(e.source), fps: fpsOf(e.source), count: Math.max(1, wireFanInCount(e)) }))
 }
 
 /**

@@ -28,7 +28,7 @@ import { rawBodyRecord } from "../lib/run-model.js"
 import { findForeignCatalogIdsInBody, foreignCatalogIdMessage } from "@nodaro/prompts/picker-catalogs"
 import {
   computeFingerprint,
-  findRecentMatchingJob,
+  findStartedJob,
   MIN_IDEMPOTENCY_KEY_LENGTH,
 } from "../lib/dedup-fingerprint.js"
 
@@ -150,7 +150,8 @@ export interface CreditGuardOpts {
    *  `undefined` = no cap. A request with no computed price (its
    *  model_pricing row prices it) is not capped. */
   capCredits?: (req: FastifyRequest) => number | undefined
-  /** Anti-double-click dedup. Default: true. Set to false on routes whose
+  /** One job per Idempotency-Key: a repeat is answered with the job the first
+   *  request started. Default: true. Set to false on routes whose
    *  response body shape is incompatible with `{ jobId, deduped: true }` —
    *  e.g., a route that returns a resource row (`{ id, name, ... }`) rather than a job, where
    *  the frontend would break on the simplified dedup response. */
@@ -550,12 +551,13 @@ export function creditGuard(
       const headerRaw = req.headers["idempotency-key"]
       const headerKey = typeof headerRaw === "string" ? headerRaw.trim() : ""
       if (headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH) {
-        // Best-effort fast path: SELECT for a recent match with this key.
-        // Short-circuit before any credit check on hit. The race that two
-        // concurrent callers both pass this SELECT is closed at the INSERT
-        // layer — routes use `insertWithIdempotencyKey` which relies on
-        // the DB UNIQUE constraint on (user_id, idempotency_key).
-        const existing = await findRecentMatchingJob(req.userId, headerKey)
+        // A repeat is answered with the job the first request started, however
+        // long ago, before any check that job may itself have changed (the
+        // balance it holds, the storage it used). The race of two requests that
+        // both pass this SELECT is closed at the INSERT layer — routes use
+        // `insertWithIdempotencyKey` which relies on the DB UNIQUE constraint
+        // on (user_id, idempotency_key).
+        const existing = await findStartedJob(req.userId, headerKey)
         if (existing) {
           reply.header("X-Dedup-Hit", "1")
           // A replay of a deferred child says so, from the stored job (lib/deferred-child-request.ts).

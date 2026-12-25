@@ -186,6 +186,7 @@ export function nodesCommand(): Command {
     .option("--count <n>", "generate-image: how many images (1-4), each its own job; with --models, per model")
     .option("--models <ids>", "generate-image: run the same request on 2-4 models at once (comma-separated), instead of provider")
     .option("--reference-task-type <type>", `generate-video / text-to-video: what the reference media is for (${SEEDANCE_REFERENCE_TASK_TYPES.join(", ")}); the platform decides whether the model and request declare it`)
+    .option("--idempotency-key <key>", "retry-safe key (8+ characters): the same key twice answers the job already started. Default: a new one for each run")
     .option("--profile <name>")
     .option("--json")
     .addHelpText("after", `
@@ -221,10 +222,14 @@ Tip: \`nodaro nodes get <type>\` shows the full input schema (required fields, p
       async (
         type: string | undefined,
         extras: string[],
-        opts: { param?: string[]; paramsFile?: string; watch?: boolean; pollInterval: number; count?: string; models?: string; referenceTaskType?: string } & GlobalOpts,
+        opts: { param?: string[]; paramsFile?: string; watch?: boolean; pollInterval: number; count?: string; models?: string; referenceTaskType?: string; idempotencyKey?: string } & GlobalOpts,
       ) => {
         rejectPositionalParams(extras, { cmd: `nodaro nodes run ${type ?? "<type>"}`, key: "prompt" })
         try {
+          // The server ignores a shorter key, so a retry would start (and charge) a second job.
+          if (opts.idempotencyKey !== undefined && opts.idempotencyKey.trim().length < 8) {
+            throw new Error("--idempotency-key must be at least 8 characters (the server ignores a shorter one)")
+          }
           const client = buildClient(opts.profile)
           const resolvedType = type ?? (await pickNodeInteractively(client))
           const params = withReferenceTaskType(
@@ -232,8 +237,14 @@ Tip: \`nodaro nodes get <type>\` shows the full input schema (required fields, p
             withBatchFlags(resolvedType, resolveParams(opts.param, opts.paramsFile), opts),
             opts.referenceTaskType,
           )
-          const result = await client.nodes.run(resolvedType, params)
+          const result = opts.idempotencyKey
+            ? await client.nodes.run(resolvedType, params, { idempotencyKey: opts.idempotencyKey })
+            : await client.nodes.run(resolvedType, params)
           const jobId = typeof result === "object" && result && "jobId" in result ? (result.jobId as string) : null
+          // Said only of a key the user gave: under the CLI's own, the earlier request was this same run, sent twice on its way.
+          const repeat = opts.idempotencyKey && (result as { deduped?: unknown } | undefined)?.deduped === true
+            ? " — already created by an earlier request with this key"
+            : ""
 
           if (opts.json && !opts.watch) {
             emit(result, opts)
@@ -243,7 +254,7 @@ Tip: \`nodaro nodes get <type>\` shows the full input schema (required fields, p
           // Several jobs from one call (generate-image `count` / `models`).
           const batch = batchOf(result)
           if (batch) {
-            success(`${batch.jobIds.length} jobs queued (batch ${batch.batchId})${batch.deduped ? " — already created by an earlier request with this key" : ""}`)
+            success(`${batch.jobIds.length} jobs queued (batch ${batch.batchId})${repeat}`)
             for (const group of batch.groups) {
               info(`  ${group.model}: ${group.jobIds.join(", ")}${group.credits !== undefined ? ` (${group.credits} credits)` : ""}`)
             }
@@ -282,7 +293,7 @@ Tip: \`nodaro nodes get <type>\` shows the full input schema (required fields, p
             return
           }
 
-          success(`job ${jobId} queued`)
+          success(`job ${jobId} queued${repeat}`)
           if (!opts.watch) {
             dim(`follow: nodaro jobs get ${jobId}`)
             return

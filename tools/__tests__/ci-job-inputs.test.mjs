@@ -291,7 +291,7 @@ test("what each job's steps run is declared: its scripts, their imports and read
   const m = staticJobReach(jobs["migration-behavior"], { read, tracked })
   assert.ok(m.paths.includes("backend/scripts/run-migrations.mjs"))
   assert.ok(m.paths.some((p) => p.startsWith("supabase/tests/fixtures/")), "\\ir includes are followed")
-  assert.ok(m.paths.filter((p) => /^supabase\/migrations\/\d{3}_/.test(p)).length > 400)
+  assert.ok(m.paths.filter((p) => /^supabase\/migrations\/\d+_/.test(p)).length > 400)
   assert.deepEqual(m.globs, ["supabase/deferred-indexes/**", "supabase/migrations/**"])
 })
 

@@ -1,3 +1,5 @@
+import type { TiktokSettings } from "../tiktok-settings.js"
+
 export interface MediaItem {
   type: "photo" | "video"
   url: string
@@ -12,13 +14,28 @@ export interface PublishRequest {
   description?: string
   tags?: string[]
   privacy?: string
+  /** TikTok only: the choices its rules ask a person to make for each post. */
+  tiktok?: TiktokSettings
 }
 
 export interface PublishResult {
   success: boolean
   platformPostId?: string
   platformPostUrl?: string
+  /** The network took the post and was still processing it when we stopped following. */
+  processing?: boolean
   error?: string
+}
+
+/**
+ * For a network that takes a post first and processes it for minutes (TikTok).
+ * The scheduled worker passes these in the publish metadata, so a run cut off
+ * in between follows the post it already sent instead of sending it again.
+ */
+export interface SubmissionHooks {
+  /** The network's id from the cut-off run. */
+  submittedPostId?: string
+  onSubmitted?: (submittedPostId: string) => Promise<void>
 }
 
 export interface PlatformPublisher {

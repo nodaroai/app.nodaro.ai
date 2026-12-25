@@ -4,7 +4,10 @@
  * answer, how long to wait between asks, and the key on the error thrown.
  * `uploads.ts` asks `GET /v1/uploads/by-key/:key` by these rules.
  */
+import { crossOriginPage, newIdempotencyKey, withKey } from "./idempotency.js"
 import { IdempotencyKeyReusedError, NodaroError, NotFoundError, UploadInProgressError } from "./errors.js"
+
+export { withKey }
 
 /** The shape of an `Idempotency-Key` `POST /v1/upload` takes: 8–200 characters of letters, digits and `_ . : -`. */
 export const UPLOAD_KEY_PATTERN = /^[A-Za-z0-9_.:-]{8,200}$/
@@ -61,39 +64,13 @@ export function uploadKeyFor(given: string | undefined, baseUrl: string, limitsR
   return limitsRead || !crossOriginPage(baseUrl) ? newUploadKey() : undefined
 }
 
-/** Whether this is a page (it has a `location`) whose API is on another origin. */
-function crossOriginPage(baseUrl: string): boolean {
-  const here = (globalThis as { location?: { origin?: unknown } }).location?.origin
-  if (typeof here !== "string" || baseUrl === "") return false
-  try {
-    return new URL(baseUrl).origin !== here
-  } catch {
-    return false
-  }
-}
-
 export function malformedKey(): TypeError {
   return new TypeError("idempotencyKey must be 8–200 characters of letters, digits, '_', '.', ':' and '-'")
 }
 
-/**
- * A new random key: a UUID where the runtime makes one (`crypto.randomUUID`
- * exists only on secure pages), else 16 random bytes in hex, else (no
- * `crypto` at all) the time and `Math.random`.
- */
+/** A new random key for an upload. */
 export function newUploadKey(): string {
-  const c = globalThis.crypto as Crypto | undefined
-  let id: string | undefined
-  try {
-    id = c?.randomUUID?.()
-  } catch {
-    id = undefined
-  }
-  if (!id && c?.getRandomValues) {
-    id = Array.from(c.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join("")
-  }
-  id ??= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`
-  return `sdk-upload-${id}`
+  return newIdempotencyKey("sdk-upload")
 }
 
 /**
@@ -124,22 +101,6 @@ export function retryWait(err: UploadInProgressError): number {
   const sec = err.retryAfterSec
   if (sec === undefined) return timing.defaultWaitMs
   return Math.min(Math.max(sec * 1000, timing.minWaitMs), timing.maxWaitMs)
-}
-
-/**
- * `err` with the key it was sent with (`idempotencyKey`, not enumerable, so a
- * logged error does not print it). The caller's own abort reason is theirs
- * and is never changed, nor is a value that cannot hold the property.
- */
-export function withKey(err: unknown, key: string, signal: AbortSignal | undefined): unknown {
-  if ((typeof err !== "object" && typeof err !== "function") || err === null) return err
-  if (signal?.aborted && err === signal.reason) return err
-  try {
-    Object.defineProperty(err, "idempotencyKey", { value: key, enumerable: false, configurable: true, writable: false })
-  } catch {
-    // A frozen error keeps its own fields.
-  }
-  return err
 }
 
 /** Waits `ms`, or rejects with `signal`'s reason once it aborts. */

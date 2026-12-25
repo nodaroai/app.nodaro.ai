@@ -142,6 +142,9 @@ export async function readPublicShare(share: ShareLinkRow): Promise<PublicShare 
 /** A job as the link shows it, or null when it may not be shown now. */
 export function sharedJobOf(row: ShareJobRow, allowCopy: boolean): SharedJob | null {
   if (jobShareRefusal(row)) return null
+  // A link serves the normal clip (decided 2026-12-25): a shared video never
+  // names its kept original, which only the job's owner is told of
+  // (lib/video-record-originals.ts).
   return toSharedJob(row, { allowCopy, withoutReference: isRestrictedAddress })
 }
 

@@ -38,6 +38,7 @@ import { SnippetMenuButton } from "./snippet-menu-button"
 import { useSnippetPool } from "@/hooks/queries/use-prompt-snippets-queries"
 import type { ConfigProps } from "./types"
 import { useT, tx } from "@/lib/i18n"
+import { withPickedChoice } from "@/lib/retired-choices"
 import { useLocalizeNodeLabel, useLocalizeHandleLabel } from "@/lib/i18n/labels"
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
 
@@ -347,7 +348,9 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
               <MappableField field="provider" label={t("field.model")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
                 <ModelSearchSelect
                   value={data.provider || "seedance-2-fast"}
-                  onChange={(v) => onUpdate({ provider: v as ImageToVideoData["provider"] })}
+                  // A pick, on a Generate Video node too: it forgets the retired model the node was saved on
+                  // (a preset may have moved the node to Kling 3.0 since, which keeps that memory).
+                  onChange={(v) => onUpdate(withPickedChoice(data, "provider", { provider: v as ImageToVideoData["provider"] }))}
                   options={withoutDeniedModels(VIDEO_I2V_MODELS, { nodeType: "image-to-video" })}
                   ariaLabel={t("field.model")}
                 />

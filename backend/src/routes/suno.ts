@@ -75,6 +75,12 @@ async function userOwnsVoiceTask(
   return Boolean(data?.length)
 }
 
+/**
+ * A voice's task as its job's output keeps it from the start: the generate
+ * route's own answer, under both the task's names (lib/provider-meta-shown.ts).
+ */
+const voiceTaskOutput = (taskId: string) => ({ providerTaskId: taskId, kieTaskId: taskId })
+
 // SUNO_MODELS = the V6 family first, then every earlier version (all offered,
 // all accepted — see @nodaro/shared). The default is KIE's own (V6).
 const sunoModelEnum = z.enum(SUNO_MODELS).optional().default(DEFAULT_SUNO_MODEL)
@@ -1500,13 +1506,16 @@ export async function sunoRoutes(app: FastifyInstance) {
             started_at: new Date().toISOString(),
             // The record-info poll finds this row by it (job_type is set at insert).
             provider_task_id: kieTaskId,
+            // What this request is answered with, for one that is sent twice: the
+            // second copy is told this job's id and reads the task from it.
+            output_data: voiceTaskOutput(kieTaskId),
           })
           .eq("id", job.id)
           .eq("user_id", userId)
 
         // The task the record-info poll asks about, as a job output serves it:
         // `providerTaskId` alone where the deployment hides its provider details.
-        return providerMetaShown({ jobId: job.id, providerTaskId: kieTaskId, kieTaskId })
+        return providerMetaShown({ jobId: job.id, ...voiceTaskOutput(kieTaskId) })
       } catch (err) {
         const message = (err as Error).message
         if (await markJobFailed(job.id, { error_message: message })) await refundReservedCreditsForJob(job.id)
@@ -1577,7 +1586,7 @@ export async function sunoRoutes(app: FastifyInstance) {
           .update({
             status: "completed",
             ...completedJobColumns(),
-            output_data: { voiceId: info.voiceId },
+            output_data: { voiceId: info.voiceId, ...voiceTaskOutput(parsed.data.taskId) },
           })
           .eq("id", ownedJob.id)
           .eq("user_id", userId)

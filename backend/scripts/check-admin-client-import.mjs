@@ -217,6 +217,14 @@ const ALLOWED_PATHS = [
   // cross-user reads or writes. Mirrors social-publish.ts (legacy-baselined).
   /^src\/routes\/telegram-channel\.ts$/,
 
+  // Social creator info: read-only lookup of what one connected account may
+  // post. Derives `userId = req.userId` (401 if absent) and reads the single
+  // connection by BOTH `user_id` and `id`, so another user's id answers 404.
+  // Service-role required because the row holds the account's sign-in token,
+  // which is used here and never returned. Same reads as social-publish.ts
+  // (legacy-baselined).
+  /^src\/routes\/social-creator-info\.ts$/,
+
   // Assemble Narrated Video: FFmpeg job-creation route, same shape as
   // Image Collage above. Derives `userId = req.userId` (401 if absent) and
   // INSERTs the job with `user_id: userId`. Service-role required to insert

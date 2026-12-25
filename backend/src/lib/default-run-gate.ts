@@ -26,10 +26,12 @@
  * The rule is the route service's own (which routing leaves the default
  * provider out); this file only asks and obeys.
  *
- * Not asked, and allowed, for a send the route would never take: a reference
- * task type it does not take here (HappyWan's edit), or a size it does not
- * render the model at (HappyWan Prime's 4K) — such a run was priced at the
- * default provider's price. Inert by construction: no credits (Community,
+ * Not asked, and allowed, for a send the route would never take: an Extend
+ * Video job's send of a model whose entry lists no `extend` price head
+ * (Seedance 2.0's, Kling 4.0's; `routeTakesExtend`, decided 2026-12-24), a
+ * reference task type it does not take here (HappyWan's edit), or a size it
+ * does not render the model at (HappyWan Prime's 4K) — such a run was priced
+ * at the default provider's price. Inert by construction: no credits (Community,
  * Business), a model no route may take, or no route service (or one without
  * the member) leaves the send exactly as it was. A model served only by a
  * route (`routeOnly`, decided 2026-12-21) is the exception: it has no default
@@ -48,7 +50,7 @@ import { insertAppReport } from "./app-reports.js"
 import { alternateRouteRequestOf, type AlternateRouteJobType } from "./alternate-route-request.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
 import { routeTakesTaskTypeHere } from "./video-route-task-type-switches.js"
-import { routeTakesResolution } from "@nodaro/render-rules"
+import { routeTakesExtend, routeTakesResolution } from "@nodaro/render-rules"
 import { hasNoDefaultProvider } from "./route-only-models.js"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 
@@ -116,6 +118,13 @@ async function askedVerdict(send: DefaultRunSend): Promise<{ readonly verdict: D
   // no service (lib/route-only-models.ts, `default-run-gate`).
   if (hasNoDefaultProvider(send.provider)) return { verdict: "closed", asked: false }
   if (!isRoutableVideoModel(send.provider) || !hasCredits()) return { verdict: "allowed", asked: false }
+  // An Extend Video job's send of a model whose entry lists no `extend` price head (Seedance 2.0's,
+  // Kling 4.0's; decided 2026-12-24) runs on the default provider whatever the routing says: no
+  // routed id prices it (`routedPriceIdOf`), so it was priced and held at the default price and
+  // admission never offered it to the route, and the route is not asked whether it may. A model
+  // with an `extend` head (Seedance 2.5, HappyWan) is asked below as before. The cost check
+  // (`assertDefaultSendCovered`) still follows the verdict, as for any allowed send.
+  if (send.reconcileOpts?.routeJob?.jobType === "extend-video" && !routeTakesExtend(send.provider)) return { verdict: "allowed", asked: false }
   // A send whose reference task type the route does not take (HappyWan's edit, where this
   // environment's switch is off) runs on the default provider whatever the routing says (decided
   // 2026-12-10): the route is not asked whether it may. `omni_reference_task_type` is the routed

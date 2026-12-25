@@ -172,7 +172,7 @@ describe("media resource", () => {
     const init = fetchMock.mock.calls[0][1] as { method: string; body: string; headers: Record<string, string> }
     expect(init.method).toBe("POST")
     expect(JSON.parse(init.body)).toEqual(body)
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
     expect(out.jobId).toBe("j-replace")
   })
 

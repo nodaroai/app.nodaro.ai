@@ -71,6 +71,11 @@ async function connectWithRetry() {
   }
 }
 
+/**
+ * Plain text order, the order the Supabase CLI applies them in. It is also
+ * number order: tools/check-migration-numbers.mjs refuses a number that would
+ * break that (999, and 1000 to 998999).
+ */
 function listMigrationFiles() {
   let names
   try {

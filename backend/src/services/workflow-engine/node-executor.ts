@@ -1506,6 +1506,7 @@ export function buildSyncHttpBody(
         description: data.description,
         tags: data.tags,
         privacy: data.privacy,
+        tiktok: data.tiktok,
         chatId: data.chatId,
         parseMode: data.parseMode,
         userId: ctx.userId,

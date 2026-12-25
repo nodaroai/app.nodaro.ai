@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   loadSource: vi.fn(),
   eligibility: vi.fn(),
   inserts: [] as Array<Record<string, unknown>>,
+  /** The runner's execution under the request's Idempotency-Key, when there is one. */
+  findKeyed: vi.fn(),
   runUpdates: [] as Array<Record<string, unknown>>,
   activeFinal: [] as Array<{ id: string }>,
   /** The run's earlier finals, as `loadAppRunFinals` reads them. */
@@ -47,6 +49,7 @@ vi.mock("@/lib/use-case/continuation.js", () => ({ usecaseRenderFinalEditRefusal
 vi.mock("@/middleware/credit-guard.js", () => ({ resolveWebSurfaceFlag: vi.fn().mockResolvedValue(false) }))
 vi.mock("@/ee/billing/credits.js", () => ({ CreditsService: { checkAppRunEligibility: mocks.eligibility } }))
 vi.mock("@/lib/idempotent-insert.js", () => ({
+  findIdempotentRow: mocks.findKeyed,
   insertWithIdempotencyKey: vi.fn(async (_table: string, row: Record<string, unknown>) => {
     mocks.inserts.push(row)
     return { row: { id: FINAL_EXEC }, created: true }
@@ -178,6 +181,7 @@ beforeEach(async () => {
   mocks.loadSource.mockResolvedValue(source())
   mocks.eligibility.mockResolvedValue({ allowed: true })
   mocks.nothingKept.mockResolvedValue(null)
+  mocks.findKeyed.mockResolvedValue(null)
   mockTables()
   app = Fastify({ logger: false })
   app.addHook("preHandler", async (req) => {
@@ -192,8 +196,8 @@ afterEach(async () => {
   await app.close()
 })
 
-const post = (body: Record<string, unknown> = { renderNodeId: "cut", reviewer: "app" }) =>
-  app.inject({ method: "POST", url: `/v1/app/my-app/runs/${RUN}/render-final`, payload: body })
+const post = (body: Record<string, unknown> = { renderNodeId: "cut", reviewer: "app" }, headers: Record<string, string> = {}) =>
+  app.inject({ method: "POST", url: `/v1/app/my-app/runs/${RUN}/render-final`, payload: body, headers })
 
 describe("Render final of an app run", () => {
   it("continues the run's execution, outside the run: the render at Final, then the nodes after it", async () => {
@@ -627,6 +631,59 @@ describe("Render final of an app run", () => {
     const res = await post()
     expect(res.statusCode).toBe(409)
     expect(res.json()).toMatchObject({ error: { code: "already_running" }, executionId: FINAL_EXEC })
+  })
+
+  describe("asked for twice under one Idempotency-Key", () => {
+    const KEY = { "idempotency-key": "one-call-one-key" }
+    const keyedFinal = (appRunId = RUN) => ({
+      id: FINAL_EXEC,
+      trigger_type: "app_run",
+      trigger_data: { appRenderFinal: { appRunId, appVersionId: VERSION, continuedFrom: RUN_EXEC } },
+    })
+
+    it.each([
+      ["still renders", "running", {}],
+      ["has rendered, so the render is a Preview no more", "completed", { cut: { status: "completed", output: { videoUrl: "https://r2/final.mp4", quality: "final" } } }],
+      ["failed", "failed", {}],
+    ])("the repeat is answered with the final the first copy started, which %s", async (_name, status, nodeStates) => {
+      mocks.run = { ...mocks.run!, final_execution_id: FINAL_EXEC }
+      mocks.priorFinals = [{ id: FINAL_EXEC, status, node_states: nodeStates }]
+      mocks.findKeyed.mockResolvedValue(keyedFinal())
+      const res = await post(undefined, KEY)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ executionId: FINAL_EXEC, runId: RUN, status: "pending", deduped: true })
+      expect(res.headers["x-dedup-hit"]).toBe("1")
+      expect(mocks.findKeyed).toHaveBeenCalledWith("workflow_executions", USER, "one-call-one-key", expect.any(String))
+      expect(mocks.eligibility).not.toHaveBeenCalled()
+      expect(mocks.inserts).toHaveLength(0)
+      expect(mocks.queueAdd).not.toHaveBeenCalled()
+    })
+
+    it("another call, or one with no key, still waits for the final under way", async () => {
+      mocks.run = { ...mocks.run!, final_execution_id: FINAL_EXEC }
+      mocks.priorFinals = [{ id: FINAL_EXEC, status: "running", node_states: {} }]
+      expect((await post(undefined, KEY)).json()).toMatchObject({ error: { code: "already_running" }, executionId: FINAL_EXEC })
+      expect((await post()).json()).toMatchObject({ error: { code: "already_running" } })
+      expect(mocks.findKeyed).toHaveBeenCalledTimes(1)
+    })
+
+    it("a key that started another run's final, or no final, is not this run's: the request meets the checks", async () => {
+      for (const row of [keyedFinal("00000000-0000-4000-8000-000000000049"), { ...keyedFinal(), trigger_type: "webhook" }, { id: RUN_EXEC, trigger_type: "manual", trigger_data: null }]) {
+        mocks.run = null
+        mocks.findKeyed.mockResolvedValue(row)
+        expect((await post(undefined, KEY)).statusCode, "someone else's run stays not found").toBe(404)
+        mocks.run = { id: RUN, app_id: VERSION, execution_id: RUN_EXEC, node_states: null, final_execution_id: FINAL_EXEC }
+        mocks.priorFinals = [{ id: FINAL_EXEC, status: "running", node_states: {} }]
+        expect((await post(undefined, KEY)).statusCode).toBe(409)
+      }
+    })
+
+    it("a final that cannot be looked up is an error, never a second final", async () => {
+      mocks.findKeyed.mockRejectedValue(new Error("idempotency lookup failed"))
+      expect((await post(undefined, KEY)).statusCode).toBe(500)
+      expect(mocks.inserts).toHaveLength(0)
+      expect(mocks.queueAdd).not.toHaveBeenCalled()
+    })
   })
 
   it("a run with no execution yet (a draft) cannot be finished", async () => {

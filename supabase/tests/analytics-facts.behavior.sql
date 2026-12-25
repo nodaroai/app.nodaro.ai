@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: a customer's day and a model's day (migrations 870, 871 and 875-879).
+-- Behavioral proof: a customer's day and a model's day (migrations 870, 871, 875-879 and 993).
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
 -- rolls back. Its own uuid range (...-000000079901 upward) and days of its own
@@ -278,6 +278,12 @@ SELECT pg_temp.assert_eq('the assistant''s messages have a day too, and the run 
 SELECT pg_temp.assert_eq('a call the maker of the model served itself is its lane',
   concat_ws(' ', public.analytics_run_lane('anthropic-sync', 'direct-gemini'), public.analytics_run_lane('anthropic-sync', 'direct-anthropic'), public.analytics_run_lane('anthropic-sync', 'kie'), public.analytics_run_lane('anthropic-sync', NULL)),
   'google anthropic kie text-models');
+SELECT pg_temp.assert_eq('a streamed call the stream heartbeat watched is filed as its plain kind is (993)',
+  concat_ws(' ', public.analytics_run_lane('anthropic-sync-heartbeat', 'direct-gemini'), public.analytics_run_lane('anthropic-sync-heartbeat', 'direct-anthropic'), public.analytics_run_lane('anthropic-sync-heartbeat', 'kie'), public.analytics_run_lane('anthropic-sync-heartbeat', NULL)),
+  'google anthropic kie text-models');
+SELECT pg_temp.assert_eq('and every other kind keeps its lane (993 changes one WHEN only)',
+  concat_ws(' ', public.analytics_run_lane('kie-llm', NULL), public.analytics_run_lane('alternate-route', NULL), public.analytics_run_lane('house-model', NULL), public.analytics_run_lane('copilot-turn', NULL), public.analytics_run_lane('pre-task', NULL)),
+  'kie alternate own unknown unknown');
 SELECT pg_temp.assert_eq('and the films'' calls',
   (SELECT concat_ws(' ', lane, runs, cost_usd) FROM public.model_days WHERE day = '2019-06-03' AND kind = 'pipeline-call'), 'text-models 1 0.030000');
 SELECT pg_temp.assert_eq('whose runs they were: a customer''s, or the company''s own',

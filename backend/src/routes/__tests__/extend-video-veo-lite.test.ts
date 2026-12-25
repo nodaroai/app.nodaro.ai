@@ -7,11 +7,16 @@ import Fastify, { type FastifyInstance } from "fastify"
 // request naming a retired tier (`fast`, the default before, or `quality`)
 // runs, and is priced, as Lite: the guard and the reservation name VEO
 // Extend's one row, the job records the tier that runs, and the worker is
-// sent Lite. A tier the platform never had is refused at the request.
+// sent Lite. A tier the platform never had is refused at the request. A
+// retired tier is told, as a correction of `model` in `adjustments`, on every
+// answer that names the job (a replay the guard answers included); Lite or no
+// tier is told nothing.
 // ---------------------------------------------------------------------------
 
 const guardCalls: string[] = []
 const reserveCalls: string[] = []
+/** The guard answers a replay of an earlier request (its dedupe answer), armed for one case. */
+const guardReplay = { armed: false }
 
 vi.mock("@/lib/supabase.js", () => ({
   supabase: { from: vi.fn(), auth: { getUser: vi.fn() } },
@@ -25,8 +30,9 @@ vi.mock("@/lib/queue.js", () => ({
 vi.mock("@/middleware/credit-guard.js", () => ({
   creditGuard:
     (resolver: (req: unknown) => string) =>
-    async (req: { creditReservation?: unknown }) => {
+    async (req: { creditReservation?: unknown }, reply: { status: (code: number) => { send: (body: unknown) => unknown } }) => {
       guardCalls.push(resolver(req))
+      if (guardReplay.armed) return reply.status(200).send({ jobId: "job-0", deduped: true })
       req.creditReservation = { usageLogId: "", creditsReserved: 0, watermark: false }
     },
   reserveCreditsForJob: vi.fn(async (_req: unknown, _reply: unknown, _jobId: string, model: string) => {
@@ -54,6 +60,7 @@ vi.mock("@/lib/url-validator.js", async () => {
 })
 
 import { extendVideoRoutes, resolveExtendVideoIdentifier } from "../extend-video.js"
+import { registerRetiredVideoProviderHook } from "../../middleware/retired-video-provider.js"
 import { supabase } from "../../lib/supabase.js"
 import { videoQueue } from "../../lib/queue.js"
 
@@ -66,7 +73,11 @@ beforeEach(async () => {
   reserveCalls.length = 0
   insertedRows = []
 
+  guardReplay.armed = false
+
   app = Fastify({ logger: false })
+  // The app-wide hook (app.ts) whose answer net tells what the request named that is retired.
+  registerRetiredVideoProviderHook(app)
   app.addHook("preHandler", async (req) => {
     const body = req.body as Record<string, unknown> | undefined
     if (typeof body?.userId === "string") req.userId = body.userId
@@ -160,6 +171,56 @@ describe("POST /v1/extend-video — VEO Extend runs on Lite", () => {
     expect(guardCalls).toEqual([])
     expect(insertedRows).toEqual([])
     expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+})
+
+/** The answer's sentence for each retired tier: the agreed names, never VEO 3.1's. */
+const TOLD: Readonly<Record<string, string>> = {
+  fast: "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price.",
+  quality: "VEO Extend Quality is retired. It runs as VEO Extend, at VEO Extend's price.",
+}
+
+describe("POST /v1/extend-video — a retired VEO Extend tier is told", () => {
+  it.each([
+    ["fast", "fast"],
+    ["quality", "quality"],
+    ["FAST", "fast"],
+    ["  Quality ", "quality"],
+  ] as const)("model %j: the answer says it as a correction of model, the value as sent, and the run is Lite", async (model, tier) => {
+    const res = await send(model)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ jobId: "job-1", adjustments: [{ field: "model", from: model, to: "lite", reason: TOLD[tier] }] })
+    expect(reserveCalls).toEqual(["veo-extend"])
+    expect(queued()).toMatchObject({ model: "lite" })
+  })
+
+  it.each(KNOWN.filter(([, model]) => typeof model !== "string" || !/^(fast|quality)$/i.test(model.trim())))(
+    "%s: nothing is told, the answer is the job alone",
+    async (_label, model) => {
+      const res = await send(model)
+      expect(res.statusCode).toBe(200)
+      expect(res.body).toBe(JSON.stringify({ jobId: "job-1" }))
+    },
+  )
+
+  it("a replay the guard answers for the same request says it too", async () => {
+    guardReplay.armed = true
+    const res = await send("fast")
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ jobId: "job-0", deduped: true, adjustments: [{ field: "model", from: "fast", to: "lite", reason: TOLD.fast }] })
+    expect(insertedRows).toEqual([])
+  })
+
+  it("a refused request says nothing of it", async () => {
+    const res = await send("fast", { taskId: undefined })
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).not.toHaveProperty("adjustments")
+  })
+
+  it("a model on another extend provider is no tier there: nothing is told", async () => {
+    const res = await send("fast", { provider: "runway-extend" })
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toBe(JSON.stringify({ jobId: "job-1" }))
   })
 })
 

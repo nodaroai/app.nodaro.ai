@@ -342,7 +342,9 @@ export function workflowsCommand(): Command {
           emit(result, opts)
           return
         }
-        success(`execution ${result.executionId} (${result.status})${result.deduped ? " — already started by an earlier request with this key" : ""}`)
+        // Said only of a key the user gave: under the CLI's own, the earlier request was this same run, sent twice on its way.
+        const repeat = opts.idempotencyKey && result.deduped ? " — already started by an earlier request with this key" : ""
+        success(`execution ${result.executionId} (${result.status})${repeat}`)
         // Built on a later continuation of the run asked for: say where its states came from.
         if (result.continuedFrom && result.continuedFrom !== opts.continueFrom) {
           dim(`continued from ${result.continuedFrom}, a later continuation of ${opts.continueFrom} — only what it left runs`)

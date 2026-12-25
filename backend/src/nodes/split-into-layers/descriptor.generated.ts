@@ -43,7 +43,8 @@ export const descriptor = {
         "kind": "image",
         "from": "generatedLayerUrls",
         "list": true,
-        "listMax": "maxLayers"
+        "listRule": "layer-split-layers",
+        "listLimit": 99
       },
       {
         "id": "layerData",

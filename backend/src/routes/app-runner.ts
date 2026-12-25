@@ -39,7 +39,8 @@ import { CreditsService, DEPLOYMENT_OUT_OF_CREDITS } from "../ee/billing/credits
 import { findRestrictedPickerValue, flattenItems, type PickerCardRestrictions } from "@nodaro/shared/apps"
 import type { PresentationItem } from "@nodaro/shared/types"
 import { canonicalVideoProvider, runningAllowedValues } from "@nodaro/shared/models"
-import { executeAppRun } from "../services/app-execution.js"
+import { executeAppRun, failUnstartedExecution, findStartedAppRun } from "../services/app-execution.js"
+import { insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
 import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
 import { appRunStamp } from "../lib/app-run-stamp.js"
@@ -260,6 +261,28 @@ async function loadAppVersion(
 
   const { data, error } = await query.single()
   return error || !data ? null : data
+}
+
+/**
+ * Answer a request whose Idempotency-Key already started an app run with that
+ * run, as the keyed insert would (202, `deduped: true`). False when there is
+ * none (or no key): the request goes on. Looked up ahead of the checks whose
+ * answer that run has itself changed — the app's daily limit, the runner's
+ * balance — and again before one of them refuses, for a run the request's
+ * other copy started in between.
+ */
+async function replyWithStartedAppRun(req: FastifyRequest, reply: FastifyReply, userId: string, idempotencyKey: string | undefined): Promise<boolean> {
+  if (!idempotencyKey) return false
+  let started: Awaited<ReturnType<typeof findStartedAppRun>>
+  try {
+    started = await findStartedAppRun(userId, idempotencyKey)
+  } catch (err) {
+    sendInternalError(reply, req, err, "Failed to create app run")
+    return true
+  }
+  if (!started) return false
+  reply.header("X-Dedup-Hit", "1").status(202).send({ executionId: started.executionId, runId: started.appRunId, status: "pending", deduped: true })
+  return true
 }
 
 export async function appRunnerRoutes(app: FastifyInstance) {
@@ -486,6 +509,22 @@ export async function appRunnerRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: { code: "not_found", message: "App not found" } })
     }
 
+    // The client's retry token (the `idempotency-key` header, ≥ 8 chars; the
+    // SDK, the CLI and the MCP verbs send one): one call is one run. Read here,
+    // ahead of the daily limit and the balance checks: the run a first copy
+    // started counts against both, and its repeat must be answered with it,
+    // never refused for it.
+    const runnerId = req.userId
+    const headerKeyRaw = req.headers["idempotency-key"]
+    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
+    const idempotencyKey = headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined
+    if (await replyWithStartedAppRun(req, reply, runnerId, idempotencyKey)) return reply
+    /** Refuse the run, unless this very request's other copy has started it since. */
+    const refuseRun = async (status: number, body: unknown): Promise<FastifyReply> => {
+      if (await replyWithStartedAppRun(req, reply, runnerId, idempotencyKey)) return reply
+      return reply.status(status).send(body)
+    }
+
     // Resolve the inputs the run will use. The flat SDK/CLI `inputs` map is translated
     // → nested overrides via the app's snapshot schema (same path the MCP run_app tool
     // uses), then the explicit nested `inputOverrides` (editor / presentation UI, and
@@ -624,13 +663,13 @@ export async function appRunnerRoutes(app: FastifyInstance) {
     const [rateLimitResult, allowanceResult] = await Promise.all([rateLimitPromise, allowancePromise])
 
     if (rateLimitResult.blocked) {
-      return reply.status(rateLimitResult.status).send({
+      return refuseRun(rateLimitResult.status, {
         error: { code: rateLimitResult.code, message: rateLimitResult.message },
       })
     }
 
     if (!allowanceResult.allowed) {
-      return reply.status(402).send({
+      return refuseRun(402, {
         error: {
           code: "insufficient_app_credits",
           message: allowanceResult.error,
@@ -666,9 +705,7 @@ export async function appRunnerRoutes(app: FastifyInstance) {
           const worstCase = ugcSumPerNode(holds)
           const cover = await CreditsService.checkBalanceCovers(req.userId, worstCase, req.billingContext, await resolveWebSurfaceFlag(req))
           if (!cover.ok) {
-            return reply
-              .status(402)
-              .send(appRunShortfall(cover, req.billingContext, (balance) => `This video can hold up to about ${worstCase} credits while it renders; your balance is ${balance}.`))
+            return refuseRun(402, appRunShortfall(cover, req.billingContext, (balance) => `This video can hold up to about ${worstCase} credits while it renders; your balance is ${balance}.`))
           }
         } catch (err) {
           if (!(err instanceof UgcEstimateUnavailable)) throw err
@@ -692,22 +729,18 @@ export async function appRunnerRoutes(app: FastifyInstance) {
         const workspacePays = await appFeeWorkspacePays(ctx.orgId, appRow.workflow_id as string)
         if (workspacePays === true) {
           const afford = await checkPayerCanAfford(req, feeCover.required)
-          if (!afford.ok) return reply.status(afford.statusCode).send(afford.body)
+          if (!afford.ok) return refuseRun(afford.statusCode, afford.body)
         } else if (workspacePays === false) {
           const own = await CreditsService.checkBalanceCovers(req.userId, feeCover.fee, undefined, await resolveWebSurfaceFlag(req))
           if (!own.ok) {
             // The runner's own balance (no billing context: their personal pools), never a deployment's.
-            return reply
-              .status(402)
-              .send(appRunShortfall(own, undefined, (balance) => `This app's creator fee of ${feeCover.fee} credits is paid from your own balance, as your organization has not approved this app; your balance is ${balance}.`))
+            return refuseRun(402, appRunShortfall(own, undefined, (balance) => `This app's creator fee of ${feeCover.fee} credits is paid from your own balance, as your organization has not approved this app; your balance is ${balance}.`))
           }
         }
       } else if (feeCover) {
         const cover = await CreditsService.checkBalanceCovers(req.userId, feeCover.required, ctx, await resolveWebSurfaceFlag(req))
         if (!cover.ok) {
-          return reply
-            .status(402)
-            .send(appRunShortfall(cover, ctx, (balance) => `This app costs about ${feeCover.required} credits to run, including the creator's fee of ${feeCover.fee} credits; your balance is ${balance}.`))
+          return refuseRun(402, appRunShortfall(cover, ctx, (balance) => `This app costs about ${feeCover.required} credits to run, including the creator's fee of ${feeCover.fee} credits; your balance is ${balance}.`))
         }
       }
     }
@@ -779,25 +812,32 @@ export async function appRunnerRoutes(app: FastifyInstance) {
         })
       }
 
-      const { data: execution, error: execError } = await supabase
-        .from("workflow_executions")
-        .insert({
-          workflow_id: appRow.workflow_id,
-          user_id: req.userId,
-          status: "pending",
-          trigger_type: "manual",
-          runtime_env: getRuntimeEnv(),
-          // The run it re-runs (lib/app-run-stamp.ts): the run's pointer moves
-          // to this execution, and the stamp keeps the earlier one findable.
-          trigger_data: appRunStamp(runId),
-          // P14/W7: the hook-resolved payer's pair (personal adds nothing).
-          ...billingPairColumns(req.billingContext),
-        })
-        .select("id")
-        .single()
-
-      if (execError || !execution) {
-        return sendInternalError(reply, req, execError, "Failed to create execution")
+      let execution: { id: string }
+      try {
+        const inserted = await insertWithIdempotencyKey<{ id: string }>(
+          "workflow_executions",
+          {
+            workflow_id: appRow.workflow_id,
+            user_id: req.userId,
+            status: "pending",
+            trigger_type: "manual",
+            runtime_env: getRuntimeEnv(),
+            // The run it re-runs (lib/app-run-stamp.ts): the run's pointer moves
+            // to this execution, and the stamp keeps the earlier one findable.
+            trigger_data: appRunStamp(runId),
+            // P14/W7: the hook-resolved payer's pair (personal adds nothing).
+            ...billingPairColumns(req.billingContext),
+          },
+          idempotencyKey,
+        )
+        if (!inserted.created) {
+          // The request's other copy started the run since the look above.
+          if (await replyWithStartedAppRun(req, reply, req.userId, idempotencyKey)) return reply
+          throw new Error(`the Idempotency-Key names execution ${inserted.row.id}, which is no app run's`)
+        }
+        execution = inserted.row
+      } catch (err) {
+        return sendInternalError(reply, req, err, "Failed to create execution")
       }
 
       const { data: updated, error: updateError } = await supabase
@@ -819,6 +859,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
         .single()
 
       if (updateError || !updated) {
+        // The run went away since it was read above: nothing is queued for its execution.
+        await failUnstartedExecution(execution.id)
         return reply.status(404).send({
           error: { code: "not_found", message: "Run not found" },
         })
@@ -860,12 +902,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
       })
     }
 
-    // New run path — use extracted core function. The client's retry token
-    // (the `idempotency-key` header the MCP verbs forward, ≥ 8 chars) dedups
-    // the execution inside the core (audit 2026-09-06, D-2/A-15/B-3).
-    const headerKeyRaw = req.headers["idempotency-key"]
-    const headerKey = typeof headerKeyRaw === "string" ? headerKeyRaw.trim() : ""
-    const idempotencyKey = headerKey.length >= MIN_IDEMPOTENCY_KEY_LENGTH ? headerKey : undefined
+    // New run path — use extracted core function. The client's retry token (read
+    // above) dedups the execution inside the core (audit 2026-09-06, D-2/A-15/B-3).
     try {
       const result = await executeAppRun({
         appVersionId: appRow.id,

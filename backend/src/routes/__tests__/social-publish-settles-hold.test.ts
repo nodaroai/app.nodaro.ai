@@ -5,6 +5,10 @@
  * (social-publish-worker.ts) always committed. Pinned here: a published post
  * commits exactly its own hold; a failed publish refunds it and never commits;
  * a commit failure after the post is out neither fails the request nor refunds.
+ *
+ * And what a failed publish leaves of its request's Idempotency-Key: given back
+ * where nothing was posted, kept where the post may be out. The two requests
+ * under one key are in social-publish-repeat.test.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
@@ -36,6 +40,9 @@ const { commitCredits, refundCredits } = vi.hoisted(() => ({ commitCredits: vi.f
 vi.mock("../../ee/billing/credits.js", () => ({ CreditsService: { commitCredits, refundCredits } }))
 
 import { socialPublishRoutes } from "../social-publish.js"
+import { markJobFailed } from "../../lib/job-failure.js"
+import { NotConnectedError, UnknownOutcomeError } from "../../services/social/execute-publish.js"
+import { BadBodyError, NotPublishedError, RefreshTokenError } from "../../services/social/providers/types.js"
 
 let app: FastifyInstance
 
@@ -100,5 +107,37 @@ describe("POST /v1/social/publish names its job to the executor", () => {
     await publish()
 
     expect(executePublish).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }))
+  })
+})
+
+describe("POST /v1/social/publish: the request's Idempotency-Key after a failure", () => {
+  const failureWrite = () => vi.mocked(markJobFailed).mock.calls.map(([, input]) => input.extra)
+
+  it.each([
+    ["the publisher stopped before the post", new NotPublishedError("The video was still processing"), 503, "publish_retryable"],
+    ["no account is connected", new NotConnectedError("No telegram account connected"), 400, "not_connected"],
+    ["the network refused the sign-in", new RefreshTokenError("Reconnect the account"), 400, "token_expired"],
+  ])("nothing was posted (%s): the failed job gives the key back in the same write", async (_why, err, status, code) => {
+    executePublish.mockRejectedValue(err)
+
+    const res = await publish()
+
+    expect(res.statusCode).toBe(status)
+    expect(res.json().error.code).toBe(code)
+    expect(failureWrite()).toEqual([{ output_data: { error: err.message }, idempotency_key: null }])
+  })
+
+  it.each([
+    ["the call to the network was under way", new UnknownOutcomeError("the post MAY have been published"), 500],
+    ["the network answered with an error, which it can do after storing the post", new BadBodyError("Internal error"), 400],
+    ["anything else went wrong", new Error("boom"), 500],
+  ])("the post may be out (%s): the failed job keeps the key", async (_why, err, status) => {
+    executePublish.mockRejectedValue(err)
+
+    const res = await publish()
+
+    expect(res.statusCode).toBe(status)
+    expect(res.json().error.code).toBe("publish_failed")
+    expect(failureWrite()).toEqual([{ output_data: { error: err.message } }])
   })
 })

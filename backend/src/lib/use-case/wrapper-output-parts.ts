@@ -18,7 +18,7 @@ export type { ClipPackFailedClip }
  */
 export type UseCaseClipRow = ClipPackClip
 
-/** One delivered format, in format order. */
+/** One delivered format, in format order (as stored; `GET /v1/jobs/:id` adds `originalVideoUrl` for the run's owner where its step keeps one: lib/video-record-originals.ts). */
 export interface UseCaseFormatRow {
   readonly format: string
   readonly url: string

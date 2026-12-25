@@ -21,6 +21,7 @@ The Publish to Social node is the unified publisher: one node that can post to *
 | Action | Select | platform default | Post type, when the platform has more than one (hidden otherwise) |
 | Chat ID | Text | — | Telegram only — `@channelname`, `-100...`, or numeric chat ID |
 | Caption | Text | `""` | Message text / media caption |
+| TikTok settings | Several | none chosen | TikTok only — who can see the post (required, never pre-selected), Comment / Duet / Stitch, commercial content disclosure, and the AI-generated label. See [TikTok Post](tiktok-post.md) |
 
 ## Inputs & Outputs
 

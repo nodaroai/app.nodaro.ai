@@ -129,6 +129,7 @@ describe("segment_objects", () => {
     const description = tool?.description ?? ""
     expect(description).toContain(`${statedPrices().credits("segment-objects:1K")} cr`)
     expect(description).toMatch(/objectsNotSaved/)
+    expect(description).toMatch(/objectsReturned/)
     expect(description).toMatch(/charged per cutout returned/)
   })
 

@@ -16,11 +16,14 @@
     "merge-video-audio": 20,
     "mix-audio": 20,
     "nano-banana-pro": 45,
+    "recraft-upscale": 2,
     "replicate-mmaudio:120s": 50,
     "replicate-mmaudio:300s": 110,
     "replicate-mmaudio:30s": 20,
     "replicate-mmaudio:60s": 30,
     "replicate-mmaudio:8s": 10,
+    "segment-objects:1K:x3": 60,
+    "segment-objects:1K:x6": 120,
     "silence-detect": 10,
     "social-media-format": 20,
     "speaker-frames": 2,
@@ -418,6 +421,153 @@
         }
       ],
       "credits": 24272
+    },
+    "segment objects naming three objects, each cutout upscaled (one upscale per name)": {
+      "nodes": [
+        {
+          "id": "pic",
+          "type": "upload-image",
+          "data": {}
+        },
+        {
+          "id": "seg",
+          "type": "segment-objects",
+          "data": {
+            "objects": [
+              "the mug",
+              "the lamp",
+              "the cat"
+            ],
+            "placement": "original",
+            "resolution": "1K"
+          }
+        },
+        {
+          "id": "up",
+          "type": "upscale-image",
+          "data": {
+            "provider": "recraft-upscale"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "pic",
+          "target": "seg",
+          "sourceHandle": "image",
+          "targetHandle": "image"
+        },
+        {
+          "id": "e2",
+          "source": "seg",
+          "target": "up",
+          "sourceHandle": "objects",
+          "targetHandle": "image"
+        }
+      ],
+      "credits": 66
+    },
+    "segment objects once per picture of a List, each cutout upscaled (pictures times names)": {
+      "nodes": [
+        {
+          "id": "pics",
+          "type": "list",
+          "data": {
+            "items": "https://cdn.example/a.png\nhttps://cdn.example/b.png"
+          }
+        },
+        {
+          "id": "seg",
+          "type": "segment-objects",
+          "data": {
+            "objects": [
+              "the mug",
+              "the lamp",
+              "the cat"
+            ],
+            "placement": "original",
+            "resolution": "1K"
+          }
+        },
+        {
+          "id": "up",
+          "type": "upscale-image",
+          "data": {
+            "provider": "recraft-upscale"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "pics",
+          "target": "seg",
+          "targetHandle": "image"
+        },
+        {
+          "id": "e2",
+          "source": "seg",
+          "target": "up",
+          "sourceHandle": "objects",
+          "targetHandle": "image"
+        }
+      ],
+      "credits": 132
+    },
+    "segment objects with a marked image and no names, each cutout upscaled (the most one run makes, what the node holds for: six upscales)": {
+      "nodes": [
+        {
+          "id": "pic",
+          "type": "upload-image",
+          "data": {}
+        },
+        {
+          "id": "mark",
+          "type": "upload-image",
+          "data": {}
+        },
+        {
+          "id": "seg",
+          "type": "segment-objects",
+          "data": {
+            "objects": [],
+            "placement": "original",
+            "resolution": "1K"
+          }
+        },
+        {
+          "id": "up",
+          "type": "upscale-image",
+          "data": {
+            "provider": "recraft-upscale"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "pic",
+          "target": "seg",
+          "sourceHandle": "image",
+          "targetHandle": "image"
+        },
+        {
+          "id": "e2",
+          "source": "mark",
+          "target": "seg",
+          "sourceHandle": "image",
+          "targetHandle": "marked"
+        },
+        {
+          "id": "e3",
+          "source": "seg",
+          "target": "up",
+          "sourceHandle": "objects",
+          "targetHandle": "image"
+        }
+      ],
+      "credits": 132
     }
   },
   "graphFinals": {

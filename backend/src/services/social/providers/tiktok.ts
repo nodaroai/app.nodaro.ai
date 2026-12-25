@@ -1,3 +1,4 @@
+import { queryCreatorInfo } from "../platforms/tiktok-api.js"
 import { tiktokPublisher } from "../platforms/tiktok.js"
 import type { SocialProvider } from "./types.js"
 
@@ -21,7 +22,9 @@ export const tiktokProvider: SocialProvider = {
     scopes: ["video.publish", "user.info.basic"],
     clientId: () => process.env.TIKTOK_CLIENT_KEY || "",
     clientSecret: () => process.env.TIKTOK_CLIENT_SECRET || "",
-    pkce: true,
+    // TikTok reads scopes separated by commas, and documents PKCE for mobile
+    // and desktop apps only: a web app proves itself with its client secret.
+    scopeSeparator: ",",
     // TikTok uses client_key instead of client_id — in the authorize URL AND
     // the token-exchange body.
     decorateAuthParams: (params, cfg) => {
@@ -43,5 +46,6 @@ export const tiktokProvider: SocialProvider = {
       avatarUrl: data.data.user.avatar_url,
     }
   },
+  creatorInfo: queryCreatorInfo,
   publisher: tiktokPublisher,
 }

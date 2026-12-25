@@ -55,7 +55,7 @@ export interface FactorySnippet {
 
 ### User snippets (DB)
 
-Migration `NNN_prompt_snippets.sql`:
+Migration `216_prompt_snippets.sql`:
 
 ```sql
 CREATE TABLE prompt_snippets (
@@ -149,7 +149,7 @@ Frontend: `use-prompt-snippets-queries.ts` React Query hooks (list staleTime 60s
 |---|---|---|
 | Shared | `packages/shared/src/factory-snippets/{types,catalog,index}.ts` | New — types + curated catalog + guard-test target |
 | Shared | `packages/shared/src/index.ts` | Export factory-snippets |
-| DB | `supabase/migrations/NNN_prompt_snippets.sql` | Table + RLS |
+| DB | `supabase/migrations/216_prompt_snippets.sql` | Table + RLS |
 | Backend | `backend/src/routes/prompt-snippets.ts`, `backend/src/app.ts` | Routes + registration |
 | Frontend | `frontend/src/lib/prompt-fields.ts` | Add `media` per node entry |
 | Frontend | `frontend/src/lib/api.ts`, `frontend/src/hooks/queries/use-prompt-snippets-queries.ts` | API client + hooks |

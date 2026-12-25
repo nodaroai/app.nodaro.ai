@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 
 const mocks = vi.hoisted(() => {
   const mockHasCreditsRef = { value: true }
-  const mockFindRecentMatchingJob = vi.fn()
+  const mockFindStartedJob = vi.fn()
   const mockComputeFingerprint = vi.fn().mockReturnValue("fp-test-123")
   const mockCreditGuardImpl = vi.fn().mockResolvedValue(undefined)
   const mockReserveCreditsImpl = vi.fn().mockResolvedValue({
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     mockHasCreditsRef,
-    mockFindRecentMatchingJob,
+    mockFindStartedJob,
     mockComputeFingerprint,
     mockCreditGuardImpl,
     mockReserveCreditsImpl,
@@ -46,8 +46,7 @@ vi.mock("@/lib/supabase.js", () => ({
 
 vi.mock("@/lib/dedup-fingerprint.js", () => ({
   computeFingerprint: mocks.mockComputeFingerprint,
-  findRecentMatchingJob: mocks.mockFindRecentMatchingJob,
-  DEDUP_TTL_MS: 10_000,
+  findStartedJob: mocks.mockFindStartedJob,
   // Required by the `export { MIN_IDEMPOTENCY_KEY_LENGTH } from
   // "../lib/dedup-fingerprint.js"` re-export in credit-guard.ts. Without
   // this entry, ESM strict re-export linking fails at module load and
@@ -99,7 +98,7 @@ beforeEach(() => {
   // update chain expected by the inputFingerprint-backfill tests.
   mocks.mockSupabaseFrom.mockImplementation(() => ({ update: mocks.mockSupabaseUpdate }))
   mocks.mockHasCreditsRef.value = true
-  mocks.mockFindRecentMatchingJob.mockResolvedValue(null)
+  mocks.mockFindStartedJob.mockResolvedValue(null)
   mocks.mockComputeFingerprint.mockReturnValue("fp-test-123")
 })
 
@@ -129,9 +128,9 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
     // Fingerprint stays populated for diagnostics / anomaly detection,
     // but is NOT a dedup key.
     expect(body.inputFingerprint).toBe("fp-test-123")
-    // Critically: findRecentMatchingJob was NEVER called — no fingerprint
+    // Critically: findStartedJob was NEVER called — no fingerprint
     // lookup, no dedup query.
-    expect(mocks.mockFindRecentMatchingJob).not.toHaveBeenCalled()
+    expect(mocks.mockFindStartedJob).not.toHaveBeenCalled()
     expect(mocks.mockCreditGuardImpl).toHaveBeenCalled()
   })
 
@@ -152,14 +151,14 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
     // Both calls reached creditGuardImpl (no dedup short-circuit).
     expect(mocks.mockCreditGuardImpl).toHaveBeenCalledTimes(2)
     // Zero dedup queries — fingerprint is NEVER used as a key.
-    expect(mocks.mockFindRecentMatchingJob).not.toHaveBeenCalled()
+    expect(mocks.mockFindStartedJob).not.toHaveBeenCalled()
   })
 
   it("dedup HIT via header-supplied key — short-circuits to existing job + X-Dedup-Hit", async () => {
     // Client explicitly opts in to dedup by sending a per-click UUID.
     // React StrictMode / network retry from the same logical click
     // reuses the UUID → dedup hits and avoids duplicate execution.
-    mocks.mockFindRecentMatchingJob.mockResolvedValueOnce({ id: "existing-from-header" })
+    mocks.mockFindStartedJob.mockResolvedValueOnce({ id: "existing-from-header" })
     app = await buildApp()
 
     const res = await app.inject({
@@ -172,7 +171,7 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
     expect(res.statusCode).toBe(200)
     expect(res.headers["x-dedup-hit"]).toBe("1")
     expect(res.json()).toEqual({ jobId: "existing-from-header", deduped: true })
-    expect(mocks.mockFindRecentMatchingJob).toHaveBeenCalledWith("user-1", "client-uuid-42")
+    expect(mocks.mockFindStartedJob).toHaveBeenCalledWith("user-1", "client-uuid-42")
     expect(mocks.mockCreditGuardImpl).not.toHaveBeenCalled()
   })
 
@@ -198,12 +197,12 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
     expect(r2.headers["x-dedup-hit"]).toBeUndefined()
     // Both keys looked up, both missed (mock default returns null), both
     // proceeded to creditGuardImpl. Each gets its own job downstream.
-    expect(mocks.mockFindRecentMatchingJob).toHaveBeenCalledTimes(2)
+    expect(mocks.mockFindStartedJob).toHaveBeenCalledTimes(2)
     expect(mocks.mockCreditGuardImpl).toHaveBeenCalledTimes(2)
   })
 
   it("dedup MISS with header — route runs + req.idempotencyKey set so route can pass it to insertWithIdempotencyKey", async () => {
-    mocks.mockFindRecentMatchingJob.mockResolvedValueOnce(null)
+    mocks.mockFindStartedJob.mockResolvedValueOnce(null)
     app = await buildApp()
 
     const res = await app.inject({
@@ -233,13 +232,13 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
 
     expect(res.statusCode).toBe(200)
     expect(res.headers["x-dedup-hit"]).toBeUndefined()
-    expect(mocks.mockFindRecentMatchingJob).not.toHaveBeenCalled()
+    expect(mocks.mockFindStartedJob).not.toHaveBeenCalled()
     expect(mocks.mockCreditGuardImpl).toHaveBeenCalled()
   })
 
   it("dedup runs in non-cloud editions too when header is present", async () => {
     mocks.mockHasCreditsRef.value = false  // community / business
-    mocks.mockFindRecentMatchingJob.mockResolvedValueOnce({ id: "existing-job-self-hosted" })
+    mocks.mockFindStartedJob.mockResolvedValueOnce({ id: "existing-job-self-hosted" })
     app = await buildApp()
 
     const res = await app.inject({
@@ -264,7 +263,7 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
       payload: { provider: "flux" },  // no userId
     })
 
-    expect(mocks.mockFindRecentMatchingJob).not.toHaveBeenCalled()
+    expect(mocks.mockFindStartedJob).not.toHaveBeenCalled()
     expect(res.statusCode).toBe(200)
   })
 
@@ -281,7 +280,7 @@ describe("creditGuard — intent-driven dedup (Idempotency-Key required)", () =>
     })
 
     expect(res.statusCode).toBe(200)
-    expect(mocks.mockFindRecentMatchingJob).not.toHaveBeenCalled()
+    expect(mocks.mockFindStartedJob).not.toHaveBeenCalled()
     const body = res.json()
     expect(body.idempotencyKey).toBeUndefined()
   })
@@ -445,13 +444,13 @@ describe("reserveCreditsForJob — dedup-race detection", () => {
     expect(deleteEqMock).toHaveBeenCalledWith("id", "loser-job-456")
   })
 
-  it("a repeat create under the same key LONG after the first (past the fast path's window) still answers the first job — what a scrape relay's re-pick relies on", async () => {
+  it("a repeat the guard's own lookup missed (the read failed) still answers the first job — what a scrape relay's re-pick relies on", async () => {
     // The relay sends its local job id as the Idempotency-Key. Minutes later
-    // (a worker died and the job was re-picked) the guard's fast path finds
-    // nothing — it only looks back DEDUP_TTL_MS — so the route inserts a new
-    // row; the key's backfill then hits the permanent unique (user, key) of the
-    // first job (no expiry: migration 163) and the answer is that job.
-    mocks.mockFindRecentMatchingJob.mockResolvedValue(null)
+    // (a worker died and the job was re-picked) it asks again. The guard's
+    // lookup is best effort: when it reads nothing, the route inserts a new
+    // row, the key's backfill hits the permanent unique (user, key) of the
+    // first job (no expiry: migration 163), and the answer is that job.
+    mocks.mockFindStartedJob.mockResolvedValue(null)
     const { deleteEqMock } = configureFromMock({
       updateOutcome: { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } },
       winnerLookup: { id: "first-cloud-job" },
@@ -471,7 +470,7 @@ describe("reserveCreditsForJob — dedup-race detection", () => {
       payload: { actor: "google-search", query: "ai", respondAsync: true },
     })
     await app.close()
-    expect(mocks.mockFindRecentMatchingJob).toHaveBeenCalledWith("user-1", "6f1c2a1e-1111-4222-8333-944455556666")
+    expect(mocks.mockFindStartedJob).toHaveBeenCalledWith("user-1", "6f1c2a1e-1111-4222-8333-944455556666")
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ jobId: "first-cloud-job", deduped: true })
     expect(enqueued).toEqual([]) // nothing runs a second time

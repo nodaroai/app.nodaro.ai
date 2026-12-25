@@ -1,4 +1,5 @@
 import type { PlatformPublisher } from "../platforms/index.js"
+import type { TiktokCreatorInfo } from "../platforms/tiktok-api.js"
 
 /**
  * Social provider descriptor — the single source of truth for one network.
@@ -85,7 +86,9 @@ export interface OAuth2Config {
   clientSecret(): string
   /** Meta "Facebook Login for Business": config_id replaces scope. */
   configId?(): string | undefined
-  /** S256 PKCE (x, linkedin, tiktok, reddit). */
+  /** What joins `scopes` in the authorize URL: a space (the standard) unless set. */
+  scopeSeparator?: string
+  /** S256 PKCE (x, linkedin). */
   pkce?: boolean
   /**
    * Where client credentials go on token calls: request body (default) or an
@@ -156,6 +159,11 @@ export interface SocialProvider {
   finalizeAccount?(accessToken: string, accountId: string): Promise<PlatformUserInfo>
   /** `oauth2_between_steps`: shown when `listAccounts()` returns empty. */
   readonly noAccountsMessage?: string
+  /**
+   * What the account may post right now, for a network whose rules make the
+   * posting screen show it (TikTok). Read live: it is never cached.
+   */
+  creatorInfo?(accessToken: string): Promise<TiktokCreatorInfo>
   readonly publisher: PlatformPublisher
 }
 

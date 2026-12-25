@@ -2,6 +2,8 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   migrationNumber,
+  nextMigrationNumber,
+  sortsAsText,
   addedMigrations,
   removedMigrations,
   evaluate,
@@ -144,7 +146,7 @@ test("a free number below dev's highest is flagged out of order, with the next f
   assert.match(warnings[0], /db push/)
 })
 
-test("out-of-order suggestions come after the collisions' and before the open-PR clash hints", () => {
+test("collisions and late files get new numbers in the PR's own order, before the open-PR clash hints", () => {
   const r = evaluate({
     added: [M("463_a.sql"), M("465_b.sql"), M("470_c.sql")],
     baseFiles: ["463_x.sql", "466_y.sql"],
@@ -161,6 +163,95 @@ test("out-of-order suggestions come after the collisions' and before the open-PR
 test("a file dev already holds by name is never out of order", () => {
   const r = evaluate({ added: [M("465_c.sql")], baseFiles: ["465_c.sql", "466_b.sql"], openPrs: [] })
   assert.deepEqual(r.outOfOrder, [])
+})
+
+// ── past three digits ───────────────────────────────────────────────────────
+
+test("after 998 comes 999000: 999 is skipped, and is itself followed by 999000", () => {
+  assert.equal(nextMigrationNumber(0), 1)
+  assert.equal(nextMigrationNumber(9), 10)
+  assert.equal(nextMigrationNumber(99), 100)
+  assert.equal(nextMigrationNumber(990), 991)
+  assert.equal(nextMigrationNumber(998), 999000)
+  assert.equal(nextMigrationNumber(999), 999000)
+  assert.equal(nextMigrationNumber(999000), 999001)
+  assert.equal(nextMigrationNumber(999998), 999999000)
+})
+
+test("sortsAsText takes three digits below 999 and 999000 on, and nothing between", () => {
+  for (const v of ["001", "099", "990", "998", "999000", "999001", "999998"]) assert.equal(sortsAsText(v), true, v)
+  for (const v of ["1", "99", "999", "0999", "1000", "9990", "9999", "10000", "100000", "998999", "999999", "20261225120000"]) {
+    assert.equal(sortsAsText(v), false, v)
+  }
+})
+
+test("every number the guard hands out sorts after the last, as a number, as a version and as a file name", () => {
+  let n = 0
+  for (let i = 0; i < 2500; i++) {
+    const next = nextMigrationNumber(n)
+    const [a, b] = [n, next].map((x) => String(x).padStart(3, "0"))
+    assert.ok(next > n && b > a && `${b}_a.sql` > `${a}_z.sql`, `${a} then ${b}`)
+    assert.ok(sortsAsText(b), b)
+    n = next
+  }
+  assert.ok(n > 999000, "the walk went past the jump")
+})
+
+test("a number that sorts wrongly fails, and the fix is the next free number", () => {
+  for (const bad of ["999", "1000", "9999", "0991"]) {
+    const r = evaluate({ added: [M(`${bad}_mine.sql`)], baseFiles: ["997_a.sql", "998_b.sql"], openPrs: [] })
+    assert.deepEqual(r.wrongOrder, [{ file: M(`${bad}_mine.sql`), version: bad, suggested: 999000 }])
+    const { errors, errorFiles } = formatReport(r, { base: "dev" })
+    assert.equal(errors.length, 1)
+    assert.deepEqual(errorFiles, [M(`${bad}_mine.sql`)])
+    assert.match(errors[0], /999000_mine\.sql/)
+    assert.match(errors[0], /\.sequence to 999000/)
+  }
+})
+
+test("999000 is accepted after 998, and suggestions step over the jump", () => {
+  const ok = evaluate({ added: [M("999000_a.sql"), M("999001_b.sql")], baseFiles: ["998_x.sql"], openPrs: [] })
+  assert.deepEqual([ok.wrongOrder, ok.collisions, ok.outOfOrder], [[], [], []])
+  const two = evaluate({ added: [M("996_a.sql"), M("997_b.sql")], baseFiles: ["996_x.sql", "997_y.sql"], openPrs: [] })
+  assert.deepEqual(two.collisions.map((c) => c.suggested), [998, 999000])
+})
+
+test("files that get a new number keep the order the PR runs them in, whatever each is flagged for", () => {
+  const cases = [
+    { added: ["999_a.sql", "1000_b.sql"], base: ["998_x.sql"], to: [999000, 999001] },
+    { added: ["10000_c.sql", "9999_b.sql", "999_a.sql"], base: ["998_x.sql"], to: [999000, 999001, 999002] },
+    { added: ["998_a.sql", "999_b.sql"], base: ["998_x.sql"], to: [999000, 999001] },
+    { added: ["998_a.sql", "999_b.sql"], base: ["997_x.sql", "999000_y.sql"], to: [999001, 999002] },
+    { added: ["465_a.sql", "466_b.sql"], base: ["464_x.sql", "466_y.sql"], to: [467, 468] },
+  ]
+  for (const { added, base, to } of cases) {
+    const r = evaluate({ added: added.map(M), baseFiles: base, openPrs: [] })
+    const renames = [...r.wrongOrder, ...r.collisions, ...r.outOfOrder]
+    const inOrder = [...renames].sort((a, b) => migrationNumber(a.file) - migrationNumber(b.file))
+    assert.deepEqual(inOrder.map((e) => e.suggested), to, added.join(" + "))
+    const { errors, warnings } = formatReport(r, { base: "dev" })
+    for (const line of [...errors, ...warnings]) assert.ok(line.includes(`.sequence to ${to[to.length - 1]}.`), line)
+  }
+})
+
+test("a wrongly sorting number in an open PR or on dev does not drag the free number after it", () => {
+  const r = evaluate({
+    added: [M("990_a.sql")],
+    baseFiles: ["990_x.sql", "1000_y.sql"],
+    openPrs: [{ number: 5, added: [M("1001_z.sql"), M("20261225120000_w.sql")] }],
+  })
+  assert.equal(r.collisions[0].suggested, 991)
+})
+
+test("runCheck fails a PR that adds 999", async () => {
+  const { gh } = fakeGh([
+    [/^GET repos\/o\/r\/pulls\/7\/files\?per_page=100&page=1$/, [{ filename: M("999_mine.sql"), status: "added" }]],
+    ...baseTreeRoutes(["998_theirs.sql", ".sequence"]),
+    [/^GET repos\/o\/r\/pulls\?state=open/, []],
+  ])
+  const { lines, log } = quiet()
+  assert.equal(await runCheck({ gh, repo: "o/r", pr: "7", base: "dev", log }), 1)
+  assert.ok(lines.some((l) => l.startsWith("::error file=supabase/migrations/999_mine.sql::") && /999000_mine\.sql/.test(l)), lines.join("\n"))
 })
 
 // ── the CLI halves, against a stubbed `gh api` ──────────────────────────────

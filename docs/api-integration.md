@@ -513,7 +513,7 @@ as its run would be ([A model with no price yet](#a-model-with-no-price-yet-llm_
 estimate failed at the saved settings or for a choice the app's user can make — is
 never listed as free: it is refused `503 { "error": { "code": "ugc_listing_unpriced", "reason": "ugc_listing_unpriced", "choice", "message" } }`
 (`reason`, as the unpriced-model refusal carries its own), where `choice` names it (`"a choice its users can make (Hebrew, 60 s)"`;
-`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A preview picked automatically for an app or a
+`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A publish whose listed price, the creator's fee included, would be more than 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be (a graph whose nodes run billions of times: a List fanned out through chained splits, say), is refused `400 validation_error` with `reason: "listing_price_too_large"` and `maxCredits`, as the unpriced-model refusal is worded, and nothing is written; so is a fee change that would lift an app's stored price past it, and a flat fee is at most that many credits. Its `message` names what to change: when the workflow's own price is past the limit, "Make its nodes run fewer times (fewer list items, layers or objects)"; when the price fits and the creator's fee lifts it past the limit (a publish of a monetized app, or a fee change), "The creator's fee lifts this workflow's listed price past 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be, so it cannot be listed at that fee. Lower the fee, or make its nodes run fewer times (fewer list items, layers or objects)." `reason` and `maxCredits` are the same in both. The run estimate still answers its figure. A preview picked automatically for an app or a
 template is read from what ships, so it is never one of those renders (a
 template that includes its run starts from that run's captioned video), nor
 the author's photo or anything on its path. A
@@ -640,7 +640,7 @@ A continuation's results hold everything the runs before it completed, so the ne
 
 A **Render final**, or a run of named nodes (`nodeIds` with `continueFromExecutionId`, no `continueMode`), that continues the **newest** continuation of the chain becomes part of the chain too, so the rules above see it. It counts as having completed everything that was left when the continuation it continues had, or when it runs every node of work that continuation did not complete (of the nodes a continuation sent no `nodeIds` considers) — and, either way, only when it stops at no Preview and leaves none of that continuation's Previews waiting. So the Render final of a continuation whose only stop was its Preview finishes the chain (continuing the failed run is then refused as done, naming the Render final), and one that leaves anything is built on. A Preview it does not run stays waiting on it: a run of another branch of a continuation held at a Preview is itself held at that Preview, and continuing the failed run is refused with `continuation_preview_pending` naming the newer run, whose `next` finishes it. One that continues an older continuation of the chain stays outside it, so the newest still holds all the progress. So does a Render final that continues no execution: after one, continuing the failed run still answers `continuation_preview_pending`: send its `next` to finish the chain (the render and the nodes after it then run, and are charged, again). The editor's [Render final](./nodes/processing-video/apply-edl.md#render-final) continues the run whose Preview it renders — the server run the render's take came from, when that run is a completed run of this workflow and every node feeding the final (by a wire, a Group, or a field mapping) still holds on the canvas what that run hands on: the very take, text or data (a Transcribe's transcript, on the output it is wired from) that run recorded, the same plan for an Edit Plan (the server re-applies the saved review), or the value it read for an input — sending the same `nodeIds` and `inputOverrides` with that run's `continueFromExecutionId`, so it joins the chain like an API Render final. The one exception is the run a `continuation_preview_pending` answer names, when its only hold is one render: the editor's Render final of that render continues it whatever the canvas shows, so the chain is finished (a node feeding the final that was edited since reads that run's value). Where it cannot (the Preview was rendered by the render's own ▶ in the browser, which makes no execution, or the run cannot be read), it is a plain run of the render and the nodes after it, outside the chain. The editor's **Continue from failed** sends `continueMode: "from-failed"` for your newest run of the open workflow when it failed (see [Run results on the canvas](./features/run-results.md#continuing-a-run-that-failed)).
 
-The `202` answer of a continue-from-failed names the execution it continued from in `continuedFrom`: the run you sent, or the newer continuation it was built on. A continuation that was cancelled does not count, and one still under way is `409 already_running`. A continuation refused before it started (by the Preview review, say) holds nothing and does not count either: continuing it is refused, naming the newest continuation that failed or completed everything of its run (or, when the newest stopped at a Preview, with `continuation_preview_pending` as above), or else a run that failed — the run it continued, or for a Render final or a run of named nodes, the chain's first run. Sent `nodeIds`, a continue-from-failed of it is instead built on the newest continuation when that one failed or is done. Two continuations sent at the same moment can both start — send an `Idempotency-Key` header (at least 8 characters) with each, so a retry of the same request starts nothing new: it answers `200` with the run already started and `deduped: true`, or, once that run is under way or has superseded the one it continued, the `409` naming it. The SDK sends this as `client.workflows.run(id, { continueFromExecutionId, continueMode: "from-failed" }, { idempotencyKey })`, the CLI as `nodaro workflows run <id> --continue-from <executionId> --from-failed --idempotency-key <key>`, and MCP clients as `run_workflow` with `continue_from_execution_id` and `from_failed: true` (the same key is its `client_request_id`, reused when retrying). A `next` is sent as is: `client.workflows.run(id, error.next)` in the SDK, `nodaro workflows run <id> --next '<the next JSON>'` in the CLI (which prints that command, or the `nodaro workflows render-final` of a single held render, when a continue-from-failed is refused with `continuation_preview_pending`), and `run_workflow` with `continue_from_execution_id`, `node_ids` and `inputs` (its `nodeIds` and `inputOverrides`) over MCP.
+The `202` answer of a continue-from-failed names the execution it continued from in `continuedFrom`: the run you sent, or the newer continuation it was built on. A continuation that was cancelled does not count, and one still under way is `409 already_running`. A continuation refused before it started (by the Preview review, say) holds nothing and does not count either: continuing it is refused, naming the newest continuation that failed or completed everything of its run (or, when the newest stopped at a Preview, with `continuation_preview_pending` as above), or else a run that failed — the run it continued, or for a Render final or a run of named nodes, the chain's first run. Sent `nodeIds`, a continue-from-failed of it is instead built on the newest continuation when that one failed or is done. Two continuations sent at the same moment can both start — send an `Idempotency-Key` header (at least 8 characters) with each, so a retry of the same request starts nothing new: it answers `200` with the run already started and `deduped: true`, whatever that run's state is by then (still under way, done, or already continued). The SDK sends this as `client.workflows.run(id, { continueFromExecutionId, continueMode: "from-failed" }, { idempotencyKey })`, the CLI as `nodaro workflows run <id> --continue-from <executionId> --from-failed --idempotency-key <key>`, and MCP clients as `run_workflow` with `continue_from_execution_id` and `from_failed: true` (the same key is its `client_request_id`, reused when retrying). A `next` is sent as is: `client.workflows.run(id, error.next)` in the SDK, `nodaro workflows run <id> --next '<the next JSON>'` in the CLI (which prints that command, or the `nodaro workflows render-final` of a single held render, when a continue-from-failed is refused with `continuation_preview_pending`), and `run_workflow` with `continue_from_execution_id`, `node_ids` and `inputs` (its `nodeIds` and `inputOverrides`) over MCP.
 
 <a id="render-final"></a>**Render final (`renderFinal`).** Instead of assembling a Render final yourself, name the render and let the server work it out: send `"renderFinal": { "renderNodeId": "<render node id>" }` with `continueFromExecutionId` (the run that stopped at the preview) on `POST /v1/workflows/:id/run`, and nothing else — no `nodeIds`, no `inputOverrides`. The server runs what the editor's [Render final](./nodes/processing-video/apply-edl.md#render-final) runs: the [Apply EDL](./nodes/processing-video/apply-edl.md) render at Final for this run only, and every node after it (directly, through a teleport, a Group or a field mapping); with Camera Switch between the Edit Plan and the render, Camera Switch runs again first. The Edit Plan does not run again. The run is then a continuation as above, with the same checks.
 
@@ -664,7 +664,7 @@ The run is checked against the payer's credits before it starts, on the quote's 
 The run is the authority on every other refusal (`preview_review_required` when another render after this one still reads Preview (`quality: "proxy"`) — under the `PREVIEW_STOP_RULE_ENABLED` flag, as [above](#runs-that-would-stop-for-a-review); a run already going).
 | `400` | `validation_error` | `continueFromExecutionId` is not an execution id |
 
-<a id="render-final-of-an-app-run"></a>**Render final of an app run.** *Rolled out under a flag* (`PREVIEW_STOP_RULE_ENABLED`): where it is off, apps run as before (no run stops at a preview), and this route re-renders the render you name at Final, then every node after it — on any render of a completed run, whatever its take, as the editor's Render final does with the flag off; the Preview-only refusals below do not apply. The app's page offers it on a render whose take is a Preview whatever the flag, as the editor's node does. A run of a published app started from the app's page (`"reviewer": "app"`, above) whose render is set to **Preview** (`quality: "proxy"`) stops at the preview like an editor run: the render's take is a Preview, and the nodes after it are `skipped` and not billed. `POST /v1/app/:slug/runs/:runId/render-final` with `{ "renderNodeId": "<render node id>" }` renders that run's final: a continuation of the run's execution (as above) that runs the render at Final for that run only, then every node after it, once — the server decides which nodes run; nothing before the render runs or is billed again. It answers `202 { "executionId", "runId", "status": "pending" }`; an `Idempotency-Key` header of 8 characters or more makes a retry of the same request answer `200` with `"deduped": true` and start nothing. The final is charged to the runner at the nodes' own prices, as a second execution OUTSIDE the app run: the creator's fee on the app does not apply, it adds no row to the run history and does not count toward the app's daily run limit, and like an app run it draws on the runner's app credits. An Edit Plan review the runner stored on the run (`nodeStates: { "<plan id>": { "editedEdl": … } }` through `PATCH /v1/app/:slug/runs/:runId`) is applied to the final. Once the final has results, `GET /v1/app/:slug/runs/:runId` (and the run list) shows them in `execution.nodeStates` over the preview's — a node the final completed replaces the run's own state of it — and carries the final as `finalExecution: { id, status, completedNodes, totalNodes, errorMessage, completedAt, creditsUsed }` (`null` when none was asked for); the run's `creditsUsed` stays the app run's own. A second render set to **Preview** further on stops the final at its own preview; that render has its own Render final, which continues from the run's NEWEST final (so nothing an earlier final rendered runs or is billed again), one at a time — the run then links the newest as `finalExecution`, and the views lay every final of the chain that completed over the run's states, oldest first. A final that failed or was cancelled is neither shown nor continued, even where it completed its render before a node after it failed: `finalExecution` reports it with its `status` and `errorMessage` (and, for a failed final that a deployment's [shared wallet](./external-wallet.md#reason-and-offer-in-a-denial) declined, what the wallet said as `walletRefusal: { reason?, offer?, actionUrl? }`, present only then), the views show the states under it (its render's Preview again), and the next Render final continues from the newest final that completed — or from the run's own execution when none did. Edits stored on the nodes a final completed are dropped once it has completed, since its results replaced theirs; until then, after a final that failed, and on any node it did not complete, they stay. A state the final completed carries `"fromRenderFinal": true`. A node with Review before render on — [Tighten Episode](./nodes/processing-video/tighten-episode.md#review-before-render), [Trailer](./nodes/processing-video/episode-trailer.md#review-before-render), [Clip Pack](./nodes/processing-video/clip-pack.md#review-before-render) or [Speaker Layout](./nodes/processing-video/speaker-layout.md#review-before-render) — is finished the same way, whatever the flag: it holds its own Preview, so name the node itself as `renderNodeId`. The final runs the node and every node after it, once, with the node continuing the run that made its Preview: its render at Final, with the settings that run was built from and the runner's review of its edit (stored on the run as an Edit Plan's is, `nodeStates: { "<node id>": { "editedEdl": … } }`), then what follows the render inside the node (Tighten Episode's captions and music bed; Trailer's intro card and every format; Clip Pack's captions on every clip, each clip rendered at Final), and no use-case fee. (Where the flag is off, the nodes after the node already ran on its Preview in the app run, and run again in the final.) Only a take that is a Preview is finished: a node whose take is Final, or one that ran once per list item, is refused `render_final_not_preview`. Refused before anything is written or billed:
+<a id="render-final-of-an-app-run"></a>**Render final of an app run.** *Rolled out under a flag* (`PREVIEW_STOP_RULE_ENABLED`): where it is off, apps run as before (no run stops at a preview), and this route re-renders the render you name at Final, then every node after it — on any render of a completed run, whatever its take, as the editor's Render final does with the flag off; the Preview-only refusals below do not apply. The app's page offers it on a render whose take is a Preview whatever the flag, as the editor's node does. A run of a published app started from the app's page (`"reviewer": "app"`, above) whose render is set to **Preview** (`quality: "proxy"`) stops at the preview like an editor run: the render's take is a Preview, and the nodes after it are `skipped` and not billed. `POST /v1/app/:slug/runs/:runId/render-final` with `{ "renderNodeId": "<render node id>" }` renders that run's final: a continuation of the run's execution (as above) that runs the render at Final for that run only, then every node after it, once — the server decides which nodes run; nothing before the render runs or is billed again. It answers `202 { "executionId", "runId", "status": "pending" }`; an `Idempotency-Key` header of 8 characters or more makes a retry of the same request answer `200` with `"deduped": true` and start nothing, whatever has become of that final by then. The final is charged to the runner at the nodes' own prices, as a second execution OUTSIDE the app run: the creator's fee on the app does not apply, it adds no row to the run history and does not count toward the app's daily run limit, and like an app run it draws on the runner's app credits. An Edit Plan review the runner stored on the run (`nodeStates: { "<plan id>": { "editedEdl": … } }` through `PATCH /v1/app/:slug/runs/:runId`) is applied to the final. Once the final has results, `GET /v1/app/:slug/runs/:runId` (and the run list) shows them in `execution.nodeStates` over the preview's — a node the final completed replaces the run's own state of it — and carries the final as `finalExecution: { id, status, completedNodes, totalNodes, errorMessage, completedAt, creditsUsed }` (`null` when none was asked for); the run's `creditsUsed` stays the app run's own. A second render set to **Preview** further on stops the final at its own preview; that render has its own Render final, which continues from the run's NEWEST final (so nothing an earlier final rendered runs or is billed again), one at a time — the run then links the newest as `finalExecution`, and the views lay every final of the chain that completed over the run's states, oldest first. A final that failed or was cancelled is neither shown nor continued, even where it completed its render before a node after it failed: `finalExecution` reports it with its `status` and `errorMessage` (and, for a failed final that a deployment's [shared wallet](./external-wallet.md#reason-and-offer-in-a-denial) declined, what the wallet said as `walletRefusal: { reason?, offer?, actionUrl? }`, present only then), the views show the states under it (its render's Preview again), and the next Render final continues from the newest final that completed — or from the run's own execution when none did. Edits stored on the nodes a final completed are dropped once it has completed, since its results replaced theirs; until then, after a final that failed, and on any node it did not complete, they stay. A state the final completed carries `"fromRenderFinal": true`. A node with Review before render on — [Tighten Episode](./nodes/processing-video/tighten-episode.md#review-before-render), [Trailer](./nodes/processing-video/episode-trailer.md#review-before-render), [Clip Pack](./nodes/processing-video/clip-pack.md#review-before-render) or [Speaker Layout](./nodes/processing-video/speaker-layout.md#review-before-render) — is finished the same way, whatever the flag: it holds its own Preview, so name the node itself as `renderNodeId`. The final runs the node and every node after it, once, with the node continuing the run that made its Preview: its render at Final, with the settings that run was built from and the runner's review of its edit (stored on the run as an Edit Plan's is, `nodeStates: { "<node id>": { "editedEdl": … } }`), then what follows the render inside the node (Tighten Episode's captions and music bed; Trailer's intro card and every format; Clip Pack's captions on every clip, each clip rendered at Final), and no use-case fee. (Where the flag is off, the nodes after the node already ran on its Preview in the app run, and run again in the final.) Only a take that is a Preview is finished: a node whose take is Final, or one that ran once per list item, is refused `render_final_not_preview`. Refused before anything is written or billed:
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -1248,6 +1248,77 @@ existing `warnings` array (the `reason` prose only, alongside any non-parameter
 warning such as `voice_unsupported_for_provider`). Read `adjustments` when you
 need to know *which* lever moved; the two never disagree.
 
+**A retired model is reported too.** A request whose `provider` names a video
+model the provider has retired (`veo3.1`, VEO 3.1 Fast, and `veo3`, VEO 3.1
+Quality, run as `veo3_lite`; `seedance`, Seedance 1.5 Pro, as
+`seedance-2-mini`; `seedance-2-extend` on `/v1/extend-video` as
+`seedance-2-5-extend`) runs, and is charged, as the model it became, and the
+answer says so as a correction of `provider`, listed first:
+
+```json
+{
+  "jobId": "0f1a…",
+  "adjustments": [
+    {
+      "field": "provider",
+      "from": "veo3.1",
+      "to": "veo3_lite",
+      "reason": "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."
+    }
+  ]
+}
+```
+
+- `from` is the id you sent and `to` the id that runs and is priced; `reason`
+  names both models by their display names.
+- The routes that run the model `provider` names say it: `/v1/generate-video`,
+  `/v1/text-to-video`, `/v1/extend-video`, `/v1/lip-sync`,
+  `/v1/generate-object-motion` and `/v1/generate-creature-motion`. They say it
+  on every answer that names the job, the replay of a request already
+  answered (`"deduped": true`) included: the job it names runs the model the
+  retired one became.
+- `/v1/generate-video` also lists it in `warnings`, with
+  `code: "model_retired"` and the same sentence as `message`, by the rule above.
+  The others answer it in `adjustments` only (`/v1/extend-video`,
+  `/v1/lip-sync` and the motion routes have no other `adjustments`, so the
+  field is there only when a retired model was named).
+- [`POST /v1/quote`](#run-quotes) says it first among its `adjustments`, as
+  `{ "code": "model_retired", "message": "…" }`.
+- A route that only names a model in `provider` without running it at that
+  model's price (an estimate, a prompt helper, an admin setting) answers as
+  before: the id is still read as the model it runs as, and nothing is added.
+- Nothing else changes: the run is priced and refused exactly as a request
+  naming the model it runs as. A model that is not retired is never reported.
+
+**A retired VEO Extend tier is reported the same way.** VEO Extend
+(`provider: "veo-extend"` on `/v1/extend-video`) has one tier, Lite. A
+request whose `model` names a tier the provider has retired (`fast`, the
+default before, or `quality`, in any letter case) runs, and is charged, as
+Lite, and the answer says so as a correction of `model`:
+
+```json
+{
+  "jobId": "0f1a…",
+  "adjustments": [
+    {
+      "field": "model",
+      "from": "fast",
+      "to": "lite",
+      "reason": "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price."
+    }
+  ]
+}
+```
+
+- `from` is the tier as you sent it and `to` the tier that runs and is
+  priced; `quality` reads "VEO Extend Quality is retired. It runs as VEO
+  Extend, at VEO Extend's price."
+- It is said on every answer that names the job, a replay included, and
+  [`POST /v1/quote`](#run-quotes) says it first among its `adjustments` as
+  `model_retired`, as for a retired model.
+- `lite`, no `model` at all, or a `model` sent with another extend provider
+  (where it names no tier) is never reported.
+
 Three video-specific rules:
 
 - **An off-list value snaps to the NEAREST option, never the cheapest or the
@@ -1604,6 +1675,10 @@ A shared **job** is `{ id, type, mediaKind, outputUrl, outputUrls?, width?,
 height?, durationSec?, title, songTitle?, toolName, coverUrl, createdAt, prompt,
 displayPrompt, negativePrompt?, model, settings, references?, trend? }`:
 
+- `outputUrl` is the normal clip: a shared video never names the original
+  its job may keep beside it (see
+  [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)).
+
 - `toolName` is what a person calls the tool that made it (`"Song Mashup"`,
   `"Text to Speech"`, `"Image to Video"`), never a model's or a vendor's name;
   `null` for a tool with no public name. `songTitle` is a song's own title (of
@@ -1774,6 +1849,27 @@ assembled file. The ordered clips stay available. A delivery with
 MCP job views (`get_job`, `wait_for_job`) carry it in `outputData.originalVideoUrl`;
 `outputUrl` is the playable file. See the [design note](./design/video-original-and-preview.md).
 
+**Other records that show a video name its original the same way.** Each
+carries `originalVideoUrl` beside the address it plays, only when that video's
+job keeps an original:
+
+| Record | Route | Plays | Original |
+|---|---|---|---|
+| A trend run | `GET /v1/trends/runs`, `GET /v1/trends/runs/:jobId` | `videoUrl` | `originalVideoUrl` |
+| A library file | `GET /v1/library` | `url` | `originalVideoUrl` |
+| A clip or a format of a run | `GET /v1/jobs/:id`: each row of `output_data.clips` and `output_data.formats` | the row's `url` | the row's `originalVideoUrl` |
+
+The field is named only to the owner of the job that made the video: a
+library item another person shared names none, and neither does an admin's
+read of another person's run. A share link (`GET /v1/public/shares/:token` and
+its items) serves the normal clip: a shared result never names an original.
+The field is read from the job each time, by the rule the download route
+below follows: it is absent for an image or a sound, an upload, an H.264
+`yuv420p` video, a watermarked run, a restricted file, and a video whose job
+is in the Trash or deleted for good. A clip or a format rendered by an editing
+step is H.264 `yuv420p`, so it names none. Download `originalVideoUrl` when it
+is present; keep playing the record's own address.
+
 **Download in the app gives the original.** Every Download the app offers for a
 video result (canvas nodes, the editor's Library browser, job history, app
 results, the agent widgets) saves the original when the job kept one, under
@@ -1784,7 +1880,7 @@ its players keep using `videoUrl`. The route behind it is public:
 |---------|--------|
 | `GET /v1/download?url=<address>` | The file at the address, as an attachment (unchanged). |
 | `GET /v1/download?url=<address>&original=1` | For a video result's address, the original its completed job records beside that file, as an attachment named `<id>-original.<ext>` (`.mp4`, `.mov`, `.webm` or `.mkv`) with its own content type. If storage cannot give the original (it answers 404 or a server error, or the fetch fails before any answer), the file at the address instead. Otherwise the file at the address. An address that is itself a kept original's (`videos/<id>-master.<ext>`) is served as it is, as an original, with no job read, as the plain route always served it. |
-| `GET /v1/download?url=<address>&original=1&open=1` | The original as above when there is one; otherwise a `302` to the address itself. |
+| `GET /v1/download?url=<address>&original=1&open=1` | The original as above when there is one; otherwise a `302` to the address itself. A failure that is not a refusal also answers that `302` instead of an error body, so a Download opened in a new tab still gets the file: past the rate limit, when neither file can be fetched, and on a server error. |
 
 The address must be one of the platform's own storage addresses (`403`
 otherwise), and a restricted file answers `451 content_restricted`, the
@@ -1792,8 +1888,21 @@ original included. A job in the Trash, a watermarked run and a result with no
 `originalVideoUrl` download the file itself. No answer to `original=1` is
 cached (`Cache-Control: private, no-store`). A `HEAD` returns the headers
 without reading the file. Requests with `original=1` are limited to 120 a
-minute from one caller (`429 rate_limit_exceeded` past that, not cached either);
-a request without it is not limited.
+minute from one caller (`429 rate_limit_exceeded` past that, not cached either;
+its `Retry-After` header gives the wait in seconds, and a page on an allowed
+origin can read it: the route lists `Retry-After` and the `X-RateLimit-*`
+headers in `Access-Control-Expose-Headers`);
+a request without it is not limited. With `open=1` the `302` replaces the `429`:
+the caller gets the file at the address it asked for straight from storage, and
+the server looks up no original and streams nothing. (When that address is a
+kept original's own, `videos/<id>-master.<ext>`, the file is that original.)
+The `403` and `451` refusals stay refusals with `open=1` too: a restricted file
+or an address outside the platform's storage is never redirected to, and an
+original that is restricted is never replaced by its preview (past the rate
+limit, or on a server error, a preview with a restricted original beside it
+keeps its `429` or error). The file itself
+carries the same CORS headers as the platform's other answers, so a page on an
+allowed origin can fetch it.
 
 ## 4i. A workflow's view link
 
@@ -2188,6 +2297,73 @@ header and, on spend routes, answer `503 rate_limit_unavailable` if the
 limiter's store is down), and a published app's daily run cap. Match on
 the HTTP 429 status for retry logic; use the `code` only to tell the
 per-token bucket from the rest.
+
+## 7b. Idempotency keys: one job, however often a request arrives
+
+A `POST` that starts a job can reach the server twice: you send it again after
+a timeout, or something between you and the server does, without telling you.
+The server cannot tell that from two requests, so without a key each copy is a
+job of its own, and each is charged. Send an `Idempotency-Key` header, and the
+second copy is answered with the job the first one started:
+
+```bash
+curl -s -X POST "$BASE/v1/generate-video" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: lighthouse-1" \
+  -d '{ "prompt": "a lighthouse at dusk" }'
+# the first copy:   { "jobId": "…", "usageLogId": "…" }
+# any later copy:   { "jobId": "…", "deduped": true }     the same job, nothing charged
+```
+
+- **The key.** 8 to 200 characters of `A-Z a-z 0-9 _ . : -`; a UUID is a good
+  one. Make a new key for each job you want, and use one again only to send
+  the same request again: on most routes the key alone decides, so another
+  body under a used key is answered with the first job. A key shorter than 8
+  characters is ignored (a few routes refuse it, `400`). Keys belong to the
+  account: another account's never match yours.
+- **The answer to a repeat.** The job's id and `deduped: true`, with `200` (a
+  few routes answer `202`, as they did the first time). A run of a workflow or
+  an app is answered with its `executionId`, a batch with all its job ids.
+  Whatever the job's state is by then (waiting, running, finished or failed),
+  the answer comes ahead of the checks on your credits, your storage and an
+  app's daily limit, so what the first copy spent never turns its repeat away.
+  Other fields of the first answer may be missing; read them from the job.
+- **A route that answers with the result itself** (`/v1/llm-chat/generate`,
+  `/v1/image-critic`, `/v1/social/publish` and the like) answers a repeat with
+  the job's id too. The result is that job's `output_data`
+  (`GET /v1/jobs/:id/status`), there as soon as the first copy's work is done;
+  the SDK reads it for you. A repeat of a streamed call (`…/generate-stream`)
+  is answered the same way, in JSON and not as a stream. A stream whose reader
+  went away stops, so the job it names may have failed. A self-hosted instance
+  that [forwards its text calls](./community-cloud-connect.md) to a connected
+  account does not recognise a repeat of one yet: both are run.
+- **How long a key lives.** As long as the job or run it started exists; it
+  does not expire. A job that failed keeps its key, so run it again under a new
+  one. A request that started nothing leaves its key free: one that was
+  refused, one whose job or run could not be queued to start (see
+  `internal_error` in [§8](#8-error-envelope)), and a publish known to have
+  posted nothing (`503 publish_retryable`, or a `400` about the connected
+  account: `not_connected`, `token_expired`, `refresh_failed`). A `400
+  publish_failed` keeps its key: send the corrected post under a new one.
+- **While the first copy is still being taken in**, the repeat of a batch can
+  be answered `409 batch_in_progress`, and in rare cases any repeat `503
+  dedup_race_winner_unresolvable` with `Retry-After: 2`. The repeat created
+  nothing: send it again, with the same key, after a moment.
+- **Routes that do not read the header.** `POST /v1/api/run`; `/v1/pipelines`
+  and everything under it; `/v1/reduce`; `/v1/social/scheduled-posts`;
+  `/v1/present/:token/run`; a webhook trigger's fire (`/v1/webhooks/:token`);
+  `/v1/copilot/threads/:id/messages`; and approving or re-captioning the main
+  image of a character, creature, location or object.
+  A repeat of one of these can start, and charge, the work again: look at what
+  the first copy did before you send another. Steps of a Studio production take
+  `clientRequestId` in the body instead. A
+  [Retry of a failed app run](#retry-of-a-failed-app-run) needs no key: a run
+  has one Retry at a time, and a second request for it starts nothing.
+
+Single routes say more in their own sections: [image batches](#4g-several-images-in-one-call-count-models),
+[Direct uploads](#direct-uploads), [Video Remake](#13f-video-remake-cloud-edition).
+The [SDK](./sdk-reference.md#idempotency-keys) and the [CLI](./cli.md) send a
+new key with each call by themselves, unless you give yours.
 
 ## 8. Error envelope
 
@@ -6054,7 +6230,9 @@ throws `LargeUploadUnavailableError`.
 
 `GET /v1/library` lists your media, newest first: by default the files you
 saved to your library plus the shared library; with `owned=true`, every file
-you own (uploads and generations, saved or not). Query:
+you own (uploads and generations, saved or not). A video a job of yours made
+carries `originalVideoUrl` when that job keeps its untouched original beside `url`
+(see [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)). Query:
 
 | Param | Meaning |
 |---|---|
@@ -7316,7 +7494,7 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 | `identifier` | The credit id the run is charged under. |
 | `reserve` | Credits the run holds when it starts. |
 | `expected` | Credits the run should actually cost, when that can be worked out from the measured inputs. A Seedance reference-video run is reserved at its worst case (input seconds plus the longer of the requested length and the longest clip, since Seedance can treat the run as an edit; for an Auto-duration run with every clip measured, input seconds plus the longest clip's length rounded up to a whole second plus one second, unless it declares `referenceTaskType: "reference"`, which is reserved at the model's longest output); `expected` is input plus the length it will most likely render — the source clip's length (`{video:1}`, the first clip) for an Auto-duration run, the requested seconds otherwise. A HappyWan edit, whose length follows its clip, prices its output and its clip on their own rows: `expected` is the charge of a result as long as the clip, its seconds rounded up as the run's charge rounds them (an overhang under a quarter second ignored), plus the clip's seconds rounded up. `expected` is priced from the same prices as `reserve`. Never above `reserve`. |
-| `adjustments` | `{ code, message, credits? }` — why the price is what it is: `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
+| `adjustments` | `{ code, message, credits? }` — why the price is what it is: `model_retired` (the body names a retired video model, or on `extend-video` a retired VEO Extend tier, quoted as what it runs as; listed first, its `message` naming both, e.g. "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." or "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." — see [4d](#on-the-video-routes)), `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
 | `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run). |
 
 Without a `settles_to_actual` warning, `reserve` is what the run is charged when it completes. An invalid body gets the run route's own `400`, a clip the run would refuse gets its `400 video_too_long`, a model this deployment does not offer gets the run's `403 model_not_available`, and a node it does not offer you gets the run's `403 node_not_available`. A video request this deployment cannot run on the chosen model right now (for example a draft that is also an edit) gets the run's `422 route_cannot_take_request`, with a `reason` and a sentence that says why, or `503 route_cannot_take_request` when the model cannot run at all right now (see [Error envelope](#8-error-envelope)). A clip stored on Nodaro (an upload or a generated result) is remembered for 15 minutes once measured, so quoting and then running the same body measures it once. A quote checks the body and the price, not your balance or plan: the run can still answer `402`, and a few checks only the run makes (for example a model that needs a start frame) can still refuse a body that was quoted.
@@ -8754,10 +8932,10 @@ engine the quote is for. A completed job's output carries
 short reason code.
 
 **Repeats.** Send the same `Idempotency-Key` (8–200 characters) when you
-retry a run. A repeat within the credit guard's dedup window (about 10 s)
-answers `200 { jobId, deduped: true }` with an `X-Dedup-Hit: 1` header; a
-later one answers `202 { jobId }` with the first run's job. Either way nothing
-new is started or charged. Without a key every request is a new run.
+retry a run. A repeat, however long after, answers
+`200 { jobId, deduped: true }` (the first run's job) with an `X-Dedup-Hit: 1`
+header, and nothing new is started or charged. Without a key every request is a
+new run.
 
 Refusals, all before anything is charged (bodies are
 `{ error: { code, message } }`):
@@ -9085,7 +9263,7 @@ answered as a guest. Every other route below needs a signed-in caller.
 | `GET` | `/v1/trends/:slug` | A trend's page: `{ data: TrendDetail }` (its original, slots, examples, preview length, `engine` and `resolutions`). `original` is the clip every run starts from, as you may show it: `{ videoUrl, posterUrl?, width, height, durationSec, previewStartSec? }`, a browser-safe (H.264 MP4) copy, with where the 4 s preview starts when the trend has one (`0` included). `examples` may be empty (a trend with only its original); the card's `cover` is then the original. On a trend that hides its original clip, `original` is its first example (that example's video, poster, size and length, with the trend's own `previewStartSec`) and `examples` starts from its second example; the original clip is never sent. `engine` is the engine every run of the trend uses (its public id, with the display name in `engineName`), and `resolutions` the resolutions a run may ask for, its default first: `["480p", "720p", "1080p"]` on Nodaro Prism (480p is plain; a run makes a draft only with `draft: true`), `["720p", "1080p"]` on Nodaro Pulse (no draft). Where the page says `deliveredResolution: true`, `resolutions` are instead the sizes a run is delivered at for the trend's engine choice on this deployment, exactly as [`GET /v1/video-remake/style-choice`](#13f-video-remake-cloud-edition) lists them in its `resolutions` (for example `["720p", "1080p", "4k"]`), and a run's `resolution` names the size the video comes back at; without the field (and from a server before it) the sizes are read as listed above. Each slot is `{ key, label, kind, required, hint?, hintImageUrl?, defaultImages?, emptyFill?, chips, defaults? }` (`hintImageUrl`: a picture of who or what the slot is in the original; `defaultImages`: an optional slot's original look, 1–3 https pictures of that role as it is in the original, the ones a run sends for it when you leave it empty; on a trend that hides its original, the pictures of the example shown as its `original` for that slot (the slot's own are never shown there); absent on a required slot; `emptyFill`, on an optional slot only: what a run takes when you leave it empty, `"default"` its original look, `"example"` the chosen example's pictures for it (none when that example has none: then it stays as in the original), or `"original"` no pictures, the role as in the original): `chips` lists the chips you may set on it, in the kind's order (`[]` = none, so show no chips row), and `defaults` the starting value of those. Query: `locale`. |
 | `POST` | `/v1/trends/:slug/estimate` | Quote a run before starting it. Free. Returns `{ data: { expectedCredits, holdCredits, engine, engineName, breakdown, privacyCredits?, firstRemakeOffer? } }` (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us)): `holdCredits` is reserved when the run starts, `expectedCredits` is what it is expected to be charged. `engine` is the engine the run was priced on, the trend's own (as on its page), with its name in `engineName`. `breakdown` names the quote's parts for display only (some sit outside the totals: read the totals, never the sum). `privacyCredits`, on some trends: credits charged only if the run needs a second attempt; in neither `expectedCredits` nor `holdCredits`; 0 when none can apply. |
 | `POST` | `/v1/trends/:slug/runs` | Start a run. Returns `202 { data: { jobId } }`; follow the job like any other (`GET /v1/jobs/:id`). Takes an `Idempotency-Key`: a repeat with the same key answers with the first run's job and starts nothing new. |
-| `GET` | `/v1/trends/runs` | Your trend runs, newest first: `{ data: TrendRun[], next }`. Query: `trend` (a slug), `cursor`, `limit` (1–60, default 30). A run stays readable after its trend moves on to a new version, is unpublished or is archived. |
+| `GET` | `/v1/trends/runs` | Your trend runs, newest first: `{ data: TrendRun[], next }`. Query: `trend` (a slug), `cursor`, `limit` (1–60, default 30). A run stays readable after its trend moves on to a new version, is unpublished or is archived. A completed run whose job keeps its untouched original names it as `originalVideoUrl` beside `videoUrl` (see [Video outputs: the original and its preview](#video-outputs-the-original-and-its-preview)). |
 | `GET` | `/v1/trends/runs/:jobId` | One of your trend runs, in the same shape: `{ data: TrendRun }`. `404` for a job that is not your own trend run (another user's, a step inside another job, any other kind of job). |
 | `GET` | `/v1/trends/tags` | The tags in use on published trends, most used first: `{ data: [{ tag, label, count }] }`. `label` is in `?locale=` (as below), else English, else the tag itself; pass `tag` to `GET /v1/trends?tag=`. |
 | `PUT` | `/v1/trends/:slug/favorite` | Add the trend to your favorites. `204`. |
@@ -13088,9 +13266,10 @@ Connect flows are popup-based and meant for the web app; publishing is available
 | `POST` | `/v1/social/connect/finalize` | Completes an account-picker selection (`{ token, accountId }`; the one-time token authorizes the call — public route, popup-internal). |
 | `GET` | `/v1/social/connections` | List the caller's connected accounts. |
 | `DELETE` | `/v1/social/connections/:id` | Disconnect an account. |
+| `GET` | `/v1/social/connections/:id/creator-info` | What a connected TikTok account may post right now: `{ creatorInfo: { nickname, username, avatarUrl?, privacyOptions[], commentDisabled, duetDisabled, stitchDisabled, maxVideoDurationSec? } }`. `400 cannot_post` or `400 reconnect_needed` says why it cannot post, `503 network_busy` is safe to retry, and `400 not_supported` answers for other networks. |
 | `POST` | `/v1/social/telegram/connect` | Connect Telegram by pasting a bot token (`{ botToken }`). |
 | `POST` | `/v1/social/connect/custom` | Connect a `custom_fields` network (`{ platform, fields }`) — Bluesky, Dev.to, Hashnode, Medium, WordPress, Lemmy. Field specs come from `GET /v1/social/providers` (`customFields`); the credential is validated against the network before saving. |
-| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post. |
+| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
 | `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. |
 | `GET` | `/v1/social/scheduled-posts?from=&to=&status=` | List the caller's scheduled posts (calendar range). |
 | `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). |

@@ -347,6 +347,33 @@ try {
 }
 ```
 
+## One call, one job
+
+Every `POST` goes out with an `Idempotency-Key` of its own, so a request that
+reaches the server twice on its way (a dropped connection, a proxy that sends
+it again) is answered with the job the first copy started, not charged as a
+second one. Two calls, however alike, are two jobs. To make your own retry of
+a call that got no answer safe too, send it again under the key its error
+carries:
+
+```ts
+import { idempotencyKeyOf, NodaroError } from "@nodaro/sdk/errors"
+
+try {
+  await client.nodes.run("generate-video", params)
+} catch (err) {
+  const idempotencyKey = idempotencyKeyOf(err)
+  // The server's own answer, or not? A gateway's page reads as `internal_error` with a status above 500.
+  const answered = err instanceof NodaroError && !(err.code === "internal_error" && err.status > 500)
+  if (!idempotencyKey || answered) throw err
+  await client.nodes.run("generate-video", params, { idempotencyKey })
+}
+```
+
+A key you pass always wins. It stays with the job it started, a failed one too:
+to run that again, make a new call. The routes sent without a key, and why, are in the
+[SDK reference](https://github.com/nodaroai/app.nodaro.ai/blob/main/docs/sdk-reference.md#idempotency-keys).
+
 ## Resources
 
 | Resource | Purpose |

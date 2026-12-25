@@ -805,8 +805,8 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
   "wan-2.7": {
     model: "wan/2-7-image",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 8,
-    cost: 0.040,  // (1K default)
+    credits: 4.8,
+    cost: 0.024,  // (flat per image, 1K to 4K)
     imageParam: "input_urls",  // optional array of ref image URLs
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
@@ -817,7 +817,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     model: "wan/2-7-image-pro",
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 12,
-    cost: 0.060,  // (1K default)
+    cost: 0.060,  // (flat per image, 1K to 4K)
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
 
@@ -1830,14 +1830,14 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // reference-to-video / text-to-video siblings; video.ts swaps the task model
   // per input mode via minimaxH3TaskModel). Resolution enum 768P | 2K
   // (default 2K; lever added 2026-08-03) — applyMinimaxH3Params normalizes
-  // and always sends it. Per-second pricing at the selected tier: 36.5 KIE
-  // cr/s @2K, 22.5 @768P × (output + input-video seconds); input images
-  // beyond the first 5 add 11 KIE cr each; reference audio free.
+  // and always sends it. Per-second pricing at the selected tier: 13 KIE
+  // cr/s @2K, 8 @768P × (output + input-video seconds); input images
+  // beyond the first 5 add 4 KIE cr each; reference audio free.
   // Per-second composites in credits.ts are authoritative.
   "minimax-h3": {
     model: "minimax-h3/image-to-video",
-    credits: 219,
-    cost: 1.095,  // 6s default @2K (36.5 KIE cr/s; 768P = 22.5); composites override
+    credits: 78,
+    cost: 0.39,  // 6s default @2K (13 KIE cr/s; 768P = 8); composites override
     imageParam: "first_frame_url",
     extraParams: { duration: 6 },
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
@@ -2509,8 +2509,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // pure-t2v endpoint and swaps to reference-to-video when refs are wired.
   "minimax-h3": {
     model: "minimax-h3/text-to-video",
-    credits: 219,
-    cost: 1.095,  // 6s default @2K (36.5 KIE cr/s; 768P = 22.5); composites override
+    credits: 78,
+    cost: 0.39,  // 6s default @2K (13 KIE cr/s; 768P = 8); composites override
     extraParams: { duration: 6 },
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   },

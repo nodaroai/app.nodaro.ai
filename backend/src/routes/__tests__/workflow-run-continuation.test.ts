@@ -138,7 +138,7 @@ function mockTables() {
         const out = mocks.executions.filter((r) => preds.every((p) => p(r)))
         return descending ? [...out].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) : out
       }
-      // The idempotency lookup before the credit check: `(user_id, idempotency_key)`, one row.
+      // The look for a run started under the request's key: `(user_id, idempotency_key)`, one row.
       q.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null })
       q.limit = (n: number) => ({
         then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows().slice(0, n), error: null }).then(resolve),
@@ -543,6 +543,8 @@ describe("POST /v1/workflows/:id/run — continueMode \"from-failed\" (a saved w
       expect(res.json()).toEqual({ executionId: "00000000-0000-4000-8000-000000000077", status: "pending", deduped: true })
       expect(res.headers["x-dedup-hit"]).toBe("1")
       expect(renderFinalCredits).not.toHaveBeenCalled()
+      // Nor refused because the run it started has since superseded the one it continued.
+      expect(mocks.loadSource).not.toHaveBeenCalled()
       expect(mocks.inserts).toHaveLength(0)
       // A key no earlier request used is checked as any request is.
       vi.mocked(renderFinalCredits).mockResolvedValueOnce(short)

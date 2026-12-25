@@ -49,6 +49,9 @@ import { DEFAULT_SEND_UNCOVERED_REASON, DEFAULT_SEND_UNCOVERED_REPORT_KIND, isDe
 import { providerDetailOf } from "../provider-error-detail.js"
 import { envSchema } from "../config.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
+import { TAIL_RECIPES } from "../extend-recipe.js"
+import { ROUTED_PRICE_HEADS, isRoutablePriceId, isRoutableVideoModel, isRouteOnlyModel, routeTakesExtend } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 
 const BODY = { prompt: "a cat walks", resolution: "720P", duration: 5, aspect_ratio: "16:9", first_frame_url: "https://cdn.example/f.png" }
 const JOB = "11111111-1111-4111-8111-111111111111"
@@ -522,3 +525,126 @@ describe("a Muse Video 2.0 Extend Video run goes to the default provider whateve
   })
 })
 
+describe("an Extend Video send of a routable model whose entry lists no `extend` price head goes to the default provider whatever the saved routing (decided 2026-12-24)", () => {
+  const TAIL = "https://cdn.example/tail.mp4"
+  /**
+   * The body the extend handler's send hands the gate (`TAIL_RECIPES["seedance-2-0-extend"]`,
+   * `TAIL_RECIPES["kling-4-extend"]`): the source's last frame as the opening image and its
+   * tail as the reference video, with no declared task type — the same shape as a framed
+   * generation of the model with a reference clip.
+   */
+  const BODY_SENT = {
+    prompt: "extend @video_1 as follows:\nthe ball rolls on", first_frame_url: "https://cdn.example/last-frame.png",
+    reference_video_urls: [TAIL], resolution: "720p", duration: 5, aspect_ratio: "16:9", generate_audio: true,
+  }
+  const sendOf = (provider: string, jobType: "extend-video" | "image-to-video") => ({ provider, body: BODY_SENT, reconcileOpts: { routeJob: { jobId: JOB, jobType } } })
+
+  for (const model of ["seedance-2", "kling-4"]) {
+    it(`${model}: the route service is never asked about an extension; its send goes on under a routing that keeps the model off the default provider`, async () => {
+      h.rows.set(JOB, { job_type: "extend-video", parent_job_id: null })
+      const ask = vi.fn(() => false)
+      h.service = { defaultRunAllowed: ask }
+      const send = sendOf(model, "extend-video")
+      expect(send.body).not.toHaveProperty("omni_reference_task_type")
+      await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
+      await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+      // The recovery's resend reads the same verdict.
+      await expect(defaultSendDecision(send)).resolves.toBe("allowed")
+      expect(ask).not.toHaveBeenCalled()
+    })
+
+    it(`${model}: a route service that cannot answer does not hold an extension back either`, async () => {
+      h.rows.set(JOB, { job_type: "extend-video", parent_job_id: null })
+      const ask = vi.fn(() => null)
+      h.service = { defaultRunAllowed: ask }
+      await expect(defaultRunVerdict(sendOf(model, "extend-video"))).resolves.toBe("allowed")
+      expect(ask).not.toHaveBeenCalled()
+    })
+
+    it(`${model}: a generation of the same model, the same body, is still held back under that routing`, async () => {
+      h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+      const ask = vi.fn(() => false)
+      h.service = { defaultRunAllowed: ask }
+      await expect(defaultRunVerdict(sendOf(model, "image-to-video"))).resolves.toBe("closed")
+      expect(ask).toHaveBeenCalledTimes(1)
+      expect(ask).toHaveBeenCalledWith(expect.objectContaining({ model, service: "image-to-video" }))
+    })
+  }
+
+  it("a model whose entry lists an `extend` head has its Extend Video send asked as before (Seedance 2.5's)", async () => {
+    h.rows.set(JOB, { job_type: "extend-video", parent_job_id: null })
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    await expect(defaultRunVerdict({ provider: "seedance-2-5", body: { ...BODY_SENT, omni_reference_task_type: "extend" }, reconcileOpts: { routeJob: { jobId: JOB, jobType: "extend-video" } } })).resolves.toBe("closed")
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("every tail recipe on a routable model is either the route's (an `extend` price head) or the default provider's, never a third state (decided 2026-12-24)", () => {
+  const TAIL = "https://cdn.example/tail.mp4"
+  const recipeBody = (recipe: (typeof TAIL_RECIPES)[keyof typeof TAIL_RECIPES]) => ({
+    prompt: "extend @video_1 as follows:\nthe tide comes in", reference_video_urls: [TAIL], resolution: "720p", duration: 5, aspect_ratio: "16:9",
+    ...(recipe.startImage ? { first_frame_url: "https://cdn.example/last-frame.png" } : {}),
+    ...(recipe.referenceTaskType ? { omni_reference_task_type: recipe.referenceTaskType } : {}),
+  })
+  const routableRecipes = Object.entries(TAIL_RECIPES).filter(([, recipe]) => isRoutableVideoModel(recipe.genModel))
+  const extendHeads = Object.entries(ROUTED_PRICE_HEADS).filter(([, head]) => head.kind === "extend")
+
+  it("today: Seedance 2.5, 2.5 Flash, 2.6 Flash, HappyWan and HappyWan Prime extend on the route; Seedance 2.0, Kling 4.0, Gemini Omni Flash 1.2 and Muse Video 2.0 on the default provider", () => {
+    const routed = routableRecipes.filter(([, recipe]) => routeTakesExtend(recipe.genModel)).map(([provider]) => provider).sort()
+    const onDefault = routableRecipes.filter(([, recipe]) => !routeTakesExtend(recipe.genModel)).map(([provider]) => provider).sort()
+    expect(routed).toEqual(["happywan-extend", "happywan-prime-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-6-flash-extend"])
+    expect(onDefault).toEqual(["gemini-omni-flash-1-2-extend", "kling-4-extend", "muse-video-2-extend", "seedance-2-0-extend"])
+  })
+
+  it("a recipe whose model takes extensions on the route has its own `extend` head on that model; one whose model does not has no head at all", () => {
+    for (const [provider, recipe] of routableRecipes) {
+      if (routeTakesExtend(recipe.genModel)) expect(ROUTED_PRICE_HEADS[provider], provider).toEqual({ model: recipe.genModel, kind: "extend" })
+      else expect(isRoutablePriceId(provider), provider).toBe(false)
+    }
+  })
+
+  it("no model has one recipe on the route and another on the default provider (the gate tells them apart by model)", () => {
+    const byModel = new Map<string, Set<boolean>>()
+    for (const [provider, recipe] of routableRecipes) {
+      const kinds = byModel.get(recipe.genModel) ?? new Set<boolean>()
+      byModel.set(recipe.genModel, kinds.add(ROUTED_PRICE_HEADS[provider]?.kind === "extend"))
+    }
+    for (const [model, kinds] of byModel) expect(kinds.size, model).toBe(1)
+  })
+
+  it("every `extend` head is a tail recipe's own, on the model it names", () => {
+    expect(extendHeads.length).toBeGreaterThan(0)
+    for (const [head, { model }] of extendHeads) {
+      const recipe = (TAIL_RECIPES as Record<string, { genModel: string } | undefined>)[head]
+      expect(recipe?.genModel, head).toBe(model)
+    }
+  })
+
+  it("an Extend Video provider with no tail recipe sends through no routable model (its own extend endpoint)", () => {
+    for (const provider of EXTEND_VIDEO_PROVIDERS) {
+      if (provider in TAIL_RECIPES) continue
+      expect(isRoutablePriceId(provider), provider).toBe(false)
+      expect(isRoutableVideoModel(provider), provider).toBe(false)
+    }
+  })
+
+  for (const [provider, recipe] of routableRecipes) {
+    it(`${provider}: its send is ${routeTakesExtend(recipe.genModel) ? "asked about (or closed, served only by a route)" : "allowed without asking the route"} under a routing that keeps ${recipe.genModel} off the default provider`, async () => {
+      h.rows.set(JOB, { job_type: "extend-video", parent_job_id: null })
+      const ask = vi.fn(() => false)
+      h.service = { defaultRunAllowed: ask }
+      const verdict = await defaultRunVerdict({ provider: recipe.genModel, body: recipeBody(recipe), reconcileOpts: { routeJob: { jobId: JOB, jobType: "extend-video" } } })
+      if (!routeTakesExtend(recipe.genModel)) {
+        expect(verdict).toBe("allowed")
+        expect(ask).not.toHaveBeenCalled()
+      } else if (isRouteOnlyModel(recipe.genModel)) {
+        expect(verdict).toBe("closed")
+        expect(ask).not.toHaveBeenCalled()
+      } else {
+        expect(verdict).toBe("closed")
+        expect(ask).toHaveBeenCalledTimes(1)
+      }
+    })
+  }
+})

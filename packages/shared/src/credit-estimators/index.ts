@@ -3,6 +3,8 @@ export {
   estimateLoopVideoCredits,
   estimateTrimVideoCredits,
   estimateCombineVideosCredits,
+  estimateCombineVideosCreditsOfRuns,
+  type CombineVideosClipRun,
   estimateLoopTrimAddonCredits,
   assembleNarratedVideoCredits,
 } from "./video-utils.js"

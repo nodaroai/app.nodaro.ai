@@ -26,9 +26,10 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { noteModelSwitch } from "../../lib/model-switch.js"
 import { writeModelPricing, type ModelPricingFields } from "./model-pricing-write.js"
+import { MAX_CREDIT_COST } from "../../lib/credit-column-limit.js"
 
-/** The most a price may be: `model_pricing.credit_cost` is a Postgres integer. Not a pricing rule: the column's own limit. */
-export const MAX_CREDIT_COST = 2_147_483_647
+/** The most a price may be: `model_pricing.credit_cost` is a Postgres integer (`lib/credit-column-limit.ts`). */
+export { MAX_CREDIT_COST }
 
 /** A price as the price list keeps it: a whole number of credits, 0 up to the column's limit (a larger one is a clear 400, never a database error). */
 export const creditCostSchema = z

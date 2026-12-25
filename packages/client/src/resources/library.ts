@@ -16,6 +16,14 @@ export interface LibraryAsset {
   readonly sizeBytes: number | null
   /** Public R2 URL of the asset. */
   readonly url: string
+  /**
+   * The file kept untouched beside `url` (an HDR, 10-bit or HEVC result as the
+   * model made it), as a job's own output names it: download this one, play
+   * `url`. Present only for the owner of the job that made the video, when that
+   * job keeps an original (never for a restricted file); absent from an older
+   * server.
+   */
+  readonly originalVideoUrl?: string
   /** Generated thumbnail URL (images/video); `null` for audio or when absent. */
   readonly thumbnailUrl: string | null
   readonly metadata: Record<string, unknown>

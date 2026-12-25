@@ -9,6 +9,11 @@ export const queryKeys = {
   },
 
   // Credits
+  // What a connected TikTok account may post right now.
+  social: {
+    tiktokCreatorInfo: (connectionId: string) => ["social", "tiktok-creator-info", connectionId] as const,
+  },
+
   // Telegram Channel Feed: the node's route-owned position (node_cursors).
   telegramFeed: {
     // The position is per node AND channel (changing the channel starts fresh).

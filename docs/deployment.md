@@ -409,6 +409,11 @@ OAuth app credentials are set. Unconfigured networks still appear in
 Each OAuth app must whitelist the redirect URI
 `https://YOUR-DOMAIN/v1/social/callback/{network}`.
 
+For TikTok, the app needs Login Kit and the Content Posting API with Direct Post
+turned on, and the domain that serves your media verified under **URL
+properties**: TikTok downloads each video from it and does not follow redirects.
+Until TikTok has audited the app, it can only post to private accounts.
+
 When a Facebook/Instagram login manages more than one Page or Instagram
 account, the connect popup shows an **account picker** — the user chooses
 which account to connect (single-account logins connect directly, as before).
@@ -424,7 +429,9 @@ half-migrated schema. Skip to 2d.
 **Managed Supabase project:** set `RUN_MIGRATIONS_ON_BOOT=false` and apply
 them yourself. In the Supabase dashboard, open **SQL editor** and
 paste each file from `supabase/migrations/` in **filename order**
-(zero-padded prefixes are intentional — `001_…sql`, `002_…sql`, …).
+(zero-padded prefixes are intentional — `001_…sql`, `002_…sql`, …; after
+`998_…sql` the numbers go on from `999000_…sql`, so filename order stays the
+order to apply them in).
 
 Faster path with the Supabase CLI:
 

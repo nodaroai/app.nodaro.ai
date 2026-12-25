@@ -416,10 +416,10 @@ describe("edit.tightenEpisode / estimateTightenEpisode / continueUseCase", () =>
     expect(url).toBe("https://api.example.com/v1/tighten-episode")
     expect(init.method).toBe("POST")
     expect(JSON.parse(init.body)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], captions: false })
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
-  it("tightenEpisode sends framing, music and the rest as given, and an Idempotency-Key only when asked", async () => {
+  it("tightenEpisode sends framing, music and the rest as given, and the caller's Idempotency-Key", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-1", deduped: true }))
     const out = await client(fetchMock).edit.tightenEpisode(
       {

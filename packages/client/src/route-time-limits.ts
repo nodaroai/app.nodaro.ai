@@ -21,6 +21,7 @@
  * slow and missing here, or an entry here the server does not mark, fails its
  * build.
  */
+import { routeMatcher } from "./route-match.js"
 
 /** The limit of a request whose route is not listed, in ms. */
 export const DEFAULT_TIMEOUT_MS = 60_000
@@ -174,15 +175,7 @@ export const HOSTED_SLOW_ROUTES: readonly string[] = Object.freeze([
   "POST /v1/speaker-frames",
 ])
 
-interface CompiledRoute {
-  readonly method: string
-  readonly segments: readonly string[]
-}
-
-const compiled: readonly CompiledRoute[] = [...SLOW_ROUTES, ...HOSTED_SLOW_ROUTES].map((key) => {
-  const [method, pattern] = key.split(" ") as [string, string]
-  return { method, segments: pattern.split("/") }
-})
+const listed = routeMatcher([...SLOW_ROUTES, ...HOSTED_SLOW_ROUTES])
 
 /**
  * Whether a request goes to a listed slow route. `path` is the request path as
@@ -192,14 +185,7 @@ const compiled: readonly CompiledRoute[] = [...SLOW_ROUTES, ...HOSTED_SLOW_ROUTE
  * `/v1/trends/:slug`.
  */
 export function isSlowRoute(method: string, path: string): boolean {
-  const q = path.search(/[?#]/)
-  const segments = (q === -1 ? path : path.slice(0, q)).split("/")
-  const m = method.toUpperCase()
-  return compiled.some((route) =>
-    route.method === m
-    && route.segments.length === segments.length
-    && route.segments.every((s, i) => (s.startsWith(":") ? segments[i] !== "" : s === segments[i])),
-  )
+  return listed(method, path)
 }
 
 /** The list's limit for a request, or `undefined` when its route is not listed. */

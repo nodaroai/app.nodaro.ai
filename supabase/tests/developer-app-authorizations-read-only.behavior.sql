@@ -15,7 +15,8 @@
 --      quietly matched to no row.
 --   3. An app's owner still reads who authorized their app (093).
 --   4. The service role (the backend) still writes every column.
---   5. A cascade still removes grants: an owner deleting their own app.
+--   5. A cascade still removes grants: the service role (the API's delete
+--      route) deleting an app.
 --   6. The person reads their app token and cannot change its grant type, so
 --      an exchanged token never reads as a consent's (093's read-only policy
 --      on the token table, unchanged).
@@ -158,9 +159,11 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'ok  the app''s owner cannot change a grant of their app';
 END $$;
+RESET ROLE;
 
--- 5. Deleting their own app still removes its grants (the foreign key's
---    cascade runs as the table's owner, not as the caller).
+-- 5. Deleting an app still removes its grants. The API's delete route does it
+--    with the service role; people hold no write on the apps (992).
+SET LOCAL ROLE service_role;
 DELETE FROM public.developer_apps WHERE id = 'a0000000-0000-4000-8000-0000000d9142';
 RESET ROLE;
 SELECT pg_temp.assert_eq('a deleted app''s grants are gone with it',

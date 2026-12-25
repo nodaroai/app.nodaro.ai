@@ -1933,9 +1933,11 @@ jobs:
           PGPASSWORD: postgres
         run: |
           shopt -s nullglob
-          # Every migration is NNN_-prefixed and zero-padded, so the shell
-          # glob is already in migration order; the last one is the newest.
-          migrations=(supabase/migrations/[0-9][0-9][0-9]_*.sql)
+          # The numbering rule (tools/check-migration-numbers.mjs) keeps byte
+          # order and migration order the same, past three digits too, so the
+          # last file of the glob is the newest.
+          export LC_ALL=C
+          migrations=(supabase/migrations/[0-9]*_*.sql)
           if [ ${#migrations[@]} -eq 0 ]; then
             echo "no migrations found — the glob or the naming convention moved"
             exit 1

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
 import { fallbackClaimDue, retryKeylessWithhold, runSignupGrantClaim } from "../billing/signup-grant.js"
+import { retryIdentityWithhold } from "../billing/signup-grant-identity-retry.js"
 import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsEnabled } from "../billing/free-grant-scope.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { supabase } from "../../lib/supabase.js"
@@ -160,6 +161,12 @@ export async function claimSignupGrantRoutes(app: FastifyInstance) {
           // `granted` is "this call moved the credits" (the fresh path's
           // `did_claim`), not the state — a sibling that won the race is false.
           // The funnel step is recorded where the credits land (signup-grant.ts).
+          if (retry.retried) return { state: retry.state, granted: retry.activated }
+        }
+        // Withheld, and the deployment's own identity provider now vouches for
+        // the account: the earlier decision no longer stands (`retryIdentityWithhold`).
+        if (current === "withheld") {
+          const retry = await retryIdentityWithhold(userId, req.log)
           if (retry.retried) return { state: retry.state, granted: retry.activated }
         }
         // Already decided: idempotent no-op. No second signal row, no RPC —

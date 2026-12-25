@@ -78,12 +78,12 @@ export function migrationBuiltTables(migrationTexts) {
   return tables
 }
 
-/** The newest migration (by its NNN_ number) that defines the lookup. */
+/** The newest migration (by its number) that defines the lookup. */
 export function newestLookupMigration(migrations) {
   const defining = migrations
-    .filter((m) => /^\d{3}_.*\.sql$/.test(m.name))
+    .filter((m) => /^\d+_.*\.sql$/.test(m.name))
     .filter((m) => /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.file_tokens_named_anywhere\s*\(\s*p_tokens\s+text\[\]\s*\)/i.test(m.text))
-    .sort((a, b) => Number(a.name.slice(0, 3)) - Number(b.name.slice(0, 3)))
+    .sort((a, b) => Number.parseInt(a.name, 10) - Number.parseInt(b.name, 10))
   return defining.at(-1) ?? null
 }
 

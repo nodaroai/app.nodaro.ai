@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertCircle, ExternalLink } from "lucide-react"
 import { TagTextarea } from "./tag-textarea"
 import { MappableField } from "./mappable-field"
+import { TiktokPostSettingsFields } from "./tiktok-post-settings"
 import { useT, tx } from "@/lib/i18n"
 import type { SocialPostData, SocialPlatformType, SocialConnection } from "@/types/nodes"
 import type { ConfigProps } from "./types"
@@ -141,9 +142,15 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
   const onSelectConnection = (id: string) => {
     const conn = connections.find((c) => c.id === id)
     if (allAccounts && conn) {
-      onUpdate({ connectionId: id, platform: conn.platform, action: defaultActionFor(conn.platform) })
+      onUpdate({
+        connectionId: id,
+        platform: conn.platform,
+        action: defaultActionFor(conn.platform),
+        // TikTok's choices are made per account: another one starts with none.
+        tiktok: undefined,
+      })
     } else {
-      onUpdate({ connectionId: id })
+      onUpdate({ connectionId: id, ...(d.tiktok ? { tiktok: undefined } : {}) })
     }
   }
 
@@ -337,6 +344,8 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
           </div>
         </>
       )}
+
+      {effectivePlatform === "tiktok" && <TiktokPostSettingsFields data={d} onUpdate={onUpdate} />}
 
       {/* Published result */}
       {d.executionStatus === "completed" && d.platformPostUrl && (

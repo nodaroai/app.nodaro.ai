@@ -45,9 +45,10 @@
  *
  * Scope: only a request that carries a parent job in its server-only
  * submission scope. Every other caller, keyed or not, is answered exactly as
- * before (the credit guard's own short dedup). For a keyed child call the
- * header is taken off the request here, so the guard's short `{ jobId,
- * deduped: true }` answer never reaches it: this module owns that key.
+ * before (the credit guard's own dedup; the SDK reads a repeat's text from the
+ * job it names). For a keyed child call the header is taken off the request
+ * here, so the guard's bare `{ jobId, deduped: true }` answer never reaches it:
+ * this module owns that key.
  */
 import { createHash } from "node:crypto"
 import type { FastifyReply, FastifyRequest } from "fastify"

@@ -248,7 +248,7 @@ Frontend `ensureSaved()` already persists staged edits before generation, so the
 - `frontend/src/components/editor/character-studio/pages/{references,pickers,lora,profile,appearance,voice}-page.tsx`
 - `frontend/src/components/editor/character-studio/wardrobe-picker.tsx`
 - `packages/shared/src/wardrobe.ts`
-- `supabase/migrations/NNN_character_person_wardrobe.sql`
+- `supabase/migrations/222_character_person_wardrobe.sql`
 - Tests per §10.
 
 **Modified**

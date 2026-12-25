@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase.js"
 import { MEDIA_REQUIRED_ACTIONS, VALID_ACTIONS } from "../services/social/actions.js"
 import { MediaRefError, normalizeMediaInput } from "../services/social/media-refs.js"
 import { getProvider } from "../services/social/providers/registry.js"
+import { tiktokChoiceProblem, tiktokSettingsSchema, type TiktokSettings } from "../services/social/tiktok-settings.js"
 
 const SOCIAL_NO_OAUTH_MSG = "Social account management is not available to OAuth apps."
 
@@ -20,6 +21,7 @@ const payloadFields = {
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
+  tiktok: tiktokSettingsSchema.optional(),
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 }
@@ -41,7 +43,7 @@ const patchSchema = z.object({
 
 function buildPayload(data: Record<string, unknown>): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
-  for (const key of ["caption", "title", "description", "tags", "privacy", "chatId", "parseMode"]) {
+  for (const key of ["caption", "title", "description", "tags", "privacy", "tiktok", "chatId", "parseMode"]) {
     if (data[key] !== undefined) payload[key] = data[key]
   }
   return payload
@@ -85,6 +87,12 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
       return reply.status(400).send({
         error: { code: "validation_error", message: `Action "${action}" requires media` },
       })
+    }
+
+    // Refused now, while someone is here to fix it, not at publish time.
+    const tiktokProblem = connection.platform === "tiktok" ? tiktokChoiceProblem(parsed.data.tiktok) : null
+    if (tiktokProblem) {
+      return reply.status(400).send({ error: { code: "validation_error", message: tiktokProblem } })
     }
 
     let mediaRefs
@@ -184,11 +192,22 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
       // Merge over the existing payload so a caption-only PATCH keeps tags etc.
       const { data: existing } = await supabase
         .from("scheduled_posts")
-        .select("payload")
+        .select("payload, platform")
         .eq("id", id)
         .eq("user_id", userId)
         .single()
-      patch.payload = { ...((existing as { payload?: Record<string, unknown> })?.payload ?? {}), ...payloadPatch }
+      const row = existing as { payload?: Record<string, unknown>; platform?: string } | null
+      const before = row?.payload ?? {}
+      // The TikTok choices merge one by one: changing one must not drop a saved
+      // paid-partnership disclosure.
+      const tiktok = payloadPatch.tiktok
+        ? { ...(before.tiktok as TiktokSettings | undefined), ...parsed.data.tiktok }
+        : undefined
+      const tiktokProblem = tiktok && row?.platform === "tiktok" ? tiktokChoiceProblem(tiktok) : null
+      if (tiktokProblem) {
+        return reply.status(400).send({ error: { code: "validation_error", message: tiktokProblem } })
+      }
+      patch.payload = { ...before, ...payloadPatch, ...(tiktok ? { tiktok } : {}) }
     }
 
     const { data: updated, error } = await supabase

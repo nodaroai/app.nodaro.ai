@@ -1,3 +1,4 @@
+import { useContext } from "react"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -11,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import type { ExposableField } from "@nodaro/shared/types"
 import { AspectRatioSelector } from "@/components/editor/config-panels/aspect-ratio-selector"
+import { CardRepickContext } from "./card-repick-context"
 import { GlassCard } from "./output-cards/shared"
 import { useT } from "@/lib/i18n"
 import { localizeExposableFieldLabel } from "./exposable-field-labels"
@@ -39,6 +41,7 @@ function SelectField({
   readOnly,
 }: FieldInputCardProps) {
   const t = useT()
+  const onRepick = useContext(CardRepickContext)
   const options = allowedValues
     ? (field.options ?? []).filter((o) =>
         allowedValues.some((av) => String(av) === o.value),
@@ -56,6 +59,7 @@ function SelectField({
       <Select
         value={strValue}
         onValueChange={(v) => onChange(v === "__none__" ? "" : v)}
+        onRepick={onRepick}
         disabled={readOnly}
       >
         <SelectTrigger

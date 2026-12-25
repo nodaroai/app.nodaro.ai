@@ -16,6 +16,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { speakerViewQuickConfigs } from "./speaker-view-quick-configs"
 import { ClampedNumberInput } from "@/components/ui/clamped-number-input"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { repickForgets, withPickedChoice } from "@/lib/retired-choices"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { llmPickerPriceLabel, useLlmModelPrices } from "@/hooks/use-llm-price"
 import { llmPricingMode, useLlmPricingMode } from "@/hooks/use-llm-pricing-mode"
@@ -402,8 +403,10 @@ export function isInQuickConfigRange(control: QuickConfigControl, v: string): bo
 }
 
 /** The node-data patch a USER's choice of `v` writes: the control's projection
- *  (given the node's data) or its coerced field, plus `additionalClear`. The
- *  strip and a published app's card both write through this. */
+ *  (given the node's data) or its coerced field, plus `additionalClear`, and
+ *  the retired value the node was saved on in that field forgotten (a pick
+ *  ends the note under the model, `withPickedChoice`). The strip and a
+ *  published app's card both write through this. */
 export function quickConfigChoicePatch(
   control: QuickConfigControl,
   v: string,
@@ -415,7 +418,7 @@ export function quickConfigChoicePatch(
   if (control.additionalClear) {
     for (const f of control.additionalClear) patch[f] = undefined
   }
-  return patch
+  return withPickedChoice(data, control.field, patch)
 }
 
 /** The option for a stored value the control keeps without offering it
@@ -1964,6 +1967,12 @@ function QuickSelect({
               if (options.find((o) => o.value === v)?.disabled) return
               if (analysis) rememberAnalysisMode(analysis.userId, v)
               writeValue(v)
+            }}
+            // The value it already holds, picked again: that pick too forgets
+            // the retired value the node was saved on in this field.
+            onRepick={(v) => {
+              if (options.find((o) => o.value === v)?.disabled) return
+              repickForgets(data, control.field, (patch) => updateNodeData(nodeId, patch))()
             }}
             onOpenChange={onOpenChange}
             disabled={disabled || wiredFrom !== undefined || fixedReason !== undefined}

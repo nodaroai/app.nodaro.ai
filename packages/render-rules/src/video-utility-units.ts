@@ -41,7 +41,7 @@
  * rate cannot be read fails before anything is kept).
  */
 import {
-  estimateCombineVideosCredits,
+  estimateCombineVideosCreditsOfRuns,
   estimateLoopVideoCredits,
   estimateTrimVideoCredits,
   VIDEO_UTIL_PRICING,
@@ -88,10 +88,15 @@ const COMBINE_DEFAULT_FPS = 24
  * (a rate it cannot read counts as the worker's 30).
  */
 export function combineTargetFps(rates: readonly number[]): number {
+  return combineTargetFpsOfRuns(rates.map((fps) => ({ fps, count: 1 })))
+}
+
+/** {@link combineTargetFps} over rates given as runs: `count` clips at `fps` each. */
+function combineTargetFpsOfRuns(runs: ReadonlyArray<{ readonly fps: number; readonly count: number }>): number {
   const counts = new Map<number, number>()
-  for (const r of rates) {
-    const rate = Math.round(r * 1000) / 1000
-    counts.set(rate, 1 + (counts.get(rate) ?? 0))
+  for (const r of runs) {
+    const rate = Math.round(r.fps * 1000) / 1000
+    counts.set(rate, r.count + (counts.get(rate) ?? 0))
   }
   let best = { fps: COMBINE_DEFAULT_FPS, count: 0 }
   for (const [fps, count] of counts) {
@@ -100,10 +105,27 @@ export function combineTargetFps(rates: readonly number[]): number {
   return Math.min(60, Math.max(1, best.fps))
 }
 
-/** The rate a Combine Videos of `clipCount` clips cuts its frame trims at: its target over every clip's rate, when all are known. */
-function combineTrimFps(clipFps: ReadonlyArray<number | undefined>, clipCount: number): number | undefined {
-  const rates = Array.from({ length: clipCount }, (_, i) => rateOf(clipFps[i]))
-  return clipCount > 0 && rates.every((r) => r !== undefined) ? combineTargetFps(rates as number[]) : undefined
+/**
+ * Clips a video-utility step is handed in one run, in input order: `count`
+ * clips in a row, each `sec` seconds long and at `fps` frames a second
+ * (`undefined` where not known) — the clips one wire hands the step (a Bundle
+ * from a fanned-out source hands it every run's). An estimate prices a step
+ * by these, so its cost never grows with how many clips a run stands for.
+ */
+export interface VideoUtilityClipRun {
+  readonly sec: number | undefined
+  readonly fps?: number | undefined
+  readonly count: number
+}
+
+/** A run's clip count as these steps count it: a whole number of at least 1, else none. */
+const clipsIn = (run: VideoUtilityClipRun): number =>
+  typeof run.count === "number" && run.count >= 1 ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(run.count)) : 0
+
+/** The rate a Combine Videos of these clips cuts its frame trims at: its target over every clip's rate, when all are known. */
+function combineTrimFps(runs: readonly VideoUtilityClipRun[]): number | undefined {
+  const rated = runs.filter((r) => clipsIn(r) > 0).map((r) => ({ fps: rateOf(r.fps), count: clipsIn(r) }))
+  return rated.length > 0 && rated.every((r) => r.fps !== undefined) ? combineTargetFpsOfRuns(rated as Array<{ fps: number; count: number }>) : undefined
 }
 
 /** The cuts a Trim run can make, as the estimator names them. */
@@ -242,9 +264,21 @@ export function videoUtilityUnitsOf(
   clipSecs: ReadonlyArray<number | undefined>,
   clipFps: ReadonlyArray<number | undefined> = [],
 ): number | undefined {
+  return videoUtilityUnitsOfRuns(type, body, clipSecs.map((sec, i) => ({ sec, fps: clipFps[i], count: 1 })))
+}
+
+/**
+ * {@link videoUtilityUnitsOf} over clips given as runs
+ * ({@link VideoUtilityClipRun}): the same units as listing every clip one by
+ * one, worked out per run — what an estimate prices a step by, since a run of
+ * clips can stand for very many (a Bundle from a fanned-out source). Trim and
+ * Loop read their one clip (the first); Combine Videos joins them all.
+ */
+export function videoUtilityUnitsOfRuns(type: string, body: Body, runs: readonly VideoUtilityClipRun[]): number | undefined {
+  const first = runs.find((r) => clipsIn(r) > 0)
   switch (type) {
     case "trim-video":
-      return trimUnits(body, videoUtilityPricedClipSec(clipSecs[0]), rateOf(clipFps[0]))
+      return trimUnits(body, videoUtilityPricedClipSec(first?.sec), rateOf(first?.fps))
     case "loop-video":
       return unitsOf(estimateLoopVideoCredits(
         {
@@ -254,11 +288,11 @@ export function videoUtilityUnitsOf(
           smartLoopCutBeforeRepeat: body.smartLoopCutBeforeRepeat as boolean | undefined,
           smartLoopCutLookback: num(body.smartLoopCutLookback),
         },
-        videoUtilityPricedClipSec(clipSecs[0]),
+        videoUtilityPricedClipSec(first?.sec),
       ))
     case "combine-videos": {
       // Its frame trims at the rate the join conforms its clips to; not known, no frames cut (the bound).
-      const fps = combineTrimFps(clipFps, clipSecs.length)
+      const fps = combineTrimFps(runs)
       const trims: Pick<CombineVideosEstimatorInput, "trimStartFrames" | "trimEndFrames" | "trimFramesPerSecond"> = fps === undefined
         ? { trimStartFrames: 0, trimEndFrames: 0 }
         // A trim the request leaves out is the one the join cuts by default (the route's and the workflow run's 1 + 2).
@@ -267,7 +301,7 @@ export function videoUtilityUnitsOf(
             trimEndFrames: num(body.trimEndFrames) ?? COMBINE_DEFAULT_TRIM_END_FRAMES,
             trimFramesPerSecond: fps,
           }
-      return unitsOf(estimateCombineVideosCredits(
+      return unitsOf(estimateCombineVideosCreditsOfRuns(
         {
           transition: body.transition as CombineVideosEstimatorInput["transition"],
           transitionDuration: num(body.transitionDuration),
@@ -275,7 +309,7 @@ export function videoUtilityUnitsOf(
           // Each join's own transition where the request sets one (`transitions`), as the join renders it.
           ...(Array.isArray(body.transitions) ? { transitions: body.transitions as CombineVideosEstimatorInput["transitions"] } : {}),
         },
-        clipSecs.map(videoUtilityPricedClipSec),
+        runs.map((r) => ({ sec: videoUtilityPricedClipSec(r.sec), count: clipsIn(r) })),
       ))
     }
     default:

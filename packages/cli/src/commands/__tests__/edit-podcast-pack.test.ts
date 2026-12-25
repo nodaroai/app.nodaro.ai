@@ -133,6 +133,13 @@ describe("edit podcast-pack", () => {
     expect(logSpy).not.toHaveBeenCalled()
   })
 
+  it("a run that arrived twice, with no key of the user's, is said to have started", async () => {
+    mocks.podcastPack.mockResolvedValueOnce({ jobId: "pack-1", deduped: true })
+    await runCmd("edit", "podcast-pack", ...MEDIA, "--tool", "episode-chapters")
+    expect(vi.mocked(success)).toHaveBeenCalledWith("podcast pack pack-1 started")
+    expect(String(vi.mocked(dim).mock.calls.at(-1)?.[0])).toContain("nodaro jobs get pack-1")
+  })
+
   it.each([
     [["--tool", "trailer"], `--tool must be tighten-episode, episode-chapters, episode-trailer, clip-pack, speaker-layout (got "trailer")`],
     [["--tool", ","], "--tool names no tool: choose at least one of tighten-episode, episode-chapters, episode-trailer, clip-pack, speaker-layout"],

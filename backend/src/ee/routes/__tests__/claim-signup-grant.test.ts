@@ -14,6 +14,18 @@ const { mockFrom, mockRpc, mockLogTransaction, mockInvalidateBalanceCache, mockG
   mockGetUserById: vi.fn(),
 }))
 
+/** A stand-in answer for the identity-provider retry; null runs the real one. */
+const identityRetry = vi.hoisted(() => ({ answer: null as null | { retried: boolean; state: string; activated: boolean }, calls: [] as string[] }))
+vi.mock("@/ee/billing/signup-grant-identity-retry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/ee/billing/signup-grant-identity-retry.js")>()
+  return {
+    retryIdentityWithhold: async (userId: string, log: never) => {
+      identityRetry.calls.push(userId)
+      return identityRetry.answer ?? actual.retryIdentityWithhold(userId, log)
+    },
+  }
+})
+
 vi.mock("@/ee/billing/free-grant-scope.js", async (original) => {
   const scope = await original<typeof import("@/ee/billing/free-grant-scope.js")>()
   return { ...scope, signupGrantsEnabled: vi.fn(async () => scope.signupGrantsApply()) }
@@ -217,6 +229,20 @@ describe("POST /v1/credits/claim-signup-grant — already decided", () => {
     expect(doubles.signals.upsert).not.toHaveBeenCalled()
     expect(mockRpc).not.toHaveBeenCalled()
     expect(mockLogTransaction).not.toHaveBeenCalled()
+  })
+
+  it("a withheld account the deployment's identity provider vouches for is answered by that retry, with no new claim", async () => {
+    wireSupabase({ profile: { data: { free_grant_state: "withheld" }, error: null } })
+    identityRetry.answer = { retried: true, state: "granted", activated: true }
+    try {
+      const res = await claim({})
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ state: "granted", granted: true })
+      expect(identityRetry.calls).toContain(TEST_USER_ID)
+      expect(mockRpc).not.toHaveBeenCalled()
+    } finally {
+      identityRetry.answer = null
+    }
   })
 
   it("passes 'withheld' through untouched (PR 2 sets it; PR 1 only reports it)", async () => {

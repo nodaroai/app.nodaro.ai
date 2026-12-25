@@ -123,6 +123,22 @@ export function useResultJobInput<T>(
   return useResultJob(jobId, pick, opts).data
 }
 
+/**
+ * Any reading of what the job that created a result recorded about its own
+ * run (its `jobs.output_data`), by `jobId`: the same cached lookup as
+ * {@link useResultJobInput} (one fetch per job, whichever it reads), through
+ * the caller's own module-level `select`. E.g. how many cutouts a Segment
+ * Objects take's model returned. Undefined while the job is unknown.
+ */
+export function useResultJobOutput<T>(
+  jobId: string | undefined,
+  select: (output: Readonly<Record<string, unknown>>) => T,
+  opts: { readonly enabled?: boolean } = {},
+): T | undefined {
+  const pick = useCallback((job: Job) => select((job.output_data ?? {}) as Record<string, unknown>), [select])
+  return useResultJob(jobId, pick, opts).data
+}
+
 function useResultJob<T>(
   jobId: string | undefined,
   select: (job: Job) => T,

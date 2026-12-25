@@ -12,7 +12,7 @@ import { PLAN_KEYS } from "../stripe-catalog.js"
 import { TIER_CREDITS } from "../stripe-config.js"
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../../../../supabase/migrations")
-const file = readdirSync(MIGRATIONS).find((name) => /^\d{3}_starter_tier\.sql$/.test(name))!
+const file = readdirSync(MIGRATIONS).find((name) => /^\d+_starter_tier\.sql$/.test(name))!
 const code = readFileSync(join(MIGRATIONS, file), "utf8").replace(/--.*$/gm, "")
 
 describe("the Starter tier's migration", () => {

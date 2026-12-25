@@ -8,15 +8,18 @@
 # branch over the API at run time — tools/check-migration-numbers.mjs.
 #
 # Two jobs:
-# - check: on every PR into dev. Fails when a new supabase/migrations/NNN_*.sql
-#   takes a number dev already holds under another filename, and names the
-#   free number: max(dev, open PRs) + 1. A new number BELOW dev's highest
-#   is flagged too (a warning for now): promoted after the higher one, it
-#   sorts before an applied migration and main's `supabase db push` refuses
-#   it. Renaming a dev migration under the same number is neither. Dev is
-#   read last, after the open PRs. A PR with no migration exits in one
-#   API call. No workflow-level `paths:` filter on purpose: a path-filtered
-#   check that is ever made required stays "Expected" forever on PRs it skips.
+# - check: on every PR into dev. Fails when a new
+#   supabase/migrations/<number>_*.sql takes a number dev already holds under
+#   another filename, and names the free number: the one after max(dev, open
+#   PRs). A number that sorts differently as text and as a number (999, and
+#   1000 to 998999) fails too: after 998 comes 999000. A new number BELOW
+#   dev's highest is flagged (a warning for now): promoted after the higher
+#   one, it sorts before an applied migration and main's `supabase db push`
+#   refuses it. Renaming a dev migration under the same number is none of
+#   these. Dev is read last, after the open PRs. A PR with no migration exits
+#   in one API call. No workflow-level `paths:` filter on purpose: a
+#   path-filtered check that is ever made required stays "Expected" forever on
+#   PRs it skips.
 # - recheck-open-prs: on every push to dev, re-runs `check` on each open PR
 #   into dev that adds a migration, so the PR whose number was just taken turns
 #   red before it merges. BEST-EFFORT, with this repo's own GITHUB_TOKEN
