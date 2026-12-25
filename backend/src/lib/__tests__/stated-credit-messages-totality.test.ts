@@ -73,7 +73,7 @@ const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string;
   "ee/billing/video-route-watch.ts": { count: 1, why: "operator reconciliation of outstanding charges" },
   "ee/billing/video-route-runs.ts": { count: 1, why: "operator alert on a segment bill above its quote" },
   "ee/billing/subscription-renewal.ts": { count: 2, why: "a log line, and the credit history's descriptions of a renewal hold and its release" },
-  "ee/billing/stripe-catalog.ts": { count: 1, why: "an operator message: a credit pack missing from the Stripe catalogue" },
+  "ee/billing/stripe-catalog.ts": { count: 2, why: "an operator message: a credit pack missing from the Stripe catalogue" },
   "ee/billing/subscription-grant.ts": { count: 3, why: "a log line, and the purchase ledger's descriptions of a self-serve subscription" },
   "ee/billing/billing-documents.ts": { count: 2, why: "the invoice / receipt line of a self-serve purchase" },
   "ee/notifications/credits-digest.ts": { count: 4, why: "the credits digest email, not a run's failure" },

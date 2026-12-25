@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase", () => ({
 vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
 vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({
   useSubscription: () => ({ data: undefined, isLoading: false }),
+  useFirstMonthEligible: () => ({ data: undefined }),
   useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
   useBillingPlans: () => ({ data: undefined, isPending: false, isLoading: false, isFetching: false, error: null }),
   usePricingPageData: () => ({ data: undefined, isLoading: false, isError: false, error: null }),

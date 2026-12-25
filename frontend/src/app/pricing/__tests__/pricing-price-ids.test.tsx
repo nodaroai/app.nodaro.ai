@@ -29,6 +29,7 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: session.user, loadi
 vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
 vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({
   useSubscription: () => ({ data: undefined, isLoading: false }),
+  useFirstMonthEligible: () => ({ data: undefined }),
   useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
   useBillingPlans: (...args: unknown[]) => {
     mockUseBillingPlans(...args)
@@ -254,7 +255,7 @@ describe("where neither answer can be read", () => {
     pricingPage()
     expect(screen.getByRole("status")).toHaveTextContent("Purchasing isn't available right now. Try again in a moment.")
     expect(screen.queryByText("Basic")).toBeNull()
-    fireEvent.change(screen.getByRole("textbox", { name: "Load any whole-dollar amount" }), { target: { value: "40" } })
+    fireEvent.change(screen.getByRole("textbox", { name: "Load any whole amount" }), { target: { value: "40" } })
     fireEvent.click(screen.getByRole("button", { name: "Load credits" }))
     expect(mockStartLoadCheckout).toHaveBeenCalledWith(40)
   })

@@ -2,6 +2,7 @@ import type { CSSProperties } from "react"
 import { Loader2 } from "lucide-react"
 import type { TransactionRecord } from "@/lib/api"
 import { useT, type MessageKey, type TFunction } from "@/lib/i18n"
+import { moneyText } from "@/lib/money"
 import {
   MONO_FONT,
   PINK,
@@ -13,6 +14,8 @@ import {
 
 interface CreditActivityProps {
   transactions: readonly TransactionRecord[]
+  /** The currency the deployment sells in; undefined until it is read, and no amount paid shows then. */
+  currency: string | undefined
   loading: boolean
 }
 
@@ -51,7 +54,7 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
-function toActivityRow(tx: TransactionRecord, t: TFunction): ActivityRow {
+function toActivityRow(tx: TransactionRecord, currency: string | undefined, t: TFunction): ActivityRow {
   // The declared union is "subscription" | "topup", but refund rows can come
   // through the same feed — widen before comparing so tsc allows the check.
   const type: string = tx.type
@@ -74,8 +77,8 @@ function toActivityRow(tx: TransactionRecord, t: TFunction): ActivityRow {
     amount: `${negative ? "−" : "+"}${formatCredits(credits)}`,
     positive: !negative,
     receiptUrl: tx.receipt_url ?? null,
-    usd: tx.amount_usd
-      ? `${negative ? "\u2212" : ""}$${Math.abs(tx.amount_usd).toFixed(2)}`
+    usd: tx.amount_usd && currency
+      ? `${negative ? "\u2212" : ""}${moneyText(Math.abs(tx.amount_usd), currency, 2)}`
       : null,
   }
 }
@@ -102,14 +105,14 @@ const bodyRow: CSSProperties = {
   fontSize: 13.5,
 }
 
-export function CreditActivity({ transactions, loading }: CreditActivityProps) {
+export function CreditActivity({ transactions, currency, loading }: CreditActivityProps) {
   const t = useT()
   const rows = [...transactions]
     .sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     )
     .slice(0, MAX_ROWS)
-    .map((record) => toActivityRow(record, t))
+    .map((record) => toActivityRow(record, currency, t))
 
   return (
     <section style={sectionCard}>

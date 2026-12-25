@@ -5,6 +5,7 @@ import { isBusiness, isCloud } from "./config.js"
 import { readRawSurfaceProfile } from "./surface-profile-raw.js"
 import {
   brandFaviconSchema,
+  brandContactEmailSchema,
   brandLegalLinksSchema,
   brandLogoSchema,
   catalogImagesSchema,
@@ -110,6 +111,8 @@ export interface SurfaceBilling {
   unitDecimals?: number
   /** false removes self-serve purchase (pricing page, buy-packs, billing routes). */
   selfServe: boolean
+  /** The pricing page opens signed out, where everything else requires sign-in. Absent: it does not. */
+  publicPricing?: boolean
   /**
    * Deployment payer (item 9): the ONE account that pays for every action
    * on this instance — a uuid or the account's email. When set, the billing
@@ -257,7 +260,7 @@ export interface SurfaceProfile {
   auth: { methods: AuthMethod[]; ssoLabel?: string; requireSignIn?: boolean }
   siblings: { apps: SurfaceSibling[] }
   /** `favicon`: the page's icons, paths on this site; boot writes them into index.html's head (tools/build-runtime-config.mjs). */
-  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; legalLinks?: { terms?: string; privacy?: string; refund?: string }; logo?: string; favicon?: string[] }
+  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; legalLinks?: { terms?: string; privacy?: string; refund?: string }; contactEmail?: string; logo?: string; favicon?: string[] }
   locale: { default?: string; picker: boolean; offered?: string[] }
   outputs: { allowPublic: boolean }
   voice: { allowedGenders: string[] } // B4c — [] = all genders allowed (narrowing only)
@@ -578,8 +581,8 @@ const surfaceDeveloperAppsSchema = z
  * requires the unit (the hosted overlay's register() asserts it and the loader
  * turns that into exit(1)); parseSurfaceProfile never throws, by contract.
  */
-function coherentBilling(raw: { costTab: "inherit" | "hidden"; sidebarCard: "inherit" | "hidden"; selfServe: boolean; unitLabel?: unknown; unitLabels?: unknown; unitRate?: unknown; unitDecimals?: unknown; payerAccount?: unknown; defaultAllowanceUnits?: unknown; allowances?: unknown }): SurfaceBilling {
-  const out: SurfaceBilling = { costTab: raw.costTab, sidebarCard: raw.sidebarCard, selfServe: raw.selfServe }
+function coherentBilling(raw: { costTab: "inherit" | "hidden"; sidebarCard: "inherit" | "hidden"; selfServe: boolean; publicPricing?: boolean; unitLabel?: unknown; unitLabels?: unknown; unitRate?: unknown; unitDecimals?: unknown; payerAccount?: unknown; defaultAllowanceUnits?: unknown; allowances?: unknown }): SurfaceBilling {
+  const out: SurfaceBilling = { costTab: raw.costTab, sidebarCard: raw.sidebarCard, selfServe: raw.selfServe, ...(raw.publicPricing === true ? { publicPricing: true } : {}) }
   // Independent of the unit trio: a malformed payerAccount drops ALONE (the
   // unit keeps working), and vice versa. The fail-LOUD half — "configured but
   // the account doesn't resolve" — belongs to configureDeploymentPayer at
@@ -708,6 +711,7 @@ export const SurfaceProfileSchema: z.ZodType<SurfaceProfile> = z.object({
       wordmark: z.string().optional(),
       platformLinks: z.boolean().optional().catch(false),
       legalLinks: brandLegalLinksSchema.optional(),
+      contactEmail: brandContactEmailSchema.optional(),
       logo: brandLogoSchema.optional(),
       favicon: brandFaviconSchema.optional(),
     })
@@ -729,6 +733,7 @@ export const SurfaceProfileSchema: z.ZodType<SurfaceProfile> = z.object({
       costTab: z.enum(["inherit", "hidden"]).catch("inherit"),
       sidebarCard: z.enum(["inherit", "hidden"]).catch("inherit"),
       selfServe: lenientSelfServeFlag,
+      publicPricing: z.boolean().optional().catch(false),
       unitLabel: z.unknown().optional(),
       unitLabels: z.unknown().optional(),
       unitRate: z.unknown().optional(),

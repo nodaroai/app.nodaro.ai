@@ -23,7 +23,7 @@ import { getStripe } from "./stripe-client.js"
 import { endPaidPlan, raiseStorageFloorOnActivation, readLiveOrClaimedSubscriptions, readStoredTier, reapplyStorageFloorAfterClawback } from "./downgrade-floor.js"
 import { outputsColumnsForPlanChange, planAllowsPrivateOutputs } from "../../lib/private-outputs-plan.js"
 import { StripeEventRetryError } from "./stripe-event-retry.js"
-import { creditsForLoadSession, creditsForLoadUsd } from "./load-rate.js"
+import { creditsForPaid, LOAD_RATE_METADATA, LoadCurrencyError } from "./load-rate.js"
 import { CreditsService } from "./credits.js"
 import { invalidateBalanceCache } from "./balance-cache.js"
 import { activateSignupGrantOnPurchase } from "./signup-grant.js"
@@ -857,6 +857,8 @@ interface TransactionCompletedData {
   readonly totalAmount: number
   /** The sales tax inside it, in cents: credits are sized on the rest. */
   readonly taxAmount?: number
+  /** The currency it was paid in, as Stripe states it. */
+  readonly currency?: string | null
   readonly metadata: Record<string, string> | null
 }
 
@@ -902,8 +904,10 @@ export async function handleTransactionCompleted(
     const beforeTax = data.totalAmount - (data.taxAmount ?? 0)
     if (beforeTax > 0 && beforeTax % 100 === 0) {
       try {
-        totalCredits = creditsForLoadSession(beforeTax / 100, data.metadata)
+        totalCredits = creditsForPaid(beforeTax / 100, data.currency, data.metadata)
       } catch (err) {
+        // Paid for, and this server cannot say what it buys: Stripe delivers it again once it can.
+        if (err instanceof LoadCurrencyError) throw new StripeEventRetryError(`credit load ${data.transactionId}: ${err.message}`)
         console.error(
           "[stripe] transaction.completed: load amount rejected by rate function:",
           data.transactionId,
@@ -1099,6 +1103,8 @@ export async function handleAutoRechargeSucceeded(
     readonly amountReceivedCents: number
     /** The sales tax inside it, in cents, as this server charged it. */
     readonly taxCents?: number
+    /** The currency it was paid in, as Stripe states it. */
+    readonly currency?: string | null
   },
   log?: FastifyBaseLogger,
 ): Promise<void> {
@@ -1113,8 +1119,9 @@ export async function handleAutoRechargeSucceeded(
   }
   let credits: number
   try {
-    credits = creditsForLoadUsd(beforeTax / 100)
+    credits = creditsForPaid(beforeTax / 100, data.currency, LOAD_RATE_METADATA)
   } catch (err) {
+    if (err instanceof LoadCurrencyError) throw new StripeEventRetryError(`auto-recharge ${data.piId}: ${err.message}`)
     console.error("[stripe] auto-recharge amount rejected by rate function:", data.piId, (err as Error).message)
     return
   }

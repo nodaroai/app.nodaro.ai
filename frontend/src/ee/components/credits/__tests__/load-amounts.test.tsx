@@ -39,7 +39,7 @@ describe("BuyPacksSection", () => {
     const load = screen.getByRole("button", { name: "Load credits" })
     fireEvent.change(field, { target: { value: "10" } })
     expect(load).toBeDisabled()
-    expect(screen.getByText("$25–$1000, whole dollars")).toBeTruthy()
+    expect(screen.getByText("$25–$1,000, whole amounts")).toBeTruthy()
     fireEvent.change(field, { target: { value: "50" } })
     expect(screen.getByText(/16,500/)).toBeTruthy()
     await act(async () => {
@@ -75,7 +75,7 @@ describe("AutoRechargeCard with a saved amount under today's minimum", () => {
     fireEvent.change(amount, { target: { value: "20" } })
     await settle()
     expect(mockUpdate).toHaveBeenCalledTimes(1)
-    expect(screen.getByText(/\$25–\$1000/)).toBeTruthy()
+    expect(screen.getByText(/\$25–\$1,000/)).toBeTruthy()
   })
 
   it("can always be turned off", async () => {

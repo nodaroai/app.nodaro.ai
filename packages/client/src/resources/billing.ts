@@ -451,7 +451,7 @@ export interface BillingPurchase {
   stripe_transaction_id: string | null
   /** `"subscription"` (a plan payment), `"topup"` (a credit pack or a load) or `"refund"` (money given back: `credits_granted` negative). */
   type: string
-  /** What was paid, in US dollars (on a refund, the sum given back). */
+  /** What was paid, in the currency the deployment sells in (`plans().topUpRange.currency`; US dollars on nodaro.ai). On a refund, the sum given back. */
   amount_usd: number
   /** Negative on a refund. */
   credits_granted: number
@@ -511,7 +511,7 @@ export interface BillingAutoRecharge {
   enabled: boolean
   /** Load when the balance falls under this many credits; `null` when never set. */
   thresholdCredits: number | null
-  /** The whole dollar amount loaded each time; `null` when never set. */
+  /** The whole amount loaded each time, in `topUpRange.currency`; `null` when never set. */
   amountUsd: number | null
   /** Failed attempts in a row; the server stops trying after a few, until the setting is saved again. */
   failureCount: number
@@ -574,7 +574,7 @@ export interface BillingCheckoutSession {
 
 /** What `billing.loadCredits()` sends. */
 export interface BillingLoadInput {
-  /** A whole dollar amount within `topUpRange`. */
+  /** A whole amount within `topUpRange`, in its currency. */
   amountUsd: number
   /** As in {@link BillingCheckoutInput.returnPath}; wins over `embedded`. */
   returnPath?: string

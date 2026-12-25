@@ -57,6 +57,10 @@ export interface StripeCatalog {
   readonly retired: Readonly<Record<string, PlanPrice>>
   /** A fixed credit pack's price id → the credits it grants. */
   readonly topUps: Readonly<Record<string, number>>
+  /** The one currency everything here is sold in, as Stripe writes it ("ils"). Absent: US dollars. */
+  readonly currency?: string
+  /** The packs' amounts where that currency is not the dollar. Absent: the platform's own dollar amounts. */
+  readonly packs?: readonly PackOnSale[]
 }
 
 /** Prices no longer sold that existing live subscriptions still renew on. */
@@ -111,6 +115,7 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
 })
 
 export interface PackOnSale {
+  /** The pack's amount, in whole units of the catalogue's currency: dollars, unless the catalogue names another. */
   readonly usd: number
   readonly credits: number
 }
@@ -136,6 +141,11 @@ export const PACKS_BEFORE_STARTER: readonly PackOnSale[] = [
  */
 export function packsWith(products: StripeProducts): readonly PackOnSale[] {
   return products.starter ? PACKS_WITH_STARTER : PACKS_BEFORE_STARTER
+}
+
+/** The packs a catalogue sells: its own amounts where it has a currency of its own, else the platform's. */
+export function packsOf(catalog: StripeCatalog): readonly PackOnSale[] {
+  return catalog.packs ?? packsWith(catalog.products)
 }
 
 /** The plans a new checkout or a plan change can pick, from the smallest. */
@@ -164,8 +174,43 @@ const ownCatalogSchema = z
     firstMonth: z.object({ pro: couponId.optional(), business: couponId.optional() }).strict().optional(),
     retired: z.record(priceId, z.object({ plan: z.enum(PLAN_KEYS), interval: z.enum(["monthly", "yearly"]) }).strict()).default({}),
     topUps: z.record(priceId, z.number().int().positive()),
+    currency: z.string().trim().toLowerCase().regex(/^[a-z]{3}$/).optional(),
+    packs: z.array(z.object({ amount: z.number().int().positive(), credits: z.number().int().positive() }).strict()).optional(),
   })
   .strict()
+  .transform(({ packs, currency, ...rest }) => ({
+    ...rest,
+    ...(currency && currency !== "usd" ? { currency } : {}),
+    ...(packs ? { packs: packs.map(({ amount, credits }) => ({ usd: amount, credits })) } : {}),
+  }))
+
+/** Whether amounts in this currency have two decimals: every charge here is counted in hundredths. */
+function hasCents(currency: string): boolean {
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits === 2
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Why a catalogue's currency cannot be used, or null. Another currency needs
+ * the packs' amounts in it: the same packs, credit for credit, each larger one
+ * dearer and no dearer per credit, since the amounts are also the rate any
+ * other sum is loaded at.
+ */
+function currencyProblem(catalog: StripeCatalog): string | null {
+  if (!catalog.currency) return catalog.packs ? "packs are named without a currency other than the dollar" : null
+  if (!hasCents(catalog.currency)) return `${catalog.currency} is not a currency with two decimals`
+  if (!catalog.products.starter) return "another currency is sold only with the Starter plan"
+  const ladder = packsWith(catalog.products)
+  const packs = catalog.packs ?? []
+  if (packs.length !== ladder.length || packs.some((pack, i) => pack.credits !== ladder[i]!.credits)) {
+    return `packs must name the amounts of ${ladder.map((pack) => pack.credits).join(", ")} credits, in this order`
+  }
+  const rising = packs.every((pack, i) => i === 0 || (pack.usd > packs[i - 1]!.usd && pack.usd / pack.credits <= packs[i - 1]!.usd / packs[i - 1]!.credits))
+  return rising ? null : "a larger pack must cost more, and no more per credit, than the one before it"
+}
 
 /** Why a deployment's own catalogue cannot be used, or null when it is whole. */
 function catalogProblem(catalog: StripeCatalog): string | null {
@@ -178,7 +223,7 @@ function catalogProblem(catalog: StripeCatalog): string | null {
   const grants = new Set(Object.values(catalog.topUps))
   const missing = packsWith(catalog.products).filter((pack) => !grants.has(pack.credits))
   if (missing.length > 0) return `no price grants the packs of ${missing.map((pack) => `${pack.credits} credits`).join(", ")}`
-  return null
+  return currencyProblem(catalog)
 }
 
 /** A deployment's own catalogue from its setting: the catalogue, or why it cannot be used. */

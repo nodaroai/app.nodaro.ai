@@ -81,6 +81,17 @@ export function surfaceLegalLinks(): readonly SurfaceLegalLink[] {
   return LEGAL_PAGES.flatMap((page) => (own[page] ? [{ page, href: own[page] }] : []))
 }
 
+/** The address the pricing page tells people to write to, where the deployment names one. */
+export function surfaceContactEmail(): string | undefined {
+  return runtimeSurfaceProfile().brand.contactEmail
+}
+
+/** Whether a visitor who is not signed in may open the pricing page (`billing.publicPricing`), where the deployment sells at all. */
+export function surfacePublicPricing(): boolean {
+  const { selfServe, publicPricing } = runtimeSurfaceProfile().billing
+  return selfServe && publicPricing === true && !surfaceNavHidden("pricing")
+}
+
 /** Whether the deployment names legal pages of its own. */
 export function surfaceOwnLegalLinks(): boolean {
   return runtimeSurfaceProfile().brand.legalLinks !== undefined

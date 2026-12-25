@@ -42,6 +42,7 @@ import {
   type FreeGrantState,
 } from "../billing/signup-grant.js"
 import { countPurchases, withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
+import { retryIdentityWithhold } from "../billing/signup-grant-identity-retry.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
 import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
@@ -93,6 +94,13 @@ async function settleFreeGrant(
     if (grant.state === "withheld" && (await countPurchases(userId, req.log)) > 0) {
       const result = await activateSignupGrant(userId, "Free signup grant (activated by first purchase)")
       return { state: result.state, moved: result.activated }
+    }
+    // Withheld, and the deployment's own identity provider vouches for the
+    // account. The app sends its claim only for an account with no decision yet,
+    // so this read is the next visit such an account is released on.
+    if (grant.state === "withheld") {
+      const retry = await retryIdentityWithhold(userId, req.log)
+      return { state: retry.state, moved: retry.activated }
     }
     if (grant.state !== "unclaimed") return { state: grant.state, moved: false }
     const origin = firstHeaderValue(req.headers.origin)

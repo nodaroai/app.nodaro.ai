@@ -54,6 +54,7 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
     customers: { retrieve: async () => ({ invoice_settings: { default_payment_method: "pm_1" } }) },
     paymentMethods: { list: async () => ({ data: [] }) },
     paymentIntents: { create: h.piCreate },
+    prices: { retrieve: async (id: string) => ({ currency: "usd", unit_amount: { price_New25: 2500, price_New75: 7500, price_New150: 15000 }[id] }) },
   }),
 }))
 vi.mock("@/ee/billing/payment-guard/gate.js", async (importOriginal) => ({

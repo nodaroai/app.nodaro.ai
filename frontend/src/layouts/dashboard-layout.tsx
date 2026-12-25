@@ -20,7 +20,9 @@ import { watchEditPlanModes } from "@/lib/edit-plan-modes"
 import { getAuthHeaders } from "@/lib/api"
 import { PENDING_PLAN_KEY, takePendingPlanPath } from "@/lib/plan-link"
 import { whenActivated } from "@/lib/prerender"
-import { isEditorPath, loginPathFor } from "./dashboard-paths"
+import { isEditorPath, isPricingPath, loginPathFor } from "./dashboard-paths"
+import { GuestPricingShell } from "./guest-pricing-shell"
+import { surfacePublicPricing } from "@/lib/surface-selectors"
 
 export default function DashboardLayout() {
   const { user, loading: authLoading } = useAuth()
@@ -50,18 +52,19 @@ export default function DashboardLayout() {
   // is still pending — see useEmbedSessionHandoff). A link opened signed out
   // comes back after sign-in; a session that ends mid-use does not (see
   // loginPathFor).
+  const guestPricing = !embedded && !authLoading && !user && !awaitingHandoff && isPricingPath(location.pathname) && surfacePublicPricing()
   const wasSignedIn = useRef(false)
   useEffect(() => {
     if (user) wasSignedIn.current = true
   }, [user])
   useEffect(() => {
-    if (!authLoading && !user && !awaitingHandoff) {
+    if (!authLoading && !user && !awaitingHandoff && !guestPricing) {
       // Once the page is shown (lib/prerender.ts): a prerendered page must not move.
       return whenActivated(() =>
         navigate(loginPathFor(location.pathname + location.search, wasSignedIn.current), { replace: true }),
       )
     }
-  }, [authLoading, user, awaitingHandoff, navigate, location.pathname, location.search])
+  }, [authLoading, user, awaitingHandoff, guestPricing, navigate, location.pathname, location.search])
 
   // B5: fetch the effective node/model availability once per session — the
   // admin runtime override can't ride the static /config.js profile, so the
@@ -119,6 +122,8 @@ export default function DashboardLayout() {
   // the header has drawn (a loading or failed header keeps the app's).
   const hostedHeaderDrawn = useSharedHeaderMounted() && headerMode === "default"
   usePageTitle(location.pathname, NAV_ITEMS)
+
+  if (guestPricing) return <GuestPricingShell><Outlet /></GuestPricingShell>
 
   // Show loading state while checking auth
   if (authLoading || !user) {

@@ -112,6 +112,13 @@ describe("credit-pack checkout settlement", () => {
     expect(handlers.handleTransactionCompleted.mock.calls[0][0]).toMatchObject({ transactionId: "pi_1", totalAmount: 2500 })
   })
 
+  it("a payment reaches the grant with the currency Stripe says was paid", async () => {
+    await post(packSession({ currency: "ils" }))
+    expect(handlers.handleTransactionCompleted.mock.calls[0][0]).toMatchObject({ currency: "ils" })
+    await post({ id: "evt_2", type: "payment_intent.succeeded", data: { object: { id: "pi_2", currency: "ils", amount_received: 27700, metadata: { kind: "auto_recharge", userId: "user-1" } } } })
+    expect(handlers.handleAutoRechargeSucceeded.mock.calls[0][0]).toMatchObject({ piId: "pi_2", currency: "ils" })
+  })
+
   it("a pack that completed with no_payment_required grants nothing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const res = await post(packSession({ payment_status: "no_payment_required", amount_total: 0, payment_intent: null }))

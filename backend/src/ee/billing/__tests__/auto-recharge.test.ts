@@ -61,6 +61,9 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
   }),
 }))
 
+const sale = vi.hoisted(() => ({ check: vi.fn(async () => "sells") }))
+vi.mock("@/ee/billing/sale-check.js", () => ({ loadsSellable: sale.check }))
+
 import { attemptAutoRecharge } from "../auto-recharge.js"
 
 const READY_PROFILE = {
@@ -144,6 +147,14 @@ describe("attemptAutoRecharge", () => {
     })
     await attemptAutoRecharge("u1")
     expect(mockRpc).not.toHaveBeenCalled()
+  })
+
+  it.each(["differs", "unread"])("charges nothing, and claims nothing, when the packs' Stripe prices answer '%s'", async (answer) => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    sale.check.mockResolvedValueOnce(answer)
+    await attemptAutoRecharge("u1")
+    expect(stripeMocks.piCreate).not.toHaveBeenCalled()
+    expect(mockRpc).not.toHaveBeenCalledWith("claim_auto_recharge", expect.anything())
   })
 
   it("lost claim (cooldown/cap/race) → no charge", async () => {

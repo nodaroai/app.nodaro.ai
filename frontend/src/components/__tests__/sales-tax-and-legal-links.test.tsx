@@ -33,17 +33,17 @@ describe("SalesTaxNote", () => {
   const tax = { label: "VAT", percent: 18 }
 
   it("says what a price comes to with the tax", () => {
-    render(<SalesTaxNote tax={tax} price={59} />)
+    render(<SalesTaxNote tax={tax} currency="USD" price={59} />)
     expect(screen.getByText("$69.62 including 18% VAT")).toBeTruthy()
   })
 
   it("without a price, says the tax is added at checkout", () => {
-    render(<SalesTaxNote tax={tax} />)
+    render(<SalesTaxNote tax={tax} currency="USD" />)
     expect(screen.getByText("Prices do not include 18% VAT, added at checkout.")).toBeTruthy()
   })
 
   it("shows nothing where no tax is added", () => {
-    const { container } = render(<SalesTaxNote tax={undefined} price={59} />)
+    const { container } = render(<SalesTaxNote tax={undefined} currency="USD" price={59} />)
     expect(container.textContent).toBe("")
   })
 })

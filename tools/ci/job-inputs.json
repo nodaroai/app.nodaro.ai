@@ -371,6 +371,7 @@
         "backend/src/ee/billing/reference-clip-candidates.ts",
         "backend/src/ee/billing/routed-estimate-inputs.ts",
         "backend/src/ee/billing/routed-node-estimators.ts",
+        "backend/src/ee/billing/sale-check.ts",
         "backend/src/ee/billing/sales-tax.ts",
         "backend/src/ee/billing/second-subscription.ts",
         "backend/src/ee/billing/seedance-ref-video-estimate-input.ts",

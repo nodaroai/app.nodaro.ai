@@ -38,8 +38,8 @@ export interface PlanFigures {
   readonly name: string
   /** Credits every month, on yearly billing too; `null` where the source does not state them. */
   readonly credits: number | null
-  /** `null`: not sold billed monthly right now. */
-  readonly monthly: Price | null
+  /** `null`: not sold billed monthly right now. `firstMonth`: what a new customer's first month costs, where it is less. */
+  readonly monthly: (Price & { readonly firstMonth: number | null }) | null
   /** `null`: not sold billed yearly right now. `price` is the year's; `struck` is beside `perMonth`. */
   readonly yearly: (Price & {
     readonly perMonth: number
@@ -62,6 +62,8 @@ export interface PackFigures {
 export interface PricingFigures {
   /** Which answer the figures are from. */
   readonly source: "pricing-page" | "plans"
+  /** The one currency every price here is in ("USD"). */
+  readonly currency: string
   /** The paid plans, from the smallest. */
   readonly plans: readonly PlanFigures[]
   readonly free: FreeFigures | null
@@ -90,11 +92,12 @@ const includesOf = (features: PricingPagePlanFeatures): PlanIncludes => ({
 export function figuresFromPricingPage(page: PricingPage): PricingFigures {
   return {
     source: "pricing-page",
+    currency: page.currency,
     plans: page.plans.map((plan) => ({
       id: plan.id,
       name: plan.name,
       credits: plan.credits,
-      monthly: plan.monthly ? { price: plan.monthly.price, struck: above(plan.monthly.struck?.price, plan.monthly.price), priceId: plan.monthly.priceId } : null,
+      monthly: plan.monthly ? { price: plan.monthly.price, struck: above(plan.monthly.struck?.price, plan.monthly.price), priceId: plan.monthly.priceId, firstMonth: plan.monthly.firstMonth?.price ?? null } : null,
       yearly: plan.yearly
         ? {
             price: plan.yearly.price,
@@ -144,7 +147,7 @@ export function figuresFromPlans(list: BillingPlansResult): PricingFigures {
         id: plan.id,
         name: plan.name,
         credits: granted === null ? null : granted.per === "month" ? granted.amount : Math.floor(granted.amount / 12),
-        monthly: monthly ? { price: monthly.amount, struck: null, priceId: monthly.priceId } : null,
+        monthly: monthly ? { price: monthly.amount, struck: null, priceId: monthly.priceId, firstMonth: monthly.firstMonth?.amount ?? null } : null,
         yearly:
           yearly && perMonth !== null
             ? {
@@ -165,6 +168,7 @@ export function figuresFromPlans(list: BillingPlansResult): PricingFigures {
   const everyPackPriced = list.topUps.length > 0 && packs.length === list.topUps.length
   return {
     source: "plans",
+    currency: list.topUpRange.currency,
     plans,
     free: free && free.signupCredits !== null ? { signupCredits: free.signupCredits, includes: includes(free) } : null,
     packs,
@@ -259,9 +263,3 @@ export function freeFeatureLines(free: FreeFigures): readonly TierFeature[] {
 
 /** The pack picked when the section opens: the second, as the page has always opened on, else the only one. */
 export const firstPickedPack = (packs: readonly PackFigures[]): PackFigures | null => packs[Math.min(1, packs.length - 1)] ?? null
-
-/** A price as the page writes it: whole dollars with no cents, else to the cent. */
-export function priceText(amount: number): string {
-  const whole = Number.isInteger(cents(amount))
-  return formatNumber(amount, { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 })
-}

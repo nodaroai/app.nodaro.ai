@@ -2,12 +2,13 @@ import { useState, useEffect, useMemo, useRef } from "react"
 import { hasCredits } from "@/lib/edition"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { useAuth } from "@/hooks/use-auth"
+import { surfaceContactEmail, surfacePublicPricing } from "@/lib/surface-selectors"
 import { LegalLinks } from "@/components/legal/legal-links"
 import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { openStripePage, startCheckout, startLoadCheckout } from "@/lib/checkout"
 import { BillingPlansError, PlanChangePaymentRequiredError } from "@/lib/api"
 import { toast } from "sonner"
-import { useBillingPlans, usePricingPageData, useSubscription, useChangePlanMutation } from "@/ee/hooks/queries/use-billing-queries"
+import { useBillingPlans, useFirstMonthEligible, usePricingPageData, useSubscription, useChangePlanMutation } from "@/ee/hooks/queries/use-billing-queries"
 import { subscriptionTierId } from "@/ee/lib/plan-price-ids"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
 import { TOPUP_SECTION_ID } from "./topup-anchor"
@@ -170,7 +171,7 @@ function PricingPlans({
   const [loadingTier, setLoadingTier] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
   // The period the plan was picked in, where the link names one.
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>(() => (planPeriodOf(searchParams.get("cycle")) === "monthly" ? "monthly" : "annual"))
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(() => (planPeriodOf(searchParams.get("cycle") ?? (surfacePublicPricing() ? "monthly" : null)) === "monthly" ? "monthly" : "annual"))
   const autoCheckoutTriggered = useRef(false)
   const autoCheckoutUnavailableShown = useRef(false)
   // The hosted header's pricing block takes the page's plans and top-ups only where that header is on the page.
@@ -187,6 +188,10 @@ function PricingPlans({
   // Loaded on demand, like every Cloud-only piece a core page reaches.
   const pricingOpenSent = useRef(false)
   const signedIn = Boolean(user)
+  const contactEmail = surfaceContactEmail()
+  // The first month's price is a new customer's: a visitor, or an account the server says may take it.
+  const { data: firstMonthEligible } = useFirstMonthEligible(user?.id)
+  const firstMonth = !authLoading && (!user || firstMonthEligible === true)
   useEffect(() => {
     if (!hasCredits() || authLoading) return
     return whenActivated(() => {
@@ -320,6 +325,7 @@ function PricingPlans({
               unpricedNote={unpricedNote}
               featureText={featureText}
               signedIn={signedIn}
+              firstMonth={firstMonth}
               currentPlanName={currentPlanName}
               currentTierId={currentTierId}
               loadingTier={loadingTier}
@@ -335,6 +341,13 @@ function PricingPlans({
               onLoad={handleLoadCredits}
             />
           </PricingEmbed>
+
+          {contactEmail && (
+            <p style={{ textAlign: "center", margin: "44px 0 -32px", fontSize: 13, color: "var(--blg-t2)" }}>
+              {t("pricing.contact")}{" "}
+              <a dir="ltr" href={`mailto:${contactEmail}`} style={{ color: "var(--blg-t1)", textDecoration: "underline" }}>{contactEmail}</a>
+            </p>
+          )}
 
           {/* Legal links */}
           <div

@@ -21,6 +21,7 @@ vi.mock("@/ee/hooks/queries/use-billing-queries", async () => {
   const { ANSWERED } = await import("./pricing-page.fixture")
   return {
     useSubscription: () => ({ data: undefined, isLoading: false }),
+    useFirstMonthEligible: () => ({ data: undefined }),
     useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
     useBillingPlans: () => ({ data: undefined, isPending: false }),
     usePricingPageData: () => ANSWERED,

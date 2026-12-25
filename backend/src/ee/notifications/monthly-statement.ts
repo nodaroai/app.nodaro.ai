@@ -7,6 +7,7 @@ import { sendTransactional, type LoopsDataVariables } from "../lib/loops-client.
 import { getStripe } from "../billing/stripe-client.js"
 import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
 import { invoiceDocument, receiptDocument, type PurchaseRow } from "../billing/billing-documents.js"
+import { LOAD_CURRENCY, loadMoney } from "../billing/load-rate.js"
 import { israelParts } from "./israel-time.js"
 import { readNotifyState, writeNotifyState } from "./notify-config.js"
 import { isStandbySender } from "./founder-notify.js"
@@ -105,8 +106,8 @@ export function monthLabel(monthKey: string): string {
 }
 
 const n = (value: number) => value.toLocaleString("en")
-/** `$12.50`; a refund larger than the month's payments reads `-$12.50`. */
-const usd = (value: number) => `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(2)}`
+/** `$12.50`, in the deployment's own currency; a refund larger than the month's payments reads `-$12.50`. */
+const charged = (value: number) => loadMoney(value, "always")
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).format(amount)
 const day = (iso: string) => new Date(iso).toLocaleString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
 const paidRow = (row: PaymentRow) => row.status === null || row.status === undefined || row.status === "completed"
@@ -138,7 +139,7 @@ export function statementDocuments(invoices: readonly Stripe.Invoice[], rows: re
   }
   for (const row of rows) {
     if (row.type !== "topup" || !paidRow(row) || !inMonth(row.created_at, from, to)) continue
-    const doc = receiptDocument(row, "USD")
+    const doc = receiptDocument(row, LOAD_CURRENCY)
     const credits = doc.credits === null ? "" : `${n(doc.credits)} credits · `
     docs.push({ kind: "receipt", title: `Receipt · ${credits}${money(doc.amount.amount, doc.amount.currency)} · ${day(row.created_at)}`, url: doc.url, at: row.created_at })
   }
@@ -176,7 +177,7 @@ export function statementVariables(recipient: StatementRecipient, monthKey: stri
     name: recipient.full_name?.trim() || recipient.email.split("@")[0] || "there",
     month: monthLabel(monthKey),
     // What was paid, less what Stripe gave back, in the month.
-    paidUsd: usd(paidUsd - refundsUsd),
+    paidUsd: charged(paidUsd - refundsUsd),
     documents: documentsPhrase(docs),
     documentTitle: primary?.title ?? "Your payment",
     documentLabel: linked ? (linked.kind === "invoice" ? "Download the invoice (PDF)" : "View the receipt") : "Open billing",

@@ -11,7 +11,6 @@ import {
   freeFeatureLines,
   monthsFreeOnEveryPlan,
   planFeatureLines,
-  priceText,
   storageText,
   type PlanFigures,
 } from "../pricing-figures"
@@ -60,7 +59,7 @@ const plan = (over: Partial<PlanFigures>): PlanFigures => ({
   id: "p",
   name: "P",
   credits: 1000,
-  monthly: { price: 10, struck: null, priceId: "m" },
+  monthly: { price: 10, struck: null, priceId: "m", firstMonth: null },
   yearly: { price: 96, perMonth: 8, struck: 10, priceId: "y", savesPerYear: 24 },
   includes: { watermark: false, privateCreations: true, allModels: true, videoSecondsLimit: null, parallelRuns: 4, storageBytes: GB },
   ...over,
@@ -104,7 +103,18 @@ describe("the pricing page's answer, as the page shows it", () => {
       ...PRICING_PAGE,
       plans: [{ ...PRICING_PAGE.plans[0]!, monthly: { price: 12, priceId: "m", struck: { price: 10, source: "admin" as const, label: { default: "", byLocale: {} } } } }],
     }
-    expect(figuresFromPricingPage(page).plans[0]!.monthly).toEqual({ price: 12, struck: null, priceId: "m" })
+    expect(figuresFromPricingPage(page).plans[0]!.monthly).toEqual({ price: 12, struck: null, priceId: "m", firstMonth: null })
+  })
+
+  it("keeps the currency, and a plan's first-month price", () => {
+    const page = {
+      ...PRICING_PAGE,
+      currency: "ILS",
+      plans: [{ ...PRICING_PAGE.plans[0]!, monthly: { price: 218, priceId: "m", struck: null, firstMonth: { price: 174, offerId: "c" } } }],
+    }
+    const read = figuresFromPricingPage(page)
+    expect(read.currency).toBe("ILS")
+    expect(read.plans[0]!.monthly).toEqual({ price: 218, struck: null, priceId: "m", firstMonth: 174 })
   })
 
   it("has no custom amount where its line has no point", () => {
@@ -248,12 +258,6 @@ describe("how figures are written", () => {
     expect(storageText(10 * GB)).toBe("10 GB")
     expect(storageText(1.5 * GB)).toBe("1.5 GB")
     expect(storageText(2048 * GB)).toBe("2 TB")
-  })
-
-  it("writes a whole price with no cents, another to the cent", () => {
-    expect(priceText(49)).toBe("49")
-    expect(priceText(1308)).toBe("1,308")
-    expect(priceText(10.5)).toBe("10.50")
   })
 
   it("picks the second pack at first, else the only one", () => {

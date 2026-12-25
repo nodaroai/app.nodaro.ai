@@ -16,10 +16,16 @@
  * Two curves, switched with the plans: the new one (packs of $25, $75 and
  * $150) applies once the Stripe catalogue names the Starter plan. A checkout
  * opened before that is granted what it was quoted (`creditsForLoadSession`).
+ *
+ * THE CURRENCY. A deployment sells in one currency (`LOAD_CURRENCY`): the
+ * dollar, unless its own Stripe catalogue names another with the packs'
+ * amounts in it. Every `usd` here, and every `amountUsd` / `amount_usd` that
+ * reaches the ledger, is then a whole amount of THAT currency: the anchors, the
+ * minimum and the ceiling move together, so a sum buys the same credits.
  */
 
 import { PACKS_BEFORE_STARTER, packsWith } from "./stripe-catalog.js"
-import { STRIPE_PRODUCTS } from "./stripe-config.js"
+import { PACK_LADDER, SALE_CURRENCY, STRIPE_PRODUCTS } from "./stripe-config.js"
 
 export interface LoadRateAnchor {
   readonly usd: number
@@ -27,22 +33,40 @@ export interface LoadRateAnchor {
 }
 
 /** Ascending anchors — each is the grant of a pack in TOP_UPS (test-pinned). */
-export const LOAD_RATE_ANCHORS: readonly LoadRateAnchor[] = packsWith(STRIPE_PRODUCTS)
+export const LOAD_RATE_ANCHORS: readonly LoadRateAnchor[] = PACK_LADDER
 
-export const MIN_LOAD_USD = 5
-export const MAX_LOAD_USD = 1000
+/** What one dollar of the platform's own ladder is in this deployment's: 1, unless it sells in another currency. */
+const PER_DOLLAR = LOAD_RATE_ANCHORS[LOAD_RATE_ANCHORS.length - 1]!.usd / packsWith(STRIPE_PRODUCTS).at(-1)!.usd
+
+/** The platform's own bounds, in dollars. */
+const DOLLAR_BOUNDS = [5, 1000] as const
+
+export const MIN_LOAD_USD = Math.ceil(DOLLAR_BOUNDS[0] * PER_DOLLAR)
+export const MAX_LOAD_USD = Math.floor(DOLLAR_BOUNDS[1] * PER_DOLLAR)
 
 /** The Stripe currency a load is charged in — the checkout's `price_data.currency`. */
-export const LOAD_CURRENCY = "usd"
+export const LOAD_CURRENCY = SALE_CURRENCY
+
+/** An amount in that currency for an English sentence: "$25", "$12.50", "₪93". */
+export function loadMoney(amount: number, decimals: "auto" | "always" = "auto"): string {
+  const digits = decimals === "always" || !Number.isInteger(amount) ? 2 : 0
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: LOAD_CURRENCY, minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(amount)
+}
+
+/** What an amount to load must be, for a refusal. */
+export const loadAmountRule = (min: number): string =>
+  LOAD_CURRENCY === "usd"
+    ? `amountUsd must be a whole dollar amount between ${min} and ${MAX_LOAD_USD}`
+    : `amountUsd must be a whole amount in ${LOAD_CURRENCY.toUpperCase()} between ${min} and ${MAX_LOAD_USD}`
 
 /** The credits these anchors give an amount: between them a straight line, outside them the nearest one's rate. */
-function creditsOn(anchors: readonly LoadRateAnchor[], amountUsd: number): number {
+function creditsOn(anchors: readonly LoadRateAnchor[], amountUsd: number, min = MIN_LOAD_USD, max = MAX_LOAD_USD): number {
   if (!Number.isInteger(amountUsd)) {
-    throw new Error(`Load amount must be a whole dollar figure, got ${amountUsd}`)
+    throw new Error(`Load amount must be a whole figure, got ${amountUsd}`)
   }
-  if (amountUsd < MIN_LOAD_USD || amountUsd > MAX_LOAD_USD) {
+  if (amountUsd < min || amountUsd > max) {
     throw new Error(
-      `Load amount out of bounds: $${amountUsd} (allowed $${MIN_LOAD_USD}-$${MAX_LOAD_USD})`
+      `Load amount out of bounds: ${loadMoney(amountUsd)} (allowed ${loadMoney(min)}-${loadMoney(max)})`
     )
   }
 
@@ -65,7 +89,7 @@ function creditsOn(anchors: readonly LoadRateAnchor[], amountUsd: number): numbe
     }
   }
   // Unreachable by construction (anchors are contiguous) — defensive.
-  throw new Error(`No anchor segment for $${amountUsd}`)
+  throw new Error(`No anchor segment for ${loadMoney(amountUsd)}`)
 }
 
 /**
@@ -91,4 +115,27 @@ export const LOAD_RATE_METADATA: Readonly<Record<string, string>> = STRIPE_PRODU
  */
 export function creditsForLoadSession(amountUsd: number, metadata: Readonly<Record<string, string>> | null | undefined): number {
   return creditsOn(metadata?.loadRate === undefined ? PACKS_BEFORE_STARTER : LOAD_RATE_ANCHORS, amountUsd)
+}
+
+/** A payment in a currency this server does not sell in: its credits cannot be told from its amount. */
+export class LoadCurrencyError extends Error {
+  constructor(paid: string) {
+    super(`paid in ${paid}, and this server sells in ${LOAD_CURRENCY}`)
+    this.name = "LoadCurrencyError"
+  }
+}
+
+/**
+ * Credits for a payment that names only an amount (a load, an auto-recharge),
+ * by the currency Stripe says was PAID, never the one this server sells in: a
+ * payment page stays open for a day and can be paid after the currency was
+ * changed. Dollars paid where another currency is sold now are granted on the
+ * platform's own dollar ladder, which is what that page quoted. Any other
+ * mismatch throws: granting it on the wrong ladder would be a guess.
+ */
+export function creditsForPaid(amount: number, paidIn: string | null | undefined, metadata: Readonly<Record<string, string>> | null | undefined): number {
+  const paid = paidIn?.toLowerCase() ?? LOAD_CURRENCY
+  if (paid === LOAD_CURRENCY) return creditsForLoadSession(amount, metadata)
+  if (paid !== "usd") throw new LoadCurrencyError(paid)
+  return creditsOn(metadata?.loadRate === undefined ? PACKS_BEFORE_STARTER : packsWith(STRIPE_PRODUCTS), amount, ...DOLLAR_BOUNDS)
 }

@@ -54,8 +54,18 @@ vi.mock("@/ee/billing/stripe-client.js", () => ({
   getStripe: () => mockStripe,
 }))
 
+const sale = vi.hoisted(() => ({ loads: vi.fn(async () => "sells"), plan: vi.fn(async () => "sells") }))
+vi.mock("@/ee/billing/sale-check.js", async (original) => ({
+  ...(await original<typeof import("@/ee/billing/sale-check.js")>()),
+  loadsSellable: sale.loads,
+  planPriceSellable: sale.plan,
+}))
+
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  SELLS_OWN_CATALOG: false,
   FIRST_MONTH_COUPONS: {},
+  SALE_CURRENCY: "usd",
+  PACK_LADDER: [{ usd: 10, credits: 3300 }, { usd: 25, credits: 8500 }, { usd: 50, credits: 17500 }, { usd: 100, credits: 36000 }],
   STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: {
     "pri_basic": { plan: "basic", interval: "monthly" },
@@ -982,6 +992,17 @@ describe("returnPath on the Stripe hand-offs", () => {
         cancel_url: "https://tools.example.com/billing?checkout=cancelled",
       }),
     )
+  })
+
+  it.each([
+    ["/v1/billing/create-load-session", { amountUsd: 25 }, "loads"],
+    ["/v1/billing/create-checkout-session", { priceId: "pri_pro", mode: "subscription" }, "plan"],
+    ["/v1/billing/change-plan", { newPriceId: "pri_pro" }, "plan"],
+  ] as const)("%s sells nothing whose Stripe price is not what this server charges", async (url, body, check) => {
+    sale[check].mockResolvedValueOnce("differs")
+    const res = await app.inject({ method: "POST", url, payload: { userId: "user-123", ...body } })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: "This purchase is not available right now. Please contact support." })
   })
 
   it("the portal refuses a bad returnPath instead of ignoring it", async () => {

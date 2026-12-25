@@ -43,6 +43,7 @@ export {
   isSsoOnly,
   surfaceRequiresSignIn,
   isBrandLogoRef,
+  isContactEmail,
   isToolAppId,
   isSameSitePath,
   isHttpsOrigin,

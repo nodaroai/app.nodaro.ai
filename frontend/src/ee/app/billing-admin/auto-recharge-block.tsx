@@ -157,7 +157,7 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
                 {t("billingAdmin.cardQuote", { credits: quote.toLocaleString() })}
               </span>
             )}
-            {parsedAmount !== null && <SalesTaxNote tax={plans?.tax} price={parsedAmount} className="text-sm text-muted-foreground" />}
+            {parsedAmount !== null && <SalesTaxNote tax={plans?.tax} currency={plans?.topUpRange.currency ?? "USD"} price={parsedAmount} className="text-sm text-muted-foreground" />}
           </div>
 
           {/* Separately labelled facts, never one sentence: they invert around

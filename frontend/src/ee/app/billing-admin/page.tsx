@@ -424,7 +424,7 @@ function CardBlock({ overview }: { overview: DeploymentBillingOverview }) {
             {t("billingAdmin.cardQuote", { credits: formatNumber(quote) })}
           </span>
         )}
-        {quote !== null && parsed !== null && <SalesTaxNote tax={plans?.tax} price={parsed} className="text-sm text-muted-foreground" />}
+        {quote !== null && parsed !== null && <SalesTaxNote tax={plans?.tax} currency={plans?.topUpRange.currency ?? "USD"} price={parsed} className="text-sm text-muted-foreground" />}
       </div>
       {terms && (
         <p className="mt-2 text-xs text-muted-foreground">
