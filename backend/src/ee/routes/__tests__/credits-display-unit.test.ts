@@ -49,7 +49,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
 })
 
 const FIXED_ID = "nano-banana"
-const REFUSED = "seedance-2-0-extend:8s:720p"
+const REFUSED = "seedance-2:8s:720p"
 vi.mock("@/ee/billing/credits.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../billing/credits.js")>()
   return {

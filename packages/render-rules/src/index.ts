@@ -1289,7 +1289,7 @@ export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITH
 export { retiredEditImageNodeType } from "./retired-edit-image"
 export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, offersAutoLengthGeneration, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
 export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoModelOfExtend, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
-export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
+export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesExtend, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
   ROUTE_CHOICE_FIELD_SETTINGS,

@@ -278,7 +278,9 @@ clip to edit declares nothing, so that run is the route's like any generation,
 and the workflow estimates ask admission's own gate of the input the run will
 write. HappyWan and HappyWan Prime name `reference` and Extend Video's
 `extend`, never `edit`, so an edit on either runs on the default provider
-while their generations and extensions route (decided 2026-12-10).
+while their generations and extensions route (decided 2026-12-10). Muse
+Video 2.0 names `reference` alone, so its Extend Video run, which declares
+`extend`, stays on the default provider (decided 2026-12-20).
 
 A deployment can switch the route on for such an edit, per environment. An
 entry names the types its route takes only where a switch says so apart
@@ -294,6 +296,19 @@ editor's own quote, told the switches that are on by `models.routeTaskTypes`
 of `GET /v1/surface/availability`; the routed send asks it once more just
 before it goes out, and a run switched off since its admission goes to the
 default provider (one priced on the route fails, its credits returned).
+
+An entry's `extend` price head is what puts its model's Extend Video runs on
+the route at all (`routeTakesExtend`, decided 2026-12-24). A routable model
+whose entry lists none (Seedance 2.0, Kling 4.0, Muse Video 2.0, Gemini Omni
+Flash 1.2) has its extensions on the default provider whatever its saved
+routing says, a per-service Extend choice included: no routed id prices them,
+so admission, the listings (`GET /v1/credits/model-cost(s)`, `/v1/models`,
+MCP `list_models`) and the estimates price them at the default price and
+never refuse them for the route, and the default send's check does not ask
+the route about an Extend Video job's send of the model, so an exclusive
+routing of the model no longer stops it. The model's generations route as
+before. A guard test holds every tail recipe on a routable model to one of
+the two states: its own `extend` head on that model, or none.
 
 A followed extend also stores its provider task (decided 2026-12-10), where
 the deployment setting `EXTEND_VIDEO_STORES_TASK` is on (off by default: the

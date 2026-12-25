@@ -109,6 +109,30 @@ for it. Unlike a request the route declines, it is not refused (decided
 2026-12-19). HappyWan's edit, where its switch is off here, is handled the
 same way.
 
+## Extend Video runs that stay on the default provider
+
+The alternate route takes an **Extend Video** run only for a model whose
+extensions it prices: today Seedance 2.5, Seedance 2.5 Flash, HappyWan and
+HappyWan Prime (Seedance 2.6 Flash is served only through the alternate
+route). Every other model's extension runs on its default provider, whatever
+is saved for the model, Extend choice included (decided 2026-12-24):
+**Seedance 2.0** (`seedance-2-0-extend`), **Kling 4.0** (`kling-4-extend`),
+**Muse Video 2.0** (`muse-video-2-extend`, decided 2026-12-20) and
+**Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2-extend`). Such a run is
+priced, held and charged at its default price, and is never refused or
+stopped for the route: with the model routed only to the alternate route, it
+is still sent to the default provider. Where that provider cannot serve it,
+the run fails there and its credits are returned in full; to refuse such runs
+before any credits are held, an admin switches that extend model off for the
+deployment. The Run button, run estimates, `/v1/quote`,
+`GET /v1/credits/model-cost`, `POST /v1/credits/model-costs`, `GET /v1/models`
+and MCP `list_models` show that price (see the
+[Seedance 2.0](../nodes/ai-video/extend-video.md#seedance-20-extend-credits) and
+[Kling 4](../nodes/ai-video/extend-video.md#kling-4-extend-credits) extend
+credits). Choosing
+the alternate route for such a model's Extend service changes nothing; the
+model's own generations follow the saved choice as before.
+
 ## Muse Video 2.0 on the alternate route
 
 The alternate route takes Muse Video 2.0 the way its own supplier does, and

@@ -36,7 +36,10 @@ export const num = (v: unknown): number | undefined => {
  * The Extend Video providers whose run a route may take: the tail recipes
  * generated on a routable model (Seedance's, and HappyWan's since
  * 2026-12-10), each listed as an `extend` price head of its model
- * (`ROUTABLE_VIDEO_MODELS`, @nodaro/render-rules).
+ * (`ROUTABLE_VIDEO_MODELS`, @nodaro/render-rules). A tail recipe whose
+ * model lists no `extend` head (Seedance 2.0's `seedance-2-0-extend`, Kling
+ * 4.0's; `routeTakesExtend`, decided 2026-12-24) runs on the default provider
+ * whatever the routing says, so no admission read reaches it here.
  */
 export type RoutableExtendProvider = SeedanceExtendProvider | HappyWanExtendProvider
 
