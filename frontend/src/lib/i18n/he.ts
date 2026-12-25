@@ -5863,6 +5863,10 @@ export const he: ChromeDict = {
   // Inline descriptions
   "vidcfg.durationAutoFromClip": "המשך נקבע אוטומטית מהקליפ המקורי.",
   "vidcfg.drivingAudioLength": "אורך הקליפ כאורך האודיו שלו: {min}–{max} שניות (לכל היותר {short} שניות ב־1440p או ב־48 / 50 fps). בלי פריים פתיחה הוא 16:9.",
+  "vidcfg.retiredModelRunsAs": "{retired} הוצא משימוש. במקומו רץ {runsAs}, במחיר של {runsAs}.",
+  "vidcfg.retiredModelNoteClose": "סגירת ההערה",
+  "vidcfg.retiredVeoExtendFast": "VEO Extend מהיר",
+  "vidcfg.retiredVeoExtendQuality": "VEO Extend איכות",
   "vidcfg.durationAuto": "אוטומטי",
   "vidcfg.durationAutoHint": "אוטומטי: המודל בוחר את האורך (בעריכת סרטון רפרנס, אורך הקליפ המקורי). הקרדיטים משוריינים לפי הקליפ הארוך ביותר (בעריכת סרטון רפרנס: לפי אורך סרטון הרפרנס הארוך ביותר, מעוגל כלפי מעלה, ועוד שנייה), וההפרש מוחזר לפי האורך שנמסר בפועל.",
   "vidcfg.wan3Note": "המחיר נקבע לפי האורך והרזולוציה; כפתור ההרצה מציג את המחיר של האורך שבחרתם. אודיו סביבתי נוצר יחד עם הקליפ. \"אדפטיבי\" מתאים את היחס לקלט המחובר; טקסט־לווידאו בלבד מרונדר ב־16:9 אלא אם נבחר יחס מפורש.",

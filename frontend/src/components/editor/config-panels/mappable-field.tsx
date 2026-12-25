@@ -36,6 +36,7 @@ export const MappableField = memo(function MappableField({
   providerCategory,
   labelAction,
   wiredHandleId,
+  note,
   children,
 }: {
   readonly field: string
@@ -49,6 +50,10 @@ export const MappableField = memo(function MappableField({
    *  it sets the field at run time and wins over the source menu, so while it
    *  is wired the field shows that source, read-only, and the menu is hidden. */
   readonly wiredHandleId?: string
+  /** A note under the field about the value its own control holds (the model a
+   *  retired one runs as). While a source sets the field, that value is not
+   *  what runs, so the note goes with the control. */
+  readonly note?: React.ReactNode
   readonly children: React.ReactNode
 }) {
   const t = useT()
@@ -68,7 +73,7 @@ export const MappableField = memo(function MappableField({
   const mappedValue = settingsWire ? settingsWire.value : mappedSource?.value
   const isMapped = !!mappedSource || !!settingsWire
 
-  return (
+  const card = (
     <div className="rounded-xl border border-gray-200 dark:border-[#2D2D2D] bg-white dark:bg-[#1E1E1E] p-3 shadow-sm">
       <div className="flex items-center justify-between gap-2 mb-1.5 min-h-[22px]">
         <div className="flex items-center gap-1.5">
@@ -131,5 +136,11 @@ export const MappableField = memo(function MappableField({
         </MappableFieldCtx.Provider>
       )}
     </div>
+  )
+  return (
+    <>
+      {card}
+      {!isMapped && note}
+    </>
   )
 })

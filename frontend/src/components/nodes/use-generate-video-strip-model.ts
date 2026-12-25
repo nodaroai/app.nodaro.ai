@@ -12,6 +12,7 @@ import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countRefModalityEdges } from "@nodaro/shared/workflow"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
+import { withPickedChoice } from "@/lib/retired-choices"
 import { getModel, isAutoVideoDuration, pictureOnlyAspectRatioAt, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
 import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -41,7 +42,8 @@ import { seedanceClipKept } from "@/lib/seedance-task-type"
  * config panel's own fail-safe snap (`generateVideoProviderSnap` — one function
  * for both surfaces). The panel's effect runs only while the panel is mounted,
  * so a switch made from the strip alone used to leave e.g. Seedance's "480p" on
- * a MiniMax H3 node (which renders 2K).
+ * a MiniMax H3 node (which renders 2K). A pick, the running model again
+ * included, forgets the retired model the node was saved on (`withPickedChoice`).
  */
 export function generateVideoModelSwitchPatch(
   data: Record<string, unknown>,
@@ -49,7 +51,7 @@ export function generateVideoModelSwitchPatch(
   limits: FreeVideoLimits | null = null,
 ): Record<string, unknown> {
   // The person's own switch: a saved value the new model is not offered right now moves to the nearest offered one.
-  return { provider, ...generateVideoProviderSnap(data, provider, limits, { switched: true }) }
+  return withPickedChoice(data, "provider", { provider, ...generateVideoProviderSnap(data, provider, limits, { switched: true }) })
 }
 
 export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNodeData) {

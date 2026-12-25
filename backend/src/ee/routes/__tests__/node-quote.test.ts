@@ -90,9 +90,23 @@ vi.mock("../../../lib/supabase.js", () => ({
 }))
 
 const reserveSpy = vi.fn((..._args: unknown[]) => Promise.resolve({ usageLogId: "log-1", creditsReserved: 1, watermark: false }))
+// A replay of the same request (the insert found the job its idempotency key already made), armed for one case.
+const replay = vi.hoisted(() => ({ armed: false }))
+vi.mock("../../../lib/insert-job.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/insert-job.js")>()
+  return {
+    ...actual,
+    insertJobIdempotent: vi.fn(async (...args: Parameters<typeof actual.insertJobIdempotent>) => {
+      if (replay.armed) return { row: { id: "job-0", input_data: {} }, created: false } as never
+      return actual.insertJobIdempotent(...args)
+    }),
+  }
+})
 vi.mock("../../../lib/queue.js", () => ({
   videoQueue: { add: vi.fn(() => Promise.resolve({ id: "queue-1" })) },
 }))
+// The VEO Extend run checks its source task is not another account's (a jobs lookup this file's stub does not answer).
+vi.mock("../../../lib/kie-task-ownership.js", () => ({ kieTaskOwnedByAnother: vi.fn(async () => false) }))
 // A refusal by the model's selected route, armed for one case: the quote's
 // consult and the run's admission both refuse; otherwise both pass through.
 const routeRefusal = vi.hoisted(() => ({ armed: null as null | (() => Error) }))
@@ -150,7 +164,7 @@ afterEach(async () => {
   }
 })
 
-async function buildApp(): Promise<FastifyInstance> {
+async function buildApp(opts: { readonly withoutRetiredHook?: boolean; readonly withExtend?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify()
   const entry: BuiltApp = { app, inFlight: new Set(), finished: false }
   built.push(entry)
@@ -171,11 +185,15 @@ async function buildApp(): Promise<FastifyInstance> {
   const { registerNodeQuote } = await import("../node-quote.js")
   // The app-wide hook (app.ts) a run route's body passes through: a retired video model runs as the model it became.
   const { registerRetiredVideoProviderHook } = await import("../../../middleware/retired-video-provider.js")
-  registerRetiredVideoProviderHook(app)
+  if (!opts.withoutRetiredHook) registerRetiredVideoProviderHook(app)
   await (await import("../../../routes/still-to-video.js")).stillToVideoRoutes(app)
   await textToVideoRoutes(app)
   await generateVideoRoutes(app)
   await videoToVideoRoutes(app)
+  if (opts.withExtend) {
+    const { extendVideoRoutes } = await import("../../../routes/extend-video.js")
+    await extendVideoRoutes(app)
+  }
   registerNodeQuote(app)
   return app
 }
@@ -183,7 +201,9 @@ async function buildApp(): Promise<FastifyInstance> {
 /** BASE credits marked up 10%, the platform's integer rounding. */
 const mk = (base: number) => Math.ceil((base * 110) / 100)
 
-interface Quote { identifier: string; reserve: number; expected?: number; adjustments: { code: string }[]; warnings: { code: string }[] }
+interface Quote { identifier: string; reserve: number; expected?: number; adjustments: { code: string; message: string }[]; warnings: { code: string; message: string }[] }
+/** A run route's answer, as far as these cases read it. */
+interface RunAnswer { jobId: string; adjustments?: { field: string; from: string; to?: string; reason: string }[]; warnings?: { code: string; message: string }[] }
 
 /** Quote the body, then run it; returns the quote and what the run reserved. */
 async function quoteThenRun(type: string, params: Record<string, unknown>) {
@@ -201,8 +221,9 @@ async function quoteThenRun(type: string, params: Record<string, unknown>) {
   // the same charged lookup `reserveCredits` falls back to.
   const { getModelCreditCostFromDB } = await import("../../billing/credits.js")
   const reserved = options?.creditOverride ?? (await getModelCreditCostFromDB(identifier)).creditCost
+  const answer = run.json() as RunAnswer
   await app.close()
-  return { quote, identifier, reserved }
+  return { quote, identifier, reserved, answer }
 }
 
 const CLIP = "https://cdn.example.com/clip.mp4"
@@ -290,6 +311,121 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
       expect(identifier).toMatch(new RegExp(`^${runsAs.replace(/[.]/g, "\\.")}(:|$)`))
     },
   )
+
+  // Both answers say it: the quote first among its adjustments, the run as a correction of
+  // `provider` (and, on /v1/generate-video, in `warnings` too) — the same sentence.
+  it.each(["text-to-video", "generate-video"])("a %s body naming veo3.1 is told it runs as VEO 3.1 Lite, in the quote and in the run's answer", async (type) => {
+    const sentence = "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."
+    const body = type === "generate-video"
+      ? { prompt: "she turns to camera", provider: "veo3.1", imageUrl: "https://cdn.example.com/start.png", duration: 6 }
+      : { prompt: "a quiet street at dawn", provider: "veo3.1" }
+    const { quote, answer } = await quoteThenRun(type, body)
+    expect(quote.adjustments[0]).toEqual({ code: "model_retired", message: sentence })
+    expect(answer.adjustments?.[0]).toEqual({ field: "provider", from: "veo3.1", to: "veo3_lite", reason: sentence })
+    expect(answer.adjustments?.filter((a) => a.field === "provider")).toHaveLength(1)
+    if (type === "generate-video") {
+      expect(answer.warnings?.[0]).toEqual({ code: "model_retired", message: sentence })
+      expect(answer.warnings?.filter((w) => w.code === "model_retired")).toHaveLength(1)
+    } else {
+      expect(answer.warnings).toBeUndefined()
+    }
+  })
+
+  // A replay of the same request answers the job that exists; a retired model the request
+  // named is told there too (the job ran the model it became).
+  it.each(["text-to-video", "generate-video"])("a replay of a %s body naming veo3.1 is told too; one naming a live model answers as before", async (type) => {
+    const sentence = "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."
+    const body = (provider: string) => type === "generate-video"
+      ? { prompt: "she turns to camera", provider, imageUrl: "https://cdn.example.com/start.png", duration: 6 }
+      : { prompt: "a quiet street at dawn", provider }
+    replay.armed = true
+    try {
+      const app = await buildApp()
+      const told = await app.inject({ method: "POST", url: `/v1/${type}`, payload: body("veo3.1") })
+      expect(told.statusCode, told.body).toBe(200)
+      expect(told.headers["x-dedup-hit"]).toBe("1")
+      expect(told.json()).toEqual({
+        jobId: "job-0",
+        deduped: true,
+        adjustments: [{ field: "provider", from: "veo3.1", to: "veo3_lite", reason: sentence }],
+        ...(type === "generate-video" ? { warnings: [{ code: "model_retired", message: sentence }] } : {}),
+      })
+      const live = await app.inject({ method: "POST", url: `/v1/${type}`, payload: body("veo3_lite") })
+      expect(live.body).toBe(JSON.stringify({ jobId: "job-0", deduped: true }))
+    } finally {
+      replay.armed = false
+    }
+  })
+
+  // A model that is not retired: the run's and the quote's answers are byte for byte the
+  // answers of the same app with no request rewrite at all.
+  it.each(["text-to-video", "generate-video"])("a %s body naming a live model is answered byte for byte as with no rewrite", async (type) => {
+    const body = type === "generate-video"
+      ? { prompt: "she turns to camera", provider: "veo3_lite", imageUrl: "https://cdn.example.com/start.png", duration: 6 }
+      : { prompt: "a quiet street at dawn", provider: "veo3_lite" }
+    const answers = async (app: FastifyInstance) => ({
+      quote: (await app.inject({ method: "POST", url: "/v1/quote", payload: { type, params: body } })).body,
+      run: (await app.inject({ method: "POST", url: `/v1/${type}`, payload: body })).body,
+    })
+    const withHook = await answers(await buildApp())
+    const without = await answers(await buildApp({ withoutRetiredHook: true }))
+    expect(withHook.quote).toBe(without.quote)
+    expect(withHook.run).toBe(without.run)
+    expect(JSON.parse(withHook.run).jobId).toBe("job-1")
+  })
+
+  it.each(["text-to-video", "generate-video"])("a %s body naming a model that is not retired is told nothing of it", async (type) => {
+    const body = type === "generate-video"
+      ? { prompt: "she turns to camera", provider: "veo3_lite", imageUrl: "https://cdn.example.com/start.png", duration: 6 }
+      : { prompt: "a quiet street at dawn", provider: "veo3_lite" }
+    const { quote, answer } = await quoteThenRun(type, body)
+    expect(quote.adjustments.map((a) => a.code)).not.toContain("model_retired")
+    expect(answer.adjustments ?? []).toEqual([])
+    expect((answer.warnings ?? []).map((w) => w.code)).not.toContain("model_retired")
+  })
+
+  // VEO Extend runs every tier as Lite, at its one price: a body naming a retired tier is
+  // told so first in the quote and as a correction of `model` in the run's answer, the
+  // same sentence; Lite or no tier is told nothing. Quoted and reserved on the one row.
+  it.each([
+    ["fast", "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price."],
+    ["quality", "VEO Extend Quality is retired. It runs as VEO Extend, at VEO Extend's price."],
+    [" Quality ", "VEO Extend Quality is retired. It runs as VEO Extend, at VEO Extend's price."],
+  ])("an extend-video body naming VEO Extend's retired tier %j is told it runs as VEO Extend, in the quote and in the run's answer", async (model, sentence) => {
+    const app = await buildApp({ withExtend: true })
+    const body = { provider: "veo-extend", taskId: "veo-task-1", prompt: "keep walking", model }
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "extend-video", params: body } })
+    expect(q.statusCode, q.body).toBe(200)
+    const quote = (q.json() as { data: Quote }).data
+    expect(quote.identifier).toBe("veo-extend")
+    expect(quote.adjustments).toEqual([{ code: "model_retired", message: sentence }])
+    const run = await app.inject({ method: "POST", url: "/v1/extend-video", payload: body })
+    expect(run.statusCode, run.body).toBe(200)
+    expect(run.json()).toEqual({ jobId: "job-1", adjustments: [{ field: "model", from: model, to: "lite", reason: sentence }] })
+    const [, , identifier] = reserveSpy.mock.calls[0]! as [string, string, string]
+    expect(identifier).toBe("veo-extend")
+    const { getModelCreditCostFromDB } = await import("../../billing/credits.js")
+    expect(quote.reserve).toBe((await getModelCreditCostFromDB(identifier)).creditCost)
+  })
+
+  it.each([undefined, "lite", "LITE", ""])("an extend-video body on VEO Extend's tier %j is told nothing of a retired tier", async (model) => {
+    const app = await buildApp({ withExtend: true })
+    const body = { provider: "veo-extend", taskId: "veo-task-1", prompt: "keep walking", ...(model === undefined ? {} : { model }) }
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "extend-video", params: body } })
+    expect(q.statusCode, q.body).toBe(200)
+    expect((q.json() as { data: Quote }).data.adjustments.map((a) => a.code)).not.toContain("model_retired")
+    const run = await app.inject({ method: "POST", url: "/v1/extend-video", payload: body })
+    expect(run.statusCode, run.body).toBe(200)
+    expect(run.body).toBe(JSON.stringify({ jobId: "job-1" }))
+  })
+
+  it("a retired model named outside the run's body (beside `params`) is not said by the quote", async () => {
+    const app = await buildApp({ withExtend: true })
+    const params = { provider: "veo-extend", taskId: "veo-task-1", prompt: "keep walking" }
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "extend-video", params, provider: "veo3.1" } })
+    expect(q.statusCode, q.body).toBe(200)
+    expect((q.json() as { data: Quote }).data.adjustments.map((a) => a.code)).not.toContain("model_retired")
+  })
 
   it("generate-video with a reference video", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("generate-video", {

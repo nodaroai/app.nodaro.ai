@@ -6546,6 +6546,12 @@ export const MODEL_INPUT_ADJUSTMENT_FIELDS = [
   "fps",
   // A video model's HDR setting (catalog `hdr`, Kling 4.0).
   "dynamicRange",
+  // A retired video model id, run as the model it became (`RETIRED_VIDEO_PROVIDERS`,
+  // the notice in retired-model-notice.ts): `from` the id named, `to` the id that runs.
+  "provider",
+  // A retired VEO Extend tier, run as Lite (`RETIRED_VEO_EXTEND_TIERS`, the notice in
+  // retired-model-notice.ts): `from` the tier named, as sent, `to` the tier that runs (`lite`).
+  "model",
 ] as const
 export type ModelInputAdjustmentField = (typeof MODEL_INPUT_ADJUSTMENT_FIELDS)[number]
 

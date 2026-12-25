@@ -10,6 +10,7 @@ import { getNodeLabel, getNodeResult } from "@/lib/presentation-utils"
 import { isMultiColumnList } from "@/lib/list-loop-migration"
 import { isVideoLinkInputReady, videoLinkInputNeed, videoLinkInputValues } from "@/lib/video-link-input"
 import { isVideoLinkRightsTicked } from "@/lib/video-link-rights"
+import { RETIRED_CHOICES_KEY } from "@/lib/retired-choices"
 
 /** Resolve input items from settings — prefer inputItems, fallback to migrated inputOrder */
 export function resolveInputItems(settings: PresentationSettings): PresentationItem[] | null {
@@ -248,9 +249,17 @@ export function areAllInputsFilled(
  * such lever for, Draft turned off) becomes `null`, which JSON carries and the server's merge reads as "clear the
  * field" (`mergeNodeInputOverrides` drops the key). Left `undefined`, the value vanished from the request and the
  * run kept the publisher's saved value.
+ *
+ * The node's memory of a retired model it was saved on (`RETIRED_CHOICES_KEY`, lib/retired-choices.ts) is left
+ * out: a card's pick forgets it, which is the editor's display memory and nothing a run reads, so it never becomes
+ * a run's input (stored with the run as noise). The editor's own Present tab writes the patch to the saved node
+ * without this, so a pick there still forgets it.
  */
 export function patchAsRunValues(patch: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(patch)) out[key] = value === undefined ? null : value
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === RETIRED_CHOICES_KEY) continue
+    out[key] = value === undefined ? null : value
+  }
   return out
 }

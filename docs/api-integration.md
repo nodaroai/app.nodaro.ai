@@ -1248,6 +1248,77 @@ existing `warnings` array (the `reason` prose only, alongside any non-parameter
 warning such as `voice_unsupported_for_provider`). Read `adjustments` when you
 need to know *which* lever moved; the two never disagree.
 
+**A retired model is reported too.** A request whose `provider` names a video
+model the provider has retired (`veo3.1`, VEO 3.1 Fast, and `veo3`, VEO 3.1
+Quality, run as `veo3_lite`; `seedance`, Seedance 1.5 Pro, as
+`seedance-2-mini`; `seedance-2-extend` on `/v1/extend-video` as
+`seedance-2-5-extend`) runs, and is charged, as the model it became, and the
+answer says so as a correction of `provider`, listed first:
+
+```json
+{
+  "jobId": "0f1a…",
+  "adjustments": [
+    {
+      "field": "provider",
+      "from": "veo3.1",
+      "to": "veo3_lite",
+      "reason": "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price."
+    }
+  ]
+}
+```
+
+- `from` is the id you sent and `to` the id that runs and is priced; `reason`
+  names both models by their display names.
+- The routes that run the model `provider` names say it: `/v1/generate-video`,
+  `/v1/text-to-video`, `/v1/extend-video`, `/v1/lip-sync`,
+  `/v1/generate-object-motion` and `/v1/generate-creature-motion`. They say it
+  on every answer that names the job, the replay of a request already
+  answered (`"deduped": true`) included: the job it names runs the model the
+  retired one became.
+- `/v1/generate-video` also lists it in `warnings`, with
+  `code: "model_retired"` and the same sentence as `message`, by the rule above.
+  The others answer it in `adjustments` only (`/v1/extend-video`,
+  `/v1/lip-sync` and the motion routes have no other `adjustments`, so the
+  field is there only when a retired model was named).
+- [`POST /v1/quote`](#run-quotes) says it first among its `adjustments`, as
+  `{ "code": "model_retired", "message": "…" }`.
+- A route that only names a model in `provider` without running it at that
+  model's price (an estimate, a prompt helper, an admin setting) answers as
+  before: the id is still read as the model it runs as, and nothing is added.
+- Nothing else changes: the run is priced and refused exactly as a request
+  naming the model it runs as. A model that is not retired is never reported.
+
+**A retired VEO Extend tier is reported the same way.** VEO Extend
+(`provider: "veo-extend"` on `/v1/extend-video`) has one tier, Lite. A
+request whose `model` names a tier the provider has retired (`fast`, the
+default before, or `quality`, in any letter case) runs, and is charged, as
+Lite, and the answer says so as a correction of `model`:
+
+```json
+{
+  "jobId": "0f1a…",
+  "adjustments": [
+    {
+      "field": "model",
+      "from": "fast",
+      "to": "lite",
+      "reason": "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price."
+    }
+  ]
+}
+```
+
+- `from` is the tier as you sent it and `to` the tier that runs and is
+  priced; `quality` reads "VEO Extend Quality is retired. It runs as VEO
+  Extend, at VEO Extend's price."
+- It is said on every answer that names the job, a replay included, and
+  [`POST /v1/quote`](#run-quotes) says it first among its `adjustments` as
+  `model_retired`, as for a retired model.
+- `lite`, no `model` at all, or a `model` sent with another extend provider
+  (where it names no tier) is never reported.
+
 Three video-specific rules:
 
 - **An off-list value snaps to the NEAREST option, never the cheapest or the
@@ -7326,7 +7397,7 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 | `identifier` | The credit id the run is charged under. |
 | `reserve` | Credits the run holds when it starts. |
 | `expected` | Credits the run should actually cost, when that can be worked out from the measured inputs. A Seedance reference-video run is reserved at its worst case (input seconds plus the longer of the requested length and the longest clip, since Seedance can treat the run as an edit; for an Auto-duration run with every clip measured, input seconds plus the longest clip's length rounded up to a whole second plus one second, unless it declares `referenceTaskType: "reference"`, which is reserved at the model's longest output); `expected` is input plus the length it will most likely render — the source clip's length (`{video:1}`, the first clip) for an Auto-duration run, the requested seconds otherwise. A HappyWan edit, whose length follows its clip, prices its output and its clip on their own rows: `expected` is the charge of a result as long as the clip, its seconds rounded up as the run's charge rounds them (an overhang under a quarter second ignored), plus the clip's seconds rounded up. `expected` is priced from the same prices as `reserve`. Never above `reserve`. |
-| `adjustments` | `{ code, message, credits? }` — why the price is what it is: `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
+| `adjustments` | `{ code, message, credits? }` — why the price is what it is: `model_retired` (the body names a retired video model, or on `extend-video` a retired VEO Extend tier, quoted as what it runs as; listed first, its `message` naming both, e.g. "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." or "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." — see [4d](#on-the-video-routes)), `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
 | `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run). |
 
 Without a `settles_to_actual` warning, `reserve` is what the run is charged when it completes. An invalid body gets the run route's own `400`, a clip the run would refuse gets its `400 video_too_long`, a model this deployment does not offer gets the run's `403 model_not_available`, and a node it does not offer you gets the run's `403 node_not_available`. A video request this deployment cannot run on the chosen model right now (for example a draft that is also an edit) gets the run's `422 route_cannot_take_request`, with a `reason` and a sentence that says why, or `503 route_cannot_take_request` when the model cannot run at all right now (see [Error envelope](#8-error-envelope)). A clip stored on Nodaro (an upload or a generated result) is remembered for 15 minutes once measured, so quoting and then running the same body measures it once. A quote checks the body and the price, not your balance or plan: the run can still answer `402`, and a few checks only the run makes (for example a model that needs a start frame) can still refuse a body that was quoted.

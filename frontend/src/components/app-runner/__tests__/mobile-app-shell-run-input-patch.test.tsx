@@ -4,9 +4,12 @@
  * `patchAsRunValues` — never into the published snapshot or a workflow. Here
  * the correction is the one the availability answer causes: an unset model
  * whose default this deployment withholds moves to the first allowed open one.
+ * A model picked on a card is the run's input too, the model alone: a node
+ * saved on a retired model keeps its memory of it (lib/retired-choices.ts).
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { act, render } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 
@@ -90,5 +93,37 @@ describe("MobileAppShell: a card's correction is the run's input, never the snap
     expect((usePresentationStore.getState().nodes[0]!.data as Record<string, unknown>).provider).toBeUndefined()
     expect((nodes[0]!.data as Record<string, unknown>).provider).toBeUndefined()
     expect(useWorkflowStore.getState().nodes).toBe(workflowNodesBefore)
+  })
+})
+
+describe("MobileAppShell: a model picked on a node that remembers the retired one it was saved on", () => {
+  it("the run hears the model alone, or nothing when it is the one the node runs, and the app keeps its node", async () => {
+    const held = [
+      { id: "g", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Clip", prompt: "a lighthouse", provider: "veo3_lite", __retiredChoices: { provider: "veo3.1" } } },
+    ] as unknown as WorkflowNode[]
+    const presentationSettings = {
+      ...(DEFAULT_PRESENTATION_SETTINGS as PresentationSettings),
+      inputItems: [{ type: "field", id: "f1", nodeId: "g", field: "provider" }],
+    } as PresentationSettings
+    const app = { id: "app", name: "Clip", slug: "clip", snapshotNodes: held, snapshotEdges: [], snapshotSettings: { presentationSettings } }
+    useAppRunnerStore.setState({ slug: "clip", app: app as never, inputValues: {} })
+    usePresentationStore.setState({ nodes: held, edges: [], inputValues: {}, nodeStates: {}, executionStatus: "idle", presentationSettings } as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/app/clip"]}>
+          <MobileAppShell app={app as never} user={{ id: "u1" } as never} runSlots={runSlots as never} cancel={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    const pick = async (label: string) => {
+      await userEvent.click(screen.getByRole("combobox", { name: "Model" }))
+      await userEvent.click((await screen.findAllByRole("option")).find((o) => o.textContent?.startsWith(label))!)
+    }
+    await pick("VEO 3.1 (Lite)")
+    expect(usePresentationStore.getState().inputValues).toEqual({})
+    await pick("Kling 4.0")
+    expect(usePresentationStore.getState().inputValues).toEqual({ g: { provider: "kling-4" } })
+    expect(usePresentationStore.getState().nodes).toBe(held)
   })
 })

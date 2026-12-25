@@ -28,7 +28,8 @@ import { stillToVideoBody, stillToVideoPricing } from "../../routes/still-to-vid
 import { switchXBody, switchXPricing } from "../../routes/switchx.js"
 import { extendVideoBody, extendVideoPricing } from "../../routes/extend-video.js"
 import { lipSyncBody, lipSyncPricing } from "../../routes/lip-sync.js"
-import { withRunningVideoProviderBody } from "../../middleware/retired-video-provider.js"
+import { takeRetiredModelNotices, withRunningVideoProviderBody } from "../../middleware/retired-video-provider.js"
+import { retiredVideoProviderNotice, type RetiredModelNotice } from "@nodaro/shared/models"
 
 const ROUTE = "/v1/quote"
 
@@ -222,6 +223,8 @@ export function registerNodeQuote(app: FastifyInstance): void {
     const running = withRunningVideoProviderBody(callerBodyOf(req, parsed.data.params))
     const params = running.body
     if (running.retired !== undefined) req.retiredVideoProvider = running.retired
+    // The quote says so, as the run's answer will (RetiredModelNotice, @nodaro/shared).
+    const retiredNotice = retiredVideoProviderNotice(running.retired)
     const routePricingOf = req.server.routePricingOf
     const entry = quotableNodeOf(type, routePricingOf)
     if (!entry) {
@@ -251,6 +254,8 @@ export function registerNodeQuote(app: FastifyInstance): void {
     req.priceNotes = EMPTY_PRICE_NOTES
     // A quote stores nothing: a pre-check that copies an input checks it instead.
     req.quoteOnly = true
+    // What the run's pre-checks leave to say is taken after them; nothing said of the quote's own body (outside `params`) is.
+    takeRetiredModelNotices(req)
     for (const precheck of entry.pricing.prechecks) {
       await precheck(req, reply)
       if (reply.sent) return reply
@@ -318,7 +323,9 @@ export function registerNodeQuote(app: FastifyInstance): void {
       const notes = withEntryNotes(req.priceNotes ?? EMPTY_PRICE_NOTES, entry.notes)
       // The default supplier's expected settlement is meaningless on a different route.
       const routeNotes = routed !== null || routedFinalize !== null ? { ...notes, expectedBase: undefined } : notes
-      return { data: await quoteFrom(identifier, reserve, routeNotes, adjustmentsForRun(req.videoNorm?.adjustments ?? [], req.drivingAudio)) }
+      // The retired model the body named, then what the run's own pre-checks left to say (VEO Extend's retired tier).
+      const retired = [...(retiredNotice ? [retiredNotice] : []), ...takeRetiredModelNotices(req)]
+      return { data: await quoteFrom(identifier, reserve, routeNotes, adjustmentsForRun(req.videoNorm?.adjustments ?? [], req.drivingAudio), retired) }
     } catch (err) {
       if (handlePriceNotConfigured(err, reply, ROUTE)) return reply
       throw err
@@ -337,6 +344,7 @@ async function quoteFrom(
   reserve: number,
   notes: PriceNotes,
   normAdjustments: readonly { reason: string }[],
+  retired: readonly RetiredModelNotice[],
 ): Promise<z.infer<typeof quoteResponse>> {
   const expected = notes.expectedBase === undefined
     ? undefined
@@ -351,6 +359,8 @@ async function quoteFrom(
     reserve,
     ...(expected === undefined ? {} : { expected }),
     adjustments: [
+      // A retired model (or VEO Extend tier) the body named: priced as what it runs as, which this says first.
+      ...retired.map((r) => ({ code: r.code, message: r.message })),
       ...normAdjustments.map((a) => ({ code: "params_adjusted", message: a.reason })),
       ...priced,
     ],

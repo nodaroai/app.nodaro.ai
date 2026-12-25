@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
 import { ConfigFieldRenderer } from "../config-field-renderer"
 import { QuickFieldCard } from "../quick-field-card"
-import { getQuickConfigs, type NodeQuickConfigControl } from "@/components/nodes/node-quick-configs"
+import { getQuickConfigs, resolveQuickConfigOptions, type NodeQuickConfigControl } from "@/components/nodes/node-quick-configs"
 
 /**
  * The app card for a field derived from a quick-strip control. It offers the strip's options for the node's
@@ -174,6 +174,38 @@ describe("a cleared lever reaches the run as a clear", () => {
     render(<QuickFieldCard control={c} nodeData={{ provider: null }} onPatch={vi.fn()} />)
     // Unset reads as the model the node runs as (Seedance 2.5 Edit).
     expect(screen.getByRole("combobox", { name: c.ariaLabel })).toHaveTextContent(/seedance 2\.5 edit/i)
+  })
+})
+
+describe("a pick on a strip-derived card forgets the retired model the node was saved on, as the strip's does", () => {
+  // No node type with such a card is saved on a retired model today (those that are declare their model field
+  // themselves: model-card-retired-choice.test.tsx). The rule here is the one a type that joins them gets.
+  const HELD = { provider: "wan", __retiredChoices: { provider: "veo3.1" } }
+
+  it("another model picked, in the pick's own write; the model it runs picked again, in a write of its own", async () => {
+    const onPatch = vi.fn()
+    const c = control("video-to-video", "provider")
+    render(<QuickFieldCard control={c} nodeData={HELD} onPatch={onPatch} />)
+    const label = (value: string) => resolveQuickConfigOptions(c, HELD).find((o) => o.value === value)!.label
+    await choose(c.ariaLabel, label("wan"))
+    expect(onPatch.mock.calls).toEqual([[{ __retiredChoices: undefined }]])
+    await choose(c.ariaLabel, label("wan-videoedit"))
+    expect(onPatch).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "wan-videoedit", __retiredChoices: undefined }))
+  })
+})
+
+describe("a run's inputs never carry the node's memory of a retired model", () => {
+  // The editor's display memory (lib/retired-choices.ts), no run's input. The cards that write through this, on their
+  // surfaces: model-card-retired-choice.test.tsx, app-runner/__tests__/mobile-app-shell-run-input-patch.test.tsx.
+  it.each([
+    [{ provider: "kling-4", __retiredChoices: undefined }, { provider: "kling-4" }],
+    [{ __retiredChoices: { provider: "veo3.1" } }, {}],
+    [{ __retiredChoices: { model: "fast" } }, {}],
+    [{ model: "lite", __retiredChoices: undefined }, { model: "lite" }],
+  ])("patchAsRunValues(%o) is %o", async (patch, run) => {
+    const { patchAsRunValues } = await import("../helpers")
+    // `toStrictEqual`: a key left out, not one held as undefined.
+    expect(patchAsRunValues(patch)).toStrictEqual(run)
   })
 })
 

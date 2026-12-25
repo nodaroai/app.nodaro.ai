@@ -408,6 +408,9 @@ export async function lipSyncRoutes(app: FastifyInstance) {
         hook: "preValidation",
         allowList: (req) => lipSyncRateLimitSkips(req),
       },
+      // A retired video model named in `provider` (`seedance` runs as Seedance 2 Mini's lip sync,
+      // at its price) is told in the answer, by the request rewrite's answer net.
+      retiredModelNotice: true,
     },
     preHandler: [
       ...lipSyncPricing.prechecks,

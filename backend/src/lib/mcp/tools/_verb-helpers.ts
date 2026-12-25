@@ -535,6 +535,10 @@ export async function dispatchJob(
      *  sent — e.g. a moodboard's images past the model's limit) to the text.
      *  Opt-in, so every other verb's answer stays as it is. */
     surfaceWarnings?: boolean
+    /** The verb's own notes for the caller (a retired model it named runs as
+     *  another), each a `Note:` line after the result text, said once and
+     *  only when the job started. */
+    notes?: readonly string[]
   },
 ) {
   // A call of an MCP conversation becomes a node of its flow (flows/record.ts):
@@ -559,9 +563,12 @@ export async function dispatchJob(
     return parseFailure(res.body)
   }
   const result = jobResultWithWidget({ jobId, label: opts.label, session, widgetKind: opts.widgetKind, widgetData: opts.widgetData })
-  const notes = opts.surfaceWarnings
-    ? [...routeWarnings(res.body).map((n) => `Note: ${n}`), ...routeAdjustments(res.body).map((n) => `Adjusted: ${n}`)]
-    : []
+  const notes = [
+    ...(opts.notes ?? []).map((n) => `Note: ${n}`),
+    ...(opts.surfaceWarnings
+      ? [...routeWarnings(res.body).map((n) => `Note: ${n}`), ...routeAdjustments(res.body).map((n) => `Adjusted: ${n}`)]
+      : []),
+  ]
   if (flow && (await commitFlowNode(flow, jobId))) notes.push(flowLinkText(flow, session.addresses))
   if (notes.length === 0) return result
   const [first, ...rest] = result.content

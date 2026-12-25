@@ -140,11 +140,23 @@ describe("POST /v1/extend-video — each Seedance provider's price", () => {
     // The 10 s source's last 10 s + 12 s added: 11 of the 480p two-second row.
     expect(h.computed).toEqual([(10 + 12) / 2 * 85])
     expect(queued().provider).toBe("seedance-2-5-extend")
+    // The answer says so: the id named, the one that runs, and one sentence with both names.
+    expect(res.json()).toEqual({
+      jobId: "job-1",
+      adjustments: [{
+        field: "provider",
+        from: "seedance-2-extend",
+        to: "seedance-2-5-extend",
+        reason: "Seedance 2 Extend is retired. It runs as Seedance 2.5 Extend, at Seedance 2.5 Extend's price.",
+      }],
+    })
   })
 
   it("prices seedance-2-0-extend on its own rows", async () => {
     const res = await post({ provider: "seedance-2-0-extend" })
     expect(res.statusCode).toBe(200)
+    // A model that is not retired is told nothing of it.
+    expect(res.json()).toEqual({ jobId: "job-1" })
     expect(h.guarded.map((g) => g.id)).toEqual(["seedance-2-0-extend:8s:720p"])
     expect(reservedId()).toBe("seedance-2-0-extend:8s:720p")
     // Its row prices it: nothing computed.

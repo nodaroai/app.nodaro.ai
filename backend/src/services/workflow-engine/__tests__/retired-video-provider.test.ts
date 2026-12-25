@@ -1,4 +1,4 @@
-// @test-units-by-name names only the video node types it builds (generate-video, image-to-video, text-to-video, extend-video)
+// @test-units-by-name names only the video node types it builds (generate-video, image-to-video, text-to-video, extend-video, generate-video-pro)
 /**
  * Seedance 1.5 (`seedance`) was retired upstream on 2026-10-25 (KIE answers
  * 410). A node saved with it, a FieldMapping or app input that writes it, and
@@ -11,6 +11,7 @@
 import { describe, it, expect, afterEach } from "vitest"
 import Fastify from "fastify"
 import { RETIRED_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { normalizeNodeModelParams } from "@nodaro/shared/nodes"
 import { buildPayload } from "../payload-builder.js"
 import { migrateLegacyNodeType, withRunningVideoProvider } from "../normalize-node-types.js"
 import { getNodeModelIdentifier } from "../../../ee/billing/credits.js"
@@ -112,6 +113,55 @@ describe("a stored node on the retired Seedance Extend Video provider", () => {
   })
 })
 
+/**
+ * The editor keeps on a node the retired model it was saved on
+ * (`__retiredChoices`, display memory for the note under its model). Nothing
+ * that runs or is charged reads it: the job, its credit id, the estimate's id,
+ * the load rewrite and MCP's node normalization are the same with it as
+ * without it, and none of them removes or rewrites it.
+ */
+describe("what the editor remembers of a retired model changes nothing that runs", () => {
+  const remembering = (n: SimpleNode, held: unknown = { provider: "veo3.1" }): SimpleNode => ({ ...n, data: { ...n.data, __retiredChoices: held } })
+  const START: ResolvedInputs = { imageUrl: "https://cdn.example/start.png" }
+  const SOURCE: ResolvedInputs = { videoUrl: "https://cdn.example/source.mp4" }
+
+  it.each([
+    ["generate-video", "veo3_lite", {}],
+    ["generate-video", "veo3.1", { startFrameUrl: "https://cdn.example/start.png" }],
+    ["image-to-video", "veo3_lite", START],
+    ["text-to-video", "veo3", {}],
+    ["generate-video-pro", "veo3_lite", {}],
+    ["generate-video-pro", "seedance-2-mini", {}],
+    ["extend-video", "seedance-2-5-extend", SOURCE],
+    ["extend-video", "seedance-2-extend", SOURCE],
+  ] as const)("%s on %s: the same job, credit id and estimate id", (type, provider, inputs) => {
+    const node = videoNode(type, provider)
+    for (const held of [{ provider: "veo3.1" }, { provider: "seedance-2-extend", model: "fast" }, 42, "veo3", null]) {
+      expect(built(remembering(node, held), inputs as ResolvedInputs), JSON.stringify(held)).toEqual(built(node, inputs as ResolvedInputs))
+      expect(getNodeModelIdentifier(remembering(node, held))).toBe(getNodeModelIdentifier(node))
+    }
+    expect(JSON.stringify(built(remembering(node), inputs as ResolvedInputs).payload)).not.toContain("__retiredChoices")
+  })
+
+  it("the load rewrite leaves it as it is, and runs the same without it", () => {
+    const loaded = migrateLegacyNodeType(remembering(videoNode("generate-video", "veo3.1")))
+    expect(loaded.data).toMatchObject({ provider: "veo3_lite", __retiredChoices: { provider: "veo3.1" } })
+    const settled = migrateLegacyNodeType(remembering(videoNode("extend-video", "seedance-2-5-extend"), { provider: "seedance-2-extend" }))
+    expect(settled.data).toMatchObject({ provider: "seedance-2-5-extend", __retiredChoices: { provider: "seedance-2-extend" } })
+  })
+
+  it("MCP's node normalization (every workflow-JSON write) leaves it as it is and adjusts nothing more", () => {
+    const plain = [{ id: "v", type: "generate-video", data: { provider: "veo3_lite", aspectRatio: "21:9", resolution: "4k", duration: 8 } }]
+    const held = [{ ...plain[0]!, data: { ...plain[0]!.data, __retiredChoices: { provider: "veo3.1" } } }]
+    const a = normalizeNodeModelParams(plain)
+    const b = normalizeNodeModelParams(held)
+    expect(b.adjustments).toEqual(a.adjustments)
+    const { __retiredChoices, ...rest } = b.nodes[0]!.data as Record<string, unknown>
+    expect(__retiredChoices).toEqual({ provider: "veo3.1" })
+    expect(rest).toEqual(a.nodes[0]!.data)
+  })
+})
+
 describe("a request naming a retired video model", () => {
   async function seen(body: unknown, path = "/v1/generate-video") {
     const app = Fastify()
@@ -134,6 +184,8 @@ describe("a request naming a retired video model", () => {
   it("reaches the credit guard and the handler as the model it runs as", async () => {
     const { atPreHandler, body } = await seen({ provider: "seedance", prompt: "x", duration: 8 })
     expect(atPreHandler).toBe("seedance-2-mini")
+    // The handler got the rewritten body. This echo route did not opt into the answer net
+    // (`config.retiredModelNotice`), so its answer is the body as it saw it, nothing added.
     expect(body).toEqual({ provider: "seedance-2-mini", prompt: "x", duration: 8 })
   })
 

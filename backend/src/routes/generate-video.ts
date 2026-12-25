@@ -1272,7 +1272,11 @@ export const generateVideoPricing: RoutePricing = {
 }
 
 export async function generateVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/generate-video", { config: { slowRoute: true },
+  app.post("/v1/generate-video", {
+    // A retired video model named in `provider` (RETIRED_VIDEO_PROVIDERS) is told on every
+    // answer that starts or replays its job, as a correction of `provider` and, by this route's
+    // rule that every correction is in both, in `warnings` too (the request rewrite's answer net).
+    config: { slowRoute: true, retiredModelNotice: { alsoInWarnings: true } },
     preHandler: [...generateVideoPricing.prechecks, creditGuard(generateVideoPricing.modelResolver, generateVideoPricing.opts)],
   }, async (req, reply) => {
     // Image inputs on their original files, never a CDN display rendition (lib/cdn-original-url.ts).

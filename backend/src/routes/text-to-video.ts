@@ -359,7 +359,10 @@ export const textToVideoPricing: RoutePricing = {
 }
 
 export async function textToVideoRoutes(app: FastifyInstance) {
-  app.post("/v1/text-to-video", { config: { slowRoute: true },
+  app.post("/v1/text-to-video", {
+    // A retired video model named in `provider` is told on every answer that starts or replays
+    // its job, as a correction of `provider` in `adjustments` (the request rewrite's answer net).
+    config: { slowRoute: true, retiredModelNotice: true },
     preHandler: [...textToVideoPricing.prechecks, creditGuard(textToVideoPricing.modelResolver, textToVideoPricing.opts)],
   }, handleTextToVideoRequest)
 }

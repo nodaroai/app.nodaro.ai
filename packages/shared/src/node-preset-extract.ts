@@ -139,6 +139,9 @@ export function presetLeverClearKeys(
  *    (Tighten Episode, Clip Pack), kept to give back when a video is wired again. It belongs to
  *    THIS node's wiring, never a reusable configuration — a preset applied elsewhere would hand
  *    another node values to restore on its next video wire.
+ *  - `__retiredChoices`: the retired model THIS node was saved on, kept for the note under its model
+ *    (`{ provider: "veo3.1" }`). Never a reusable configuration — a preset carrying it would put the
+ *    note on a node that was never saved on that model.
  *
  *  NOTE: manual reference image urls (`referenceImageUrl` / `referenceImageUrls`) are deliberately
  *  KEPT — they are self-contained R2 urls a user set as input, and portable across nodes.
@@ -165,6 +168,8 @@ export const PRESET_EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   "extraRefs",
   // editor-only memory of the node's own wiring (an audio recording's lock)
   "settingsBeforeAudio",
+  // editor-only memory of the retired model the node was saved on (its note)
+  "__retiredChoices",
   // a use-case node's recordings order (its upstream node ids — this node's
   // wiring) and the cameras report of its last run (a result, never config)
   "mediaOrder",

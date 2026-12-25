@@ -13,10 +13,93 @@ import { cn } from "@/lib/utils"
  */
 export const MappableFieldCtx = React.createContext<{ labelId: string; triggerId: string; title: string } | null>(null)
 
+/**
+ * A pick of the item already chosen. Radix's Select tells `onValueChange` only
+ * of a NEW value (its controlled setter drops an equal one), so picking the
+ * current item again is silent. A Select given `onRepick` hears that pick too,
+ * by the one sign Radix gives of every pick: it closes the menu.
+ *
+ * The current item marks each gesture Radix may pick with (a pointer-up, a
+ * click, Enter or Space) just before Radix handles it, and the mark is gone
+ * once that event is over (a microtask). A close Radix asks for while the mark
+ * stands, in that same event, is the pick. Whether a gesture picks is Radix's
+ * call alone, so none of its rules is copied here: a mouse picks on its
+ * pointer-up and a touch or pen tap on its click; the pointer-up that only
+ * opened the menu over the item picks nothing (Radix prevents its default),
+ * nor does a Space typed into a typeahead search (the menu stays open).
+ *
+ * The Select holds the menu's open state itself, unless its caller does: a
+ * controlled Radix Select asks for the close at once, inside the event, while
+ * an uncontrolled one reports it from an effect after the render, by when the
+ * mark is gone.
+ */
+type RepickContext = { readonly value: string | undefined; readonly mark: (value: string) => void }
+const SelectRepickCtx = React.createContext<RepickContext | null>(null)
+
 function Select({
+  onRepick,
+  open: openProp,
+  defaultOpen,
+  onOpenChange,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+}: React.ComponentProps<typeof SelectPrimitive.Root> & {
+  /** Called when the person picks the item that is already the value (see `SelectRepickCtx`). Given or not for the Select's whole life. */
+  readonly onRepick?: (value: string) => void
+}) {
+  const [ownOpen, setOwnOpen] = React.useState(defaultOpen ?? false)
+  const marked = React.useRef<string | null>(null)
+  const mark = React.useCallback((value: string) => {
+    marked.current = value
+    queueMicrotask(() => {
+      marked.current = null
+    })
+  }, [])
+  const context = React.useMemo<RepickContext | null>(() => (onRepick ? { value: props.value, mark } : null), [onRepick, props.value, mark])
+  // A Select with no `onRepick` of its own hides an outer one's from its items.
+  if (!onRepick) {
+    return (
+      <SelectRepickCtx.Provider value={null}>
+        <SelectPrimitive.Root data-slot="select" open={openProp} defaultOpen={defaultOpen} onOpenChange={onOpenChange} {...props} />
+      </SelectRepickCtx.Provider>
+    )
+  }
+  const handleOpenChange = (next: boolean) => {
+    const picked = !next && marked.current !== null && marked.current === props.value ? marked.current : null
+    marked.current = null
+    if (picked !== null) onRepick(picked)
+    if (openProp === undefined) setOwnOpen(next)
+    onOpenChange?.(next)
+  }
+  return (
+    <SelectRepickCtx.Provider value={context}>
+      <SelectPrimitive.Root data-slot="select" open={openProp ?? ownOpen} onOpenChange={handleOpenChange} {...props} />
+    </SelectRepickCtx.Provider>
+  )
+}
+
+type ItemGestures = Pick<React.ComponentProps<typeof SelectPrimitive.Item>, "onPointerUp" | "onClick" | "onKeyDown">
+
+/** The item's own gesture handlers, each also marking a possible pick when it is the current item of a Select given `onRepick` (see `SelectRepickCtx`). */
+function useRepickGestures(value: string, disabled: boolean | undefined, own: ItemGestures): ItemGestures {
+  const repick = React.useContext(SelectRepickCtx)
+  if (!repick || repick.value !== value || disabled) return own
+  const mark = (event: React.SyntheticEvent) => {
+    if (!event.defaultPrevented) repick.mark(value)
+  }
+  return {
+    onPointerUp: (event) => {
+      own.onPointerUp?.(event)
+      mark(event)
+    },
+    onClick: (event) => {
+      own.onClick?.(event)
+      mark(event)
+    },
+    onKeyDown: (event) => {
+      own.onKeyDown?.(event)
+      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) mark(event)
+    },
+  }
 }
 
 function SelectGroup({
@@ -146,6 +229,7 @@ function SelectItem({
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+  const gestures = useRepickGestures(props.value, props.disabled, props)
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -154,6 +238,7 @@ function SelectItem({
         className
       )}
       {...props}
+      {...gestures}
     >
       <span
         data-slot="select-item-indicator"
@@ -187,6 +272,7 @@ function SelectItemWithMeta({
   tooltip?: string
   descriptionClassName?: string
 }) {
+  const gestures = useRepickGestures(props.value, props.disabled, props)
   const item = (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -195,6 +281,7 @@ function SelectItemWithMeta({
         className
       )}
       {...props}
+      {...gestures}
     >
       <span
         data-slot="select-item-indicator"

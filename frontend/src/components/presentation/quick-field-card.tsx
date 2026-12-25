@@ -13,6 +13,7 @@ import {
   type QuickConfigOption,
 } from "@/components/nodes/node-quick-configs"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
+import { repickForgets } from "@/lib/retired-choices"
 import { GlassCard } from "./output-cards/shared"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
@@ -164,6 +165,12 @@ export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, cus
           }
           if (shown.find((o) => o.value === v)?.disabled) return
           writeChoice(v)
+        }}
+        // The value it already holds, picked again: a pick as the strip's is,
+        // so it forgets the retired value the node was saved on in this field.
+        onRepick={(v) => {
+          if (shown.find((o) => o.value === v)?.disabled) return
+          repickForgets(nodeData, control.field, (patch) => onPatchRef.current(patch))()
         }}
         disabled={readOnly}
       >

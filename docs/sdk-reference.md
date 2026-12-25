@@ -4398,6 +4398,20 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > }
 > ```
 >
+> The video node types (`text-to-video`, `generate-video`, `extend-video`)
+> report a retired model the same way: a `provider` that names a model the
+> provider retired (`veo3.1`, `veo3`, `seedance`, `seedance-2-extend`) runs,
+> and is charged, as the model it became, and `adjustments` starts with
+> `{ field: "provider", from: "veo3.1", to: "veo3_lite", reason: "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." }`
+> (on `generate-video` also in `warnings`, `code: "model_retired"`).
+> `nodes.quote` lists it first in its `adjustments` as `code: "model_retired"`.
+> `@nodaro/shared` builds the same notice: `retiredVideoProviderNotice(id)`.
+> An `extend-video` run on VEO Extend (`provider: "veo-extend"`) whose `model`
+> names a retired tier (`fast` or `quality`) runs, and is charged, as Lite,
+> and `adjustments` starts with
+> `{ field: "model", from: "fast", to: "lite", reason: "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." }`;
+> its quote says `model_retired` too (`retiredVeoExtendTierNotice(model)`).
+>
 > Full semantics: [Parameter corrections](./api-integration.md#4d-parameter-corrections-adjustments).
 
 > **Seedance 2 video** (`run("text-to-video" | "generate-video", …)`):

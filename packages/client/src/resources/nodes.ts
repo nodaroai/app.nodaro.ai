@@ -142,7 +142,13 @@ export interface NodeDescriptor {
  * One parameter the server corrected because the chosen model does not accept
  * the value you sent (e.g. `gpt-image-2` has no 3:2 aspect ratio). The run
  * proceeds with the corrected value rather than failing — this is how you find
- * out what it actually used.
+ * out what it actually used. A video run naming a retired model reports it as
+ * `field: "provider"`: `from` the id sent, `to` the id that runs and is priced
+ * (e.g. `veo3.1` → `veo3_lite`), `reason` naming both models. An
+ * `extend-video` run on VEO Extend naming a retired tier reports it as
+ * `field: "model"`: `from` the tier sent (`fast` or `quality`, as you wrote
+ * it), `to` `lite`, the tier that runs and is priced, `reason` e.g. "VEO Extend
+ * Fast is retired. It runs as VEO Extend, at VEO Extend's price."
  *
  * Re-exports `@nodaro/shared`'s `ModelInputAdjustment` — the same shape the
  * server's `normalizeModelInput` / `resolveNormalizedImageGen` populate — under
@@ -188,6 +194,9 @@ export type Subject = SubjectFields
  * `moodboard_images_not_sent`: some of a `moodboard:<id>` direction's images
  * did not fit the model's reference limit after your own references. The run
  * goes ahead; the same warnings are kept on the job's `input_data.warnings`.
+ * `generate-video` also says `model_retired` here, in its answer only, when the
+ * run names a retired model (it runs, and is charged, as the model it became;
+ * the same correction is in `adjustments`).
  */
 export interface RunNodeWarning {
   code: string

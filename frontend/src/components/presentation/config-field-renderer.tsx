@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef } from "react"
 import { AutoCorrectContext } from "./auto-correct-context"
+import { CardRepickContext } from "./card-repick-context"
 import {
   IMAGE_GEN_MODELS,
   VIDEO_T2V_MODELS,
@@ -38,6 +39,7 @@ import { Input } from "@/components/ui/input"
 import { useT, type MessageKey, type TFunction } from "@/lib/i18n"
 import { useProviderSafeLabel } from "@/lib/provider-details-cache"
 import { Label } from "@/components/ui/label"
+import { forgetRetiredChoice, repickForgets, withPickedChoice } from "@/lib/retired-choices"
 import { cn } from "@/lib/utils"
 import type { WorkflowNode } from "@/types/nodes"
 import { FieldInputCard } from "./field-input-card"
@@ -62,8 +64,9 @@ interface ConfigFieldRendererProps {
   autoCorrect?: boolean
   /**
    * Applies a node-data patch. A field derived from a quick-strip control can write more than its own key
-   * (Draft also pins 480p; a model switch clears what the new model does not take). Without it, only the
-   * field's own value reaches `onChange`.
+   * (Draft also pins 480p; a model switch clears what the new model does not take), and a model picked on a node
+   * that remembers the retired one it was saved on forgets it in the same write. Without it, only the field's own
+   * value reaches `onChange`.
    */
   onPatch?: (patch: Record<string, unknown>) => void
 }
@@ -340,6 +343,7 @@ function OptionSelect({
   useAutoReset(value, filtered, onChange, autoReset ?? false, resetTo)
   const t = useT()
   const shownDesc = useProviderSafeLabel()
+  const onRepick = useContext(CardRepickContext)
 
   const strValue = String(value ?? "")
 
@@ -349,6 +353,7 @@ function OptionSelect({
       <Select
         value={strValue}
         onValueChange={(v) => onChange(v)}
+        onRepick={onRepick}
         disabled={readOnly}
       >
         <SelectTrigger
@@ -930,18 +935,39 @@ const NODE_RENDERERS: Record<
   "ugc-script": renderUgcScript,
 }
 
+/**
+ * A value picked on a card is a person's pick in that field on the node, as one in its settings or on the canvas is:
+ * it forgets the retired choice the node was saved on there (lib/retired-choices.ts), in the pick's own write. Held
+ * here for every card, whichever renderer draws it: a card gives its value to `onChange`, and its select hears the
+ * value picked again from CardRepickContext. The surface's `onPatch` says where the write lands: the saved node in
+ * the editor's Present tab, a run's input elsewhere, which leaves the memory out (`patchAsRunValues`). A card's own
+ * correction comes through `onChange` too, but only in a run (AutoCorrectContext), so it never forgets anything.
+ */
 export function ConfigFieldRenderer(
   props: ConfigFieldRendererProps,
 ): React.ReactNode | null {
   const t = useT()
+  const { nodeData, field, onChange, onPatch } = props
+  const cardProps: ConfigFieldRendererProps = {
+    ...props,
+    onChange: (value) => {
+      if (onPatch && forgetRetiredChoice(nodeData, field)) onPatch(withPickedChoice(nodeData, field, { [field]: value }))
+      else onChange(value)
+    },
+  }
   const renderer = NODE_RENDERERS[props.nodeType]
   let card: React.ReactNode | null = null
   if (renderer) {
     // If the node-specific renderer handled this field, use it.
     // If it returned null (unrecognized field within that node type), fall back.
-    card = renderer(props, t)
+    card = renderer(cardProps, t)
   }
-  if (card === null) card = <FallbackField {...props} />
+  if (card === null) card = <FallbackField {...cardProps} />
+  card = (
+    <CardRepickContext.Provider value={repickForgets(nodeData, field, (patch) => onPatch?.(patch))}>
+      {card}
+    </CardRepickContext.Provider>
+  )
   if (props.autoCorrect === false) {
     return <AutoCorrectContext.Provider value={false}>{card}</AutoCorrectContext.Provider>
   }

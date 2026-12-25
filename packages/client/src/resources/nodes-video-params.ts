@@ -167,10 +167,12 @@ export function isVideoToVideoRemakeQuote(result: unknown): result is VideoToVid
 
 /** One way the platform shaped the price — shown so a client can explain it. */
 export interface QuoteAdjustment {
-  /** Stable code, e.g. `ref_video_length`, `extra_reference_images`,
-   *  `loop_trim_addon`, `voiced_audio_addon`, `params_adjusted`,
-   *  `output_size` (priced by the output's size), `max_images` (priced as the
-   *  most images the run can return). */
+  /** Stable code, e.g. `model_retired` (the body names a retired video model,
+   *  or on `extend-video` a retired VEO Extend tier, quoted as what it runs
+   *  as; listed first), `ref_video_length`,
+   *  `extra_reference_images`, `loop_trim_addon`, `voiced_audio_addon`,
+   *  `params_adjusted`, `output_size` (priced by the output's size),
+   *  `max_images` (priced as the most images the run can return). */
   readonly code: string
   readonly message: string
   /** Credits this adjustment adds to `reserve`, when it is a separate amount. */

@@ -6,7 +6,7 @@
 
 Generate Video Pro is a specialized sibling of [Generate Video](./generate-video.md), built for one thing: clips longer than a single provider call can produce. Ask for a duration beyond the model's single-segment limit and the node transparently generates multiple segments and stitches them into a single output video.
 
-You choose the model. Every video model that accepts a start still plus reference images is available — the Seedance 2 family, MiniMax H3, VEO 3.1 **Lite**, Gemini Omni, Grok, HappyHorse, Wan 3.0, HappyWan, Vidu Q4, Kling 4.0 and Kling 4.0 Flash — and PixVerse V6 Max, which takes a start still but no reference images (see [Providers](#providers)). (VEO 3.1 **Quality** is not offered here: the provider has no reference-to-video mode on that SKU, and this node's anchor wave carries identity references into every segment. Use Fast or Lite, or the single [Generate Video](./generate-video.md) node for a one-off Quality clip.) — and each one contributes its own segment lengths and resolutions. See [Providers](#providers) for the full list and for which models additionally support the continuation-based **Extend** render method.
+You choose the model. Every video model that accepts a start still plus reference images is available — the Seedance 2 family, MiniMax H3, VEO 3.1 **Lite**, Gemini Omni, Grok, HappyHorse, Wan 3.0, HappyWan, Vidu Q4, Kling 4.0 and Kling 4.0 Flash — and PixVerse V6 Max, which takes a start still but no reference images (see [Providers](#providers)) — and each one contributes its own segment lengths and resolutions. See [Providers](#providers) for the full list and for which models additionally support the continuation-based **Extend** render method.
 
 Below the model's single-segment limit, Generate Video Pro behaves like a normal single-shot run on that model and is priced the same way. Use it when you need one long clip; use [Generate Video](./generate-video.md) for everything else (single shots, video-to-video, first+last frame, or the full multimodal reference/prompt-token surface).
 
@@ -104,6 +104,8 @@ Generate Video Pro offers every video model that can drive the engine's **keyfra
 | `kling-4-flash` | Kling 4.0 Flash | 3–20s | 720p | Keyframes |
 | `pixverse-v7` | PixVerse V7 | 3–60s | 480p / 720p / 1080p / 2K | Keyframes |
 | `pixverse-v6-max` | PixVerse V6 Max | 1–15s | 720p / 1080p | Keyframes |
+
+A node saved on a retired model opens on the model it runs as, and its settings show a note under the model until you pick a model or close it; see [A retired model says so](generate-video.md#a-retired-model-says-so).
 
 Kling 4.0's **HDR** setting is not offered here: every segment renders SDR (a plugin's own segment request has the field removed).
 
