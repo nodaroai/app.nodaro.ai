@@ -179,6 +179,11 @@ Specific subclasses add fields:
 - `InsufficientCreditsError.required?: number` / `.available?: number`
 - `StorageExceededError.limitBytes?: number` / `.reason?: string` — the 413's own code: `file_too_large` is one file over the limit, `storage_limit_exceeded` a full storage
 
+A call that ended without an answer from the server (a network failure, a
+timeout) may have started its job. To send it again without starting, and paying for, a second
+one, pass the key its error carries: `{ idempotencyKey: idempotencyKeyOf(err) }`
+([Idempotency keys](./sdk-reference.md#idempotency-keys)).
+
 ## 4. Common workflows
 
 ### Run a workflow and poll for completion

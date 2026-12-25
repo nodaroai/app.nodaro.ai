@@ -21,9 +21,9 @@ import type { FirstRemakeOfferQuote, VideoRemakeChoiceId, VideoRemakeEngine } fr
  * false`, text in `locale` else the browser's `Accept-Language` else English,
  * and no `favorites: true` (401). Every other method needs a signed-in caller.
  *
- * Repeats: pass `{ idempotencyKey }` to `run()` and it is sent as the
- * `Idempotency-Key` header. A repeat with the same key answers with the first
- * run's `jobId`; nothing new is started or charged.
+ * Repeats: `run()` is sent with an `Idempotency-Key`, a new one for each call
+ * or the `{ idempotencyKey }` you pass. A repeat with the same key answers with
+ * the first run's `jobId`; nothing new is started or charged.
  *
  * Refusals (thrown as a `NodaroError` subclass; body `{ error: { code, message } }`):
  * - 400 `validation_error` (the body, a query, or a bad `cursor`);
@@ -404,9 +404,9 @@ export interface TrendEstimate {
 /** Per-call options for {@link TrendsResource.run}. */
 export interface TrendRunOptions {
   /**
-   * Sent as the `Idempotency-Key` header, unchanged (an empty string sends no
-   * header). The server takes 8–200 characters and answers 400 for any other
-   * length. Reuse it when retrying the same run.
+   * Sent as the `Idempotency-Key` header, unchanged. The server takes 8–200
+   * characters and answers 400 for any other length. Reuse it when retrying
+   * the same run. Omitted, or an empty string → a new one with each call.
    */
   idempotencyKey?: string
 }

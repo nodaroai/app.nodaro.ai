@@ -701,8 +701,10 @@ export class CharactersResource {
    * to the row's `source_image_url` (unless `attachPortrait: false`);
    * otherwise you must call `approvePortrait()` after picking a candidate.
    */
-  generate(input: GenerateCharacterInput): Promise<GenerateCharacterResult> {
-    return this.client.request("POST", "/v1/generate-character", { body: input })
+  async generate(input: GenerateCharacterInput): Promise<GenerateCharacterResult> {
+    const res = await this.client.request<{ jobId: string; jobIds?: string[] }>("POST", "/v1/generate-character", { body: input })
+    // A request that reached the server twice is answered `{ jobId }` alone, with the first one's job.
+    return { ...res, jobIds: res.jobIds ?? (res.jobId ? [res.jobId] : []) }
   }
 
   /**
@@ -764,6 +766,9 @@ export class CharactersResource {
    * otherwise, before anything is reserved); a session or personal API key
    * needs none. Refusals are `NodaroError`s whose `code` is a
    * {@link TrainCharacterRefusalCode}; rate-limited to 3 calls a minute.
+   *
+   * A request that reached the platform twice on its way is one training,
+   * answered with its `jobId` only: read the rest from {@link trainingStatus}.
    */
   train(id: string, input: TrainCharacterInput = {}): Promise<TrainCharacterResult> {
     return this.client.request("POST", `/v1/characters/${encodeURIComponent(id)}/train`, { body: input })

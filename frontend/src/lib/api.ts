@@ -7408,16 +7408,16 @@ export async function seedAudioDialogueApi(params: {
  *
  *   versions === 1                   → { jobId: string }
  *   versions  >  1                   → { jobIds: string[] }
- *   anti-double-click dedup hit (10s window, all versions) → { jobId: string, deduped: true }
+ *   a repeat of either               → the same, with `deduped: true`
  *
- * The `deduped: true` branch is set by the core `creditGuard` preHandler
- * (see `backend/src/middleware/credit-guard.ts`) when an identical POST
- * arrives within 10s of a still-pending job from the same user. The route
- * NEVER reaches its own handler in that case, so credits are not reserved
- * twice and the worker is not enqueued. Callers MUST treat this as success
- * and attach polling to the returned `jobId` (the existing in-flight job) —
- * showing an error here would be wrong: the user's original click already
- * succeeded, this is just the dedup short-circuit for a rapid second click.
+ * A repeat is a POST under an Idempotency-Key that already started a job:
+ * it is answered with what that key started (one take by the core
+ * `creditGuard` preHandler, `backend/src/middleware/credit-guard.ts`; several
+ * by `backend/src/lib/keyed-batch-replay.ts`). The route NEVER reaches its own
+ * handler in that case, so credits are not reserved twice and the worker is
+ * not enqueued. Callers MUST treat this as success and attach polling to the
+ * returned id(s) — showing an error here would be wrong: the user's original
+ * click already succeeded.
  */
 export async function videoSfx(payload: {
   videoUrl: string

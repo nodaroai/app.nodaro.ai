@@ -934,8 +934,8 @@ export interface RunAndWaitOptions {
   /**
    * `Idempotency-Key` for the submit half. Reuse the same value when retrying a
    * call that timed out, so the run is not started or charged twice. Omitted →
-   * no key, which is the historical behaviour for every node that does not
-   * require one.
+   * the SDK sends a new one with each call, and a failed call's error carries
+   * it: `idempotencyKeyOf(err)`.
    */
   readonly idempotencyKey?: string
 }
@@ -1102,8 +1102,15 @@ export class NodesResource {
    *
    * Most node types are async: the response includes `{ jobId }` and the
    * actual generation runs on a worker. Poll `client.jobs.get(jobId)` until
-   * completed. Synchronous node types (`meta-ads-scrape`, etc.) return their
-   * full result without a `jobId` field.
+   * completed. Synchronous node types (`llm-chat`, `image-critic`,
+   * `meta-ads-scrape`, the social posts, …) answer once the work is done, with
+   * their full result.
+   *
+   * One call is one job, even when its request reaches the platform twice on
+   * the way (see {@link RunNodeOptions.idempotencyKey}); two calls are two
+   * jobs, however alike. The answer is then the first copy's job, with
+   * `deduped: true`; of a synchronous type, its result too: the SDK waits for
+   * the job and reads it. The exception is `reduce`, which reads no key.
    *
    * @param type    Node type slug — must match an entry in the registry
    *                returned by `list()` (e.g. "generate-image").
@@ -1158,9 +1165,7 @@ export class NodesResource {
     return this.client
       .request<RunNodeResult | VideoToVideoRemakeQuote>("POST", route, {
         body,
-        // Transport-level retry safety, opt-in per call. The platform reads the
-        // standard header, so a caller that reuses a key on a retry gets the
-        // same run back instead of a second charge.
+        // The caller's key, for its own retry of the call; without one the core sends a new key.
         ...(options.idempotencyKey ? { headers: { "Idempotency-Key": options.idempotencyKey } } : {}),
       })
       .catch((err: unknown) => {

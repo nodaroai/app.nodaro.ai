@@ -113,17 +113,16 @@ describe("videoRemake resource", () => {
     expect(JSON.parse(init.body)).toEqual(params)
   })
 
-  it("run sends no Idempotency-Key header without a key", async () => {
+  it("run without a key sends a new one with each call", async () => {
     const fetchMock = vi.fn().mockReturnValue(mockOk({ jobId: "job-1" }, 202))
     const client = make(fetchMock)
 
     await client.videoRemake.run(params)
     await client.videoRemake.run(params, {})
 
-    for (const call of fetchMock.mock.calls) {
-      const init = call[1] as { headers: Record<string, string> }
-      expect(Object.keys(init.headers).map((k) => k.toLowerCase())).not.toContain("idempotency-key")
-    }
+    const keys = fetchMock.mock.calls.map((call) => (call[1] as { headers: Record<string, string> }).headers["Idempotency-Key"])
+    expect(keys).toEqual([expect.stringMatching(/^sdk-/), expect.stringMatching(/^sdk-/)])
+    expect(new Set(keys).size).toBe(2)
   })
 
   it("run passes a dedup hit through as { jobId, deduped: true }", async () => {
@@ -484,11 +483,10 @@ describe("videoRemake resource", () => {
     expect(out).toEqual({ jobId: "fq-1" })
 
     expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/video-remake/draft-1/full-quality")
-    const init = fetchMock.mock.calls[0][1] as { method: string; body: string; headers: Record<string, string> }
+    const init = fetchMock.mock.calls[0][1] as { method: string; body: string }
     expect(init.method).toBe("POST")
+    // No option for a key: the server keys the job by the draft, whatever key comes with the request.
     expect(JSON.parse(init.body)).toEqual({ sessionId: "session-1" })
-    // The server keys the job by the draft; a client key would be replaced, so none is sent.
-    expect(Object.keys(init.headers).map((k) => k.toLowerCase())).not.toContain("idempotency-key")
   })
 
   it("fullQuality without options sends an empty JSON object", async () => {

@@ -92,7 +92,7 @@ describe("collections resource", () => {
     const add = call(fetchMock, 1)
     expect(add).toMatchObject({ url: `https://api.example.com/v1/collections/${ID}/records`, method: "POST", body: { item: { postUrl: RECORD.url, text: "x" }, fields: { topic: "tech" } } })
     expect(add.headers["Idempotency-Key"]).toBe("run-1-0")
-    expect(call(fetchMock, 2).headers["Idempotency-Key"]).toBeUndefined()
+    expect(call(fetchMock, 2).headers["Idempotency-Key"]).toMatch(/^sdk-/)
     expect(call(fetchMock, 3)).toMatchObject({ url: `https://api.example.com/v1/collections/${ID}/records/${RECORD.id}`, method: "DELETE" })
   })
 

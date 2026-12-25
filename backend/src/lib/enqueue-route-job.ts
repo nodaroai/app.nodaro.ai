@@ -27,9 +27,9 @@
  *     already failed with this failure's own message, the first one landed
  *     and only its answer was lost.
  *   - Its Idempotency-Key is released in the same write. Every lookup of a
- *     key answers whatever job holds it, failed or not (the credit guard's
- *     short lookup, a route's any-age lookup, the idempotent insert's
- *     conflict read, the dedup backfill of `reserveCreditsForJob`), and the
+ *     key answers whatever job holds it, failed or not and however old (the
+ *     credit guard's, a route's own, the idempotent insert's conflict read,
+ *     the dedup backfill of `reserveCreditsForJob`), and the
  *     unique (user_id, idempotency_key) constraint would refuse a second row
  *     under it. A request answered with an error started nothing, so a retry
  *     with the same key starts a new run. A same-key request that arrives

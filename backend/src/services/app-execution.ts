@@ -6,12 +6,14 @@
 import { supabase } from "../lib/supabase.js"
 import { getRuntimeEnv } from "../lib/runtime-env.js"
 import { orchestrationQueue } from "../lib/orchestration-queue.js"
-import { enqueueRunOrThrow, UnqueuedRunError } from "../lib/enqueue-execution.js"
+import { enqueueRunOrThrow, UNQUEUED_EXECUTION_MESSAGE, UnqueuedRunError } from "../lib/enqueue-execution.js"
+import { failWaitingExecutionDetailed } from "../lib/concurrency-lanes/run-failure.js"
 import { payloadBillingContext, type BillingContext } from "../lib/billing-context.js"
 import { billingPairColumns } from "../lib/insert-job.js"
-import { insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
+import { findIdempotentRow, insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
 import { randomUUID } from "node:crypto"
-import { appRunStamp } from "../lib/app-run-stamp.js"
+import { appRunStamp, appRunStampOf } from "../lib/app-run-stamp.js"
+import { serverTriggerData } from "../lib/server-started-runs.js"
 import type { WorkflowExecutionJob } from "./workflow-engine/types.js"
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,55 @@ export interface ExecuteAppRunResult {
 }
 
 // ---------------------------------------------------------------------------
+// A run already started under a request's Idempotency-Key
+// ---------------------------------------------------------------------------
+
+/** The columns that name the run an execution belongs to (a PostgREST select list, read by {@link appRunIdOf}). */
+export const STARTED_RUN_COLUMNS = "id, trigger_type, trigger_data"
+
+/** An execution row read with {@link STARTED_RUN_COLUMNS}. */
+export interface StartedExecution {
+  readonly id: string
+  readonly trigger_type?: unknown
+  readonly trigger_data?: unknown
+}
+
+/**
+ * The app run an execution was started for, or null when it was started for
+ * none. Its stamp says (`lib/app-run-stamp.ts`), written with the execution: a
+ * repeat that arrives before the first request has written its run row reads it
+ * too, and a re-run that has moved the row on to a later execution changes
+ * nothing. An execution from before the stamp is found through its run's row.
+ * Throws when that row cannot be read.
+ */
+export async function appRunIdOf(execution: StartedExecution, userId: string): Promise<string | null> {
+  const stamped = appRunStampOf(serverTriggerData(execution))
+  if (stamped) return stamped
+  const { data, error } = await supabase
+    .from("app_runs")
+    .select("id")
+    .eq("execution_id", execution.id)
+    .eq("runner_id", userId)
+    .maybeSingle()
+  if (error) throw new Error(`could not read the app run of execution ${execution.id}: ${error.message}`, { cause: error })
+  return (data as { id: string } | null)?.id ?? null
+}
+
+/**
+ * The app run this user already started under an Idempotency-Key (null when
+ * there is none): what a repeat of its request is answered with, before a
+ * check the run itself has changed the answer of (the app's daily limit, the
+ * runner's balance). A read, so racy on its own: {@link executeAppRun}'s keyed
+ * insert stays the race-proof backstop. Throws on a read error.
+ */
+export async function findStartedAppRun(userId: string, idempotencyKey: string): Promise<{ executionId: string; appRunId: string } | null> {
+  const execution = await findIdempotentRow<StartedExecution>("workflow_executions", userId, idempotencyKey, STARTED_RUN_COLUMNS)
+  if (!execution) return null
+  const appRunId = await appRunIdOf(execution, userId)
+  return appRunId ? { executionId: execution.id, appRunId } : null
+}
+
+// ---------------------------------------------------------------------------
 // Core function
 // ---------------------------------------------------------------------------
 
@@ -100,6 +151,21 @@ async function failAppRunRow(appRunId: string, runnerId: string): Promise<void> 
     if (error) console.warn(`[app-execution] app run ${appRunId} not marked failed after its run was refused: ${error.message}`)
   } catch (err) {
     console.warn(`[app-execution] app run ${appRunId} not marked failed after its run was refused: ${(err as Error).message}`)
+  }
+}
+
+/**
+ * An execution whose app run row could not be written: nothing is queued for
+ * it, so it is failed from `pending` at once and gives its Idempotency-Key
+ * back. Left as it was, a retry under the same key would be answered with a run
+ * that never runs. Best effort (the never-started execution sweep fails it
+ * otherwise): nothing here may replace the caller's error. Never throws.
+ */
+export async function failUnstartedExecution(executionId: string): Promise<void> {
+  try {
+    await failWaitingExecutionDetailed(executionId, UNQUEUED_EXECUTION_MESSAGE, { idempotency_key: null })
+  } catch (err) {
+    console.warn(`[app-execution] execution ${executionId} not marked failed after its app run could not be written: ${(err as Error).message}`)
   }
 }
 
@@ -144,10 +210,10 @@ export async function executeAppRun(
   // 1. Create workflow_execution record — through the idempotent insert
   //    (a plain INSERT when no key), so a client retry of the same run does
   //    not start and charge the work twice (audit 2026-09-06, D-2/A-15/B-3).
-  let execution: { id: string }
+  let execution: StartedExecution
   let created: boolean
   try {
-    const result = await insertWithIdempotencyKey<{ id: string }>(
+    const result = await insertWithIdempotencyKey<StartedExecution>(
       "workflow_executions",
       {
         workflow_id: workflowId,
@@ -161,7 +227,7 @@ export async function executeAppRun(
         ...billingPairColumns(billingContext),
       },
       idempotencyKey,
-      "id",
+      STARTED_RUN_COLUMNS,
     )
     execution = result.row
     created = result.created
@@ -172,14 +238,9 @@ export async function executeAppRun(
   if (!created) {
     // A retry: the run already exists for this execution — hand it back and
     // enqueue nothing (the first request did).
-    const { data: existingRun } = await supabase
-      .from("app_runs")
-      .select("id")
-      .eq("execution_id", execution.id)
-      .eq("runner_id", userId)
-      .maybeSingle()
-    if (!existingRun) throw new Error("Failed to create app run")
-    return { executionId: execution.id, appRunId: (existingRun as { id: string }).id, deduped: true }
+    const startedRunId = await appRunIdOf(execution, userId)
+    if (!startedRunId) throw new Error("Failed to create app run")
+    return { executionId: execution.id, appRunId: startedRunId, deduped: true }
   }
 
   // 2. Create app_runs record
@@ -197,6 +258,7 @@ export async function executeAppRun(
     .single()
 
   if (runError || !appRun) {
+    await failUnstartedExecution(execution.id)
     throw new Error("Failed to create app run")
   }
 

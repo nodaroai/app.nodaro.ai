@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   requireImportAllowed: vi.fn(async (_url: string, _rights: Record<string, unknown>): Promise<void> => undefined),
   voicesAllowed: true,
   bodies: [] as unknown[],
-  recentJob: vi.fn(async (_userId: string, _key: string): Promise<{ id: string } | null> => null),
+  startedJob: vi.fn(async (_userId: string, _key: string): Promise<{ id: string } | null> => null),
 }))
 
 vi.mock("@/lib/dubbing-read-service.js", () => ({
@@ -48,7 +48,7 @@ vi.mock("@/lib/insert-job.js", () => ({
 vi.mock("@/lib/queue.js", () => ({ videoQueue: { add: mocks.queueAdd }, redis: {} }))
 vi.mock("@/lib/dedup-fingerprint.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  findRecentMatchingJob: mocks.recentJob,
+  findStartedJob: mocks.startedJob,
 }))
 vi.mock("@/middleware/credit-guard.js", () => ({
   creditGuard:
@@ -135,7 +135,7 @@ beforeEach(async () => {
   mocks.reservedOn.length = 0
   mocks.voicesAllowed = true
   mocks.bodies.length = 0
-  mocks.recentJob.mockImplementation(async () => null)
+  mocks.startedJob.mockImplementation(async () => null)
   mocks.requireImportAllowed.mockImplementation(async () => undefined)
   app = Fastify({ logger: false })
   // As the app drops them: a body's server-only keys never reach the route.
@@ -378,12 +378,13 @@ describe("refusals", () => {
     expect(mocks.guardCalls).toEqual([])
   })
 
-  it("a request repeated with the same Idempotency-Key answers the first one's job, before the dub is read", async () => {
-    mocks.recentJob.mockImplementation(async () => ({ id: "job-earlier" }))
-    const res = await add({ targetLanguage: "es" }, FAMILY, { "idempotency-key": "click-123456" })
+  it("a request repeated with the same Idempotency-Key answers the first one's job: the language it added is not refused as one the dub has", async () => {
+    mocks.startedJob.mockImplementation(async () => ({ id: "job-earlier" }))
+    // The dub has Hebrew: the first request added it.
+    const res = await add({ targetLanguage: "HE" }, FAMILY, { "idempotency-key": "click-123456" })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ jobId: "job-earlier", deduped: true })
-    expect(mocks.recentJob).toHaveBeenCalledWith(USER_ID, "click-123456")
+    expect(mocks.startedJob).toHaveBeenCalledWith(USER_ID, "click-123456")
     expect(mocks.asked).toEqual([])
     expect(mocks.insert).not.toHaveBeenCalled()
   })
@@ -391,7 +392,7 @@ describe("refusals", () => {
   it("a key too short to be one is not looked up", async () => {
     const res = await add({ targetLanguage: "es" }, FAMILY, { "idempotency-key": "short" })
     expect(res.statusCode).toBe(200)
-    expect(mocks.recentJob).not.toHaveBeenCalled()
+    expect(mocks.startedJob).not.toHaveBeenCalled()
   })
 
   it("a voice lock refuses before the dub is read", async () => {

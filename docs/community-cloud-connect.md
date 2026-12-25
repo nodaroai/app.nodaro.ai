@@ -59,7 +59,9 @@ forwards the same request to your nodaro.ai account's identical route
 own database (`viaNodaroCloud: true`, the cloud's id kept as `cloudJobId`) —
 so the job shows in your execution history and the `jobId` you get back is
 one your instance can resolve. Identifiers that only mean something on your
-instance (`workflowId`, `nodeId`) never leave it. With a local LLM key the
+instance (`workflowId`, `nodeId`) never leave it. Nor does your request's
+`Idempotency-Key`: a forwarded text request that reaches your instance twice
+runs, and is billed, twice. With a local LLM key the
 route follows your [routing choice](#choose-how-nodaroai-is-used): under
 **nodaro first** the proxy keeps serving these, under **my keys first** (and
 on installs connected before the choice existed) your own key wins.

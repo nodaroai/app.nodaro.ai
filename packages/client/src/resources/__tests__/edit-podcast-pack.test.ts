@@ -36,7 +36,7 @@ const STARTED = {
 }
 
 describe("edit.podcastPack (decided 2026-11-18)", () => {
-  it("posts the recording once and each tool's settings as given, with no Idempotency-Key unless asked", async () => {
+  it("posts the recording once and each tool's settings as given, under an Idempotency-Key of its own", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk(STARTED))
     const out = await client(fetchMock).edit.podcastPack({
       mediaUrl: "https://r2/ep.mp4",
@@ -45,7 +45,7 @@ describe("edit.podcastPack (decided 2026-11-18)", () => {
     const [url, init] = callOf(fetchMock)
     expect(url).toBe("https://api.example.com/v1/podcast-pack")
     expect(init.method).toBe("POST")
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
     expect(bodyOf(fetchMock)).toEqual({
       mediaUrls: ["https://r2/ep.mp4"],
       tools: { "tighten-episode": {}, "clip-pack": { count: 5, framing: null } },
@@ -134,9 +134,7 @@ describe("edit.estimatePodcastPack", () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: quote }))
     const out = await client(fetchMock).edit.estimatePodcastPack({ mediaUrl: "https://r2/ep.mp4", tools: { "tighten-episode": {}, "clip-pack": { count: 3 } } })
     expect(out.data).toEqual(quote)
-    const [url, init] = callOf(fetchMock)
-    expect(url).toBe("https://api.example.com/v1/podcast-pack/estimate")
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(callOf(fetchMock)[0]).toBe("https://api.example.com/v1/podcast-pack/estimate")
     expect(bodyOf(fetchMock)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], tools: { "tighten-episode": {}, "clip-pack": { count: 3 } } })
   })
 })

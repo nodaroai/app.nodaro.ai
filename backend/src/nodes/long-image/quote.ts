@@ -7,7 +7,6 @@ import type { FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { LONG_IMAGE_MAX_PRODUCT_IMAGES, LONG_IMAGE_MODES, LONG_IMAGE_PROMPT_MAX, longImageProblem, longImageRun, longImageRunCreditId } from "@nodaro/render-rules"
 import type { UnitQuote } from "../kit.js"
-import { findJobByIdempotencyKey } from "../../lib/dedup-fingerprint.js"
 import { safeUrlSchema } from "../../lib/url-validator.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { descriptor } from "./descriptor.generated.js"
@@ -73,30 +72,11 @@ async function validateLongImage(req: FastifyRequest, reply: FastifyReply): Prom
   return undefined
 }
 
-/**
- * A retry with the Idempotency-Key of a run already started gets that run back
- * (200 `{ jobId, deduped: true }`), however long after the first request: a
- * run outlives the guard's own short lookup, and past it the retry would be
- * judged again by the balance and the request policies, which the first run's
- * own charge can make refuse it. The credit guard runs this as its
- * `beforePricing` step, before the price and every credit check. A quote never
- * carries that key. Only a Long Image run answers here.
- */
-async function answerKeyedRetry(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {
-  const key = req.idempotencyKey
-  if (!key || !req.userId) return undefined
-  const existing = await findJobByIdempotencyKey(req.userId, key)
-  if (!existing || existing.jobType !== descriptor.type) return undefined
-  reply.header("X-Dedup-Hit", "1")
-  return reply.code(200).send({ jobId: existing.id, deduped: true })
-}
-
 export const quote: UnitQuote = {
   body: longImageBody,
   pricing: {
     prechecks: [validateLongImage],
     // The row a run is charged, from its settings and pictures — the route, the workflow payload and the estimates read the same rule.
     modelResolver: (req) => longImageRunCreditId(descriptor.type, longImageRun(req.body as Record<string, unknown> | undefined)),
-    opts: { beforePricing: answerKeyedRetry },
   },
 }

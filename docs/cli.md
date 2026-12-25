@@ -143,11 +143,11 @@ nodaro workflows update <id> [--name <name>] [--file nodes-edges.json] [--json]
 nodaro workflows delete <id> [--json]
 nodaro workflows export <id> [--with-assets] [--output bundle.json]
 nodaro workflows import <file> --project <projectId> [--json]
-nodaro workflows run <id> [--watch] [--node n1 n2 ...] [--json]
+nodaro workflows run <id> [--watch] [--node n1 n2 ...] [--idempotency-key <key>] [--json]
 nodaro workflows run <id> --continue-from <executionId> --from-failed [--node n1 n2 ...] [--idempotency-key <key>] [--watch]
 #   --from-failed without --node considers the nodes the failed run's chain was first started on (every node for a full run), plus what that run left failed
 #   with --node, every node named counts: one no run of the chain ever ran runs and is charged (a source, trigger or skipped node never does)
-#   --idempotency-key (8+ characters) is sent as Idempotency-Key: the same key twice starts one run
+#   --idempotency-key (8+ characters) is sent as Idempotency-Key: the same key twice starts one run (left out, each command has a new key)
 nodaro workflows run <id> --continue-from <executionId> --node n1 n2 ... [--override n1.quality=final ...] [--watch]
 #   a run of named nodes continuing a completed run; --override (nodeId.field=value, repeat) is a per-node override for this run only
 nodaro workflows run <id> --next <json|file|-> [--idempotency-key <key>] [--watch]
@@ -189,6 +189,7 @@ nodaro nodes list [--category input|parameter|ai-image|ai-video|ai-audio|ai-text
 nodaro nodes get <type>                                 # full input schema
 nodaro nodes run <type> --param prompt="…" --param provider=flux [--watch]
 nodaro nodes run <type> --params-file body.json [--watch] [--poll-interval 1000]
+nodaro nodes run <type> … [--idempotency-key <key>]     # 8+ characters: the same key twice answers the job already started (left out, each command has a new key)
 nodaro nodes run generate-image --param prompt="…" [--count 1-4] [--models <id,id,…>] [--watch]   # several images in one call
 nodaro nodes run generate-video|text-to-video … [--reference-task-type auto|reference|edit|extend]   # what the reference media is for (Seedance 2.5)
 nodaro nodes quote <type> --param k=v … | --params-file body.json [--json]   # the price of that run before it starts: nothing is started or charged
@@ -815,6 +816,30 @@ nodaro workspace usage [id] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--tz <iana>] 
 ```
 
 The podcast use-case commands are priced as their steps at their own rates plus a per-run fee: 11 credits<!-- credits: use-case-fee:tighten-episode --> for `edit tighten-episode`, 11 credits<!-- credits: use-case-fee:episode-chapters --> for `edit episode-chapters`, 11 credits<!-- credits: use-case-fee:episode-trailer --> for `edit episode-trailer`, 11 credits<!-- credits: use-case-fee:clip-pack --> for `edit clip-pack`, and 11 credits<!-- credits: use-case-fee:speaker-layout --> for `edit speaker-layout`. A failed run's fee is refunded, and `edit continue-use-case --mode from-failed` holds it again. `edit podcast-pack` is priced by the recording alone: 22 credits<!-- credits: podcast-pack:per-15s --> per started 15 seconds, every chosen tool included, with no per-run fee and nothing charged for a tool's steps (an 8:32 recording is 35 units, 770 credits<!-- credits: podcast-pack:per-15s:35u -->); its tools continue free with `edit continue-use-case --mode from-failed`, and a tool that did not start starts free, once, with `edit podcast-pack-start`.
+
+### One command, one job
+
+A request can reach the server twice without you sending it twice: a dropped
+connection, a proxy that sends it again. So each command that starts a job or a
+run sends an `Idempotency-Key` of its own with the request, and the server
+answers the second copy with the job the first one started: one job, one
+charge. Two commands, however alike, have two keys and make two jobs.
+
+To make your own retry safe as well (a script that runs the command again after
+a timeout), pass the same `--idempotency-key <key>` both times, on the commands
+that take it. Your key is sent as you wrote it. A key stays with the job it
+started, a failed one too, so the second command never starts another: to run a
+failed job again, give it a new key. A few commands send no key, because their
+route reads none: `nodes run reduce`, and approving or re-captioning a
+character, location or object. `recast start` sends none either: the run itself
+keeps it to one start. The
+[SDK reference](./sdk-reference.md#idempotency-keys) lists the routes.
+
+```bash
+key=$(uuidgen)
+nodaro nodes run generate-video --param prompt="a lighthouse at dusk" --idempotency-key "$key" ||
+  nodaro nodes run generate-video --param prompt="a lighthouse at dusk" --idempotency-key "$key"
+```
 
 ### Working in a workspace
 

@@ -12,7 +12,7 @@ import { extractForcePrivate, extractNodeId, extractWorkflowId } from "../lib/re
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { rawSessionIdOf } from "../lib/generation-session-scope.js"
 import { rawOriginOf } from "../lib/client-origin-scope.js"
-import { MIN_IDEMPOTENCY_KEY_LENGTH, findRecentMatchingJob } from "../lib/dedup-fingerprint.js"
+import { MIN_IDEMPOTENCY_KEY_LENGTH, findStartedJob } from "../lib/dedup-fingerprint.js"
 import { rawBodyRecord } from "../lib/run-model.js"
 import { PROJECT_DUBBING_MODEL_ID, dubbingModelIdentifier } from "../lib/dubbing-model.js"
 import { dubbingBaseCreditsFor } from "../lib/dubbing-span.js"
@@ -127,15 +127,15 @@ function transportOf(body: unknown): Record<string, unknown> {
 
 /**
  * A request repeated with the same Idempotency-Key answers the job the first
- * one filed, as every guarded run does (`creditGuard`'s fast path). Asked
- * before the dub is read: by then the first request's language is the dub's,
- * and the repeat would be refused as a language the dub already has.
+ * one filed, however long after it, as every guarded run does (`creditGuard`).
+ * Asked before the dub is read: by then the first request's language is the
+ * dub's, and the repeat would be refused as a language the dub already has.
  */
 async function replayRepeatedRequest(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
   const header = req.headers["idempotency-key"]
   const key = typeof header === "string" ? header.trim() : ""
   if (!req.userId || key.length < MIN_IDEMPOTENCY_KEY_LENGTH) return
-  const existing = await findRecentMatchingJob(req.userId, key)
+  const existing = await findStartedJob(req.userId, key)
   if (!existing) return
   reply.header("X-Dedup-Hit", "1")
   return reply.code(200).send({ jobId: existing.id, deduped: true })

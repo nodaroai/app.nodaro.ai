@@ -24,9 +24,24 @@ import {
   sendCountedBody,
   UploadClock,
 } from "./upload-transport.js"
-import { throwFromResponse } from "./errors.js"
+import { JobTimeoutError, NotFoundError, throwFromResponse } from "./errors.js"
+import {
+  firstCopyInProgress,
+  givenKey,
+  IDEMPOTENCY_HEADER,
+  KEY_PROOF_PATH,
+  KEY_PROOF_RETRY_MS,
+  KEY_PROOF_WAIT_MS,
+  KEYED_RESEND_WAIT_MS,
+  needsKeyProof,
+  newIdempotencyKey,
+  takesDefaultKey,
+  withKey,
+} from "./idempotency.js"
+import { repeatOf, RESULT_READ_WAIT_MS, type JobState } from "./result-routes.js"
 import { DEFAULT_TIMEOUT_MS, routeTimeLimitMs } from "./route-time-limits.js"
 import { TOKEN_REJECTED_WAIT_MS, type Auth } from "./auth.js"
+import { abortableSleep } from "./upload-key.js"
 import type { DeveloperAppKind, DeveloperAppScope } from "./resources/developer-apps.js"
 import { WORKSPACE_HEADER, type MeOrganizations } from "@nodaro/shared/organizations"
 
@@ -129,6 +144,11 @@ export interface ClientOptions {
 interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined>
+  /**
+   * Extra headers. A `POST` without an `Idempotency-Key` here is given one of
+   * its own, so a request that reaches the server twice starts one job: see
+   * `idempotency.ts`.
+   */
   headers?: Record<string, string>
   signal?: AbortSignal
   /**
@@ -226,6 +246,8 @@ export class NodaroClientCore {
   /** Whether to actually send it — see the note on {@link CLIENT_HEADER}. */
   private readonly sendClientHeader: boolean
   private readonly fetchOverride: typeof fetch | undefined
+  /** What is known of the server taking the SDK's own key, where it must be known first (shared by `withWorkspace`). */
+  private keyProof: { answer?: Promise<boolean>; expiresAt?: number } = {}
 
   /**
    * Resolved lazily so consumers can swap `globalThis.fetch` after the
@@ -256,6 +278,127 @@ export class NodaroClientCore {
   }
 
   /**
+   * Sends a request, a `POST` with an `Idempotency-Key` of its own unless the
+   * caller gave one or its route takes none (see `idempotency.ts`). An error
+   * of a call that had a key carries it (`idempotencyKeyOf(err)`), so the
+   * caller can make the same call again under it.
+   */
+  private async send<T>(
+    method: string,
+    path: string,
+    options: RequestOptions,
+    read: (res: Response) => Promise<T>,
+  ): Promise<T> {
+    const given = givenKey(options.body, options.headers)
+    if (given !== undefined) return this.sendKeyed(method, path, options, read, given, false)
+    if (!takesDefaultKey(method, path, options.body)) return this.transmit(method, path, options, read)
+    // A call aborted meanwhile stops waiting at once; `transmit` then throws the caller's reason.
+    if (needsKeyProof(method, path, options.body, this.baseUrl) && !(await this.serverTakesKey(options.signal))) {
+      return this.transmit(method, path, options, read)
+    }
+    const key = newIdempotencyKey()
+    return this.sendKeyed(method, path, { ...options, headers: { ...options.headers, [IDEMPOTENCY_HEADER]: key } }, read, key, true)
+  }
+
+  /**
+   * Sends a call that has a key. Under a key made for this one call
+   * (`ownKey`), an answer that the server is still taking in another copy of
+   * it (`firstCopyInProgress`) is waited out: the call is sent again under the
+   * same key, within its one time limit.
+   */
+  private async sendKeyed<T>(
+    method: string,
+    path: string,
+    options: RequestOptions,
+    read: (res: Response) => Promise<T>,
+    key: string,
+    ownKey: boolean,
+  ): Promise<T> {
+    const deadline = Date.now() + this.timeLimitMs(method, path, options)
+    let attempt = options
+    for (;;) {
+      try {
+        const answer = await this.transmit(method, path, attempt, read)
+        return await this.resultOf(method, path, options, answer, deadline)
+      } catch (err) {
+        const left = deadline - Date.now() - KEYED_RESEND_WAIT_MS
+        if (!ownKey || left <= 0 || !firstCopyInProgress(err)) throw key ? withKey(err, key, options.signal) : err
+        await abortableSleep(KEYED_RESEND_WAIT_MS, options.signal)
+        attempt = { ...options, timeoutMs: left }
+      }
+    }
+  }
+
+  /**
+   * What a keyed call resolves to: the server's answer, except to a repeat on
+   * a route that answers with its result (`repeatOf`). The server then names
+   * the job the first copy started, and the call resolves to that job's
+   * result, read as soon as it is there, within the call's one time limit.
+   */
+  private async resultOf<T>(method: string, path: string, options: RequestOptions, answer: T, deadline: number): Promise<T> {
+    const repeat = repeatOf(method, path, options.body, answer)
+    if (!repeat) return answer
+    const { jobId } = repeat
+    const { signal } = options
+    const timedOut = (): JobTimeoutError =>
+      new JobTimeoutError("The job of this request has no result yet", jobId, this.timeLimitMs(method, path, options))
+    for (;;) {
+      const left = deadline - Date.now()
+      if (left <= 0) throw timedOut()
+      const job = await this.transmit("GET", `/v1/jobs/${encodeURIComponent(jobId)}/status`, { signal, timeoutMs: left }, async (res) =>
+        ((await res.json()) as { data: JobState }).data,
+      ).catch((err: unknown) => {
+        // Cut by this call's own limit, not by its caller.
+        throw (err as { name?: unknown } | null)?.name === "AbortError" && !signal?.aborted ? timedOut() : err
+      })
+      const result = repeat.answerFrom(job)
+      if (result !== undefined) return result as T
+      await abortableSleep(Math.min(RESULT_READ_WAIT_MS, Math.max(0, deadline - Date.now())), signal)
+    }
+  }
+
+  /**
+   * Whether the server is new enough for a key it was not asked about (see
+   * `needsKeyProof`): it answers {@link KEY_PROOF_PATH}, which is newer than
+   * all such a key needs. Asked once per client; a "no" for want of an answer
+   * is asked again after a while. Never rejects.
+   */
+  private serverTakesKey(signal: AbortSignal | undefined): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(false)
+    const proof = this.keyProof
+    if (!proof.answer || (proof.expiresAt !== undefined && proof.expiresAt <= Date.now())) {
+      proof.expiresAt = undefined
+      const timeoutMs = Math.min(this.timeoutMs, KEY_PROOF_WAIT_MS)
+      // Read as the JSON it is: a page served for any path is no answer.
+      proof.answer = this.transmit("GET", KEY_PROOF_PATH, { timeoutMs }, async (res) => {
+        await res.json()
+        return true
+      }).catch((err: unknown) => {
+        if (!(err instanceof NotFoundError)) proof.expiresAt = Date.now() + KEY_PROOF_RETRY_MS
+        return false
+      })
+    }
+    const answer = proof.answer
+    if (!signal) return answer
+    return new Promise<boolean>((resolve) => {
+      const stop = (): void => resolve(false)
+      signal.addEventListener("abort", stop, { once: true })
+      void answer.then((yes) => {
+        signal.removeEventListener("abort", stop)
+        resolve(yes)
+      })
+    })
+  }
+
+  /**
+   * A request's time limit: one given for this call, then one given to the
+   * client, then the route's own (route-time-limits.ts), then the default.
+   */
+  private timeLimitMs(method: string, path: string, options: RequestOptions): number {
+    return options.timeoutMs ?? (this.timeoutMsExplicit ? this.timeoutMs : routeTimeLimitMs(method, path) ?? this.timeoutMs)
+  }
+
+  /**
    * The transport: build the request, send it, throw the typed error on a
    * non-2xx via {@link throwFromResponse}, then read the body via `read` — all
    * inside the abort timer, so `timeoutMs` bounds the body download too (a
@@ -265,7 +408,7 @@ export class NodaroClientCore {
    * A request that carries a file is timed by {@link UploadClock} instead
    * (see `upload-transport.ts`), unless a `timeoutMs` was set explicitly.
    */
-  private async send<T>(
+  private async transmit<T>(
     method: string,
     path: string,
     options: RequestOptions,
@@ -291,12 +434,9 @@ export class NodaroClientCore {
     if (token) headers["Authorization"] = `Bearer ${token}`
 
     const ac = new AbortController()
-    // A limit given for this call, then one given to the client, then the
-    // route's own (route-time-limits.ts), then the default. Only the first
-    // two are explicit: they alone take a file-carrying request off its
-    // upload timing.
-    const timeoutMs = options.timeoutMs
-      ?? (this.timeoutMsExplicit ? this.timeoutMs : routeTimeLimitMs(method, path) ?? this.timeoutMs)
+    const timeoutMs = this.timeLimitMs(method, path, options)
+    // Only a limit given for this call or to the client takes a file-carrying
+    // request off its upload timing.
     const explicitTimeout = options.timeoutMs !== undefined || this.timeoutMsExplicit
     const carriesUpload = isFormData || (options.upload === true && options.body !== undefined)
     const clock = carriesUpload && !explicitTimeout

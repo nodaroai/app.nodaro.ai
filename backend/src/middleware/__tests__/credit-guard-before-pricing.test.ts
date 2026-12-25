@@ -11,7 +11,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 
 const mocks = vi.hoisted(() => ({
   credits: { value: true },
-  findRecentMatchingJob: vi.fn(),
+  findStartedJob: vi.fn(),
   impl: vi.fn(async () => undefined),
 }))
 
@@ -27,8 +27,7 @@ vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/lib/admin-check.js", () => ({ checkIsAdmin: async () => false, warmAdminCache: vi.fn() }))
 vi.mock("@/lib/dedup-fingerprint.js", () => ({
   computeFingerprint: () => "fp-1",
-  findRecentMatchingJob: mocks.findRecentMatchingJob,
-  DEDUP_TTL_MS: 10_000,
+  findStartedJob: mocks.findStartedJob,
   MIN_IDEMPOTENCY_KEY_LENGTH: 8,
 }))
 vi.mock("@/ee/lib/credit-guard-impl.js", () => ({
@@ -48,7 +47,7 @@ let app: FastifyInstance
 beforeEach(async () => {
   vi.clearAllMocks()
   mocks.credits.value = true
-  mocks.findRecentMatchingJob.mockResolvedValue(null)
+  mocks.findStartedJob.mockResolvedValue(null)
   beforePricing.mockImplementation(async () => undefined)
   app = Fastify({ logger: false })
   app.addHook("preHandler", async (req) => {
@@ -77,7 +76,7 @@ describe("creditGuard — beforePricing runs only past every cheaper gate", () =
   })
 
   it("a repeated Idempotency-Key answers the earlier job before it runs", async () => {
-    mocks.findRecentMatchingJob.mockResolvedValueOnce({ id: "job-earlier" })
+    mocks.findStartedJob.mockResolvedValueOnce({ id: "job-earlier" })
     const res = await post({}, { "idempotency-key": REPEATED_CLICK })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ jobId: "job-earlier", deduped: true })

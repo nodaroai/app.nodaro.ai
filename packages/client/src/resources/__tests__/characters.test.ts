@@ -270,9 +270,11 @@ describe("characters resource", () => {
   })
 
   it("generate POSTs /v1/generate-character with the full body", async () => {
-    const fetchMock = vi.fn().mockReturnValueOnce(
-      mockOk({ jobId: "job-1", jobIds: ["job-1"] }),
-    )
+    const fetchMock = vi
+      .fn()
+      // Several jobs at once: the server's limits are asked first (idempotency.ts).
+      .mockReturnValueOnce(mockOk({ data: {} }))
+      .mockReturnValueOnce(mockOk({ jobId: "job-1", jobIds: ["job-1", "job-2"] }))
     const c = createClient({
       baseUrl: "https://api.example.com",
       auth: new StaticTokenAuth("t"),
@@ -285,10 +287,10 @@ describe("characters resource", () => {
       attachToCharacterId: "uuid-1",
       attachPortrait: false,
     })
-    expect(fetchMock.mock.calls[0][0]).toBe(
+    expect(fetchMock.mock.calls[1][0]).toBe(
       "https://api.example.com/v1/generate-character",
     )
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body)
     expect(body.count).toBe(2)
     expect(body.attachToCharacterId).toBe("uuid-1")
     // Candidate-only takes: a `false` must survive serialization, not be dropped.

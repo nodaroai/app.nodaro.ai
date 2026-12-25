@@ -165,7 +165,10 @@ describe("the voice flow on real jobs columns", () => {
     const jobId = await startGeneration()
     kie.recordInfo.mockResolvedValue({ status: "success", voiceId: "voice-9" })
     await as(ME).get("/v1/suno/voice/record-info?taskId=kie-generate-1")
-    expect(row(jobId)).toMatchObject({ status: "completed", output_data: { voiceId: "voice-9" } })
+    expect(row(jobId)).toMatchObject({
+      status: "completed",
+      output_data: { voiceId: "voice-9", providerTaskId: "kie-generate-1", kieTaskId: "kie-generate-1" },
+    })
     expect(mockCommit).toHaveBeenCalledWith(jobId)
     expect(mockRefund).not.toHaveBeenCalled()
   })
@@ -205,6 +208,11 @@ describe("the generate answer names the task the record-info poll asks about", (
     const answer = await generateAnswer()
     expect(Object.keys(answer)).toEqual(["jobId", "providerTaskId", "kieTaskId"])
     expect(answer).toMatchObject({ providerTaskId: "kie-generate-1", kieTaskId: "kie-generate-1" })
+  })
+
+  it("and its job keeps the same while the voice is made: a second copy of the request is told only the job's id", async () => {
+    const { jobId, ...task } = await generateAnswer()
+    expect(row(jobId as string)).toMatchObject({ status: "processing", output_data: task })
   })
 
   it("as providerTaskId alone where the deployment hides its provider details; the row is stored as before", async () => {

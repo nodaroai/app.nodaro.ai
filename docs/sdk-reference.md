@@ -8,6 +8,7 @@ walkthrough-style introduction, see the [SDK Quickstart](./sdk-quickstart.md).
 - [Subpath entries](#subpath-entries)
 - [`createClient(options)`](#createclientoptions)
   - [Time limits](#time-limits)
+  - [Idempotency keys](#idempotency-keys)
 - [Auth providers](#auth-providers)
 - [Errors](#errors)
 - [Resources](#resources)
@@ -352,6 +353,98 @@ On Nodaro Cloud, these routes served by the hosted platform wait the same 95 s:
 | `POST /v1/edit-plan` | 95 s |
 | `POST /v1/speaker-frames` | 95 s |
 
+### Idempotency keys
+
+A request can reach the server twice without anyone asking for it: a
+connection dropped after the server took the request, or a proxy on the way
+that sends it again. The server cannot tell that from two requests unless they
+carry a key, so the SDK sends every `POST` with an `Idempotency-Key` header of
+its own, a new random one for each call. There is nothing to turn on.
+
+- **One call is one job.** The key goes with the call wherever it is sent
+  again, and the server answers a repeat with the job (or run) the first one
+  started: `deduped: true` in the answer, nothing new created or charged.
+- **Two calls are two jobs**, however alike: each has a key of its own.
+- **Your own key wins.** Pass `idempotencyKey` where a method takes it, or an
+  `Idempotency-Key` header to `client.request`, and the SDK sends yours
+  unchanged. The server takes 8 to 200 characters.
+
+A repeat's answer names the job, and may leave out what the first answer said
+besides (a `usageLogId`, a podcast pack's `tools`, a training's `trainingId`):
+read those from the job.
+
+**A call that answers with its result** (a text, an analysis, a plan, a
+published post) gives you that result on a repeat too, with `deduped: true`.
+The server names the job the first copy started, and the SDK reads the result
+from that job, waiting for it within the call's time limit. A job that failed
+is thrown as `JobFailedError`, one with no result in time as `JobTimeoutError`:
+it goes on, and `jobs.get(err.jobId)` reads it. The read is
+`GET /v1/jobs/:id/status`, so an OAuth app's token needs `jobs:read` for it.
+The two picker reads (`POST /v1/describe-to-picker`, `POST /v1/text-to-picker`)
+keep no `gaps` on their job: a repeat comes without them.
+
+**Making a failed call again.** A call that ended without an answer from the
+server (a timeout, a dropped connection, a gateway's `502`) may have started
+its job. Its error carries the key it was sent with, the SDK's own or yours;
+send the call again under it and the job is not started twice:
+
+```ts
+import { idempotencyKeyOf, NodaroError } from "@nodaro/sdk/errors"
+
+async function run(params: GenerateVideoParams) {
+  try {
+    return await client.nodes.run("generate-video", params)
+  } catch (err) {
+    const idempotencyKey = idempotencyKeyOf(err)
+    // The server's own answer, or not? A gateway's page reads as `internal_error` with a status above 500.
+    const answered = err instanceof NodaroError && !(err.code === "internal_error" && err.status > 500)
+    if (!idempotencyKey || answered) throw err
+    return client.nodes.run("generate-video", params, { idempotencyKey })
+  }
+}
+```
+
+That is for a call you got no answer to. When the server did answer, the call
+is settled: to run it again, make a new call.
+
+The server keeps a key for as long as the job it started exists, whatever
+becomes of that job: under the key of a job that failed you get that failed
+job, never a new one. A call that started nothing (it was refused, its job
+could not be queued, or a publish answered that nothing was posted) leaves its
+key free.
+
+The SDK never repeats a call by itself, with one exception: when the server
+answers that another copy of the same call is still being taken in (`409
+batch_in_progress`, `503 dedup_race_winner_unresolvable`), a call under the
+SDK's own key waits 2 s and asks again, within the call's one time limit.
+Under a key of yours that answer is thrown to you.
+
+**From a page on another origin**, a header goes through only when the server
+allows it, and a server from before October 2026 does not: the browser would
+refuse the whole call. So there the SDK first asks the server, once per
+client, with `GET /v1/uploads/limits` (a route newer than that permission),
+and sends no key of its own when it is not answered. It asks the same before
+the first call that makes several jobs at once (`count`, `models`,
+`versions`), from anywhere: a server from before November 2026 refused a key
+on those. A key you give is always sent. An older server that does not know
+the header ignores it.
+
+**Routes sent without a key.** `POST` calls to these go out without one of the
+SDK's (`**` is every route under that path):
+
+| Why no key is sent | Routes |
+|--------------------|--------|
+| Leads to a charge and does not read a key; a key would say that sending the request again is safe, which here it is not | `POST /v1/api/run`, `POST /v1/characters/:id/approve-portrait`, `POST /v1/characters/:id/llm-caption`, `POST /v1/copilot/threads/:id/messages`, `POST /v1/creatures/:id/approve-main-image`, `POST /v1/creatures/:id/llm-caption`, `POST /v1/locations/:id/approve-main-image`, `POST /v1/locations/:id/llm-caption`, `POST /v1/objects/:id/approve-main-image`, `POST /v1/objects/:id/llm-caption`, `POST /v1/pipelines`, `POST /v1/pipelines/**`, `POST /v1/present/:token/run`, `POST /v1/reduce`, `POST /v1/social/scheduled-posts`, `POST /v1/webhooks/:token` |
+| The uploads resource decides the key of each of these itself | `POST /v1/upload`, `POST /v1/uploads/large/**` |
+| A sign-in step: it creates no job, and has no signed-in user to keep a key for | `POST /v1/oauth/**` |
+| A step of a run, told apart by the run and the request's own fields; a key of the request's own would replace that | `POST /v1/recast/:id/**` |
+| Takes its own retry token (`clientRequestId`, in the body) and does not read a key | `POST /v1/studio/productions/**` |
+
+For your tests: a client of yours that compares a `POST`'s headers exactly now
+sees `Idempotency-Key` among them, and one that counts `fetch` calls in a
+page-like environment (jsdom, with the API on another origin) sees one
+`GET /v1/uploads/limits` before the first `POST`.
+
 ### `class NodaroClient`
 
 You normally call `createClient`, but the class is also exported for
@@ -647,19 +740,20 @@ class NodaroError extends Error {
   readonly code: string    // e.g. "internal_error", "validation_failed"
   readonly status: number  // HTTP status
   readonly details: Readonly<Record<string, unknown>> // the envelope's other fields
-  readonly idempotencyKey?: string // the Idempotency-Key the failed call was sent with (uploads)
+  readonly idempotencyKey?: string // the Idempotency-Key the failed call was sent with
 }
 ```
 
-`idempotencyKey` is set on an error thrown by a call that sends an
-`Idempotency-Key` (`uploads.upload`, `uploads.uploadLarge`, on either route):
-pass it back as that call's `idempotencyKey` to retry without the file
-being stored twice. It is not enumerable, so a logged or serialized error does
-not show it. A failure that is not a `NodaroError` (a `TypeError` from the
-network, an `AbortError` from the upload's own timer) carries it too: read it
-from any error with `idempotencyKeyOf(err)` (exported from `@nodaro/sdk` and
-`@nodaro/sdk/errors`; `undefined` when the error carries none). The error of
-your own `signal`'s abort is yours and is never given the key.
+`idempotencyKey` is set on an error thrown by a call that was sent with an
+`Idempotency-Key`, the SDK's own or yours ([Idempotency keys](#idempotency-keys)):
+pass it back as that call's `idempotencyKey` to retry a call that got no answer
+without a second job, or without the file being stored twice. It is not
+enumerable, so a logged or serialized error does not show it. A failure that is
+not a `NodaroError` (a `TypeError` from the network, an `AbortError` from the
+upload's own timer) carries it too: read it from any error with
+`idempotencyKeyOf(err)` (exported from `@nodaro/sdk` and `@nodaro/sdk/errors`;
+`undefined` when the error carries none). The error of your own `signal`'s
+abort is yours and is never given the key.
 
 `details` holds every field of the error envelope (`{ error: { code, message, … } }`)
 other than `code` and `message`, as the server sent it — for example a trend
@@ -1306,9 +1400,11 @@ run(id: string, params?: RunWorkflowParams, options?: { idempotencyKey?: string 
 
 Starts an execution and returns immediately with `{ executionId, status }`.
 `options.idempotencyKey` is sent as the `Idempotency-Key` header (at least 8
-characters; a shorter one is ignored): retry a request with the same key and it
-answers the run it already started (`deduped: true`) instead of starting a
-second one. While a run of this workflow is still under way, a new one is
+characters; a shorter one is ignored; without one the SDK sends
+[a new one with each call](#idempotency-keys)): retry a request with the same
+key and it answers the run it already started (`deduped: true`), whatever its
+state is by then, instead of starting a second one. While a run of this
+workflow is still under way, a new one is
 refused with `409 already_running`, thrown as an
 [`AlreadyRunningError`](#class-alreadyrunningerror-extends-nodaroerror) whose
 `executionId` is the run to follow.
@@ -3650,10 +3746,10 @@ clip whose length cannot be read (`video_unreadable`). Other refusals: `401`,
 `run()` returns a job id; follow it with `client.jobs.get(jobId)`. Pass
 `{ idempotencyKey }` (`VideoRemakeRunOptions`) to make a retry safe: `run()` sends
 it unchanged as the `Idempotency-Key` header (the server takes 8–200
-characters and answers `400` otherwise). A repeat with the same key within the
-credit guard's dedup window (about 10 s) answers `200 { jobId, deduped: true }`
-with an `X-Dedup-Hit` header, a later one `202` with the first run's `jobId`,
-and nothing new is started or charged. Without a key no header is sent.
+characters and answers `400` otherwise). A repeat with the same key, however
+long after, answers `200 { jobId, deduped: true }` (the first run's job) with
+an `X-Dedup-Hit` header, and nothing new is started or charged. Without a key
+of yours the SDK sends [a new one with each call](#idempotency-keys).
 A preview's job keeps every input in its `input_data`, so rerunning it with
 `preview: false` renders the full clip with the same choices.
 
@@ -3939,7 +4035,8 @@ is in the [route reference](./api-integration.md#13g-trends-cloud-edition).
 back with `getRun(jobId)` / `runs()`. Pass `{ idempotencyKey }` (`TrendRunOptions`) to make a
 retry safe: it is sent unchanged as the `Idempotency-Key` header (8–200
 characters, else `400`), and a repeat with the same key answers with the first
-run's `jobId`; nothing new is started or charged.
+run's `jobId`; nothing new is started or charged. Without a key of yours the
+SDK sends [a new one with each call](#idempotency-keys).
 
 ```ts
 const { data: cards } = await client.trends.list({ tag: "dance" })
@@ -4262,7 +4359,9 @@ run(type: string, params?: Record<string, unknown>, options?: { idempotencyKey?:
 
 `options.idempotencyKey` is sent as the `Idempotency-Key` header: reuse the same
 value when you retry a call that timed out, and the platform returns the run it
-already started instead of starting (and charging) a second one. Every typed
+already started instead of starting (and charging) a second one. Left out, each
+call is sent under [a new key of its own](#idempotency-keys), and a failed
+call's error carries it (`idempotencyKeyOf(err)`). Every typed
 overload takes it too, the video ones included (`text-to-video`,
 `generate-video`, `video-to-video`, `video-upscale`, `assemble-narrated-video`).
 
@@ -4316,8 +4415,8 @@ pick another model; retrying changes nothing.
 
 Most node types are async: the response includes `{ jobId }` and the actual
 generation runs on a worker. Poll `client.jobs.get(jobId)` until completed.
-Synchronous node types (`meta-ads-scrape`, for one) return their full result
-without a `jobId` field.
+Synchronous node types (`llm-chat`, `image-critic`, `meta-ads-scrape`, the
+social posts, …) answer once the work is done, with their full result.
 
 ```ts
 const result = await client.nodes.run("generate-image", {
@@ -5357,7 +5456,7 @@ release, absent on older jobs and wherever the server could not read the size
 | `onProgress` | `(status: JobStatusResult) => void` | — | Called with each lean status observed. |
 | `pollMs` | `number` | `2000` | Poll interval in ms. |
 | `maxMs` | `number` | `900_000` | Wall-clock cap before `JobTimeoutError`, counted from the first poll. Time the job spends waiting for a free slot (`queued`) does not count; every other status does. |
-| `idempotencyKey` | `string` | — | `Idempotency-Key` for the submit. Reuse it when retrying a call that timed out, so the run is not started or charged twice. |
+| `idempotencyKey` | `string` | a new one per call | `Idempotency-Key` for the submit. Reuse it when retrying a call that timed out, so the run is not started or charged twice (the error of a failed submit carries the one it was sent with: `idempotencyKeyOf(err)`). |
 
 Throws (all typed, catchable by `instanceof`):
 - `NodaroError` with `code = "batch_requires_run_batch_and_wait"` — a
@@ -5464,9 +5563,10 @@ runBatchAndWait(
 
 Several images in ONE call — `count` (1–4 images, each its own job) and/or
 `models` (the same request on 2–4 image models, instead of `provider`; with
-`count`, per model, at most 8 images) — run to the end. It submits once (with
-`opts.idempotencyKey` if given: image *i* is then keyed `<key>:<i>`, so a retry
-returns the same jobs and charges nothing again), then waits for every job at
+`count`, per model, at most 8 images) — run to the end. It submits once (under
+`opts.idempotencyKey`, or [a new key](#idempotency-keys): image *i* is keyed
+`<key>:<i>`, so a retry under the same one returns the same jobs and charges
+nothing again), then waits for every job at
 once, each the way `runAndWait()` waits. See [API integration § 4g](./api-integration.md#4g-several-images-in-one-call-count-models)
 for the rules (credits for the batch as a whole or not at all, `seed + i`, the
 batch id). A `presetId` combines with both: N images of the preset's request,
@@ -5893,6 +5993,9 @@ photos, expressions, poses, head and body angles and lighting variations,
 de-duplicated, at most 20 — unless `selectedImageUrls` names a subset (max 200
 URLs; empty means all). At least 4 distinct images must remain. Rate-limited to
 3 calls a minute; re-training a trained character costs the full price again.
+A call that reached the platform twice (see [Idempotency keys](#idempotency-keys))
+starts one training and may be answered with its `jobId` only: read the rest
+from `trainingStatus(id)`.
 
 Refusals beyond the typed classes (`ForbiddenError` for a missing scope,
 `InsufficientCreditsError`, `RateLimitedError`, `JobBlockedError`, …) are

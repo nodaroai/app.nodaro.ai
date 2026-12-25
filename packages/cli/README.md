@@ -102,7 +102,7 @@ nodaro workflows run <id>                # prints execution id, returns immediat
 nodaro workflows run <id> --watch        # follow until completed/failed/cancelled
 nodaro workflows run <id> --node n1 n2   # run only specific nodes
 nodaro workflows run <id> --continue-from <executionId> --from-failed   # resume a failed run where it stopped
-nodaro workflows run <id> ... --idempotency-key <key>   # 8+ chars; retrying with the same key starts one run
+nodaro workflows run <id> ... --idempotency-key <key>   # 8+ chars; retrying with the same key starts one run (left out, each command has a new key)
 nodaro workflows run <id> --continue-from <executionId> --node n1 --override n1.quality=final   # continue a completed run, named nodes only
 nodaro workflows run <id> --next '<json>'   # send the `next` a continuation_preview_pending answer names, as is
 nodaro workflows render-final <id> --from <executionId> [--render <nodeId>] [--estimate]   # Render final of a run held at its Preview
@@ -121,6 +121,7 @@ nodaro nodes list [--category ai|processing|input|...]
 nodaro nodes get <type>                                 # full input schema
 nodaro nodes run <type> --param prompt="…" --param provider=flux [--watch]
 nodaro nodes run <type> --params-file body.json [--watch] [--poll-interval 1000]
+nodaro nodes run <type> ... --idempotency-key <key>     # 8+ chars; retrying with the same key answers the job already started
 nodaro nodes run generate-video|text-to-video … [--reference-task-type auto|reference|edit|extend]   # what the reference media is for
 
 # Models — browse the model catalog (makers, capability sheets, credit pricing, prompt tips)
@@ -219,6 +220,8 @@ shows the shape, not every option.
 | Run a single node directly (one-shot, no DAG) | `nodaro nodes run <type> --param k=v` |
 
 The `nodes run` path is the SDK / CLI equivalent of the MCP server's verb tools (`generate_image`, `generate_video`, etc.) — it posts to the node's route (`POST /v1/<type>` for most node types; the SDK reference's `nodes.run` section lists the ones with a route of their own, such as `llm-chat` and the `suno-*` nodes), so any node listed by `nodaro nodes list` that runs on its own can be invoked with `nodaro nodes run`. A node type with no route of its own (`modify-image`, `paint-mask`, …) fails before calling the API, naming what to run instead.
+
+Each command that starts a job or a run sends an `Idempotency-Key` of its own, so a request that reaches the server twice on its way (a dropped connection, a proxy that sends it again) is one job and one charge. Two commands are always two jobs. To make your own retry safe too, pass the same `--idempotency-key` both times; a key stays with the job it started, a failed one too, so give a new one to run a failed job again. (A few commands send no key, because their route reads none: `nodes run reduce`, and approving or re-captioning a character, location or object. `recast start` sends none either: the run itself keeps it to one start. The [SDK reference](https://github.com/nodaroai/app.nodaro.ai/blob/main/docs/sdk-reference.md#idempotency-keys) lists the routes.)
 
 ### Param syntax
 

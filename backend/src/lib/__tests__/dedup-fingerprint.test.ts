@@ -1,24 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const mocks = vi.hoisted(() => {
-  const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null })
-  const limitMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }))
-  const orderMock = vi.fn(() => ({ limit: limitMock }))
-  const gteMock = vi.fn(() => ({ order: orderMock }))
-  const eq2Mock = vi.fn(() => ({ gte: gteMock }))
-  const eq1Mock = vi.fn(() => ({ eq: eq2Mock }))
-  const selectMock = vi.fn(() => ({ eq: eq1Mock }))
-  const fromMock = vi.fn(() => ({ select: selectMock }))
-  return { maybeSingleMock, fromMock, eq1Mock, eq2Mock, gteMock }
-})
+const mocks = vi.hoisted(() => ({ fromMock: vi.fn() }))
 
 vi.mock("../supabase.js", () => ({ supabase: { from: mocks.fromMock } }))
 
-import { computeFingerprint, findJobByIdempotencyKey, findRecentMatchingJob, keyedJobOf, DEDUP_TTL_MS } from "../dedup-fingerprint.js"
+import { computeFingerprint, findJobByIdempotencyKey, findStartedJob, keyedJobOf } from "../dedup-fingerprint.js"
+
+/** The jobs table: it applies every `.eq` it is given, and has no other filter (a lookup that adds one fails). */
+function table(rows: Array<Record<string, unknown>>) {
+  const filters: Array<[string, unknown]> = []
+  const q = {
+    select: () => q,
+    eq: (col: string, v: unknown) => (filters.push([col, v]), q),
+    limit: () => q,
+    maybeSingle: async () => ({ data: rows.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+  }
+  mocks.fromMock.mockImplementationOnce((() => q) as never)
+  return filters
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.maybeSingleMock.mockResolvedValue({ data: null, error: null })
 })
 
 describe("computeFingerprint", () => {
@@ -72,58 +74,42 @@ describe("computeFingerprint", () => {
   })
 })
 
-describe("findRecentMatchingJob", () => {
-  it("returns null when supabase returns no match", async () => {
-    mocks.maybeSingleMock.mockResolvedValueOnce({ data: null, error: null })
-    const result = await findRecentMatchingJob("user-1", "fp-abc")
-    expect(result).toBeNull()
+describe("findStartedJob", () => {
+  const started = { id: "job-1", user_id: "user-1", idempotency_key: "key-123456", input_data: { prompt: "a cat" } }
+
+  it("null when the caller started nothing under the key", async () => {
+    table([])
+    expect(await findStartedJob("user-1", "key-123456")).toBeNull()
   })
 
-  it("returns the matching job id when found", async () => {
-    mocks.maybeSingleMock.mockResolvedValueOnce({ data: { id: "job-1" }, error: null })
-    const result = await findRecentMatchingJob("user-1", "fp-abc")
-    expect(result).toEqual({ id: "job-1" })
+  it("the caller's job under the key, with the input a replay is answered from", async () => {
+    table([started])
+    expect(await findStartedJob("user-1", "key-123456")).toMatchObject({ id: "job-1", input_data: { prompt: "a cat" } })
   })
 
-  it("filters by user_id and idempotency_key", async () => {
-    await findRecentMatchingJob("user-42", "key-xyz")
-    expect(mocks.eq1Mock).toHaveBeenCalledWith("user_id", "user-42")
-    expect(mocks.eq2Mock).toHaveBeenCalledWith("idempotency_key", "key-xyz")
+  it("only the caller's own, and only that key's", async () => {
+    table([started])
+    expect(await findStartedJob("user-2", "key-123456")).toBeNull()
+    table([started])
+    expect(await findStartedJob("user-1", "key-654321")).toBeNull()
   })
 
-  it("filters by created_at within DEDUP_TTL_MS window", async () => {
-    const before = Date.now()
-    await findRecentMatchingJob("user-1", "fp-abc")
-    const after = Date.now()
-
-    const gteCall = mocks.gteMock.mock.calls[0] as unknown as [string, string] | undefined
-    expect(gteCall?.[0]).toBe("created_at")
-    const sinceIso = (gteCall?.[1] ?? "") as string
-    const sinceMs = new Date(sinceIso).getTime()
-    expect(sinceMs).toBeGreaterThanOrEqual(before - DEDUP_TTL_MS - 1)
-    expect(sinceMs).toBeLessThanOrEqual(after - DEDUP_TTL_MS + 1)
+  it("whatever its age and state: a repeat a day later is answered with it too", async () => {
+    const filters = table([{ ...started, status: "failed", created_at: new Date(Date.now() - 86_400_000).toISOString() }])
+    expect(await findStartedJob("user-1", "key-123456")).toMatchObject({ id: "job-1" })
+    // The key alone finds it: no filter on when the job was made or how it stands.
+    expect(filters.map(([col]) => col)).toEqual(["user_id", "idempotency_key"])
   })
 
-  it("returns null on supabase error (best-effort dedup never throws)", async () => {
-    mocks.maybeSingleMock.mockRejectedValueOnce(new Error("DB down"))
-    const result = await findRecentMatchingJob("user-1", "fp-abc")
-    expect(result).toBeNull()
+  it("null when the read fails (best effort: the insert's unique key still answers the repeat)", async () => {
+    mocks.fromMock.mockImplementationOnce(() => {
+      throw new Error("DB down")
+    })
+    expect(await findStartedJob("user-1", "key-123456")).toBeNull()
   })
 })
 
 describe("findJobByIdempotencyKey", () => {
-  /** A jobs table that applies every `.eq` it is given. */
-  function table(rows: Array<Record<string, unknown>>) {
-    const filters: Array<[string, unknown]> = []
-    const q = {
-      select: () => q,
-      eq: (col: string, v: unknown) => (filters.push([col, v]), q),
-      limit: () => q,
-      maybeSingle: async () => ({ data: rows.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
-    }
-    mocks.fromMock.mockImplementationOnce((() => q) as never)
-    return filters
-  }
   const rows = [{ id: "job-other", user_id: "u1", idempotency_key: "key-123456", provider: "kie" }]
 
   it("finds the caller's job under the key, at any age", async () => {
@@ -152,11 +138,5 @@ describe("findJobByIdempotencyKey", () => {
   it("reads a row the insert found under a key the same way (another kind of job: its provider, no run type)", () => {
     expect(keyedJobOf({ id: "job-img", provider: "kie", job_type: "generate-image", run_type: null })).toEqual({ id: "job-img", provider: "kie", jobType: "generate-image" })
     expect(keyedJobOf({ id: "job-x" })).toEqual({ id: "job-x", provider: null, jobType: null })
-  })
-})
-
-describe("DEDUP_TTL_MS", () => {
-  it("is 10 seconds (matches design decision)", () => {
-    expect(DEDUP_TTL_MS).toBe(10_000)
   })
 })

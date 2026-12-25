@@ -143,10 +143,10 @@ describe("edit.episodeChapters / estimateEpisodeChapters", () => {
     expect(url).toBe("https://api.example.com/v1/episode-chapters")
     expect(init.method).toBe("POST")
     expect(JSON.parse(init.body)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], planTier: "economy" })
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
-  it("episodeChapters sends instructions and a style guide, and an Idempotency-Key when asked", async () => {
+  it("episodeChapters sends instructions and a style guide, and the caller's Idempotency-Key", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-c", deduped: true }))
     const out = await client(fetchMock).edit.episodeChapters(
       { mediaUrl: "https://r2/ep.mp4", instructions: "5 to 8 chapters", styleGuide: "Short titles" },
@@ -192,10 +192,10 @@ describe("edit.episodeTrailer / estimateEpisodeTrailer", () => {
     expect(url).toBe("https://api.example.com/v1/episode-trailer")
     expect(init.method).toBe("POST")
     expect(JSON.parse(init.body)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], formats: ["9:16"] })
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
-  it("episodeTrailer sends the intro card, the review, the plan settings and an Idempotency-Key when asked", async () => {
+  it("episodeTrailer sends the intro card, the review, the plan settings and the caller's Idempotency-Key", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-t" }))
     await client(fetchMock).edit.episodeTrailer(
       {
@@ -290,7 +290,7 @@ describe("edit.clipPack / estimateClipPack", () => {
     expect(url).toBe("https://api.example.com/v1/clip-pack")
     expect(init.method).toBe("POST")
     expect(JSON.parse(init.body)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], count: 5, framing: null })
-    expect(init.headers["Idempotency-Key"]).toBeUndefined()
+    expect(init.headers["Idempotency-Key"]).toMatch(/^sdk-/)
   })
 
   it("clipPack sends only what the caller set: a framing with an aspect alone leaves the layout to the route", async () => {
@@ -299,7 +299,7 @@ describe("edit.clipPack / estimateClipPack", () => {
     expect(JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body)).toEqual({ mediaUrls: ["https://r2/ep.mp4"], framing: { aspect: "4:5" } })
   })
 
-  it("clipPack sends every setting and an Idempotency-Key when asked", async () => {
+  it("clipPack sends every setting and the caller's Idempotency-Key", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-c" }))
     await client(fetchMock).edit.clipPack(
       {
@@ -369,7 +369,7 @@ describe("edit.speakerLayout / estimateSpeakerLayout (decided 2026-10-17)", () =
     expect(bodyOf(fetchMock)).toEqual({ mediaUrls: ["https://r2/ep.mp4"] })
   })
 
-  it("sends every setting, the recordings and the Cameras settings under the route's names, and an Idempotency-Key when asked", async () => {
+  it("sends every setting, the recordings and the Cameras settings under the route's names, and the caller's Idempotency-Key", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-l" }))
     await client(fetchMock).edit.speakerLayout(
       {

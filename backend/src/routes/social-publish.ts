@@ -59,6 +59,17 @@ const publishSchema = z.object({
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 })
 
+/**
+ * Whether a failed publish is KNOWN to have posted nothing: no account to post
+ * to, a sign-in the network refused before taking the post, or a publisher that
+ * stopped before the post (the typed errors' meanings:
+ * services/social/execute-publish.ts). Anything else MAY have posted, a network
+ * that answered with an error (`BadBodyError`) included: it can store the post
+ * and fail after it.
+ */
+const postedNothing = (err: unknown): boolean =>
+  err instanceof NotConnectedError || err instanceof RefreshTokenError || err instanceof NotPublishedError
+
 export async function socialPublishRoutes(app: FastifyInstance) {
   app.post("/v1/social/publish", { config: { slowRoute: true },
     preHandler: creditGuard(() => "social-publish"),
@@ -190,7 +201,15 @@ export async function socialPublishRoutes(app: FastifyInstance) {
       const message = err instanceof Error ? err.message : "Publish failed"
       app.log.error({ err, platform, action }, "Social publish failed")
 
-      await markJobFailed(job.id, { error_message: message, extra: { output_data: { error: message } } })
+      // Where nothing was posted, the failed job gives the request's
+      // Idempotency-Key back in the same write: the same request sent again (a
+      // 503 `publish_retryable` asks for it, a reconnected account allows it)
+      // publishes, instead of being answered with this job as if it had. A post
+      // that may be out keeps its key, so that its repeat never posts twice.
+      await markJobFailed(job.id, {
+        error_message: message,
+        extra: { output_data: { error: message }, ...(postedNothing(err) ? { idempotency_key: null } : {}) },
+      })
 
       // Refund reserved credits on failure
       if (reservation?.usageLogId) {

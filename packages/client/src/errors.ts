@@ -11,10 +11,10 @@ export class NodaroError extends Error {
   public readonly details: Readonly<Record<string, unknown>> = {}
 
   /**
-   * The `Idempotency-Key` the failed call was sent with, on an error from a
-   * call that sends one (`uploads.upload`, `uploads.uploadLarge` on its direct
-   * route): pass it back as the call's `idempotencyKey` to retry without the
-   * file being stored twice. Not enumerable, so it stays out of a logged or
+   * The `Idempotency-Key` the failed call was sent with, the SDK's own or the
+   * one you gave (`undefined` when it was sent without): pass it back as the
+   * call's `idempotencyKey` to retry without a second job, or a second stored
+   * file. Not enumerable, so it stays out of a logged or
    * serialized error. {@link idempotencyKeyOf} reads it from any error,
    * including a network failure that is not a `NodaroError`.
    */
@@ -605,7 +605,9 @@ export class MediaTooLongError extends NodaroError {
 
 /**
  * A job reached a terminal `failed`/`cancelled` status while being awaited by
- * `nodes.runAndWait` / `nodes.runMany`. Not an HTTP-level error (the polls
+ * `nodes.runAndWait` / `nodes.runMany`, or by a call that answers with its
+ * result when its request had already started that job (sent twice on its way,
+ * or again under the same `idempotencyKey`). Not an HTTP-level error (the polls
  * themselves succeeded), so `status` is 0 — distinguish it by type/`code`.
  * Carries the job's own `error_message` (as the message) and `jobId`.
  */
@@ -624,8 +626,10 @@ export class JobFailedError extends NodaroError {
 /**
  * `nodes.runAndWait` polled past its `maxMs` deadline without the job reaching
  * a terminal status. Time the job spent `queued` (waiting for a free slot)
- * does not count toward the deadline. Not an HTTP error — `status` is 0; catch
- * by type/`code`.
+ * does not count toward the deadline. Also thrown by a call that answers with
+ * its result when its request had already started a job and that job gave no
+ * result within the call's time limit: the job goes on, and `jobs.get(jobId)`
+ * reads it. Not an HTTP error — `status` is 0; catch by type/`code`.
  */
 export class JobTimeoutError extends NodaroError {
   constructor(

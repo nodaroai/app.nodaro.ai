@@ -83,11 +83,9 @@ Single value, type depends on strategy. Downstream nodes can consume it as text 
 - **No nested fan-out.** A Choose Best cannot itself drive a new fan-out chain unless downstream uses a Split-Text or List node.
 - **Sequential fan-out.** Upstream nodes still run sequentially per item. Parallel fan-out is a separate Phase 2 feature.
 
-## Dedup-bypass within a workflow run
+## Every request is a run of its own
 
-The reduce route opts out of the standard 10-second input-fingerprint dedup guard (`{ dedup: false }`). This is what protects loop-iteration / retry collisions within ONE workflow run from silently collapsing into a single job — when an upstream fan-out runs Choose Best N times in quick succession with identical bodies (same strategy, same inputs), each iteration gets its own job and its own credit reservation.
-
-(Human-paced re-runs — clicking Run again a minute later — wouldn't hit the dedup window anyway. The opt-out only matters for fast intra-run repetition.)
+`POST /v1/reduce` does not read an `Idempotency-Key`, so every request starts a job of its own, with its own credit reservation, however alike two of them are. That is what keeps a loop that runs Choose Best several times over the same inputs from collapsing into one job. It also means a request that reaches the server twice is two jobs: when a call got no answer, look for the job it may have started before you send it again.
 
 ## Naming history
 

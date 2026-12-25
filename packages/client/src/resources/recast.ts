@@ -215,8 +215,10 @@ export class RecastResource {
   }
 
   /** Create a run (buys the plan). Returns `{ recastId }`. */
-  create(input: CreateRecastInput): Promise<{ recastId: string }> {
-    return this.client.request("POST", "/v1/recast", { body: input })
+  async create(input: CreateRecastInput): Promise<{ recastId: string }> {
+    const res = await this.client.request<{ recastId: string } | { jobId: string; deduped: true }>("POST", "/v1/recast", { body: input })
+    // A request that reached the server twice is answered with the first one's job, which is the run.
+    return "recastId" in res || !("jobId" in res) ? res : { ...res, recastId: res.jobId }
   }
 
   /** Poll the run — status plus any pending interactive step. */

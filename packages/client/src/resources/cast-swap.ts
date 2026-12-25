@@ -27,11 +27,10 @@ import type { NodaroClientCore } from "../core.js"
  * on self-hosted installs. `run()` answers 202 with a job id; follow it with
  * `client.jobs.get(jobId)` / `client.jobs.getStatus(jobId)` like any other job.
  *
- * Repeats: pass `{ idempotencyKey }` to `run()` and it is sent as the
- * `Idempotency-Key` header. A repeat with the same key within the credit
- * guard's dedup window (about 10 s) answers 200 `{ jobId, deduped: true }` with
- * an `X-Dedup-Hit` header; a later one answers 202 with the first run's
- * `jobId`. Nothing new is started or charged.
+ * Repeats: `run()` is sent with an `Idempotency-Key`, a new one for each call
+ * or the `{ idempotencyKey }` you pass. A repeat with the same key, however
+ * long after, answers 200 `{ jobId, deduped: true }` (the first run's job)
+ * with an `X-Dedup-Hit` header. Nothing new is started or charged.
  *
  * Refusals (thrown as a `NodaroError` subclass; body `{ error: { code, message } }`), before
  * anything is charged: 400 `validation_error` (the body: no role with images,
@@ -1184,12 +1183,12 @@ export interface FirstRemakeOfferQuote {
 /** Per-call options for {@link VideoRemakeResource.run}. */
 export interface VideoRemakeRunOptions {
   /**
-   * Sent as the `Idempotency-Key` header, unchanged (the SDK checks nothing;
-   * an empty string sends no header, like no key).
+   * Sent as the `Idempotency-Key` header, unchanged (the SDK checks nothing).
+   * Omitted, or an empty string → the SDK sends a new one with each call.
    * The server takes 8–200 characters and answers 400 for any other length.
-   * Reuse the same value when retrying the same run: within about 10 s the
-   * repeat answers 200 `{ jobId, deduped: true }`, later 202 with the first
-   * run's `jobId`. Nothing new is started or charged.
+   * Reuse the same value when retrying the same run: the repeat answers 200
+   * `{ jobId, deduped: true }` with the first run's `jobId`, however long
+   * after. Nothing new is started or charged.
    */
   idempotencyKey?: string
 }
@@ -1786,8 +1785,8 @@ export class VideoRemakeResource {
    * Start a Video Remake run (`POST /v1/video-remake`, 202 `{ jobId }`). Returns the
    * job to follow. With `options.idempotencyKey` (sent as the
    * `Idempotency-Key` header; 8–200 characters, else 400) a repeat with the
-   * same key within about 10 s answers 200 `{ jobId, deduped: true }`, a later
-   * one 202 with the first run's `jobId`; nothing new starts.
+   * same key answers 200 `{ jobId, deduped: true }` with the first run's
+   * `jobId`; nothing new starts.
    */
   run(params: VideoRemakeParams, options?: VideoRemakeRunOptions): Promise<{ jobId: string; deduped?: boolean }> {
     return this.client.request("POST", "/v1/video-remake", {

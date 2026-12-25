@@ -7259,10 +7259,10 @@ function executeNodeCore(
           // Three response shapes (see videoSfx() docstring in lib/api.ts):
           //   versions === 1            → { jobId }
           //   versions  >  1            → { jobIds: [a, b, ...] }
-          //   anti-double-click dedup   → { jobId, deduped: true }
+          //   a repeat of either        → the same, with deduped: true
           // The deduped branch is success — the original click already
-          // reserved credits and enqueued the worker. Attach to that jobId
-          // exactly like a fresh single-job response (no error toast).
+          // reserved credits and enqueued the worker. Attach to its job(s)
+          // exactly like a fresh response (no error toast).
           const jobIds: ReadonlyArray<string> = res.jobIds && res.jobIds.length > 0
             ? res.jobIds
             : [res.jobId];
@@ -11215,7 +11215,7 @@ function executeNodeCore(
       ...llmAdvancedParams(d as unknown as Record<string, unknown>),
     }).then(
       async (result) => {
-        // Dedup short-circuit: credit-guard may return { jobId, deduped: true } within 10s.
+        // Dedup short-circuit: credit-guard answers a repeat under the same key { jobId, deduped: true }.
         let payload: {
           jobId: string;
           score: number;

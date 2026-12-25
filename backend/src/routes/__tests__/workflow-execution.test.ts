@@ -1049,18 +1049,28 @@ describe("POST /v1/workflows/:id/run", () => {
   /**
    * A run of a one-node workflow, keyed by table rather than by call order, so
    * the reads a fresh process makes once (settings, account checks) answer
-   * "nothing" wherever these tests sit in the file: nothing already running,
-   * the execution inserted under its Idempotency-Key.
+   * "nothing" wherever these tests sit in the file: the execution is inserted
+   * under its Idempotency-Key. `active` is the caller's run of this workflow
+   * under way; `underKey` what each look for a run started under the request's
+   * key finds, in turn (nothing, unless given).
    */
-  function mockKeyedRun() {
+  function mockKeyedRun({ active, underKey = [] }: { active?: string; underKey?: Array<string | null> } = {}) {
     const graph = { nodes: [{ id: "gen", type: "generate-image", data: { prompt: "a cat" } }], edges: [] }
+    const looks = [...underKey]
+    const row = (id: string | null | undefined) => (id ? { id } : null)
+    const executions = {
+      eq: () => executions,
+      in: () => executions,
+      limit: async () => ({ data: active ? [row(active)] : [], error: null }),
+      maybeSingle: async () => ({ data: row(looks.shift()), error: null }),
+    }
     vi.mocked(supabase.from).mockImplementation(((table: string) => {
       if (table === "workflows") {
         return makeRecorder({ data: { id: TEST_WORKFLOW_ID, user_id: TEST_USER_ID, workspace_id: null, visibility: "private", ...graph }, error: null }).proxy
       }
       if (table === "workflow_executions") {
         return {
-          select: () => makeRecorder({ data: [], error: null }).proxy,
+          select: () => executions,
           insert: () => makeRecorder({ data: { id: TEST_EXEC_ID }, error: null }).proxy,
           upsert: () => makeRecorder({ data: [{ id: TEST_EXEC_ID }], error: null }).proxy,
         }
@@ -1069,8 +1079,8 @@ describe("POST /v1/workflows/:id/run", () => {
     }) as never)
   }
 
-  const runWithKey = () => {
-    mockKeyedRun()
+  const runWithKey = (rows?: Parameters<typeof mockKeyedRun>[0]) => {
+    mockKeyedRun(rows)
     return app.inject({
       method: "POST",
       url: `/v1/workflows/${TEST_WORKFLOW_ID}/run`,
@@ -1078,6 +1088,26 @@ describe("POST /v1/workflows/:id/run", () => {
       payload: {},
     })
   }
+
+  // A request that reaches the server twice is one run: the second copy is
+  // answered with the first one's run, though that run is active by then.
+  it.each([
+    ["already started when it is looked for", [TEST_EXEC_ID]],
+    ["started by the other copy while this one was being checked", [null, TEST_EXEC_ID]],
+  ])("a repeat under the same Idempotency-Key answers its run, never already_running: %s", async (_name, underKey) => {
+    const res = await runWithKey({ active: TEST_EXEC_ID, underKey })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ executionId: TEST_EXEC_ID, status: "pending", deduped: true })
+    expect(res.headers["x-dedup-hit"]).toBe("1")
+    expect(mockOrchestrationQueueAdd).not.toHaveBeenCalled()
+  })
+
+  it("a request under another key is still refused while a run is active", async () => {
+    const res = await runWithKey({ active: TEST_EXEC_ID })
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: { code: "already_running" }, executionId: TEST_EXEC_ID })
+    expect(mockOrchestrationQueueAdd).not.toHaveBeenCalled()
+  })
 
   it("a queue that refuses the run: the execution is failed from pending with its key released, answered 500", async () => {
     mockOrchestrationQueueAdd.mockRejectedValueOnce(new Error("OOM command not allowed when used memory > 'maxmemory'."))

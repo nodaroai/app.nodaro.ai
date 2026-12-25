@@ -61,26 +61,31 @@ export function usecaseKeyedRunIsOwn(found: Pick<KeyedJob, "provider" | "jobType
 }
 
 /**
- * A keyed retry gets its run back at any age, ahead of the credit guard: the
- * guard's own lookup covers only its short window, after which its storage and
- * fee checks (and then the probe and the balance check) could refuse a run
- * already under way. The one place a keyed request is matched to its run;
- * the insert's unique key closes the race between two first requests (whose
- * loser judges the winner's row the same way, {@link usecaseKeyedRunIsOwn}).
+ * A keyed retry gets its run back at any age, ahead of the credit guard. The
+ * guard answers a repeat at any age too, but with whatever job the key names;
+ * these routes answer only with a run of their own, so they look first. The one
+ * place a keyed request is matched to its run; the insert's unique key closes
+ * the race between two first requests (whose loser judges the winner's row by
+ * the same rule).
  *
  * A key belongs to one job (unique per user): when it already names anything
- * but a run of this type — another use-case node's run, or another kind of job
+ * but a run of this route — another use-case node's run, or another kind of job
  * (an image generation, say) — the request is refused 409
  * `idempotency_key_reused` before anything is checked or created (decided
- * 2026-10-14). Never answered with a job that is not this type's run.
+ * 2026-10-14). Never answered with a job that is not this route's run.
  */
-export function usecaseKeyedRetry(type: UseCaseNodeType) {
+export function keyedRetryOf(isOwn: (found: KeyedJob) => boolean) {
   return async function answerKeyedRetry(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> {
     const key = idempotencyKeyOf(req)
     if (!key || !req.userId) return undefined
     const existing = await findJobByIdempotencyKey(req.userId, key)
     if (!existing) return undefined
-    if (!usecaseKeyedRunIsOwn(existing, type)) return reply.status(409).send({ error: IDEMPOTENCY_KEY_REUSED })
+    if (!isOwn(existing)) return reply.status(409).send({ error: IDEMPOTENCY_KEY_REUSED })
     return reply.header("X-Dedup-Hit", "1").status(202).send({ jobId: existing.id, deduped: true })
   }
+}
+
+/** {@link keyedRetryOf} for a use-case node's own route: only a run of this type answers ({@link usecaseKeyedRunIsOwn}). */
+export function usecaseKeyedRetry(type: UseCaseNodeType) {
+  return keyedRetryOf((found) => usecaseKeyedRunIsOwn(found, type))
 }

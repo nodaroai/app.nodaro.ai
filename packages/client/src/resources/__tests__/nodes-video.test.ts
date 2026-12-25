@@ -78,10 +78,10 @@ describe("nodes.run — the typed video lanes take an Idempotency-Key", () => {
     expect(sent.headers["Idempotency-Key"]).toBe("k-1")
   })
 
-  it("sends no key when none is given", async () => {
+  it("sends a key of its own when none is given", async () => {
     const fetchMock = fetchAnswering({ jobId: "job-1" })
     await client(fetchMock).nodes.run("video-to-video", V2V)
-    expect(call(fetchMock, 0).headers["Idempotency-Key"]).toBeUndefined()
+    expect(call(fetchMock, 0).headers["Idempotency-Key"]).toMatch(/^sdk-/)
     expect(call(fetchMock, 0).body).toEqual(V2V)
   })
 

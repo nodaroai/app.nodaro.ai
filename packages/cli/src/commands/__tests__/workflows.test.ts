@@ -165,6 +165,19 @@ describe("workflows run — continuing an earlier execution", () => {
     expect(mocks.run).toHaveBeenCalledWith("wf-1", { continueFromExecutionId: "ex-failed", continueMode: "from-failed" }, { idempotencyKey: "retry-key-1" })
   })
 
+  it("a repeat is named as one only under a key the user gave", async () => {
+    const { success } = await import("../../output.js")
+    mocks.run.mockResolvedValue({ executionId: "ex-1", status: "pending", deduped: true })
+    vi.mocked(success).mockClear()
+    await runCmd("workflows", "run", "wf-1", "--idempotency-key", "retry-key-1")
+    // Without one, the earlier request was this same run, sent twice on its way.
+    await runCmd("workflows", "run", "wf-1")
+    expect(vi.mocked(success).mock.calls.map((c) => c[0])).toEqual([
+      "execution ex-1 (pending) — already started by an earlier request with this key",
+      "execution ex-1 (pending)",
+    ])
+  })
+
   it("an --idempotency-key shorter than the server reads is refused locally", async () => {
     await expect(runCmd("workflows", "run", "wf-1", "--idempotency-key", "short")).rejects.toThrow(/at least 8 characters/)
     expect(mocks.run).not.toHaveBeenCalled()

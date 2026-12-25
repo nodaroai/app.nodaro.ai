@@ -574,7 +574,7 @@ describe("a route that refuses the request ({ refuse: true })", () => {
     expect(isRouteCannotTakeRequestError(answer)).toBe(true)
     expect(answer).toMatchObject({ code: "route_cannot_take_request", reason: "unavailable", status: 503, priceId: PRICE, message: ROUTE_REFUSAL_MESSAGES.unavailable })
     // Failed only from a status no worker has taken yet: a compare-and-set, as video's refusal.
-    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.unavailable, from: ["pending", "queued"] }))
+    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.unavailable, from: ["pending", "queued"], extra: { idempotency_key: null } }))
     expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
     expect(h.updates).toEqual([])
   })
@@ -603,7 +603,7 @@ describe("a route that refuses the request ({ refuse: true })", () => {
     const answer = await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })
     warn.mockRestore()
     expect(answer).toMatchObject({ code: "route_cannot_take_request", reason: "choice_not_offered", status: 422, priceId: PRICE, message: ROUTE_REFUSAL_MESSAGES.choice_not_offered })
-    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.choice_not_offered, from: ["pending", "queued"] }))
+    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.choice_not_offered, from: ["pending", "queued"], extra: { idempotency_key: null } }))
     // Nothing is charged: the hold goes back.
     expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
     expect(h.updates).toEqual([])

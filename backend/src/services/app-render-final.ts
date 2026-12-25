@@ -18,8 +18,9 @@ import { enqueueRunOrThrow } from "../lib/enqueue-execution.js"
 import { getRuntimeEnv } from "../lib/runtime-env.js"
 import { payloadBillingContext, type BillingContext } from "../lib/billing-context.js"
 import { billingPairColumns } from "../lib/insert-job.js"
-import { insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
-import { appRenderFinalStamp, linkAppRunFinal } from "../lib/app-run-final-column.js"
+import { findIdempotentRow, insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
+import { appRenderFinalStamp, appRenderFinalStampOf, linkAppRunFinal } from "../lib/app-run-final-column.js"
+import { serverTriggerData } from "../lib/server-started-runs.js"
 import type { WorkflowExecutionJob } from "./workflow-engine/types.js"
 import type { ImportVia } from "../lib/content-rights.js"
 
@@ -54,6 +55,24 @@ export interface ExecuteAppRenderFinalResult {
   readonly linked: boolean
   /** The idempotency key matched an existing execution — nothing new ran. */
   readonly deduped: boolean
+}
+
+/**
+ * The final of this run the runner already started under an Idempotency-Key
+ * (null when there is none): what a repeat of its request is answered with,
+ * before a check that final has itself changed the answer of (one final at a
+ * time; a render it finished is a Preview no more). A read, so racy on its
+ * own: {@link executeAppRenderFinal}'s keyed insert stays the race-proof
+ * backstop. Throws on a read error.
+ */
+export async function findStartedAppFinal(runId: string, userId: string, idempotencyKey: string): Promise<string | null> {
+  const execution = await findIdempotentRow<{ id: string; trigger_type?: unknown; trigger_data?: unknown }>(
+    "workflow_executions",
+    userId,
+    idempotencyKey,
+    "id, trigger_type, trigger_data",
+  )
+  return execution && appRenderFinalStampOf(serverTriggerData(execution))?.appRunId === runId ? execution.id : null
 }
 
 export async function executeAppRenderFinal(params: ExecuteAppRenderFinalParams): Promise<ExecuteAppRenderFinalResult> {

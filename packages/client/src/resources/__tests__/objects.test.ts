@@ -316,9 +316,11 @@ describe("objects resource", () => {
     // Multi-candidate batches return `{ jobIds: string[] }` and intentionally
     // skip the `attachToObjectId` auto-attach (the user must approve a
     // winner via approveMainImage). No deprecated `jobId` alias for count>1.
-    const fetchMock = vi.fn().mockReturnValueOnce(
-      mockOk({ jobIds: ["j1", "j2", "j3", "j4"] }),
-    )
+    const fetchMock = vi
+      .fn()
+      // Several jobs at once: the server's limits are asked first (idempotency.ts).
+      .mockReturnValueOnce(mockOk({ data: {} }))
+      .mockReturnValueOnce(mockOk({ jobIds: ["j1", "j2", "j3", "j4"] }))
     const c = createClient({
       baseUrl: "https://api.example.com",
       auth: new StaticTokenAuth("t"),

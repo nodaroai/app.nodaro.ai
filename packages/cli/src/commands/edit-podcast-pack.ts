@@ -81,7 +81,8 @@ export function registerPodcastPackCommand(cmd: Command): void {
         const result = await client.edit.podcastPack(input, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined)
         if (opts.json) return emit(result, opts)
         if (result.deduped) {
-          success(`podcast pack ${result.jobId} was already started with this key`)
+          // Without a key of the user's, the earlier request was this same one, sent twice on its way.
+          success(`podcast pack ${result.jobId} ${opts.idempotencyKey ? "was already started with this key" : "started"}`)
           dim(`its tools: nodaro jobs get ${result.jobId} (output_data.tools)`)
           return
         }
