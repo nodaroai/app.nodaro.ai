@@ -182,6 +182,8 @@ describe("GET /v1/social/auth-url", () => {
     // Scopes are comma-separated, and a web app sends no PKCE challenge.
     expect(new URL(url).searchParams.get("scope")).toBe("video.publish,user.info.basic")
     expect(url).not.toContain("code_challenge")
+    // Without this TikTok reuses an earlier approval and never asks again.
+    expect(new URL(url).searchParams.get("disable_auto_auth")).toBe("1")
 
     const state = new URL(url).searchParams.get("state")!
     expect(redisStore.has(`social:state:${state}`)).toBe(true)
