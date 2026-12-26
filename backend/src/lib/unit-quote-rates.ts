@@ -53,8 +53,12 @@ import {
   LTX_RETAKE_PER_SECOND_CREDIT_ID,
   VIDEO_OVERLAY_PRICING,
   isSpeechLengthPriceId,
+  isSeedanceExtendPricedBySecondsSent,
+  parseExtendRunQuoteCreditId,
   parseSpeechQuoteCreditId,
   parseUnitQuoteCreditId,
+  seedanceExtendAddedSec,
+  seedanceExtendSourceRefused,
   type UnitQuoteCreditIdParts,
 } from "@nodaro/shared/credits"
 import {
@@ -67,6 +71,7 @@ import {
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
   SEEDANCE_EXTEND_MIN_SOURCE_SEC,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS,
+  seedanceExtendPrice,
   seedanceExtendUnits as seedanceExtendUnitsOf,
   type SentPricedSeedanceExtendProvider,
   SPEAKER_FRAMES_CREDIT_ID,
@@ -114,11 +119,12 @@ const SCAN_PAGES: UnitQuoteRule = { maxUnits: 300, minUnits: 1, wholeUnits: true
  * adds (its catalog window); the most, the whole 10-second window plus the
  * most it adds. Counted by the units rule itself (`seedanceExtendUnitsOf`).
  */
-function seedanceExtendUnitRule(provider: SentPricedSeedanceExtendProvider): UnitQuoteRule {
+function seedanceExtendUnitRule(provider: SentPricedSeedanceExtendProvider, resolution: string): UnitQuoteRule {
   const added: readonly number[] = MODEL_CATALOG[provider]?.durations ?? []
+  // At the row's own size: a second sent can weigh more at one size than another (HappyWan Prime's 4K).
   return {
-    minUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_MIN_SOURCE_SEC[provider], Math.min(...added), provider),
-    maxUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_CONTEXT_MAX_SEC, Math.max(...added), provider),
+    minUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_MIN_SOURCE_SEC[provider], Math.min(...added), provider, resolution),
+    maxUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_CONTEXT_MAX_SEC, Math.max(...added), provider, resolution),
     wholeUnits: false,
   }
 }
@@ -168,7 +174,7 @@ export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
   // are measured), from the shortest source a run takes plus the fewest
   // seconds it adds, up to the 10-second window plus the most it adds.
   ...SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS.flatMap((provider) =>
-    Object.values(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map((id) => [id, seedanceExtendUnitRule(provider)] as const),
+    Object.entries(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map(([resolution, id]) => [id, seedanceExtendUnitRule(provider, resolution)] as const),
   ),
   ...DUBBING_MODEL_IDENTIFIERS.map((id) => [id, DUB_MINUTES] as const),
   [SPEAKER_FRAMES_CREDIT_ID, FRAME_BLOCKS] as const,
@@ -204,13 +210,63 @@ export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
 /** The rates a whole-run quote may name. */
 export const UNIT_QUOTE_RATE_IDS: ReadonlySet<string> = new Set(UNIT_QUOTE_RATES.keys())
 
+/** A sent-priced Extend Video run named by the seconds it sends and adds, as the server prices it. */
+export interface ExtendRunQuote {
+  /** The run's rate row. */
+  readonly rateId: string
+  /** The units of that row the default provider's run is charged (the run's own rule, `seedanceExtendPrice`). */
+  readonly units: number
+  readonly provider: SentPricedSeedanceExtendProvider
+  readonly resolution: string
+  /** The seconds of the source sent, as measured (what the id carries). */
+  readonly sentSec: number
+  readonly addedSec: number
+  /** The run's sound is turned off (the id's `:silent`): asked as a run that sends `generateAudio: false`. Absent: a run that sends none. */
+  readonly silent?: true
+}
+
+/**
+ * The run a `<provider>:<resolution>:sent-<S>s:added-<A>s` id names, with
+ * `:silent` after it for a run whose sound is off
+ * (`@nodaro/shared` `seedanceExtendRunCreditId`), or undefined: another
+ * provider's id (Gemini Omni Flash 1.2 Extend's is read by its own rule), a
+ * resolution the provider has no rate row for, a length outside the seconds
+ * it adds, more than the window sent, or a source it refuses. The rate row
+ * and the units are the ones the default provider's run is charged
+ * (`seedanceExtendPrice`, the rule its hold reads), so every rate a whole-run
+ * quote of a sent-priced extend may name ({@link EXTEND_RUN_RATE_IDS}) is
+ * covered with no list of its own. That rule reads no sound setting: on the
+ * default provider a run is held the same with its sound on, off or not
+ * named, so `silent` moves nothing here and only says how a route is asked.
+ */
+export function pricedExtendRunQuote(id: string): ExtendRunQuote | undefined {
+  const parts = parseExtendRunQuoteCreditId(id)
+  if (!parts || !isSeedanceExtendPricedBySecondsSent(parts.provider)) return undefined
+  const { provider, resolution, sentSec, addedSec, silent } = parts
+  if (!Object.hasOwn(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider], resolution)) return undefined
+  if (seedanceExtendAddedSec(provider, addedSec) !== addedSec) return undefined
+  if (sentSec > SEEDANCE_EXTEND_CONTEXT_MAX_SEC || seedanceExtendSourceRefused(provider, sentSec)) return undefined
+  const price = seedanceExtendPrice({ provider, duration: addedSec, resolution, sourcePictureSec: sentSec })
+  return { rateId: price.rateId, units: price.units, provider, resolution, sentSec, addedSec, ...(silent ? { silent } : {}) }
+}
+
+/** Every rate row a sent-priced extend run is charged a multiple of: the rates {@link pricedExtendRunQuote} can name. */
+export const EXTEND_RUN_RATE_IDS: ReadonlySet<string> = new Set(
+  SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS.flatMap((provider) => Object.values(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider])),
+)
+
 /**
  * The (rate, units) of a whole-run quote id the server prices, or undefined:
  * not a quote id, a rate not charged per unit, a unit count the rate's runs
  * cannot have, or a speech length price (read by the speech reader instead).
+ * A sent-priced extend run named by its seconds ({@link pricedExtendRunQuote})
+ * is its rate at the units its run is charged.
  */
 export function parseRateQuoteCreditId(id: string): UnitQuoteCreditIdParts | undefined {
   if (isSpeechLengthPriceId(id)) return undefined
+  // An extend run named by its seconds: the same rate at the units its run is charged.
+  const run = pricedExtendRunQuote(id)
+  if (run) return { rateId: run.rateId, units: run.units }
   const parts = parseUnitQuoteCreditId(id)
   const rule = parts && UNIT_QUOTE_RATES.get(parts.rateId)
   if (!parts || !rule || parts.units > rule.maxUnits || parts.units < (rule.minUnits ?? 0) || (rule.wholeUnits && !Number.isInteger(parts.units))) return undefined

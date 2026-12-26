@@ -1,7 +1,6 @@
 import { writerQuote } from "../billing/video-prompt-price.js"
 import { RouteCannotTakeRequestError, replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
-import { routedPriceIdOf } from "../billing/video-route-listing.js"
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -23,7 +22,7 @@ import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
-import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
+import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, isRoutedListingId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
 import { existingDraftsFor } from "../billing/existing-drafts-option.js"
 import { replyIfEstimateRefused } from "../../lib/estimate-refusal.js"
 import { llmModelUnpricedMessage, sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
@@ -485,7 +484,9 @@ export async function creditsRoutes(app: FastifyInstance) {
       }
       // A route can refuse an otherwise priced identifier. Match the batch
       // lookup and avoid caching a supplier choice across policy changes.
-      const table = routedPriceIdOf(model) ? await getChargedPriceTable() : undefined
+      // A whole run of a routed rate (`<rate>:<N>u`, or an extend run named by its seconds) is priced
+      // from the same row its plain id answers with, so it takes the same path.
+      const table = isRoutedListingId(model) ? await getChargedPriceTable() : undefined
       const routed = table?.routes?.(model)
       const listed = routed && table ? chargedCredits(table, model) : undefined
       if (routed && listed === undefined) {

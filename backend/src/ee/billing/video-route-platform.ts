@@ -61,6 +61,7 @@ import {
 import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer } from "../../lib/platform-run-watch.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { routedPriceIdOf, type RoutedPriceId } from "./video-route-pricing.js"
+import { routedFactorKey } from "./video-route-listing.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
 import {
   VIDEO_ROUTE_OUTCOME_KEY,
@@ -240,7 +241,7 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
     quotedUsd: quote?.usd ?? 0,
     quotedSec: quote?.billedSeconds ?? 0,
     factor: 1,
-    factorKey: priceFactorKey({ model: parsed.model, resolution: request.resolution ?? parsed.resolution, hasRefVideo: request.referenceVideoUrls.length > 0, kind: parsed.kind }),
+    factorKey: routedFactorKey(parsed, { resolution: request.resolution, hasRefVideo: request.referenceVideoUrls.length > 0 }),
     ...(request.referenceVideoDurationsSec ? { referenceVideoDurationsSec: request.referenceVideoDurationsSec } : {}),
     ...(request.outputSec !== undefined ? { outputSec: request.outputSec } : {}),
     priceMode: "platform",

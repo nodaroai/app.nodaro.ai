@@ -26,6 +26,18 @@ type Switches = (model: string, taskType: string) => boolean
 export interface RoutedNodeEstimators {
   estimateRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; view: unknown; fallsBackToDefault?: (model: string) => boolean; switches?: Switches }): RoutedNodeEstimate
   listedRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; switches?: Switches }): RoutedNodeEstimate
+  /** The base credits an extend run named by its seconds is held at on the route (`routedExtendRunBase`). */
+  routedExtendRunBase(args: {
+    run: { readonly rateId: string; readonly provider: string; readonly resolution: string; readonly sentSec: number; readonly addedSec: number; readonly silent?: true }
+    settings: unknown
+    view: unknown
+    fallsBackToDefault?: (model: string) => boolean
+    switches?: Switches
+    /** The choices no model is offered right now (lib/route-choices.ts), as the caller holds them. */
+    choices?: unknown
+    /** The lookup's own log of the route's faults: one line per kind for the whole lookup. */
+    log?: { readonly logged: Set<string> }
+  }): { kind: "route"; base: number } | { kind: "default" } | { kind: "refused" } | null
 }
 
 let registered: RoutedNodeEstimators | undefined

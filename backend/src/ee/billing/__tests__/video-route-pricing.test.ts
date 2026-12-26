@@ -258,7 +258,7 @@ describe("listing a routed model", () => {
     for (const id of Object.keys(STATIC_CREDIT_COSTS).filter((i) => routedPriceIdOf(i))) {
       expect(withNone.base(id)).toBe(plain.base(id))
     }
-    expect(routedListedPrice({ policy: defaultVideoRoutePolicy(), view, pricesUsd: prices, factors: {} }, "seedance-2-5:8s:720p")).toEqual({ routed: false })
+    expect(routedListedPrice({ policy: defaultVideoRoutePolicy(), view, pricesUsd: prices, factors: {} }, "seedance-2-5:8s:720p", null)).toEqual({ routed: false })
   })
 
   it("lists the route's price for a routed model, times its factor, and never the default one", () => {

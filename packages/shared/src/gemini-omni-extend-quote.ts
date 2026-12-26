@@ -24,12 +24,10 @@
  */
 import { MODEL_CATALOG } from "./model-catalog.js"
 import { seedanceExtendAddedSec, seedanceExtendSentSec } from "./seedance-extend-rate.js"
+import { extendRunQuoteCreditIdOf, parseExtendRunQuoteCreditId } from "./extend-run-quote.js"
 
 const PROVIDER = "gemini-omni-flash-1-2-extend"
 const DEFAULT_RESOLUTION = "720p"
-const PREFIX = `${PROVIDER}:`
-const NUMBER = String.raw`\d{1,7}(?:\.\d{1,20})?`
-const QUOTE_ID = new RegExp(`^${PROVIDER}:([0-9a-z]+):sent-(${NUMBER})s:added-(\\d{1,3})s$`)
 
 /** A `gemini-omni-flash-1-2-extend:<res>:sent-<S>s:added-<A>s` id, read back. */
 export interface GeminiOmniExtendQuoteCreditIdParts {
@@ -57,7 +55,7 @@ export function geminiOmniExtendQuoteCreditId(args: {
     : DEFAULT_RESOLUTION
   const sent = seedanceExtendSentSec(args.sourcePictureSec)
   const added = seedanceExtendAddedSec(PROVIDER, args.duration)
-  return `${PREFIX}${resolution}:sent-${String(sent)}s:added-${String(added)}s`
+  return extendRunQuoteCreditIdOf({ provider: PROVIDER, resolution, sentSec: sent, addedSec: added })
 }
 
 /**
@@ -66,11 +64,9 @@ export function geminiOmniExtendQuoteCreditId(args: {
  * an id it does not price lands in `missing`.
  */
 export function parseGeminiOmniExtendQuoteCreditId(id: string): GeminiOmniExtendQuoteCreditIdParts | undefined {
-  if (typeof id !== "string" || !id.startsWith(PREFIX)) return undefined
-  const m = QUOTE_ID.exec(id)
-  if (!m) return undefined
-  const sentSec = Number(m[2])
-  const addedSec = Number(m[3])
-  if (!Number.isFinite(sentSec) || sentSec <= 0 || !Number.isInteger(addedSec) || addedSec <= 0) return undefined
-  return { resolution: m[1]!, sentSec, addedSec }
+  // The one shape every sent-and-added run id has (extend-run-quote.ts), on this provider.
+  const parts = parseExtendRunQuoteCreditId(id)
+  // (This provider's id names no sound setting: one with the `:silent` marker is not its id.)
+  if (!parts || parts.provider !== PROVIDER || parts.silent) return undefined
+  return { resolution: parts.resolution, sentSec: parts.sentSec, addedSec: parts.addedSec }
 }

@@ -219,7 +219,7 @@ import { applyServiceMarkup } from "./service-margin.js"
 import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityEstimateUnits } from "../../lib/video-utility-credits.js"
 import { priceMarginKey, speechUnitRowServed } from "../../lib/speech-credits.js"
 import { wholeRequestQuoteOf } from "./whole-request-quotes.js"
-import { modelOfPriceId, routedListedPrice, routedListingRefusal, type RoutedListing } from "./video-route-listing.js"
+import { isRoutedListingId as isRoutedListingIdRead, modelOfPriceId, routedListedPrice, routedListingRefusal, routedWholeRunOf as routedWholeRunRead, type RoutedListing, type WholeRunReader } from "./video-route-listing.js"
 import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
@@ -235,7 +235,7 @@ import type { LeftOutChoices } from "@nodaro/render-rules"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
 import { uiResolutionFill } from "@nodaro/shared/video"
-import { UNIT_QUOTE_MAX_UNITS } from "../../lib/unit-quote-rates.js"
+import { UNIT_QUOTE_MAX_UNITS, parseRateQuoteCreditId, pricedExtendRunQuote } from "../../lib/unit-quote-rates.js"
 import { SPEECH_NODE_TYPES, llmScriptChars, speechEstimate, speechEstimateChars, speechScriptTraits, upstreamSpeechText, type ExposedTextCaps } from "../../lib/speech-estimate.js"
 import { exposedMediaNodeIds } from "../../lib/exposed-text-caps.js"
 import { usecaseFeesTotal } from "./use-case-fees.js"
@@ -4962,20 +4962,27 @@ async function modelPricingRows(): Promise<ReadonlyMap<string, number>> {
 
 export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
   const [rows, settings, editPlanPerMinute, choices] = await Promise.all([modelPricingRows(), getAppSettings(), editPlanPerMinuteActive(), routeChoicesNow()])
-  const routed = routedListingOf(settings, choices)
+  const listing = routedListingOf(settings, choices)
+  // A node's own request is priced as its admission would hold it, where this
+  // process can quote (it loaded the route); elsewhere the listing stands.
+  const estimators = listing ? registeredRoutedNodeEstimators() : undefined
+  // This environment's switches (a HappyWan edit the route takes only where it is switched on),
+  // read once here and handed to each node's sync estimate, as admission reads them for its run.
+  const switches = estimators ? await routeTaskTypeSwitchesForEveryModel() : undefined
+  // An extend run named by its seconds is answered with the route's own quote of it where this
+  // process can ask the route (decided 2026-12-25); elsewhere the listed row prices its units.
+  // (One log for every id this table answers: a route that throws writes one line, not one per id.)
+  const lookupLog = { logged: new Set<string>() }
+  const routed: RoutedListing | undefined = listing && estimators && pluginServicesLoaded()
+    ? { ...listing, extendRun: (run) => estimators.routedExtendRunBase({ run, settings, view: listing.view, fallsBackToDefault: choices.fallsBackToDefault, switches, choices, log: lookupLog }) }
+    : listing
   // The choices a model is not offered right now ride on the table, so every estimate refuses a node that makes one.
   const table = { ...chargedPriceTableFrom(rows, settings, editPlanPerMinute, routed), routeChoices: choices }
   if (!routed) return table
-  // A node's own request is priced as its admission would hold it, where this
-  // process can quote (it loaded the route); elsewhere the listing stands.
-  const estimators = registeredRoutedNodeEstimators()
   // Not registered (a process that never loaded the admission module): the listing stands, the safe figure.
   if (!estimators) return { ...table, unrouted: chargedPriceTableFrom(rows, settings, editPlanPerMinute) }
   const { estimateRoutedNode, listedRoutedNode } = estimators
   const view = routed.view
-  // This environment's switches (a HappyWan edit the route takes only where it is switched on),
-  // read once here and handed to each node's sync estimate, as admission reads them for its run.
-  const switches = await routeTaskTypeSwitchesForEveryModel()
   return {
     ...table,
     unrouted: chargedPriceTableFrom(rows, settings, editPlanPerMinute),
@@ -4994,6 +5001,23 @@ export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
  * (video-route-pricing.ts): undefined — no routed listing at all — unless the
  * admin routed some model (the shipped state lists every price as before).
  */
+/**
+ * How the routed listing reads a whole-run id: the price lookups' own readers,
+ * handed to it on every call (video-route-listing.ts `WholeRunReader`), so one
+ * reading decides the default price and the route's.
+ */
+const WHOLE_RUN_READER: WholeRunReader = { rate: parseRateQuoteCreditId, extendRun: pricedExtendRunQuote, base: quoteBaseCredits }
+
+/** A whole run of a rate a route can price, as a listing id names it (video-route-listing.ts `routedWholeRunOf`, with the price lookups' readers). */
+export function routedWholeRunOf(priceId: string): ReturnType<typeof routedWholeRunRead> {
+  return routedWholeRunRead(WHOLE_RUN_READER, priceId)
+}
+
+/** Whether a listing id is one a route can price: a routed price id, or a whole run of one. */
+export function isRoutedListingId(priceId: string): boolean {
+  return isRoutedListingIdRead(WHOLE_RUN_READER, priceId)
+}
+
 function routedListingOf(settings: Awaited<ReturnType<typeof getAppSettings>>, choices?: RouteChoicesNow): RoutedListing | undefined {
   // Only a build that also admits, runs and settles a routed job lists its price.
   if (!HOST_ROUTES_PER_MODEL || !anyModelRouted(settings.video_route_policy)) return undefined
@@ -5022,11 +5046,11 @@ export function chargedPriceTableFrom(
 ): ChargedPriceTable {
   return {
     refuses: (asked) => {
-      const listed = routedListedPrice(routed, pricedAsId(asked))
+      const listed = routedListedPrice(routed, pricedAsId(asked), WHOLE_RUN_READER)
       return listed.routed && listed.base === undefined
     },
-    routes: (asked) => routedListedPrice(routed, pricedAsId(asked)).routed,
-    routeRefusal: (asked) => routedListingRefusal(routed, pricedAsId(asked)),
+    routes: (asked) => routedListedPrice(routed, pricedAsId(asked), WHOLE_RUN_READER).routed,
+    routeRefusal: (asked) => routedListingRefusal(routed, pricedAsId(asked), WHOLE_RUN_READER),
     editPlanPerMinute,
     // A speech `:per-100-chars` row is served only while length pricing is on
     // (lib/speech-credits.ts): its absence is how a client learns the flag.
@@ -5045,7 +5069,7 @@ export function chargedPriceTableFrom(
       if (!speechUnitRowServed(identifier)) return undefined
       // A model the admin put on the alternate route lists the ROUTE's price
       // (never the default one; an id the route does not list is not listed).
-      const listed = routedListedPrice(routed, identifier)
+      const listed = routedListedPrice(routed, identifier, WHOLE_RUN_READER)
       if (listed.routed) return listed.base
       const rowOf = (id: string) => rows.get(id) ?? STATIC_CREDIT_COSTS[id]
       return rateCompositeBase(identifier, rowOf) ?? rowOf(identifier)

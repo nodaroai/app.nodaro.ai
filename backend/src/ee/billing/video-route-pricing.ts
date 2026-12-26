@@ -69,24 +69,48 @@ export function routedQuote(args: {
   factorKey: string
   factors: VideoRoutePriceFactors | null | undefined
   settings: MarginSettings
+  /**
+   * The request is a price lookup's, built from an id its caller named (a
+   * batch names thousands): one the route does not quote is an expected
+   * answer there, so it is not logged, and a quote that throws writes its
+   * line once for the whole lookup ({@link RouteLookupLog}). A run's admission
+   * leaves this unset.
+   */
+  lookup?: RouteLookupLog
 }): RoutedQuote {
   const { service, request, priceId } = args
   let quoted: { billedSeconds: number; usd: number } | null = null
   try {
     quoted = typeof service?.quote === "function" ? service.quote(request) : null
   } catch (err) {
-    console.error(`[video-route] quote threw for ${priceId}: ${err instanceof Error ? err.message : String(err)}`)
+    if (!args.lookup || firstRouteFault(args.lookup, "quote")) console.error(`[video-route] quote threw for ${priceId}: ${err instanceof Error ? err.message : String(err)}`)
     quoted = null
   }
   const usd = quoted?.usd
   const billedSeconds = quoted?.billedSeconds
   if (typeof usd !== "number" || !Number.isFinite(usd) || usd <= 0 || typeof billedSeconds !== "number" || !Number.isFinite(billedSeconds) || billedSeconds < 0) {
-    console.error(`[credits] PriceNotConfiguredError: the alternate route gave no quote for "${priceId}"`)
+    if (!args.lookup) console.error(`[credits] PriceNotConfiguredError: the alternate route gave no quote for "${priceId}"`)
     throw new PriceNotConfiguredError(priceId)
   }
   const factor = priceFactorOf(args.factors, args.factorKey)
   const baseCredits = routeUsdToBaseCredits(usd * factor)
   return { usd, billedSeconds, factor, factorKey: args.factorKey, baseCredits, chargedCredits: routedChargedCredits(baseCredits, priceId, args.settings) }
+}
+
+/**
+ * What one price lookup has logged of a route's faults. A lookup asks the
+ * route once per id, and a batch names thousands: a route that throws writes
+ * one line per kind of fault for the whole lookup, never one per id.
+ */
+export interface RouteLookupLog {
+  readonly logged: Set<string>
+}
+
+/** Whether `fault` is the lookup's first of its kind (then it is logged). */
+export function firstRouteFault(log: RouteLookupLog, fault: "accepts" | "quote"): boolean {
+  if (log.logged.has(fault)) return false
+  log.logged.add(fault)
+  return true
 }
 
 /** Convert the confirmed task cost at the same price id used to quote the run. */

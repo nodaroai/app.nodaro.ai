@@ -75,9 +75,11 @@ import {
   type SentPricedSeedanceExtendProvider,
   seedanceExtendAddedSec,
   seedanceExtendSourceRefused,
+  seedanceExtendMeasuredSentSec,
   seedanceExtendSentSec,
   seedanceExtendUnits,
 } from "./seedance-extend-rate.js"
+import { extendRunQuoteCreditIdOf } from "./extend-run-quote.js"
 import { geminiOmniExtendQuoteCreditId } from "./gemini-omni-extend-quote.js"
 import { unitQuoteCreditId } from "./credit-estimators/unit-quote.js"
 import { isFlux2Model, FLUX2_RES_MP, type Flux2Model } from "./flux2-pricing.js"
@@ -1009,6 +1011,54 @@ function seedanceExtendWholeRunCreditId(
   // The weight is the one of the size the run renders (HappyWan Prime's 4K, decided 2026-12-19).
   const units = seedanceExtendUnits(sentSec, seedanceExtendAddedSec(provider, duration), provider, tailExtendResolution(provider, resolution))
   return unitQuoteCreditId(seedanceExtendRateCreditId(resolution, provider), units)
+}
+
+/**
+ * The id of ONE sent-priced Extend Video run that names the seconds it sends
+ * and adds: `<provider>:<resolution>:sent-<S>s:added-<A>s[:silent]`
+ * (extend-run-quote.ts, the spelling a Gemini Omni Flash 1.2 Extend run's id
+ * has). The price lookups (`GET /v1/credits/model-cost`,
+ * `POST /v1/credits/model-costs`) answer it with what the run is held at,
+ * whichever provider serves the model: where a run's price is not its rate
+ * row × its units, the units alone ({@link seedanceExtendSourceCreditId}) do
+ * not name it, and this id does.
+ *
+ * - `<resolution>`: the one the run is priced and rendered at
+ *   ({@link tailExtendResolution}: one the model offers, else 720p);
+ * - `<S>`: the seconds of the source sent, exactly as measured: its last 10
+ *   seconds, or all of a shorter source (8.04 s is written 8.04); with no
+ *   known length, the whole 10-second window, the most a run sends;
+ * - `<A>`: the seconds added, snapped into the catalog window as
+ *   {@link tailExtendCreditId} reads them;
+ * - `:silent`: only for a run whose sound is turned off (`generateAudio:
+ *   false`). The id of a run with its sound on, or that names none, ends at
+ *   `added-<A>s`.
+ *
+ * @param sourcePictureSec the source's measured picture length, in seconds
+ *   (undefined, null or not a positive finite number: not known).
+ * @param duration the seconds added (the request's `duration`).
+ * @param resolution the request's resolution.
+ * @param provider the extend provider (Seedance 2.5 Extend when none is named).
+ * @param generateAudio the request's sound setting, as the run sends it:
+ *   `false` writes `:silent`; `true` or not set writes nothing.
+ * @returns the id, or `undefined` for a source the extend refuses (a measured
+ *   picture shorter than `SEEDANCE_EXTEND_MIN_SOURCE_SEC[provider]`).
+ */
+export function seedanceExtendRunCreditId(
+  sourcePictureSec: number | null | undefined,
+  duration?: number | string,
+  resolution?: unknown,
+  provider: SentPricedSeedanceExtendProvider = SEEDANCE_EXTEND_SENT_PRICED_PROVIDER,
+  generateAudio?: boolean,
+): string | undefined {
+  if (seedanceExtendSourceRefused(provider, sourcePictureSec)) return undefined
+  return extendRunQuoteCreditIdOf({
+    provider,
+    resolution: tailExtendResolution(provider, resolution),
+    sentSec: seedanceExtendMeasuredSentSec(sourcePictureSec),
+    addedSec: seedanceExtendAddedSec(provider, duration),
+    ...(generateAudio === false ? { silent: true as const } : {}),
+  })
 }
 
 /**

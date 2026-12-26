@@ -5,6 +5,11 @@ import {
   seedanceExtendRefusesSource,
   seedanceExtendSentSec,
   seedanceExtendSourceCreditId,
+  seedanceExtendRunCreditId,
+  parseExtendRunQuoteCreditId,
+  extendRunQuoteCreditIdOf,
+  geminiOmniExtendQuoteCreditId,
+  parseGeminiOmniExtendQuoteCreditId,
   seedanceExtendSourceSec,
   seedanceExtendUnits,
   tailExtendCreditId,
@@ -85,5 +90,56 @@ describe("the seconds rule (moved from @nodaro/render-rules, unchanged)", () => 
   it("adds the requested seconds held in the catalog window (default 8 s), for every tail-recipe provider", () => {
     expect([undefined, 1, 4, 30, 45, "12", "abc"].map((d) => seedanceExtendAddedSec("seedance-2-5-extend", d))).toEqual([8, 4, 4, 30, 30, 12, 8])
     expect(seedanceExtendAddedSec("kling-4-extend", undefined)).toBe(5)
+  })
+})
+
+describe("seedanceExtendRunCreditId: the run named by the seconds it sends and adds", () => {
+  it("writes the seconds sent as measured, at most the window, and the seconds added in the catalog window", () => {
+    expect(seedanceExtendRunCreditId(8.04, 8, "720p")).toBe("seedance-2-5-extend:720p:sent-8.04s:added-8s")
+    expect(seedanceExtendRunCreditId(23.7, 8, "1080p")).toBe("seedance-2-5-extend:1080p:sent-10s:added-8s")
+    expect(seedanceExtendRunCreditId(undefined, 8, "720p")).toBe("seedance-2-5-extend:720p:sent-10s:added-8s")
+    expect(seedanceExtendRunCreditId(4.3, 8, "480p", "happywan-prime-extend")).toBe("happywan-prime-extend:480p:sent-4.3s:added-8s")
+    // A resolution the model does not offer is 720p, as the run reads it.
+    expect(seedanceExtendRunCreditId(6, 8, "999p")).toBe("seedance-2-5-extend:720p:sent-6s:added-8s")
+  })
+
+  it("names none for a source the extend refuses", () => {
+    expect(seedanceExtendRunCreditId(1.2, 8, "720p")).toBeUndefined()
+    expect(seedanceExtendRunCreditId(1.9, 8, "720p", "seedance-2-5-flash-extend")).toBeUndefined()
+  })
+
+  it("has the one shape a Gemini Omni Flash 1.2 Extend run's id has, and each reads back", () => {
+    const id = seedanceExtendRunCreditId(8.04, 8, "720p")!
+    expect(parseExtendRunQuoteCreditId(id)).toEqual({ provider: "seedance-2-5-extend", resolution: "720p", sentSec: 8.04, addedSec: 8 })
+    const gemini = geminiOmniExtendQuoteCreditId({ sourcePictureSec: 8.04, duration: 8, resolution: "720p" })
+    expect(parseExtendRunQuoteCreditId(gemini)).toEqual({ provider: "gemini-omni-flash-1-2-extend", ...parseGeminiOmniExtendQuoteCreditId(gemini)! })
+    // Each provider's reader takes only its own ids.
+    expect(parseGeminiOmniExtendQuoteCreditId(id)).toBeUndefined()
+    expect(extendRunQuoteCreditIdOf(parseExtendRunQuoteCreditId(id)!)).toBe(id)
+    for (const bad of ["seedance-2-5-extend:720p:sent-0s:added-8s", "seedance-2-5-extend:720p:sent-8s:added-0s", "seedance-2-5-extend:720p:sent-8s:added-8.5s", "seedance-2-5-extend:720p:per-2s:9u"]) {
+      expect(parseExtendRunQuoteCreditId(bad), bad).toBeUndefined()
+    }
+  })
+
+  it("a run with its sound off ends in `:silent`; one with it on, or not set, is written as before", () => {
+    expect(seedanceExtendRunCreditId(8.04, 8, "720p", "seedance-2-5-extend", false)).toBe("seedance-2-5-extend:720p:sent-8.04s:added-8s:silent")
+    for (const sound of [undefined, true] as const) {
+      expect(seedanceExtendRunCreditId(8.04, 8, "720p", "seedance-2-5-extend", sound)).toBe("seedance-2-5-extend:720p:sent-8.04s:added-8s")
+    }
+    const silent = "seedance-2-5-extend:720p:sent-8.04s:added-8s:silent"
+    expect(parseExtendRunQuoteCreditId(silent)).toEqual({ provider: "seedance-2-5-extend", resolution: "720p", sentSec: 8.04, addedSec: 8, silent: true })
+    expect(extendRunQuoteCreditIdOf(parseExtendRunQuoteCreditId(silent)!)).toBe(silent)
+    // An id without the marker reads back with no `silent` key at all.
+    expect(Object.hasOwn(parseExtendRunQuoteCreditId("seedance-2-5-extend:720p:sent-8.04s:added-8s")!, "silent")).toBe(false)
+  })
+
+  it("nothing else may follow the seconds added", () => {
+    const id = "seedance-2-5-extend:720p:sent-8.04s:added-8s"
+    for (const tail of [":silent:silent", ":SILENT", ":Silent", ":silent ", " :silent", ":silent:", ":", ":silen", ":silent\n", ":sound", ":silent:9u", ":9u", "\n:silent"]) {
+      expect(parseExtendRunQuoteCreditId(`${id}${tail}`), JSON.stringify(tail)).toBeUndefined()
+    }
+    // Gemini Omni Flash 1.2 Extend's id names no sound setting.
+    const gemini = geminiOmniExtendQuoteCreditId({ sourcePictureSec: 8.04, duration: 8, resolution: "720p" })
+    expect(parseGeminiOmniExtendQuoteCreditId(`${gemini}:silent`)).toBeUndefined()
   })
 })

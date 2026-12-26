@@ -17,7 +17,7 @@ import { applyServiceMarkup } from "./service-margin.js"
  *
  * With nothing routed it returns before any read.
  */
-import { modelOfPriceId } from "./video-route-listing.js"
+import { EXTEND_VIDEO_ROUTE_SERVICE, modelOfPriceId, routedFactorKey } from "./video-route-listing.js"
 import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
@@ -43,6 +43,7 @@ import { anyModelRouted, isRoutableVideoModel, priceFactorKey, videoRouteChoiceF
 import {
   foreignVideoRouteStamp, VIDEO_ROUTE_STAMP_KEY,
   decideVideoRoute,
+  guardedAccepts,
   videoRouteServiceOf,
   videoRouteRequestKey,
   videoRouteStamp,
@@ -51,7 +52,7 @@ import {
   type VideoRouteDecision,
   type VideoRouteStamp,
 } from "../../lib/video-route-decision.js"
-import { routedPriceIdOf, routedQuote, type RoutedPriceId, type RoutedQuote } from "./video-route-pricing.js"
+import { firstRouteFault, routedPriceIdOf, routedQuote, type RouteLookupLog, type RoutedPriceId, type RoutedQuote } from "./video-route-pricing.js"
 import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
@@ -247,6 +248,8 @@ function consultMeasuredRoute(args: {
   request: PluginAlternateRouteRequest
   referenceUnreadable: boolean
   switches?: RouteTaskTypeSwitches
+  /** A price lookup's request (`routedQuote`'s `lookup`): a request the route does not quote is not logged. */
+  lookup?: RouteLookupLog
 }): RoutedConsult {
   const { parsed, referenceUnreadable } = args
   const request = adjustedRouteRequest(args.jobType, args.input, args.request)
@@ -266,9 +269,11 @@ function quoteMeasuredRequest(args: {
   parsed: RoutedPriceId
   settings: Awaited<ReturnType<typeof getAppSettings>>
   request: PluginAlternateRouteRequest
+  lookup?: RouteLookupLog
 }): { factorKey: string; quote?: RoutedQuote } {
   const { parsed, request } = args
-  const factorKey = priceFactorKey({ model: parsed.model, resolution: request.resolution ?? parsed.resolution, hasRefVideo: request.referenceVideoUrls.length > 0, kind: parsed.kind })
+  // The key every price of this id reads its factor under (video-route-listing.ts `routedFactorKey`).
+  const factorKey = routedFactorKey(parsed, { resolution: request.resolution, hasRefVideo: request.referenceVideoUrls.length > 0 })
   try {
     const quote = routedQuote({
       service: getPluginServices().alternateRoutes,
@@ -277,6 +282,7 @@ function quoteMeasuredRequest(args: {
       factorKey,
       factors: args.settings.video_route_price_factors,
       settings: args.settings,
+      ...(args.lookup ? { lookup: args.lookup } : {}),
     })
     return { factorKey, quote }
   } catch (err) {
@@ -308,6 +314,29 @@ export function routeDeclinedRequest(consult: Pick<RoutedConsult, "decision" | "
 }
 
 /**
+ * The choice a request makes that its model is not offered right now, read as
+ * {@link refuseHiddenChoice} reads it (the one rule its refusal and a price
+ * lookup's share), or null. Writes nothing.
+ */
+function hiddenChoiceOfAdmission(args: {
+  jobId: string
+  parsed: RoutedPriceId
+  jobType: AlternateRouteJobType
+  parent: { jobId: string; jobType: string } | null
+  service: string
+  input: Record<string, unknown>
+  choices: RouteChoicesNow
+}): ReturnType<typeof hiddenChoiceOfRequest> {
+  const hidden = args.choices.hiddenFor(args.parsed.model, args.service)
+  if (!hidden) return null
+  const request = admissionRouteRequest({
+    jobId: args.jobId, jobType: args.jobType, model: args.parsed.model, parent: args.parent, service: args.service, input: args.input,
+    ...(args.parsed.seconds !== undefined ? { pricedSec: args.parsed.seconds } : {}),
+  })
+  return hiddenChoiceOfRequest(hidden, request, jobRequestVoiced(args.jobType, args.parsed.model, args.input))
+}
+
+/**
  * Throws the refusal of a request that makes a choice its model is not offered
  * right now (lib/route-choices.ts, `choice_not_offered`), read on the request
  * as admission knows it (`admissionRouteRequest`: the person's own inputs) by
@@ -324,13 +353,7 @@ export function refuseHiddenChoice(args: {
   input: Record<string, unknown>
   choices: RouteChoicesNow
 }): void {
-  const hidden = args.choices.hiddenFor(args.parsed.model, args.service)
-  if (!hidden) return
-  const request = admissionRouteRequest({
-    jobId: args.jobId, jobType: args.jobType, model: args.parsed.model, parent: args.parent, service: args.service, input: args.input,
-    ...(args.parsed.seconds !== undefined ? { pricedSec: args.parsed.seconds } : {}),
-  })
-  const choice = hiddenChoiceOfRequest(hidden, request, jobRequestVoiced(args.jobType, args.parsed.model, args.input))
+  const choice = hiddenChoiceOfAdmission(args)
   if (!choice) return
   console.warn(`[route-choices] job ${args.jobId}: ${args.parsed.model} for ${args.service} asks ${choice.setting}=${choice.value}, which it is not offered right now: refused before any hold`)
   throw hiddenChoiceRefusal(args.priceId, choice)
@@ -773,7 +796,7 @@ const ESTIMATE_MEDIA = {
  * edit is declared only on a clip inside the edit's lengths, else the run
  * goes out undeclared, as built. Returns the input and each clip link's length.
  */
-function estimateRunInput(args: RoutedNodeEstimateArgs, clipsSec: readonly number[]): { input: Record<string, unknown>; lengthOf: ReadonlyMap<string, number> } {
+function estimateRunInput(args: Pick<RoutedNodeEstimateArgs, "run" | "imageRefCount" | "audioRefCount">, clipsSec: readonly number[]): { input: Record<string, unknown>; lengthOf: ReadonlyMap<string, number> } {
   const { run } = args
   const images = Array.from({ length: args.imageRefCount }, (_, i) => ESTIMATE_MEDIA.image(i))
   const audios = Array.from({ length: args.audioRefCount }, (_, i) => ESTIMATE_MEDIA.audio(i))
@@ -824,6 +847,95 @@ function settingsDecideRefusal(refusal: RouteCannotTakeRequestError, consult: Ro
 }
 
 /**
+ * One request of a routed run's estimate, asked as admission asks it: the
+ * input its run writes with its clips at `clips`, seated and measured, then
+ * decided and quoted by admission's own measured step
+ * (`consultMeasuredRoute`). Undefined where the route does not take the
+ * reference task type the run declares with these clips (HappyWan's edit,
+ * declared only with its one clip; a type the run drops is the route's,
+ * decided 2026-12-10; `switches`: where this environment's switch takes it,
+ * it is the route's): that run is the default provider's.
+ */
+function consultEstimateRequest(
+  args: Pick<RoutedNodeEstimateArgs, "run" | "imageRefCount" | "audioRefCount" | "priceId"> & {
+    settings: Awaited<ReturnType<typeof getAppSettings>>
+    view: RouteView | null
+    switches?: RouteTaskTypeSwitches
+    lookup?: RouteLookupLog
+  },
+  parsed: RoutedPriceId,
+  service: string,
+  clips: readonly number[],
+): RoutedConsult | undefined {
+  const { jobType } = args.run
+  const { input, lengthOf } = estimateRunInput(args, clips)
+  if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input }, args.switches)) return undefined
+  const seated = seatedLikeTheProvider(admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service, input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) }))
+  // Each clip the request sends, at its length (admission's probe).
+  const lengths = seated.referenceVideoUrls.map((url) => lengthOf.get(url))
+  const request = lengths.length > 0 && lengths.every((d) => d !== undefined)
+    ? { ...seated, referenceVideoDurationsSec: lengths as number[] }
+    : seated
+  return consultMeasuredRoute({ jobType, service, input, priceId: args.priceId, parsed, settings: args.settings, view: args.view, request, referenceUnreadable: false, ...(args.switches ? { switches: args.switches } : {}), ...(args.lookup ? { lookup: args.lookup } : {}) })
+}
+
+/**
+ * What an Extend Video run that sends `sentSec` of its source and adds
+ * `addedSec` at `resolution` is held at on the route, in BASE credits — for
+ * the price lookups' answer to an id that names those seconds
+ * (lib/unit-quote-rates.ts `pricedExtendRunQuote`), with no I/O. The request
+ * is the one a workflow run of the node sends (`videoNodeRunOf`), with the
+ * sound setting the id names (`silent`: `generateAudio: false`; else none
+ * sent, as a run that names none), decided
+ * under the Extend Video service and quoted by admission's own measured step,
+ * so the answer is the run's hold before the markup:
+ *   - `{ kind: "route", base }` when the route takes it and quotes it;
+ *   - `{ kind: "default" }` when admission keeps it on the default provider
+ *     (the service's choice, a task type the route does not take, or a
+ *     decline by a route that falls back);
+ *   - `{ kind: "refused" }` when the selected route cannot take or quote it,
+ *     or the run makes a choice its model is not offered right now (`choices`,
+ *     admission's own rule, read before the service's routing as admission
+ *     reads it).
+ * Null for a rate no route prices as an extend. `log`: the lookup's own, so a
+ * route that throws writes one line for a whole batch of ids.
+ */
+export function routedExtendRunBase(args: {
+  run: { readonly rateId: string; readonly provider: string; readonly resolution: string; readonly sentSec: number; readonly addedSec: number; readonly silent?: true }
+  settings: Awaited<ReturnType<typeof getAppSettings>>
+  view: RouteView | null
+  fallsBackToDefault?: (model: string) => boolean
+  switches?: RouteTaskTypeSwitches
+  choices?: RouteChoicesNow
+  log?: RouteLookupLog
+}): { kind: "route"; base: number } | { kind: "default" } | { kind: "refused" } | null {
+  const { rateId, provider, resolution, sentSec, addedSec, silent } = args.run
+  const parsed = routedPriceIdOf(rateId)
+  if (!parsed || parsed.kind !== "extend") return null
+  const run = videoNodeRunOf("extend-video", { provider, duration: addedSec, resolution, ...(silent ? { generateAudio: false } : {}) }, { hasStartFrame: false, hasEndFrame: false, hasImageRefs: false })
+  if (!run) return null
+  // The service the run is decided under, the one a units id of the rate is decided under too.
+  const service = EXTEND_VIDEO_ROUTE_SERVICE
+  const node = { run, imageRefCount: 0, audioRefCount: 0, priceId: rateId }
+  // A choice the model is not offered right now: refused as the run's admission refuses it, whatever the routing.
+  if (args.choices?.mayHide(parsed.model)) {
+    const { input } = estimateRunInput(node, [sentSec])
+    const jobType = run.jobType as AlternateRouteJobType
+    if (routeTakesRequestTaskType({ jobType, model: parsed.model, input }, args.switches) && hiddenChoiceOfAdmission({ jobId: "lookup", parsed, jobType, parent: null, service, input, choices: args.choices })) return { kind: "refused" }
+  }
+  if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, service, undefined) !== "alternate") return { kind: "default" }
+  const log = args.log ?? { logged: new Set<string>() }
+  // The route's `accepts`, asked through the lookup's log: a throw writes one line a lookup.
+  const routes = getPluginServices().alternateRoutes
+  const view = args.view && routes ? { ...args.view, accepts: guardedAccepts(routes, () => firstRouteFault(log, "accepts")) } : args.view
+  const consult = consultEstimateRequest({ ...node, settings: args.settings, view, switches: args.switches, lookup: log }, parsed, service, [sentSec])
+  if (!consult) return { kind: "default" }
+  if (consult.decision.route === "alternate" && consult.quote) return { kind: "route", base: consult.quote.baseCredits }
+  if (args.fallsBackToDefault?.(parsed.model) === true && routeDeclinedRequest(consult)) return { kind: "default" }
+  return { kind: "refused" }
+}
+
+/**
  * A workflow node's routed price for a run estimate — what its admission
  * would hold, with no I/O: the request its run sends (the workflow run's own
  * builder, `routedEstimateRun`), its clips at their measured lengths, decided
@@ -862,22 +974,12 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   const fallsBack = args.fallsBackToDefault?.(parsed.model) === true
   let defaultToo = false
   for (const clips of estimateClipCandidates(args, parsed.model, args.priceId)) {
-    const { input, lengthOf } = estimateRunInput(args, clips)
-    // The reference task type the run declares with these clips, as admission reads it: one the route
-    // does not take (HappyWan's edit, declared only with its one clip) runs on the default provider at
-    // the default price; a type the run drops (an Edit with no clip wired) is the route's (decided 2026-12-10).
-    // Where this environment's switch takes it (`args.switches`), it is the route's, as admission reads it.
-    if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input }, args.switches)) {
+    const consult = consultEstimateRequest({ run: args.run, imageRefCount: args.imageRefCount, audioRefCount: args.audioRefCount, priceId: args.priceId, settings: args.settings, view: args.view, switches: args.switches }, parsed, service, clips)
+    // A task type the route does not take runs on the default provider at the default price.
+    if (!consult) {
       defaultToo = true
       continue
     }
-    const seated = seatedLikeTheProvider(admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service, input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) }))
-    // Each clip the request sends, at its length (admission's probe).
-    const lengths = seated.referenceVideoUrls.map((url) => lengthOf.get(url))
-    const request = lengths.length > 0 && lengths.every((d) => d !== undefined)
-      ? { ...seated, referenceVideoDurationsSec: lengths as number[] }
-      : seated
-    const consult = consultMeasuredRoute({ jobType, service, input, priceId: args.priceId, parsed, settings: args.settings, view: args.view, request, referenceUnreadable: false, ...(args.switches ? { switches: args.switches } : {}) })
     if (consult.decision.route === "alternate" && consult.quote) {
       credits = Math.max(credits ?? 0, consult.quote.chargedCredits)
       continue
@@ -1163,4 +1265,4 @@ async function ambientJobType(): Promise<string | undefined> {
 export { routedRunPricing, routedEditVideoProPricing, routedContinuationPricing, editVideoProSegmentReferences } from "./video-route-planned.js"
 
 // The price table prices a routed node through these (injected: credits.ts never imports this module).
-registerRoutedNodeEstimators({ estimateRoutedNode, listedRoutedNode } as unknown as RoutedNodeEstimators)
+registerRoutedNodeEstimators({ estimateRoutedNode, listedRoutedNode, routedExtendRunBase } as unknown as RoutedNodeEstimators)
