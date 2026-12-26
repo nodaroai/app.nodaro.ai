@@ -1550,6 +1550,7 @@
         "backend/src/services/social/platforms/mastodon.ts",
         "backend/src/services/social/platforms/medium.ts",
         "backend/src/services/social/platforms/pinterest.ts",
+        "backend/src/services/social/platforms/publish-steps.ts",
         "backend/src/services/social/platforms/reddit.ts",
         "backend/src/services/social/platforms/safe-json.ts",
         "backend/src/services/social/platforms/telegram-failure.ts",

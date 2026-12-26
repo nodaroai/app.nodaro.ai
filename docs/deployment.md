@@ -414,6 +414,17 @@ turned on, and the domain that serves your media verified under **URL
 properties**: TikTok downloads each video from it and does not follow redirects.
 Until TikTok has audited the app, it can only post to private accounts.
 
+For X, create a confidential client (Web App) with OAuth 2.0 and read and write
+access. X charges for API use. Accounts connected before the `media` permission
+was requested must be reconnected to post pictures and videos.
+
+For LinkedIn, the app needs the products **Share on LinkedIn** and **Sign In with
+LinkedIn using OpenID Connect**. Posts go to the member's own profile.
+
+For YouTube, enable the YouTube Data API v3 in the Google Cloud project. While the
+OAuth app is in testing, only listed test users can connect, and each connection
+ends after 7 days.
+
 When a Facebook/Instagram login manages more than one Page or Instagram
 account, the connect popup shows an **account picker** — the user chooses
 which account to connect (single-account logins connect directly, as before).

@@ -45,5 +45,7 @@ None. This is a terminal output node.
 - Videos upload as `private` by default. This is a safety measure to prevent accidental public publication.
 - YouTube Shorts should be vertical (9:16) and under 60 seconds for optimal placement in the Shorts feed, though the API accepts up to 180 seconds.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
-- The upload process is asynchronous. The node polls for completion before marking as done.
+- The node is done once YouTube has received the whole video. YouTube then keeps processing it, so it can take a few minutes to be watchable.
+- YouTube does not allow `<` and `>` in a title or a description, so they are removed. A title over 100 characters is shortened; for a Short that includes the `#Shorts` tag added in front.
+- Videos can be up to 500 MB.
 - One YouTube account can be connected per user.

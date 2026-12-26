@@ -1,0 +1,202 @@
+import { sniffInputType } from "../../../lib/media-sniff.js"
+import { safeFetch } from "../../../lib/safe-fetch.js"
+import { BadBodyError, NotPublishedError, RefreshTokenError } from "../providers/types.js"
+
+/**
+ * The steps X, LinkedIn and YouTube share: download the media, call the
+ * network, wait for it to process an upload.
+ *
+ * All three take the media first, and the post exists only after a last call.
+ * So everything before that call provably posted nothing, and its failures are
+ * typed that way. Only the last call can have an unknown outcome.
+ *
+ * One deadline covers the whole publish, and the last call is not started once
+ * it is near: a post must never go out after its caller has given up on it.
+ */
+
+const CALL_TIMEOUT_MS = 30_000
+/** One upload request: a picture, or one part of a video. */
+export const UPLOAD_TIMEOUT_MS = 2 * 60_000
+/** The whole publish, below the per-connection publish lock (10 minutes, connection-lock.ts). */
+const PUBLISH_BUDGET_MS = 9 * 60_000
+/** Kept for the call that creates the post. */
+const LAST_CALL_RESERVE_MS = 15_000
+const MAX_REASON_CHARS = 300
+
+export interface PublishMedia {
+  bytes: Buffer
+  /** Read from the file's first bytes; the server's word only when they say nothing. */
+  contentType: string
+}
+
+export type UploadState = { state: "ready" } | { state: "failed"; reason?: string } | { state: "processing"; waitMs: number }
+
+export interface CallOptions {
+  timeoutMs?: number
+  /** A status that is an answer here, not a refusal, though it is not a 2xx. */
+  alsoOk?: number
+  /** Added to a refusal for a missing permission (HTTP 403). */
+  forbiddenHint?: string
+}
+
+export interface PublishSteps {
+  /** The media's bytes, at most `maxBytes`. */
+  download(url: string | undefined, maxBytes: number): Promise<PublishMedia>
+  /** A call made before the post exists: every failure means nothing was posted. */
+  callBefore(url: string, init: RequestInit, opts?: CallOptions): Promise<Response>
+  /** The same, returning the JSON answer. */
+  jsonBefore<T>(url: string, init: RequestInit, opts?: CallOptions): Promise<T>
+  /** Ask until the network has processed the upload. `check` returns what the network says now. */
+  waitUntilReady(first: UploadState, check: () => Promise<UploadState>): Promise<void>
+  /**
+   * The call that creates the post. A refusal is definite; a dropped
+   * connection or a server error is left untyped, because the post may exist.
+   */
+  callToPost(url: string, init: RequestInit, opts?: CallOptions): Promise<Response>
+}
+
+function inMegabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`
+}
+
+/** The network's own sentence from its error body, whichever of the known shapes it uses. */
+function reasonFrom(raw: string): string {
+  try {
+    const body = JSON.parse(raw) as {
+      detail?: unknown
+      message?: unknown
+      title?: unknown
+      error?: { message?: unknown } | string
+      errors?: Array<{ message?: unknown; detail?: unknown }>
+    }
+    const nested = typeof body.error === "object" ? body.error?.message : undefined
+    const first = body.errors?.[0]
+    const reason = [body.detail, nested, first?.message, first?.detail, body.message, body.title].find(
+      (value): value is string => typeof value === "string" && value.length > 0,
+    )
+    return (reason ?? "").slice(0, MAX_REASON_CHARS).replace(/[.\s]+$/, "")
+  } catch {
+    return "" // An HTML error page says nothing to a person.
+  }
+}
+
+/** A refusal, typed for the retry rules. Only for a call that posted nothing. */
+async function refusal(res: Response, network: string, forbiddenHint = ""): Promise<Error> {
+  const reason = reasonFrom(await res.text().catch(() => ""))
+  if (res.status === 401) {
+    return Object.assign(
+      new RefreshTokenError(`${network} no longer accepts this connection. Reconnect the account in Integrations.`),
+      { code: "reconnect_needed" },
+    )
+  }
+  if (res.status === 429 || res.status >= 500) {
+    return new NotPublishedError(`${network} is busy right now. Nothing was posted. Try again in a few minutes.`)
+  }
+  const hint = res.status === 403 && forbiddenHint ? ` ${forbiddenHint}` : ""
+  return new BadBodyError(`${network} refused the post: ${reason || `HTTP ${res.status}`}.${hint}`)
+}
+
+/** The body, given up on as soon as it passes `maxBytes`; null when it does. */
+async function readUpTo(res: Response, maxBytes: number): Promise<Buffer | null> {
+  if (Number(res.headers.get("content-length")) > maxBytes) {
+    await res.body?.cancel().catch(() => {})
+    return null
+  }
+  const chunks: Uint8Array[] = []
+  let length = 0
+  // Leaving the loop early cancels the download.
+  for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+    length += chunk.byteLength
+    if (length > maxBytes) return null
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks, length)
+}
+
+function typeOf(bytes: Buffer, declared: string | null): string {
+  const seen = sniffInputType(bytes, "image") ?? sniffInputType(bytes, "video")
+  return seen?.contentType ?? (declared ?? "").split(";")[0].trim().toLowerCase()
+}
+
+/** The steps of one publish. `publishDeadlineMs` is set by a caller that holds a request open. */
+export function publishSteps(network: string, metadata: Record<string, unknown>): PublishSteps {
+  const own = Date.now() + PUBLISH_BUDGET_MS
+  const callers = metadata.publishDeadlineMs
+  const deadline = typeof callers === "number" && callers > 0 ? Math.min(own, callers) : own
+
+  /** Time a step before the post may take. Throws once none is left. */
+  const timeFor = (stepMs: number): number => {
+    const left = deadline - LAST_CALL_RESERVE_MS - Date.now()
+    if (left <= 0) {
+      throw new NotPublishedError(`Posting to ${network} took too long and was stopped. Nothing was posted. Try again.`)
+    }
+    return Math.min(stepMs, left)
+  }
+
+  const steps: PublishSteps = {
+    async download(url, maxBytes) {
+      if (!url) throw new BadBodyError(`This ${network} post needs a picture or a video.`)
+      const timeoutMs = timeFor(PUBLISH_BUDGET_MS)
+      let bytes: Buffer | null
+      let declared: string | null
+      try {
+        // safeFetch: the URL is user-supplied, so internal hosts are blocked.
+        const res = await safeFetch(url, { timeoutMs })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        declared = res.headers.get("content-type")
+        bytes = await readUpTo(res, maxBytes)
+      } catch {
+        throw new NotPublishedError(`Could not read the file to post to ${network}. Nothing was posted.`)
+      }
+      if (!bytes) throw new BadBodyError(`This file is too large for ${network}. The limit is ${inMegabytes(maxBytes)}.`)
+      if (bytes.length === 0) throw new BadBodyError("The file to post is empty.")
+      return { bytes, contentType: typeOf(bytes, declared) }
+    },
+
+    async callBefore(url, init, opts = {}) {
+      const signal = AbortSignal.timeout(timeFor(opts.timeoutMs ?? CALL_TIMEOUT_MS))
+      let res: Response
+      try {
+        res = await fetch(url, { ...init, signal })
+      } catch {
+        throw new NotPublishedError(`Could not reach ${network}. Nothing was posted. Try again in a few minutes.`)
+      }
+      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts.forbiddenHint)
+      return res
+    },
+
+    async jsonBefore<T>(url: string, init: RequestInit, opts?: CallOptions): Promise<T> {
+      const res = await steps.callBefore(url, init, opts)
+      try {
+        return (await res.json()) as T
+      } catch {
+        throw new NotPublishedError(`${network} gave an unreadable answer. Nothing was posted. Try again in a few minutes.`)
+      }
+    },
+
+    async waitUntilReady(first, check) {
+      let current = first
+      while (current.state === "processing") {
+        const { waitMs } = current
+        if (Date.now() + waitMs >= deadline - LAST_CALL_RESERVE_MS) {
+          throw new NotPublishedError(`${network} is still processing the file. Nothing was posted. Try again in a few minutes.`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, waitMs))
+        current = await check()
+      }
+      if (current.state === "failed") {
+        throw new BadBodyError(`${network} could not process this file${current.reason ? `: ${current.reason}` : ""}. Nothing was posted.`)
+      }
+    },
+
+    async callToPost(url, init, opts = {}) {
+      timeFor(1) // Not started without its reserve.
+      const signal = AbortSignal.timeout(Math.min(opts.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now()))
+      const res = await fetch(url, { ...init, signal })
+      if (res.status >= 500) throw new Error(`${network} failed while creating the post (HTTP ${res.status}).`)
+      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts.forbiddenHint)
+      return res
+    },
+  }
+  return steps
+}

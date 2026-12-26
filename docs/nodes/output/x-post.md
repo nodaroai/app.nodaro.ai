@@ -42,5 +42,8 @@ None. This is a terminal output node.
 - X uses OAuth 2.0 with PKCE for authentication, which is handled automatically during the connection flow.
 - The 280-character limit applies to the caption only; media attachments do not count toward this limit.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
+- A picture made or uploaded in Nodaro that is larger than 5 MB is converted to a JPEG, and scaled down only if it is still too large. A picture linked from another site is posted unchanged, and X refuses one over 5 MB. GIFs can be up to 15 MB and videos up to 500 MB.
+- X processes a video before it can be posted. If that takes too long, the run fails with nothing posted, and it is safe to run it again.
+- An account connected before media upload was added to the permissions must be reconnected in Integrations to post pictures and videos.
 - One X account can be connected per user.
 - For threads or longer content, use the Generate Text node to generate concise summaries that fit within the character limit.

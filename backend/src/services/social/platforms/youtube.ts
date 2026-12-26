@@ -1,78 +1,110 @@
-import type { PublishRequest, PublishResult, PlatformPublisher } from "./index.js"
-import { safeFetch } from "../../../lib/safe-fetch.js"
+import { NotPublishedError } from "../providers/types.js"
+import type { PlatformPublisher, PublishRequest, PublishResult } from "./index.js"
+import { publishSteps, UPLOAD_TIMEOUT_MS, type PublishSteps } from "./publish-steps.js"
+
+const NETWORK = "YouTube"
+const UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
+/** Held in memory while it uploads, so far below YouTube's own limit. */
+const VIDEO_MAX_BYTES = 500_000_000
+/** One part of the upload. YouTube takes multiples of 256 KB. */
+const PART_BYTES = 8 * 1024 * 1024
+/** YouTube's answer to a part when it waits for more. */
+const MORE_EXPECTED = 308
+const TITLE_MAX = 100
+const DESCRIPTION_MAX_BYTES = 5000
+const SHORTS_PREFIX = "#Shorts "
+
+/** YouTube refuses the whole upload when a title or a description holds an angle bracket. */
+function withoutAngleBrackets(text: string): string {
+  return text.replace(/[<>]/g, "")
+}
+
+/** At most `max` characters, never cutting one in half. */
+function cut(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+}
+
+/** At most `max` UTF-8 bytes, never cutting a character in half. */
+function cutBytes(text: string, max: number): string {
+  const bytes = Buffer.from(text, "utf8")
+  if (bytes.length <= max) return text
+  let end = max
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1
+  return bytes.subarray(0, end).toString("utf8")
+}
+
+export function youtubeTitle(request: PublishRequest): string {
+  const text = withoutAngleBrackets(request.title || request.caption || "").trim() || "Untitled"
+  const prefix = request.action === "upload-short" ? SHORTS_PREFIX : ""
+  return prefix + cut(text, TITLE_MAX - prefix.length)
+}
+
+/** How many bytes YouTube says it holds: "bytes=0-N", or no header when it holds none. */
+function storedBytes(res: Response): number {
+  const last = /-(\d+)$/.exec(res.headers.get("range") ?? "")?.[1]
+  return last === undefined ? 0 : Number(last) + 1
+}
+
+/**
+ * Send the video in parts. Only the part that ends the file creates the video,
+ * so it alone can have an unknown outcome. Returns YouTube's last answer.
+ */
+async function sendVideo(steps: PublishSteps, uploadUrl: string, bytes: Buffer): Promise<Response> {
+  let from = 0
+  for (;;) {
+    const to = Math.min(from + PART_BYTES, bytes.length)
+    const init: RequestInit = {
+      method: "PUT",
+      headers: { "Content-Type": "video/*", "Content-Range": `bytes ${from}-${to - 1}/${bytes.length}` },
+      body: new Uint8Array(bytes.subarray(from, to)),
+      redirect: "manual",
+    }
+    const opts = { timeoutMs: UPLOAD_TIMEOUT_MS, alsoOk: MORE_EXPECTED }
+    const res = to === bytes.length ? await steps.callToPost(uploadUrl, init, opts) : await steps.callBefore(uploadUrl, init, opts)
+    if (res.status !== MORE_EXPECTED) return res
+    const stored = storedBytes(res)
+    if (stored <= from) throw new NotPublishedError("YouTube stopped taking the video. Nothing was posted. Try again in a few minutes.")
+    from = stored
+  }
+}
 
 export const youtubePublisher: PlatformPublisher = {
-  async publish(accessToken: string, request: PublishRequest): Promise<PublishResult> {
-    const { action, caption, mediaUrl, title, description, tags, privacy } = request
+  async publish(accessToken: string, request: PublishRequest, metadata: Record<string, unknown>): Promise<PublishResult> {
+    const steps = publishSteps(NETWORK, metadata)
+    const { bytes } = await steps.download(request.mediaUrl, VIDEO_MAX_BYTES)
 
-    // Download the video first to get its content. safeFetch: mediaUrl is
-    // user-supplied — block SSRF to internal/metadata hosts (DNS-rebind safe).
-    const videoRes = await safeFetch(mediaUrl!)
-    if (!videoRes.ok) throw new Error("Failed to download video for YouTube upload")
-    const videoBlob = await videoRes.blob()
-
-    const isShort = action === "upload-short"
-    const videoTitle = title || caption?.slice(0, 100) || "Untitled"
-    const videoDescription = description || caption || ""
-
-    // YouTube resumable upload
-    const metadataBody = {
-      snippet: {
-        title: isShort ? `#Shorts ${videoTitle}` : videoTitle,
-        description: videoDescription,
-        tags: tags || [],
-        categoryId: "22", // People & Blogs
-      },
-      status: {
-        privacyStatus: privacy || "private",
-        selfDeclaredMadeForKids: false,
-      },
-    }
-
-    // Step 1: Initiate resumable upload
-    const initRes = await fetch(
-      "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-          "X-Upload-Content-Type": "video/*",
-          "X-Upload-Content-Length": String(videoBlob.size),
-        },
-        body: JSON.stringify(metadataBody),
-      },
-    )
-
-    if (!initRes.ok) {
-      const err = await initRes.text()
-      throw new Error(`YouTube upload init failed: ${err}`)
-    }
-
-    const uploadUrl = initRes.headers.get("Location")
-    if (!uploadUrl) throw new Error("YouTube did not return upload URL")
-
-    // Step 2: Upload video content
-    const uploadRes = await fetch(uploadUrl, {
-      method: "PUT",
+    const opened = await steps.callBefore(UPLOAD, {
+      method: "POST",
       headers: {
-        "Content-Type": "video/*",
-        "Content-Length": String(videoBlob.size),
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "X-Upload-Content-Type": "video/*",
+        "X-Upload-Content-Length": String(bytes.length),
       },
-      body: videoBlob,
+      body: JSON.stringify({
+        snippet: {
+          title: youtubeTitle(request),
+          description: cutBytes(withoutAngleBrackets(request.description || request.caption || ""), DESCRIPTION_MAX_BYTES),
+          tags: request.tags ?? [],
+          categoryId: "22", // People & Blogs
+        },
+        status: {
+          privacyStatus: request.privacy || "private",
+          selfDeclaredMadeForKids: false,
+        },
+      }),
     })
-
-    if (!uploadRes.ok) {
-      const err = await uploadRes.text()
-      throw new Error(`YouTube upload failed: ${err}`)
+    const uploadUrl = opened.headers.get("location")
+    if (!uploadUrl) {
+      throw new NotPublishedError("YouTube did not open the upload. Nothing was posted. Try again in a few minutes.")
     }
 
-    const uploadData = await uploadRes.json() as { id: string }
-
+    const sent = await sendVideo(steps, uploadUrl, bytes)
+    // Created: an unreadable answer must not look like an upload that failed.
+    const { id } = (await sent.json().catch(() => ({}))) as { id?: string }
     return {
       success: true,
-      platformPostId: uploadData.id,
-      platformPostUrl: `https://www.youtube.com/watch?v=${uploadData.id}`,
+      ...(id ? { platformPostId: id, platformPostUrl: `https://www.youtube.com/watch?v=${id}` } : {}),
     }
   },
 }

@@ -11,7 +11,7 @@ export const linkedinProvider: SocialProvider = { // gitleaks:allow — type ann
     schedule: true,
     comment: false,
     media: ["image", "video", "text"],
-    refresh: "real",
+    refresh: "reconnect", // LinkedIn gives refresh tokens only to approved partners; a sign-in lasts 60 days
   },
   requiredEnv: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
   maxConcurrentJob: 2,
@@ -22,13 +22,13 @@ export const linkedinProvider: SocialProvider = { // gitleaks:allow — type ann
     scopes: ["w_member_social", "openid", "profile"],
     clientId: () => process.env.LINKEDIN_CLIENT_ID || "",
     clientSecret: () => process.env.LINKEDIN_CLIENT_SECRET || "",
-    pkce: true,
   },
   async fetchUserInfo(accessToken) {
     const res = await fetch("https://api.linkedin.com/v2/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
-    const data = (await res.json()) as { sub: string; name?: string; picture?: string }
+    const data = (await res.json()) as { sub?: string; name?: string; picture?: string }
+    if (!res.ok || !data.sub) throw new Error("LinkedIn did not return the account. Try connecting again.")
     return {
       id: data.sub,
       username: data.name,

@@ -38,7 +38,7 @@ import { safeFetch } from "../../lib/safe-fetch.js"
 import { boundedPublicChunks } from "../../lib/safe-fetch-bytes.js"
 import { discardJobScratchFile, uploadJobScratchBuffer } from "../../lib/job-scratch.js"
 import { DOWNSCALE_INPUT_PIXEL_CEILING, isAnimatedPng, sizeWithinPixels } from "../../lib/image-pixel-fit.js"
-import { PHOTO_ITEM_ACTIONS, PHOTO_URL_ACTIONS } from "./actions.js"
+import { MIXED_URL_ACTIONS, PHOTO_ITEM_ACTIONS, PHOTO_URL_ACTIONS } from "./actions.js"
 import type { PublishRequest } from "./platforms/index.js"
 import { BadBodyError, NotPublishedError } from "./providers/types.js"
 
@@ -252,9 +252,23 @@ export async function fitPhotoUnderBytes(url: string, maxBytes: number, jobId: s
   }
 }
 
+const STILL_PICTURE_NAME = /\.(jpe?g|png|webp)$/i
+
+/** Whether the request's `mediaUrl` is a photo: by its action, or by its name for an action that takes either. */
+function postsPhotoUrl(request: PublishRequest): boolean {
+  if (!request.mediaUrl) return false
+  if (PHOTO_URL_ACTIONS.has(request.action)) return true
+  if (!MIXED_URL_ACTIONS.has(request.action)) return false
+  try {
+    return STILL_PICTURE_NAME.test(new URL(request.mediaUrl).pathname)
+  } catch {
+    return false
+  }
+}
+
 /** The photos a request posts: its `mediaUrl` when the action posts one, its photo items when the action posts items. */
 function photoUrlsOf(request: PublishRequest): string[] {
-  const fromUrl = request.mediaUrl && PHOTO_URL_ACTIONS.has(request.action) ? [request.mediaUrl] : []
+  const fromUrl = request.mediaUrl && postsPhotoUrl(request) ? [request.mediaUrl] : []
   const fromItems = PHOTO_ITEM_ACTIONS.has(request.action)
     ? (request.mediaItems ?? []).filter((item) => item.type === "photo").map((item) => item.url)
     : []
@@ -293,7 +307,7 @@ export async function fitRequestPhotos(
   return {
     request: {
       ...request,
-      ...(request.mediaUrl && PHOTO_URL_ACTIONS.has(request.action) ? { mediaUrl: urlFor(request.mediaUrl) } : {}),
+      ...(request.mediaUrl && postsPhotoUrl(request) ? { mediaUrl: urlFor(request.mediaUrl) } : {}),
       ...(request.mediaItems && PHOTO_ITEM_ACTIONS.has(request.action)
         ? { mediaItems: request.mediaItems.map((item) => (item.type === "photo" ? { ...item, url: urlFor(item.url) } : item)) }
         : {}),

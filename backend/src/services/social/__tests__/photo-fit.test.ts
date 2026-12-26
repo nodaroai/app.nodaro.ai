@@ -291,6 +291,19 @@ describe("fitPhotoUnderBytes", () => {
 })
 
 describe("fitRequestPhotos", () => {
+  it("fits the picture of a post that takes either a picture or a video, and leaves a video alone", async () => {
+    const png = await noisePng(320, 240)
+    const limit = await limitBetween(png)
+    ownPhoto(png)
+
+    const video = await fitRequestPhotos({ action: "post-tweet", mediaUrl: OWN_URL.replace(/\.\w+$/, ".mp4") }, limit, JOB)
+    expect(video.copies).toEqual([])
+    expect(net.head).not.toHaveBeenCalled()
+
+    const picture = await fitRequestPhotos({ action: "post-tweet", mediaUrl: OWN_URL }, limit, JOB)
+    expect(picture.request.mediaUrl).toBe(COPY_URL)
+  })
+
   it("leaves the request as it is when the network declares no photo limit", async () => {
     const request = { action: "post-image", mediaUrl: OWN_URL }
 
