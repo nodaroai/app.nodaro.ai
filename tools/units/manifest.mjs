@@ -331,6 +331,17 @@ function checkHandles(h, errors) {
         } else if (handle.list === true && handle.listRule !== undefined) {
           errors.push(`${at}: a list output sized by its run rule (listRule) states listLimit, the most items one run can make, so no setting quotes more than can run`)
         }
+        // The node's settings the rule reads to decide the count (decided 2026-12-25): what a listing asks
+        // when an app's user types one of them, so its "up to" counts the most a run makes only for a
+        // setting that decides the count. A rule needs them; a guard holds them to what the rule reads.
+        if (handle.listReads !== undefined) {
+          if (handle.list !== true || handle.listRule === undefined) errors.push(`${at}.listReads: only on a list output sized by its run rule (list: true with listRule)`)
+          if (!Array.isArray(handle.listReads) || handle.listReads.length === 0 || !handle.listReads.every(isNonEmptyString) || new Set(handle.listReads).size !== handle.listReads.length) {
+            errors.push(`${at}.listReads must list the node's settings the rule reads to decide the count: one or more data keys, each once`)
+          }
+        } else if (handle.list === true && handle.listRule !== undefined) {
+          errors.push(`${at}: a list output sized by its run rule (listRule) states listReads, the node's settings the rule reads to decide the count`)
+        }
         // A JSON output whose entries line up one for one with a list output's
         // items: after a run once per upstream item both hand on every row's,
         // each entry with its row (json-output-rules.mjs checks what it names).

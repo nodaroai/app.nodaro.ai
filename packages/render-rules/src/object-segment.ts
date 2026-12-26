@@ -17,6 +17,7 @@
  * OBJECT_SEGMENT_MAX_OBJECTS when only a marked copy says what to cut) and
  * settles on the row for the cutouts it really stored, never above the hold.
  */
+import { listCountIsOpen } from "./open-list-count"
 
 /** The sizes every cutout may be made at. */
 export const OBJECT_SEGMENT_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const
@@ -156,9 +157,14 @@ export function objectSegmentCreditId(type: string, resolution: unknown, images:
   return n === 1 ? base : `${base}:x${n}`
 }
 
-/** The credit id a run of `data` holds: its resolution at the cutouts it holds for (`objectSegmentImagesHeld`). */
+/**
+ * The credit id a run of `data` holds: its resolution at the cutouts it holds
+ * for (`objectSegmentImagesHeld`). Settings whose list count is open (a
+ * listing's "up to", open-list-count.ts: the names are typed at run time)
+ * price the most a run holds for.
+ */
 export function objectSegmentHoldCreditId(type: string, data: Readonly<Record<string, unknown>> | null | undefined): string {
-  return objectSegmentCreditId(type, data?.resolution, objectSegmentImagesHeld(data))
+  return objectSegmentCreditId(type, data?.resolution, listCountIsOpen(data) ? OBJECT_SEGMENT_MAX_OBJECTS : objectSegmentImagesHeld(data))
 }
 
 /**

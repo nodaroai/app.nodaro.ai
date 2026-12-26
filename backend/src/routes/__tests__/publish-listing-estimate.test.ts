@@ -64,6 +64,7 @@ vi.mock("@/lib/node-registry.js", () => ({
 
 import { publishedAppsRoutes } from "../published-apps.js"
 import { ListingPriceTooLargeError } from "../../lib/listing-price-limit.js"
+import { ListingTooManyChoicesError } from "../../lib/listing-too-many-choices.js"
 import { workflowTemplatesRoutes } from "../workflow-templates.js"
 import { supabase } from "../../lib/supabase.js"
 import {
@@ -491,6 +492,36 @@ describe("a publish whose listed price is more than a price can be", () => {
 // app's user can make (an exposed length that offers Auto on a routed model) — is never listed: a listed
 // "up to" that leaves a choice out could be charged above it if that choice runs later (fail closed). The
 // publish answers the run's own refusal and writes nothing.
+// A freely typed model with more combinations than a listing prices exactly is refused before anything is
+// priced or written (decided 2026-12-25): never an "up to" that could be below a run.
+describe("a publish that offers more choices than can be priced", () => {
+  const tooMany = () => new ListingTooManyChoicesError("all", 512)
+
+  it.each([
+    ["an app", "/v1/apps/publish", "published_apps"],
+    ["a template", "/v1/templates/publish", "workflow_templates"],
+  ])("%s answers 400 listing_too_many_choices and stores nothing", async (_what, url, table) => {
+    serve({ workflows: WORKFLOW })
+    estimates.listing.mockRejectedValue(tooMany())
+    const res = await app.inject({ method: "POST", url, headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toEqual({ code: "validation_error", reason: "listing_too_many_choices", counted: "all", maxCombinations: 512, message: tooMany().message })
+    expect(res.json().error.message).toMatch(/too many choices to price.*more than 512 combinations in all.*Expose fewer settings.*fixed list/)
+    expect(writes.find((w) => w.table === table && w.op === "insert")).toBeUndefined()
+  })
+
+  it("a REPUBLISH refused for it writes nothing: the live version is not retired", async () => {
+    serve({
+      workflows: WORKFLOW,
+      published_apps: { id: APP_ID, version: 3, slug: "cut-app-abc123", is_listed: true, monetization_enabled: false, monetization_flat_fee: 0, monetization_percent: 0 },
+    })
+    estimates.listing.mockRejectedValue(tooMany())
+    const res = await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBe(400)
+    expect(writes).toEqual([])
+  })
+})
+
 describe("a publish whose graph holds a video node its route cannot take", () => {
   it.each([
     ["/v1/apps/publish", "published_apps", "size_or_length", 422],

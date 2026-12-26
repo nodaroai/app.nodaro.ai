@@ -20,6 +20,7 @@
  * keep the picture's own shape and a ratio saved on a node or sent by a caller
  * is never read (decided 2026-12-21).
  */
+import { listCountIsOpen } from "./open-list-count"
 
 /** The sizes a run may ask for: a pixel budget per image (each layer is cropped to its element at about that many pixels), or `auto` — the picture's own size, between 1K and 2K. */
 export const LAYER_SPLIT_SIZES = ["1K", "1.5K", "2K", "auto"] as const
@@ -77,8 +78,10 @@ export function layerSplitCreditId(type: string, tier: LayerSplitTier, images: n
  * descriptions, else `LAYER_SPLIT_NB3_HOLD_IMAGES`).
  */
 export function layerSplitHoldCreditId(type: string, data: Readonly<Record<string, unknown>> | null | undefined): string {
-  if (layerSplitModel(data?.provider) === "nano-banana-3") return layerSplitNb3CreditId(data?.resolution, layerSplitNb3ImagesHeld(data))
-  return layerSplitCreditId(type, layerSplitTier(data?.size), layerSplitImagesHeld(data?.maxLayers))
+  // Settings whose list count is open (a listing's "up to", open-list-count.ts): the most images a run of the model holds for.
+  const open = listCountIsOpen(data)
+  if (layerSplitModel(data?.provider) === "nano-banana-3") return layerSplitNb3CreditId(data?.resolution, open ? LAYER_SPLIT_NB3_HOLD_IMAGES : layerSplitNb3ImagesHeld(data))
+  return layerSplitCreditId(type, layerSplitTier(data?.size), open ? LAYER_SPLIT_MAX_IMAGES : layerSplitImagesHeld(data?.maxLayers))
 }
 
 /** Every credit id of the unit (2 tiers × 1 to 100 images), in order — what price.ee.ts and its seed list. */

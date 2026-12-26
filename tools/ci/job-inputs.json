@@ -819,6 +819,7 @@
         "backend/src/lib/lip-sync-download-slots.ts",
         "backend/src/lib/lip-sync-inputs.ts",
         "backend/src/lib/listing-price-limit.ts",
+        "backend/src/lib/listing-too-many-choices.ts",
         "backend/src/lib/llm-advanced-mode.ts",
         "backend/src/lib/llm-billing-ledger.ts",
         "backend/src/lib/llm-billing.ts",

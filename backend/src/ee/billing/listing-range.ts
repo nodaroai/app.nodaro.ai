@@ -1,9 +1,10 @@
 import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
-import { normalizeNodeModelParams } from "@nodaro/shared/nodes"
-import { ROUTE_HIDDEN_CHOICE_REASON, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
+import { NODE_MAPPABLE_FIELDS, normalizeNodeModelParams } from "@nodaro/shared/nodes"
+import { ROUTE_HIDDEN_CHOICE_REASON, unitListCountOpens, unitListCountSettings, unitListOpenModels, withOpenListCount, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
 import { extractAppInputSchema } from "../../lib/mcp/extract-app-inputs.js"
+import { ListingTooManyChoicesError } from "../../lib/listing-too-many-choices.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
-import type { AppListingEstimate, EstimateNode } from "./credits.js"
+import type { AppListingEstimate, EstimateEdge, EstimateNode } from "./credits.js"
 
 /**
  * A published listing's "up to" figure (decided 2026-10-14): the most a run can
@@ -30,6 +31,16 @@ import type { AppListingEstimate, EstimateNode } from "./credits.js"
  * item), over every combination priced, and never below the saved settings:
  * the "up to" is an upper bound on what a run can be charged.
  *
+ * A list output whose count the app's user decides through a value the range
+ * cannot enumerate (object names typed as free text: a setting its unit says
+ * decides the count) is counted at the most
+ * any run makes on it, in every combination priced (`listingOpenListKeys`,
+ * decided 2026-12-25): what runs once per item of it is priced that many
+ * times, and the node's own price, where its unit prices it by that count, at
+ * the most a run holds for (the unit's own hold rule reads the same mark:
+ * `@nodaro/render-rules` open-list-count.ts). The listed price itself stays at
+ * the saved settings.
+ *
  * A combination a model's video route refuses (`route_cannot_take_request`:
  * Auto length on a model whose route takes only set lengths) refuses the
  * listing, unless the caller leaves such choices out (`leaveOutRefused`, an
@@ -38,9 +49,24 @@ import type { AppListingEstimate, EstimateNode } from "./credits.js"
  * value) and the route's refusal — for the app to store and refuse on every
  * run (`@nodaro/render-rules` `app-left-out-choices.ts`). Only a combination
  * that was priced can be left out: past the exhaustive bound, one the search
- * never reached is neither priced nor stored, as before.
+ * never reached is neither priced nor stored, as before. A left-out choice is
+ * said over the fields the app offers a list of: a domain explored for the
+ * price alone (`pricingOnly`, a model typed freely) is never in it.
  */
 export const LISTING_RANGE_MAX_COMBINATIONS = 256
+
+/**
+ * The most combinations a listing with a domain explored for the price alone (a model the app's
+ * user types freely, `pricingOnly`) may have: the fields the app offers times those domains, twice
+ * the bound above. Such a listing is priced exactly or not at all: every one of those combinations
+ * is priced. With more of them, or with the offered fields alone past the bound above (the
+ * one-field-at-a-time pass is not exact, so it is never combined with a typed model), the listing
+ * is refused (`ListingTooManyChoicesError`) before anything is priced (decided 2026-12-25). Twice,
+ * so that an app at the bound above can still take one typed model of two. Its pricing runs are at
+ * most this many and one: the saved settings at their open list count are priced once besides, and
+ * are no part of the count a creator is held to. A listing with no such domain is not held by it.
+ */
+export const LISTING_RANGE_MAX_TYPED_COMBINATIONS = 2 * LISTING_RANGE_MAX_COMBINATIONS
 
 /** Fields that name the node's model: they decide the others' lists, so they are explored first and together. */
 const MODEL_FIELD_KEYS = new Set(["provider", "providers", "llmModel", "model", "engine", "ttsModel"])
@@ -51,6 +77,13 @@ export interface ListingFieldDomain {
   readonly field: string
   readonly values: ReadonlyArray<unknown>
   readonly model: boolean
+  /**
+   * A domain the range explores for the "up to" alone (`listingOpenModelDomains`): the app offers no
+   * list of its values, a run may leave the field unset or send any text, and no route's refusal
+   * depends on it. It is never part of a left-out choice — neither its fields nor its values — so the
+   * stored refusal and the comparison a run is held by read only the fields the app really offers.
+   */
+  readonly pricingOnly?: true
 }
 
 /** An exposed field as the input classifier types it. */
@@ -95,9 +128,106 @@ export function listingOpenValueNodeIds(
   const ids = new Set<string>()
   for (const f of fields) {
     const target = keyMap[f.key]
-    if (target && (f.type === "text" || f.type === "number") && enumerableValues(f) === undefined) ids.add(target.nodeId)
+    if (target && isOpenValue(f)) ids.add(target.nodeId)
   }
   return ids
+}
+
+/** An exposed field the app's user types with no domain the range can enumerate: free text, or a number with no bounds. */
+const isOpenValue = (f: ExposedField): boolean => (f.type === "text" || f.type === "number") && enumerableValues(f) === undefined
+
+/** A node's count-deciding settings its app's user types, by node id (`listingOpenListKeys`). */
+export type ListingOpenListKeys = ReadonlyMap<string, ReadonlySet<string>>
+
+/**
+ * The count-deciding settings an app's user types with a value the range
+ * cannot enumerate, by node (decided 2026-12-25): for a node unit with a list
+ * output its manifest sizes by a rule with a limit, each setting the manifest
+ * says the rule can read (`unitListCountSettings`, off the generated rows — no
+ * node is named here) that is an exposed free-text or unbounded-number field.
+ * A setting mapped from a node that holds an open value (`openValueNodeIds`;
+ * a `field-<key>` wire, or `fieldMappings`) counts only where a run resolves
+ * that mapping: a key of the node type's row in `NODE_MAPPABLE_FIELDS`, the
+ * table the executor reads. A type with no row runs its saved value whatever
+ * is mapped, so its count stays as saved.
+ * Keys are node-data keys in the canonical spelling (`canonicalExposedFieldKey`).
+ * These are the settings that CAN decide a count; whether one does for a
+ * given graph is asked of the unit's rule on that graph's settings
+ * (`withOpenListCounts`). Any other typed setting (a description) is not here,
+ * and a count-deciding setting the range enumerates (a bounded number, a
+ * select) is priced through its values instead.
+ */
+export function listingOpenListKeys(
+  snapshotSettings: Record<string, unknown> | null | undefined,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  /** The nodes holding an open value (`listingOpenValueNodeIds`, and the caller's own): a setting a run maps from one is typed too. */
+  openValueNodeIds: ReadonlySet<string>,
+): ListingOpenListKeys {
+  const open = new Map<string, Set<string>>()
+  const add = (nodeId: string, key: string) => open.set(nodeId, (open.get(nodeId) ?? new Set<string>()).add(key))
+  const deciding = new Map<string, ReadonlySet<string>>()
+  for (const n of nodes) {
+    const keys = n.id ? unitListCountSettings(n.type) : []
+    if (n.id && keys.length > 0) deciding.set(n.id, new Set(keys.map((k) => canonicalExposedFieldKey(n.type, k))))
+  }
+  if (deciding.size === 0) return open
+  if (snapshotSettings) {
+    const { fields, keyMap, typeById } = exposedFields(snapshotSettings, nodes)
+    for (const f of fields) {
+      const target = keyMap[f.key]
+      if (!target || !isOpenValue(f)) continue
+      const key = canonicalExposedFieldKey(typeById.get(target.nodeId) ?? "", target.fieldKey)
+      if (deciding.get(target.nodeId)?.has(key)) add(target.nodeId, key)
+    }
+  }
+  if (openValueNodeIds.size === 0) return open
+  for (const n of nodes) {
+    const keys = n.id ? deciding.get(n.id) : undefined
+    // Only the settings a run resolves a mapping onto for this node type (the executor's own table).
+    const mappable = NODE_MAPPABLE_FIELDS[n.type] ?? []
+    if (!n.id || !keys || mappable.length === 0) continue
+    const mappings = ((n.data as Record<string, unknown> | undefined)?.fieldMappings ?? {}) as Record<string, { sourceNodeId?: unknown } | undefined>
+    for (const field of mappable) {
+      const key = canonicalExposedFieldKey(n.type, field)
+      if (!keys.has(key)) continue
+      const stored = mappings[field]?.sourceNodeId
+      const wired = (edges ?? []).some((e) => e.target === n.id && e.targetHandle === `field-${field}` && e.source !== undefined && openValueNodeIds.has(e.source))
+      if (wired || (typeof stored === "string" && openValueNodeIds.has(stored))) add(n.id, key)
+    }
+  }
+  return open
+}
+
+/**
+ * A model the app's user types freely on a node whose list rule branches on it
+ * (`unitListOpenModels`: the rule's model field, with the models its unit
+ * runs): a domain of those models, so the range prices the node once per
+ * model — its own price and its list count, each with that model's settings.
+ * For pricing only (`pricingOnly`): typed text is not a list the app offers,
+ * so the domain never enters a left-out choice (`listingCeiling`).
+ */
+export function listingOpenModelDomains(nodes: ReadonlyArray<EstimateNode>, openListKeys: ListingOpenListKeys): ListingFieldDomain[] {
+  return nodes.flatMap((n) => {
+    const keys = n.id ? openListKeys.get(n.id) : undefined
+    if (!n.id || !keys) return []
+    return unitListOpenModels(n.type, keys).map((m) => ({ nodeId: n.id!, field: m.field, values: m.models, model: true, pricingOnly: true as const }))
+  })
+}
+
+/**
+ * `nodes` with the list count left open on each node one of whose typed
+ * settings (`openListKeys`) decides its count for the settings it has in this
+ * graph (`unitListCountOpens`: the unit's rule, run on them): an Each wire
+ * from its list output, and the node's own price by that count, read the most
+ * a run makes.
+ */
+function withOpenListCounts(nodes: ReadonlyArray<EstimateNode>, openListKeys: ListingOpenListKeys): ReadonlyArray<EstimateNode> {
+  return nodes.map((n) => {
+    const keys = n.id ? openListKeys.get(n.id) : undefined
+    const data = n.data as Record<string, unknown> | undefined
+    return keys && unitListCountOpens(n.type, data, keys) ? { ...n, data: withOpenListCount(data) } : n
+  })
 }
 
 /** The exposed fields whose choice can move a price, each with every value it can take. */
@@ -195,50 +325,107 @@ export async function listingCeiling(
      * while hidden, offered again once the route serves it — and is never frozen with the version.
      */
     readonly liveHidden?: (graph: ReadonlyArray<EstimateNode>) => boolean
+    /**
+     * The count-deciding settings the app's user types with a value no domain holds
+     * (`listingOpenListKeys`): every graph priced counts a list output at the most a run makes
+     * where one of them decides it for that graph's settings, the saved settings' own graph
+     * included (priced once more, whatever the domains).
+     */
+    readonly openListKeys?: ListingOpenListKeys
   } = {},
-): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null }> {
-  if (domains.length === 0) return { ceiling: floor, leftOut: null }
-  const priced: AppListingEstimate[] = [floor]
+): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null; /** How many graphs were priced. */ readonly pricingRuns: number }> {
+  const openLists = options.openListKeys?.size ? options.openListKeys : undefined
+  if (domains.length === 0 && !openLists) return { ceiling: floor, leftOut: null, pricingRuns: 0 }
+  // The domains a left-out choice is said over: every one but those explored for pricing alone.
+  const offered = domains.flatMap((d, i) => (d.pricingOnly ? [] : [i]))
+  const pricingOnly = domains.flatMap((d, i) => (d.pricingOnly ? [i] : []))
+  const exhaustive = product(offered.map((i) => domains[i]!.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS
+  // With a domain priced for the price alone: every offered combination under every one of its
+  // combinations, or no listing (see `LISTING_RANGE_MAX_TYPED_COMBINATIONS`). Counted before any run.
+  if (pricingOnly.length > 0) {
+    if (!exhaustive) throw new ListingTooManyChoicesError("offered", LISTING_RANGE_MAX_COMBINATIONS)
+    if (product(domains.map((d) => d.values.length)) > LISTING_RANGE_MAX_TYPED_COMBINATIONS) throw new ListingTooManyChoicesError("all", LISTING_RANGE_MAX_TYPED_COMBINATIONS)
+  }
+  // Every pricing run of this listing goes through here: counted once, and folded into a running
+  // part-wise maximum (never a list of every priced result).
+  let pricingRuns = 0
+  let top = partwiseMax([floor])
+  const priceGraph = async (graph: ReadonlyArray<EstimateNode>): Promise<AppListingEstimate> => {
+    pricingRuns += 1
+    const e = await price(openLists ? withOpenListCounts(graph, openLists) : graph)
+    top = partwiseMax([top, e])
+    return e
+  }
+  // The saved settings with their open lists at the most a run makes: priced as the listing itself
+  // is (a refusal of the saved settings refuses the listing), whichever combinations follow.
+  const savedOpen = openLists ? await priceGraph(nodes) : undefined
   const refused = new Map<string, LeftOutChoice>()
   const savedValue = (d: ListingFieldDomain): unknown => {
     const data = nodes.find((n) => n.id === d.nodeId)?.data as Record<string, unknown> | undefined
     return data?.[d.field]
   }
-  /** The choice's price, or null when the route refuses it and the caller leaves such choices out. */
-  const evaluate = async (choice: Choice): Promise<AppListingEstimate | null> => {
+  type Outcome = { readonly priced: AppListingEstimate } | { readonly refusal: LeftOutChoice } | { readonly hidden: true }
+  /** One graph's price, the route's refusal of it (when the caller leaves such choices out), or that it is hidden right now. */
+  const evaluateOne = async (choice: Choice, offeredChoice: Choice): Promise<Outcome> => {
     const graph = applyChoice(nodes, domains, choice)
+    // The saved settings again, node for node: priced above, never twice.
+    if (savedOpen && graph.length === nodes.length && graph.every((n, i) => n === nodes[i])) return { priced: savedOpen }
     try {
-      const e = await price(graph)
-      priced.push(e)
-      return e
+      return { priced: await priceGraph(graph) }
     } catch (err) {
       if (!options.leaveOutRefused || !isRouteCannotTakeRequestError(err)) throw err
       // Hidden right now: live, never stored (a choice the route refused for any other reason still is).
-      if (options.liveHidden?.(graph) || err.reason === ROUTE_HIDDEN_CHOICE_REASON) return null
-      const values = domains.map((d, i) => (choice.has(i) ? choice.get(i) : savedValue(d)))
-      refused.set(JSON.stringify(values), { values, reason: err.reason, identifier: err.priceId })
-      return null
+      if (options.liveHidden?.(graph) || err.reason === ROUTE_HIDDEN_CHOICE_REASON) return { hidden: true }
+      // Said over the fields the app offers (`offered`): a pricing-only domain's value is no part of it.
+      const values = offered.map((i) => (offeredChoice.has(i) ? offeredChoice.get(i) : savedValue(domains[i]!)))
+      return { refusal: { values, reason: err.reason, identifier: err.priceId } }
     }
   }
+
+  // The pricing-only values each offered choice is priced under: every combination of them.
+  const pricingChoices: ReadonlyArray<Choice> = pricingOnly.length === 0 ? [new Map<number, unknown>()] : combinations(domains, pricingOnly)
+  /**
+   * The offered choice's price — its dearest under the pricing-only values — or null when the route
+   * refuses it under every one of them. A refusal is left out (stored, and refused on every run) only
+   * when it holds under EVERY pricing-only choice, each listed value of each (a field left unset when
+   * saved runs the unit's default model, one of them): a run may hold any of them, and the stored
+   * refusal does not name them, so one that holds under some only is not a choice the app left
+   * out — the run's own admission refuses it when it arises, as it does for any run.
+   */
+  const evaluate = async (offeredChoice: Choice): Promise<AppListingEstimate | null> => {
+    let best: AppListingEstimate | null = null
+    let refusal: LeftOutChoice | undefined
+    let everyRefused = true
+    for (const pricing of pricingChoices) {
+      const o = await evaluateOne(new Map([...offeredChoice, ...pricing]), offeredChoice)
+      if ("refusal" in o) refusal ??= o.refusal
+      else everyRefused = false
+      if ("priced" in o && (!best || weight(o.priced) > weight(best))) best = o.priced
+    }
+    if (refusal && everyRefused) refused.set(JSON.stringify(refusal.values), refusal)
+    return best
+  }
   const result = () => ({
-    ceiling: partwiseMax(priced),
-    leftOut: refused.size > 0
-      ? { fields: domains.map((d) => ({ nodeId: d.nodeId, field: d.field, values: d.values, model: d.model })), choices: [...refused.values()] }
+    ceiling: top,
+    // A left-out choice names at least one field the app offers: with none, there is no choice to
+    // leave out (a record with no fields would read as every run), and the run's own admission holds.
+    leftOut: refused.size > 0 && offered.length > 0
+      ? { fields: offered.map((i) => domains[i]!).map((d) => ({ nodeId: d.nodeId, field: d.field, values: d.values, model: d.model })), choices: [...refused.values()] }
       : null,
+    pricingRuns,
   })
-  const all = domains.map((_, i) => i)
-  if (product(domains.map((d) => d.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS) {
-    for (const choice of combinations(domains, all)) await evaluate(choice)
+  if (exhaustive) {
+    for (const choice of combinations(domains, offered)) await evaluate(choice)
     return result()
   }
   // Per model combination (all of them while they fit, else the model fields
   // greedily too), every other field at its priciest value given the picks so far.
-  const modelIdx = all.filter((i) => domains[i]!.model)
-  const otherIdx = all.filter((i) => !domains[i]!.model)
+  const modelIdx = offered.filter((i) => domains[i]!.model)
+  const otherIdx = offered.filter((i) => !domains[i]!.model)
   const modelChoices = product(modelIdx.map((i) => domains[i]!.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS
     ? combinations(domains, modelIdx)
     : [new Map<number, unknown>()]
-  const greedyIdx = modelChoices.length === 1 && modelIdx.length > 0 && !modelChoices[0]!.size ? all : otherIdx
+  const greedyIdx = modelChoices.length === 1 && modelIdx.length > 0 && !modelChoices[0]!.size ? offered : otherIdx
   for (const start of modelChoices) {
     const picks = new Map(start)
     for (const i of greedyIdx) {

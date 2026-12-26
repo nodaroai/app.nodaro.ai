@@ -65,7 +65,8 @@ export function readLeftOutChoices(settings: unknown): LeftOutChoices | null {
     if (c.reason === ROUTE_HIDDEN_CHOICE_REASON) continue
     choices.push({ values: c.values, reason: typeof c.reason === "string" ? c.reason : "other", identifier: typeof c.identifier === "string" ? c.identifier : "" })
   }
-  return choices.length > 0 ? { fields, choices } : null
+  // A set with no fields names no choice: its combinations (no value at all) would read as every run.
+  return choices.length > 0 && fields.length > 0 ? { fields, choices } : null
 }
 
 /**
@@ -159,7 +160,8 @@ export type LeftOutValueOf = (nodeId: string, field: string) => unknown
 
 /** The stored combination the current values make, or null when they make none. */
 export function leftOutChoiceOf(leftOut: LeftOutChoices | null | undefined, valueOf: LeftOutValueOf): LeftOutChoice | null {
-  if (!leftOut) return null
+  // No field, no choice: a combination of nothing would hold for every run, so it matches none.
+  if (!leftOut || leftOut.fields.length === 0) return null
   const current = leftOut.fields.map((f) => leftOutValueKey(valueOf(f.nodeId, f.field)))
   return leftOut.choices.find((c) => c.values.every((v, i) => leftOutValueKey(v) === current[i])) ?? null
 }

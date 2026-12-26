@@ -2,11 +2,12 @@
 // The node units' list outputs (handles.outputs[].list), in position order, as the run estimate
 // counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run
 // rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted
-// before a first run and never above the most one run can make (`limit`, listLimit), and the unit's
-// media take pip (`take`), whose Each wire lists a run once per upstream item's batch. render-rules
-// is private (never published).
+// before a first run and never above the most one run can make (`limit`, listLimit), the node's
+// settings that rule reads to decide the count (`reads`, listReads), and the unit's media take pip
+// (`take`), whose Each wire lists a run once per upstream item's batch. render-rules is private
+// (never published).
 
 import type { UnitListRule } from "./unit-list-rules"
 
-export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly take?: string }> = [
+export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string }> = [
 ]

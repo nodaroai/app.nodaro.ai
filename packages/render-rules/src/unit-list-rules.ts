@@ -9,7 +9,7 @@
  * exactly what a run delivers (decided 2026-12-24). Keyed by the rule's own
  * name, never a node type.
  */
-import { layerSplitRunLayersDelivered } from "./layer-split"
+import { LAYER_SPLIT_MODELS, layerSplitRunLayersDelivered } from "./layer-split"
 import { objectSegmentImagesHeld } from "./object-segment"
 
 /** The most items one run with these settings makes on a list output. */
@@ -24,3 +24,21 @@ export const UNIT_LIST_RULES = {
 
 /** A rule's key, as a unit's manifest names it. */
 export type UnitListRule = keyof typeof UNIT_LIST_RULES
+
+/** The setting that names a node's model, and the models its unit runs (the unit's own list). */
+export interface UnitListRuleModels {
+  readonly field: string
+  readonly models: readonly string[]
+}
+
+/**
+ * For each rule, the model field it branches on with the models the unit runs,
+ * or null when the count does not depend on a model (decided 2026-12-25). A
+ * model typed freely by a published app's user is priced once per model here
+ * (unit-list-reads.ts), each with the settings that model reads. Every rule
+ * states one or the other.
+ */
+export const UNIT_LIST_RULE_MODELS = {
+  "layer-split-layers": { field: "provider", models: LAYER_SPLIT_MODELS },
+  "object-segment-cutouts": null,
+} as const satisfies Readonly<Record<UnitListRule, UnitListRuleModels | null>>

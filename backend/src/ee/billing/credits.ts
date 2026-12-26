@@ -230,7 +230,7 @@ import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec, withUploadClipLengths } from "./upload-clip-lengths.js"
-import { listingCeiling, listingFieldDomains, listingOpenValueNodeIds } from "./listing-range.js"
+import { listingCeiling, listingFieldDomains, listingOpenListKeys, listingOpenModelDomains, listingOpenValueNodeIds } from "./listing-range.js"
 import type { LeftOutChoices } from "@nodaro/render-rules"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
@@ -10367,7 +10367,8 @@ async function listingPricer(
  * saved settings (`estimateWorkflowListingCredits`, as it always was); `ceiling`
  * the most a run can cost over the choices the app's user has — every exposed
  * field of `snapshotSettings`' presentation, priced per combination through the
- * same listing rules (`listing-range.ts`, bounded and documented there). A
+ * same listing rules (`listing-range.ts`, bounded and documented there), with
+ * a list output whose count the user types counted at the most a run makes. A
  * listing whose choices cannot move a price has `ceiling` equal to `floor`.
  */
 export async function estimateWorkflowListingRange(
@@ -10386,8 +10387,15 @@ export async function estimateWorkflowListingRange(
   // A combination a route refuses because it makes a choice hidden right now is never stored as left out:
   // it follows the live state (lib/route-choices.ts), refused while hidden and offered again once served.
   const choices = hasCredits() ? await routeChoicesNow() : undefined
-  const { ceiling, leftOut } = await listingCeiling(nodes, listingFieldDomains(options.snapshotSettings, nodes), floor, price.choice, {
+  // A list output whose count the app's user types (object names as free text) is counted at the most
+  // a run makes, in the "up to" only (decided 2026-12-25): the floor above stays at the saved settings.
+  // A model typed the same way is priced under each model its unit runs, exactly or not at all
+  // (`ListingTooManyChoicesError`: more combinations than a listing prices).
+  const openListKeys = listingOpenListKeys(options.snapshotSettings, nodes, rawEdges, listingOpenValues(options, nodes))
+  const domains = [...listingOpenModelDomains(nodes, openListKeys), ...listingFieldDomains(options.snapshotSettings, nodes)]
+  const { ceiling, leftOut } = await listingCeiling(nodes, domains, floor, price.choice, {
     leaveOutRefused: options.leaveOutRefusedChoices === true,
+    openListKeys,
     ...(choices ? { liveHidden: (graph: ReadonlyArray<EstimateNode>) => hiddenRouteChoiceGraphRefusal({ nodes: graph, edges: rawEdges }, choices) !== null } : {}),
   })
   return { floor, ceiling, leftOut }

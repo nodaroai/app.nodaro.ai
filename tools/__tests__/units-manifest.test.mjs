@@ -622,9 +622,9 @@ test("a list output: only true, only on an image/video/audio output, with from, 
 })
 
 test("listRule: only on a list output, naming a rule of UNIT_LIST_RULES; the old field readings are refused", () => {
-  const ruleAt = (edit, over) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; m.handles.outputs[1].listLimit = 99; edit(m) }), over)
+  const ruleAt = (edit, over) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; m.handles.outputs[1].listLimit = 99; m.handles.outputs[1].listReads = ["maxLayers"]; edit(m) }), over)
   assert.deepEqual(ruleAt((m) => { m.handles.outputs[1].listRule = "layer-split-layers" }), [])
-  expectProblem(ruleAt((m) => { m.handles.outputs[0].listRule = "layer-split-layers" }), /^fixture-echo: handles\.outputs\[0\]\.listRule: only on a list output \(list: true\)$/)
+  expectProblem(ruleAt((m) => { delete m.handles.outputs[1].listReads; m.handles.outputs[0].listRule = "layer-split-layers" }), /^fixture-echo: handles\.outputs\[0\]\.listRule: only on a list output \(list: true\)$/)
   expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = "" }), /^fixture-echo: handles\.outputs\[1\]\.listRule must name a rule of UNIT_LIST_RULES \(packages\/render-rules\/src\/unit-list-rules\.ts\)$/)
   expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = 3 }), /^fixture-echo: handles\.outputs\[1\]\.listRule must name a rule of UNIT_LIST_RULES/)
   expectProblem(ruleAt((m) => { m.handles.outputs[1].listRule = "nope" }), /^fixture-echo: handles\.outputs\[1\]\.listRule "nope" is not a rule of UNIT_LIST_RULES in packages\/render-rules\/src\/unit-list-rules\.ts — write the rule there first$/)
@@ -646,11 +646,22 @@ test("listLimit: only on a list output, a whole number of at least 1, required w
   // A list output sized by nothing needs none, and may still state one.
   assert.deepEqual(limitAt(() => {}), [])
   assert.deepEqual(limitAt((o) => { o[1].listLimit = 4 }), [])
-  assert.deepEqual(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = 99 }), [])
-  expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers" }), /^fixture-echo: handles\.outputs\[1\]: a list output sized by its run rule \(listRule\) states listLimit/)
+  assert.deepEqual(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = 99; o[1].listReads = ["maxLayers"] }), [])
+  expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listReads = ["maxLayers"] }), /^fixture-echo: handles\.outputs\[1\]: a list output sized by its run rule \(listRule\) states listLimit/)
   expectProblem(limitAt((o) => { o[0].listLimit = 6 }), /^fixture-echo: handles\.outputs\[0\]\.listLimit: only on a list output \(list: true\)$/)
   for (const bad of [0, -1, 2.5, "6", null]) {
-    expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = bad }), /^fixture-echo: handles\.outputs\[1\]\.listLimit must be a whole number of items, at least 1/)
+    expectProblem(limitAt((o) => { o[1].listRule = "layer-split-layers"; o[1].listReads = ["maxLayers"]; o[1].listLimit = bad }), /^fixture-echo: handles\.outputs\[1\]\.listLimit must be a whole number of items, at least 1/)
+  }
+})
+
+test("listReads: only with listRule, one or more data keys each once, required with listRule", () => {
+  const readsAt = (edit) => problemsAfter((root) => withManifest(root, (m) => { asListUnit(m); m.defaultData.maxLayers = 9; edit(m.handles.outputs, m) }))
+  const sized = (o) => { o[1].listRule = "layer-split-layers"; o[1].listLimit = 99 }
+  assert.deepEqual(readsAt((o) => { sized(o); o[1].listReads = ["provider", "maxLayers"] }), [])
+  expectProblem(readsAt((o) => { sized(o) }), /^fixture-echo: handles\.outputs\[1\]: a list output sized by its run rule \(listRule\) states listReads/)
+  expectProblem(readsAt((o) => { o[1].listReads = ["maxLayers"] }), /^fixture-echo: handles\.outputs\[1\]\.listReads: only on a list output sized by its run rule/)
+  for (const bad of [[], "maxLayers", [""], [3], ["maxLayers", "maxLayers"], null]) {
+    expectProblem(readsAt((o) => { sized(o); o[1].listReads = bad }), /^fixture-echo: handles\.outputs\[1\]\.listReads must list the node's settings the rule reads to decide the count/)
   }
 })
 

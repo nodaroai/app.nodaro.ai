@@ -46,6 +46,7 @@ import { SPLIT_MEDIA_ASSUMED_SOURCE_SEC, SPLIT_SHOTS_ASSUMED_SHOT_SEC, splitMedi
 import { runWireLengthSec } from "./utility-wire-length"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
 import { UNIT_LIST_RULES } from "./unit-list-rules"
+import { listCountIsOpen } from "./open-list-count"
 import { unitHeldBatch, unitSideFieldOf } from "./unit-batch-side-outputs"
 
 /** Downstream runs one run of a producer makes the node after it run. */
@@ -225,6 +226,16 @@ export function unitListMost(sizing: UnitListSizing, data: Readonly<Record<strin
 }
 
 /**
+ * The settings (data keys) of a node unit of `type` that decide how many items
+ * one run makes on a list output: the keys its manifest says the output's run
+ * rule reads (`listReads`), for every output sized by a rule with a limit — one
+ * an open count can be counted at. Empty for any other node.
+ */
+export function unitListCountSettings(type: string | null | undefined): readonly string[] {
+  return [...new Set(UNIT_LIST_OUTPUTS.flatMap((r) => (r.type === type && r.rule !== undefined && r.limit !== undefined ? r.reads ?? [] : [])))]
+}
+
+/**
  * The runs an Each wire from a node unit's LIST output makes (a list one run
  * produced on that pip — each layer of a split image, each object cut out):
  * before a first run, or when the source re-runs, the most items a run makes
@@ -234,7 +245,8 @@ export function unitListMost(sizing: UnitListSizing, data: Readonly<Record<strin
  * one, the list an Each wire reads (`unitSideFieldOf` "list": while it holds
  * the batch of a run once per item, that whole list; else its active take's
  * own). An output with no rule counts the list it holds. 0 when it fans
- * nothing out.
+ * nothing out. Settings whose list count is open (`withOpenListCount`) count
+ * the output's limit in place of the rule's reading of them.
  * Rows from the manifests (unit-list-outputs.generated.ts), so no unit is
  * named here.
  */
@@ -253,7 +265,8 @@ function unitListFanOut(
   const value = unitSideFieldOf(data, row.from, "list")
   const held = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : []
   if (!rerun && held.length > 0) return fanOutCount(held, selector)
-  const most = unitListMost(row, data)
+  // A count left open (`withOpenListCount`, a listing's "up to"): the most any run makes, where a rule sizes the output.
+  const most = listCountIsOpen(data) && row.rule !== undefined && row.limit !== undefined ? row.limit : unitListMost(row, data)
   if (most === undefined) return fanOutCount(held, selector)
   // Counted, never built: `most` is at most the output's limit, and the runs
   // the source makes may themselves be a product of nested fan-outs.

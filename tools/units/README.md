@@ -412,7 +412,25 @@ URLs) beside the media keys every media node writes; both engines are held to
   `unitListMost`), so a hostile or mistyped setting is counted exactly as the
   run counts it (decided 2026-12-24). A rule needs `listLimit`: the most items
   one run can make, as the run itself accepts (Segment Objects' 6 objects,
-  Split into Layers' 99 layers), which the count is never quoted above. The
+  Split into Layers' 99 layers), which the count is never quoted above, and
+  `listReads`: the node's settings (data keys) the rule reads to decide the
+  count, the model field included when the rule branches on it (Segment
+  Objects' `objects`; Split into Layers' `provider`, `maxLayers`, `numLayers`
+  and `layerPrompts`). It is the declared superset, over every branch of the
+  rule. A published app whose user types one of them freely (an exposed
+  free-text or unbounded-number field, or a setting a run maps from one: a key
+  of the type's `NODE_MAPPABLE_FIELDS` row) lists its "up to" at `listLimit`
+  when the rule reads that setting for the node's own settings
+  (`unit-list-reads.ts` runs the rule on them and records its reads), for the
+  steps on an Each wire from the pip and for the unit's own price where its
+  hold rule reads the open count (`open-list-count.ts`); any other typed
+  setting leaves the count as saved (decided 2026-12-25). A rule that branches
+  on the node's model states that field and the unit's models in
+  `UNIT_LIST_RULE_MODELS` (beside `UNIT_LIST_RULES`; null when it has none):
+  a model typed freely is priced once per model. `unit-list-rule-reads.test.ts`
+  (backend) runs every count rule, and the unit's hold rule, over settings
+  that reach each branch and fails a read of a key the manifest does not
+  declare, or a declared key no branch reads. The
   validator refuses a rule key the file does not have, and the old field
   readings (`listMax`, `listCount`). The count is arithmetic
   (`selectedFanOutCount`), never a list built item by item. Without a rule an
@@ -846,6 +864,7 @@ which the two engines' parity tests read.)
 | `handles.outputs[].runtimeTyped: true` | only on an audio/video/image output with `contract.producer: "dynamic"`: the pip's kind is decided at run time, so it gets no `HANDLE_OUTPUT_TYPES` row. |
 | `handles.outputs[].list: true` | the output carries one run's LIST of files (`LIST_OUTPUT_KINDS`: an image, video or audio output) with a `from`, never `runtimeTyped`; a side output of the media take, which is the unit's first output ("A worker unit's media take and its side outputs"). gen:units writes its `UNIT_LIST_PIPS` row (`@nodaro/shared`, a published row: type id and pip ids) and its `UNIT_LIST_OUTPUTS` row (`@nodaro/render-rules`, private: the run estimate's count). |
 | `handles.outputs[].listRule: "<key>"` | only on a list output: the unit's own run rule that says how many items one run makes, given the node's settings — a key of `UNIT_LIST_RULES` (`packages/render-rules/src/unit-list-rules.ts`). What the run estimate counts an Each wire from the pip at before a first run. |
+| `handles.outputs[].listReads: ["<key>", …]` | only with `listRule`, and required with it: the node's settings (data keys) the rule reads to decide the count. A published app whose user types one of them freely lists its "up to" at `listLimit`. |
 | `handles.outputs[].listLimit: <n>` | only on a list output, required with `listRule`: the most items one run can make (a whole number, at least 1), as the run itself accepts. The rule's count is never quoted above it. |
 | `handles.outputs[].alignedWith: "<list output id>"` | only on a `look` output, naming a list output (`list: true`) of the same unit, never on a use-case node: its entries line up with that list's items one for one. After a run once per upstream item both hand on every row's, row by row, and each entry carries its row (`row`) — "A worker unit's media take and its side outputs" (`json-output-rules.mjs`). |
 | `registry.category` | the `/v1/nodes` category (`SERVER_CATEGORIES`) of a unit whose own category the server does not share; refused when it does. |
