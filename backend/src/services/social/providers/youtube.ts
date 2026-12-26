@@ -35,14 +35,15 @@ export const youtubeProvider: SocialProvider = {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     const data = (await res.json()) as {
-      items: Array<{ id: string; snippet: { title: string; thumbnails: { default: { url: string } } } }>
+      items?: Array<{ id: string; snippet: { title: string; thumbnails?: { default?: { url?: string } } } }>
     }
+    if (!res.ok) throw new Error("YouTube did not return the channel. Try connecting again.")
     const channel = data.items?.[0]
     if (!channel) throw new Error("No YouTube channel found.")
     return {
       id: channel.id,
       username: channel.snippet.title,
-      avatarUrl: channel.snippet.thumbnails.default.url,
+      avatarUrl: channel.snippet.thumbnails?.default?.url,
       metadata: { channel_id: channel.id },
     }
   },

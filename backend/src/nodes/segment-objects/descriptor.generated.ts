@@ -51,7 +51,10 @@ export const descriptor = {
         "from": "generatedObjectUrls",
         "list": true,
         "listRule": "object-segment-cutouts",
-        "listLimit": 6
+        "listLimit": 6,
+        "listReads": [
+          "objects"
+        ]
       }
     ]
   },

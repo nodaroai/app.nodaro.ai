@@ -637,4 +637,24 @@ describe("credit_transactions tool", () => {
     const tools = await listTools(server)
     expect(tools.map((t) => t.name)).not.toContain("credit_transactions")
   })
+
+  // What a run with reference pictures renders, where it differs from what the
+  // request names: listed as the catalog declares it, and left off where such
+  // a run is not offered.
+  it("lists a model's reference-run length and its lone end frame rule, and leaves them off where reference pictures are hidden", async () => {
+    const { loadChargedPrices } = await import("../../../pricing/charged-prices.js")
+    const prices = await loadChargedPrices()
+    const veo = MODEL_CATALOG["veo3_lite"]!
+    const listed = projectModel(veo, prices, { logos: "omit", hiddenChoices: {} })
+    expect(listed.referenceRunDurationSec).toBe(8)
+    expect(listed.referenceRunIgnoresLoneEndFrame).toBe(true)
+    const other = projectModel(MODEL_CATALOG["seedance-2-5"]!, prices, { logos: "omit", hiddenChoices: {} })
+    expect(other).not.toHaveProperty("referenceRunDurationSec")
+    expect(other).not.toHaveProperty("referenceRunIgnoresLoneEndFrame")
+    for (const hidden of [{ input: ["reference-image"] }, { duration: ["8"] }]) {
+      const narrowed = projectModel(veo, prices, { logos: "omit", hiddenChoices: { veo3_lite: hidden as never } })
+      expect(narrowed).not.toHaveProperty("referenceRunDurationSec")
+      expect(narrowed).not.toHaveProperty("referenceRunIgnoresLoneEndFrame")
+    }
+  })
 })

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { resolveEffectiveTier } from "@nodaro/shared/credits"
 import {
+  getFirstMonthEligible,
   getSubscription,
   getTransactions,
   getManageSubscriptionUrl,
@@ -23,6 +24,16 @@ export function useSubscription(userId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.billing.subscription(userId ?? ""),
     queryFn: () => getSubscription(userId!),
+    enabled: !!userId && hasCredits(),
+    staleTime: 60_000,
+  })
+}
+
+/** Whether a new customer's first-month price is this account's to take, as the server says. */
+export function useFirstMonthEligible(userId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.billing.firstMonth(userId ?? ""),
+    queryFn: () => getFirstMonthEligible(userId!),
     enabled: !!userId && hasCredits(),
     staleTime: 60_000,
   })

@@ -6,6 +6,7 @@
 // the English refusal message (worded in `lib/stated-credit-messages.ts`,
 // where the advice to pay rides only where self-serve is on).
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { videoRunReferenceInputsOf } from "@nodaro/shared/models"
 import { freeVideoLimitMessage } from "../../lib/stated-credit-messages.js"
 import {
   freeVideoEntry,
@@ -87,7 +88,8 @@ export function freeVideoRequestForJob(jobName: string, reservedId: string, raw:
     const named = typeof raw?.provider === "string" && raw.provider !== "" ? raw.provider : base
     return { ...videoParamsOf(named, raw), extend: true }
   }
-  return VIDEO_JOB_NAMES.has(jobName) || readsVideoBody(base) ? freeVideoRequestOf(raw) : undefined
+  // The lane a job runs on decides how its references are sent (a text-to-video job reads its pictures alone).
+  return VIDEO_JOB_NAMES.has(jobName) || readsVideoBody(base) ? freeVideoRequestOf(raw, jobName === "text-to-video" ? "text-to-video" : "image-to-video") : undefined
 }
 
 /**
@@ -106,13 +108,16 @@ export function readsVideoBody(reservedBase: string): boolean {
 }
 
 /** The video parameters of a request body or node payload, or undefined when it names no video model. */
-export function freeVideoRequestOf(raw: Record<string, unknown> | null | undefined): FreeVideoRequest | undefined {
+export function freeVideoRequestOf(
+  raw: Record<string, unknown> | null | undefined,
+  lane: "image-to-video" | "text-to-video" = "image-to-video",
+): FreeVideoRequest | undefined {
   const provider = typeof raw?.provider === "string" ? raw.provider : null
   if (!provider || !freeVideoEntry(provider)) return undefined
-  return videoParamsOf(provider, raw)
+  return videoParamsOf(provider, raw, lane)
 }
 
-function videoParamsOf(provider: string, raw: Record<string, unknown> | null | undefined): FreeVideoRequest {
+function videoParamsOf(provider: string, raw: Record<string, unknown> | null | undefined, lane: "image-to-video" | "text-to-video" = "image-to-video"): FreeVideoRequest {
   // Never audio-driven: a body or payload cannot claim an audio-to-video run. That request is built only
   // from the server's own measurement (`drivingAudioFreeVideoRequest`, lib/driving-audio-measure.ts).
   return {
@@ -120,5 +125,7 @@ function videoParamsOf(provider: string, raw: Record<string, unknown> | null | u
     duration: raw?.duration as FreeVideoRequest["duration"],
     resolution: typeof raw?.resolution === "string" ? raw.resolution : null,
     videoSize: typeof raw?.videoSize === "string" ? raw.videoSize : null,
+    // What the body or payload sends as references: a reference run its model renders at one length is judged on that length.
+    referenceRun: videoRunReferenceInputsOf(raw, lane),
   }
 }

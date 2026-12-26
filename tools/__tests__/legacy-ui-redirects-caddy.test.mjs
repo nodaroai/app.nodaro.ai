@@ -121,7 +121,8 @@ test("Video to Prompt links on each hosted app open the matching public tool in 
     const host = `${prefix}app.nodaro.ai`
     const env = { PUBLIC_URL: `https://${host}`, LEGACY_UI_HOSTS: host, FLOW_UI_ORIGIN: `https://${prefix}flow.nodaro.ai` }
     await withSite(env, async (get) => {
-      for (const locale of ["", "/de", "/es", "/he", "/ja", "/ko", "/pt-BR"]) {
+      for (const locale of ["", "/de", "/es", "/he", "/ja", "/ko", "/pt-BR", "/pt-br"]) {
+        const targetLocale = locale === "/pt-br" ? "/pt-BR" : locale
         for (const [method, suffix, query] of [
           ["GET", "", ""],
           ["GET", "", "?utm_source=referral&tag=a%2Bb&tag=c"],
@@ -130,7 +131,7 @@ test("Video to Prompt links on each hosted app open the matching public tool in 
           const path = `${locale}/video-to-prompt${suffix}${query}`
           const res = await get(path, { host, method })
           assert.equal(res.status, 301, host + path)
-          assert.equal(res.headers.location, `https://${prefix}nodaro.ai${locale}/video-analysis${query}`, host + path)
+          assert.equal(res.headers.location, `https://${prefix}nodaro.ai${targetLocale}/video-analysis${query}`, host + path)
         }
       }
       for (const path of ["/video-to-prompt/other", "/video-to-prompt-extra", "/xx/video-to-prompt", "/v1/video-to-prompt"]) {

@@ -274,7 +274,10 @@ describe("free-credit video limits — knobs and inputs", () => {
     expect(freeVideoRefusal({ provider: "flux", duration: 30 }, ON)).toBeNull()
     expect(freeVideoRequestOf({ provider: "flux" })).toBeUndefined()
     expect(freeVideoRequestOf({ prompt: "x" })).toBeUndefined()
-    expect(freeVideoRequestOf({ provider: "seedance-2-fast", duration: 4, resolution: "480p" })).toEqual({ provider: "seedance-2-fast", duration: 4, resolution: "480p", videoSize: null })
+    expect(freeVideoRequestOf({ provider: "seedance-2-fast", duration: 4, resolution: "480p" })).toEqual({
+      provider: "seedance-2-fast", duration: 4, resolution: "480p", videoSize: null,
+      referenceRun: { lane: "image-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: false },
+    })
   })
 
   it("resolution heights", () => {
@@ -362,3 +365,43 @@ it.each(["text-to-video", "image-to-video"])("opens only short 480p Kling Previe
   expect(freeVideoRefusal(request(4, "1080p"), ON)).not.toBeNull()
   expect(freeVideoModelRefusal("kling-4-5-preview-hd", ON)).not.toBeNull()
 })
+
+// A run is judged on the length it delivers (decided 2026-12-25): VEO 3.1 Lite
+// renders a reference run at 8 s whatever length is asked, so on free credits
+// (4 s at most) such a run is refused with the same sentence a 6 s request
+// gets, and a run with no references is judged as it always was.
+describe("free-credit video limits: a reference run is judged on the length it delivers", () => {
+  const veo = { provider: "veo3_lite", duration: 4, resolution: "720p" }
+  const pictures = { referenceImageUrls: ["https://r2/r1.png"] }
+
+  it("refuses a body or payload that sends reference pictures, on either lane", () => {
+    const longer = freeVideoRefusal(freeVideoRequestOf({ ...veo, duration: 6 })!, ON)
+    expect(longer).not.toBeNull()
+    for (const [job, raw] of [
+      ["image-to-video", { ...veo, ...pictures }],
+      ["image-to-video", { ...veo, ...pictures, imageUrl: "https://img/start.png" }],
+      ["image-to-video", { ...veo, imageUrl: "https://img/start.png", generationType: "REFERENCE_2_VIDEO" }],
+      ["text-to-video", { ...veo, ...pictures }],
+    ] as const) {
+      expect(freeVideoRefusal(freeVideoRequestForJob(job, "veo3_lite", raw)!, ON), JSON.stringify(raw)).toEqual(longer)
+    }
+    expect(freeVideoRefusal(freeVideoRequestOf({ ...veo, ...pictures })!, ON)).toEqual(longer)
+  })
+
+  it("lets the same request through with no references, and a reference run where the limit allows its length", () => {
+    expect(freeVideoRefusal(freeVideoRequestOf(veo)!, ON)).toBeNull()
+    expect(freeVideoRefusal(freeVideoRequestForJob("image-to-video", "veo3_lite", { ...veo, imageUrl: "https://img/start.png" })!, ON)).toBeNull()
+    expect(freeVideoRefusal(freeVideoRequestForJob("text-to-video", "veo3_lite", veo)!, ON)).toBeNull()
+    // The text lane reads its pictures alone: a declared mode with none is a plain run there.
+    expect(freeVideoRefusal(freeVideoRequestForJob("text-to-video", "veo3_lite", { ...veo, generationType: "REFERENCE_2_VIDEO" })!, ON)).toBeNull()
+    expect(freeVideoRefusal(freeVideoRequestOf({ ...veo, ...pictures })!, { enabled: true, maxSeconds: 8 })).toBeNull()
+    expect(freeVideoRefusal(freeVideoRequestOf({ ...veo, ...pictures })!, { enabled: false, maxSeconds: 4 })).toBeNull()
+  })
+
+  it("changes nothing for a model that renders the length asked", () => {
+    const flash = { provider: "kling-4-flash", duration: 4, resolution: "720p" }
+    expect(freeVideoRefusal(freeVideoRequestOf(flash)!, ON)).toBeNull()
+    expect(freeVideoRefusal(freeVideoRequestOf({ ...flash, ...pictures })!, ON)).toBeNull()
+  })
+})
+

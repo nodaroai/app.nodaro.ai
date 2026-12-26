@@ -18,7 +18,12 @@ const { mockGetBalance, mockReadFreeGrant, mockReadClaimSignal, mockRunSignupGra
   mockRunSignupGrantClaim: vi.fn(),
 }))
 
-const { purchases, activate } = vi.hoisted(() => ({ purchases: vi.fn(async () => 0), activate: vi.fn() }))
+const { purchases, activate, retry } = vi.hoisted(() => ({
+  purchases: vi.fn(async () => 0),
+  activate: vi.fn(),
+  retry: vi.fn(async () => ({ retried: false, state: "withheld", activated: false })),
+}))
+vi.mock("@/ee/billing/signup-grant-identity-retry.js", () => ({ retryIdentityWithhold: retry }))
 vi.mock("@/ee/billing/signup-grant-policy.js", async (original) => ({
   ...(await original<typeof import("@/ee/billing/signup-grant-policy.js")>()),
   countPurchases: purchases,
@@ -230,6 +235,28 @@ describe("first purchase during a pause", () => {
     expect(activate).toHaveBeenCalledWith(userId, expect.stringContaining("first purchase"))
     expect(res.json().data.freeGrantState).toBe("granted")
     expect(mockGetBalance).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("GET /v1/user/credits — a withheld account the identity provider vouches for", () => {
+  it("is released on this read, which is the only call the app makes for it", async () => {
+    const userId = nextUserId()
+    retry.mockResolvedValueOnce({ retried: true, state: "granted", activated: true })
+    mockReadFreeGrant.mockResolvedValue({ state: "withheld", createdAt: new Date() })
+
+    const res = await getCredits(userId)
+    expect(retry).toHaveBeenCalledWith(userId, expect.anything())
+    expect(res.json().data.freeGrantState).toBe("granted")
+  })
+
+  it("is never asked about for a grant an admin took back, or one already given", async () => {
+    retry.mockClear()
+    for (const state of ["revoked", "granted"]) {
+      mockReadFreeGrant.mockResolvedValue({ state, createdAt: new Date() })
+      const res = await getCredits(nextUserId())
+      expect(res.json().data.freeGrantState).toBe(state)
+    }
+    expect(retry).not.toHaveBeenCalled()
   })
 })
 

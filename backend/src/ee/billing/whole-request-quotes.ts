@@ -14,6 +14,11 @@
  *
  *   - `<rateId>:<units>u`: N units of a per-unit rate, a speech request's
  *     quote included — lib/unit-quote-rates.ts;
+ *   - `<provider>:<res>:sent-<S>s:added-<A>s` on a provider priced on a rate
+ *     row by the seconds it sends: that row at the units the run is charged
+ *     (lib/unit-quote-rates.ts `pricedExtendRunQuote`). Where the model's
+ *     price is another provider's, the listing answers both kinds first
+ *     (video-route-listing.ts `routedListedPrice`);
  *   - `voice-changer-pro:<slots>`: a whole Voice Changer Pro convert, priced by
  *     `priceVoiceChangerProFromUnits` — the function the convert route's
  *     reservation prices through (`computeVoiceChangerProPricing`);

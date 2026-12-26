@@ -286,7 +286,8 @@ export function useCaseRowsSource(units, legacyTypes = []) {
  * (node-fan-out.ts): the field holding the list a run made, and — when
  * declared — the unit's own run rule that says how many items a run makes
  * (listRule, a key of UNIT_LIST_RULES), counted before a first run and never
- * above the most one run can make (listLimit) — and the unit's media take pip
+ * above the most one run can make (listLimit), with the node's settings the
+ * rule reads to decide the count (listReads) — and the unit's media take pip
  * (`take`, its first output when that is not a list), whose Each wire lists
  * the batch of a run once per upstream item.
  */
@@ -300,7 +301,8 @@ export function listOutputsSource(units, legacyTypes = []) {
       .map((h) => {
         const rule = typeof h.listRule === "string" ? `, rule: ${JSON.stringify(h.listRule)}` : ""
         const limit = Number.isInteger(h.listLimit) ? `, limit: ${h.listLimit}` : ""
-        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${rule}${limit}${take} }, ${tag(u.type)}`
+        const reads = Array.isArray(h.listReads) ? `, reads: [${h.listReads.map((k) => JSON.stringify(k)).join(", ")}]` : ""
+        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${rule}${limit}${reads}${take} }, ${tag(u.type)}`
       })
   })
   return [
@@ -308,13 +310,14 @@ export function listOutputsSource(units, legacyTypes = []) {
     "// The node units' list outputs (handles.outputs[].list), in position order, as the run estimate",
     "// counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run",
     "// rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted",
-    "// before a first run and never above the most one run can make (`limit`, listLimit), and the unit's",
-    "// media take pip (`take`), whose Each wire lists a run once per upstream item's batch. render-rules",
-    "// is private (never published).",
+    "// before a first run and never above the most one run can make (`limit`, listLimit), the node's",
+    "// settings that rule reads to decide the count (`reads`, listReads), and the unit's media take pip",
+    "// (`take`), whose Each wire lists a run once per upstream item's batch. render-rules is private",
+    "// (never published).",
     "",
     'import type { UnitListRule } from "./unit-list-rules"',
     "",
-    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly take?: string }> = [",
+    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string }> = [",
     ...rows,
     "]",
     "",

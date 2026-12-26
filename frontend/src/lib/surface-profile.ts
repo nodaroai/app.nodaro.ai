@@ -46,6 +46,8 @@ export interface SurfaceBilling {
   unitRate?: number
   unitDecimals?: number
   selfServe: boolean
+  /** The pricing page opens signed out, where everything else requires sign-in. */
+  publicPricing?: boolean
 }
 
 /** See the backend twin: `allow`, when PRESENT, is exactly the worlds offered (`[]` offers none). */
@@ -67,7 +69,7 @@ export interface SurfaceProfile {
   auth: { methods: AuthMethod[]; ssoLabel?: string; requireSignIn?: boolean }
   siblings: { apps: SurfaceSibling[] }
   /** `favicon`: the page's icons; the container writes them into index.html at boot, nothing here reads them. */
-  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; legalLinks?: { terms?: string; privacy?: string; refund?: string }; logo?: string; favicon?: string[] }
+  brand: { productName: string; description?: string; wordmark?: string; platformLinks?: boolean; legalLinks?: { terms?: string; privacy?: string; refund?: string }; contactEmail?: string; logo?: string; favicon?: string[] }
   locale: { default?: string; picker: boolean; offered?: string[] }
   outputs: { allowPublic: boolean }
   voice: { allowedGenders: string[] } // B4c — [] = all genders allowed (narrowing only)

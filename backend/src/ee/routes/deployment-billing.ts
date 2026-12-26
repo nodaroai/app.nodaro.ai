@@ -55,7 +55,8 @@ import { CreditsService, PriceNotConfiguredError } from "../billing/credits.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession } from "../billing/stripe-english.js"
 import { ensureUserStripeCustomer } from "../billing/stripe-customer.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { loadsSellable, NOT_SOLD_HERE } from "../billing/sale-check.js"
+import { creditsForLoadUsd, loadAmountRule, LOAD_CURRENCY, LOAD_RATE_METADATA, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import {
   countLiveBillingKeys,
@@ -1244,10 +1245,11 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
       return reply
         .status(400)
         .send(
-          err("invalid_amount", `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}.`),
+          err("invalid_amount", `${loadAmountRule(MIN_PURCHASE_USD)}.`),
         )
     }
     const { amountUsd } = parsed.data
+    if ((await loadsSellable()) === "differs") return reply.status(503).send(err("not_available", NOT_SOLD_HERE.error))
     const credits = creditsForLoadUsd(amountUsd)
 
     try {
@@ -1757,7 +1759,7 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
 
     const body = { data, missing, errors, updatedAt,
       denomination: { credit: "nodaro_credit", displayUnit: u?.label ?? null, displayUnitsPerCredit: u?.rate ?? null },
-      purchaseOptions: PACKS_ON_SALE.map(pack => ({ credits: pack.credits, amount: pack.usd, currency: "USD", usdPerCredit: pack.usd / pack.credits })),
+      purchaseOptions: PACKS_ON_SALE.map(pack => ({ credits: pack.credits, amount: pack.usd, currency: LOAD_CURRENCY.toUpperCase(), usdPerCredit: pack.usd / pack.credits })),
       pricingNote: "Base tariffs, not per-job quotes. Operation, settings, quantity and actual usage can change the final charge. Purchase options are standard top-ups; separate commercial terms may apply.",
     }
     // The tag is over the body WITHOUT itself — a hash cannot cover the field

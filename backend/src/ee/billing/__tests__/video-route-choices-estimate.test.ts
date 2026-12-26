@@ -113,11 +113,11 @@ describe("a workflow estimate of a model the saved policy puts on the route", ()
   it("a listed id the route prices nothing for lists the default price where the route falls back, and is refused where it does not", () => {
     const view = { v2: true, capable: () => true, accepts: () => null }
     const listing = { policy: routed().video_route_policy, view, pricesUsd: {}, factors: null }
-    expect(routedListedPrice({ ...listing, fallsBackToDefault: () => true } as never, "seedance-2-5:8s:720p")).toEqual({ routed: false })
-    expect(routedListedPrice({ ...listing, fallsBackToDefault: () => false } as never, "seedance-2-5:8s:720p")).toEqual({ routed: true, base: undefined })
-    expect(routedListedPrice(listing as never, "seedance-2-5:8s:720p")).toEqual({ routed: true, base: undefined })
+    expect(routedListedPrice({ ...listing, fallsBackToDefault: () => true } as never, "seedance-2-5:8s:720p", null)).toEqual({ routed: false })
+    expect(routedListedPrice({ ...listing, fallsBackToDefault: () => false } as never, "seedance-2-5:8s:720p", null)).toEqual({ routed: true, base: undefined })
+    expect(routedListedPrice(listing as never, "seedance-2-5:8s:720p", null)).toEqual({ routed: true, base: undefined })
     // A route that cannot take the model at all stays refused, fallback or not.
-    expect(routedListedPrice({ ...listing, view: { ...view, capable: () => false }, fallsBackToDefault: () => true } as never, "seedance-2-5:8s:720p")).toEqual({ routed: true, base: undefined })
+    expect(routedListedPrice({ ...listing, view: { ...view, capable: () => false }, fallsBackToDefault: () => true } as never, "seedance-2-5:8s:720p", null)).toEqual({ routed: true, base: undefined })
   })
 
   it("no answer for the model: the declined request is refused, as before", async () => {

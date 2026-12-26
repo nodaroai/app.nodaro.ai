@@ -149,6 +149,7 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
               lineItems: await getSessionLineItems(session.id),
               totalAmount: session.amount_total ?? 0,
               taxAmount: session.total_details?.amount_tax ?? 0,
+              currency: session.currency,
               metadata: session.metadata ?? null,
             }, req.log)
           }
@@ -253,6 +254,7 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
               piId: pi.id,
               userId: pi.metadata.userId ?? null,
               amountReceivedCents: pi.amount_received ?? 0,
+              currency: pi.currency,
               ...(pi.metadata.taxCents ? { taxCents: Number(pi.metadata.taxCents) } : {}),
             }, req.log)
           }

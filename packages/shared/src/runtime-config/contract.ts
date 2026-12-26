@@ -77,6 +77,8 @@ export interface RuntimeSurfaceBrand {
   readonly platformLinks?: boolean
   /** Shown in place of the platform's own terms, privacy and refund pages; one left out is not linked at all. */
   readonly legalLinks?: RuntimeSurfaceLegalLinks
+  /** The address people write to, shown on the pricing page. */
+  readonly contactEmail?: string
   /** A same-site path (`/brand/logo.svg`) or an https URL. */
   readonly logo?: string
   /** The page's icons, each a path on this site (`/brand/favicon.svg`): see `isSameSitePath`. */
@@ -97,6 +99,8 @@ export interface RuntimeSurfaceBilling {
   readonly costTab: "inherit" | "hidden"
   readonly sidebarCard: "inherit" | "hidden"
   readonly selfServe: boolean
+  /** The pricing page opens for a visitor who is not signed in, on a deployment that requires sign-in everywhere else. */
+  readonly publicPricing?: boolean
   readonly unitLabel?: string
   readonly unitRate?: number
   readonly unitDecimals?: number
@@ -456,6 +460,11 @@ function faviconsOf(value: unknown): string[] | undefined {
   return paths.length ? [...new Set(paths)] : undefined
 }
 
+/** An email address a page may show and link: one `@`, no spaces, nothing a mailto link would read as more than an address. */
+export function isContactEmail(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 254 && /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(value)
+}
+
 /** Undefined only where none was given; given but none usable is `{}`: no page is linked. */
 function legalLinksOf(value: unknown): RuntimeSurfaceLegalLinks | undefined {
   if (value === undefined) return undefined
@@ -475,6 +484,7 @@ function brandOf(value: unknown): RuntimeSurfaceBrand {
     ...optional("wordmark", asString(b.wordmark)),
     ...optional("platformLinks", asBoolean(b.platformLinks)),
     ...optional("legalLinks", legalLinksOf(b.legalLinks)),
+    ...optional("contactEmail", isContactEmail(b.contactEmail) ? b.contactEmail : undefined),
     ...optional("logo", isBrandLogoRef(b.logo) ? b.logo : undefined),
     ...optional("favicon", faviconsOf(b.favicon)),
   }
@@ -524,6 +534,7 @@ function billingOf(value: unknown): RuntimeSurfaceBilling {
     costTab: b.costTab === "hidden" ? "hidden" : "inherit",
     sidebarCard: b.sidebarCard === "hidden" ? "hidden" : "inherit",
     selfServe: b.selfServe !== false,
+    ...(b.publicPricing === true ? { publicPricing: true } : {}),
     ...(coherent
       ? { unitLabel: b.unitLabel as string, unitRate: b.unitRate as number, ...optional("unitDecimals", decimals), ...optional("unitLabels", unitLabelsOf(b.unitLabels)) }
       : {}),

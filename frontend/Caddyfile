@@ -234,11 +234,15 @@
 	}
 	@video_prompt_link {
 		method GET HEAD
-		path_regexp video_prompt ^(/(?:de|es|he|ja|ko|pt-BR))?/video-to-prompt/?$
+		path_regexp video_prompt ^(/(?:de|es|he|ja|ko|pt-BR|pt-br))?/video-to-prompt/?$
 		expression `{video_prompt_origin} != ""`
 	}
 	handle @video_prompt_link {
-		redir {video_prompt_origin}{re.video_prompt.1}/video-analysis{?query} 301
+		map {re.video_prompt.1} {video_prompt_locale} {
+			/pt-br /pt-BR
+			default {re.video_prompt.1}
+		}
+		redir {video_prompt_origin}{video_prompt_locale}/video-analysis{?query} 301
 	}
 
 	# BEGIN GENERATED: page homes (tools/gen-route-homes.mjs from frontend/src/route-homes.json)

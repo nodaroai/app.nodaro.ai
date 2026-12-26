@@ -2,10 +2,11 @@ import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 import { creditUnits } from "@/lib/credit-units"
+import { moneyText } from "@/lib/money"
 import { SalesTaxNote } from "@/components/sales-tax-note"
 import type { SalesTax } from "@/lib/sales-tax"
 import { MONO, PINK } from "./pricing-parts"
-import { checkoutPriceIdOf, cycleOf, everyPlanRunsEveryModel, planFeatureLines, priceText, type PlanFigures } from "./pricing-figures"
+import { checkoutPriceIdOf, cycleOf, everyPlanRunsEveryModel, planFeatureLines, type PlanFigures } from "./pricing-figures"
 
 /** Audience lines from the mock's plan data, keyed by plan id (a plan with none shows none). */
 const TIER_AUDIENCE_KEY: Readonly<Record<string, MessageKey>> = {
@@ -18,6 +19,10 @@ const TIER_AUDIENCE_KEY: Readonly<Record<string, MessageKey>> = {
 
 export interface PlanCardsProps {
   readonly plans: readonly PlanFigures[]
+  /** The currency of their prices. */
+  readonly currency: string
+  /** Say what the first month costs, where a plan has a price for it. */
+  readonly firstMonth: boolean
   /** The sales tax added at checkout; undefined where none is. */
   readonly tax?: SalesTax
   readonly recommendedPlanId: string | null
@@ -57,7 +62,7 @@ interface PlanCardProps extends PlanCardsProps {
   readonly everyModel: boolean
 }
 
-function PlanCard({ plan, tax, everyModel, recommendedPlanId, cycle, signedIn, currentTierId, loadingTier, subLoading, plansLoading, unpricedNote, buttonLabel, onChoose, featureText }: PlanCardProps) {
+function PlanCard({ plan, currency, firstMonth: forNewCustomer, tax, everyModel, recommendedPlanId, cycle, signedIn, currentTierId, loadingTier, subLoading, plansLoading, unpricedNote, buttonLabel, onChoose, featureText }: PlanCardProps) {
   const t = useT()
   const annual = cycleOf(plan, cycle) === "annual"
   // The plan the platform marks as recommended (decided on 6 December 2026: said as "Recommended", which is what the answer states).
@@ -67,6 +72,7 @@ function PlanCard({ plan, tax, everyModel, recommendedPlanId, cycle, signedIn, c
   // Not sold in this cycle now; or, signed in, no price id to check out (signed out, the click only leads to sign-in).
   const unpriced = shown === null || (signedIn && priceId === null)
   const disabled = plan.id === currentTierId || loadingTier === plan.id || subLoading || unpriced
+  const firstMonth = !annual && forNewCustomer ? (plan.monthly?.firstMonth ?? null) : null
   const audience = TIER_AUDIENCE_KEY[plan.id]
 
   return (
@@ -117,11 +123,16 @@ function PlanCard({ plan, tax, everyModel, recommendedPlanId, cycle, signedIn, c
                 textDecoration: "line-through",
               }}
             >
-              ${priceText(shown.struck)}
+              {moneyText(shown.struck, currency)}
             </span>
           )}
-          <span style={{ fontSize: 44, fontWeight: 700, letterSpacing: "-0.04em" }}>${priceText(shown.price)}</span>
+          <span style={{ fontSize: 44, fontWeight: 700, letterSpacing: "-0.04em" }}>{moneyText(shown.price, currency)}</span>
           <span style={{ fontSize: 14, color: "var(--blg-t2)" }}>{t("pricing.perMonthShort")}</span>
+        </div>
+      )}
+      {firstMonth !== null && (
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--blg-pink-text)", marginTop: 6 }}>
+          {t("pricing.firstMonthPrice", { amount: moneyText(firstMonth, currency) })}
         </div>
       )}
       {plan.credits !== null && (
@@ -143,14 +154,14 @@ function PlanCard({ plan, tax, everyModel, recommendedPlanId, cycle, signedIn, c
           {!annual || !plan.yearly
             ? t("pricing.billedMonthlyBadge")
             : plan.yearly.savesPerYear !== null
-              ? t("pricing.perYearSaveBadge", { amount: priceText(plan.yearly.price), savings: priceText(plan.yearly.savesPerYear) })
-              : t("pricing.perYearBadge", { amount: priceText(plan.yearly.price) })}
+              ? t("pricing.perYearSaveBadge", { amount: moneyText(plan.yearly.price, currency), savings: moneyText(plan.yearly.savesPerYear, currency) })
+              : t("pricing.perYearBadge", { amount: moneyText(plan.yearly.price, currency) })}
         </div>
       )}
       {/* What the card is charged each time: the month's price, or the whole year's. */}
       {shown && tax && (
         <div style={{ fontSize: 12.5, color: "var(--blg-t2)", marginTop: 6 }}>
-          <SalesTaxNote tax={tax} price={annual && plan.yearly ? plan.yearly.price : shown.price} />
+          <SalesTaxNote tax={tax} currency={currency} price={annual && plan.yearly ? plan.yearly.price : shown.price} />
         </div>
       )}
 

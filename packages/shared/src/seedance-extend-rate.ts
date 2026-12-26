@@ -256,6 +256,21 @@ export function seedanceExtendSentSec(sourcePictureSec: number | null | undefine
 }
 
 /**
+ * The seconds of the source a run sends, exactly as measured: its last
+ * {@link SEEDANCE_EXTEND_CONTEXT_MAX_SEC}, or all of a shorter source, with
+ * no rounding (8.04 s is 8.04 s). A source whose length is not known counts
+ * the whole window. What a whole-run id that names its seconds carries
+ * (`seedanceExtendRunCreditId`, credit-identifiers.ts): the server reads the
+ * seconds a run is charged for from it by its own rule
+ * ({@link seedanceExtendSentSec} gives the same answer from this number as
+ * from the source's whole length).
+ */
+export function seedanceExtendMeasuredSentSec(sourcePictureSec: number | null | undefined): number {
+  const known = knownSec(sourcePictureSec)
+  return known === undefined ? SEEDANCE_EXTEND_CONTEXT_MAX_SEC : Math.min(SEEDANCE_EXTEND_CONTEXT_MAX_SEC, known)
+}
+
+/**
  * Whether a sent-priced extend on `provider` refuses a source of this measured
  * picture length: a known length (positive, finite) under the shortest source
  * the provider takes ({@link SEEDANCE_EXTEND_MIN_SOURCE_SEC}: 1.8 s, 2 s on

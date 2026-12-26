@@ -1,4 +1,5 @@
 import { loopTrimAddonCreditsFor } from "../loop-trim-addon.js"
+import { videoRunReferenceInputsOf } from "@nodaro/shared/models"
 
 /**
  * Compute the loop-trim add-on credits a reconcile recovery must take OFF the
@@ -33,5 +34,6 @@ export function loopTrimAddonForReconcile(
   // read: the seconds the model renders (its default when unset, the nearest
   // legal length, its ceiling for Auto).
   const provider = typeof inputData.provider === "string" ? inputData.provider : ""
-  return loopTrimAddonCreditsFor(loopTrim, provider, inputData.duration as number | string | undefined)
+  // The stored request is the one the worker ran: what it sent as references sizes the trim the same way.
+  return loopTrimAddonCreditsFor(loopTrim, provider, inputData.duration as number | string | undefined, videoRunReferenceInputsOf(inputData, "image-to-video"))
 }

@@ -8557,6 +8557,17 @@ export async function getSubscription(userId: string): Promise<SubscriptionInfo 
   return json.data ?? null
 }
 
+/**
+ * Whether the server says a first month's price is this account's to take
+ * (`firstMonthEligible`). False on any answer that does not say so: a price a
+ * checkout would not honour is never shown.
+ */
+export async function getFirstMonthEligible(userId: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE_URL}/v1/billing/subscription?userId=${encodeURIComponent(userId)}`, { headers: await getAuthHeaders() })
+  if (!res.ok) return false
+  return ((await res.json()) as { firstMonthEligible?: unknown }).firstMonthEligible === true
+}
+
 export async function getTransactions(userId: string): Promise<TransactionRecord[]> {
   const authHeaders = await getAuthHeaders()
   const res = await fetch(

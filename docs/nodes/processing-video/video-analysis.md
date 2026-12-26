@@ -7,7 +7,8 @@
 For a visual workflow, open [Video Analysis](https://nodaro.ai/video-analysis)
 and follow [Video to Prompt](https://nodaro.ai/docs/apps/video-analysis).
 Shared links to `app.nodaro.ai/video-to-prompt` open the same tool and keep
-the language and query parameters from the link.
+the language and query parameters from the link. Both `/pt-BR/video-to-prompt`
+and `/pt-br/video-to-prompt` open the [Brazilian Portuguese tool](https://nodaro.ai/pt-BR/video-analysis).
 For automation, [write prompts from a completed analysis](#generate-prompts-from-the-result)
 without analyzing the footage again.
 

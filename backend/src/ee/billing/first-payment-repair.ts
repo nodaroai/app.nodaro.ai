@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase.js"
+import { LOAD_CURRENCY } from "./load-rate.js"
 import { PRICE_TO_PLAN, TIER_CREDITS } from "./stripe-config.js"
 
 /**
@@ -153,7 +154,7 @@ function defaultDeps(): RepairDeps {
             .select("id, subscription_id, payment_intent_id, amount_paid_minor, paid_at, created_at")
             .eq("billing_reason", "subscription_create")
             .eq("status", "paid")
-            .eq("currency", "usd")
+            .eq("currency", LOAD_CURRENCY)
             .gt("amount_paid_minor", 0)
             .order("id")
             .range(from, from + PAGE - 1),

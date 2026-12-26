@@ -6,6 +6,7 @@ import { figuresFromPlans } from "@/app/pricing/pricing-figures"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { loadTermsOf } from "@/ee/lib/load-terms"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
+import { currencySign, moneyText } from "@/lib/money"
 import { tx, useT } from "@/lib/i18n"
 import {
   CYAN_TEXT,
@@ -23,7 +24,7 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 /**
  * "Buy Credit Packs" + "Or load any amount" card, ported from the mock.
  * The packs, the range and the rate are the deployment's own list
- * (`GET /v1/billing/plans`), never written here. A pack is a plain USD load
+ * (`GET /v1/billing/plans`), never written here. A pack is a plain load
  * of its price (no Stripe price ids).
  */
 export function BuyPacksSection() {
@@ -34,13 +35,14 @@ export function BuyPacksSection() {
   const parsedUsd = /^\d+$/.test(customUsd) ? parseInt(customUsd, 10) : NaN
   const { data: plans, isLoading: plansLoading } = useBillingPlans()
   const terms = loadTermsOf(plans)
+  const currency = plans?.topUpRange.currency ?? "USD"
   const customAccepted = terms?.accepts(parsedUsd) ?? false
   const customCredits = customAccepted ? (terms?.creditsFor(parsedUsd) ?? null) : null
 
   const packs = (plans ? figuresFromPlans(plans).packs : []).map(({ price, credits }) => ({
     usd: price,
     credits,
-    perCredit: `$${(price / creditUnits(credits)).toFixed(4)} / ${creditUnitLabel(t("credits.unit.one"))}`,
+    perCredit: `${moneyText(price / creditUnits(credits), currency, 4)} / ${creditUnitLabel(t("credits.unit.one"))}`,
   }))
 
   async function handleLoad(id: string, usd: number) {
@@ -58,7 +60,7 @@ export function BuyPacksSection() {
     customCredits !== null
       ? t("billing.amountHintCredits", { n: formatCredits(creditUnits(customCredits)) })
       : customUsd && terms && !customAccepted
-        ? t("credits.loadRangeWholeDollars", { min: terms.min, max: terms.max })
+        ? t("credits.loadRangeWholeDollars", { min: moneyText(terms.min, currency), max: moneyText(terms.max, currency) })
         : t("billing.goesToTopup")
 
   return (
@@ -72,7 +74,7 @@ export function BuyPacksSection() {
         </span>
       </div>
       <p style={{ ...mutedParagraph, margin: "0 0 20px" }}>
-        {t("billing.packsLandInTopup")} <SalesTaxNote tax={plans?.tax} />
+        {t("billing.packsLandInTopup")} <SalesTaxNote tax={plans?.tax} currency={currency} />
       </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 14 }}>
@@ -108,7 +110,7 @@ export function BuyPacksSection() {
             </div>
             <div style={{ fontSize: 12, color: "var(--blg-t2-dim)", marginTop: 2 }}>{creditUnitLabel(t("credits.unit.other"))}</div>
             <div style={{ fontSize: 19, fontWeight: 700, marginTop: 14 }}>
-              ${pack.usd}
+              {moneyText(pack.usd, currency)}
             </div>
             <div
               style={{
@@ -144,7 +146,7 @@ export function BuyPacksSection() {
           {t("billing.orLoadAnyAmount")}
         </span>
         <div style={inputShell}>
-          <span style={{ color: "var(--blg-t2-dim)", fontSize: 14 }}>$</span>
+          <span style={{ color: "var(--blg-t2-dim)", fontSize: 14 }}>{currencySign(plans?.topUpRange.currency)}</span>
           <input
             type="text"
             inputMode="numeric"

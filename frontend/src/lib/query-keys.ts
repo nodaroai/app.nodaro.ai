@@ -60,6 +60,7 @@ export const queryKeys = {
     // switch (no page reload) never serves user A's cached account to user B.
     account: (userId: string) => ["billing", "account", userId] as const,
     subscription: (userId: string) => ["billing", "subscription", userId] as const,
+    firstMonth: (userId: string) => ["billing", "first-month", userId] as const,
     transactions: (userId: string) => ["billing", "transactions", userId] as const,
     storage: (userId: string) => ["billing", "storage", userId] as const,
     // What this deployment sells. Scoped by userId ("" signed out): the answer

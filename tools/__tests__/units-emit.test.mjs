@@ -383,21 +383,21 @@ test("listOutputsSource: one row per list output, in position order, with its ru
   const units = [
     u("b-split", "a-plain", [
       { id: "base", kind: "image", from: "generatedImageUrl" },
-      { id: "layers", kind: "image", from: "generatedLayerUrls", list: true, listRule: "layer-split-layers", listLimit: 99 },
+      { id: "layers", kind: "image", from: "generatedLayerUrls", list: true, listRule: "layer-split-layers", listLimit: 99, listReads: ["provider", "maxLayers"] },
     ], { maxLayers: 9 }),
     u("a-plain", "legacy-a", [{ id: "out", kind: "image", from: "generatedImageUrl" }]),
     u("c-frames", "b-split", [{ id: "frames", kind: "image", from: "generatedFrameUrls", list: true }]),
     u("d-cut", "c-frames", [
       { id: "first", kind: "image", from: "generatedImageUrl" },
-      { id: "cuts", kind: "image", from: "generatedCutUrls", list: true, listRule: "object-segment-cutouts", listLimit: 6 },
+      { id: "cuts", kind: "image", from: "generatedCutUrls", list: true, listRule: "object-segment-cutouts", listLimit: 6, listReads: ["names"] },
     ], { names: [] }),
   ]
   const src = listOutputsSource(units, new Set(["legacy-a"]))
   // The rule keys are typed by the registry they name (UNIT_LIST_RULES).
   assert.match(src, /\nimport type \{ UnitListRule \} from "\.\/unit-list-rules"\n/)
-  assert.match(src, /UNIT_LIST_OUTPUTS: ReadonlyArray<\{ readonly type: string; readonly pip: string; readonly from: string; readonly rule\?: UnitListRule; readonly limit\?: number; readonly take\?: string \}> = \[\n/)
+  assert.match(src, /UNIT_LIST_OUTPUTS: ReadonlyArray<\{ readonly type: string; readonly pip: string; readonly from: string; readonly rule\?: UnitListRule; readonly limit\?: number; readonly reads\?: readonly string\[\]; readonly take\?: string \}> = \[\n/)
   // The media take is the first output; a unit whose first output is the list has none.
-  assert.match(src, /= \[\n {2}\{ type: "b-split", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, take: "base" \}, \/\/ unit:b-split\n {2}\{ type: "c-frames", pip: "frames", from: "generatedFrameUrls" \}, \/\/ unit:c-frames\n {2}\{ type: "d-cut", pip: "cuts", from: "generatedCutUrls", rule: "object-segment-cutouts", limit: 6, take: "first" \}, \/\/ unit:d-cut\n\]\n$/)
+  assert.match(src, /= \[\n {2}\{ type: "b-split", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, reads: \["provider", "maxLayers"\], take: "base" \}, \/\/ unit:b-split\n {2}\{ type: "c-frames", pip: "frames", from: "generatedFrameUrls" \}, \/\/ unit:c-frames\n {2}\{ type: "d-cut", pip: "cuts", from: "generatedCutUrls", rule: "object-segment-cutouts", limit: 6, reads: \["names"\], take: "first" \}, \/\/ unit:d-cut\n\]\n$/)
   assert.doesNotMatch(src, /a-plain/)
 })
 

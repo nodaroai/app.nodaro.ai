@@ -27,7 +27,7 @@
  * (`FreeVideoLock`), so each side words it in its own language.
  */
 import { MODEL_CATALOG, type ModelCatalogEntry } from "./model-catalog.js"
-import { PRICING_DEFAULT_RESOLUTION, VIDEO_MODE_ALIASES, videoDefaultDurationSec } from "./model-constants.js"
+import { PRICING_DEFAULT_RESOLUTION, VIDEO_MODE_ALIASES, videoDefaultDurationSec, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "./model-constants.js"
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 
 /** The video parameters of one request, as a route body or a node payload carries them. */
@@ -52,6 +52,13 @@ export interface FreeVideoRequest {
    * seconds the run is priced on.
    */
   audioDriven?: boolean
+  /**
+   * What the request sends as references (`videoRunReferenceInputsOf`). A
+   * model that renders a reference run at one length whatever length is asked
+   * (catalog `referenceRunDurationSec`) is judged on that length, the one it
+   * delivers. Absent: judged on the length asked, as a run with no references.
+   */
+  referenceRun?: VideoRunReferenceInputs
 }
 
 /** The deployment's free-credit video limits: whether they are on, and the longest clip they allow. */
@@ -190,16 +197,24 @@ export function freeVideoModelLock(provider: string, limits: FreeVideoLimits, op
  * model's DEFAULT — what such a run renders and is priced at
  * (`pricedOutputDurationSec`): a `duration: 0` written into a workflow would
  * otherwise slip a 5 s Kling 4.0 Flash or an 8 s Seedance 2 Fast clip past the
- * limit.
+ * limit. With `referenceRun`, a run sent as a reference run on a model that
+ * renders such a run at one length (VEO 3.1 Lite: 8 s) is judged on that
+ * length: every length option is then locked while it is over the limit.
  */
-export function freeVideoDurationLock(provider: string, duration: FreeVideoRequest["duration"], limits: FreeVideoLimits): FreeVideoLock | null {
+export function freeVideoDurationLock(
+  provider: string,
+  duration: FreeVideoRequest["duration"],
+  limits: FreeVideoLimits,
+  referenceRun?: VideoRunReferenceInputs | null,
+): FreeVideoLock | null {
   if (!limits.enabled) return null
   const entry = freeVideoEntry(provider)
   if (!entry || !isGeneration(entry) || !(entry.durations ?? []).length) return null
   const max = entry.id === "kling-4-5-preview" ? Math.min(4, limits.maxSeconds) : limits.maxSeconds
   if (duration !== null && duration !== undefined && isAutoVideoDuration(duration)) return { kind: "auto", label: entry.label, max }
   const named = toSeconds(duration)
-  const asked = named !== null && named > 0 ? named : videoDefaultDurationSec(entry.id)
+  // A reference run on a model that renders it at one length delivers that length, whatever is asked.
+  const asked = videoReferenceRunLengthSec(entry.id, referenceRun) ?? (named !== null && named > 0 ? named : videoDefaultDurationSec(entry.id))
   return asked > max ? { kind: "duration", label: entry.label, max } : null
 }
 
@@ -231,7 +246,7 @@ export function freeVideoResolutionLock(provider: string, resolution: string | n
 export function freeVideoLock(req: FreeVideoRequest, limits: FreeVideoLimits): FreeVideoLock | null {
   const model = freeVideoModelLock(req.provider, limits, req.extend ? { extend: true } : req.audioDriven ? { audioDriven: true } : undefined)
   if (model) return model
-  const duration = freeVideoDurationLock(req.provider, req.duration, limits)
+  const duration = freeVideoDurationLock(req.provider, req.duration, limits, req.referenceRun)
   if (duration) return duration
   const resolution = freeVideoResolutionLock(req.provider, req.resolution, limits)
   if (resolution) return resolution

@@ -103,6 +103,22 @@ function priceIdNamesModel(id: string, model: string): boolean {
 }
 
 /**
+ * The plugin's `accepts`, made safe: a throw reads as "not mine" and writes a
+ * line. `mayLog` (a price lookup's, which asks once per id of a batch): asked
+ * before the line is written, so one broken route writes one line a lookup.
+ */
+export function guardedAccepts(service: PluginAlternateRoutesService, mayLog: () => boolean = () => true): RouteView["accepts"] {
+  return (req) => {
+    try {
+      return service.accepts(req) ?? null
+    } catch (err) {
+      if (mayLog()) console.warn(`[video-route] accepts threw; the selected route is unavailable: ${err instanceof Error ? err.message : String(err)}`)
+      return null
+    }
+  }
+}
+
+/**
  * The view of a plugin's route service. V2 is the presence of `prices`.
  * `capable` falls back to "a model `prices()` names" when the plugin has no
  * `capable`. Every call into the plugin is guarded: a throw is a "no".
@@ -125,14 +141,7 @@ export function routeViewOf(
         return false
       }
     },
-    accepts: (req) => {
-      try {
-        return service.accepts(req) ?? null
-      } catch (err) {
-        console.warn(`[video-route] accepts threw; the selected route is unavailable: ${err instanceof Error ? err.message : String(err)}`)
-        return null
-      }
-    },
+    accepts: guardedAccepts(service),
     explain: (req) => {
       try {
         const code = typeof service.explain === "function" ? service.explain(req) : null

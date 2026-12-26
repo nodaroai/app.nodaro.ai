@@ -474,7 +474,14 @@ run can cost over the choices its user has: every exposed field, at the
 publisher's restricted values (`allowedValues`) where set, each model's own
 options, and a reference clip the user supplies at its longest. A UGC video is
 priced again for each combination, so a script length or language the user can
-choose counts at its priciest. Up to 256
+choose counts at its priciest. A node whose list of results is as long as a
+setting that decides the count, when the user types that setting freely (the
+object names of a
+[Segment Objects](nodes/ai-image/segment-objects.md), typed in the app) is
+counted in "up to" at the most items one run can
+make (6 cutouts), so the node's own price per item and every step that runs
+once per item are priced that many times; "from" keeps the count the creator
+saved. Up to 256
 combinations are priced one by one; past that, each other field is taken at its
 priciest value for each model. A video node whose model's route cannot take its
 request at the saved settings is never listed: the publish is refused with that
@@ -513,7 +520,7 @@ as its run would be ([A model with no price yet](#a-model-with-no-price-yet-llm_
 estimate failed at the saved settings or for a choice the app's user can make — is
 never listed as free: it is refused `503 { "error": { "code": "ugc_listing_unpriced", "reason": "ugc_listing_unpriced", "choice", "message" } }`
 (`reason`, as the unpriced-model refusal carries its own), where `choice` names it (`"a choice its users can make (Hebrew, 60 s)"`;
-`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A publish whose listed price, the creator's fee included, would be more than 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be (a graph whose nodes run billions of times: a List fanned out through chained splits, say), is refused `400 validation_error` with `reason: "listing_price_too_large"` and `maxCredits`, as the unpriced-model refusal is worded, and nothing is written; so is a fee change that would lift an app's stored price past it, and a flat fee is at most that many credits. Its `message` names what to change: when the workflow's own price is past the limit, "Make its nodes run fewer times (fewer list items, layers or objects)"; when the price fits and the creator's fee lifts it past the limit (a publish of a monetized app, or a fee change), "The creator's fee lifts this workflow's listed price past 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be, so it cannot be listed at that fee. Lower the fee, or make its nodes run fewer times (fewer list items, layers or objects)." `reason` and `maxCredits` are the same in both. The run estimate still answers its figure. A preview picked automatically for an app or a
+`"its saved settings"` alone when it failed before any choice was asked), and nothing is written; publish again. A publish whose listed price, the creator's fee included, would be more than 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be (a graph whose nodes run billions of times: a List fanned out through chained splits, say), is refused `400 validation_error` with `reason: "listing_price_too_large"` and `maxCredits`, as the unpriced-model refusal is worded, and nothing is written; so is a fee change that would lift an app's stored price past it, and a flat fee is at most that many credits. Its `message` names what to change: when the workflow's own price is past the limit, "Make its nodes run fewer times (fewer list items, layers or objects)"; when the price fits and the creator's fee lifts it past the limit (a publish of a monetized app, or a fee change), "The creator's fee lifts this workflow's listed price past 2,147,483,647 credits<!-- credits: n/a -->, the most a price can be, so it cannot be listed at that fee. Lower the fee, or make its nodes run fewer times (fewer list items, layers or objects)." `reason` and `maxCredits` are the same in both. The run estimate still answers its figure. A publish that lets the app's user type a node's model freely (a model field exposed with no list of values, possible only through the API) is priced under every such model for every combination of the other settings it offers; when that is more than 512 combinations, or those other settings alone are more than 256, it is refused `400 validation_error` with `reason: "listing_too_many_choices"`, `counted` (`"all"`: the models and the other settings together; `"offered"`: the other settings alone) and `maxCombinations` (512 or 256), and nothing is written. Exactly 512 and 256 still publish. Expose fewer settings, restrict their values (`allowedValues`), or offer the model as a fixed list of choices. A preview picked automatically for an app or a
 template is read from what ships, so it is never one of those renders (a
 template that includes its run starts from that run's captioned video), nor
 the author's photo or anything on its path. A
@@ -1349,6 +1356,33 @@ what you are charged for is what is rendered. A `duration` the model does not
 offer is moved to the nearest length it does (a tie goes to the shorter one) and
 reported in `adjustments`: a 7 s request on Kling renders and bills 5 s, a 7 s
 request on an LTX 2.3 model renders and bills 6 s.
+
+**A run with reference pictures can render at one fixed length.** A model that
+serves such a run at one length only lists it as `referenceRunDurationSec` in
+`GET /v1/models` (VEO 3.1 Lite: `8`; absent on every other model): a request
+that carries at least one reference picture is sent, and renders, at that
+length whatever `duration` it names, at the price of the requested length (the
+field is declared only on a model whose price does not depend on the length).
+A request with no reference pictures renders the length it names. Every rule
+that counts a run's seconds counts the length delivered: the Loop Trim add-on,
+the free-credit length limit (such a run is refused with `free_video_limit`
+while the limit is shorter than that length, before anything is held) and the
+length a later workflow step is estimated on.
+
+A request is sent as a reference run when, on `POST /v1/text-to-video`, it
+sends at least one reference picture; on `POST /v1/generate-video`, when it
+declares `generationType: "REFERENCE_2_VIDEO"` (its frames are then sent as
+references even with no picture), or sends at least one reference picture
+beside a start frame, or alone with no other `generationType`. The exported
+readers in [`@nodaro/shared/models`](https://www.npmjs.com/package/@nodaro/shared)
+answer the same from the bundled catalog: `videoReferenceRunDurationSec(provider)`
+(the model's length), `videoRunReferenceInputsOf(body, lane)` (what a request
+body sends: its `referenceImageUrls`, `generationType` and `imageUrl`; pictures
+attached through `connectedReferences` count once they are in
+`referenceImageUrls`, where the server puts them),
+`videoReferenceRunLengthSec(provider, inputs)` (the fixed length, or
+`undefined`) and `videoRunDurationSec(provider, duration, inputs)` (the length
+the run renders).
 
 `duration: -1` means **Auto** on the models that support it (the Seedance 2
 family and HappyWan — `autoDuration: true` in `GET /v1/models`): the model picks the clip
@@ -3549,6 +3583,57 @@ window, the most a run of that length costs, and for a source shorter than
 the 1.8 seconds an extend needs (2 seconds on Seedance 2.5 Flash Extend) it names none (the extend refuses it) (see
 [Extend Video](nodes/ai-video/extend-video.md#seedance-25-extend-credits)).
 
+A run priced on one of these rows can also be named by the seconds it sends
+and adds: `<provider>:<resolution>:sent-<S>s:added-<A>s`
+(`seedance-2-5-extend:720p:sent-8.04s:added-8s`). `<S>` is the seconds of the
+source sent exactly as measured (its last 10 seconds, or all of a shorter
+source; 10 when the length is not known), with no rounding, and `<A>` the
+seconds added. A run whose sound is turned off (`generateAudio: false`) adds
+`:silent` at the end (`seedance-2-5-extend:720p:sent-8.04s:added-8s:silent`);
+a run with its sound on, or that names no sound setting, adds nothing. Both
+endpoints answer it with exactly what the run is held at, and refuse it where
+the run would be refused. One case is checked only where some model follows
+the alternate route: an extend its model is not offered right now is refused
+when the run starts, and with no model routed the identifier still answers
+the default price.
+`@nodaro/shared`'s
+`seedanceExtendRunCreditId(sourcePictureSec, duration, resolution, provider, generateAudio)`
+builds it (`undefined` for a source the extend refuses) and
+`parseExtendRunQuoteCreditId` reads back any identifier of this shape. It
+covers every provider priced on a row above, HappyWan Extend, HappyWan Prime
+Extend and Muse Video 2.0 Extend included. A resolution the provider has no
+row for, a length it does not add, more than 10 seconds sent, a source
+shorter than it takes or anything after the seconds added other than
+`:silent` lands in `missing`.
+
+The two identifiers answer the same figure where the default provider serves
+the run. Where a model's price follows the [alternate route](features/video-route.md)
+for Extend Video, they differ. Both, and the row's own identifier, are decided
+as the run is, under the Extend Video service's own routing: with that service
+kept on the default provider, all three answer the default price even while
+the model's other runs are routed. With the run routed and no route available
+to take it, the run is refused and holds nothing, so all three are refused
+too.
+
+- The identifier that names the seconds answers the route's own price of that
+  run, asked with the sound setting the identifier names: without `:silent`,
+  the figure a run that names no sound setting is held at; with it, the
+  figure a run with its sound off is held at. A run the route's settings keep
+  on the default provider (a sound-off run of a model the route serves only
+  with sound, where the model also has a default provider) is answered at
+  the default price, and one the route cannot take is refused as the run is.
+  On the default provider the sound setting does not change the price.
+- The units identifier (`<row>:<N>u`) answers the route's row × the units,
+  rounded up once. The route's row is the most it charges per unit over the
+  runs it takes, so this figure is at or above what the run is held at, with
+  one exception: each figure is rounded on its own, which can leave it under
+  the hold by less than one step of the route's price rounding. It is often
+  well above the hold. Quote the identifier that names the seconds when the
+  figure has to match the hold.
+
+A server that cannot ask the route (it loads no route of its own) answers the
+identifier that names the seconds with the units identifier's figure.
+
 A Gemini Omni Flash 1.2 Extend run (`gemini-omni-flash-1-2-extend`) is
 charged per second sent and added on two rows of its own — the seconds of the
 source sent (`gemini-omni-flash-1-2-extend:source:per-second`) and the seconds
@@ -4400,7 +4485,11 @@ orchestrator already use):
   `videoProviderFoldsLoneEndFrame(provider)` in
   [`@nodaro/shared`](https://www.npmjs.com/package/@nodaro/shared) — the same
   one this route reads, so a client can gate its own UI on it instead of
-  hand-mirroring the family list.
+  hand-mirroring the family list. On a model that lists
+  `referenceRunIgnoresLoneEndFrame: true` in `GET /v1/models` (VEO 3.1 Lite),
+  an end frame sent beside reference pictures with no start frame is not used:
+  the pictures alone are sent, and the run is otherwise unchanged
+  (`videoReferenceRunIgnoresLoneEndFrame(provider)` in `@nodaro/shared/models`).
 - **`image_required` vs `validation_error` on a missing start frame.** When
   `POST /v1/generate-video` gets no `imageUrl`, no `REFERENCE_2_VIDEO`
   `generationType` and no reference kind the provider can carry, the response

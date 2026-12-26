@@ -9,6 +9,11 @@ export function isEditorPath(pathname: string): boolean {
   return pathname.includes("/workflows/") || pathname.startsWith("/editor/")
 }
 
+/** The app's pricing page, the one page here a deployment may open to visitors. */
+export function isPricingPath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === "/pricing"
+}
+
 /**
  * Where a signed-out visitor is sent. A link opened while signed out (the
  * editor link an assistant shares, an admin's link to a user) keeps its

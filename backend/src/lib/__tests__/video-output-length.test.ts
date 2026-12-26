@@ -525,3 +525,39 @@ describe("Speaker Layout: its recording's own length (decided 2026-10-17)", () =
     expect(run(type, [video("unknown", "media")])).toBe("unknown")
   })
 })
+
+// A model that renders a reference run at one length whatever length is set
+// (catalog `referenceRunDurationSec`, VEO 3.1 Lite: 8 s): a step after it, and
+// an app's listing, read the 8 s delivered (decided 2026-12-25). With no
+// references wired the node reads as it always did.
+describe("a generation sent as a reference run reads the length it delivers", () => {
+  const picture = (handle: string) => wire("other", undefined, handle)
+  const veo = { provider: "veo3_lite", duration: 4, resolution: "720p" }
+
+  it.each(["generate-video", "image-to-video", "text-to-video"])("%s: pictures wired as references make VEO 3.1 Lite's 4 s read 8 s", (type) => {
+    const handle = type === "generate-video" ? "imageReferences" : "references"
+    expect(run(type, [], veo)).toEqual(fixed(4))
+    expect(run(type, [picture(handle)], veo)).toEqual(fixed(8))
+    expect(run(type, [picture(handle), picture(handle)], { ...veo, duration: 6 })).toEqual(fixed(8))
+    // A start or end frame is no reference.
+    expect(run(type, [picture("startFrame"), picture("endFrame")], veo)).toEqual(fixed(4))
+  })
+
+  it("an Image to Video node in reference mode sends its frames as references", () => {
+    expect(run("image-to-video", [], { ...veo, veoMode: "reference" })).toEqual(fixed(8))
+    expect(run("image-to-video", [], { ...veo, veoMode: "frame-to-frame" })).toEqual(fixed(4))
+    // Generate Video has no such mode: its run reads the wires alone.
+    expect(run("generate-video", [], { ...veo, veoMode: "reference" })).toEqual(fixed(4))
+  })
+
+  it("references kept on the node count as wired ones do", () => {
+    expect(run("generate-video", [], { ...veo, extraRefs: [{ id: "x" }] })).toEqual(fixed(8))
+    expect(run("generate-video", [], { ...veo, extraRefs: [] })).toEqual(fixed(4))
+  })
+
+  it("a model that renders the length set is unchanged by its references", () => {
+    const seedance = { provider: "seedance-2-fast", duration: 5, resolution: "480p" }
+    expect(run("generate-video", [picture("imageReferences")], seedance)).toEqual(run("generate-video", [], seedance))
+  })
+})
+

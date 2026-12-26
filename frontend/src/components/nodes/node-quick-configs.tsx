@@ -95,7 +95,8 @@ import {
   SEED_AUDIO_SEPARATION_ID,
   defaultVideoAspectRatio,
 } from "@nodaro/shared/models"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf, nodeReferenceRun } from "@nodaro/render-rules"
+import { countRefModalityEdges } from "@nodaro/shared/workflow"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { isTopazVideoUpscaleProvider, nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode } from "@/lib/video-utility-estimate"
 import { upscaleFactorSnapPatch } from "@/lib/upscale-factor-snap"
@@ -1319,7 +1320,8 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
           getDurationsForVideoModel(provider)
             .filter((o) => !offered || offered.includes(o.value))
             .map((o) => ({ value: String(o.value), label: o.label })),
-          (v, limits) => lockedVideoDuration(limits, provider, Number(v)),
+          // With the wires known, a reference run its model renders at one length is locked on that length.
+          (v, limits) => lockedVideoDuration(limits, provider, Number(v), ctx ? nodeReferenceRun("generate-video", data, countRefModalityEdges(ctx.edges, ctx.nodeId, "image"), "image-to-video") : undefined),
         )
         const kept = generateVideoClipKept(data, ctx)?.duration
         if (kept === undefined || listed.some((o) => o.value === String(kept))) return listed

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 import { CreditCard, ShoppingCart } from "lucide-react"
 import type { BillingPlansResult } from "@nodaro/sdk/billing"
-import { figuresFromPlans, priceText, type PlanFigures } from "@/app/pricing/pricing-figures"
+import { figuresFromPlans, type PlanFigures } from "@/app/pricing/pricing-figures"
+import { moneyText } from "@/lib/money"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 
 /**
@@ -13,8 +14,8 @@ import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 const HEAD = "px-4 py-2.5 font-medium text-xs uppercase tracking-wider text-muted-foreground"
 const FIGURE = "px-4 py-2.5 text-end font-mono text-xs"
 
-const dollars = (amount: number | undefined): string => (amount === undefined ? "--" : `$${priceText(amount)}`)
-const perCredit = (price: number | undefined, credits: number | null): string => (price && credits ? `$${(price / credits).toFixed(4)}` : "--")
+const money = (amount: number | undefined, currency: string): string => (amount === undefined ? "--" : moneyText(amount, currency))
+const perCredit = (price: number | undefined, credits: number | null, currency: string): string => (price && credits ? moneyText(price / credits, currency, 4) : "--")
 
 interface SectionProps {
   readonly icon: ReactNode
@@ -48,20 +49,21 @@ function Section({ icon, title, note, columns, children }: SectionProps) {
   )
 }
 
-function PlanRow({ plan, sold }: { readonly plan: PlanFigures; readonly sold: string }) {
+function PlanRow({ plan, currency, sold }: { readonly plan: PlanFigures; readonly currency: string; readonly sold: string }) {
   return (
     <tr className="border-t hover:bg-muted/30 transition-colors">
       <td className="px-4 py-2.5 font-medium">{plan.name}</td>
-      <td className={FIGURE}>{dollars(plan.monthly?.price)}</td>
-      <td className={FIGURE}>{dollars(plan.yearly?.price)}</td>
+      <td className={FIGURE}>{money(plan.monthly?.price, currency)}</td>
+      <td className={FIGURE}>{money(plan.yearly?.price, currency)}</td>
       <td className={FIGURE}>{plan.credits?.toLocaleString() ?? "--"}</td>
-      <td className={FIGURE}>{perCredit(plan.monthly?.price, plan.credits)}</td>
+      <td className={FIGURE}>{perCredit(plan.monthly?.price, plan.credits, currency)}</td>
       <td className="px-4 py-2.5 text-end text-xs text-muted-foreground">{sold}</td>
     </tr>
   )
 }
 
 function PlansSection({ plans }: { readonly plans: BillingPlansResult }) {
+  const { currency } = plans.topUpRange
   const onSale = figuresFromPlans(plans).plans
   const renewing = figuresFromPlans({ ...plans, data: plans.offSale ?? [] }).plans
   return (
@@ -71,29 +73,29 @@ function PlansSection({ plans }: { readonly plans: BillingPlansResult }) {
       columns={["Plan", "Monthly", "Yearly", "Credits / month", "$/Credit", "Sold"]}
     >
       {onSale.map((plan) => (
-        <PlanRow key={plan.id} plan={plan} sold="On sale" />
+        <PlanRow key={plan.id} plan={plan} currency={currency} sold="On sale" />
       ))}
       {renewing.map((plan) => (
-        <PlanRow key={plan.id} plan={plan} sold="Renewals only" />
+        <PlanRow key={plan.id} plan={plan} currency={currency} sold="Renewals only" />
       ))}
     </Section>
   )
 }
 
 function PacksSection({ plans }: { readonly plans: BillingPlansResult }) {
-  const { min, max } = plans.topUpRange
+  const { min, max, currency } = plans.topUpRange
   return (
     <Section
       icon={<ShoppingCart className="h-4 w-4 text-primary-ink" />}
       title="Top-Up Credits"
-      note={`Any whole amount from $${min} to $${max.toLocaleString()}, at the packs' rate`}
+      note={`Any whole amount from ${moneyText(min, currency)} to ${moneyText(max, currency)}, at the packs' rate`}
       columns={["Price", "Credits", "$/Credit"]}
     >
       {figuresFromPlans(plans).packs.map((pack) => (
         <tr key={pack.price} className="border-t hover:bg-muted/30 transition-colors">
-          <td className="px-4 py-2.5 font-medium">{dollars(pack.price)}</td>
+          <td className="px-4 py-2.5 font-medium">{money(pack.price, currency)}</td>
           <td className={FIGURE}>{pack.credits.toLocaleString()}</td>
-          <td className={FIGURE}>{perCredit(pack.price, pack.credits)}</td>
+          <td className={FIGURE}>{perCredit(pack.price, pack.credits, currency)}</td>
         </tr>
       ))}
     </Section>

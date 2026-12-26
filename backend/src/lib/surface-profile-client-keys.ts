@@ -11,6 +11,7 @@ import {
   MAX_VIDEO_SAMPLE_PROMPT,
   SURFACE_CATALOG_IMAGES,
   isBrandLogoRef,
+  isContactEmail,
   isSameSitePath,
   isToolAppId,
   isWorldId,
@@ -539,6 +540,18 @@ export const brandLegalLinksSchema = z
     }
     // Given but none usable: none is linked, never the platform's in their place.
     return links
+  })
+
+/** `brand.contactEmail`: one that is not an address is dropped with a warning, and none is shown. */
+export const brandContactEmailSchema = z
+  .unknown()
+  .optional()
+  .transform((v): string | undefined => {
+    if (v === undefined) return undefined
+    const address = typeof v === "string" ? v.trim() : v
+    if (isContactEmail(address)) return address
+    console.warn("[surface-profile] brand.contactEmail dropped — must be an email address")
+    return undefined
   })
 
 /** The most icons `brand.favicon` may list; the platform's own head has three. */

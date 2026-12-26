@@ -1,7 +1,6 @@
 import { writerQuote } from "../billing/video-prompt-price.js"
 import { RouteCannotTakeRequestError, replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
-import { routedPriceIdOf } from "../billing/video-route-listing.js"
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -23,7 +22,7 @@ import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
-import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
+import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, isRoutedListingId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
 import { existingDraftsFor } from "../billing/existing-drafts-option.js"
 import { replyIfEstimateRefused } from "../../lib/estimate-refusal.js"
 import { llmModelUnpricedMessage, sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
@@ -42,6 +41,7 @@ import {
   type FreeGrantState,
 } from "../billing/signup-grant.js"
 import { countPurchases, withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
+import { retryIdentityWithhold } from "../billing/signup-grant-identity-retry.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
 import { signupGrantsEnabled } from "../billing/free-grant-scope.js"
@@ -93,6 +93,13 @@ async function settleFreeGrant(
     if (grant.state === "withheld" && (await countPurchases(userId, req.log)) > 0) {
       const result = await activateSignupGrant(userId, "Free signup grant (activated by first purchase)")
       return { state: result.state, moved: result.activated }
+    }
+    // Withheld, and the deployment's own identity provider vouches for the
+    // account. The app sends its claim only for an account with no decision yet,
+    // so this read is the next visit such an account is released on.
+    if (grant.state === "withheld") {
+      const retry = await retryIdentityWithhold(userId, req.log)
+      return { state: retry.state, moved: retry.activated }
     }
     if (grant.state !== "unclaimed") return { state: grant.state, moved: false }
     const origin = firstHeaderValue(req.headers.origin)
@@ -477,7 +484,9 @@ export async function creditsRoutes(app: FastifyInstance) {
       }
       // A route can refuse an otherwise priced identifier. Match the batch
       // lookup and avoid caching a supplier choice across policy changes.
-      const table = routedPriceIdOf(model) ? await getChargedPriceTable() : undefined
+      // A whole run of a routed rate (`<rate>:<N>u`, or an extend run named by its seconds) is priced
+      // from the same row its plain id answers with, so it takes the same path.
+      const table = isRoutedListingId(model) ? await getChargedPriceTable() : undefined
       const routed = table?.routes?.(model)
       const listed = routed && table ? chargedCredits(table, model) : undefined
       if (routed && listed === undefined) {

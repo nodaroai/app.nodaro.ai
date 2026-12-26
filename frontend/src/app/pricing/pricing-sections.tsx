@@ -1,6 +1,7 @@
 import type { BillingCycle, TierFeature } from "@/lib/pricing-data"
 import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { surfaceNavHidden } from "@/lib/surface-selectors"
 import type { SalesTax } from "@/lib/sales-tax"
 import { CycleToggle } from "./cycle-toggle"
 import { FreeTierStrip } from "./free-tier-strip"
@@ -20,6 +21,8 @@ export interface PricingSectionsProps {
   readonly unpricedNote: string
   readonly featureText: (feature: TierFeature) => string
   readonly signedIn: boolean
+  /** The visitor would pay a first month's price: nobody yet, or an account that never paid. */
+  readonly firstMonth: boolean
   /** The account's plan ("You're on X"); `null` while signed out or not read. */
   readonly currentPlanName: string | null
   readonly currentTierId: string | null
@@ -51,6 +54,8 @@ export function PricingSections(props: PricingSectionsProps) {
   const { figures, figuresLoading, signedIn, currentTierId } = props
   const freeShown = !currentTierId && (figures ? figures.free !== null : !figuresLoading)
   const days = figures?.packValidityDays ?? null
+  // A deployment without the developer tools sells packs as an add-on to a plan: the site's own tools need one.
+  const forDevelopers = !surfaceNavHidden("integrations")
   return (
     <>
       {/* Header: subtitle + billing-cycle toggle */}
@@ -113,11 +118,16 @@ export function PricingSections(props: PricingSectionsProps) {
               dotColor={CYAN}
               labelColor="var(--prc-cyan-text)"
               label={t("pricing.topupCreditsLabel")}
-              note={days !== null ? t("pricing.topupCreditsNote", { days: formatNumber(days) }) : t("pricing.topupCreditsNoteNoDays")}
+              note={
+                days === null
+                  ? t(forDevelopers ? "pricing.topupCreditsNoteNoDays" : "pricing.topupAddOnNoteNoDays")
+                  : t(forDevelopers ? "pricing.topupCreditsNote" : "pricing.topupAddOnNote", { days: formatNumber(days) })
+              }
               margin="46px 0 16px"
             />
             <TopupSection
               packs={figures?.packs ?? []}
+              currency={figures?.currency ?? null}
               custom={figures?.custom ?? null}
               tax={props.tax}
               validityDays={days}
@@ -129,7 +139,7 @@ export function PricingSections(props: PricingSectionsProps) {
         )}
       </div>
       <p className="mt-4 text-center text-xs text-muted-foreground">
-        {t("pricing.topupDeveloperNotice")}
+        {t(forDevelopers ? "pricing.topupDeveloperNotice" : "pricing.topupAddOnNotice")}
       </p>
     </>
   )
@@ -142,6 +152,8 @@ function PlansArea({ figures, figuresLoading, unpricedNote, signedIn, onSignIn, 
     return (
       <PlanCards
         plans={figures.plans}
+        currency={figures.currency}
+        firstMonth={props.firstMonth}
         tax={props.tax}
         recommendedPlanId={figures.recommendedPlanId}
         cycle={props.cycle}

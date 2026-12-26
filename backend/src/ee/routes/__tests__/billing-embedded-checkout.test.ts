@@ -27,6 +27,9 @@ const mockStripe = vi.hoisted(() => ({
 vi.mock("@/ee/billing/stripe-client.js", () => ({ getStripe: () => mockStripe }))
 
 vi.mock("@/ee/billing/stripe-config.js", () => ({
+  SELLS_OWN_CATALOG: false,
+  SALE_CURRENCY: "usd",
+  PACK_LADDER: [{ usd: 10, credits: 3300 }, { usd: 25, credits: 8500 }, { usd: 50, credits: 17500 }, { usd: 100, credits: 36000 }],
   STRIPE_PRODUCTS: {},
   ON_SALE_PRICE_TO_PLAN: { pri_basic: { plan: "basic", interval: "monthly" } } as Record<string, { plan: string; interval: string }>,
   PRICE_TO_PLAN: { pri_basic: { plan: "basic", interval: "monthly" } } as Record<string, { plan: string; interval: string }>,

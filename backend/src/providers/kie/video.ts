@@ -23,7 +23,7 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { snapToNearestDuration, videoReferenceRunDurationSec, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
@@ -1203,39 +1203,48 @@ function snapToAllowedDuration(requested: number, allowed: number[]): number {
 }
 
 /**
- * VEO 3.1 reference-to-video accepts exactly ONE duration: 8 seconds.
+ * VEO 3.1 reference-to-video accepts exactly ONE duration.
  *
- * Every VEO tier advertises 4 / 6 / 8s (`allowedDurations`) and that is true for
+ * The tier advertises 4 / 6 / 8s (`allowedDurations`) and that is true for
  * TEXT_2_VIDEO and FIRST_AND_LAST_FRAMES_2_VIDEO — but the moment the call
  * carries reference ingredients, KIE refuses anything else outright: "Invalid
  * duration. Veo 3.1 reference-to-video currently only supports 8-second
  * generation." (prod job 2026-09-06: veo3_lite, 4s, one character reference —
  * the run died at createTask after the reservation).
  *
- * COERCE, DON'T REJECT. VEO bills a FLAT price per generation across 4/6/8s in
- * every tier — the catalog and `STATIC_CREDIT_COSTS` composite VEO on
- * RESOLUTION only (`:1080p`, `:4k`), never on duration — so the 8s the user
- * gets costs them exactly what the 4s would have, while refusing costs them the
- * run. Same doctrine as `normalizeModelInput`: coerce an unsupported lever to
- * the one the model actually has.
+ * COERCE, DON'T REJECT. VEO bills a FLAT price per generation across 4/6/8s —
+ * the catalog and `STATIC_CREDIT_COSTS` composite VEO on RESOLUTION only
+ * (`:1080p`, `:4k`), never on duration — so the length the user gets costs
+ * them exactly what the requested one would have, while refusing costs them
+ * the run. Same doctrine as `normalizeModelInput`: coerce an unsupported lever
+ * to the one the model actually has.
+ *
+ * THE LENGTH IS THE CATALOG'S (`referenceRunDurationSec`, read through
+ * `videoReferenceRunDurationSec`), never a number in this file: every client
+ * reads the same field to show the length such a run delivers.
+ * `providers/__tests__/reference-run-length-source.test.ts` fails a provider
+ * file that pins one of its own, and a model that declares the field with no
+ * runner reading it.
+ *
+ * The duration a VEO call may actually send: the catalog's length in reference
+ * mode (the caller's request snapped to the tier's allowed set on a model that
+ * declares none), else that snap. Shared by the i2v and t2v entry points so
+ * neither can drift from the other.
  */
-const VEO_REFERENCE_TO_VIDEO_DURATION = 8
-
-/** The duration a VEO call may actually send: 8s in reference mode, else the
- *  caller's request snapped to the tier's allowed set. Shared by the i2v and
- *  t2v entry points so neither can drift from the other. */
 function veoDurationFor(
+  provider: string,
   generationType: string | undefined,
   requested: number | undefined,
   allowed: number[] | undefined,
 ): number | undefined {
-  if (generationType === "REFERENCE_2_VIDEO") {
-    if (requested !== undefined && requested !== VEO_REFERENCE_TO_VIDEO_DURATION) {
+  const referenceRunSec = generationType === "REFERENCE_2_VIDEO" ? videoReferenceRunDurationSec(provider) : undefined
+  if (referenceRunSec !== undefined) {
+    if (requested !== undefined && requested !== referenceRunSec) {
       console.log(
-        `[KIE.ai] VEO reference-to-video supports ${VEO_REFERENCE_TO_VIDEO_DURATION}s only — running the requested ${requested}s at ${VEO_REFERENCE_TO_VIDEO_DURATION}s (same price)`
+        `[KIE.ai] VEO reference-to-video supports ${referenceRunSec}s only — running the requested ${requested}s at ${referenceRunSec}s (same price)`
       )
     }
-    return VEO_REFERENCE_TO_VIDEO_DURATION
+    return referenceRunSec
   }
   return requested ? snapToAllowedDuration(requested, allowed ?? []) : undefined
 }
@@ -3107,7 +3116,7 @@ export class KieVideoProvider
       // AFTER the resolver above, deliberately: `resolveVeoI2vInputs` can FLIP
       // an anchored call to REFERENCE_2_VIDEO, and it is the wire mode actually
       // sent — not the caller's request — that decides the legal duration.
-      const snappedDuration = veoDurationFor(veoGenerationType, duration, modelConfig.allowedDurations)
+      const snappedDuration = veoDurationFor(provider, veoGenerationType, duration, modelConfig.allowedDurations)
       const veoResult = await runVeoTask(
         modelConfig.model,
         veoPrompt,
@@ -3710,7 +3719,7 @@ export class KieVideoProvider
         )
       }
       const veoGenerationType = veoRefUrls.length > 0 ? "REFERENCE_2_VIDEO" : undefined
-      const snappedDuration = veoDurationFor(veoGenerationType, duration, modelConfig.allowedDurations)
+      const snappedDuration = veoDurationFor(provider, veoGenerationType, duration, modelConfig.allowedDurations)
       const veoResult = await runVeoTask(
         modelConfig.model,
         effectivePrompt,

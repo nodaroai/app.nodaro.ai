@@ -5,6 +5,7 @@ import { getAutoRecharge, updateAutoRecharge, type AutoRechargeConfig } from "@/
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { loadTermsOf } from "@/ee/lib/load-terms"
 import { creditUnits } from "@/lib/credit-units"
+import { currencySign, moneyText } from "@/lib/money"
 import { tx, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 import { SalesTaxNote } from "@/components/sales-tax-note"
@@ -57,6 +58,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
   const parsedAmount = /^\d+$/.test(amount) ? parseInt(amount, 10) : NaN
   const { data: plans, isLoading: plansLoading } = useBillingPlans()
   const terms = loadTermsOf(plans)
+  const currency = plans?.topUpRange.currency ?? "USD"
   const savedAmount = config?.enabled ? config.amountUsd : null
   const amountValid = terms ? terms.accepts(parsedAmount, savedAmount) : parsedAmount === savedAmount
   const previewCredits = amountValid ? (terms?.creditsFor(parsedAmount) ?? null) : null
@@ -114,7 +116,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
       ? valuesValid
         ? t("credits.autoRechargeActive")
         : terms
-          ? t("credits.autoRechargeEnterValues", { min: terms.min, max: terms.max })
+          ? t("credits.autoRechargeEnterValues", { min: moneyText(terms.min, currency), max: moneyText(terms.max, currency) })
           : t(plansLoading ? "common.loading" : "pricing.priceUnavailable")
       : t("credits.autoRechargePaused")
 
@@ -186,7 +188,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
           className="flex items-center gap-2"
           style={{ ...inputStyle, width: 110, display: "inline-flex" }}
         >
-          <span style={{ color: "var(--blg-t2-dim)", fontWeight: 500 }}>$</span>
+          <span style={{ color: "var(--blg-t2-dim)", fontWeight: 500 }}>{currencySign(plans?.topUpRange.currency)}</span>
           <input
             type="text"
             inputMode="numeric"
@@ -200,7 +202,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
         {previewCredits !== null && (
           <span style={{ color: "var(--blg-t2-dim)" }}>= {t("credits.shortByAmount", { n: formatNumber(creditUnits(previewCredits)) })}</span>
         )}
-        {previewCredits !== null && <SalesTaxNote tax={plans?.tax} price={parsedAmount} className="text-sm text-muted-foreground" />}
+        {previewCredits !== null && <SalesTaxNote tax={plans?.tax} currency={currency} price={parsedAmount} className="text-sm text-muted-foreground" />}
       </div>
 
       <p style={{ fontSize: 13.5, color: enabled && !valuesValid && !saving ? "var(--blg-warn)" : "var(--blg-good)" }}>

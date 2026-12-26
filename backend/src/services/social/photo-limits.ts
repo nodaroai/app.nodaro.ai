@@ -10,3 +10,6 @@
  * Meta network: Instagram's, which leaves Facebook room to spare.
  */
 export const META_PHOTO_MAX_BYTES = 8_000_000
+
+/** X takes a still picture of up to 5 MB. */
+export const X_PHOTO_MAX_BYTES = 5_000_000

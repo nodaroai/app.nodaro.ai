@@ -5716,6 +5716,115 @@ export function pricedOutputDurationSec(provider: string, requested: number | st
 }
 
 /**
+ * The one length (seconds) `provider` renders a run that carries reference
+ * pictures at, whatever length the request names (the catalog's
+ * `referenceRunDurationSec`); `undefined` on a model whose reference run
+ * renders the requested length. A retired id answers as the model it runs as.
+ * The runner sends this length, so a client reads it to show the length such
+ * a run delivers.
+ */
+export function videoReferenceRunDurationSec(provider: string | undefined): number | undefined {
+  if (!provider) return undefined
+  return MODEL_CATALOG[canonicalVideoProvider(provider) as string]?.referenceRunDurationSec
+}
+
+/** The `generationType` of a request that declares its pictures are references, not frames. */
+export const VIDEO_REFERENCE_GENERATION_TYPE = "REFERENCE_2_VIDEO"
+
+/**
+ * What decides whether a video request is SENT as a reference run, read off
+ * the request as it reaches the runner (a route body after its references are
+ * assembled, a workflow node's payload, a queued job's data):
+ *
+ * - `referenceImageCount`: the reference pictures it sends (`referenceImageUrls`,
+ *   blank entries not counted). Pictures a client attaches another way (a
+ *   character's or a connected reference's images) count once they are in that
+ *   list, which is where the server puts them before the run.
+ * - `generationType`: the request's own, when it sends one.
+ * - `hasStartFrame`: it sends a start frame (`imageUrl`).
+ * - `lane`: the endpoint it runs on; the image lane when not said.
+ */
+export interface VideoRunReferenceInputs {
+  readonly referenceImageCount: number
+  readonly generationType?: string | null
+  readonly hasStartFrame?: boolean
+  readonly lane?: "image-to-video" | "text-to-video"
+}
+
+/**
+ * {@link VideoRunReferenceInputs} of a request body, node payload or job data
+ * (`referenceImageUrls`, `generationType`, `imageUrl`), on `lane`.
+ */
+export function videoRunReferenceInputsOf(
+  request: Readonly<Record<string, unknown>> | null | undefined,
+  lane: "image-to-video" | "text-to-video" = "image-to-video",
+): VideoRunReferenceInputs {
+  const urls = Array.isArray(request?.referenceImageUrls) ? request.referenceImageUrls : []
+  return {
+    lane,
+    referenceImageCount: urls.filter((u) => typeof u === "string" && u.trim().length > 0).length,
+    generationType: typeof request?.generationType === "string" ? request.generationType : undefined,
+    hasStartFrame: typeof request?.imageUrl === "string" && request.imageUrl.trim().length > 0,
+  }
+}
+
+/**
+ * Whether a request is sent as a reference run: its pictures (or, declared,
+ * its frames) go to the model as references. The runner's own rule, held to it
+ * by the runner's tests:
+ *
+ * - on the text lane, when it sends at least one reference picture;
+ * - on the image lane, when it declares it (`generationType`
+ *   {@link VIDEO_REFERENCE_GENERATION_TYPE}: its frames are then sent as
+ *   references even with no picture), or when it sends at least one reference
+ *   picture beside a start frame, or alone with no other `generationType`.
+ */
+export function videoRunSendsAsReferences(run: VideoRunReferenceInputs): boolean {
+  const pictures = run.referenceImageCount > 0
+  if (run.lane === "text-to-video") return pictures
+  if (run.generationType === VIDEO_REFERENCE_GENERATION_TYPE) return true
+  return pictures && (run.hasStartFrame === true || !run.generationType)
+}
+
+/**
+ * The fixed length (seconds) this run renders at because it is sent as a
+ * reference run ({@link videoRunSendsAsReferences}) on a model that renders
+ * such a run at one length ({@link videoReferenceRunDurationSec}); `undefined`
+ * for every other run, which renders the length it asks for.
+ */
+export function videoReferenceRunLengthSec(provider: string | undefined, run: VideoRunReferenceInputs | null | undefined): number | undefined {
+  const fixed = videoReferenceRunDurationSec(provider)
+  return fixed !== undefined && run && videoRunSendsAsReferences(run) ? fixed : undefined
+}
+
+/**
+ * The length (seconds) a run of `provider` renders, and so the length every
+ * rule that counts a run's seconds reads: its reference-run length
+ * ({@link videoReferenceRunLengthSec}) when it is sent as a reference run on a
+ * model that declares one, else the requested length as every run renders it
+ * ({@link pricedOutputDurationSec}).
+ */
+export function videoRunDurationSec(
+  provider: string,
+  requested: number | string | undefined,
+  run: VideoRunReferenceInputs | null | undefined,
+): number {
+  return videoReferenceRunLengthSec(provider, run) ?? pricedOutputDurationSec(provider, requested)
+}
+
+/**
+ * True when a run of `provider` that carries reference pictures and no start
+ * frame does not use an end frame sent beside them (the catalog's
+ * `referenceRunIgnoresLoneEndFrame`): the pictures alone are sent. A client
+ * reads it to say so before the run. A retired id answers as the model it
+ * runs as.
+ */
+export function videoReferenceRunIgnoresLoneEndFrame(provider: string | undefined): boolean {
+  if (!provider) return false
+  return MODEL_CATALOG[canonicalVideoProvider(provider) as string]?.referenceRunIgnoresLoneEndFrame === true
+}
+
+/**
  * `durationSec` (a length the model offers) as the model renders it at a
  * resolution and frame rate: unchanged unless the model's `longClipLimit`
  * leaves it out there, then the nearest length it does render there (LTX 2.5

@@ -10,11 +10,12 @@ import { startCheckout, startLoadCheckout } from "@/lib/checkout"
 import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { monthlyCreditsOf } from "@/ee/lib/plan-price-ids"
-import { checkoutPriceIdOf, cycleOf, figuresFromPlans, priceText } from "@/app/pricing/pricing-figures"
+import { checkoutPriceIdOf, cycleOf, figuresFromPlans } from "@/app/pricing/pricing-figures"
 import type { BillingCycle } from "@/lib/pricing-data"
 import { toast } from "sonner"
 import { interpolateNodes, useT } from "@/lib/i18n"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
+import { moneyText } from "@/lib/money"
 import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
 import { formatNumber } from "@/lib/i18n/format"
 import { SalesTaxNote } from "@/components/sales-tax-note"
@@ -58,6 +59,7 @@ export function GetCreditsModal({
   const heldCredits = monthlyCreditsOf(tier, plans)
   const upgrades = (figures?.plans ?? []).filter((plan) => plan.id !== tier && (plan.credits === null || plan.credits > heldCredits))
   const packs = figures?.packs ?? []
+  const currency = figures?.currency ?? "USD"
   const unpricedNote = <p role="status" className="text-xs text-muted-foreground">{t(plansLoading ? "common.loading" : "pricing.priceUnavailable")}</p>
 
   /** `itemId` is the plan's or the pack's own id. */
@@ -155,7 +157,7 @@ export function GetCreditsModal({
                         )}
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
-                        {price !== undefined && <span className="text-sm font-semibold">${priceText(price)}{t("pricing.perMonthShort")}</span>}
+                        {price !== undefined && <span className="text-sm font-semibold">{moneyText(price, currency)}{t("pricing.perMonthShort")}</span>}
                         <button
                           type="button"
                           onClick={() => priceId && handleCheckout(plan.id, () => startCheckout({ priceId, mode: "subscription" }))}
@@ -195,9 +197,9 @@ export function GetCreditsModal({
                   >
                     <span className="text-lg font-bold">{formatNumber(creditUnits(pack.credits))}</span>
                     <span className="text-xs text-muted-foreground">{creditUnitLabel(t("credits.unit.other"))}</span>
-                    <span className="mt-1 text-sm font-semibold">${priceText(pack.price)}</span>
+                    <span className="mt-1 text-sm font-semibold">{moneyText(pack.price, currency)}</span>
                     <span className="text-[11px] text-muted-foreground">
-                      ${(pack.price / creditUnits(pack.credits)).toFixed(4)}
+                      {moneyText(pack.price / creditUnits(pack.credits), currency, 4)}
                       {t("credits.perCreditSuffix", { u: creditUnitLabel(t("credits.unitShortLower")) })}
                     </span>
                   </button>
@@ -207,7 +209,7 @@ export function GetCreditsModal({
               {packs.length === 0 && unpricedNote}
             </div>
           )}
-          <SalesTaxNote tax={plans?.tax} className="block text-xs text-muted-foreground" />
+          <SalesTaxNote tax={plans?.tax} currency={currency} className="block text-xs text-muted-foreground" />
         </div>
       </DialogContent>
     </Dialog>

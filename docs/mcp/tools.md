@@ -3378,7 +3378,11 @@ The listed price is a range. The fields above are "from" (the app's saved
 settings); `max_estimated_credits`, `max_per_minute_credits` and
 `max_per_item_credits` are "up to": the most a run can cost over the choices
 the app's user has (every exposed field, at the creator's restricted values
-where set). They appear only when they differ from "from", and are absent on an
+where set; a list of results whose length follows a setting that decides the
+count and that the user types freely, such as the object names of a Segment
+Objects, counts at the most items one run can make; an app whose user types a
+node's model freely is priced under each model, and is refused at publish
+(`listing_too_many_choices`) when that makes more combinations than can be priced). They appear only when they differ from "from", and are absent on an
 app published before the range existed until its next publish. `list_components`
 rows carry the same fields. A choice a video model's route refused when the app was
 published (Auto length on a model whose route takes only set lengths) is not in the

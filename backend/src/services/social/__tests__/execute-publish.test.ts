@@ -181,6 +181,27 @@ describe("executePublish", () => {
     expect(tokenUpdate!.patch.reconnect_needed).toBe(false)
   })
 
+  it("about to expire -> refreshed first when it can be, and used as it is when it cannot or the refresh fails", async () => {
+    const soon = new Date(Date.now() + 60_000).toISOString()
+    const publishedWith = async () => {
+      publishMock.mockClear()
+      await executePublish({ userId: "u1", platform: "prov", jobId: "job-1", request: { action: "post-image" } })
+      return publishMock.mock.calls[0][0]
+    }
+    publishMock.mockResolvedValue({ success: true })
+
+    connectionRows = [conn({ token_expires_at: soon, refresh_token_encrypted: "enc:refresh-1" })]
+    refreshMock.mockResolvedValueOnce({ accessToken: "tok-new", expiresIn: 3600 })
+    expect(await publishedWith()).toBe("tok-new")
+    refreshMock.mockRejectedValueOnce(new Error("busy"))
+    expect(await publishedWith()).toBe("tok-live")
+
+    refreshMock.mockClear()
+    connectionRows = [conn({ token_expires_at: soon })]
+    expect(await publishedWith()).toBe("tok-live")
+    expect(refreshMock).not.toHaveBeenCalled()
+  })
+
   it("expired + refresh fails -> RefreshTokenError(refresh_failed)", async () => {
     connectionRows = [conn({ token_expires_at: past, refresh_token_encrypted: "enc:refresh-1" })]
     refreshMock.mockRejectedValue(new Error("invalid_grant"))

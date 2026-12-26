@@ -117,3 +117,26 @@ describe("free-credit video locks in the editor", () => {
     expect(openVideoDuration(null, "wan-3", [5, 2])).toBe(5)
   })
 })
+
+// A model that renders a reference run at one length whatever length is set
+// (catalog `referenceRunDurationSec`, VEO 3.1 Lite: 8 s) is locked on that
+// length while the node sends references, as the server judges the run
+// (decided 2026-12-25). Without references its options lock as before.
+describe("a reference run is locked on the length it delivers", () => {
+  const reference = { referenceImageCount: 1 }
+  const plain = { referenceImageCount: 0 }
+
+  it("locks every length of VEO 3.1 Lite while references are sent", () => {
+    for (const d of [4, 6, 8]) expect(lockedVideoDuration(LIMITS, "veo3_lite", d, reference), String(d)).not.toBeNull()
+    expect(lockedVideoDuration(LIMITS, "veo3_lite", 4, { referenceImageCount: 0, generationType: "REFERENCE_2_VIDEO" })).not.toBeNull()
+  })
+
+  it("leaves the node without references, another model, and an account with no limits as they were", () => {
+    expect(lockedVideoDuration(LIMITS, "veo3_lite", 4)).toBeNull()
+    expect(lockedVideoDuration(LIMITS, "veo3_lite", 4, plain)).toBeNull()
+    expect(lockedVideoDuration(LIMITS, "veo3_lite", 6, plain)).not.toBeNull()
+    expect(lockedVideoDuration(LIMITS, "kling-4-flash", 4, reference)).toBeNull()
+    expect(lockedVideoDuration(null, "veo3_lite", 4, reference)).toBeNull()
+  })
+})
+

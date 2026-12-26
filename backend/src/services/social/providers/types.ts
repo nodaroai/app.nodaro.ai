@@ -88,11 +88,11 @@ export interface OAuth2Config {
   configId?(): string | undefined
   /** What joins `scopes` in the authorize URL: a space (the standard) unless set. */
   scopeSeparator?: string
-  /** S256 PKCE (x, linkedin). */
+  /** S256 PKCE (x). */
   pkce?: boolean
   /**
    * Where client credentials go on token calls: request body (default) or an
-   * HTTP Basic Authorization header (reddit, pinterest).
+   * HTTP Basic Authorization header (reddit, pinterest, x).
    */
   tokenAuth?: "body" | "basic"
   /** Authorize-URL quirks (YouTube offline access, TikTok client_key). */

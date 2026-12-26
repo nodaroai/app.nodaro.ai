@@ -27,6 +27,16 @@ function isExpired(connection: Pick<TokenBearingConnection, "token_expires_at">)
   return Boolean(connection.token_expires_at && new Date(connection.token_expires_at) <= new Date())
 }
 
+/** Refreshed this long before it expires: one publish can run for up to 9 minutes. */
+const REFRESH_MARGIN_MS = 10 * 60_000
+
+/** Expired, or about to be on a connection that can renew itself. */
+function needsRefresh(connection: TokenBearingConnection): boolean {
+  if (!connection.token_expires_at) return false
+  const margin = connection.refresh_token_encrypted ? REFRESH_MARGIN_MS : 0
+  return new Date(connection.token_expires_at).getTime() <= Date.now() + margin
+}
+
 function refreshError(message: string, code: "token_expired" | "refresh_failed"): RefreshTokenError {
   return Object.assign(new RefreshTokenError(message), { code })
 }
@@ -60,7 +70,7 @@ async function saveTokens(connectionId: string, refreshed: RefreshedTokens): Pro
 async function refreshAndSave(stale: TokenBearingConnection, provider: SocialProvider): Promise<string> {
   // Another call may have refreshed while this one waited for its turn.
   const connection = await currentRow(stale)
-  if (!isExpired(connection)) return decryptToken(connection.access_token_encrypted)
+  if (!needsRefresh(connection)) return decryptToken(connection.access_token_encrypted)
 
   let refreshed: RefreshedTokens
   try {
@@ -75,14 +85,15 @@ async function refreshAndSave(stale: TokenBearingConnection, provider: SocialPro
   return refreshed.accessToken
 }
 
-/** The connection's access token, refreshed and saved first when it has expired. */
+/** The connection's access token, refreshed and saved first when it has expired or is about to. */
 export async function usableAccessToken(
   connection: TokenBearingConnection,
   provider: SocialProvider,
 ): Promise<string> {
-  if (!isExpired(connection)) return decryptToken(connection.access_token_encrypted)
+  if (!needsRefresh(connection)) return decryptToken(connection.access_token_encrypted)
 
   if (!connection.refresh_token_encrypted || !provider.oauth) {
+    if (!isExpired(connection)) return decryptToken(connection.access_token_encrypted)
     if (provider.capabilities.refresh === "reconnect") await markReconnectNeeded(connection.id, true)
     throw refreshError(`Your ${connection.platform} connection has expired. Please reconnect.`, "token_expired")
   }

@@ -6,7 +6,9 @@ import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
 import { SalesTaxNote } from "@/components/sales-tax-note"
 import type { SalesTax } from "@/lib/sales-tax"
-import { firstPickedPack, priceText, type PackFigures } from "./pricing-figures"
+import { currencySign, moneyText } from "@/lib/money"
+import { surfaceNavHidden } from "@/lib/surface-selectors"
+import { firstPickedPack, type PackFigures } from "./pricing-figures"
 
 /**
  * "API / Pay-as-you-go" top-up section, styled per the designer's Pricing
@@ -23,6 +25,8 @@ import { firstPickedPack, priceText, type PackFigures } from "./pricing-figures"
 interface TopupSectionProps {
   /** The packs on sale, from the smallest. */
   readonly packs: readonly PackFigures[]
+  /** The currency of the packs and of any other amount; `null` where it could not be read (no price shows then). */
+  readonly currency: string | null
   /** Any whole amount in its range, at the packs' rate; `null`: it cannot be quoted. */
   readonly custom: PricingPageCustomAmount | null
   /** The sales tax added at checkout; undefined where none is. */
@@ -31,17 +35,18 @@ interface TopupSectionProps {
   readonly validityDays: number | null
   /** Current top-up balance; undefined hides the badge (logged out). */
   readonly topupBalance?: number
-  /** Kick off checkout for a whole-dollar amount (page handles auth). */
+  /** Kick off checkout for a whole amount (page handles auth). */
   readonly onLoad: (amountUsd: number) => void
   readonly loading?: boolean
 }
 
-export function TopupSection({ packs, custom, tax, validityDays, topupBalance, onLoad, loading }: TopupSectionProps) {
+export function TopupSection({ packs, currency, custom, tax, validityDays, topupBalance, onLoad, loading }: TopupSectionProps) {
   // The pack picked by a press; until then the one the section opens on (the packs may arrive after it mounts).
   const [pickedUsd, setPickedUsd] = useState<number | null>(null)
   const selectedUsd = pickedUsd ?? firstPickedPack(packs)?.price ?? null
   const [customUsd, setCustomUsd] = useState("")
   const t = useT()
+  const forDevelopers = !surfaceNavHidden("integrations")
 
   // Decided on 6 December 2026: with no pack and no quote to show (nothing could be read), any whole amount can
   // still be loaded, as it always could; checkout states what it buys, and the server holds the range.
@@ -66,9 +71,9 @@ export function TopupSection({ packs, custom, tax, validityDays, topupBalance, o
       >
         <div className="flex flex-wrap justify-between gap-4 p-8">
           <div className="max-w-xl">
-            <h2 className="text-2xl font-bold">{t("pricing.topupTitle")}</h2>
+            <h2 className="text-2xl font-bold">{t(forDevelopers ? "pricing.topupTitle" : "pricing.topupAddOnTitle")}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t("pricing.topupDesc")}
+              {t(forDevelopers ? "pricing.topupDesc" : "pricing.topupAddOnDesc")}
             </p>
           </div>
           {topupBalance !== undefined && (
@@ -89,6 +94,7 @@ export function TopupSection({ packs, custom, tax, validityDays, topupBalance, o
               <PackTile
                 key={pack.price}
                 pack={pack}
+                currency={currency ?? "USD"}
                 selected={!customUsd && selectedUsd === pack.price}
                 onPick={() => {
                   setPickedUsd(pack.price)
@@ -106,7 +112,7 @@ export function TopupSection({ packs, custom, tax, validityDays, topupBalance, o
                 {t(packs.length > 0 ? "pricing.loadAnyAmount" : "pricing.loadAnAmount")}
               </label>
               <div className="flex items-center gap-1 rounded-md border border-[var(--tps-input-border)] px-3 py-2 font-mono text-sm">
-                <span className="text-muted-foreground">$</span>
+                <span className="text-muted-foreground">{currencySign(currency)}</span>
                 <input
                   id="topup-custom-usd"
                   type="text"
@@ -126,7 +132,7 @@ export function TopupSection({ packs, custom, tax, validityDays, topupBalance, o
                 ? t("pricing.creditsValidDays", { days: formatNumber(validityDays) })
                 : null}
           </span>
-          <SalesTaxNote tax={tax} price={effectiveUsd ?? undefined} className="text-sm text-muted-foreground" />
+          <SalesTaxNote tax={currency ? tax : undefined} currency={currency ?? "USD"} price={effectiveUsd ?? undefined} className="text-sm text-muted-foreground" />
           <button
             type="button"
             disabled={effectiveUsd === null || loading}
@@ -145,7 +151,7 @@ export function TopupSection({ packs, custom, tax, validityDays, topupBalance, o
 }
 
 /** One pack: its rate per credit, its credits and its price. */
-function PackTile({ pack, selected, onPick }: { readonly pack: PackFigures; readonly selected: boolean; readonly onPick: () => void }) {
+function PackTile({ pack, currency, selected, onPick }: { readonly pack: PackFigures; readonly currency: string; readonly selected: boolean; readonly onPick: () => void }) {
   return (
     <button
       type="button"
@@ -161,14 +167,14 @@ function PackTile({ pack, selected, onPick }: { readonly pack: PackFigures; read
       {selected && (
         <span className="absolute inset-x-0 top-0 h-0.5 bg-[var(--tps-cyan)]" />
       )}
-      <div className="font-mono text-xs tracking-widest text-muted-foreground">
-        ${(pack.price / creditUnits(pack.credits)).toFixed(4)} / {creditUnitLabel()}
-      </div>
+      {!surfaceNavHidden("integrations") && <div className="font-mono text-xs tracking-widest text-muted-foreground">
+        {moneyText(pack.price / creditUnits(pack.credits), currency, 4)} / {creditUnitLabel()}
+      </div>}
       <div className="mt-3 text-4xl font-bold tracking-tight">
         {formatNumber(creditUnits(pack.credits))}
       </div>
       <div className="text-sm text-muted-foreground">{creditUnitLabel("credits")}</div>
-      <div className="mt-3 text-2xl font-semibold">${priceText(pack.price)}</div>
+      <div className="mt-3 text-2xl font-semibold">{moneyText(pack.price, currency)}</div>
     </button>
   )
 }

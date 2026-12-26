@@ -376,6 +376,7 @@ export default function LoginPage() {
     setPending(true)
     ownSignIn.current = true
     setError(null)
+    keepPendingPlan()
     markTried("password")
     try {
       await signInWithEmail(email, password)
@@ -392,6 +393,7 @@ export default function LoginPage() {
     setPending(true)
     ownSignIn.current = true
     setError(null)
+    keepPendingPlan()
     markTried("sso")
     try {
       if (p.kind === "assertion") {

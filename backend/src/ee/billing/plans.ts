@@ -452,7 +452,7 @@ function tierFacts(id: string): Pick<BillingPlan, "id" | "name" | "parallelism" 
 }
 
 function monthlyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined, coupons: CouponTable): PlanMonthlyPrice | null {
-  const money = moneyOf(facts)
+  const money = planMoneyOf(planId, priceId, facts)
   if (!money || !facts) return null
   // Credits renew with each Stripe billing period: per month only when Stripe bills monthly.
   const firstMonth = firstMonthOf(planId, facts, coupons)
@@ -460,7 +460,7 @@ function monthlyOf(planId: string, priceId: string, facts: PriceFacts | null | u
 }
 
 function yearlyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined): PlanYearlyPrice | null {
-  const money = moneyOf(facts)
+  const money = planMoneyOf(planId, priceId, facts)
   if (!money || !facts) return null
   const perMonth = facts.months ? roundTo(money.amount / facts.months, minorDigits(facts.currency)) : null
   return { ...money, priceId, perMonth, credits: priceCredits(planId, YEARLY_PRICE_CREDITS_PER) }
@@ -485,6 +485,18 @@ function packPrice(anchor: LoadRateAnchor, prices: PriceTable): { price: PlanMon
       : `the fixed-pack price ${priceId} cannot be sold right now`
   console.warn(`[billing] credit pack ${anchor.credits}: ${why}; listed without a price`)
   return { price: null, priceId: null }
+}
+
+/**
+ * A plan's price, only in the currency this deployment sells in: every payment
+ * is recorded as an amount of that one currency, so a price in another would be
+ * written down as money it is not.
+ */
+function planMoneyOf(planId: string, priceId: string, facts: PriceFacts | null | undefined): PlanMoney | null {
+  const money = moneyOf(facts)
+  if (!money || money.currency === LOAD_CURRENCY.toUpperCase()) return money
+  console.warn(`[billing] plan price ${priceId} (${planId}) is in ${money.currency}, and this deployment sells in ${LOAD_CURRENCY.toUpperCase()}; listed as unavailable`)
+  return null
 }
 
 function moneyOf(facts: PriceFacts | null | undefined): PlanMoney | null {

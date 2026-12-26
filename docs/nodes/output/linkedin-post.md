@@ -42,5 +42,9 @@ None. This is a terminal output node.
 ## Tips
 - LinkedIn supports three distinct actions (text, image, video), unlike platforms that combine media types.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
+- A hashtag made of letters and numbers (`#word`) becomes a LinkedIn hashtag. Everything else is posted as written.
+- LinkedIn processes a picture or a video before it can be posted. If that takes too long, the run fails with nothing posted, and it is safe to run it again.
+- Pictures can be JPG, PNG or GIF. Videos must be MP4, up to 500 MB.
+- LinkedIn signs a connection out after 60 days. Reconnect the account in Integrations when asked.
 - One LinkedIn account can be connected per user.
 - For best engagement, pair media posts with compelling caption text rather than relying on the visual alone.

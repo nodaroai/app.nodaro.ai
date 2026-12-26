@@ -25,8 +25,9 @@ import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
 import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { creditsForLoadUsd, loadAmountRule, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
+import { loadsSellable, NOT_SOLD_HERE, planPriceSellable } from "../billing/sale-check.js"
 import { readBillingPlans } from "../billing/plans.js"
 import { FirstMonthUnavailableError, firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
@@ -396,6 +397,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (uiMode === "embedded" && stripePublishableKey() === null) {
       return reply.status(503).send(EMBEDDED_CHECKOUT_UNAVAILABLE)
     }
+    if (checkoutMode === "subscription" && (await planPriceSellable(priceId)) === "differs") return reply.status(503).send(NOT_SOLD_HERE)
     // A locked account, or one linked to it, buys nothing for now (payment-guard/gate.ts).
     if (await refuseLockedPurchase(userId, checkoutMode === "subscription" ? "plan" : "credits", reply)) return reply
 
@@ -527,7 +529,7 @@ export async function billingRoutes(app: FastifyInstance) {
       .safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({
-        error: bodyProblem(parsed.error.issues, `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}`),
+        error: bodyProblem(parsed.error.issues, loadAmountRule(MIN_PURCHASE_USD)),
       })
     }
     const { amountUsd, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
@@ -535,6 +537,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (uiMode === "embedded" && stripePublishableKey() === null) {
       return reply.status(503).send(EMBEDDED_CHECKOUT_UNAVAILABLE)
     }
+    if ((await loadsSellable()) === "differs") return reply.status(503).send(NOT_SOLD_HERE)
     // A locked account, or one linked to it, buys nothing for now (payment-guard/gate.ts).
     if (await refuseLockedPurchase(userId, "credits", reply)) return reply
     // The session this one replaces, as on checkout: a load of this amount.
@@ -686,7 +689,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const kept = smallAmount ? await keepsSavedRecharge(userId, amountUsd) : true
     if (kept === null) return reply.status(500).send({ error: "Failed to update auto-recharge settings" })
     if (!kept) {
-      return reply.status(400).send({ error: `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}` })
+      return reply.status(400).send({ error: loadAmountRule(MIN_PURCHASE_USD) })
     }
 
     const { error } = await supabase
@@ -777,6 +780,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (!ON_SALE_PRICE_TO_PLAN[newPriceId]) {
       return reply.status(400).send({ error: "Invalid price ID" })
     }
+    if ((await planPriceSellable(newPriceId)) === "differs") return reply.status(503).send(NOT_SOLD_HERE)
 
     // The account's newest subscription. past_due and unpaid are read too, so
     // that it is refused below rather than an older active row being changed
@@ -1038,7 +1042,7 @@ export async function billingRoutes(app: FastifyInstance) {
       const invoices = customerId ? (await getStripe().invoices.list({ customer: customerId, limit: 100 })).data : []
       const docs = [
         ...invoices.map(invoiceDocument).filter((doc) => doc !== null),
-        ...((purchases ?? []) as PurchaseRow[]).map((row) => receiptDocument(row, "USD")),
+        ...((purchases ?? []) as PurchaseRow[]).map((row) => receiptDocument(row, LOAD_CURRENCY)),
       ]
       return reply.send({ data: byNewest(docs) })
     } catch (err) {

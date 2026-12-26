@@ -7,7 +7,7 @@
 
 import { VIDEO_DURATION_TIERS } from "@nodaro/shared/models"
 import { defaultLaneSizesForTier, PARALLELISM_TIERS } from "../../lib/concurrency-lanes/defaults.js"
-import { PACKS_BEFORE_STARTER, packsWith, PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PackOnSale, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
+import { LIVE_STRIPE_CATALOG, PACKS_BEFORE_STARTER, packsOf, PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PackOnSale, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
 
 /**
  * Every Vidu Q4 4K composite the credit identifier can emit
@@ -38,6 +38,15 @@ const CATALOG = resolveStripeCatalog({
 })
 
 export const STRIPE_PRODUCTS: StripeProducts = CATALOG.products
+
+/** Whether the prices are the deployment's own catalogue, not the platform's live one. */
+export const SELLS_OWN_CATALOG: boolean = CATALOG !== LIVE_STRIPE_CATALOG
+
+/** The one currency this deployment sells in, as Stripe writes it. */
+export const SALE_CURRENCY: string = CATALOG.currency ?? "usd"
+
+/** The packs on sale, from the smallest; `usd` is the amount in {@link SALE_CURRENCY}. */
+export const PACK_LADDER: readonly PackOnSale[] = packsOf(CATALOG)
 
 /** The plans a new checkout or a plan change can pick, from the smallest. */
 export const PLANS_ON_SALE: readonly PlanKey[] = plansOnSale(CATALOG.products)
@@ -93,7 +102,7 @@ const orgPacksOf = (ladder: readonly PackOnSale[]): Record<string, OrgPack> =>
  * the same credits, and a guard test pins each pack's (priceId, credits) to
  * that row, so a personal re-rate cannot silently drift the two ladders apart.
  */
-export const ORG_TOP_UPS: Record<string, OrgPack> = orgPacksOf(packsWith(CATALOG.products))
+export const ORG_TOP_UPS: Record<string, OrgPack> = orgPacksOf(PACK_LADDER)
 const FORMER_ORG_TOP_UPS: Record<string, OrgPack> = orgPacksOf(PACKS_BEFORE_STARTER)
 
 export function getOrgPack(packId: string): OrgPack | null {

@@ -67,7 +67,13 @@ export const definition = {
         "from": "generatedLayerUrls",
         "list": true,
         "listRule": "layer-split-layers",
-        "listLimit": 99
+        "listLimit": 99,
+        "listReads": [
+          "provider",
+          "maxLayers",
+          "numLayers",
+          "layerPrompts"
+        ]
       },
       {
         "id": "layerData",

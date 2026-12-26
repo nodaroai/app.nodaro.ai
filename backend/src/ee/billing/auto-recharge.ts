@@ -33,7 +33,8 @@ import { supabase } from "../../lib/supabase.js"
 import type { BillingContext } from "../../lib/billing-context.js"
 import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
-import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "./load-rate.js"
+import { creditsForLoadUsd, loadMoney, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "./load-rate.js"
+import { loadsSellable } from "./sale-check.js"
 import { readSalesTax, taxCentsOn, type SalesTax } from "./sales-tax.js"
 import { purchaseLockOf } from "./payment-guard/linked-lock.js"
 
@@ -131,6 +132,13 @@ export async function attemptAutoRecharge(userId: string): Promise<void> {
     // An account locked for buying charges nothing on its own either (payment-guard).
     if (await purchaseLockOf(userId)) return
 
+    // Before the claim too: the saved amount is charged only while Stripe holds
+    // the packs at this server's amounts and currency (sale-check.ts).
+    if ((await loadsSellable()) !== "sells") {
+      console.error("[auto-recharge] not charged: what this server would charge could not be matched to its Stripe prices:", userId)
+      return
+    }
+
     // Before the claim: a tax that cannot be read charges nothing, and must not
     // use up the day's attempts either. It throws to the catch below.
     const tax = await readSalesTax()
@@ -220,11 +228,11 @@ async function chargeForRecharge(userId: string, amountUsd: number, tax: SalesTa
           credits: String(credits),
           ...(tax ? { taxCents: String(taxCents) } : {}),
         },
-        ...(tax ? { description: `Credits $${amountUsd} + ${tax.label} ${tax.percent}% $${(taxCents / 100).toFixed(2)}` } : {}),
+        ...(tax ? { description: `Credits ${loadMoney(amountUsd)} + ${tax.label} ${tax.percent}% ${loadMoney(taxCents / 100, "always")}` } : {}),
       },
       { idempotencyKey: `ar_${userId}_${Date.now()}` }
     )
-    console.log(`[auto-recharge] charged user=${userId} $${amountUsd} (${credits} credits pending webhook)`)
+    console.log(`[auto-recharge] charged user=${userId} ${loadMoney(amountUsd)} (${credits} credits pending webhook)`)
   } catch (err) {
     const hasPi = Boolean((err as { payment_intent?: unknown }).payment_intent)
     if (!hasPi) {

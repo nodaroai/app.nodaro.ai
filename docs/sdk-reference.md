@@ -778,7 +778,9 @@ estimate failed for the saved settings or a choice the app's user can make — w
 (`400 validation_error`, `reason: "llm_model_unpriced"`) carries its own `reason`,
 and as a listed price past 2,147,483,647 credits<!-- credits: n/a --> is refused (`400 validation_error`,
 `reason: "listing_price_too_large"`, with `maxCredits`; its `message` says whether the
-workflow's own price or the creator's fee lifts it past the limit);
+workflow's own price or the creator's fee lifts it past the limit), and a freely typed
+model with more combinations than can be priced (`reason: "listing_too_many_choices"`,
+with `counted` and `maxCombinations`);
 read through the SDK's error mapping it is a `NodaroError` with that `code` and
 `status` ([API integration](./api-integration.md)).
 
@@ -5692,7 +5694,11 @@ string[]` (its default first) and, where it writes them, `gifFrameSize` (512),
 
 `ModelSummary` also types `defaultDuration` (the length an unset `duration`
 renders and is charged at), `autoDuration` (`duration: -1` lets the model
-pick the length) and `referenceTaskTypes` (the values `referenceTaskType`
+pick the length), `referenceRunDurationSec` (the one length a run that carries
+reference pictures renders at, whatever `duration` it names: `8` on
+`veo3_lite`, absent elsewhere), `referenceRunIgnoresLoneEndFrame` (`true` when
+an end frame sent beside reference pictures with no start frame is not used:
+`veo3_lite`) and `referenceTaskTypes` (the values `referenceTaskType`
 takes on that model: `["reference", "edit", "extend"]` on `seedance-2-5`,
 absent elsewhere).
 

@@ -9,10 +9,12 @@ import { hasCredits } from "@/lib/edition"
 import { getUserEarnings } from "@/lib/api"
 import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { queryKeys } from "@/lib/query-keys"
+import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
 import { invalidateBalance } from "@/ee/lib/invalidate-balance"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
 import { useUserSettings } from "@/hooks/queries/use-user-settings-queries"
 import {
+  useBillingPlans,
   useSubscription,
   useTransactions,
   useStorageProfile,
@@ -118,6 +120,9 @@ export default function BillingPage() {
   const { data: subscription, isLoading: subLoading } = useSubscription(user?.id)
   const { data: transactions = [], isLoading: txLoading } = useTransactions(user?.id)
   const { data: storage } = useStorageProfile(user?.id)
+  // What the payments were in: the currency this deployment sells in. One that sells nothing to its users has only the platform's dollars.
+  const { data: salePlans } = useBillingPlans()
+  const paidIn = surfaceBillingSelfServe() ? salePlans?.topUpRange.currency : "USD"
   const manageMutation = useManageSubscriptionMutation()
 
   // Handle success redirect from Stripe checkout
@@ -229,7 +234,7 @@ export default function BillingPage() {
 
         <ConnectedInstances />
 
-        <CreditActivity transactions={transactions} loading={txLoading} />
+        <CreditActivity transactions={transactions} currency={paidIn} loading={txLoading} />
 
         {/* Legal links (preserved) */}
         <div className="mt-8 flex items-center justify-center gap-4 text-xs text-muted-foreground">

@@ -289,9 +289,13 @@ function generatedLength(node: OutputLengthNode, inputs: readonly OutputWireInpu
       })
     : undefined
   const open = ctx?.openFields
+  // The pictures wired as references, known to both readings: a model that renders a reference run at one length renders it.
+  const referenceImageCount = inputs.filter((i) => referenceModalityForHandle(i.handle) === "image").length
   const sec = generatedVideoRenderedSec(
     node,
-    ctx?.measured ? { runDefaultDuration: true, referenceClipSecs: clips, openDuration: open?.has("duration"), openProvider: open?.has("provider") } : {},
+    ctx?.measured
+      ? { runDefaultDuration: true, referenceClipSecs: clips, openDuration: open?.has("duration"), openProvider: open?.has("provider"), referenceImageCount }
+      : { referenceImageCount },
   )
   return sec === undefined ? "unknown" : fixed(sec)
 }

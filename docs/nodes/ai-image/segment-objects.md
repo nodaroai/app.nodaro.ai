@@ -54,7 +54,11 @@ When the model returns exactly one cutout per name, the cutouts after the first 
 
 ### In a published app
 
-An app built on a workflow with this node cuts out the objects the creator named on the node. It can let its users pick the **Resolution** (`1K`, `2K`, `4K` or `8K`) and the **Placement** (`original` or `centered`); anything else is refused before the run starts.
+An app built on a workflow with this node cuts out the objects the creator named on the node. In the app builder it can let its users pick the **Resolution** (`1K`, `2K`, `4K` or `8K`) and the **Placement** (`original` or `centered`); a run that sets either to any other value is refused before it starts.
+
+An app set up through the API can also expose the object names (`objects`). A run that sends a list of names cuts those instead of the creator's: it is checked like any run of the node (1 to 6 names, none empty or longer than 200 characters) and charged for the names it sends, one cutout per name. A run that sends anything but a list has no names, so it is refused unless a marked image is wired, which then says what to cut.
+
+The app's listed price counts the names the creator saved, for this node and for every step wired to **Objects** on an Each wire. The names are the setting that decides the count: when the app's user can type them (exposed as above), the app's "up to" price counts the most a run can make, 6 cutouts on this node and 6 runs of each such step. A user who types only another setting (the extra instructions) changes neither figure.
 
 ## Credit Cost
 

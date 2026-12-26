@@ -109,6 +109,32 @@ for it. Unlike a request the route declines, it is not refused (decided
 2026-12-19). HappyWan's edit, where its switch is off here, is handled the
 same way.
 
+## The price of an extend, asked before it runs
+
+Where a model's price follows the alternate route, an Extend Video run is held
+at the route's price of that run, which depends on the seconds added and on
+the exact length of the source's last seconds. `GET /v1/credits/model-cost`
+and `POST /v1/credits/model-costs` answer it two ways (decided 2026-12-25; see
+[the API guide](../api-integration.md#model-catalog)):
+
+- `<provider>:<resolution>:sent-<S>s:added-<A>s` names those seconds and is
+  answered with the figure that run is held at. A run with its sound turned
+  off adds `:silent` at the end, and is answered as that run is decided: the
+  route's price where the route takes it, the default price where the route
+  serves the model only with sound and the run goes to the default provider,
+  and refused where the run would be refused;
+- `<row>:<N>u` names only the run's units and is answered with the route's row
+  × the units: at or above the hold, except that rounding can leave it under
+  the hold by less than one step of the route's price rounding.
+
+Both, and the row's own identifier, are decided under the Extend Video
+service's own routing, as the run is, and the route's row carries the price
+correction of the model's extend runs. With the model routed and no route
+available to take the run, the run is refused and holds nothing: the row and
+both identifiers are refused too, never answered at the default price.
+
+The Run button's quote and a workflow estimate already price the run itself.
+
 ## Extend Video runs that stay on the default provider
 
 The alternate route takes an **Extend Video** run only for a model whose

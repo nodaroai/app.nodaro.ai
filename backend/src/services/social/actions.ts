@@ -25,5 +25,8 @@ export const MEDIA_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
  */
 export const PHOTO_URL_ACTIONS: ReadonlySet<string> = new Set(["post-image", "send-photo"])
 
+/** Actions whose `mediaUrl` is a picture or a video: fitted the same way when its name ends like a still picture's. */
+export const MIXED_URL_ACTIONS: ReadonlySet<string> = new Set(["post-tweet"])
+
 /** Actions that post their `mediaItems`: each `"photo"` item is fitted the same way. */
 export const PHOTO_ITEM_ACTIONS: ReadonlySet<string> = new Set(["post-carousel", "send-media-group"])

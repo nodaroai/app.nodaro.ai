@@ -320,11 +320,14 @@ describe("money", () => {
     expect(yearly).toMatchObject({ amount: 100, currency: "USD", perMonth: 8.33 })
   })
 
-  it("does not divide a zero-decimal currency's amount", async () => {
+  it("a price in another currency than the one sold in is unavailable, and says so in the log", async () => {
+    const { warn } = quiet()
     const [id, first] = PLANS[0]!
-    h.retrieve.mockImplementation(priceAt({ [first.monthly]: { currency: "jpy", unit_amount: 1500 } }))
-    const monthly = planOf((await getPlans()).json(), id).prices!.monthly!
-    expect(monthly).toMatchObject({ amount: 1500, currency: "JPY" })
+    h.retrieve.mockImplementation(priceAt({ [first.monthly]: { currency: "ils", unit_amount: 7000 } }))
+    const plan = planOf((await getPlans()).json(), id)
+    expect(plan.prices!.monthly).toBeNull()
+    expect(plan.prices!.yearly).not.toBeNull()
+    expect(warn.mock.calls.flat().join(" ")).toContain("is in ILS, and this deployment sells in USD")
   })
 
   it("a price Stripe holds no fixed amount for is null (unavailable), never 0", async () => {

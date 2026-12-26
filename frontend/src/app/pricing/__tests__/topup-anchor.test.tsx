@@ -17,6 +17,7 @@ vi.mock("@/ee/hooks/queries/use-billing-queries", async () => {
   const { ANSWERED } = await import("./pricing-page.fixture")
   return {
     useSubscription: () => ({ data: undefined, isLoading: false }),
+    useFirstMonthEligible: () => ({ data: undefined }),
     useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
     useBillingPlans: () => ({ data: undefined, isPending: plans.pending }),
     // The page's figures load with the plans: their cards take their room once both are in.

@@ -5,6 +5,7 @@ For a hosted deployment where one account pays for everyone (`billing.payerAccou
 ## 1. Prepare Stripe
 
 1. Create the products and prices: Starter, Pro and Business as sold, and Basic and Standard too, which the catalogue needs (their prices may be inactive). Create the prices with the tax behaviour "exclusive" or unspecified, never "inclusive". Then the three credit packs, and a coupon for each plan with a first-month price.
+   To sell in a currency other than the dollar, create every price and coupon in it. The catalogue then names the currency and what each pack costs, `"currency": "ils", "packs": [{ "amount": 93, "credits": 8000 }, …]`: the same packs in the same order, each larger one no dearer per credit. A deployment sells in one currency, and customers always pay the amount shown; Stripe converts what it pays out to your account, so leave room for the exchange rate and its fee. Turn off Adaptive Pricing in Stripe's settings, or its payment page may offer some visitors another currency.
 2. If tax is added to the prices, create one tax rate: **exclusive**, with the percentage and a name such as `VAT`.
 3. Add a webhook endpoint at `https://<the deployment's host>/v1/billing/stripe-webhook` with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded` and `charge.dispute.funds_withdrawn`.
 4. Configure the customer portal. Leave plan switching off in it: the app changes plans itself.
@@ -24,14 +25,16 @@ Change these together, then restart every service:
 | Setting | Value |
 |---|---|
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PUBLISHABLE_KEY` | the deployment's own Stripe account |
-| `STRIPE_CATALOG` (live) or `STRIPE_TEST_CATALOG` (test mode) | its price ids |
+| `STRIPE_CATALOG` (live) or `STRIPE_TEST_CATALOG` (test mode) | its price ids, and its currency with the packs' amounts if it is not the dollar |
 | `STRIPE_TAX_RATE` | its tax rate, if tax is added |
 | `DEPLOYMENT_WALLET_URL`, `DEPLOYMENT_WALLET_TOKEN`, `DEPLOYMENT_WALLET_SSO_PROVIDER` | removed, all three |
 | `billing.payerAccount`, `billing.defaultAllowanceUnits`, `billing.allowances` in `NODARO_SURFACE_PROFILE` | removed |
 | `billing.selfServe` | `true` |
+| `billing.publicPricing` | `true`, if the pricing page should open without signing in |
 | `billing.unitLabel`, `billing.unitLabels`, `billing.unitRate`, `billing.unitDecimals` | removed, so every screen and the payment page count in credits |
 | `nav.hide` | without `pricing` |
 | `brand.legalLinks` | the deployment's terms, privacy and refund pages |
+| `brand.contactEmail` | the address the pricing page tells people to write to |
 
 See [Deployment](./deployment.md) for each one.
 
@@ -48,6 +51,9 @@ Then, right after the restart, **clear the old Stripe customers**: remove the ro
 - The free plan's storage limit applies. A user above it cannot generate until they free space or take a plan.
 - The usage page starts from the switch. Earlier use was charged to the payer and stays on the payer's account.
 - The payer account keeps the credits it bought as an ordinary account (its plan's credits end with the plan), and loses the payer's protection: an administrator may block or delete it like any other.
+
+- In another currency, payments, receipts and the monthly statement are in it. The admin's profit and revenue reports read amounts as dollars, and the weekly numbers count dollar payments only, so do not rely on them there.
+- One deployment keeps one currency: past payments are shown in the one it sells in now. Do not change it after the first sale.
 
 ## 5. Check
 

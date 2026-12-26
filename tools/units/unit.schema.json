@@ -226,6 +226,13 @@
                 "minimum": 1,
                 "description": "Only with list, and required with listRule: the most items one run can make on this output — what the run itself accepts (the most objects a run takes, the most layers). The rule's count is never quoted above it."
               },
+              "listReads": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Only with listRule, and required with it: the node's settings (data keys) the rule reads to decide the count, the model field included when the rule branches on it. A published app whose user types one of them freely lists its \"up to\" at listLimit (decided 2026-12-25); a guard test holds the list to what the rule reads."
+              },
               "alignedWith": {
                 "type": "string",
                 "description": "Only on a JSON (look) output: the id of a list output of this unit whose items its entries line up with, one for one. After a run once per upstream item both hand on every row's, row by row, and each entry carries its row (`row`, 0-based)."

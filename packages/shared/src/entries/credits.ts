@@ -32,6 +32,7 @@ export {
   seedanceExtendRateCreditId,
   seedanceExtendFullWindowCreditId,
   seedanceExtendSourceCreditId,
+  seedanceExtendRunCreditId,
   pixverseExtendCreditId,
   pixverseExtendQuality,
   catalogExtendCreditId,
@@ -85,6 +86,7 @@ export {
   seedanceExtendSourceRefused,
   seedanceExtendSourceSec,
   seedanceExtendSentSec,
+  seedanceExtendMeasuredSentSec,
   seedanceExtendUnits,
   type SentPricedSeedanceExtendProvider,
 } from "../seedance-extend-rate.js"
@@ -93,6 +95,11 @@ export {
   parseGeminiOmniExtendQuoteCreditId,
   type GeminiOmniExtendQuoteCreditIdParts,
 } from "../gemini-omni-extend-quote.js"
+export {
+  extendRunQuoteCreditIdOf,
+  parseExtendRunQuoteCreditId,
+  type ExtendRunQuoteCreditIdParts,
+} from "../extend-run-quote.js"
 export * from "../credit-estimators/index.js"
 export {
   resolveTopazUpscale,
