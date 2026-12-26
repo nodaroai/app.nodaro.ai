@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { buildPayload, buildNodeRefMap, expandWiredLocationRefs, expandWiredObjectCreatureRefs } from "../payload-builder.js"
 import type { SimpleNode, SimpleEdge, ResolvedInputs, NodeExecutionState } from "../types.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../../test/house-models.js"
-import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS, videoRunDurationSec, videoRunReferenceInputsOf, videoRunSendsAsReferences } from "@nodaro/shared/models"
 import { sunoMashupCreditId } from "@nodaro/shared/credits"
 import { setLlmMeteredSchemaReadyForTesting } from "../../../lib/llm-metered-schema-gate.js"
 import sunoSeparateSourceCases from "../../../../../packages/render-rules/fixtures/suno-separate-source.cases.json"
@@ -182,6 +182,24 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, inputs)
       expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
       expect(result.payload.referenceImageUrls).toEqual(["https://ref.png"])
+    })
+
+    // The shared rule every length-counting reader takes (`videoRunSendsAsReferences`)
+    // reads pictures with no mode as a reference run. That holds because the
+    // builder declares the mode on every VEO payload with references: the runner
+    // given the bare shape would send the asked length. Pinned here, where it holds.
+    it.each([
+      ["image-to-video", { referenceImageUrls: ["https://ref.png"] }],
+      ["image-to-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }],
+      ["generate-video", { referenceImageUrls: ["https://ref.png"] }],
+      ["generate-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }],
+    ] as Array<[string, ResolvedInputs]>)("veo %s payload with references is the reference run the shared rule reads (%j)", (type, inputs) => {
+      const result = buildPayload(node("n1", type, { provider: "veo3_lite", duration: 4 }), jobId, inputs)
+      expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
+      const lane = result.jobName === "text-to-video" ? "text-to-video" : "image-to-video"
+      const run = videoRunReferenceInputsOf(result.payload as Record<string, unknown>, lane)
+      expect(videoRunSendsAsReferences(run)).toBe(true)
+      expect(videoRunDurationSec("veo3_lite", 4, run)).toBe(8)
     })
 
     // Regression guard: the explicit veoMode="reference" path must keep

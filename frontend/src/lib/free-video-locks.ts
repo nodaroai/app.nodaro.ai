@@ -7,6 +7,7 @@ import {
   type FreeVideoLock,
   type FreeVideoModelLockOptions,
 } from "@nodaro/render-rules"
+import type { VideoRunReferenceInputs } from "@nodaro/shared/models"
 import { tx } from "@/lib/i18n"
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
@@ -84,10 +85,19 @@ export function lockedVideoModel(limits: FreeVideoLimits | null, provider: strin
 export const EXTEND_VIDEO_ROW_LOCK: FreeVideoModelLockOptions | undefined =
   nodeModelLevers("extend-video").find((lever) => lever.field === "provider")?.lockAs
 
-/** Why a DURATION option of this model is locked, or null. */
-export function lockedVideoDuration(limits: FreeVideoLimits | null, provider: string | undefined, duration: number | string | undefined): string | null {
+/**
+ * Why a DURATION option of this model is locked, or null. `referenceRun`: what
+ * the node sends as references; a model that renders a reference run at one
+ * length is judged on that length, as the server judges the run.
+ */
+export function lockedVideoDuration(
+  limits: FreeVideoLimits | null,
+  provider: string | undefined,
+  duration: number | string | undefined,
+  referenceRun?: VideoRunReferenceInputs,
+): string | null {
   if (!limits || !provider || duration === undefined || duration === "") return null
-  const lock = freeVideoDurationLock(catalogId(provider), duration, limits)
+  const lock = freeVideoDurationLock(catalogId(provider), duration, limits, referenceRun)
   return lock ? freeVideoLockText(lock) : null
 }
 

@@ -1632,6 +1632,7 @@ export const ko: ChromeDict = {
   "vidcfg.freeLockSize": "무료 크레딧: 표준 크기만",
   "vidcfg.thisProvider": "이 공급자",
   "vidcfg.providerProducesNSecondVideos": "{provider}에서는 약 {n}초 길이의 동영상이 생성됩니다.",
+  "vidcfg.referenceRunLengthNote": "레퍼런스 이미지를 사용하면 이 모델은 설정한 길이와 관계없이 {n}초로 생성하며, 가격은 같습니다.",
   "vidcfg.connectEndFrameNote": "시작 프레임에서 종료 프레임으로 이어지는 동영상을 생성하려면 이미지 노드를 “종료 프레임” 커넥터에 연결하세요.",
   "vidcfg.frameFit": "프레임 맞춤",
   "vidcfg.frameFitResolution": "출력 크기에 맞춤",

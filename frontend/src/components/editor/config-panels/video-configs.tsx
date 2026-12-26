@@ -65,8 +65,8 @@ import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider } from "@nodaro/shared/models"
-import { gvpAnchorChoicesFor, seedanceFinalizeResolutionOfNode } from "@nodaro/render-rules"
+import { isVeoProvider, videoReferenceRunLengthSec, type VideoRunReferenceInputs, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider } from "@nodaro/shared/models"
+import { gvpAnchorChoicesFor, nodeReferenceRun, seedanceFinalizeResolutionOfNode } from "@nodaro/render-rules"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -473,6 +473,28 @@ function StartFrameOnlyResolutionNote({ provider, data, hasEndFrame, inBetweenFr
   )
 }
 
+/**
+ * The note under the length of a model that renders a reference run at one
+ * length only (the catalog's `referenceRunDurationSec`, VEO 3.1 Lite: 8 s),
+ * shown while the node is set up as such a run at another length: the length
+ * it renders. `run` is what the node sends as references (`nodeReferenceRun`),
+ * the reading the server's own rules take. The saved length is kept.
+ */
+function ReferenceRunLengthNote({ provider, duration, run }: {
+  provider: string | undefined
+  duration: unknown
+  run: VideoRunReferenceInputs
+}) {
+  const t = useT()
+  const seconds = videoReferenceRunLengthSec(provider, run)
+  if (seconds === undefined || typeof duration !== "number" || duration <= 0 || duration === seconds) return null
+  return (
+    <p role="status" className="px-1 text-[11px] leading-snug text-muted-foreground">
+      {t("vidcfg.referenceRunLengthNote", { n: seconds })}
+    </p>
+  )
+}
+
 /** Every handle id that carries a reference (image, video or audio) into an
  * image-to-video run: the ids the input resolver reads as references. */
 const MAGI_2_I2V_REFERENCE_HANDLES: ReadonlySet<string> = new Set([
@@ -523,7 +545,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
   // menu, or greyed when the node still holds it; then the free-credit limits.
   const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "image-to-video", data: { ...data, provider: data.provider || "seedance-2-fast" } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, (data.provider || "seedance-2-fast"), r)
-  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "image-to-video", data: { ...data, provider: data.provider || "seedance-2-fast" } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, (data.provider || "seedance-2-fast"), d)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "image-to-video", data: { ...data, provider: data.provider || "seedance-2-fast" } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, (data.provider || "seedance-2-fast"), d, referenceRun)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -669,6 +691,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
+  const referenceRun = nodeReferenceRun("image-to-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video")
   // Sources wired specifically into the `references` handle. Pre-filtered here
   // so `<ConnectedMediaList>` only sees (and reorders) the reference-image
   // connections — start/end frame edges live in their own pre-existing media
@@ -1039,6 +1063,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           {t("vidcfg.providerProducesNSecondVideos", { provider: data.provider || t("vidcfg.thisProvider"), n: allowedDurations[0] })}
         </p>
       )}
+      <ReferenceRunLengthNote provider={currentI2VProvider} duration={data.duration} run={referenceRun} />
       {/* Start/end frame handling — only while a frame is wired, and not in
           VEO reference mode, where the wired images are references, not
           frames. Sits with duration / end frame: the run-shape levers. */}
@@ -2748,7 +2773,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
   // menu, or greyed when the node still holds it; then the free-credit limits.
   const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, currentProvider, r)
-  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d, referenceRun)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -2843,6 +2868,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
+  const referenceRun = nodeReferenceRun("text-to-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "text-to-video")
   // Same filter as `connectedRefImages` above but kept as the original
   // SourceNodeInfo shape — passed straight into `<ConnectedMediaList>` for
   // drag-to-reorder. Without explicit ordering, the positional Image-N
@@ -2989,6 +3016,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           {t("vidcfg.providerProducesNSecondVideos", { provider: data.provider || t("vidcfg.thisProvider"), n: allowedDurations[0] })}
         </p>
       )}
+      <ReferenceRunLengthNote provider={currentProvider} duration={data.duration} run={referenceRun} />
       {(isVeoProvider(data.provider)) && (
         <>
           {(() => {
@@ -3379,7 +3407,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
   // menu, or greyed when the node still holds it; then the free-credit limits.
   const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, currentProvider, r)
-  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d, referenceRun)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -3555,6 +3583,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
+  const referenceRun = nodeReferenceRun("generate-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video")
 
   // Sources wired specifically into the `imageReferences` handle. Pre-filtered
   // here so `<ConnectedMediaList>` only sees (and reorders) the reference-image
@@ -4137,6 +4167,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           {t("vidcfg.providerProducesNSecondVideos", { provider: currentProvider || t("vidcfg.thisProvider"), n: allowedDurations[0] })}
         </p>
       )}
+      <ReferenceRunLengthNote provider={currentProvider} duration={clipKept?.duration ?? data.duration} run={referenceRun} />
       {/* Start/end frame handling — twin of the ImageToVideoConfigImpl mount. */}
       <FrameFitFields
         provider={currentProvider}

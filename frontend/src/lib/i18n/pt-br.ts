@@ -1632,6 +1632,7 @@ export const ptBR: ChromeDict = {
   "vidcfg.freeLockSize": "Créditos grátis: só tamanho padrão",
   "vidcfg.thisProvider": "Este provedor",
   "vidcfg.providerProducesNSecondVideos": "{provider} gera vídeos de ~{n} segundos.",
+  "vidcfg.referenceRunLengthNote": "Com imagens de referência, este modelo gera {n} segundos, seja qual for a duração definida, pelo mesmo preço.",
   "vidcfg.connectEndFrameNote": "Conecte um nó de imagem ao conector “Quadro final” para gerar o vídeo do quadro inicial ao final.",
   "vidcfg.frameFit": "Ajuste dos quadros",
   "vidcfg.frameFitResolution": "Igualar ao tamanho de saída",

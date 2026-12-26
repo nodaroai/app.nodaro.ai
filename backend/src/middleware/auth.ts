@@ -48,7 +48,7 @@ declare module "fastify" {
      *  their body's own `provider`/`duration`/`resolution`. `extend`: the run
      *  extends a video (Extend Video), refused as an extension whatever model
      *  its provider names. */
-    freeVideoRequest?: { provider: string; duration?: number | string | null; resolution?: string | null; videoSize?: string | null; extend?: boolean; audioDriven?: boolean }
+    freeVideoRequest?: { provider: string; duration?: number | string | null; resolution?: string | null; videoSize?: string | null; extend?: boolean; audioDriven?: boolean; referenceRun?: import("@nodaro/shared/models").VideoRunReferenceInputs }
     /** RAW per-reference-video ffprobe durations (seconds), in request order,
      *  set by the video routes' `validateRefVideoDurationPreHandler` BEFORE
      *  creditGuard runs. A FAILED probe is carried as `NaN`, never dropped:

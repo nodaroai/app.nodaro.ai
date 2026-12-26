@@ -5694,7 +5694,11 @@ string[]` (its default first) and, where it writes them, `gifFrameSize` (512),
 
 `ModelSummary` also types `defaultDuration` (the length an unset `duration`
 renders and is charged at), `autoDuration` (`duration: -1` lets the model
-pick the length) and `referenceTaskTypes` (the values `referenceTaskType`
+pick the length), `referenceRunDurationSec` (the one length a run that carries
+reference pictures renders at, whatever `duration` it names: `8` on
+`veo3_lite`, absent elsewhere), `referenceRunIgnoresLoneEndFrame` (`true` when
+an end frame sent beside reference pictures with no start frame is not used:
+`veo3_lite`) and `referenceTaskTypes` (the values `referenceTaskType`
 takes on that model: `["reference", "edit", "extend"]` on `seedance-2-5`,
 absent elsewhere).
 

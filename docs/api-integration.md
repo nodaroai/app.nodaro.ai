@@ -1357,6 +1357,33 @@ offer is moved to the nearest length it does (a tie goes to the shorter one) and
 reported in `adjustments`: a 7 s request on Kling renders and bills 5 s, a 7 s
 request on an LTX 2.3 model renders and bills 6 s.
 
+**A run with reference pictures can render at one fixed length.** A model that
+serves such a run at one length only lists it as `referenceRunDurationSec` in
+`GET /v1/models` (VEO 3.1 Lite: `8`; absent on every other model): a request
+that carries at least one reference picture is sent, and renders, at that
+length whatever `duration` it names, at the price of the requested length (the
+field is declared only on a model whose price does not depend on the length).
+A request with no reference pictures renders the length it names. Every rule
+that counts a run's seconds counts the length delivered: the Loop Trim add-on,
+the free-credit length limit (such a run is refused with `free_video_limit`
+while the limit is shorter than that length, before anything is held) and the
+length a later workflow step is estimated on.
+
+A request is sent as a reference run when, on `POST /v1/text-to-video`, it
+sends at least one reference picture; on `POST /v1/generate-video`, when it
+declares `generationType: "REFERENCE_2_VIDEO"` (its frames are then sent as
+references even with no picture), or sends at least one reference picture
+beside a start frame, or alone with no other `generationType`. The exported
+readers in [`@nodaro/shared/models`](https://www.npmjs.com/package/@nodaro/shared)
+answer the same from the bundled catalog: `videoReferenceRunDurationSec(provider)`
+(the model's length), `videoRunReferenceInputsOf(body, lane)` (what a request
+body sends: its `referenceImageUrls`, `generationType` and `imageUrl`; pictures
+attached through `connectedReferences` count once they are in
+`referenceImageUrls`, where the server puts them),
+`videoReferenceRunLengthSec(provider, inputs)` (the fixed length, or
+`undefined`) and `videoRunDurationSec(provider, duration, inputs)` (the length
+the run renders).
+
 `duration: -1` means **Auto** on the models that support it (the Seedance 2
 family and HappyWan — `autoDuration: true` in `GET /v1/models`): the model picks the clip
 length, which is the source clip's length when it edits a reference video. An
@@ -4458,7 +4485,11 @@ orchestrator already use):
   `videoProviderFoldsLoneEndFrame(provider)` in
   [`@nodaro/shared`](https://www.npmjs.com/package/@nodaro/shared) — the same
   one this route reads, so a client can gate its own UI on it instead of
-  hand-mirroring the family list.
+  hand-mirroring the family list. On a model that lists
+  `referenceRunIgnoresLoneEndFrame: true` in `GET /v1/models` (VEO 3.1 Lite),
+  an end frame sent beside reference pictures with no start frame is not used:
+  the pictures alone are sent, and the run is otherwise unchanged
+  (`videoReferenceRunIgnoresLoneEndFrame(provider)` in `@nodaro/shared/models`).
 - **`image_required` vs `validation_error` on a missing start frame.** When
   `POST /v1/generate-video` gets no `imageUrl`, no `REFERENCE_2_VIDEO`
   `generationType` and no reference kind the provider can carry, the response

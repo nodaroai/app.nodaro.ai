@@ -10,6 +10,7 @@ import {
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countRefModalityEdges } from "@nodaro/shared/workflow"
+import { nodeReferenceRun } from "@nodaro/render-rules"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
 import { withPickedChoice } from "@/lib/retired-choices"
@@ -84,6 +85,10 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // stored values are kept), and its free-credit lock is judged by its shortest audio-driven clip.
   const audioRefCount = useWorkflowStore((s) => countRefModalityEdges(s.edges ?? [], nodeId, "audio"))
   const drivingAudio = isDrivingAudioRun(currentProvider, audioRefCount)
+  // Pictures wired as references (a primitive): a model that renders a reference run at one length is
+  // locked on that length for an account on free credits, as the config panel and the server judge it.
+  const imageRefCount = useWorkflowStore((s) => countRefModalityEdges(s.edges ?? [], nodeId, "image"))
+  const referenceRun = useMemo(() => nodeReferenceRun("generate-video", data as Record<string, unknown>, imageRefCount, "image-to-video"), [data, imageRefCount])
   // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of each
   // lever, except the value the node holds: kept (shown as unavailable), never moved — only where the
   // run is judged on that setting (a declared edit or a voiced run is judged by its mode alone).
@@ -135,14 +140,14 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
       : undefined
     const lengths = getDurationsForVideoModel(currentProvider).filter((o) => !offered || offered.includes(o.value))
     const listed = offeredRouteOptions("generate-video", routeData, "duration", lengths, data.duration)
-      .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoDuration(freeVideoLimits, currentProvider, o.value) }))
+      .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoDuration(freeVideoLimits, currentProvider, o.value, referenceRun) }))
     // An edit's own length (Auto) where the menu lists none (Seedance 2.6
     // Flash takes Auto on an edit alone): added so the fixed lever names it.
     const kept = clipKept?.duration
     if (kept === undefined || listed.some((o) => o.value === kept)) return listed
     return [...listed, { value: kept, label: isAutoVideoDuration(kept) ? tx("vidcfg.durationAuto") : `${kept}s`, locked: null }]
     // `availability`: the version the hidden choices are read through.
-  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability, clipKept?.duration])
+  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability, clipKept?.duration, referenceRun])
   // What is wired beside the start frame (primitives, so the strip re-renders
   // only when they change): a tier that takes a start frame only (Grok Imagine
   // Video 1.5 at 1080p) is offered only while nothing else would be sent.
@@ -235,7 +240,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   }
   const handleDurationChange = (value: string) => {
     const n = parseInt(value, 10)
-    if (lockedVideoDuration(freeVideoLimits, currentProvider, n)) return
+    if (lockedVideoDuration(freeVideoLimits, currentProvider, n, referenceRun)) return
     if (Number.isFinite(n)) {
       updateNodeData(nodeId, { duration: n })
     }

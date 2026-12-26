@@ -181,7 +181,10 @@ Until an account buys anything, its video runs within these limits:
   Lite, 1080p on MAGI-2, its only resolution). A model whose shortest clip is longer than 4 seconds is not
   available, and an "Auto" length is not accepted. Name the resolution: a
   request that leaves it out is refused, because the model would render its
-  own default.
+  own default. A run is judged on the length it delivers: VEO 3.1 Lite renders
+  a run with reference images at 8 seconds whatever length is set, so with
+  reference images it needs paid credits (its length options are locked while
+  they are wired); without them a 4 second clip runs as before.
 - **Video Remake is not limited.** A Video Remake run (either engine, a
   preview or the whole clip), a draft's Full Quality and a trend run work on
   free credits like on any account: the limits above are not applied to the

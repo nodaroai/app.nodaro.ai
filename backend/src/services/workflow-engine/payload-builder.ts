@@ -4294,6 +4294,9 @@ function buildPayloadOf(
           // refs-present arm, refs attached to a VEO i2v node were silently
           // dropped). Non-VEO providers ignore generationType. Mirrors the
           // canvas-run path in execute-node.ts.
+          // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
+          // reads pictures with no mode as a reference run BECAUSE of this
+          // arm: the lengths counted for the run depend on it. Change the two together.
           generationType:
             isVeoProvider(provider) && (data.veoMode === "reference" || (i2vReferenceImageUrls?.length ?? 0) > 0)
               ? "REFERENCE_2_VIDEO"
@@ -4734,6 +4737,10 @@ function buildPayloadOf(
 
       // VEO-specific generationType hint — derived from the wiring shape so
       // the worker doesn't have to inspect the resolved inputs itself.
+      // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
+      // reads pictures with no start frame as a reference run BECAUSE of the
+      // references arm below: the lengths counted for the run depend on it.
+      // Change the two together.
       let generationType: "TEXT_2_VIDEO" | "FIRST_AND_LAST_FRAMES_2_VIDEO" | "REFERENCE_2_VIDEO" | undefined
       if (!hasStart && !hasImageRef && !hasVideoRef) generationType = "TEXT_2_VIDEO"
       else if (hasStart && !!endFrameUrl) generationType = "FIRST_AND_LAST_FRAMES_2_VIDEO"

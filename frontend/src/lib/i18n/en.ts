@@ -1699,6 +1699,7 @@ export const en = {
   "vidcfg.freeLockSize": "Free credits: standard size only",
   "vidcfg.thisProvider": "This provider",
   "vidcfg.providerProducesNSecondVideos": "{provider} produces ~{n} second videos.",
+  "vidcfg.referenceRunLengthNote": "With reference images this model renders {n} seconds, whatever length is set, at the same price.",
   "vidcfg.connectEndFrameNote": "Connect an image node to the \"End Frame\" handle for start-to-end frame video generation.",
   // Start/end frame handling (frame-fit-fields.tsx)
   "vidcfg.frameFit": "Frame fit",

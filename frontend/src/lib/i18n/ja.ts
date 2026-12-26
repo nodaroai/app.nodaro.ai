@@ -1736,6 +1736,7 @@ export const ja: ChromeDict = {
   "vidcfg.freeLockSize": "無料クレジット：標準サイズのみ",
   "vidcfg.thisProvider": "このプロバイダー",
   "vidcfg.providerProducesNSecondVideos": "{provider}：生成される動画は約 {n} 秒です。",
+  "vidcfg.referenceRunLengthNote": "リファレンス画像を使う場合、このモデルは設定した長さにかかわらず {n} 秒で生成します（料金は同じです）。",
   "vidcfg.connectEndFrameNote": "開始フレームから終了フレームまでの動画を生成するには、画像ノードを「終了フレーム」コネクタに接続してください。",
   "vidcfg.frameFit": "フレームの調整",
   "vidcfg.frameFitResolution": "出力サイズに合わせる",

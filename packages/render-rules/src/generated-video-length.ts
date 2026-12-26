@@ -25,6 +25,9 @@
  *   wired clips' lengths; the listing, which cannot see the wires, reads the
  *   node both ways — undeclared, and declared with one clip of the longest
  *   length the model accepts — and keeps the longer.
+ * - A run sent as a reference run on a model that renders such a run at one
+ *   length (catalog `referenceRunDurationSec`, VEO 3.1 Lite: 8 s): that length,
+ *   whatever the node's duration ({@link nodeReferenceRun}).
  *
  * Pure and environment-free: the deployment's Generate Video Pro cap is passed
  * in by the caller (the server reads its env, the editor its fallback).
@@ -45,6 +48,9 @@ import {
   segmentDurationsFor,
   supportsAutoVideoDuration,
   refVideoRunRendersRequestedLength,
+  videoReferenceRunLengthSec,
+  VIDEO_REFERENCE_GENERATION_TYPE,
+  type VideoRunReferenceInputs,
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   type TailExtendProvider,
 } from "@nodaro/shared/models"
@@ -100,6 +106,36 @@ export interface GeneratedVideoLengthOptions {
    * run (`settingsProviderModels`), the longest of them; none listed: unknown.
    */
   readonly openProvider?: boolean
+  /**
+   * How many pictures are wired into its reference-image handles. With them
+   * (or with the node's own reference mode, {@link nodeReferenceRun}), a model
+   * that renders a reference run at one length whatever length is set (catalog
+   * `referenceRunDurationSec`, VEO 3.1 Lite: 8 s) renders that length. Absent:
+   * the wires are not known, and the node is read on its settings alone.
+   */
+  readonly referenceImageCount?: number
+}
+
+/**
+ * What a generation node sends as references, as its workflow run decides it
+ * (backend payload-builder.ts, the three video cases): the pictures wired into
+ * its reference-image handles, the references kept on the node itself
+ * (`extraRefs`), and, on an Image to Video node, its own reference mode
+ * (`veoMode: "reference"`: its frames are then sent as references). Generate
+ * Video and Text to Video have no such mode: only their pictures count.
+ */
+export function nodeReferenceRun(
+  type: string,
+  data: Readonly<Record<string, unknown>>,
+  wiredReferenceImages: number,
+  lane: "image-to-video" | "text-to-video",
+): VideoRunReferenceInputs {
+  const kept = Array.isArray(data.extraRefs) ? data.extraRefs.length : 0
+  return {
+    lane,
+    referenceImageCount: wiredReferenceImages + kept,
+    ...(type === "image-to-video" && data.veoMode === "reference" ? { generationType: VIDEO_REFERENCE_GENERATION_TYPE } : {}),
+  }
 }
 
 /** The longest clip a model renders (its catalog durations; Auto is one of them); `undefined` when it declares none. */
@@ -139,12 +175,14 @@ export function generatedVideoRenderedSec(
       ? named.flatMap((p) => [resolveVideoProviderForMode(p, "image-to-video"), resolveVideoProviderForMode(p, "text-to-video")])
       : named
   if (providers.length === 0) return undefined
+  // A reference run on a model that renders it at one length: that length, whatever is set or left open.
+  const referenceRun = nodeReferenceRun(type, data, options.referenceImageCount ?? 0, type === "text-to-video" ? "text-to-video" : "image-to-video")
   const clips = options.referenceClipSecs ?? []
   /** One provider's clip, with the reference clips `wired` (their lengths; `undefined` where not known): its task type as the run resolves it. */
   const lengthOf = (p: string, wired: ReadonlyArray<number | undefined>): number | undefined => {
     const run = wired.length === 0 ? undefined : seedanceTaskTypeAsRun({ provider: p, duration: data.duration as number | string | undefined, data, referenceVideoSec: wired })
     const runData = run === undefined || run.duration === data.duration ? data : { ...data, duration: run.duration }
-    const rendered = options.openDuration ? longestModelClipSec(p) : videoProviderRenderedSec(p, runData)
+    const rendered = videoReferenceRunLengthSec(p, referenceRun) ?? (options.openDuration ? longestModelClipSec(p) : videoProviderRenderedSec(p, runData))
     if (rendered === undefined) return undefined
     // An open duration may turn out to be anything, so the edit rule's general branch (the longest of all) bounds it.
     return wired.length === 0 ? rendered : referenceClipOutputSec(p, rendered, options.openDuration ? undefined : runData.duration, wired, run?.taskType)

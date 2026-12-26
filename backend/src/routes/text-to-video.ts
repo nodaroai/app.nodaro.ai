@@ -37,7 +37,7 @@ import { userDirectionNotSupported } from "../lib/user-direction.js"
 import { characterReferencesSchema } from "../lib/character-reference-schema.js"
 import { applyPromptPoliciesToCharacterReferences } from "../lib/character-reference-policy.js"
 import { subjectSchema } from "../lib/subject-schema.js"
-import { assembleVideoConnectedReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
+import { assembleVideoConnectedReferences, videoRequestRunReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { refineVideoReferenceListsToModel } from "../lib/video-ref-wire-caps.js"
 import { videoRunModel } from "../lib/run-model.js"
@@ -183,7 +183,11 @@ export const textToVideoPricing: RoutePricing = {
       pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
-    req.freeVideoRequest = { provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null }
+    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length.
+    req.freeVideoRequest = {
+      provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
+      referenceRun: videoRequestRunReferences(body ?? {}, sel.provider, "text-to-video"),
+    }
     // Audio-to-video: the row of the measured clip (drivingAudioPreHandler), judged on free credits as such.
     if (req.drivingAudio) {
       req.freeVideoRequest = drivingAudioFreeVideoRequest(sel.provider, req.drivingAudio)

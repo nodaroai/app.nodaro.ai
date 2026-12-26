@@ -1686,6 +1686,7 @@ export const he: ChromeDict = {
   "vidcfg.freeLockSize": "בקרדיטים חינמיים: גודל רגיל בלבד",
   "vidcfg.thisProvider": "ספק זה",
   "vidcfg.providerProducesNSecondVideos": "{provider} מפיק סרטונים של כ־{n} שניות.",
+  "vidcfg.referenceRunLengthNote": "עם תמונות רפרנס המודל הזה מפיק {n} שניות, בכל אורך שנבחר, באותו מחיר.",
   "vidcfg.connectEndFrameNote": "חברו רכיב תמונה למחבר \"פריים סיום\" ליצירת וידאו מפריים ההתחלה לפריים הסיום.",
   // Start/end frame handling (frame-fit-fields.tsx)
   "vidcfg.frameFit": "התאמת פריימים",

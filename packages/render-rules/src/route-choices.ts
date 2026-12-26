@@ -719,6 +719,8 @@ export interface RouteChoiceListed {
   readonly durations?: readonly number[]
   readonly defaultDuration?: number
   readonly autoDuration?: boolean
+  readonly referenceRunDurationSec?: number
+  readonly referenceRunIgnoresLoneEndFrame?: true
   readonly aspectRatios?: readonly string[]
   readonly referenceTaskTypes?: readonly string[]
   readonly pricing?: ReadonlyArray<{ readonly identifier: string }>
@@ -748,7 +750,8 @@ export function priceIdMakesHiddenRouteChoice(identifier: string, hidden: RouteH
  * A listed model without the choices it is not offered: its hidden modes,
  * resolutions, lengths, aspect ratios and reference modes taken out of its
  * lists, the features of a hidden input or of hidden sound dropped, a default
- * that is hidden dropped (a request that names none would be refused), and the
+ * that is hidden dropped (a request that names none would be refused), what a
+ * run with reference pictures renders dropped where such a run is hidden, and the
  * pricing rows of a hidden resolution, length or reference video removed. The
  * entry itself when nothing is hidden. Never mutates.
  */
@@ -774,6 +777,12 @@ export function withoutHiddenRouteChoices<T extends RouteChoiceListed>(entry: T,
   if (entry.durations) out.durations = entry.durations.filter(keep("duration"))
   if (entry.defaultDuration !== undefined && !keep("duration")(entry.defaultDuration)) delete out.defaultDuration
   if (entry.autoDuration && !keep("duration")("auto")) delete out.autoDuration
+  // What a run with reference pictures renders: not listed where such a run is
+  // not offered (reference pictures hidden, or the length it renders at hidden).
+  if (!keep("input")("reference-image") || (entry.referenceRunDurationSec !== undefined && !keep("duration")(entry.referenceRunDurationSec))) {
+    delete out.referenceRunDurationSec
+    delete out.referenceRunIgnoresLoneEndFrame
+  }
   if (entry.aspectRatios) out.aspectRatios = entry.aspectRatios.filter(keep("aspectRatio"))
   if (entry.referenceTaskTypes) out.referenceTaskTypes = entry.referenceTaskTypes.filter(keep("referenceTaskType"))
   if (entry.pricing) out.pricing = entry.pricing.filter((row) => !priceIdMakesHiddenRouteChoice(row.identifier, hidden))

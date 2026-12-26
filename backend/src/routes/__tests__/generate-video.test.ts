@@ -89,6 +89,7 @@ vi.mock("@/lib/video-schemas.js", async () => {
 import { generateVideoRoutes, assembleVideoConnectedReferences } from "../generate-video.js"
 import { VIDEO_GEN_PROVIDERS, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame } from "@nodaro/shared/models"
 import type { ConnectedReference } from "@nodaro/shared/types"
+import { VIDEO_REFERENCE_GENERATION_TYPE, videoRunDurationSec, videoRunReferenceInputsOf, videoRunSendsAsReferences } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { videoQueue } from "../../lib/queue.js"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
@@ -1307,6 +1308,43 @@ describe("POST /v1/generate-video — references-only (catalog-driven imageUrl e
     const [, payload] = vi.mocked(videoQueue.add).mock.calls[0] as [string, Record<string, unknown>]
     // Without this hint the KIE i2v VEO branch ships imageUrls=[undefined].
     expect(payload.generationType).toBe("REFERENCE_2_VIDEO")
+  })
+
+  // The shared rule every length-counting reader takes (`videoRunSendsAsReferences`)
+  // reads pictures with no start frame and no mode as a reference run. That holds
+  // because this route declares the mode before the job is queued: the runner
+  // given the raw shape would send the asked length. Pinned here, where it holds.
+  it("a VEO references-only body is queued as the reference run the shared rule reads it as", async () => {
+    mockJobInsert({ data: { id: "job-veo-ref-rule" }, error: null })
+    const body = { provider: "veo3_lite", prompt: "scene from references", duration: 4, referenceImageUrls: REFS }
+    const res = await app.inject({ method: "POST", url: "/v1/generate-video", payload: { userId: USER, ...body } })
+    expect(res.statusCode).toBe(200)
+    const [, payload] = vi.mocked(videoQueue.add).mock.calls[0] as [string, Record<string, unknown>]
+    expect(payload.generationType).toBe(VIDEO_REFERENCE_GENERATION_TYPE)
+    expect(payload.imageUrl).toBeUndefined()
+    // Read before the route (the hold, the free-credit check) and after it (the worker's charge, the refund): one answer.
+    const before = videoRunReferenceInputsOf(body, "image-to-video")
+    const after = videoRunReferenceInputsOf(payload, "image-to-video")
+    expect(videoRunSendsAsReferences(before)).toBe(true)
+    expect(videoRunSendsAsReferences(after)).toBe(true)
+    expect(videoRunDurationSec("veo3_lite", 4, before)).toBe(8)
+    expect(videoRunDurationSec("veo3_lite", 4, after)).toBe(8)
+  })
+
+  it.each(["veo3_lite", "seedance-2-fast"])("%s: malformed connected references end as a validation error, nothing queued or held", async (provider) => {
+    const { reserveCreditsForJob } = await import("../../middleware/credit-guard.js")
+    vi.mocked(reserveCreditsForJob).mockClear()
+    vi.mocked(videoQueue.add).mockClear()
+    for (const connectedReferences of [[null], ["x"], [{ url: 5 }]]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/v1/generate-video",
+        payload: { userId: USER, provider, prompt: "x", imageUrl: "https://cdn.example/start.png", connectedReferences },
+      })
+      expect(res.statusCode, JSON.stringify(connectedReferences)).toBe(400)
+    }
+    expect(videoQueue.add).not.toHaveBeenCalled()
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
   })
 
   it("does NOT inject REFERENCE_2_VIDEO for a VEO run that has a start frame", async () => {

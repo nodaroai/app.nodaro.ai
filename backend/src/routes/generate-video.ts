@@ -40,7 +40,7 @@ import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { videoReferencesOverLimitProblem, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -847,6 +847,59 @@ export function sentVideoReferenceCounts(body: Record<string, unknown>): VideoRe
   return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + (endFrameSent ? frame(body.endFrameUrl) : 0) }
 }
 
+/**
+ * What a video request sends as references, read BEFORE the handler assembles
+ * them, as the handler will: its flat `referenceImageUrls`, or, with connected
+ * references, the list their assembly builds (a connected reference can expand
+ * to several pictures or to none). The lengths rules that count a run's
+ * seconds before it is queued (the free-credit limit, the Loop Trim add-on)
+ * read it, so they judge the run the worker will send.
+ *
+ * It runs in the pricing chain, BEFORE the handler validates the body. So the
+ * assembly is run only for a model that declares a reference-run length (for
+ * every other model the answer changes nothing, and its path before
+ * validation stays as it was), and a body whose connected references cannot
+ * be assembled is read on its flat list: the handler then refuses it with its
+ * own validation error, and nothing is held.
+ */
+export function videoRequestRunReferences(
+  body: Record<string, unknown>,
+  provider: string,
+  lane: "image-to-video" | "text-to-video",
+): VideoRunReferenceInputs {
+  const flat = videoRunReferenceInputsOf(body, lane)
+  const connected = Array.isArray(body.connectedReferences) ? (body.connectedReferences as ConnectedReference[]) : []
+  if (connected.length === 0 || videoReferenceRunDurationSec(provider) === undefined) return flat
+  // An entry that is not an object, or names no usable picture: the body is not valid, the handler says so.
+  if (!connected.every((c) => !!c && typeof c === "object" && !Array.isArray(c))) return flat
+  const runsAs = canonicalVideoProvider(provider) as string
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  try {
+    return videoRunReferenceInputsOf({ ...body, referenceImageUrls: assembleRunReferences(body, runsAs, lane, connected, list).referenceImageUrls }, lane)
+  } catch {
+    return flat
+  }
+}
+
+function assembleRunReferences(
+  body: Record<string, unknown>,
+  runsAs: string,
+  lane: "image-to-video" | "text-to-video",
+  connected: ConnectedReference[],
+  list: (v: unknown) => unknown[],
+): { referenceImageUrls: string[] | undefined } {
+  return assembleVideoConnectedReferences({
+    prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+    provider: runsAs,
+    ...(lane === "image-to-video" ? { imageCapOverride: frameSeatImageCap(runsAs, body.imageUrl !== undefined, body.endFrameUrl !== undefined) } : {}),
+    connectedReferences: connected,
+    baseReferenceImageUrls: Array.isArray(body.referenceImageUrls) ? (body.referenceImageUrls as string[]) : undefined,
+    referenceOrder: Array.isArray(body.referenceOrder) ? (body.referenceOrder as string[]) : undefined,
+    referenceVideoCount: list(body.referenceVideoUrls).length,
+    referenceAudioCount: list(body.referenceAudioUrls).length,
+  })
+}
+
 export async function validateSeedance2AudioPreHandler(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -1050,7 +1103,11 @@ export const generateVideoPricing: RoutePricing = {
       pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
-    req.freeVideoRequest = { provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null }
+    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length.
+    req.freeVideoRequest = {
+      provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
+      referenceRun: videoRequestRunReferences(body ?? {}, sel.provider, "image-to-video"),
+    }
     // Audio-to-video: the row of the measured clip (drivingAudioPreHandler), judged on free credits as such.
     if (req.drivingAudio) {
       req.freeVideoRequest = drivingAudioFreeVideoRequest(sel.provider, req.drivingAudio)
@@ -1256,7 +1313,11 @@ export const generateVideoPricing: RoutePricing = {
       // its own default) — the worker's settlement and the reconcile read
       // the same helper, so what is held here is what is refunded.
       // An audio-to-video run is sized on the length it sends (the worker's settlement reads the same).
-      const addon = loopTrimAddonCreditsFor(loopTrim, bSel.provider, req.drivingAudio ? req.drivingAudio.sentSec : b.duration as number | string | undefined)
+      // A reference run on a model that renders it at one length (VEO 3.1 Lite) is sized on that length.
+      const addon = loopTrimAddonCreditsFor(
+        loopTrim, bSel.provider, req.drivingAudio ? req.drivingAudio.sentSec : b.duration as number | string | undefined,
+        videoRequestRunReferences(b, bSel.provider, "image-to-video"),
+      )
       const audioAddon = await voicedAudioAddonCredits(b)
       if (dynamicBase === undefined && autoDurationRunSettles(bSel.provider) && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
         noteAutoDurationSettles(req)
@@ -1613,6 +1674,10 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // this for ref-only workflow runs (payload-builder's refs-present arm);
     // mirror it here so direct API/SDK callers get the same behavior without
     // knowing the VEO-specific flag.
+    // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
+    // reads a body with pictures, no start frame and no mode as a reference
+    // run BECAUSE of this line: the lengths counted before the run (the Loop
+    // Trim add-on, the free-credit limit) depend on it. Change the two together.
     let generationType = rawGenerationType
     if (!generationType && !imageUrl && isVeoProvider(provider) && (referenceImageUrls?.length ?? 0) > 0) {
       generationType = "REFERENCE_2_VIDEO"

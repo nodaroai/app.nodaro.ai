@@ -95,6 +95,18 @@ export interface ModelSummary {
   /** `true` when the model accepts `duration: -1`: it picks the length itself. */
   autoDuration?: true
   /**
+   * The one length (seconds) a run that carries reference pictures renders at,
+   * whatever `duration` the request names (`8` on `veo3_lite`), at the price of
+   * the requested length. Absent on a model whose reference run renders the
+   * requested length (and on an older server).
+   */
+  referenceRunDurationSec?: number
+  /**
+   * `true` when a run that carries reference pictures and no start frame does
+   * not use an end frame sent beside them (`veo3_lite`). Absent otherwise.
+   */
+  referenceRunIgnoresLoneEndFrame?: true
+  /**
    * The values `referenceTaskType` takes on this model (what a request's
    * reference media is for): `["reference", "edit", "extend"]` on
    * `seedance-2-5`. Absent on a model that takes none (and on an older

@@ -163,6 +163,11 @@ export function projectModel(entry: ModelCatalogEntry, prices: ChargedPrices, op
   // What an unset `duration` renders AND is charged at (the catalog funnel).
   if (m.defaultDuration !== undefined) out.defaultDuration = m.defaultDuration
   if (m.autoDuration) out.autoDuration = true
+  // What a run that carries reference pictures renders, where it differs from
+  // what the request names: the one length it runs at (VEO 3.1 Lite: 8), and
+  // that an end frame sent beside the pictures with no start frame is not used.
+  if (m.referenceRunDurationSec !== undefined) out.referenceRunDurationSec = m.referenceRunDurationSec
+  if (m.referenceRunIgnoresLoneEndFrame) out.referenceRunIgnoresLoneEndFrame = true
   // What a request's reference media can be declared to be for (Seedance 2.5:
   // `reference`, `edit`, `extend`); absent on a model that takes no declaration.
   if (m.referenceTaskTypes?.length) out.referenceTaskTypes = [...m.referenceTaskTypes]

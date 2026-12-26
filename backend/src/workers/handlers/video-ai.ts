@@ -130,7 +130,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
-import { NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
+import { videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
@@ -716,7 +716,8 @@ const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx
   try {
   if (loopTrim?.enabled) {
     // Same sizing as the route's reservation — Auto is priced at the model's ceiling.
-    const addonCredits = loopTrimAddonCreditsFor(loopTrim, resolvedI2vProvider, duration)
+    // A reference run on a model that renders it at one length is sized on that length (the route's own reading).
+    const addonCredits = loopTrimAddonCreditsFor(loopTrim, resolvedI2vProvider, duration, videoRunReferenceInputsOf({ referenceImageUrls, generationType, imageUrl }, "image-to-video"))
     try {
       console.log(
         `[worker] image-to-video ${ctx.jobId} smart-loop-cut ` +

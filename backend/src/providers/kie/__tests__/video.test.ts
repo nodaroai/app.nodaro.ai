@@ -104,6 +104,8 @@ vi.mock("sharp", () => {
 // ---------------------------------------------------------------------------
 
 import { KieVideoProvider } from "../video.js"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { videoRunDurationSec, videoRunReferenceInputsOf, videoRunSendsAsReferences } from "@nodaro/shared/models"
 import { KIE_CREDIT_USD, KIE_MOTION_TRANSFER_MODELS, KIE_VIDEO_MODELS, KIE_VIDEO_TO_VIDEO_MODELS } from "../models.js"
 
 // ---------------------------------------------------------------------------
@@ -683,6 +685,123 @@ describe("imageToVideo — veo3_lite identity references", () => {
     expect(imageUrls).toEqual(["https://r2/r1.png", "https://r2/r2.png"])
     expect((opts as { generationType?: string }).generationType).toBe("REFERENCE_2_VIDEO")
     expect(prompt).toBe("cinematic")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The reference-run length is the catalog's (`referenceRunDurationSec`), read
+// through `videoReferenceRunDurationSec`: the runner keeps no number of its
+// own. Reading it there changed nothing that is sent — every value below is
+// written out by hand, as the request went out while the length was a constant
+// in the runner. The VEO client builds its request body from these four
+// arguments alone (model, prompt, imageUrls, options), so pinning them whole
+// pins the body.
+// ---------------------------------------------------------------------------
+
+describe("veo3_lite reference runs — the request sent is unchanged by reading the length from the catalog", () => {
+  const sent = () => {
+    const [model, prompt, imageUrls, opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    return JSON.stringify({ model, prompt, imageUrls, opts })
+  }
+
+  it("references alone on the image lane (declared reference mode), asked at 4 s", async () => {
+    await provider.imageToVideo(undefined, "cinematic", "veo3_lite", 4, undefined, {
+      generationType: "REFERENCE_2_VIDEO",
+      referenceImageUrls: ["https://r2/r1.png", "https://r2/r2.png"],
+      aspectRatio: "16:9",
+      resolution: "1080p",
+    })
+    expect(sent()).toBe(
+      '{"model":"veo3_lite","prompt":"cinematic","imageUrls":["https://r2/r1.png","https://r2/r2.png"],' +
+      '"opts":{"aspectRatio":"16:9","generationType":"REFERENCE_2_VIDEO","resolution":"1080p","duration":8}}',
+    )
+  })
+
+  it("a start frame beside references, asked at 6 s", async () => {
+    await provider.imageToVideo("https://img/start.png", "cinematic", "veo3_lite", 6, undefined, {
+      referenceImageUrls: ["https://r2/r1.png"],
+    })
+    const [model, prompt, imageUrls, opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    expect(model).toBe("veo3_lite")
+    expect(imageUrls).toEqual(["https://r2/r1.png", "https://img/start.png"])
+    expect(prompt).toContain("Use @image_2 as the opening (first) frame")
+    expect(JSON.stringify(opts)).toBe('{"generationType":"REFERENCE_2_VIDEO","duration":8}')
+  })
+
+  it("references alone on the text lane, asked at 4 s", async () => {
+    await provider.textToVideo("a slow push-in", "veo3_lite", 4, "16:9", {
+      referenceImageUrls: ["https://cdn.example/ref1.png"],
+    })
+    expect(sent()).toBe(
+      '{"model":"veo3_lite","prompt":"a slow push-in","imageUrls":["https://cdn.example/ref1.png"],' +
+      '"opts":{"aspectRatio":"16:9","generationType":"REFERENCE_2_VIDEO","duration":8}}',
+    )
+  })
+
+  // The catalog's `referenceRunIgnoresLoneEndFrame`: with no start frame, the
+  // pictures alone are sent and the end frame is not.
+  it("an end frame beside references with no start frame is not sent", async () => {
+    await provider.imageToVideo(undefined, "cinematic", "veo3_lite", 8, "https://img/end.png", {
+      generationType: "REFERENCE_2_VIDEO",
+      referenceImageUrls: ["https://r2/r1.png"],
+    })
+    expect(sent()).toBe(
+      '{"model":"veo3_lite","prompt":"cinematic","imageUrls":["https://r2/r1.png"],' +
+      '"opts":{"generationType":"REFERENCE_2_VIDEO","duration":8}}',
+    )
+  })
+
+  it("no references: the asked length is sent, as before", async () => {
+    await provider.textToVideo("a slow push-in", "veo3_lite", 4, "16:9", {})
+    expect(sent()).toBe('{"model":"veo3_lite","prompt":"a slow push-in","opts":{"aspectRatio":"16:9","duration":4}}')
+  })
+
+  // `videoRunSendsAsReferences` (`@nodaro/shared/models`) is the rule every
+  // length-counting reader takes (the Loop Trim add-on, the free-credit limit,
+  // the length estimates, the editor's note). It is held here to what the
+  // runner actually sends, shape by shape: the wire mode and the length.
+  it.each([
+    // generationType, start frame, pictures
+    [undefined, true, 0], [undefined, true, 1], [undefined, true, 3],
+    ["REFERENCE_2_VIDEO", false, 1], ["REFERENCE_2_VIDEO", true, 1], ["REFERENCE_2_VIDEO", true, 0],
+    ["FIRST_AND_LAST_FRAMES_2_VIDEO", true, 0], ["FIRST_AND_LAST_FRAMES_2_VIDEO", true, 2],
+  ] as const)("image lane: generationType %s, start frame %s, %i picture(s) is read as it is sent", async (generationType, hasStartFrame, pictures) => {
+    const referenceImageUrls = Array.from({ length: pictures }, (_, i) => `https://r2/r${i + 1}.png`)
+    const request = { imageUrl: hasStartFrame ? "https://img/start.png" : undefined, generationType, referenceImageUrls }
+    await provider.imageToVideo(request.imageUrl, "cinematic", "veo3_lite", 4, undefined, {
+      ...(generationType ? { generationType } : {}),
+      ...(pictures > 0 ? { referenceImageUrls } : {}),
+    })
+    const [, , , opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    const sentAsReferences = (opts as { generationType?: string }).generationType === "REFERENCE_2_VIDEO"
+    const inputs = videoRunReferenceInputsOf(request, "image-to-video")
+    expect(videoRunSendsAsReferences(inputs)).toBe(sentAsReferences)
+    expect((opts as { duration?: number }).duration).toBe(videoRunDurationSec("veo3_lite", 4, inputs))
+  })
+
+  it.each([[0], [1], [3]])("text lane: %i picture(s) is read as it is sent", async (pictures) => {
+    const referenceImageUrls = Array.from({ length: pictures }, (_, i) => `https://r2/r${i + 1}.png`)
+    await provider.textToVideo("a slow push-in", "veo3_lite", 4, "16:9", pictures > 0 ? { referenceImageUrls } : {})
+    const [, , , opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    const inputs = videoRunReferenceInputsOf({ referenceImageUrls }, "text-to-video")
+    expect(videoRunSendsAsReferences(inputs)).toBe((opts as { generationType?: string }).generationType === "REFERENCE_2_VIDEO")
+    expect((opts as { duration?: number }).duration).toBe(videoRunDurationSec("veo3_lite", 4, inputs))
+  })
+
+  // The reverse of the source guard: every model that declares a reference-run
+  // length is sent at it. A model that declares one and runs elsewhere fails
+  // here until its runner reads the catalog too.
+  it("every model that declares a reference-run length is sent at it", async () => {
+    const declaring = Object.values(MODEL_CATALOG).filter((m) => m.referenceRunDurationSec !== undefined)
+    expect(declaring.length).toBeGreaterThan(0)
+    for (const m of declaring) {
+      const other = (m.durations ?? []).find((d) => d !== m.referenceRunDurationSec)
+      expect(other, `${m.id} offers another length`).toBeDefined()
+      mocks.mockRunVeoTask.mockClear()
+      await provider.textToVideo("a slow push-in", m.id, other, "16:9", { referenceImageUrls: ["https://cdn.example/ref1.png"] })
+      const [, , , opts] = mocks.mockRunVeoTask.mock.calls[0]!
+      expect((opts as { duration?: number }).duration, m.id).toBe(m.referenceRunDurationSec)
+    }
   })
 })
 

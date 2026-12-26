@@ -1632,6 +1632,7 @@ export const de: ChromeDict = {
   "vidcfg.freeLockSize": "Kostenlose Credits: nur Standardgröße",
   "vidcfg.thisProvider": "Dieser Anbieter",
   "vidcfg.providerProducesNSecondVideos": "{provider} erstellt Videos mit ~{n} Sekunden Länge.",
+  "vidcfg.referenceRunLengthNote": "Mit Referenzbildern rendert dieses Modell {n} Sekunden, unabhängig von der eingestellten Länge, zum selben Preis.",
   "vidcfg.connectEndFrameNote": "Verbinde einen Bild-Node mit dem Anschluss „Endframe“, um ein Video vom Start- zum Endframe zu erstellen.",
   "vidcfg.frameFit": "Frame-Anpassung",
   "vidcfg.frameFitResolution": "An Ausgabegröße anpassen",

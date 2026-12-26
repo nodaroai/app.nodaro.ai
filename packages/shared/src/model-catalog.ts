@@ -763,6 +763,25 @@ export interface ModelCatalogEntryFields {
    */
   autoDuration?: boolean
   /**
+   * The one length (seconds) this video model renders a run that carries
+   * reference pictures at, whatever `duration` the request names: the provider
+   * serves that run shape at this length only, so the request is sent at it.
+   * A member of `durations`. Absent: a reference run renders the requested
+   * length like any other. Declared only on a model whose price does not
+   * depend on the length (`video-reference-run-length.test.ts`), so the run
+   * costs what the requested length would have. Read it through
+   * `videoReferenceRunDurationSec` / `videoRunDurationSec`.
+   */
+  referenceRunDurationSec?: number
+  /**
+   * A run of this video model that carries reference pictures and NO start
+   * frame does not use an end frame sent beside them: the pictures alone are
+   * sent, and the run is otherwise unchanged. Absent: the model's own rule for
+   * a lone end frame applies (`videoProviderTakesLoneEndFrame` and its
+   * neighbours). Read it through `videoReferenceRunIgnoresLoneEndFrame`.
+   */
+  referenceRunIgnoresLoneEndFrame?: true
+  /**
    * The frame rates (fps) this video model renders, the first being what a
    * run that names none renders. A run sends one of them
    * ({@link videoFrameRateFor}, which every price and wire path reads), and the
@@ -3019,6 +3038,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["end-frame", "audio", "reference-image", "reference-to-video"],
     durations: [4, 6, 8],
     defaultDuration: 8,
+    referenceRunDurationSec: 8,
+    referenceRunIgnoresLoneEndFrame: true,
     aspectRatios: VIDEO_RATIOS_HV,
     resolutions: ["720p", "1080p", "4k"],
     pricing: [
