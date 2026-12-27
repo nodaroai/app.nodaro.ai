@@ -607,7 +607,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         ? args.reference_video_captions.slice(0, t2vRefVideos.length)
         : undefined
       // Fitted to the id that is sent: a twin has a sheet of its own (`grok-i2v`
-      // lists no ratio; `grok` no size or length).
+      // lists no ratio and no 1080p; `grok` takes both).
       const { aspectRatio, resolution, duration } = provider === model
         ? named
         : normalizeVideoInput({ model: provider, ...t2vLevers }, t2vSaved, "seedance-2-fast")
@@ -1614,7 +1614,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .optional()
           .describe(
-            `Lip-sync model. Default kling-avatar. Prices include their billing units (live: list_models). Options: ` +
+            `Lip-sync model. Default kling-avatar. Prices include their billing units. Options: ` +
             LIP_SYNC_PROVIDERS.map((id) => `${id}${lipSyncPriceSuffix(id)}`).join(", ") +
             `. Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). ` +
             `An unknown model is refused.`,

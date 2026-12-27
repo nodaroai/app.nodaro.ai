@@ -42,9 +42,10 @@ const PRICED_BY_COUNT = [
 /** `<file>#<function>: <length expression>` → why that length is bounded by something other than a fan-out count. */
 const ALLOWED = new Map([
   // The listing's "one more item" price fills a List with the items it saved plus one: as long as the
-  // list the workflow already stores (its text is in memory, and the request body bounds it), never a
-  // count multiplied through the graph.
-  ["backend/src/ee/billing/credits.ts#withListItemCount: count", "the saved items of a stored List plus one"],
+  // list the workflow already stores (its text is in memory, and the request body bounds it). Where a
+  // longer list stands beside it, it is filled past that one too, only while that one is no longer
+  // than the constant LONGEST_LIST_OUTGROWN: never with a count multiplied through the graph.
+  ["backend/src/ee/billing/credits.ts#withListItemCount: count", "the saved items of a stored List plus one, else held to the constant LONGEST_LIST_OUTGROWN"],
 ])
 
 const SOURCE = /^(?:backend\/src|frontend\/src|packages\/[^/]+\/src)\/.*\.[cm]?[jt]sx?$/

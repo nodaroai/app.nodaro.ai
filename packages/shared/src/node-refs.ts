@@ -190,26 +190,6 @@ export function countFrameEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: s
 }
 
 /**
- * What a Generate Video node's run starts from, as far as its wires tell:
- * `frame`, a wire into one of its frame inputs, or into `image`, the start
- * frame's older id, which a run still reads as one (a lone end frame is sent as
- * the start frame, so it counts); else `images`, a wired reference image or
- * asset; else `text`. Only a wire counts: a source named in the node's older
- * `selectedStartFrameNodeId` field reaches some runs and not others. Undefined
- * when the wires are not known. A primitive, so an editor store selector may
- * return it.
- */
-export type WiredVideoStart = "frame" | "images" | "text"
-
-/** Read by {@link WiredVideoStart}'s rule. */
-export function wiredVideoStart(edges: ReadonlyArray<RefModalityEdge> | undefined, nodeId: string | undefined): WiredVideoStart | undefined {
-  if (!edges || !nodeId) return undefined
-  const handles = edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle ?? "")
-  if (handles.some((h) => FRAME_TARGET_HANDLES.has(h) || h === "image")) return "frame"
-  return handles.some((h) => h === "assets" || referenceModalityForHandle(h) === "image") ? "images" : "text"
-}
-
-/**
  * Minimal structural edge shape {@link countRefModalityEdges} reads — only the
  * two fields the count needs. Both the FE `WorkflowEdge` (xyflow `Edge`, whose
  * `target` is a non-null string) and the BE `SimpleEdge` satisfy it.
@@ -246,15 +226,47 @@ export function countRefModalityEdges(
   return n
 }
 
+/** A wire with the end it leaves, for the outputs that hand on several images at once. */
+export interface ImageInputEdge extends RefModalityEdge {
+  source?: string | null
+  sourceHandle?: string | null
+}
+
+/** A graph node as a wire's images are counted off it. */
+export interface ImageInputSource {
+  readonly id?: string
+  readonly type?: string | null
+  readonly data?: unknown
+}
+
 /**
- * The wires that bring a node the images a run sends, besides its own source:
+ * The images a wire brings all at once: the clean panels a Reference Sheet holds,
+ * every one of which its `panels` output hands on as a reference. Undefined for
+ * any other wire, and for a sheet with no panels yet: how many it will have is
+ * not known before it is made.
+ */
+export function sheetPanelsOnWire(edge: ImageInputEdge, nodes: ReadonlyArray<ImageInputSource>): string[] | undefined {
+  if (edge.sourceHandle !== "panels" || !edge.source) return undefined
+  const sheet = nodes.find((n) => n.id === edge.source)
+  if (sheet?.type !== "reference-sheet") return undefined
+  const saved = (sheet.data as { panelUrls?: unknown } | undefined)?.panelUrls
+  const panels = Array.isArray(saved) ? saved.filter((url): url is string => typeof url === "string" && url.length > 0) : []
+  return panels.length > 0 ? panels : undefined
+}
+
+/**
+ * The images the wires bring a node that its run sends, besides its own source:
  * its reference images, each identity node on the `assets` handle (one image at
  * least), and every `image` wire after the first (the first is the source, which
- * an edit's estimate counts itself). For a model priced per input image.
+ * an edit's estimate counts itself). One per wire, but for a Reference Sheet's
+ * panels: as many as it holds, read off `nodes`. For a model priced per input
+ * image.
  */
-export function countImageInputEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: string): number {
-  const onHandle = (handle: string) => edges.filter((e) => e.target === nodeId && e.targetHandle === handle).length
-  return countRefModalityEdges(edges, nodeId, "image") + onHandle("assets") + Math.max(0, onHandle("image") - 1)
+export function countImageInputEdges(edges: ReadonlyArray<ImageInputEdge>, nodeId: string, nodes: ReadonlyArray<ImageInputSource> = []): number {
+  const into = edges.filter((e) => e.target === nodeId)
+  const imagesOn = (wires: ReadonlyArray<ImageInputEdge>) => wires.reduce((sum, wire) => sum + (sheetPanelsOnWire(wire, nodes)?.length ?? 1), 0)
+  const references = into.filter((e) => referenceModalityForHandle(e.targetHandle) === "image" || e.targetHandle === "assets")
+  return imagesOn(references) + Math.max(0, imagesOn(into.filter((e) => e.targetHandle === "image")) - 1)
 }
 
 /** A candidate contribution to the `{label}` map: the node's label, its resolved

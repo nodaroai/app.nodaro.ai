@@ -39,6 +39,15 @@ describe("Kling Image 4.0 input items: the route's count and every estimate's", 
     expect(items([], [], { referenceImageUrls: ["https://cdn.test/a.png", "https://cdn.test/a.png"] })).toBe(1)
   })
 
+  it("a Reference Sheet's panels are an item each, one sent already counted once", () => {
+    const panels = ["https://cdn.test/front.png", "https://cdn.test/back.png", "https://cdn.test/side.png"]
+    const sheet = (panelUrls: string[]) => ({ id: "s", type: "reference-sheet", data: { panelUrls } })
+    const wire = { source: "s", target: "g", targetHandle: "references", sourceHandle: "panels" }
+    expect(items([sheet(panels)], [wire])).toBe(3)
+    expect(items([sheet(panels)], [wire], { referenceImageUrls: [panels[0]!] })).toBe(3)
+    expect(items([sheet([])], [wire])).toBe(1)
+  })
+
   it("three 4-view characters and a plain reference are four items", () => {
     expect(items([character("a", "Ann", 3), character("b", "Bo", 3), character("c", "Cy", 3)], [assets("a"), assets("b"), assets("c")], { referenceImageUrls: ["https://cdn.test/x.png"] })).toBe(4)
   })

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { buildVideoCreditModelIdentifier, videoGenerationCreditId } from "../credit-identifiers.js"
 import { getModel } from "../model-catalog.js"
-import type { WiredVideoStart } from "../node-refs.js"
-import { generateVideoQuoteLane } from "../video-quote-lane.js"
 import { wanRun, type WanRunLane } from "../wan-run.js"
 
 const LANES: ReadonlyArray<{ provider: string; lane: WanRunLane; head: string; durations: number[]; resolutions: string[]; fill: string }> = [
@@ -73,15 +71,13 @@ describe("the credit id of a Wan generation", () => {
     }
   })
 
-  it("a Generate Video node is quoted on the lane its wires run, where it renders another resolution", () => {
-    const quote = (provider: string, start: WiredVideoStart | undefined) =>
-      videoGenerationCreditId({ provider, nodeType: generateVideoQuoteLane(provider, start), duration: 5 })
+  it("a run that names no size is quoted at its lane's own, whichever id of the model names it", () => {
+    const quote = (provider: string, nodeType: "image-to-video" | "text-to-video") => videoGenerationCreditId({ provider, nodeType, duration: 5 })
     // Either id of Wan 2.6 names both runs: the run takes the id of its lane.
     for (const provider of ["wan-i2v", "wan"]) {
-      expect(quote(provider, "frame"), provider).toBe("wan-i2v:5s:720p")
-      // It takes no reference image: with only those wired it runs from text.
-      for (const start of ["images", "text", undefined] as const) expect(quote(provider, start), `${provider} ${start}`).toBe("wan-t2v:5s:1080p")
+      expect(quote(provider, "image-to-video"), provider).toBe("wan-i2v:5s:720p")
+      expect(quote(provider, "text-to-video"), provider).toBe("wan-t2v:5s:1080p")
     }
-    expect([quote("wan-turbo", "frame"), quote("wan-turbo", "text")]).toEqual(["wan-turbo:5s:480p", "wan-turbo-t2v:5s:720p"])
+    expect([quote("wan-turbo", "image-to-video"), quote("wan-turbo", "text-to-video")]).toEqual(["wan-turbo:5s:480p", "wan-turbo-t2v:5s:720p"])
   })
 })

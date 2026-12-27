@@ -15,7 +15,7 @@ import { resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
 import { savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, savedDesignedVoiceId, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -993,22 +993,20 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     // snapshots if the runtime mirrors (`__*`) aren't populated yet.
     const selectorData = selectorNode.data;
     const results = sourceHandle === "rest"
-      ? (selectorData.__restResults ?? selectorData.restResults)
-      : (selectorData.__pickedResults ?? selectorData.pickedResults);
+      ? savedStringList(selectorData.__restResults) ?? savedStringList(selectorData.restResults)
+      : savedStringList(selectorData.__pickedResults) ?? savedStringList(selectorData.pickedResults);
     return results && results.length > 0 ? results[0] : undefined;
   }
   if (type === "reference-sheet") {
     // Dual-output: `panels` → first clean panel URL (the full set is spread into
     // referenceImageUrls by the input resolver); `sheet`/default → the
     // composited sheet image (active result). Mirrors backend getPrimaryOutput.
-    if (sourceHandle === "panels") return (data.panelUrls as string[] | undefined)?.[0];
+    if (sourceHandle === "panels") return savedStringList(data.panelUrls)?.[0];
     const results = (data.generatedResults as GeneratedResult[] | undefined) ?? [];
     return results[(data.activeResultIndex as number | undefined) ?? 0]?.url;
   }
   if (type === "filter-list" || type === "deduplicate" || type === "merge-lists" || type === "sort-list") {
-    const listResults =
-      ((data as { __listResults?: string[] }).__listResults) ??
-      ((data as { listResults?: string[] }).listResults);
+    const listResults = savedStringList(data.__listResults) ?? savedStringList(data.listResults);
     return listResults && listResults.length > 0 ? listResults[0] : undefined;
   }
   // Reduce (fan-in) — folds N upstream branch results into a single string.
@@ -1024,8 +1022,7 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     return first?.value;
   }
   if (type === "split-text") {
-    const splitResults = (data.splitResults as string[] | undefined) ?? [];
-    return splitResults.length > 0 ? splitResults[0] : undefined;
+    return savedStringList(data.splitResults)?.[0];
   }
   if (type === "after-effects") {
     return (data.effectPlan as Record<string, unknown> | undefined)

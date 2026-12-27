@@ -1,5 +1,6 @@
 // @test-units-by-name prices the Seedance v1 credit rows and the node type it names (generate-video)
 import { describe, it, expect } from "vitest"
+import { generateVideoQuoteLane, laneDefaultResolution } from "@nodaro/render-rules"
 import { buildVideoCreditModelIdentifier, videoGenerationCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { SEEDANCE_V1_PROVIDERS } from "@nodaro/shared/models"
@@ -75,10 +76,21 @@ describe("Seedance v1 is priced by the length and resolution it renders", () => 
     }
   })
 
-  it("the server's estimate reads the wiring: from text at 720p, from a frame at 480p", () => {
-    const node = { id: "v", type: "generate-video", data: { provider: "bytedance-pro" } }
+  it("a Generate Video node is quoted by what it starts from, at the size shown when it names none; a start not known is the dearer text run", () => {
+    for (const provider of SEEDANCE_V1_PROVIDERS) {
+      expect((["frame", "images", "text", undefined] as const).map((start) => generateVideoQuoteLane(provider, start)), provider)
+        .toEqual(["image-to-video", "text-to-video", "text-to-video", "text-to-video"])
+      for (const mode of MODES) expect(`${provider}:5s:${laneDefaultResolution(provider, mode)}`).toBe(videoGenerationCreditId({ provider, nodeType: mode }))
+    }
+  })
+
+  it("the server's estimate reads the pictures wired in: from text at 720p, from a frame at 480p", () => {
+    const nodes = [
+      { id: "i", type: "upload-image", data: { url: "https://m.test/a.png" } },
+      { id: "v", type: "generate-video", data: { provider: "bytedance-pro" } },
+    ]
     const estimate = (edges?: Array<{ source: string; target: string; targetHandle: string }>) =>
-      CreditsService.estimateWorkflowBaseCredits([node], edges)
+      CreditsService.estimateWorkflowBaseCredits(nodes, edges)
     expect(estimate([])).toBe(130)
     expect(estimate([{ source: "i", target: "v", targetHandle: "startFrame" }])).toBe(60)
     expect(estimate([{ source: "i", target: "v", targetHandle: "endFrame" }])).toBe(60)

@@ -12,7 +12,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES, ugcClipSavedList } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, editPlanProducerKind, handedOnTaskOf, splitMediaParts } from "@nodaro/render-rules"
+import { bypassTeleports, editPlanProducerKind, handedOnTaskOf, promptWiresLeftOut, savedStringList, splitMediaParts, type ListRead } from "@nodaro/render-rules"
 import {
   DYNAMIC_PRODUCER_TYPES,
   VIDEO_PRODUCER_TYPES,
@@ -36,7 +36,7 @@ import {
   type FanOutItemMeta
 } from "@nodaro/shared/nodes"
 import { DEFAULT_CHARACTER_FACET, PARAMETER_NODE_TYPES, getParameterValue, OBJECT_PICKER_NODE_TYPES } from "@nodaro/shared/catalogs"
-import { IMAGE_VIDEO_REFERENCE_NODE_TYPES, parseGroupHandle, resolveIndex, selectListItems, type SelectorFields, splitByLoopDelimiter, compactWithRows, pickHeldRow, liveRowColumn, resolveListFanOut, type FanOutCandidate, type ListFanOut, extractAllGeneratedResults, extractGeneratedJsonAsList, splitGeneratedItems, resolveSourceThroughConnectedList, VARIABLES_HANDLE_ID, extractReferencedLabels, canonicalVarName, referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { IMAGE_VIDEO_REFERENCE_NODE_TYPES, parseGroupHandle, resolveIndex, selectListItems, type SelectorFields, splitByLoopDelimiter, compactWithRows, pickHeldRow, liveRowColumn, resolveListFanOut, type FanOutCandidate, type ListFanOut, extractAllGeneratedResults, extractGeneratedJsonAsList, splitGeneratedItems, resolveSourceThroughConnectedList, VARIABLES_HANDLE_ID, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import {
   editPlanSourceDurationSec,
   videoLinkPageUrl,
@@ -449,8 +449,19 @@ export function resolveEdgeValuesForTableColumn(
  *  output): one entry per array element, "" where the element has no value. Read
  *  ONLY by fan-out paths; addressing by position keeps using the public list. */
 function alignedListOf(node: { data: Record<string, unknown> }): string[] | undefined {
-  const aligned = node.data.__alignedListResults;
-  return Array.isArray(aligned) && aligned.length > 0 ? (aligned as string[]) : undefined;
+  const aligned = savedStringList(node.data.__alignedListResults);
+  return aligned && aligned.length > 0 ? aligned : undefined;
+}
+
+/** The list a List's column takes in whole through a wire from any node but
+ *  another List; undefined where the column splits the node's one value.
+ *  Already-structured sources produce logical items — preserve them even when
+ *  there's a single item, so downstream doesn't re-split by newline. Matches
+ *  resolveEdgeValuesForTableColumn. The Generate Text `items` handle is
+ *  structured too (handle-aware), so a single ===NEXT=== block survives. */
+function columnListOf(source: WorkflowNode, sourceHandle: string | null | undefined, keepEmpty: boolean): string[] | undefined {
+  const raw = (keepEmpty ? alignedListOf(source) : undefined) ?? extractNodeOutputAsList(source, sourceHandle ?? undefined);
+  return raw && (isStructuredListSource(source, sourceHandle) || raw.length > 1) ? raw : undefined;
 }
 
 /**
@@ -512,14 +523,7 @@ function resolveUpstreamWithEdgeFilter(
       keepEmpty,
     );
   } else {
-    const raw = (keepEmpty ? alignedListOf(upstreamNode) : undefined)
-      ?? extractNodeOutputAsList(upstreamNode, edge.sourceHandle ?? undefined);
-    // Already-structured sources produce logical items — preserve them even
-    // when there's a single item, so downstream doesn't re-split by newline.
-    // Matches resolveEdgeValuesForTableColumn. The Generate Text `items` handle
-    // is structured too (handle-aware), so a single ===NEXT=== block survives.
-    const isAlreadyStructured = isStructuredListSource(upstreamNode, edge.sourceHandle)
-    if (raw && (isAlreadyStructured || raw.length > 1)) upstreamVals = raw;
+    upstreamVals = columnListOf(upstreamNode, edge.sourceHandle, keepEmpty);
   }
 
   if (upstreamVals && upstreamVals.length > 0) {
@@ -1147,7 +1151,7 @@ export function extractNodeOutputAsList(
     return items.length > 0 ? items : undefined;
   }
   if (node.type === "split-text") {
-    const splitResults = data.splitResults as string[] | undefined;
+    const splitResults = savedStringList(data.splitResults);
     if (splitResults && splitResults.length > 0) return splitResults;
   }
   // Split into Chunks: its parts on the wire's pip — video parts on `video`,
@@ -1170,9 +1174,7 @@ export function extractNodeOutputAsList(
   // "picked", or omitted) returns the picked items. Falls back to the in-store
   // mirrors when the runtime `__*` arrays are absent (matches extractNodeOutput).
   if (node.type === "selector") {
-    const results = sourceHandle === "rest"
-      ? ((data.__restResults as string[] | undefined) ?? (data.restResults as string[] | undefined))
-      : ((data.__pickedResults as string[] | undefined) ?? (data.pickedResults as string[] | undefined));
+    const results = selectorChannelOf(data, sourceHandle);
     if (results && results.length > 0) return results;
     return undefined;
   }
@@ -1231,9 +1233,16 @@ export function extractNodeOutputAsList(
   const accumulated = extractAllGeneratedResults(data);
   if (accumulated) return accumulated;
   // Fall back to in-flight listResults (current fan-out batch, mid-execution).
-  const listResults = data.__listResults as string[] | undefined;
+  const listResults = savedStringList(data.__listResults);
   if (listResults && listResults.length > 0) return listResults;
   return undefined;
+}
+
+/** The list a Selector holds on one of its two pips. */
+function selectorChannelOf(data: Record<string, unknown>, sourceHandle: string | null | undefined): string[] | undefined {
+  return sourceHandle === "rest"
+    ? savedStringList(data.__restResults) ?? savedStringList(data.restResults)
+    : savedStringList(data.__pickedResults) ?? savedStringList(data.pickedResults);
 }
 
 /**
@@ -1293,11 +1302,9 @@ export function getListFanOutForNode(
 
     // generate-script "images" handle → list of imagePrompts
     if (sourceNode.type === "generate-script" && edge.sourceHandle === "images") {
-      const sd = sourceNode.data as Record<string, unknown>;
-      const activeScript = getActiveScriptFromData(sd);
-      const scenesList = (activeScript?.scenes as Array<Record<string, unknown>>) ?? [];
-      if (scenesList.length > 1) {
-        consider(edge, scenesList.map((s) => (s.imagePrompt as string) ?? ""));
+      const scenePrompts = scenePromptsOf(sourceNode);
+      if (scenePrompts.length > 1) {
+        consider(edge, scenePrompts);
         continue;
       }
     }
@@ -1402,6 +1409,13 @@ export function getListFanOutForNode(
   return longest;
 }
 
+/** A script's scenes as its `images` handle hands them on: each scene's picture prompt. */
+function scenePromptsOf(script: WorkflowNode): string[] {
+  const scenes: unknown = getActiveScriptFromData(script.data as Record<string, unknown>)?.scenes;
+  if (!Array.isArray(scenes)) return [];
+  return scenes.map((scene: { imagePrompt?: unknown } | null) => (typeof scene?.imagePrompt === "string" ? scene.imagePrompt : ""));
+}
+
 /** Extract the active GeneratedScript from generate-script node data. */
 function getActiveScriptFromData(data: Record<string, unknown>): Record<string, unknown> | undefined {
   const results = data.generatedResults as Array<{ script: unknown }> | undefined;
@@ -1457,6 +1471,81 @@ function deduplicateLocations(scenes: Array<Record<string, unknown>>): Array<{ n
 /** An empty cell of a row-aligned list: the row has no value for this wire. */
 const isBlankCell = (v: unknown): boolean => typeof v !== "string" || v.trim().length === 0;
 
+/** The list a wire from this pip reads. */
+function wireListOf(src: WorkflowNode, resolvedSourceHandle: string | null | undefined): string[] | undefined {
+  const srcData = src.data as Record<string, unknown>;
+  // Split into Chunks: its parts on the wire's pip (extractNodeOutputAsList);
+  // a wire in no list mode reads the part its "Output Chunk" names.
+  // Group + Collect: route through extractNodeOutputAsList (no __listResults on data).
+  // Selector: dual-output list — picked vs rest channel selected by edge.sourceHandle.
+  //   Falls back to the in-store mirrors (pickedResults/restResults) if the
+  //   runtime `__*` arrays aren't populated yet.
+  // A per-handle fan-out node (Camera Switch): its "each" handle reads the
+  // LAST batch only and its other handles never read a list, in any mode —
+  // both decided in extractNodeOutputAsList, NOT the generic `__listResults`
+  // read below, which would hand the transcript handle the clips' EDLs.
+  return Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, src.type ?? "")
+    ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+    // A render lists its latest batch only, on every handle — the backend's
+    // listFor (savedListFor) reads it the same way.
+    : rendersLatestBatch(src.type)
+    ? savedRenderBatchUrls(srcData)
+    : src.type === "group" || src.type === "collect"
+    ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+    : src.type === "split-media"
+      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+      // A node unit whose media take carries side outputs: its list pip lists
+      // its items, its media take's pip nothing — never the take history.
+      : unitSourceListOf(src, resolvedSourceHandle ?? undefined)
+      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+      // A node unit's look pip lists its own output, never another output's
+      // (the backend's unitLookPipJsonFor).
+      : unitSourceJsonOf(src, resolvedSourceHandle ?? undefined)
+      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+      // An Edit Plan's list is its reviewed clips (extractNodeOutputAsList),
+      // read BEFORE the generic `__listResults` below, which may still hold
+      // the planner's clips from an older server run.
+      : src.type === "edit-plan"
+      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+      // A use-case node's `json` pip: its reviewed plan's items (the
+      // backend's usecasePlanListFor), in every list mode.
+      : isUseCaseNodeType(src.type) && resolvedSourceHandle === "json"
+      ? extractNodeOutputAsList(src, "json")
+      : src.type === "selector"
+        ? selectorChannelOf(srcData, resolvedSourceHandle)
+        : (() => {
+            // UGC Clip: its last batch, else exactly the take it shows —
+            // never its earlier takes (the shared reader both engines use).
+            if (src.type === "ugc-clip") return ugcClipSavedList(srcData);
+            // Extract Field / JSON Process: their own list only, never a
+            // stale history (ownsItsList, @nodaro/shared).
+            const fromState = savedStringList(srcData.__listResults)
+              ?? (ownsItsList(src.type) ? undefined : extractAllGeneratedResults(srcData));
+            if (fromState && fromState.length > 0) return fromState;
+            // Data-only list-family sources (rows typed straight into the
+            // table, node never "ran"): an explicit edge mode (Bundle) must
+            // still see every row — slideshow/image-collage accumulate from
+            // it. Without this, a data list under Bundle degraded to its
+            // first row via the single-value fallback.
+            return FAN_OUT_EACH_TYPES.has(src.type ?? "")
+              ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
+              : fromState;
+          })();
+}
+
+/**
+ * The list a node hands on now from this pip, by row, for a price asked before
+ * the run: read as the fan-out counts its runs, as an iteration takes its row,
+ * or as a List's column takes it in. Undefined where the one value is what
+ * counts (extractNodeOutput).
+ */
+export function heldNodeList(node: WorkflowNode, sourceHandle: string | null | undefined, read: ListRead): readonly string[] | undefined {
+  if (node.type === "llm-chat" && sourceHandle === "items") return extractNodeOutputAsList(node, sourceHandle);
+  if (read === "column") return columnListOf(node, sourceHandle, true);
+  if (read === "runs" && node.type === "generate-script" && sourceHandle === "images") return scenePromptsOf(node);
+  return alignedListOf(node) ?? (read === "row" ? wireListOf(node, sourceHandle) : extractNodeOutputAsList(node, sourceHandle ?? undefined));
+}
+
 /**
  * `listIterationIndex` is the ROW a fan-out iteration reads (`FanOutPlan.rows`),
  * not its iteration number: with Repeat xN the copies of a row share it, and a
@@ -1481,21 +1570,10 @@ export function resolveNodeInputs(
   // Compared as a plain string, for the same reason as `routedType` below.
   const consumerType: string = node.type;
 
-  // Prompt-handle injection control (generate-image / generate-video): a source
-  // placed explicitly via {label} in the consumer's prompt/negative — or when
-  // Inject Prompt is off — must NOT also flow into inputs.prompt (no double).
-  const consumerData = node.data as Record<string, unknown>;
-  // The typed field placements are read from: `prompt`, or the node's own
-  // prompt field (Generate 3D Scene's `scenePrompt`) — mirrors the backend.
-  const referencedLabels = extractReferencedLabels(
-    consumerData[promptPlacementField(node.type)] as string | undefined,
-    consumerData.negativePrompt as string | undefined,
-  );
-  const promptInjectOff = consumerData.injectPrompt === false;
-  const negativeInjectOff = consumerData.injectNegative === false;
-  // Negative auto-append (and thus its suppression) is generate-image /
-  // generate-video only — standalone i2v/t2v keep legacy negative handling.
-  const isGenImageOrVideo = consumerType === "generate-image" || consumerType === "generate-video";
+  // Prompt-handle injection control: a source placed explicitly via {label} in
+  // the consumer's prompt/negative — or when Inject Prompt is off — must NOT
+  // also flow into inputs.prompt (no double). The one rule both engines read.
+  const leavesOut = promptWiresLeftOut(node, promptPlacementField(node.type));
 
   // What each Image References edge added to `referenceImageUrls` — recorded
   // apart (`imageReferenceHandleUrls`) because a wired asset's images land in
@@ -1529,19 +1607,9 @@ export function resolveNodeInputs(
       if (origin.sourceHandle !== undefined) resolvedSourceHandle = origin.sourceHandle
     }
 
-    // Prompt-handle suppression (see referencedLabels above): drop a source the
-    // author placed via {label}, or all of them when Inject Prompt is off.
-    if (srcEdge.targetHandle === "prompt") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
-      if (promptInjectOff || referencedLabels.has(lbl)) continue;
-    }
-    // Negative-handle suppression (generate-image / generate-video): drop a
-    // source placed via {label} in the negative, or all when Inject Negative is
-    // off, so it isn't ALSO appended by composeNegative (no double).
-    if (isGenImageOrVideo && srcEdge.targetHandle === "negative") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
-      if (negativeInjectOff || referencedLabels.has(lbl)) continue;
-    }
+    // Prompt-handle suppression (promptWiresLeftOut above): drop a source the
+    // author placed via {label}, or all of them when Inject Prompt / Negative is off.
+    if (leavesOut(srcEdge.targetHandle, src)) continue;
 
     const edgeMode = (srcEdge.data as Record<string, unknown> | undefined)
       ?.outputMode as string | undefined;
@@ -1556,65 +1624,7 @@ export function resolveNodeInputs(
       );
       continue;
     }
-    // Split into Chunks: its parts on the wire's pip (extractNodeOutputAsList);
-    // a wire in no list mode reads the part its "Output Chunk" names.
-    // Group + Collect: route through extractNodeOutputAsList (no __listResults on data).
-    // Selector: dual-output list — picked vs rest channel selected by edge.sourceHandle.
-    //   Falls back to the in-store mirrors (pickedResults/restResults) if the
-    //   runtime `__*` arrays aren't populated yet.
-    // A per-handle fan-out node (Camera Switch): its "each" handle reads the
-    // LAST batch only and its other handles never read a list, in any mode —
-    // both decided in extractNodeOutputAsList, NOT the generic `__listResults`
-    // read below, which would hand the transcript handle the clips' EDLs.
-    const srcListResults = Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, src.type ?? "")
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      // A render lists its latest batch only, on every handle — the backend's
-      // listFor (savedListFor) reads it the same way.
-      : rendersLatestBatch(src.type)
-      ? savedRenderBatchUrls(srcData)
-      : src.type === "group" || src.type === "collect"
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      : src.type === "split-media"
-        ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-        // A node unit whose media take carries side outputs: its list pip lists
-        // its items, its media take's pip nothing — never the take history.
-        : unitSourceListOf(src, resolvedSourceHandle ?? undefined)
-        ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-        // A node unit's look pip lists its own output, never another output's
-        // (the backend's unitLookPipJsonFor).
-        : unitSourceJsonOf(src, resolvedSourceHandle ?? undefined)
-        ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-        // An Edit Plan's list is its reviewed clips (extractNodeOutputAsList),
-        // read BEFORE the generic `__listResults` below, which may still hold
-        // the planner's clips from an older server run.
-        : src.type === "edit-plan"
-        ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-        // A use-case node's `json` pip: its reviewed plan's items (the
-        // backend's usecasePlanListFor), in every list mode.
-        : isUseCaseNodeType(src.type) && resolvedSourceHandle === "json"
-        ? extractNodeOutputAsList(src, "json")
-        : src.type === "selector"
-          ? (resolvedSourceHandle === "rest"
-              ? ((srcData.__restResults as string[] | undefined) ?? (srcData.restResults as string[] | undefined))
-              : ((srcData.__pickedResults as string[] | undefined) ?? (srcData.pickedResults as string[] | undefined)))
-          : (() => {
-              // UGC Clip: its last batch, else exactly the take it shows —
-              // never its earlier takes (the shared reader both engines use).
-              if (src.type === "ugc-clip") return ugcClipSavedList(srcData);
-              // Extract Field / JSON Process: their own list only, never a
-              // stale history (ownsItsList, @nodaro/shared).
-              const fromState = (srcData.__listResults as string[] | undefined)
-                ?? (ownsItsList(src.type) ? undefined : extractAllGeneratedResults(srcData));
-              if (fromState && fromState.length > 0) return fromState;
-              // Data-only list-family sources (rows typed straight into the
-              // table, node never "ran"): an explicit edge mode (Bundle) must
-              // still see every row — slideshow/image-collage accumulate from
-              // it. Without this, a data list under Bundle degraded to its
-              // first row via the single-value fallback.
-              return FAN_OUT_EACH_TYPES.has(src.type ?? "")
-                ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-                : fromState;
-            })();
+    const srcListResults = wireListOf(src, resolvedSourceHandle);
 
     // Fan-in targets (reduce): consume the entire upstream list as a single
     // `inputs.inputs` array regardless of edgeOutputMode — reduce strategies

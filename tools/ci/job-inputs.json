@@ -1612,6 +1612,8 @@
         "backend/src/services/workflow-engine/types.ts",
         "backend/src/services/workflow-engine/ugc-sync-nodes.ts",
         "backend/src/services/workflow-engine/use-case-output.ts",
+        "backend/src/services/workflow-engine/video-run-start.ts",
+        "backend/src/services/workflow-engine/wire-lists.ts",
         "backend/src/utils/file-validation.ts",
         "backend/src/utils/heif-decode.ts",
         "backend/src/utils/thumbnail.ts",

@@ -5,10 +5,10 @@
  */
 
 import { UNIT_NODE_DESCRIPTORS, unitDescriptorOf } from "../../lib/unit-descriptors.js"
-import { composeSet, unitPipKindOf, unitsWith, unitTakePipOf } from "../../lib/unit-compose.js"
+import { composeSet, unitPipKindOf, unitsWith } from "../../lib/unit-compose.js"
 // @registry-enumerates ENTITY_SUBJECT_TARGET_TYPES carries every node unit with the "input:entity-subject" capability
 // @registry-enumerates TEXT_SOURCE_NODE_TYPES carries every node unit whose primary output is text
-// @registry-enumerates routedAs and isUnitTakePip also ask the output pip of the one source type they are given (unitDescriptorOf)
+// @registry-enumerates routedAs also asks the output pip of the one source type it is given (unitDescriptorOf)
 import type {
   SimpleNode,
   SimpleEdge,
@@ -21,7 +21,6 @@ import {
 } from "@nodaro/shared/scene3d"
 import {
   extractGeneratedJsonAsList,
-  splitGeneratedItems,
   resolveNodeRefs,
   RESOLVED_AT_MOST,
   resolveIndex,
@@ -34,8 +33,6 @@ import {
   resolveListFanOut,
   type FanOutCandidate,
   type ListFanOut,
-  extractReferencedLabels,
-  canonicalVarName,
   REFERENCE_HANDLE_MAP,
   IMAGE_VIDEO_REFERENCE_NODE_TYPES,
   referenceModalityForHandle,
@@ -92,12 +89,12 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { PICKER_CATALOGS } from "@nodaro/prompts/picker-catalogs"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { promptPlacementField } from "@nodaro/prompts/prompt-fields"
-import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType, usecaseResultIsText } from "@nodaro/render-rules"
-import { usecaseSavedNodeOutput } from "./use-case-output.js"
+import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType, promptWiresLeftOut, usecaseResultIsText } from "@nodaro/render-rules"
 import { routeUseCaseInput } from "./use-case-inputs.js"
 import { routeUnitInput } from "./unit-inputs.js"
 import { buildNodeRefMap } from "./payload-builder.js"
 import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, splitMediaPartsFor } from "./saved-data.js"
+import { columnListFor, isUnitTakePip, resolveLlmChatItems, scenePromptsFor, selectorChannelFor, usecasePlanListFor, wireListsFor } from "./wire-lists.js"
 import { IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE } from "./inline-executor.js"
 
 /**
@@ -167,18 +164,6 @@ function pickerOwnFields(data: Readonly<Record<string, unknown>>, fields: readon
 const UNIT_IMAGE_PIP_ROUTES_AS = "upload-image"
 
 /**
- * Whether a wire from `sourceHandle` reads the media take of a node unit whose
- * takes carry side outputs (unit-compose.ts unitTakePipOf): such a pip lists
- * only this run's takes (a run once per upstream item), never the node's saved
- * take history — each take carries its own side outputs. Mirrors the editor's
- * extractNodeOutputAsList.
- */
-function isUnitTakePip(type: string, sourceHandle: string | null | undefined): boolean {
-  const unit = unitDescriptorOf(type)
-  return unit !== undefined && unitTakePipOf(unit, sourceHandle)
-}
-
-/**
  * The node a wire is routed as. A pip that emits a plain medium although its
  * node is no producer of it (`OUTPUT_PIP_EFFECTIVE_TYPES`: UGC Creator's
  * `image`, the UGC text pips) routes as the producer it behaves as — the type
@@ -222,22 +207,10 @@ export function resolveNodeInputs(
   const inputs: ResolvedInputs = {}
   const ctx = { nodes: allNodes, edges, nodeStates }
 
-  // Prompt-handle injection control (generate-image / generate-video): a source
-  // placed via {label} in the consumer's prompt/negative — or when Inject Prompt
-  // is off — must NOT also flow into inputs.prompt (no double). Mirror of FE
-  // node-input-resolver.ts.
-  const consumerData = targetNode.data as Record<string, unknown>
-  // The typed field placements are read from: `prompt`, or the node's own
-  // prompt field (Generate 3D Scene's `scenePrompt`) — mirrors the frontend.
-  const referencedLabels = extractReferencedLabels(
-    consumerData[promptPlacementField(targetNode.type)] as string | undefined,
-    consumerData.negativePrompt as string | undefined,
-  )
-  const promptInjectOff = consumerData.injectPrompt === false
-  const negativeInjectOff = consumerData.injectNegative === false
-  // Negative auto-append (and its suppression) is generate-image / generate-video
-  // only — standalone i2v/t2v keep legacy negative handling.
-  const isGenImageOrVideo = targetNode.type === "generate-image" || targetNode.type === "generate-video"
+  // Prompt-handle injection control: a source placed via {label} in the
+  // consumer's prompt/negative — or when Inject Prompt is off — must NOT also
+  // flow into inputs.prompt (no double). The one rule both engines read.
+  const leavesOut = promptWiresLeftOut(targetNode, promptPlacementField(targetNode.type))
 
   // What each Image References edge added to `referenceImageUrls` — recorded
   // apart (`imageReferenceHandleUrls`) because a wired asset's images land in
@@ -289,16 +262,8 @@ export function resolveNodeInputs(
       if (lastInEdge) effectiveSourceHandle = lastInEdge.sourceHandle
     }
 
-    // Prompt-handle suppression (see referencedLabels above).
-    if (edge.targetHandle === "prompt") {
-      const lbl = canonicalVarName(((sourceNode.data as Record<string, unknown>).label as string) || sourceNode.type || sourceNode.id)
-      if (promptInjectOff || referencedLabels.has(lbl)) continue
-    }
-    // Negative-handle suppression (generate-image / generate-video only).
-    if (isGenImageOrVideo && edge.targetHandle === "negative") {
-      const lbl = canonicalVarName(((sourceNode.data as Record<string, unknown>).label as string) || sourceNode.type || sourceNode.id)
-      if (negativeInjectOff || referencedLabels.has(lbl)) continue
-    }
+    // Prompt-handle suppression (promptWiresLeftOut above).
+    if (leavesOut(edge.targetHandle, sourceNode)) continue
 
     // Get output from node state or source node data
     let output: string | undefined
@@ -318,63 +283,20 @@ export function resolveNodeInputs(
       continue
     }
 
-    // Generate Text (llm-chat) `items` handle MUST resolve via the current
-    // ===NEXT=== split (resolveLlmChatItems below), NEVER via a stale
-    // `data.generatedResults` snapshot persisted from a prior browser run. The
-    // generic `effectiveListResults` fan-out blocks below read
-    // extractAllGeneratedResults(data) and would intercept this edge first,
-    // diverging from the frontend (whose `items` handle ALWAYS splits the
-    // current text). Gate both blocks off for this exact edge so it falls
-    // through to the handle-aware llm-chat block. Other handles/types untouched.
-    const isLlmChatItemsEdge =
-      sourceNode.type === "llm-chat" && effectiveSourceHandle === "items"
-
-    // Selector emits two channels (pickedResults + restResults) keyed by
-    // edge.sourceHandle. The "rest" handle returns the unselected remainder;
-    // any other handle (typically "picked", or omitted) returns the picked
-    // items. Mirrors the frontend node-input-resolver.ts srcListResults
-    // ternary — without this, selector outputs are invisible to the generic
-    // listResults fan-out path (selector never populates state.output.listResults)
-    // and the resolver falls through to extractAllGeneratedResults which reads
-    // data.generatedResults (not pickedResults/restResults).
-    // Saved data stands in only for a node this run did not run or gate
-    // (saved-data.ts): a node that ran contributes what THIS run produced.
-    const savedOk = savedDataAllowed(state)
-    const selectorListResults: string[] | undefined =
-      sourceNode.type === "selector"
-        ? (effectiveSourceHandle === "rest"
-            ? (state?.output?.restResults
-                ?? (savedOk ? (sourceNode.data.restResults as string[] | undefined) : undefined))
-            : (state?.output?.pickedResults
-                ?? (savedOk ? (sourceNode.data.pickedResults as string[] | undefined) : undefined)))
-        : undefined
-
-    // A handle the per-iteration results do not serve (Camera Switch's
-    // transcript beside its per-clip EDLs) reads its single value, in every mode.
-    // Split into Chunks: its parts on this wire's pip (video or audio) — what
-    // an Each wire iterates and an item / Bundle wire addresses. A wire in no
-    // list mode reads the part the node's "Output Chunk" names (below).
+    // The lists this wire reads: the public one an item pick, a range or a
+    // Bundle addresses by position, and its row-aligned twin, which a fan-out
+    // iteration indexes BY ROW.
+    const { items: effectiveListResults, rows: rowAlignedResults } = wireListsFor(sourceNode, effectiveSourceHandle, state)
+    // Generate Text's `items` lists nothing there: it is split again below
+    // (resolveLlmChatItems), never read off a saved history.
+    const isLlmChatItemsEdge = sourceNode.type === "llm-chat" && effectiveSourceHandle === "items"
+    // Split into Chunks: its parts on this wire's pip. A wire in no list mode
+    // reads the part the node's "Output Chunk" names (below).
     const splitParts = sourceNode.type === "split-media"
       ? splitMediaPartsFor(sourceNode, state, effectiveSourceHandle)
       : undefined
-
-    const servesList = listResultsServeHandle(sourceNode.type, effectiveSourceHandle)
-    // A node unit's look pip lists its own output (an array is its list), never
-    // another output's (unitLookPipJsonFor; the editor's extractNodeOutputAsList).
-    const unitPipJson = unitLookPipJsonFor(sourceNode, state, effectiveSourceHandle)
-    // A node unit's list pip lists the files that one run made on it — nothing
-    // when it holds none, never the node's take history (unitListPipItemsFor).
+    // A node unit's list pip hands on the files that one run made on it.
     const unitList = unitListPipItemsFor(sourceNode, state, effectiveSourceHandle)
-    // The take pip of a unit whose takes carry side outputs lists only this
-    // run's takes, never its saved take history (isUnitTakePip).
-    const takeOnly = isUnitTakePip(sourceNode.type, effectiveSourceHandle)
-    const effectiveListResults = isLlmChatItemsEdge || !servesList
-      ? undefined
-      : selectorListResults ?? splitParts ?? (unitList ? unitList.items?.slice() : unitPipJson ? jsonArrayItems(unitPipJson.value) : isUseCaseNodeType(sourceNode.type) && effectiveSourceHandle === "json" ? usecasePlanListFor(sourceNode, state, effectiveSourceHandle) : takeOnly ? unitTakeBatchFor(sourceNode, state) : listFor(sourceNode, state))
-    // What a fan-out iteration indexes BY ROW: the row-aligned twin when the
-    // source publishes one (Extract Field), else the list itself. Addressing by
-    // position (item / item:N / range / Bundle) keeps using the public list above.
-    const rowAlignedResults = servesList ? state?.output?.alignedListResults ?? effectiveListResults : undefined
 
     // Fan-in targets (collect): consume the entire upstream list as a single
     // `inputs.inputs` array regardless of edgeOutputMode — collect strategies
@@ -846,38 +768,6 @@ function getSavedNodeOutput(node: SimpleNode): string | undefined {
 const DEFAULT_EACH_TYPES = FAN_OUT_EACH_TYPES
 
 /**
- * Resolve the Generate Text (llm-chat) `items` handle into its fan-out list —
- * the LLM result split on `===NEXT===` via the shared `splitGeneratedItems`
- * helper (identical to the backend output-extractor + frontend resolver, so
- * single-node and DAG runs produce the SAME items — design REQ B parity).
- *
- * Prefers the completed-state `output.items` (already split at extraction time)
- * and falls back to splitting the source node's `data.generatedText`. Returns
- * `undefined` for any handle other than `items` (the default/`text` handle is a
- * scalar source — no fan-out) so callers only fan out on the explicit handle.
- *
- * The list is ALREADY structured: each block may legitimately contain commas /
- * newlines, so loop/list consumers must NOT re-chop it by their own column
- * delimiter (callers route through this instead of `splitByLoopDelimiter`).
- */
-function resolveLlmChatItems(
-  node: SimpleNode,
-  sourceHandle: string | null | undefined,
-  nodeStates: Record<string, NodeExecutionState>,
-): string[] | undefined {
-  if (node.type !== "llm-chat" || sourceHandle !== "items") return undefined
-  const state = nodeStates[node.id]
-  const stateItems = state?.output?.items
-  if (stateItems && stateItems.length > 0) return stateItems
-  // The saved text stands in only for a node this run did not run or gate.
-  if (!savedDataAllowed(state)) return undefined
-  const items = splitGeneratedItems(
-    (node.data as Record<string, unknown>).generatedText as string | undefined,
-  )
-  return items.length > 0 ? items : undefined
-}
-
-/**
  * Resolve the list of values flowing out of a list/loop column, recursively
  * following connected-mode chains and applying each edge's selector filter.
  *
@@ -956,7 +846,6 @@ function resolveListLoopColumnItems(
 ): string[] | undefined {
   if (visited.has(sourceNode.id)) return undefined
   visited.add(sourceNode.id)
-  const isValue = (v: unknown): v is string => typeof v === "string" && (keepEmpty || v.length > 0)
 
   const ctx: ExtractContext = { nodes: allNodes, edges, nodeStates }
   const columns = sourceNode.data.columns as
@@ -1011,48 +900,22 @@ function resolveListLoopColumnItems(
           nodeById,
           keepEmpty,
         )
-      } else if (upstreamNode.type === "selector") {
-        // Selector emits picked/rest channels keyed by sourceHandle. Mirrors
-        // the listResults branch below but routes by colInEdge.sourceHandle —
-        // selector never populates listResults, so the generic branch would
-        // miss it. Prefer state.output, fall back to data.* snapshots.
-        const state = nodeStates[upstreamNode.id]
-        const data = upstreamNode.data as Record<string, unknown>
-        const savedOk = savedDataAllowed(state)
-        const channel = colInEdge.sourceHandle === "rest"
-          ? (state?.output?.restResults ?? (savedOk ? (data.restResults as string[] | undefined) : undefined))
-          : (state?.output?.pickedResults ?? (savedOk ? (data.pickedResults as string[] | undefined) : undefined))
-        if (channel && channel.length > 0) {
-          upstreamVals = channel.filter(isValue)
-        }
-      } else if (upstreamNode.type === "split-media") {
-        // Split into Chunks: its parts on the pip the column is wired to (this
-        // run's, else its saved ones) — not a generic list, so the branch below
-        // would read only the first part.
-        upstreamVals = splitMediaPartsFor(upstreamNode, nodeStates[upstreamNode.id], colInEdge.sourceHandle)
       } else {
-        // Non-list upstream: prefer completed state's listResults (fan-out
-        // output), fall back to the node's accumulated generatedResults.
-        const state = nodeStates[upstreamNode.id]
-        if (state?.output?.listResults && state.output.listResults.length > 0) {
-          upstreamVals = (keepEmpty ? (state.output.alignedListResults ?? state.output.listResults) : state.output.listResults).filter(isValue)
-        } else if (savedDataAllowed(state)) {
-          // Extract Field / JSON Process: their own saved list, never a history.
-          const fromData = ownsItsList(upstreamNode.type)
-            ? savedListFor(upstreamNode, state)
-            : extractAllGeneratedResults(upstreamNode.data as Record<string, unknown>)
-          if (fromData && fromData.length > 0) upstreamVals = fromData
-        }
+        upstreamVals = columnListFor(upstreamNode, colInEdge.sourceHandle, nodeStates[upstreamNode.id], keepEmpty)
       }
 
-      if (upstreamVals && upstreamVals.length > 1) {
+      const upstreamText = getNodeOutput(upstreamNode, colInEdge.sourceHandle, nodeStates, triggerData, ctx)
+      // A List read as text is only its first typed cell. Its one item, when it
+      // is another (it came by a wire, or sits in a later row or column), is
+      // handed on whole, as the editor hands it on.
+      const listItem = upstreamNode.type === "list" && upstreamVals?.length === 1 ? upstreamVals[0] : undefined
+      if (upstreamVals && (upstreamVals.length > 1 || (listItem && listItem !== upstreamText))) {
         const filtered = selectListItems(upstreamVals, edgeSelector)
         if (filtered.length > 0) return filtered
       }
 
       // Single-output upstream (or no multi-item accumulation): split the
       // primary text output by this column's delimiter (default newline).
-      const upstreamText = getNodeOutput(upstreamNode, colInEdge.sourceHandle, nodeStates, triggerData, ctx)
       if (upstreamText) {
         const lines = splitByLoopDelimiter(upstreamText, columns)
         if (lines.length > 0) return lines
@@ -1106,19 +969,6 @@ export function getListInputForNode(
  * columns of one table — the one that feeds the prompt drives (its item is what
  * becomes the per-row prompt), and a row runs when any of them has a value in it.
  */
-/**
- * A use-case node's `json` pip as a list: its plan as the person's review leaves
- * it — this run's output, else (when its saved data may stand in) its saved,
- * reviewed output — one item per kept element. Undefined for any other node or
- * pip, and for a plan that is not a list. What filter-list's collector reads
- * off it too; the editor's extractNodeOutputAsList mirrors it.
- */
-function usecasePlanListFor(node: SimpleNode, state: NodeExecutionState | undefined, sourceHandle: string | null | undefined): string[] | undefined {
-  if (!isUseCaseNodeType(node.type) || sourceHandle !== "json") return undefined
-  const output = state?.output ?? (savedDataAllowed(state) ? usecaseSavedNodeOutput(node.data as Record<string, unknown>, node.type) : undefined)
-  return jsonArrayItems(output?.json)
-}
-
 export function getListFanOutForNode(
   targetNode: SimpleNode,
   edges: SimpleEdge[],
@@ -1161,10 +1011,8 @@ export function getListFanOutForNode(
 
     // generate-script "images" handle fan-out — each scene imagePrompt becomes one item
     if (sourceNode.type === "generate-script" && edge.sourceHandle === "images") {
-      const script = getActiveScriptFromState(nodeStates, edge.source)
-      const scenesList = (script?.scenes as Array<Record<string, unknown>>) ?? []
-      if (scenesList.length > 1) {
-        const items = scenesList.map((s) => (s.imagePrompt as string) ?? "")
+      const items = scenePromptsFor(nodeStates[edge.source])
+      if (items.length > 1) {
         consider(edge, selectListItems(items, selectorArg))
         continue
       }
@@ -1225,17 +1073,11 @@ export function getListFanOutForNode(
     }
 
     // 3. Selector — picked vs rest channel selected by edge.sourceHandle.
-    //    Mirrors the filter-list family but routes by handle. Selector never
-    //    populates listResults, so the generic block below would miss its
-    //    output entirely. Prefer state.output, fall back to data.* snapshots
-    //    for nodes that ran in a previous session.
+    //    Mirrors the filter-list family but routes by handle (selectorChannelFor).
     const state = nodeStates[sourceNode.id]
     const savedOk = savedDataAllowed(state)
     if (sourceNode.type === "selector") {
-      const data = sourceNode.data as Record<string, unknown>
-      const channel = edge.sourceHandle === "rest"
-        ? (state?.output?.restResults ?? (savedOk ? (data.restResults as string[] | undefined) : undefined))
-        : (state?.output?.pickedResults ?? (savedOk ? (data.pickedResults as string[] | undefined) : undefined))
+      const channel = selectorChannelFor(sourceNode, edge.sourceHandle, state)
       if (channel && channel.length > 1) consider(edge, selectListItems(channel, selectorArg))
       continue
     }

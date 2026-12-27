@@ -113,7 +113,11 @@ describe("runPipelineWorkerJob — the model a Seedance extend job runs", () => 
     }
     await runPipelineWorkerJob(shot).catch(() => undefined)
     const surface = checkCreditsMock.mock.calls[0]![4] as { video?: Record<string, unknown> }
-    expect(surface.video).toEqual({ provider: "seedance-2-fast", duration: 4, resolution: null, videoSize: null, resolutionFixed: true })
+    expect(surface.video).toEqual({
+      provider: "seedance-2-fast", duration: 4, resolution: null, videoSize: null, resolutionFixed: true,
+      // It starts from its picture and sends no reference pictures.
+      referenceRun: { lane: "image-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: true },
+    })
   })
 
   it("the free-credit limits judge the provider the job runs, not the row's name", async () => {

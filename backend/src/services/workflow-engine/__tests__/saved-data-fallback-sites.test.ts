@@ -42,15 +42,22 @@ const FIELD_SCOPE = (where: string) =>
 /** File → how many reads of saved node data it makes, and why each is allowed. */
 const EXPECTED: Record<string, { count: number; why: string }> = {
   "services/workflow-engine/input-resolver.ts": {
-    count: 18,
+    count: 8,
     why: [
-      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), fan-out steps 5b and 6 (after the !savedOk branch), Suno ids (behind savedDataAllowed), Split into Chunks' parts x3 — a wire's value, fan-out step 3a and a connected List column (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
-      "fields: Selector picked/rest x3 pairs (behind savedOk), Generate Text items (behind savedDataAllowed), readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed)",
+      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), fan-out steps 5b and 6 (after the !savedOk branch), Suno ids (behind savedDataAllowed), Split into Chunks' parts x2 — a wire's value and fan-out step 3a (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
+      "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed)",
+    ].join("; "),
+  },
+  "services/workflow-engine/wire-lists.ts": {
+    count: 7,
+    why: [
+      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), Split into Chunks' parts x2 — a wire's list and a connected List column (as in input-resolver.ts)",
+      "fields: Selector picked/rest (selectorChannelFor) and Generate Text items (resolveLlmChatItems), all behind savedDataAllowed",
     ].join("; "),
   },
   "services/workflow-engine/output-extractor.ts": {
-    count: 6,
-    why: "calls: extractPrimaryNodeOutput (reached only through memberOutput's savedDataAllowed) and savedOutputFor; unitPipOutputOf's saved read of a node unit's side pip (look or list — unitLookPipJsonFor, unitListPipItemsFor; only with no state — savedDataAllowed's own first case — else the state's output); editPlanSavedOutput inside extractSavedNodeOutput (the saved-output reader itself: an Edit Plan's plan with the person's review applied) and, beside it, usecaseSavedNodeOutput (a use-case node's saved output, its plan read the same way); savedRenderOutput, Apply EDL's saved take inside extractSourceNodeOutput (reached only through those two)",
+    count: 7,
+    why: "calls: extractPrimaryNodeOutput (reached only through memberOutput's savedDataAllowed) and savedOutputFor; heldOutputOf (what a run estimate reads of a node its run does not execute, before there is a run: the orchestrator's own seed); unitPipOutputOf's saved read of a node unit's side pip (look or list — unitLookPipJsonFor, unitListPipItemsFor; only with no state — savedDataAllowed's own first case — else the state's output); editPlanSavedOutput inside extractSavedNodeOutput (the saved-output reader itself: an Edit Plan's plan with the person's review applied) and, beside it, usecaseSavedNodeOutput (a use-case node's saved output, its plan read the same way); savedRenderOutput, Apply EDL's saved take inside extractSourceNodeOutput (reached only through those two)",
   },
   "services/workflow-engine/use-case-output.ts": {
     count: 12,

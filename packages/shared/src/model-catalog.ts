@@ -7865,6 +7865,20 @@ function readOptionToken(value: unknown): string | undefined {
 /** The sizes Grok Imagine renders a text- or image-to-video clip at, each at a per-second rate of its own. */
 export const GROK_IMAGINE_RESOLUTIONS = ["480p", "720p", "1080p"] as const
 
+/**
+ * The sizes and lengths a VIDEO run on `modelId` takes: its catalog entry's.
+ * `grok` is the one id whose entry is another model's: it is Grok Imagine's
+ * text-to-video id, and the catalog's `grok` is the image model, which lists
+ * neither. From text it takes every size Grok Imagine renders, and the lengths
+ * of its image-to-video id. A reader that fits a video request asks this, never
+ * the entry itself, which would drop both for `grok`.
+ */
+export function videoRunLevers(modelId: string): Pick<ModelCatalogEntry, "resolutions" | "durations"> {
+  if (modelId === "grok") return { resolutions: GROK_IMAGINE_RESOLUTIONS, durations: MODEL_CATALOG["grok-i2v"]?.durations }
+  const m = MODEL_CATALOG[modelId]
+  return { resolutions: m?.resolutions, durations: m?.durations }
+}
+
 export interface NormalizedVideoRequest {
   aspectRatio?: string
   resolution?: string
@@ -7951,9 +7965,8 @@ export function normalizeVideoRequestParams(
     out.aspectRatio = next
   }
 
-  // `grok` is Grok Imagine's text-to-video id here, but the catalog's `grok` is
-  // the image model, which lists no video sizes: they are the video model's own.
-  const resolutions: readonly string[] | undefined = modelId === "grok" ? GROK_IMAGINE_RESOLUTIONS : m.resolutions
+  // The video run's own sizes: the catalog's `grok` is the image model, which lists none.
+  const { resolutions } = videoRunLevers(modelId)
   if (resolutions?.length && res) {
     const allowed = resolutions
     const exact = allowed.find((a) => a === res) ?? allowed.find((a) => a.toLowerCase() === res.toLowerCase())

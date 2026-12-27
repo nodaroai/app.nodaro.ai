@@ -15,7 +15,8 @@ import {
   executeJsonProcess,
   executeExtractField,
 } from "../inline-executor.js"
-import { extractSourceNodeOutput } from "../output-extractor.js"
+import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
+import { extractSavedNodeOutput, extractSourceNodeOutput } from "../output-extractor.js"
 import type { SimpleNode, SimpleEdge, NodeExecutionState } from "../types.js"
 
 function node(id: string, type: string, data: Record<string, unknown> = {}): SimpleNode {
@@ -132,5 +133,55 @@ describe("list node in connected mode — downstream list processors", () => {
     const result = executeFilterList(nodes[1], edges, nodes, bootStates(nodes))
     // Returns empty — no items resolvable. Just must not hang.
     expect(result.listResults).toEqual([])
+  })
+})
+
+describe("a List fed by a List that hands on exactly one item", () => {
+  const PICTURE = "https://r2/picture.png"
+  type Column = { id: string; name: string; handleId: string; type: string }
+  const pictures: Column[] = [{ id: "c1", name: "Picture", handleId: "col1", type: "image-url" }]
+  const words: Column[] = [{ id: "c1", name: "Words", handleId: "col1", type: "text" }]
+  const list = (id: string, rows: string[][], columns = pictures) => node(id, "list", { columns, rows })
+  /** `feed` → List a → List b → a node of `type`, on `handle`: the inputs its run reads, and the runs it makes. */
+  const read = (type: string, handle: string, first: SimpleNode, { feed, pip = "out", column = "col1", into = pictures }: { feed?: SimpleNode; pip?: string; column?: string; into?: Column[] } = {}) => {
+    const target = node("t", type)
+    const nodes = [...(feed ? [feed] : []), first, list("b", [[""]], into), target]
+    const edges = [
+      ...(feed ? [edge("f", feed.id, "a", pip, "col1_in")] : []),
+      edge("ab", "a", "b", column, "col1_in"),
+      edge("bt", "b", "t", "col1", handle),
+    ]
+    const states = bootStates(nodes)
+    if (feed && !states[feed.id]) states[feed.id] = { status: "completed", output: extractSavedNodeOutput(feed) }
+    return { inputs: resolveNodeInputs(target, edges, states, nodes), runs: getListFanOutForNode(target, edges, states, nodes)?.items }
+  }
+  const upload = node("up", "upload-image", { url: PICTURE })
+
+  it("hands on a picture that came by a wire, to every node that reads it", () => {
+    const wired = list("a", [[""]])
+    expect(read("generate-video", "startFrame", wired, { feed: upload }).inputs.startFrameUrl).toBe(PICTURE)
+    expect(read("generate-image", "references", wired, { feed: upload }).inputs.referenceImageUrls).toEqual([PICTURE])
+    expect(read("remove-background", "in", wired, { feed: upload }).inputs.imageUrl).toBe(PICTURE)
+  })
+
+  it("takes the wire's picture over one left in the cell under it", () => {
+    expect(read("generate-video", "startFrame", list("a", [["https://r2/older.png"]]), { feed: upload }).inputs.startFrameUrl).toBe(PICTURE)
+  })
+
+  it("hands on the one picture whichever row or column it sits in", () => {
+    expect(read("generate-video", "startFrame", list("a", [[""], [PICTURE]])).inputs.startFrameUrl).toBe(PICTURE)
+    const both = [...words, { id: "c2", name: "Picture", handleId: "col2", type: "image-url" }]
+    expect(read("generate-video", "startFrame", list("a", [["a fox", PICTURE]], both), { column: "col2" }).inputs.startFrameUrl).toBe(PICTURE)
+  })
+
+  it("hands on a written item whole, lines and all, in one run", () => {
+    const writer = node("w", "llm-chat", { generatedText: "a fox\nin the snow" })
+    const { inputs, runs } = read("generate-image", "prompt", list("a", [[""]], words), { feed: writer, pip: "items", into: words })
+    expect(inputs.prompt).toBe("a fox\nin the snow")
+    expect(runs).toBeUndefined()
+  })
+
+  it("still gives the lines of a table's one typed cell, one run each", () => {
+    expect(read("generate-image", "prompt", list("a", [["a fox\nan owl"]], words), { into: words }).runs).toEqual(["a fox", "an owl"])
   })
 })

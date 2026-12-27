@@ -47,7 +47,7 @@ vi.mock("../../supabase.js", () => ({
 }))
 
 const { registerVerbs } = await import("../verbs.js")
-const { textToVideoBody } = await import("../../../../routes/text-to-video.js")
+const { textToVideoBody, textToVideoPricing } = await import("../../../../routes/text-to-video.js")
 const { generateVideoBody, generateVideoPricing } = await import("../../../../routes/generate-video.js")
 
 const START = "https://cdn.nodaro.ai/uploads/start.png"
@@ -169,14 +169,14 @@ describe("a named model is sent as its sibling for the lane taken", () => {
   )
 
   it("the ratio, size and length are fitted to the id that is sent", async () => {
-    // grok-i2v lists no ratio; grok does, and takes 9:16 (and has no size setting).
+    // grok-i2v lists no ratio; grok does, and takes 9:16. No size is named, so none is sent: the run's own default.
     const t2v = (await run("generate_video", { model: "grok-i2v", aspect_ratio: "9:16" })).hit!.body
     expect(t2v.provider).toBe("grok")
     expect(t2v.aspectRatio).toBe("9:16")
     expect(t2v.resolution).toBeUndefined()
     // wan-i2v and its text-to-video sibling both run 5, 10 or 15 seconds.
     expect((await run("generate_video", { model: "wan-i2v", duration: 10 })).hit!.body.duration).toBe(10)
-    // grok lists no length; grok-i2v runs 6 or 10 seconds.
+    // Both Grok ids run 6 or 10 seconds.
     const i2v = (await run("animate_image", { model: "grok", duration: 10 })).hit!.body
     expect(i2v.provider).toBe("grok-i2v")
     expect(i2v.duration).toBe(10)
@@ -230,6 +230,50 @@ const generateVideoCreditId = (body: Record<string, unknown>) => {
   const { userId: _userId, mcp_client: _client, ...sent } = body
   return generateVideoPricing.modelResolver({ body: sent } as unknown as FastifyRequest)
 }
+
+/** The credit id /v1/text-to-video prices a body on. */
+const textToVideoCreditId = (body: Record<string, unknown>) => {
+  const { userId: _userId, mcp_client: _client, ...sent } = body
+  return textToVideoPricing.modelResolver({ body: sent } as unknown as FastifyRequest)
+}
+
+/**
+ * Grok Imagine from a prompt is priced by its length and size. Its
+ * text-to-video id shares the image model's name in the model list, which
+ * lists neither: the call still sends both, and renders and is charged for them.
+ */
+describe.each(["grok", "grok-i2v"])("generate_video from a prompt on %s", (model) => {
+  it.each([
+    [{ resolution: "480p" }, { resolution: "480p" }, "grok-i2v:6s:480p"],
+    [{ resolution: "480p", duration: 10 }, { resolution: "480p", duration: 10 }, "grok-i2v:10s:480p"],
+    [{ resolution: "1080p", duration: 10 }, { resolution: "1080p", duration: 10 }, "grok-i2v:10s:1080p"],
+    [{ duration: 10 }, { duration: 10 }, "grok-i2v:10s:720p"],
+    // Neither named: neither sent, and the run's own default is charged.
+    [{}, {}, "grok-i2v:6s:720p"],
+    // Not offered, as on every model: the nearest length, and the default size.
+    [{ resolution: "4k", duration: 15 }, { duration: 10 }, "grok-i2v:10s:720p"],
+  ])("%o runs and is charged as asked", async (args, sent, creditId) => {
+    const { hit } = await run("generate_video", { model, ...args })
+    expect(hit!.url).toBe("/v1/text-to-video")
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+    expect({ provider: hit!.body.provider, resolution: hit!.body.resolution, duration: hit!.body.duration })
+      .toEqual({ provider: "grok", resolution: undefined, duration: undefined, ...sent })
+    expect(textToVideoCreditId(hit!.body)).toBe(creditId)
+  })
+
+  it("a saved size and length fill in what the call leaves out, as on every model", async () => {
+    savedVideo = { resolution: "480p", duration: 10 }
+    expect(textToVideoCreditId((await run("generate_video", { model })).hit!.body)).toBe("grok-i2v:10s:480p")
+    expect(textToVideoCreditId((await run("generate_video", { model, resolution: "720p" })).hit!.body)).toBe("grok-i2v:10s:720p")
+  })
+
+  it("animate_image is priced by the size and length it names too, up to the 720p an image run has", async () => {
+    const id = async (args: Record<string, unknown>) => generateVideoCreditId((await run("animate_image", { model, ...args })).hit!.body)
+    expect(await id({})).toBe("grok-i2v:6s:480p")
+    expect(await id({ resolution: "720p", duration: 10 })).toBe("grok-i2v:10s:720p")
+    expect(await id({ resolution: "1080p" })).toBe("grok-i2v:6s:720p")
+  })
+})
 
 const takesImages = (id: string) => (VIDEO_REF_LIMITS_BY_PROVIDER[id]?.images ?? 0) > 0
 const refsOf = (n: number) => Array.from({ length: n }, (_, i) => `https://cdn.nodaro.ai/uploads/ref-${i + 1}.png`)

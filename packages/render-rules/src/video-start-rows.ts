@@ -1,0 +1,111 @@
+/**
+ * The rows of a list, as a price asked before the run reads them
+ * (`video-start-outputs.ts`): the values it holds, one per row; or, of a list
+ * the run makes, how many items it has and one of them. The items of such a
+ * list are all alike, and lists made of lists multiply to millions, so they are
+ * counted and never written out.
+ */
+import { resolveIndex, resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
+import type { FanOutGraphEdge } from "./clip-fan-out"
+import { selectedItemCount } from "./selected-count"
+
+/** A list the run makes: so many items, each of them `item`. */
+export interface MadeRows {
+  readonly count: number
+  readonly item: string
+}
+
+/** A value per row, "" in a row with none; or a list the run makes. */
+export type Rows = readonly string[] | MadeRows
+
+/** The same; or a list the run makes, whose length nothing says before it. */
+export type HandedRows = Rows | "unknown"
+
+/** What stands for a text the run makes. */
+export const MADE_WORDS = "made"
+
+/** Generate Text's `items` and a script's `images`: the two pips that are a list although their node hands on one text. */
+export const isItemsPip = (type: string, pip: string | null | undefined): boolean =>
+  (type === "llm-chat" && pip === "items") || (type === "generate-script" && pip === "images")
+
+export const hasText = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
+
+/** What `read` finds; nothing where it throws. A saved value or setting of another kind than its field's stops a run that reads it, not the price of one. */
+export function readable<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+const isMade = (rows: Rows): rows is MadeRows => "count" in rows
+
+export const rowCount = (rows: Rows): number => (isMade(rows) ? rows.count : rows.length)
+
+/** How many of its rows hold a value. */
+export const valueCount = (rows: Rows): number => (isMade(rows) ? rows.count : rows.filter(hasText).length)
+
+export const withoutBlanks = (rows: Rows): Rows => (isMade(rows) ? rows : rows.filter(hasText))
+
+export const valueAt = (rows: Rows, row: number): string | undefined => (isMade(rows) ? (row >= 0 && row < rows.count ? rows.item : undefined) : rows[row])
+
+/** The items a wire picks of a list (its range), "" kept in its row. */
+export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
+  const selector = (wire.data ?? undefined) as SelectorFields | undefined
+  return readable((): Rows => (isMade(rows) ? { ...rows, count: selectedItemCount(rows.count, selector) } : selectListItems([...rows], selector))) ?? rows
+}
+
+/** The mode set on a wire: Selected (`last`), an item, Each or Bundle (`all`). */
+export const modeOf = (wire: FanOutGraphEdge): unknown => (wire.data as { readonly outputMode?: unknown } | null | undefined)?.outputMode
+
+/** Whether a wire picks one item of its list: Selected, or an item by its place. */
+export function picksOne(wire: FanOutGraphEdge): boolean {
+  const mode = modeOf(wire)
+  return mode === "last" || (typeof mode === "string" && mode.startsWith("item"))
+}
+
+/** The item a wire picks by its place (`item` counts from 1 in `itemIndex`, the older `item:N` from 0): the first of the list when it has none there. */
+export function itemOf(rows: Rows, wire: FanOutGraphEdge): string | undefined {
+  const mode = String(modeOf(wire))
+  const { itemIndex } = (wire.data ?? {}) as { readonly itemIndex?: string }
+  const place = mode === "item" ? readable(() => resolveIndex(itemIndex ?? "1", rowCount(rows))) ?? 0 : Number.parseInt(mode.slice("item:".length), 10)
+  return valueAt(rows, place) ?? valueAt(rows, 0)
+}
+
+/** A list that runs a node once per item of it, by the input its wire ends on. */
+export interface RowsOnInput {
+  readonly targetHandle: string | null | undefined
+  readonly rows: Rows
+}
+
+/** The runs a node's lists make of it, in order. */
+export interface ListRuns {
+  readonly count: number
+  /** The item a run is given, "" where the list that drives it has none. */
+  readonly item: (run: number) => string
+  /** The row a run reads its other wires in. */
+  readonly row: (run: number) => number
+  /** Whether only lists the run makes are behind them: every row has a run, and the same item. */
+  readonly made: boolean
+}
+
+/**
+ * The runs of a node by the rule both engines share (`resolveListFanOut`): the
+ * list that holds the most values makes them, with every other of as many rows.
+ * A list the run makes has an item in every row, so beside one that is written
+ * out it is written out as far as that one goes, and among lists of its own
+ * kind one row stands for them all.
+ */
+export function runsOfLists(lists: readonly RowsOnInput[], nodeType: string): ListRuns | undefined {
+  if (lists.length === 0) return undefined
+  const longest = lists.reduce((best, list) => (valueCount(list.rows) > valueCount(best.rows) ? list : best))
+  const count = rowCount(longest.rows)
+  const beside = lists.filter(({ rows }) => rowCount(rows) === count)
+  const written = beside.map(({ rows }) => rows).find((rows): rows is readonly string[] => !isMade(rows))
+  const aligned = (rows: Rows): readonly string[] => (isMade(rows) ? (written ?? [""]).map(() => rows.item) : rows)
+  const { items = [], rowIndices = [] } = resolveListFanOut(beside.map(({ targetHandle, rows }) => ({ targetHandle, aligned: aligned(rows) })), nodeType) ?? {}
+  return written
+    ? { count: items.length, item: (run) => items[run] ?? "", row: (run) => rowIndices[run] ?? run, made: false }
+    : { count, item: () => items[0] ?? "", row: (run) => run, made: true }
+}

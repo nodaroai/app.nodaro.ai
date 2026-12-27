@@ -1029,9 +1029,9 @@ describe("CreditsService", () => {
       ])).toBe(270) // base (wan-t2v)
     })
 
-    it("prices Wan 2.6 and Wan Turbo at the length, size and audio their run is sent, a Generate Video node by the frame wired into it", () => {
+    it("prices Wan 2.6 and Wan Turbo at the length, size and audio their run is sent, a Generate Video node by the picture wired into it", () => {
       const priced = (type: string, data: Record<string, unknown>, handle?: string) => CreditsService.estimateWorkflowBaseCredits(
-        [{ id: "v", type, data }],
+        [{ id: "i", type: "upload-image", data: { url: "https://m.test/a.png" } }, { id: "v", type, data }],
         handle ? [{ source: "i", target: "v", targetHandle: handle }] : [],
       )
       expect(priced("image-to-video", { provider: "wan-i2v", duration: 10, resolution: "1080p" })).toBe(530)

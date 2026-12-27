@@ -62,12 +62,13 @@ describe("the Grok Imagine rows", () => {
 })
 
 describe("a workflow estimate", () => {
-  const picture: EstimateNode = { id: "pic", type: "upload-image", data: {} }
+  const picture: EstimateNode = { id: "pic", type: "upload-image", data: { url: "https://r2/picture.png" } }
   const wire = (targetHandle: string, source = "pic"): EstimateEdge[] => [{ source, target: "gv", targetHandle }]
   const quote = (type: string, data: Record<string, unknown>, edges: EstimateEdge[] = [], more: EstimateNode[] = [picture]) =>
     CreditsService.estimateWorkflowBaseCredits([{ id: "gv", type, data }, ...more], edges)
 
-  it("Generate Video names no size: a text run is quoted at 720p, one with a picture wired at 480p", () => {
+  // Which wires bring a picture, and which do not: generate-video-picture-quote.test.ts.
+  it("Generate Video names no size: a text run is quoted at 720p, one with a picture at 480p", () => {
     for (const provider of ["grok", "grok-i2v"]) {
       expect(quote("generate-video", { provider }), provider).toBe(70)
       expect(quote("generate-video", { provider, duration: 10 }), provider).toBe(120)

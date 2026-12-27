@@ -552,7 +552,8 @@ describe("getModelIdentifier", () => {
   it("Wan 2.6 and Wan Turbo: the row of the run's length and size, from the frame wired in or from text", () => {
     const quoted = (data: Record<string, unknown>, handle?: string) => {
       const gen = makeNode({ id: "gen", type: "generate-video", data: { label: "Vid", ...data } })
-      return getModelIdentifier(gen, handle ? [makeEdge({ source: "img", target: "gen", targetHandle: handle })] : [], [gen])
+      const photo = makeNode({ id: "img", type: "upload-image", data: { label: "Photo", url: "https://cdn.example/a.png" } })
+      return getModelIdentifier(gen, handle ? [makeEdge({ source: "img", target: "gen", targetHandle: handle })] : [], [photo, gen])
     }
     expect(quoted({ provider: "wan-i2v", duration: 5 }, "startFrame")).toBe("wan-i2v:5s:720p")
     expect(quoted({ provider: "wan-i2v", duration: 5 })).toBe("wan-t2v:5s:1080p")
@@ -569,10 +570,11 @@ describe("getModelIdentifier", () => {
   })
 
   // Seedance v1 with no resolution set renders 480p from an image and 720p from
-  // text, at different prices, so its estimate reads what is wired.
-  it("a Seedance v1 node with no resolution is quoted at the one its wiring renders", () => {
+  // text, at different prices, so its estimate reads the pictures wired in.
+  it("a Seedance v1 node with no resolution is quoted at the one its pictures make it render", () => {
     const node = makeNode({ type: "generate-video", data: { label: "Vid", provider: "bytedance-pro", duration: 10 } })
-    const wired = (targetHandle: string, target = "n1") => getModelIdentifier(node, [{ id: "e1", source: "img", target, targetHandle }], [node])
+    const photo = makeNode({ id: "img", type: "upload-image", data: { label: "Photo", url: "https://cdn.example/a.png" } })
+    const wired = (targetHandle: string, target = "n1") => getModelIdentifier(node, [{ id: "e1", source: "img", target, targetHandle }], [photo, node])
     expect(getModelIdentifier(node, [], [node])).toBe("bytedance-pro:10s:720p")
     expect(wired("startFrame")).toBe("bytedance-pro:10s:480p")
     expect(wired("endFrame")).toBe("bytedance-pro:10s:480p")
@@ -585,16 +587,53 @@ describe("getModelIdentifier", () => {
 
   // Grok Imagine renders 720p from text and 480p from an image when the node
   // names no size, and the two are priced apart.
-  it("a Grok Imagine node is quoted at the size its wiring renders, or at the one it names", () => {
+  it("a Grok Imagine node is quoted at the size its pictures make it render, or at the one it names", () => {
     const grok = (data: Record<string, unknown> = {}) => makeNode({ id: "gv", type: "generate-video", data: { label: "Grok", provider: "grok-i2v", ...data } })
     const wire = (targetHandle: string) => [makeEdge({ id: "w", source: "src", target: "gv", targetHandle })]
+    const photo = makeNode({ id: "src", type: "upload-image", data: { label: "Photo", url: "https://cdn.example/a.png" } })
+    const quoted = (node: WorkflowNode, edges?: WorkflowEdge[], source = photo) => getModelIdentifier(node, edges, [source, node])
     expect(getModelIdentifier(grok())).toBe("grok-i2v:6s:720p")
-    expect(getModelIdentifier(grok({ duration: 10 }), wire("prompt"))).toBe("grok-i2v:10s:720p")
-    for (const handle of ["startFrame", "endFrame", "imageReferences"]) {
-      expect(getModelIdentifier(grok(), wire(handle)), handle).toBe("grok-i2v:6s:480p")
+    const words = makeNode({ id: "src", type: "text-prompt", data: { label: "Words", text: "A dog runs" } })
+    expect(quoted(grok({ duration: 10 }), wire("prompt"), words)).toBe("grok-i2v:10s:720p")
+    // A photo on the prompt is the run's start frame.
+    for (const handle of ["startFrame", "endFrame", "imageReferences", "prompt"]) {
+      expect(quoted(grok(), wire(handle)), handle).toBe("grok-i2v:6s:480p")
+      // An Upload with no file wired in: the run is made from text.
+      expect(quoted(grok(), wire(handle), makeNode({ id: "src", type: "upload-image", data: { label: "Photo" } })), handle).toBe("grok-i2v:6s:720p")
     }
-    expect(getModelIdentifier(grok({ resolution: "480p" }))).toBe("grok-i2v:6s:480p")
-    expect(getModelIdentifier(grok({ resolution: "720p" }), wire("startFrame"))).toBe("grok-i2v:6s:720p")
+    expect(quoted(grok({ resolution: "480p" }))).toBe("grok-i2v:6s:480p")
+    expect(quoted(grok({ resolution: "720p" }), wire("startFrame"))).toBe("grok-i2v:6s:720p")
+  })
+
+  it("a picture a step has yet to make counts in a run that makes it, not in a run of the video alone", () => {
+    const grok = makeNode({ id: "gv", type: "generate-video", data: { label: "Grok", provider: "grok-i2v" } })
+    const image = (data: Record<string, unknown> = {}) => makeNode({ id: "img", type: "generate-image", data: { label: "Image", ...data } })
+    const edges = [makeEdge({ id: "w", source: "img", target: "gv", sourceHandle: "image", targetHandle: "startFrame" })]
+    expect(getModelIdentifier(grok, edges, [image(), grok])).toBe("grok-i2v:6s:720p")
+    expect(getModelIdentifier(grok, edges, [image(), grok], new Set(["img", "gv"]))).toBe("grok-i2v:6s:480p")
+    const made = image({ generatedResults: [{ url: "https://cdn.example/made.png" }], activeResultIndex: 0 })
+    expect(getModelIdentifier(grok, edges, [made, grok])).toBe("grok-i2v:6s:480p")
+  })
+
+  // The run takes the picture that arrives, not the wire: with none it goes from text.
+  it("a wire is priced as a picture once its source holds one, or makes one in the same run", () => {
+    const node = makeNode({ id: "gv", type: "generate-video", data: { label: "Grok", provider: "grok-i2v" } })
+    const edges = [makeEdge({ id: "w", source: "src", target: "gv", targetHandle: "startFrame" })]
+    const quoted = (type: "upload-image" | "generate-image" | "character", data: Record<string, unknown>, reruns?: ReadonlySet<string>) =>
+      getModelIdentifier(node, edges, [node, makeNode({ id: "src", type, data })], reruns)
+    const picture = "https://cdn.example/a.png"
+    const whole = new Set(["src", "gv"])
+    const [fromPicture, fromText] = ["grok-i2v:6s:480p", "grok-i2v:6s:720p"]
+    expect(quoted("upload-image", { label: "Up", url: picture })).toBe(fromPicture)
+    expect(quoted("upload-image", { label: "Up", url: "" })).toBe(fromText)
+    expect(quoted("upload-image", { label: "Up", url: "" }, whole)).toBe(fromText)
+    // An image node that has not run: Run on the video alone finds no picture, a run of both makes it first.
+    expect(quoted("generate-image", { label: "Img", prompt: "a fox" })).toBe(fromText)
+    expect(quoted("generate-image", { label: "Img", prompt: "a fox" }, whole)).toBe(fromPicture)
+    expect(quoted("generate-image", { label: "Img", prompt: "a fox", skipped: true }, whole)).toBe(fromText)
+    expect(quoted("generate-image", { label: "Img", generatedResults: [{ url: picture }] })).toBe(fromPicture)
+    expect(quoted("character", { label: "Dana", name: "Dana" })).toBe(fromText)
+    expect(quoted("character", { label: "Dana", sourceImageUrl: picture })).toBe(fromPicture)
   })
 
   // Flux 2 is priced per megapixel and its identifier INTERPOLATES the

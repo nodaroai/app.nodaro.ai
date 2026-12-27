@@ -1056,8 +1056,20 @@ export {
   topazImageSizeUnits,
   type TopazVideoHoldInput,
 } from "./topaz-pricing.js"
+// The wires a node leaves out of its prompt (both engines' rule), and what the server gives a run the item that drives it as: a price reads both too.
+export { promptWiresLeftOut } from "./prompt-wires"
+export { drivingLinkMedium } from "./driving-item"
+// A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
+export { savedStringList } from "./saved-string-list"
+export type { ListRead } from "./video-start-outputs"
+// The runs of a Generate Video node, as the engine that makes them reads the graph.
+export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
+export { videoRunCount, videoRunsOf, type VideoRuns } from "./video-run-start"
 // A Topaz Video Upscale's quote: the run's resolver over the clip's known frame and rate (the documented minimum where unknown).
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"
+// What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
+export { bringsVideoPicture, videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
+export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
 export {
   NODARO_IMAGE_UPSCALE_HOLD_CREDIT_ID,

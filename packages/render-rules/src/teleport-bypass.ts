@@ -44,32 +44,65 @@ export interface TeleportEdgeLike {
 }
 
 /**
- * The node (and its pip) feeding a teleport, through any chain of pairs.
- * `null` when `nodeId` is not a teleport, or when the chain ends without a
- * source (a Send with nothing wired in, a broken pair, a teleport cycle) — the
- * teleport is then judged by its own type, as before.
+ * The node (and its pip) feeding each teleport of a graph, through any chain of
+ * pairs: ask the function it returns. `null` for a node that is not a teleport,
+ * or when the chain ends without a source (a Send with nothing wired in, a
+ * broken pair, a teleport cycle) — the teleport is then judged by its own type,
+ * as before. Each teleport is walked once however many wires ask, so a long
+ * chain or a ring costs no more than its length.
  */
-export function resolveTeleportOrigin(
-  nodeId: string,
+export function teleportOrigins(
   nodeTypeById: (id: string) => string | null | undefined,
   edges: readonly TeleportEdgeLike[],
   /** A teleport for which this is true ends the walk with no origin (a skipped one). */
   isCut?: (id: string) => boolean,
-): TeleportOrigin | null {
-  if (!isTeleportNodeType(nodeTypeById(nodeId))) return null
-  const visited = new Set<string>()
-  let current = nodeId
-  while (isTeleportNodeType(nodeTypeById(current))) {
-    if (visited.has(current) || isCut?.(current)) return null
-    visited.add(current)
-    const inEdge = edges.find((e) => e.target === current)
-    if (!inEdge || inEdge.source === undefined) return null
-    if (!isTeleportNodeType(nodeTypeById(inEdge.source))) {
-      return { nodeId: inEdge.source, sourceHandle: inEdge.sourceHandle ?? null }
+): (nodeId: string) => TeleportOrigin | null {
+  const origins = new Map<string, TeleportOrigin | null>()
+  let wireInto: ReadonlyMap<string, TeleportEdgeLike> | undefined
+  return (nodeId) => {
+    if (!isTeleportNodeType(nodeTypeById(nodeId))) return null
+    wireInto ??= firstWireInto(edges)
+    const walked: string[] = []
+    let origin: TeleportOrigin | null = null
+    let current: string | undefined = nodeId
+    while (current !== undefined) {
+      const known = origins.get(current)
+      if (known !== undefined) {
+        origin = known
+        break
+      }
+      // Until its origin is found it has none: a walk that comes back to it is a cycle.
+      origins.set(current, null)
+      walked.push(current)
+      const wire: TeleportEdgeLike | undefined = isCut?.(current) ? undefined : wireInto.get(current)
+      if (wire?.source !== undefined && !isTeleportNodeType(nodeTypeById(wire.source))) {
+        origin = { nodeId: wire.source, sourceHandle: wire.sourceHandle ?? null }
+        break
+      }
+      current = wire?.source
     }
-    current = inEdge.source
+    for (const id of walked) origins.set(id, origin)
+    return origin
   }
-  return null
+}
+
+/** The first wire into each node, in the order they were drawn: a teleport takes one. */
+function firstWireInto(edges: readonly TeleportEdgeLike[]): ReadonlyMap<string, TeleportEdgeLike> {
+  const first = new Map<string, TeleportEdgeLike>()
+  for (const edge of edges) {
+    if (edge.target !== undefined && !first.has(edge.target)) first.set(edge.target, edge)
+  }
+  return first
+}
+
+/** {@link teleportOrigins}, asked of one node. */
+export function resolveTeleportOrigin(
+  nodeId: string,
+  nodeTypeById: (id: string) => string | null | undefined,
+  edges: readonly TeleportEdgeLike[],
+  isCut?: (id: string) => boolean,
+): TeleportOrigin | null {
+  return teleportOrigins(nodeTypeById, edges, isCut)(nodeId)
 }
 
 /** Where a re-pointed wire was drawn from on the canvas. */
@@ -110,10 +143,11 @@ export function bypassTeleports<E extends TeleportEdgeLike>(
     const data = byId.get(id)?.data
     return !!data && typeof data === "object" && (data as { skipped?: unknown }).skipped === true
   }
+  const originOf = teleportOrigins(typeOf, edges, isCut)
   let changed = false
   const out = edges.map((e) => {
     if (e.source === undefined || !isTeleportNodeType(typeOf(e.source)) || isTeleportNodeType(typeOf(e.target ?? ""))) return e
-    const origin = resolveTeleportOrigin(e.source, typeOf, edges, isCut)
+    const origin = originOf(e.source)
     if (!origin) return e
     changed = true
     const teleportedFrom: TeleportedFrom = { source: e.source, sourceHandle: e.sourceHandle ?? null }

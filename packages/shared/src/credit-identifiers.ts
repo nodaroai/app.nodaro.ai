@@ -919,7 +919,7 @@ export function videoGenerationCreditId(input: {
   sound?: boolean
   /** The request's `generateAudio`, read after `sound` where the model reads it (`videoAudioIntent`). */
   generateAudio?: boolean
-  /** The way of running; a Generate Video node's comes from its wiring ({@link generateVideoQuoteLane}). */
+  /** The way of running; a Generate Video node runs from an image or from text by what is wired into it (`resolveVideoModeForInputs`). */
   nodeType?: "image-to-video" | "text-to-video"
   mode?: string
   resolution?: string

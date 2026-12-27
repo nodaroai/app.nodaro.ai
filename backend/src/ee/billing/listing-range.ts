@@ -13,7 +13,9 @@ import type { AppListingEstimate, EstimateEdge, EstimateNode } from "./credits.j
  * the field takes (the strip-derived and hand-declared tables `get_app_inputs`
  * types it by; a toggle both ways; a numeric range at its ends). A media input
  * the user supplies is already priced at its worst case by the listing itself
- * (a Seedance reference clip, a recording's length per minute).
+ * (a Seedance reference clip, a recording's length per minute), and a picture
+ * the user may leave out at the dearer of its video's two runs, from the
+ * picture and from text (credits.ts :: listingPricer).
  *
  * Each combination is normalized per model the way the run normalizes it
  * (`normalizeNodeModelParams`), so a value one model does not take is priced
@@ -282,7 +284,7 @@ function weight(e: AppListingEstimate): number {
 }
 
 /** Each part's largest value over the given estimates. */
-function partwiseMax(all: ReadonlyArray<AppListingEstimate>): AppListingEstimate {
+export function partwiseMax(all: ReadonlyArray<AppListingEstimate>): AppListingEstimate {
   const top: Record<string, number> = {}
   for (const part of PARTS) top[part] = Math.max(0, ...all.map((e) => e[part] ?? 0))
   return {
@@ -309,7 +311,7 @@ function combinations(domains: ReadonlyArray<ListingFieldDomain>, indices: Reado
 
 /**
  * The listing's "up to": each part's largest value over the combinations of
- * `domains`, never below `floor` (the saved settings). `price` prices a graph.
+ * `domains`, never below `floor` (a run at the saved settings). `price` prices a graph.
  */
 export async function listingCeiling(
   nodes: ReadonlyArray<EstimateNode>,

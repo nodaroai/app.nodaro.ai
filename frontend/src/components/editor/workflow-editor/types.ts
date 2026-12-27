@@ -2,10 +2,11 @@ import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow } from "@nodaro
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
+import { videoRuns } from "./video-run-start";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { resolveApplyEdlEstimateMinutes, speakerFramesEstimateBlocks } from "@/lib/apply-edl-estimate";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
-import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, type ProducerFanOut } from "@nodaro/render-rules";
+import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, videoRunCount, type ProducerFanOut } from "@nodaro/render-rules";
 import { audioIsolationQuotedSec, audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
@@ -1047,7 +1048,9 @@ export function getFanOutMultiplier(
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): number {
   // `@nodaro/render-rules`' rule — the stored listing reads it too (decided 2026-10-07).
-  return nodeFanOut(node, allNodes, edges, rerunIds, readPlan);
+  const counted = nodeFanOut(node, allNodes, edges, rerunIds, readPlan);
+  // The runs a Generate Video node's price was read for: its start is found run by run.
+  return node.type === "generate-video" ? videoRunCount(videoRuns(node.id, allNodes, edges, rerunIds), counted) : counted;
 }
 
 /** No upstream node re-runs: a single-node estimate (a node's pill, its Run button). */

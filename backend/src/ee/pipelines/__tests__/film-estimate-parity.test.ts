@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it reads the film pipeline's own price ids
 /**
  * The film estimate (`estimateFilmCredits`, @nodaro/shared: the cost shown
  * before a film is started) against what the pipeline reserves and what the

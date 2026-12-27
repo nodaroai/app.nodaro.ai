@@ -232,9 +232,9 @@ describe("a deployment in its own terms: no served document states a raw credit 
   it("a recipe's figures, annotated and written as approximate, in the unit; approximate stays approximate", async () => {
     setProfile({ ...UNIT })
     const recipe = textOf(await callTool(await documentServer(), "get_recipe", { recipe: "video-explainer" }))
-    expect(recipe).toContain("~123.75 points per 10s block ≈ 742.5 points/min of video")
+    expect(recipe).toContain("~63.25 points per 10s block ≈ 379.5 points/min of video")
     expect(recipe).toContain("a fixed ~42.5 points total via `create_explainer` (~50 points when")
-    expect(recipe).toContain("Cost anchor: **123.75 points/block**")
+    expect(recipe).toContain("Cost anchor: **63.25 points/block**")
     expect(recipe).toContain("6 blocks → 11 points, 24 blocks → 19.25 points, 60 blocks →\n35.75 points.")
   })
 

@@ -1395,7 +1395,8 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
   it("shows the size Wan 2.6 renders when none is named: 1080p from text, 720p from a wired frame", () => {
     const shown = (...handles: string[]) => {
       const edges = handles.map((targetHandle) => ({ id: "f", source: "img1", target: "n1", targetHandle }))
-      const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider: "wan-i2v" }))} edges={edges} />)
+      const nodes = [workflowNode("img1", "upload-image", { label: "Photo", url: "https://cdn.example/a.png" })]
+      const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider: "wan-i2v" }))} edges={edges} nodes={nodes} />)
       const value = container.querySelector('option[value="1080p"]')?.closest("[data-value]")?.getAttribute("data-value")
       unmount()
       return value
@@ -1412,13 +1413,16 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
     expect(() => render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)).not.toThrow()
   })
 
-  it("Grok Imagine: an unset size shows the one its wiring renders, and is not written to the node", () => {
+  it("Grok Imagine: an unset size shows the one its pictures make it render, and is not written to the node", () => {
     const onUpdate = vi.fn<OnUpdate>()
     const props = commonProps(onUpdate, baseGenerateVideoData({ provider: "grok-i2v", duration: 6, resolution: undefined }))
-    const shown = (edges: WorkflowEdge[]) =>
-      render(<GenerateVideoConfig {...props} edges={edges} />).container.querySelector('option[value="480p"]')?.closest("[data-value]")?.getAttribute("data-value")
+    const wired: WorkflowEdge[] = [{ id: "e", source: "pic", target: "n1", targetHandle: "startFrame" }]
+    const shown = (edges: WorkflowEdge[], url?: string) =>
+      render(<GenerateVideoConfig {...props} edges={edges} nodes={[workflowNode("pic", "upload-image", { label: "Photo", url })]} />)
+        .container.querySelector('option[value="480p"]')?.closest("[data-value]")?.getAttribute("data-value")
     expect(shown([])).toBe("720p")
-    expect(shown([{ id: "e", source: "pic", target: "n1", targetHandle: "startFrame" }])).toBe("480p")
+    expect(shown(wired)).toBe("720p")
+    expect(shown(wired, "https://cdn.example/a.png")).toBe("480p")
     expect(mergedUpdates(onUpdate)).not.toHaveProperty("resolution")
   })
 
@@ -1431,22 +1435,30 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
 
 // Seedance v1 (Lite, Pro) renders 480p from an image and 720p from text when no
 // resolution is set, and is priced at the one it renders: the panel shows that one.
-describe("GenerateVideoConfig — Seedance v1's unset resolution follows the wiring", () => {
-  const shown = (provider: "bytedance-lite" | "bytedance-pro", ...handles: string[]) => {
+describe("GenerateVideoConfig — Seedance v1's unset resolution follows the pictures wired in", () => {
+  const upload = (id: string, url: string) => workflowNode(id, "upload-image", { label: "Photo", url })
+  const shownWith = (nodes: WorkflowNode[], provider: "bytedance-lite" | "bytedance-pro", ...handles: string[]) => {
     const edges: WorkflowEdge[] = handles.map((targetHandle, i) => ({ id: `e${i}`, source: `s${i}`, target: "n1", targetHandle }))
     const data = baseGenerateVideoData({ provider, resolution: undefined })
-    const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), data)} edges={edges} />)
+    const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), data)} nodes={nodes} edges={edges} />)
     // The resolution select: the one that offers 1080p.
     const value = container.querySelector('option[value="1080p"]')!.closest("[data-value]")!.getAttribute("data-value")
     unmount()
     return value
   }
+  const shown = (provider: "bytedance-lite" | "bytedance-pro", ...handles: string[]) =>
+    shownWith(handles.map((_, i) => upload(`s${i}`, "https://cdn.example/a.png")), provider, ...handles)
 
   it.each(["bytedance-lite", "bytedance-pro"] as const)("%s: 720p from text, 480p once a start or end frame is wired", (provider) => {
     expect(shown(provider)).toBe("720p")
     expect(shown(provider, "imageReferences")).toBe("720p")
     expect(shown(provider, "startFrame")).toBe("480p")
     expect(shown(provider, "endFrame")).toBe("480p")
+  })
+
+  it("an upload with no file is no picture: 720p, the run from text, until it has one", () => {
+    expect(shownWith([upload("s0", "")], "bytedance-pro", "startFrame")).toBe("720p")
+    expect(shownWith([upload("s0", "https://cdn.example/a.png")], "bytedance-pro", "startFrame")).toBe("480p")
   })
 })
 

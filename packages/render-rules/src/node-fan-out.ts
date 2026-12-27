@@ -483,6 +483,27 @@ export function fanInClipCount(
 }
 
 /**
+ * How many items one run of `source` hands on from this pip, where its settings
+ * say it: a clips plan's clips, a Content Ideas' ideas, a feed's posts, a split
+ * recording's parts, a node unit's list at the most a run makes. What
+ * {@link baseFanOut} counts behind its Each wire when it runs, without the runs
+ * of its own. Undefined for any other output.
+ */
+export function itemsOfOneRun(
+  source: EstimateGraphNode,
+  sourceHandle: string | null | undefined,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  rerunIds: ReadonlySet<string>,
+): number | undefined {
+  const producer = producerOf(source.type)
+  if (producer) return producer(dataOf(source), true)
+  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, editPlanSavedOutput)
+  const listed = unitListFanOut(source, sourceHandle, true, undefined, () => 1)
+  return listed === undefined ? undefined : Math.max(1, listed)
+}
+
+/**
  * The providers a node runs when it names two or more (`data.providers`), in
  * order and once per entry: the run's own expansion (`expandItemsWithRepeat`,
  * which runs each entry once per repeat). The caller prices each at its own

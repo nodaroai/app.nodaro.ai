@@ -1,3 +1,4 @@
+// @test-units-by-name prices only the nodes it names (speech-to-video, lip-sync)
 /**
  * Speech to Video is priced by the length of the clip it renders, its frames
  * counted at no more than 16 a second, one row per resolution and whole second;

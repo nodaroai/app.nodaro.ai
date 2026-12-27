@@ -33,10 +33,12 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { EDIT_PLAN_MAX_MINUTES } from "@nodaro/shared/edl"
-import { mergeNodeInputOverrides } from "@nodaro/shared/apps"
+import { getInputNodes, mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import { resolveVideoLinkOutput } from "@nodaro/shared/video"
 import { estimateWholeRun } from "@/components/editor/workflow-editor/estimate-run-credits"
+import { areAllInputsFilled } from "@/components/presentation/helpers"
 import { chosenRecordingUrl } from "@/lib/run-price"
+import { RUN_WAITS_FOR_INPUT } from "@/components/editor/workflow-editor/video-run-start"
 import { withoutMediaLength } from "@nodaro/render-rules"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
@@ -115,6 +117,20 @@ export function applyRunInputValues(
 }
 
 /**
+ * `nodes` with each app input its user has not filled yet marked
+ * (`RUN_WAITS_FOR_INPUT`), by the rule that keeps the page's Run disabled
+ * (`areAllInputsFilled`): the run starts once it is filled, so a start frame
+ * the user has still to add is priced as given, not as a run from text. Only
+ * with the user's input values: without them nothing waits.
+ */
+function withAwaitedInputs(nodes: WorkflowNode[], { nodes: appNodes, edges, inputValues }: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues">): WorkflowNode[] {
+  if (!inputValues) return nodes
+  const awaited = new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id))
+  if (awaited.size === 0) return nodes
+  return nodes.map((n) => (awaited.has(n.id) ? withNodeData(n, { ...n.data, [RUN_WAITS_FOR_INPUT]: true } as WorkflowNode["data"]) : n))
+}
+
+/**
  * One synchronous pass over the graph with whatever prices are cached: the
  * run-time inputs merged in, then the editor's own whole-run estimate
  * (`estimateWholeRun` — the Execute-workflow badge, the run's confirm and
@@ -126,7 +142,7 @@ export function computeLiveRunEstimate(
   getCachedCredits: LiveRunEstimateDeps["getCachedCredits"],
   isModelUnpriced: NonNullable<LiveRunEstimateDeps["isModelUnpriced"]> = () => false,
 ): { total: number; estimate: boolean; uncachedModelIds: string[] } {
-  const effectiveNodes = applyRunInputValues(args.nodes, args.inputValues, args.mediaLengths)
+  const effectiveNodes = withAwaitedInputs(applyRunInputValues(args.nodes, args.inputValues, args.mediaLengths), args)
   return estimateWholeRun(effectiveNodes, args.edges, getCachedCredits, isModelUnpriced)
 }
 

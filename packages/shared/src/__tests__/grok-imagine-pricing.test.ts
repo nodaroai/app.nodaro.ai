@@ -1,13 +1,12 @@
 import { describe, it, expect } from "vitest"
-import { GROK_IMAGINE_RESOLUTIONS, MODEL_CATALOG, normalizeVideoRequestParams } from "../model-catalog.js"
-import { PRICING_DEFAULT_RESOLUTION, grokImagineResolution } from "../model-constants.js"
+import { GROK_IMAGINE_RESOLUTIONS, MODEL_CATALOG, normalizeVideoRequestParams, videoRunLevers } from "../model-catalog.js"
+import { PRICING_DEFAULT_RESOLUTION, VIDEO_GEN_PROVIDERS, grokImagineResolution } from "../model-constants.js"
 import {
   buildVideoCreditModelIdentifier,
   pricedVideoSelection,
   videoGenerationCreditId,
 } from "../credit-identifiers.js"
 import { freeVideoResolutionLock } from "../free-video-limits.js"
-import { generateVideoQuoteLane } from "../video-quote-lane.js"
 
 /**
  * Grok Imagine (`grok` from text, `grok-i2v` from an image) is priced by the
@@ -94,18 +93,30 @@ describe("a size the run cannot render as asked", () => {
   })
 })
 
-describe("a Grok Imagine node is quoted in the lane its wires run", () => {
-  const STARTS = ["frame", "images", "text"] as const
+it("a run from text that names no size costs more than one from an image, so a quote of wiring not known (as text) is never below the charge", () => {
+  expect(ROWS["grok-i2v:6s:720p"]!).toBeGreaterThan(ROWS["grok-i2v:6s:480p"]!)
+})
 
-  it("any picture wired is an image run; none is a text run", () => {
-    for (const provider of ["grok", "grok-i2v"]) {
-      expect(STARTS.map((start) => generateVideoQuoteLane(provider, start)), provider).toEqual(["image-to-video", "image-to-video", "text-to-video"])
+describe("videoRunLevers: the sizes and lengths of a video run", () => {
+  it("are the model's own entry for every id but `grok`, whose entry is the image model's", () => {
+    for (const id of Object.keys(MODEL_CATALOG).filter((id) => id !== "grok")) {
+      expect(videoRunLevers(id), id).toEqual({ resolutions: MODEL_CATALOG[id]!.resolutions, durations: MODEL_CATALOG[id]!.durations })
     }
+    expect(MODEL_CATALOG["grok"]!.kind).toBe("image")
+    expect(videoRunLevers("grok")).toEqual({ resolutions: GROK_IMAGINE_RESOLUTIONS, durations: MODEL_CATALOG["grok-i2v"]!.durations })
+    expect(videoRunLevers("not-a-model")).toEqual({ resolutions: undefined, durations: undefined })
   })
 
-  it("wiring that is not known is quoted as text, the dearer default, so a quote never falls below the charge", () => {
-    expect(generateVideoQuoteLane("grok-i2v", undefined)).toBe("text-to-video")
-    expect(ROWS["grok-i2v:6s:720p"]!).toBeGreaterThan(ROWS["grok-i2v:6s:480p"]!)
+  it("every id a video route takes lists its lengths, and Grok Imagine's each have a price row", () => {
+    expect(VIDEO_GEN_PROVIDERS.filter((id) => !videoRunLevers(id).durations?.length)).toEqual([])
+    for (const { ranAs, mode } of MODES) {
+      const { resolutions, durations } = videoRunLevers(ranAs)
+      for (const seconds of durations!) {
+        for (const size of resolutions!) {
+          expect(Object.keys(ROWS)).toContain(buildVideoCreditModelIdentifier(ranAs, seconds, undefined, mode, undefined, size))
+        }
+      }
+    }
   })
 })
 

@@ -11,7 +11,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 const NONE: readonly never[] = []
 
 export function useWiredImageRefCount(nodeId: string): number {
-  return useWorkflowStore((s) => countImageInputEdges(s.edges, nodeId))
+  return useWorkflowStore((s) => countImageInputEdges(s.edges, nodeId, s.nodes))
 }
 
 /**

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import { videoGenerationCreditId } from "../credit-identifiers.js"
-import { MODEL_CATALOG } from "../model-catalog.js"
-import { resolveVideoProviderForMode, VIDEO_GEN_PROVIDERS } from "../model-constants.js"
-import { generateVideoQuoteLane, laneDefaultResolution } from "../video-quote-lane.js"
-import { uiResolutionFill } from "../video-ui-defaults.js"
+import { generateVideoQuoteLane, laneDefaultResolution } from "@nodaro/render-rules"
+import { videoGenerationCreditId } from "@nodaro/shared/credits"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { resolveVideoProviderForMode, SEEDANCE_V1_PROVIDERS, VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
+import { uiResolutionFill } from "@nodaro/shared/video"
 
 const LANES = ["image-to-video", "text-to-video"] as const
 
 describe("the lane a Generate Video node is quoted in", () => {
-  it("is the run's: a frame is an image run, text alone and wires not known are a text run", () => {
+  it("is the run's: a frame is an image run, text alone and a start not known are a text run", () => {
     for (const provider of VIDEO_GEN_PROVIDERS) {
       expect(generateVideoQuoteLane(provider, "frame"), provider).toBe("image-to-video")
       expect(generateVideoQuoteLane(provider, "text"), provider).toBe("text-to-video")
@@ -19,8 +19,8 @@ describe("the lane a Generate Video node is quoted in", () => {
   })
 
   it("reference images alone are an image run only for a model that takes them there", () => {
-    expect(["grok", "grok-i2v", "vidu-q4"].map((p) => generateVideoQuoteLane(p, "images"))).toEqual(["image-to-video", "image-to-video", "image-to-video"])
-    expect(["bytedance-pro", "hailuo-standard", "wan-i2v", "seedance-2"].map((p) => generateVideoQuoteLane(p, "images"))).toEqual(["text-to-video", "text-to-video", "text-to-video", "text-to-video"])
+    for (const provider of ["grok", "grok-i2v", "vidu-q4"]) expect(generateVideoQuoteLane(provider, "images"), provider).toBe("image-to-video")
+    for (const provider of [...SEEDANCE_V1_PROVIDERS, "hailuo-standard", "wan-i2v", "wan", "seedance-2"]) expect(generateVideoQuoteLane(provider, "images"), provider).toBe("text-to-video")
   })
 
   it("prices either id of a model under the id its lane runs", () => {

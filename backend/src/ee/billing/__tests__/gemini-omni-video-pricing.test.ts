@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it prices and settles the Gemini Omni Video ids it names
 /**
  * Gemini Omni Video (KIE gemini-omni-video): one row per resolution and length
  * (4 / 6 / 8 / 10 s), and one per resolution and second of the source clip for

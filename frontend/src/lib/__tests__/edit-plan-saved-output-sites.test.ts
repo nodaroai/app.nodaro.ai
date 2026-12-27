@@ -245,7 +245,7 @@ describe("editor reads of an Edit Plan's saved output", () => {
     const text = FILES.find(({ where }) => where === "components/editor/workflow-editor/node-input-resolver.ts")!.text
     const flat = text.replace(/\s+/g, " ")
     const branch = flat.indexOf(`src.type === "edit-plan" ? extractNodeOutputAsList(src`)
-    const generic = flat.indexOf("const fromState = (srcData.__listResults")
+    const generic = flat.indexOf("const fromState = savedStringList(srcData.__listResults)")
     expect(branch).toBeGreaterThan(0)
     expect(generic).toBeGreaterThan(branch)
   })

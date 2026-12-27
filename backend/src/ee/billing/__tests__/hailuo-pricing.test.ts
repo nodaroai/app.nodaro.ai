@@ -65,7 +65,8 @@ describe("Hailuo 02 Standard in a run estimate", () => {
   const node = { id: "v", type: "generate-video", data: { provider: "hailuo-standard", resolution: "512P", duration: 6, prompt: "waves" } }
   const wire = (targetHandle: string) => ({ source: "img", target: "v", sourceHandle: "image", targetHandle })
 
-  it("512P with a frame wired; the 768P it renders from text without one", async () => {
+  // What counts as a frame, source by source: video-frame-quote-parity.test.ts.
+  it("512P given a frame; the 768P it renders from text without one", async () => {
     for (const handle of ["startFrame", "endFrame", "image"]) {
       expect(await CreditsService.estimateWorkflowCredits([still, node], [wire(handle)]), handle).toBe(30)
     }

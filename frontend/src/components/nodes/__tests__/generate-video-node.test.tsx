@@ -137,19 +137,19 @@ vi.mock("lucide-react", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  // `graph.nodes` / `graph.edges` are filled in place, never replaced.
+  // The graph's arrays are read each time: a change replaces them, as the real store does.
   useWorkflowStore: workflowStoreSplit(
     {
       updateNodeData: () => {},
       runSingleNode: () => {},
       selectNode: () => {},
       openFreeCut: () => {},
-      nodes: graph.nodes,
-      edges: graph.edges,
+      get nodes() { return graph.nodes },
+      get edges() { return graph.edges },
       videoAutoplay: false,
       selectedNodeId: null,
     },
-    { nodes: graph.nodes, edges: graph.edges },
+    { get nodes() { return graph.nodes }, get edges() { return graph.edges } },
   ),
 }))
 
@@ -352,6 +352,20 @@ describe("GenerateVideoNode", () => {
   })
 })
 
+/** The price id the node's cost pill asks for, on a canvas holding these nodes and wires beside it. */
+function pillIdOn(data: Partial<GenerateVideoNodeData>, sources: WorkflowNode[], edges: WorkflowEdge[]): unknown {
+  graph.nodes = [...sources, workflowNode("gv-1", "generate-video", { label: "Generate Video", ...data })]
+  graph.edges = edges
+  graph.creditIds.length = 0
+  try {
+    renderNode(data)
+    return graph.creditIds.at(-1)
+  } finally {
+    graph.nodes = []
+    graph.edges = []
+  }
+}
+
 describe("GenerateVideoNode — the cost pill's price id", () => {
   // Seedance 2.5's "Use the reference video as": the pill names the row of the
   // length the run is priced at (the same helper as the run-level estimate).
@@ -361,18 +375,15 @@ describe("GenerateVideoNode — the cost pill's price id", () => {
     videoGenerationCreditId({ provider: "seedance-2-5", duration, nodeType: "image-to-video", resolution: "720p", hasVideoRef: true })
   function pillIdFor(data: Partial<GenerateVideoNodeData>, clipSec: number): unknown {
     const clip = workflowNode("clip", "upload-video", { label: "clip", url: CLIP, generatedResults: [{ url: CLIP, duration: clipSec }] })
-    const node = workflowNode("gv-1", "generate-video", { label: "Generate Video", ...data })
-    graph.nodes.splice(0, graph.nodes.length, clip, node)
-    graph.edges.splice(0, graph.edges.length, workflowEdge("clip", "gv-1", { id: "e1", sourceHandle: "video", targetHandle: "videoReferences" }))
-    graph.creditIds.length = 0
-    try {
-      renderNode(data)
-      return graph.creditIds.at(-1)
-    } finally {
-      graph.nodes.length = 0
-      graph.edges.length = 0
-    }
+    return pillIdOn(data, [clip], [workflowEdge("clip", "gv-1", { id: "e1", sourceHandle: "video", targetHandle: "videoReferences" })])
   }
+
+  it("Seedance v1 with no resolution: a start frame names the row of the run from a picture once its upload has one", () => {
+    const pillIdWith = (url: string) =>
+      pillIdOn({ provider: "bytedance-pro", duration: 5 }, [workflowNode("still", "upload-image", { label: "still", url })], [workflowEdge("still", "gv-1", { id: "e1", sourceHandle: "image", targetHandle: "startFrame" })])
+    expect(pillIdWith("")).toBe("bytedance-pro:5s:720p")
+    expect(pillIdWith("https://cdn.example/still.png")).toBe("bytedance-pro:5s:480p")
+  })
 
   it("Edit with a 6 s clip names the automatic-length row", () => {
     expect(pillIdFor({ ...STORED, referenceTaskType: "edit" }, 6)).toBe(idAt(VIDEO_DURATION_AUTO))
@@ -386,30 +397,38 @@ describe("GenerateVideoNode — the cost pill's price id", () => {
     expect(pillIdFor(STORED, 6)).toBe(idAt(5))
     expect(pillIdFor({ ...STORED, referenceTaskType: "edit" }, 3)).toBe(idAt(5))
   })
+
+  // This node's own Run makes no image first: a start frame wired but still empty is no frame, and the run goes from text at 768P.
+  it("Hailuo 02 Standard at 512P names its own row only with a picture on its start frame", () => {
+    const hailuo: Partial<GenerateVideoNodeData> = { provider: "hailuo-standard", resolution: "512P", duration: 6 }
+    const idFrom = (nodeType: "image-to-video" | "text-to-video") => videoGenerationCreditId({ ...hailuo, provider: "hailuo-standard", nodeType })
+    const pillWithPhoto = (url: string): unknown =>
+      pillIdOn(hailuo, [workflowNode("u", "upload-image", { label: "Photo", url })], [workflowEdge("u", "gv-1", { id: "e1", sourceHandle: "image", targetHandle: "startFrame" })])
+    expect(idFrom("image-to-video")).not.toBe(idFrom("text-to-video"))
+    expect(pillWithPhoto("https://cdn.example/a.png")).toBe(idFrom("image-to-video"))
+    expect(pillWithPhoto("")).toBe(idFrom("text-to-video"))
+  })
 })
 
-describe("GenerateVideoNode — Grok Imagine's price id follows what is wired", () => {
+describe("GenerateVideoNode — Grok Imagine's price id follows the pictures it gets", () => {
   // A run that names no size renders 720p from text and 480p from an image, and the two are priced apart.
-  function pillIdWith(targetHandle: string | undefined, data: Partial<GenerateVideoNodeData> = {}): unknown {
+  function pillIdWith(targetHandle: string | undefined, data: Partial<GenerateVideoNodeData> = {}, file = "https://cdn.example/still.png"): unknown {
     const stored: Partial<GenerateVideoNodeData> = { provider: "grok-i2v", duration: 6, ...data }
-    const still = workflowNode("still", "upload-image", { label: "still", url: "https://cdn.example/still.png" })
-    graph.nodes.push(still, workflowNode("gv-1", "generate-video", { label: "Generate Video", ...stored }))
-    if (targetHandle) graph.edges.push(workflowEdge("still", "gv-1", { id: "e1", sourceHandle: "image", targetHandle }))
-    graph.creditIds.length = 0
-    try {
-      renderNode(stored)
-      return graph.creditIds.at(-1)
-    } finally {
-      graph.nodes.length = 0
-      graph.edges.length = 0
-    }
+    const still = workflowNode("still", "upload-image", { label: "still", url: file })
+    return pillIdOn(stored, [still], targetHandle ? [workflowEdge("still", "gv-1", { id: "e1", sourceHandle: "image", targetHandle })] : [])
   }
 
   it("names 720p from text, and 480p with a frame or a reference image", () => {
     expect(pillIdWith(undefined)).toBe("grok-i2v:6s:720p")
     for (const handle of ["startFrame", "endFrame", "imageReferences"]) {
       expect(pillIdWith(handle), handle).toBe("grok-i2v:6s:480p")
+      // Wired, but with no picture in it: made from text.
+      expect(pillIdWith(handle, {}, ""), handle).toBe("grok-i2v:6s:720p")
     }
+  })
+
+  it("names 720p while the upload wired in has no file: the run goes from text", () => {
+    expect(pillIdWith("startFrame", {}, "")).toBe("grok-i2v:6s:720p")
   })
 
   it("names the size the node sets, whatever is wired", () => {
