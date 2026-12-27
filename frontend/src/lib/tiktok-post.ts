@@ -17,8 +17,9 @@ export interface TiktokCreatorInfo {
  * Who can see the post is here and not in the shared `privacy`, which may hold a choice made for another network. */
 export type TiktokPostSettings = Readonly<NonNullable<SocialPostData["tiktok"]>>
 
+/** Other nodes carry a `platform` too (Social Search reads TikTok), so the platform counts only on the shared post node. */
 export const isTiktokPost = (nodeType: string | undefined, platform: string | undefined): boolean =>
-  nodeType === "tiktok-post" || platform === "tiktok"
+  nodeType === "tiktok-post" || (nodeType === "publish-social" && platform === "tiktok")
 
 /**
  * What still has to be chosen before this TikTok post can run, or null. The

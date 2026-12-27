@@ -25,7 +25,7 @@ const PLATFORM_ICONS: Record<SocialPlatformType, React.ReactNode> = {
   telegram: <Send className="h-4 w-4" />,
 }
 
-function SocialNodeComponent({ id, data, selected }: NodeProps) {
+function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SocialPostData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
@@ -33,7 +33,7 @@ function SocialNodeComponent({ id, data, selected }: NodeProps) {
   const platform = nodeData.platform
   const icon = PLATFORM_ICONS[platform] || PLATFORM_ICONS.instagram
   const status = nodeData.executionStatus ?? "idle"
-  const problem = isTiktokPost(undefined, platform) ? tiktokPostProblem(nodeData) : null
+  const problem = isTiktokPost(type, platform) ? tiktokPostProblem(nodeData) : null
   const credits = useModelCredits("social-publish", 1)
   const listTotal = (nodeData as Record<string, unknown>).__listTotal as number | undefined
 

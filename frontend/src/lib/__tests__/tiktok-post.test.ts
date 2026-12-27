@@ -22,4 +22,5 @@ it("knows a TikTok post on its own node and on the shared one", () => {
   expect(isTiktokPost("tiktok-post", undefined)).toBe(true)
   expect(isTiktokPost("publish-social", "tiktok")).toBe(true)
   expect(isTiktokPost("publish-social", "x")).toBe(false)
+  expect(isTiktokPost("social-search", "tiktok")).toBe(false)
 })

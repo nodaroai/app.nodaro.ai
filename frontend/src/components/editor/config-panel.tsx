@@ -28,6 +28,7 @@ import { GenerateButton } from "@/ee/components/credits/GenerateButton"
 import { useUseCaseCredits } from "@/hooks/use-use-case-credits"
 import { RUN_BUTTON_CLASS } from "@/lib/run-button-style"
 import { videoImageGateBlocked } from "@/lib/video-image-gate"
+import { isTiktokPost, tiktokPostProblem } from "@/lib/tiktok-post"
 import { useProvidersCreditsSum } from "@/ee/hooks/use-providers-credits-sum"
 import { createClient } from "@/lib/supabase"
 // @registry-enumerates lists the autoExecute types of NODE_DEFINITIONS (and renders a unit panel by type, UNIT_CONFIGS[nodeType])
@@ -967,6 +968,10 @@ export function ConfigPanel() {
     selectedNode as { id: string; type?: string; data?: Record<string, unknown> } | undefined,
     edges,
   )
+  // TikTok asks that a post missing a required choice cannot be published.
+  const tiktokProblem = isTiktokPost(nodeType, nodeData.platform as string | undefined)
+    ? tiktokPostProblem(nodeData)
+    : null
 
   // Cross-cutting preset dropdown — one component, reads its node from the store by id. Self-hides
   // for nodes with no portable config (and asset/structural nodes). Placed below the heading in the
@@ -1274,13 +1279,15 @@ export function ConfigPanel() {
                     isRunning={nodeData.executionStatus === "running"}
                     // A Speaker View whose price is withdrawn (priced since C4) has
                     // no price: the button says so and does not run.
-                    disabled={imageGateBlocked || (nodeType === "speaker-view" && !SPEAKER_VIEW_PRICED)}
+                    disabled={imageGateBlocked || tiktokProblem !== null || (nodeType === "speaker-view" && !SPEAKER_VIEW_PRICED)}
                     disabledReason={
                       imageGateBlocked
                         ? t("node.imageRequiredHint", { model: (nodeData.provider as string | undefined) ?? "" })
                         : nodeType === "speaker-view" && !SPEAKER_VIEW_PRICED
                           ? t("speakerView.notPriced")
-                          : undefined
+                          : tiktokProblem
+                            ? t(tiktokProblem)
+                            : undefined
                     }
                     creditOverride={runButtonCreditOverride(_videoPrice,
                       isUseCaseNodeType(nodeType)
