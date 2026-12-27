@@ -40,6 +40,8 @@ import {
   seedanceV1RenderResolution,
   isHailuoSizedProvider,
   hailuoRender,
+  isKling3OmniProvider,
+  kling3OmniResolution,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
   isMuseVideo2Provider,
@@ -610,6 +612,7 @@ function wireNormalizedResolution(provider: string, resolution: string | undefin
   if (isMuseVideo2Provider(provider)) return MUSE_VIDEO_2_RESOLUTION
   if (isGrokVideo15Provider(provider)) return normalizeGrokVideo15Resolution(resolution)
   if (isPixverseV6MaxProvider(provider)) return normalizePixverseV6MaxQuality(resolution)
+  if (isKling3OmniProvider(provider)) return kling3OmniResolution(resolution)
   if (isLtx25Provider(provider)) return normalizeLtx25Resolution(provider, resolution)
   return resolution
 }

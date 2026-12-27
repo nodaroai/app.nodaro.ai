@@ -4464,7 +4464,6 @@ export const ja: ChromeDict = {
   "cfgext.genImgNanoBanana": "Nano Banana：高速",
   "cfgext.genImgNanoBananaPro": "Nano Banana Pro：より高精細",
   "cfgext.genImgNanoBanana2": "Nano Banana 2：旧バージョン",
-  "cfgext.genVidKlingTurbo": "Kling Turbo：最安",
   "cfgext.genLlmHaiku55": "Claude Haiku 5.5：最速",
   "cfgext.genLlmSonnet55": "Claude Sonnet 5.5：デフォルト",
   "cfgext.genLlmOpus5": "Claude Opus 5：最も高度な推論",

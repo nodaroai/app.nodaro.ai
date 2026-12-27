@@ -305,6 +305,23 @@ describe("reconcileReplicateJob", () => {
     expect(input.result).not.toHaveProperty("collectOverHold")
   })
 
+  it("a recovered Kling 3 Omni run records Replicate's rate for the seconds, resolution and sound its request renders, never its GPU time", async () => {
+    // 0.168 / 0.224 USD a second at 720p, 0.224 / 0.28 at 1080p (silent / with sound).
+    for (const [input, cost] of [
+      [{ duration: 7, resolution: "1080p", generateAudio: false }, 7 * 0.224],
+      [{ duration: 7, resolution: "720p", sound: false }, 7 * 0.168],
+      [{ duration: 15, resolution: "1080p" }, 15 * 0.28],
+      [{}, 5 * 0.224],
+    ] as const) {
+      setPrediction({ id: "p-omni", status: "succeeded", output: "https://replicate.example/omni.mp4", metrics: { predict_time: 164.1 } })
+      await reconcileReplicateJob({ id: "j-omni", provider_kind: "replicate-prediction", provider_task_id: "p-omni", reconcile_attempts: 0, job_type: "image-to-video", input_data: { provider: "kling-3-omni", ...input } })
+      const { result } = mocks.finalizeMock.mock.calls.at(-1)![0] as { result: Record<string, unknown> }
+      expect(result.cost, JSON.stringify(input)).toBeCloseTo(cost, 10)
+      expect(result.costBasis).toBe("formula")
+      expect(result).not.toHaveProperty("meteredCost")
+    }
+  })
+
   it("succeeded with output array → uses first URL + extras", async () => {
     mocks.fetchMock.mockResolvedValueOnce({
       ok: true,

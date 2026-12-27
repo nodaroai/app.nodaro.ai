@@ -29,7 +29,7 @@ import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHa
 import { videoMaterialCounts } from "../lib/video-material-counts.js"
 import { applyAudioSoundtrack } from "../lib/audio-soundtrack.js"
 import { getModelCreditBaseCost } from "../ee/billing/credits.js"
-import { voicedAddonBaseCredits, voicesTheVoicedVideoSends } from "../lib/voiced-dialogue-lines.js"
+import { voicedAddonBaseCredits, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../lib/voiced-dialogue-lines.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -724,6 +724,24 @@ export async function imageToVideoModelPreHandler(req: FastifyRequest): Promise<
 }
 
 /**
+ * A run with a character voice on a model that speaks the line itself always
+ * renders with its sound on (`voicedRequestAsRun`, which the worker sends from
+ * too). The request says so from here on, whatever sound it asked for, so the
+ * credit guard, the quote, the held amount, the job row (what a recovered run
+ * is costed from) and the queue all read the sound the run renders with. After
+ * the model's lane id, which decides whether the run is voiced. Every other
+ * request is left as it is.
+ */
+export async function voicedRunSoundPreHandler(req: FastifyRequest): Promise<void> {
+  const body = req.body
+  if (!body || typeof body !== "object" || Array.isArray(body)) return
+  const b = body as Record<string, unknown>
+  if (!dispatchesVoicedVideo(b)) return
+  const { provider } = applyDefaultVideoSelection({ provider: b.provider as string | undefined, duration: b.duration as number | string | undefined })
+  req.body = voicedRequestAsRun(b, provider)
+}
+
+/**
  * Plays the first reference audio clip as the soundtrack on a model that would
  * otherwise take it only as a voice sample (lib/audio-soundtrack.ts). The first
  * pricing pre-check of /v1/text-to-video, and the first after the model's lane
@@ -1079,7 +1097,7 @@ export async function validateRefVideoDurationPreHandler(
  * is what the run reserves).
  */
 export const generateVideoPricing: RoutePricing = {
-  prechecks: [imageToVideoModelPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [imageToVideoModelPreHandler, voicedRunSoundPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })

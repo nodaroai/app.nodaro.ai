@@ -27,7 +27,8 @@
  * and records that length and the held seconds, the worker sends every lane
  * our prepared copy of the audio, and a workflow build no longer prices a
  * length at all (the run measures before it holds). Every other case is held
- * byte for byte.
+ * byte for byte. Kling AI Avatar (Pro) is held at its own whole second since
+ * 2026-12-25 (a price row per second), not at a 15 / 30 / 60 / 120 / 300 s one.
  *
  * The Seedance models were then priced on their PLAIN row at the resolution
  * they send, and sent that resolution (decided 2026-11-16): their cases change
@@ -307,6 +308,9 @@ async function workflowCase(c: Case) {
 
 type Recorded = { route: Record<string, Json>; workflow: Record<string, Json> }
 
+/** The seconds a run on `provider` is held for `h.measuredSec` of audio (20.04 s). */
+const heldSecondsOf = (provider: string) => (provider.startsWith("kling-avatar") ? 20 : 30)
+
 /** Every string in `value` with the caller's audio URL replaced by our prepared copy's. */
 function withPreparedAudio(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value).split(AUDIO).join(PREPARED_AUDIO))
@@ -315,14 +319,15 @@ function withPreparedAudio(value: unknown): unknown {
 /**
  * A bucketed model's recorded case as it runs since 2026-11-13: what the
  * fixture holds, with the length the price check measured in place of the one
- * the request named (`h.measuredSec`, the 30 s bucket). The route checks and
+ * the request named (`h.measuredSec`, the 30 s bucket; Kling AI Avatar's 20 s,
+ * its 0.04 s past the second forgiven). The route checks and
  * charges that bucket, records that length and the held seconds, and the
  * worker sends our copy of the audio on every lane (the KIE lanes told it is
  * prepared). A workflow BUILD prices no length any more (the run measures
  * before it holds), and runs unstamped, so its worker runs as before.
  */
 function measuredNow(lane: "route" | "workflow", run: Json, provider: string): Json {
-  const bucket = 30
+  const bucket = heldSecondsOf(provider)
   if (lane === "workflow") return { ...run, modelIdentifier: provider }
   const sent = withPreparedAudio(run.sent) as Json
   const args = sent.args as unknown[] | undefined
@@ -418,13 +423,14 @@ describe("Lip Sync's requests are what they were before the LatentSync, HeyGen a
   })
 
   it("a bucketed model is charged its measured length's bucket whatever length the request names, and every lane is sent our copy of the audio", () => {
-    // The audio plays 20.04 s: the 30 s bucket, for a request naming 7 s (under), 42 s or 400 s (over), or none.
+    // The audio plays 20.04 s: the 30 s bucket (Kling AI Avatar's 20 s), for a request naming 7 s (under), 42 s or 400 s (over), or none.
     for (const provider of PER_SECOND) {
+      const held = heldSecondsOf(provider)
       for (const name of [provider, `${provider} @ 7s`, `${provider} @ 42s`, `${provider} @ 400s`, `${provider} + every lever`]) {
         const run = now.route[name]!
-        expect([run.check, run.debit], name).toEqual([`${provider}:30s`, `${provider}:30s`])
+        expect([run.check, run.debit], name).toEqual([`${provider}:${held}s`, `${provider}:${held}s`])
         expect((run.queued as Json).audioDurationSec, name).toBe(20.04)
-        expect((run.inputData as Json).lipSyncBilledSeconds, name).toBe(30)
+        expect((run.inputData as Json).lipSyncBilledSeconds, name).toBe(held)
         expect(JSON.stringify(run.sent), name).not.toContain(AUDIO)
         expect(JSON.stringify(run.sent), name).toContain(PREPARED_AUDIO)
       }

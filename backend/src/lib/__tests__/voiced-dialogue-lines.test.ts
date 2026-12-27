@@ -19,9 +19,9 @@ vi.mock("@/ee/billing/credits.js", () => ({
   })),
 }))
 
-import { getMaxTtsChars, getDialogueCapabilities } from "@nodaro/shared/models"
+import { getMaxTtsChars, getDialogueCapabilities, VIDEO_AUDIO_CAPABILITY } from "@nodaro/shared/models"
 import { stripAudioTags } from "../../providers/elevenlabs/audio-tags.js"
-import { planVoicedDialogue, voicedAddonBaseCredits, voicedAddonCreditId, voicesTheVoicedVideoSends } from "../voiced-dialogue-lines.js"
+import { planVoicedDialogue, voicedAddonBaseCredits, voicedAddonCreditId, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../voiced-dialogue-lines.js"
 
 const ANNA = { voiceId: "anna-id", ttsProvider: "elevenlabs-v4" as const, speaker: "Anna" }
 const BOB = { voiceId: "bob-id", speaker: "Bob" }
@@ -229,5 +229,29 @@ describe("voicesTheVoicedVideoSends", () => {
   it("never throws for a malformed cast (the shapes it skips are the plan's)", () => {
     expect(voicesTheVoicedVideoSends({ characterVoices: [null, { voiceId: 3 }] }, "veo3_lite")).toEqual([])
     expect(voicesTheVoicedVideoSends({ characterVoices: "nope" }, "seedance-2")).toEqual([])
+  })
+})
+
+describe("voicedRequestAsRun", () => {
+  const SPOKEN = Object.entries(VIDEO_AUDIO_CAPABILITY).filter(([, cap]) => cap.mode === "native_speech").map(([id]) => id)
+  const OFF = { sound: false, generateAudio: false, dialogue: [{ speaker: "Anna", line: "Hi." }] }
+
+  it("native_speech: the sound is on when the cast has a voice, whatever the request asked, and nothing else changes", () => {
+    expect(SPOKEN).toContain("kling-3-omni")
+    for (const provider of SPOKEN) {
+      for (const sound of [{}, { sound: false }, { generateAudio: false }, { sound: false, generateAudio: false }]) {
+        const request = { provider, duration: 5, characterVoices: [ANNA], ...sound }
+        expect(voicedRequestAsRun(request, provider), `${provider} ${JSON.stringify(sound)}`).toEqual({ ...request, sound: true, generateAudio: true })
+      }
+    }
+  })
+
+  it("the request as it came when its own setting stands: no voice to speak in, a malformed cast, or a model that does not speak the line itself", () => {
+    for (const cast of [undefined, [], [null], [{ voiceId: "" }], [{ voiceId: 3 }], "nope"]) {
+      const request = { ...OFF, characterVoices: cast }
+      expect(voicedRequestAsRun(request, "kling-3-omni"), JSON.stringify(cast)).toBe(request)
+    }
+    const voiced = { ...OFF, characterVoices: [ANNA] }
+    for (const provider of ["seedance-2", "minimax-h3", "minimax", "kling-turbo"]) expect(voicedRequestAsRun(voiced, provider), provider).toBe(voiced)
   })
 })

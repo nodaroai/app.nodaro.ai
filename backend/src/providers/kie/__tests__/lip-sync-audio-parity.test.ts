@@ -499,12 +499,12 @@ describe.skipIf(!hasFfmpeg)("a bucketed model: the bucket held is the bucket sen
     expect(prepared).toMatchObject({ trimmed: true, sentSamples: (60 - LIP_SYNC_TRIM_MARGIN_SEC) * DECODED_AUDIO_RATE_HZ })
   }, REAL_MEDIA_TIMEOUT_MS)
 
-  it("a crafted MP3 that declares 3.5 s and plays 21.6 s is held in the 30 s bucket, never the 15 s its header claims", async () => {
+  it("a crafted MP3 that declares 3.5 s and plays 21.6 s is held for the 22 s it plays, never the 4 s its header claims", async () => {
     const { held, prepared } = await priceThenRunBucketed("kling-avatar", serve(fixture("declares-3.5s-plays-21.6s.mp3")))
-    expect(held).toMatchObject({ ok: true, billedSeconds: 30 })
+    expect(held).toMatchObject({ ok: true, billedSeconds: 22 })
     expect(prepared.sentSamples).toBe(prepared.measuredSamples)
-    // A run held at the 15 s bucket (what a caller would have claimed) never reaches the model.
-    const err = await prepareLipSyncAudio(serve(fixture("declares-3.5s-plays-21.6s.mp3")), lipSyncAudioPricingOf("kling-avatar")!, "Kling", 15).catch((e: unknown) => e)
+    // A run held for the 4 s its header claims never reaches the model.
+    const err = await prepareLipSyncAudio(serve(fixture("declares-3.5s-plays-21.6s.mp3")), lipSyncAudioPricingOf("kling-avatar")!, "Kling", 4).catch((e: unknown) => e)
     expect(isDeterministicJobError(err)).toBe(true)
   }, REAL_MEDIA_TIMEOUT_MS)
 })

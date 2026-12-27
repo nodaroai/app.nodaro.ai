@@ -480,6 +480,42 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
   })
 
+  // --- Kling 3 Omni: one row per second, at its resolution, with and without sound ---
+  describe("kling-3-omni per-second rows at its resolution and sound", () => {
+    const id = (seconds: number | undefined, audio: { sound?: boolean; generateAudio?: boolean }, resolution?: string) =>
+      buildVideoCreditModelIdentifier("kling-3-omni", seconds, audio, "image-to-video", undefined, resolution)
+
+    it.each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])("%ss names its own second at each resolution, with and without sound", (s) => {
+      for (const resolution of ["720p", "1080p"]) {
+        expect(id(s, { generateAudio: false }, resolution)).toBe(`kling-3-omni:${s}s:${resolution}`)
+        expect(id(s, { generateAudio: true }, resolution)).toBe(`kling-3-omni:${s}s:${resolution}:audio`)
+      }
+    })
+
+    it("a setting left out is named as it renders: 5 s, 720p, with sound", () => {
+      expect(id(undefined, {})).toBe("kling-3-omni:5s:720p:audio")
+      expect(id(8, {})).toBe("kling-3-omni:8s:720p:audio")
+      expect(id(8, {}, "1080p")).toBe("kling-3-omni:8s:1080p:audio")
+      expect(id(8, { generateAudio: false })).toBe("kling-3-omni:8s:720p")
+    })
+
+    it("a resolution it does not have is priced as the 720p it renders", () => {
+      expect(id(5, { generateAudio: false }, "480p")).toBe("kling-3-omni:5s:720p")
+      expect(id(5, { generateAudio: false }, "1080P")).toBe("kling-3-omni:5s:1080p")
+    })
+
+    it("a length outside 3-15 s is priced as the nearest one it renders", () => {
+      expect(id(1, { generateAudio: false })).toBe("kling-3-omni:3s:720p")
+      expect(id(30, { generateAudio: false })).toBe("kling-3-omni:15s:720p")
+    })
+
+    it("its own switch wins over a `sound` left over from another model", () => {
+      expect(id(5, { generateAudio: false, sound: true })).toBe("kling-3-omni:5s:720p")
+      expect(id(5, { generateAudio: true, sound: false })).toBe("kling-3-omni:5s:720p:audio")
+      expect(id(5, { sound: false })).toBe("kling-3-omni:5s:720p")
+    })
+  })
+
   // --- Audio addon ---
   describe("audio addon", () => {
     it("kling-3.0 + sound=true appends :audio", () => {
@@ -602,8 +638,11 @@ describe("buildVideoCreditModelIdentifier", () => {
       expect(buildVideoCreditModelIdentifier("kling", 10)).toBe("kling:10s")
     })
 
-    it("kling-turbo 5s", () => {
+    it("kling-turbo 5s and 10s, whatever sound is asked: it is silent", () => {
       expect(buildVideoCreditModelIdentifier("kling-turbo", 5)).toBe("kling-turbo:5s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", 10)).toBe("kling-turbo:10s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", 10, true)).toBe("kling-turbo:10s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", undefined)).toBe("kling-turbo:5s")
     })
 
     it("hailuo-2.3-pro 6s", () => {

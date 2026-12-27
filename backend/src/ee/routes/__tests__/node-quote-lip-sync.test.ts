@@ -164,10 +164,10 @@ describe("POST /v1/quote prices Lip Sync as its run reserves", () => {
     expect(quote.warnings.map((w) => w.code)).toContain("settles_to_actual")
   })
 
-  it("Kling AI Avatar: the bucket of the measured audio, charged as it is held (no settles_to_actual)", async () => {
+  it("Kling AI Avatar: the whole second of the measured audio, charged as it is held (no settles_to_actual)", async () => {
     state.audioSec = 42
     const { quote, identifier, reserved } = await quoteThenRun({ provider: "kling-avatar", imageUrl: "https://cdn.example.com/face.png", audioUrl: "https://cdn.example.com/voice.mp3" })
-    expect(identifier).toBe("kling-avatar:60s")
+    expect(identifier).toBe("kling-avatar:42s")
     expect(quote).toMatchObject({ identifier, reserve: reserved })
     expect(quote.warnings.map((w) => w.code)).not.toContain("settles_to_actual")
   })

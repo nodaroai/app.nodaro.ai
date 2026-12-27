@@ -150,7 +150,7 @@ import { queuedPromptText } from "../../lib/queued-prompt-text.js"
 import { directVoiceChanger } from "../../providers/elevenlabs/voice-changer.js"
 import { directElevenLabsTTS, stripAudioTags } from "../../providers/elevenlabs/direct-tts.js"
 import { directElevenLabsDialogue } from "../../providers/elevenlabs/direct-dialogue.js"
-import { planVoicedDialogue, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
+import { planVoicedDialogue, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
 import { voicedSpeechProvider } from "../../lib/voiced-dialogue-model.js"
 import { assertVoicesAllowed } from "../../lib/voice-lock.js"
 
@@ -3435,6 +3435,8 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     aspectRatio?: string
     seed?: number
     negativePrompt?: string
+    /** Kling 3.0's quality mode, read by its price: std / pro / 4K. */
+    mode?: string
     sound?: boolean
     generateAudio?: boolean
     referenceImageUrls?: string[]
@@ -3536,9 +3538,11 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     // exact saved voice) rather than discarding a paid-for generation.
     const spoken = resolved.map((r) => r.text).join(" ").trim()
     const veoPrompt = spoken ? `${(d.prompt ?? "").trim()}\n\nSpoken dialogue: "${spoken}"`.trim() : (d.prompt ?? "")
+    // With its sound on, as the route priced the run (`voicedRequestAsRun`).
+    const { sound, generateAudio } = voicedRequestAsRun(d, provider)
     result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 55 },
       () => imageToVideo(d.imageUrl, provider, veoPrompt, d.duration, undefined,
-        { generateAudio: true, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
+        { generateAudio, sound, mode: d.mode, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
         voicedRoute))
     try {
       finalVideo = await revoiceClipToR2(job, ctx, result.url, primaryVoiceId)
@@ -3559,7 +3563,7 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     }
     result = await withProgressRamp(job, ctx.jobId, { start: 30, cap: 90 },
       () => imageToVideo(d.imageUrl, provider, d.prompt, d.duration, undefined,
-        { generateAudio: d.generateAudio, sound: d.sound, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
+        { generateAudio: d.generateAudio, sound: d.sound, mode: d.mode, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
         // A second send of this job (the plain clip): on a routed job, the same route, freshly quoted.
         { routeJob: { ...voicedRoute.routeJob, send: 2 } }))
     finalVideo = await uploadVideoMaybeWatermark(result.url, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)

@@ -6745,7 +6745,7 @@ const dub = await client.nodes.runAndWait("lip-sync", {
   mode: "basic",          // complex scenes
   openScenedet: true,     // multi-speaker: scene detection + speaker ID (basic mode)
 })
-// No length to send: the server measures the audio and charges its length's tier.
+// No length to send: the server measures the audio and charges for its length.
 ```
 
 `ltx-2.5-fast` (decided 2026-11-23) makes a talking clip from an `imageUrl` and

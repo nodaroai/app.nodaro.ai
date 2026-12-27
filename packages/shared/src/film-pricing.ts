@@ -51,8 +51,8 @@ export interface VideoClipCost {
  * with that table — the backend cross-check test guards drift.
  */
 export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
-  "kling-turbo": { credits: 11, clipSeconds: 5 }, // kling-turbo:5s
-  "kling": { credits: 14, clipSeconds: 5 }, // kling:5s
+  "kling-turbo": { credits: 16, clipSeconds: 5 }, // kling-turbo:5s
+  "kling": { credits: 16, clipSeconds: 5 }, // kling:5s
   "kling-3.0": { credits: 29, clipSeconds: 5 }, // kling-3.0:5s:720p:audio
   "seedance-2": { credits: 50, clipSeconds: 8 }, // seedance-2:8s:720p-ref
   "seedance-2-fast": { credits: 40, clipSeconds: 8 }, // seedance-2-fast:8s:720p-ref

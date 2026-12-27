@@ -19,6 +19,7 @@ import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEED
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
 import type { ImageInputLimits } from "./image-input-limits.js"
+import { KLING_AVATAR_KIE_TENTHS_PER_SEC } from "./kling-cost.js"
 
 /** 1 KIE credit = $0.005 USD */
 export const KIE_CREDIT_USD = 0.005
@@ -1608,9 +1609,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Kling family - VERIFIED: docs.kie.ai/market/kling/image-to-video
   "kling": {
     model: "kling-2.6/image-to-video",
-    credits: 55,
-    cost: 0.275,  // (5s, no audio default)
-    // NOTE: 5s+audio=110, 10s=110, 10s+audio=220 — variable pricing by duration/audio
+    credits: 63,
+    cost: 0.315,  // (5s, no audio default) — a run's own length and sound: kling-cost.ts
     imageParam: "image_urls",  // array format (maxItems: 1, no end frame support)
     extraParams: { sound: false, duration: "5" },
     allowedDurations: [5, 10],  // Kling supports 5 or 10 second videos
@@ -1619,9 +1619,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // VERIFIED: docs.kie.ai/market/kling/v2-5-turbo-image-to-video-pro
   "kling-turbo": {
     model: "kling/v2-5-turbo-image-to-video-pro",
-    credits: 42,
-    cost: 0.21,  // (5s default)
-    // NOTE: 10s = — variable pricing by duration
+    credits: 63,
+    cost: 0.315,  // (5s default) — a run's own length: kling-cost.ts
     imageParam: "image_url",  // single URL for start frame
     extraParams: { duration: "5", cfg_scale: 0.5 },
     allowedDurations: [5, 10],  // Kling Turbo supports 5 or 10 second videos
@@ -2375,16 +2374,15 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Kling family - VERIFIED: docs.kie.ai/market/kling/text-to-video
   "kling": {
     model: "kling-2.6/text-to-video",
-    credits: 55,
-    cost: 0.275,  // (5s, no audio default)
-    // NOTE: 5s+audio=110, 10s=110, 10s+audio=220
+    credits: 63,
+    cost: 0.315,  // (5s, no audio default) — a run's own length and sound: kling-cost.ts
     extraParams: { sound: false, aspect_ratio: "16:9", duration: "5" },
     allowedDurations: [5, 10],  // Kling supports 5 or 10 second videos
   },
   "kling-turbo": {
     model: "kling/v2-5-turbo-text-to-video-pro",
-    credits: 42,
-    cost: 0.21,  // (5s default)
+    credits: 63,
+    cost: 0.315,  // (5s default) — a run's own length: kling-cost.ts
     extraParams: { duration: "5", cfg_scale: 0.5 },
     allowedDurations: [5, 10],  // Kling Turbo supports 5 or 10 second videos
   },
@@ -2966,15 +2964,17 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
   // Kling AI Avatar
   "kling-avatar": {
     model: "kling/ai-avatar-standard",
-    credits: 112,
-    cost: 0.56,  // 8 cr/sec * ~14s = (720p)
+    credits: 151.5,
+    cost: 0.7575,  // 15 s of audio (720p)
+    kieCreditsPerAudioSecond: KLING_AVATAR_KIE_TENTHS_PER_SEC["kling-avatar"] / 10,
     imageParam: "image_url",
     extraParams: {},
   },
   "kling-avatar-pro": {
     model: "kling/ai-avatar-pro",
-    credits: 224,
-    cost: 1.12,  // 16 cr/sec * ~14s = (1080p)
+    credits: 303,
+    cost: 1.515,  // 15 s of audio (1080p)
+    kieCreditsPerAudioSecond: KLING_AVATAR_KIE_TENTHS_PER_SEC["kling-avatar-pro"] / 10,
     imageParam: "image_url",
     extraParams: {},
   },

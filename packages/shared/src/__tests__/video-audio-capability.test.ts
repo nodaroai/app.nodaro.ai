@@ -5,6 +5,8 @@ import {
   videoModelSupportsAudio,
   videoModelCanSpeakDialogue,
   applyVideoAudioToggle,
+  videoAudioIntent,
+  videoAudioPricedOn,
   AUDIO_ADDON_PROVIDERS,
   VEO_PROVIDERS,
   SEEDANCE_2_PROVIDERS,
@@ -33,13 +35,15 @@ describe("getVideoAudioCapability", () => {
     }
   })
 
-  it("returns native_speech (generateAudio lever, flat-priced) for kling-3-omni", () => {
+  it("returns native_speech (generateAudio lever, cost-affecting, on by default) for kling-3-omni", () => {
     const cap = getVideoAudioCapability("kling-3-omni")
     expect(cap.mode).toBe("native_speech")
     expect(cap.field).toBe("generateAudio")
-    // Audio is priced into the Replicate flat per-duration rate — no :audio composite.
-    expect(cap.affectsCost).toBeUndefined()
+    // Sound raises the per-second rate: every row has an `:audio` twin.
+    expect(cap.affectsCost).toBe(true)
     expect(cap.defaultOn).toBe(true)
+    // Its own switch, read before `sound`.
+    expect(cap.readsGenerateAudio).toBe("first")
   })
 
   it("defaultOn mirrors each model's own config default", () => {
@@ -163,8 +167,9 @@ describe("VIDEO_AUDIO_CAPABILITY internal consistency", () => {
     // so every surcharged model must declare audio, be marked cost-affecting
     // (applyVideoAudioToggle then reads ONLY `sound` for it and refuses the
     // generateAudio alias), and have a switch to write it to — Kling's wire
-    // key is `sound`, PixVerse V6 Max's `generate_audio_switch`. A
-    // billed/generated divergence is then structurally impossible.
+    // key is `sound`, PixVerse V6 Max's `generate_audio_switch`, Kling 3
+    // Omni's `generate_audio`. A billed/generated divergence is then
+    // structurally impossible.
     for (const m of AUDIO_ADDON_PROVIDERS) {
       const cap = getVideoAudioCapability(m)
       expect(cap.mode, m).not.toBe("none")
@@ -177,10 +182,11 @@ describe("VIDEO_AUDIO_CAPABILITY internal consistency", () => {
         expect(Object.values(viaSound), m).toEqual([sound])
       }
       // The alias turns the switch only on a model that declares it reads it
-      // (PixVerse V6 Max) — its price reads the same field (videoAudioIntent).
+      // (PixVerse V6 Max, Kling 3 Omni) — its price reads the same field
+      // (videoAudioIntent).
       const viaAlias: Record<string, unknown> = {}
       applyVideoAudioToggle(viaAlias, m, { generateAudio: true })
-      expect(viaAlias, m).toEqual(getVideoAudioCapability(m).readsGenerateAudio ? { generate_audio_switch: true } : {})
+      expect(Object.values(viaAlias), m).toEqual(cap.readsGenerateAudio ? [true] : [])
     }
     expect(getVideoAudioCapability("kling").field).toBe("sound")
     expect(getVideoAudioCapability("kling-3.0").field).toBe("sound")
@@ -315,14 +321,28 @@ describe("applyVideoAudioToggle — neutral audio intent → per-model KIE field
 })
 
 describe("readsGenerateAudio", () => {
-  it("is declared only by a cost-affecting model with a switch (today PixVerse V6 Max alone)", () => {
+  it("is declared only by a cost-affecting model with a switch (today Kling 3 Omni and PixVerse V6 Max)", () => {
     const declaring = Object.entries(VIDEO_AUDIO_CAPABILITY).filter(([, cap]) => cap.readsGenerateAudio).map(([m]) => m)
-    expect(declaring).toEqual(["pixverse-v6-max"])
+    expect(declaring).toEqual(["kling-3-omni", "pixverse-v6-max"])
     for (const m of declaring) {
       const cap = getVideoAudioCapability(m)
       expect(cap.affectsCost, m).toBe(true)
       expect(cap.field, m).toBeDefined()
       expect(AUDIO_ADDON_PROVIDERS.has(m), m).toBe(true)
     }
+  })
+
+  it("\"first\" reads the model's own switch before a `sound` left over from another model", () => {
+    const omni = "kling-3-omni"
+    expect(getVideoAudioCapability(omni).field).toBe("generateAudio")
+    for (const on of [true, false]) {
+      expect(videoAudioIntent(omni, { generateAudio: on, sound: !on })).toBe(on)
+      expect(videoAudioPricedOn(omni, { generateAudio: on, sound: !on })).toBe(on)
+      expect(videoAudioIntent(omni, { sound: on })).toBe(on)
+      // Everywhere else `sound` is canonical and wins.
+      expect(videoAudioIntent("pixverse-v6-max", { generateAudio: on, sound: !on })).toBe(!on)
+    }
+    expect(videoAudioIntent(omni, {})).toBeUndefined()
+    expect(videoAudioPricedOn(omni, {})).toBe(true)
   })
 })

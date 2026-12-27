@@ -103,6 +103,8 @@ const USER = "00000000-0000-4000-8000-000000000001"
 /** Every model priced by its audio's length, with the face input it takes. */
 const LENGTH_PRICED = LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p) !== undefined)
 const VIDEO_FACED = new Set(["heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"])
+/** The models with a price row for every whole second of audio. */
+const WHOLE_SECOND = new Set(["kling-avatar", "kling-avatar-pro"])
 const body = (provider: string, over: Record<string, unknown> = {}) => ({
   provider,
   ...(VIDEO_FACED.has(provider) ? { videoUrl: "https://cdn.test/face.mp4" } : { imageUrl: "https://cdn.test/face.png" }),
@@ -173,14 +175,14 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
   })
 
   it.each(LENGTH_PRICED.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket"))(
-    "%s: a request naming 400 s for audio that plays 10 s is held on 10 s (the 15 s bucket), and one naming none on the same",
+    "%s: a request naming 400 s for audio that plays 10 s is held on 10 s (Kling AI Avatar's own second, the others' 15 s bucket), and one naming none on the same",
     async (provider) => {
       state.audio = 10
       for (const over of [{ audioDurationSec: 400 }, {}]) {
         state.guardCalls = []
         const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body(provider, over) })
         expect(res.statusCode).toBe(200)
-        expect(state.guardCalls).toEqual([{ identifier: `${provider}:15s`, base: undefined }])
+        expect(state.guardCalls).toEqual([{ identifier: `${provider}:${WHOLE_SECOND.has(provider) ? 10 : 15}s`, base: undefined }])
       }
     },
   )
@@ -203,7 +205,7 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
     expect(res.json().error.code).toBe("insufficient_credits")
     expect(state.downloads).toBe(0)
     expect(state.guardCalls).toEqual([])
-    expect(state.floorAsked).toEqual([provider === "longcat-avatar-1-6" ? "longcat-avatar-1-6:720p:per-second:1u" : lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : `${provider}:15s`])
+    expect(state.floorAsked).toEqual([provider === "longcat-avatar-1-6" ? "longcat-avatar-1-6:720p:per-second:1u" : lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : `${provider}:${WHOLE_SECOND.has(provider) ? 1 : 15}s`])
   })
 
   it.each(LENGTH_PRICED.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket"))("%s: a request with no face input is a 400 before any download", async (provider) => {

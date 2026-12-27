@@ -131,6 +131,8 @@ export {
   LIP_SYNC_DURATION_BUCKETS,
   LIP_SYNC_MAX_AUDIO_SECONDS,
   pickLipSyncBucket,
+  lipSyncPricedLengths,
+  pickLipSyncPricedLength,
   getLipSyncMaxAudioSeconds,
   isPerSecondLipSyncProvider,
   LIP_SYNC_CHARGED_AT_RUN_COST,

@@ -4494,7 +4494,6 @@ export const en = {
   "cfgext.genImgNanoBanana": "Nano Banana — fast",
   "cfgext.genImgNanoBananaPro": "Nano Banana Pro — higher fidelity",
   "cfgext.genImgNanoBanana2": "Nano Banana 2 — previous version",
-  "cfgext.genVidKlingTurbo": "Kling Turbo — cheapest",
   "cfgext.genLlmHaiku55": "Claude Haiku 5.5 — fastest",
   "cfgext.genLlmSonnet55": "Claude Sonnet 5.5 — default",
   "cfgext.genLlmOpus5": "Claude Opus 5 — deepest",

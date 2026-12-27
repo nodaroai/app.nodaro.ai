@@ -45,6 +45,7 @@ vi.mock("../client.js", () => ({
 }))
 
 import { ReplicateVideoProvider } from "../video.js"
+import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 
 let provider: ReplicateVideoProvider
 
@@ -108,6 +109,37 @@ describe("ReplicateVideoProvider.imageToVideo", () => {
     expect(mocks.mockCreate).toHaveBeenCalledWith(expect.objectContaining({
       input: expect.objectContaining({ prompt: "smooth cinematic motion" }),
     }))
+  })
+})
+
+describe("Kling 3 Omni is sent the length, mode and sound its credit identifier names", () => {
+  /** USD per second Replicate lists, by mode and sound. */
+  const RATE = { standard: { silent: 0.168, audio: 0.224 }, pro: { silent: 0.224, audio: 0.28 } } as const
+  const run = async (duration: number | undefined, options?: { resolution?: string; sound?: boolean; generateAudio?: boolean }) => {
+    const result = await provider.imageToVideo("https://img.png", "she turns", "kling-3-omni", duration, undefined, options)
+    const { model, input } = mocks.mockCreate.mock.calls.at(-1)![0] as { model: string; input: { mode: "standard" | "pro"; duration: number; generate_audio: boolean } }
+    expect(model).toBe("kwaivgi/kling-v3-omni-video")
+    return { result, input }
+  }
+
+  it("at every length, resolution and sound setting, a left-out one included; and records Replicate's rate for that render", async () => {
+    for (const duration of [undefined, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30]) {
+      for (const resolution of [undefined, "720p", "1080p", "1080P", "480p"]) {
+        for (const sound of [undefined, false, true]) {
+          for (const generateAudio of [undefined, false, true]) {
+            const { result, input } = await run(duration, { resolution, sound, generateAudio })
+            const id = buildVideoCreditModelIdentifier("kling-3-omni", duration, { sound, generateAudio }, "image-to-video", undefined, resolution)
+            expect(`kling-3-omni:${input.duration}s:${input.mode === "pro" ? "1080p" : "720p"}${input.generate_audio ? ":audio" : ""}`).toBe(id)
+            expect(result.cost, id).toBeCloseTo(RATE[input.mode][input.generate_audio ? "audio" : "silent"] * input.duration, 10)
+            expect(result.costBasis).toBe("formula")
+          }
+        }
+      }
+    }
+  })
+
+  it("a request with no settings renders 5 s at 720p with sound", async () => {
+    expect((await run(undefined)).input).toMatchObject({ mode: "standard", duration: 5, generate_audio: true })
   })
 })
 

@@ -48,10 +48,10 @@ import {
   buildLipSyncCreditId,
   getLipSyncMaxAudioSeconds,
   isPerSecondLipSyncProvider,
-  LIP_SYNC_DURATION_BUCKETS,
+  lipSyncPricedLengths,
   lipSyncAudioRateOf,
   lipSyncHeldSeconds,
-  pickLipSyncBucket,
+  pickLipSyncPricedLength,
   type LipSyncAudioRate,
 } from "@nodaro/shared/credits"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -215,12 +215,13 @@ export const LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC = CLIP_PRICE_GRACE_SEC
 
 /**
  * The bucket audio of `sec` seconds is held in: the bucket it falls in
- * (`pickLipSyncBucket`), or the bucket below when it runs at most
+ * (`pickLipSyncPricedLength`: Kling AI Avatar's is its own whole second), or
+ * the bucket below when it runs at most
  * {@link LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC} past that bucket's length.
  */
-function bucketWithEdgeTolerance(sec: number): number {
-  const bucket = pickLipSyncBucket(sec)
-  const below = LIP_SYNC_DURATION_BUCKETS.filter((b) => b < bucket).at(-1)
+function bucketWithEdgeTolerance(provider: string, sec: number): number {
+  const bucket = pickLipSyncPricedLength(provider, sec)
+  const below = lipSyncPricedLengths(provider).filter((b) => b < bucket).at(-1)
   // A hair of slack for the float the sample count divides into (15.05 s is 15 + 0.0500000000000007).
   return below !== undefined && sec - below <= LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC + 1e-9 ? below : bucket
 }
@@ -241,8 +242,8 @@ export function lipSyncHeldSecondsOf(pricing: LipSyncAudioPricing, length: Decod
     // A hair past a whole second forgiven (`lipSyncHeldSeconds`, decided 2026-11-14); the quote reads the length exactly.
     return lipSyncHeldSeconds(pricing.rate, length.seconds)
   }
-  if (length.overCap) return pickLipSyncBucket(pricing.maxSeconds)
-  return bucketWithEdgeTolerance(Math.min(length.seconds, pricing.maxSeconds))
+  if (length.overCap) return pickLipSyncPricedLength(pricing.provider, pricing.maxSeconds)
+  return bucketWithEdgeTolerance(pricing.provider, Math.min(length.seconds, pricing.maxSeconds))
 }
 
 /**

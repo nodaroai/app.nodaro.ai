@@ -110,7 +110,7 @@ vi.mock("../../shared.js", async (importOriginal) => {
 // Module under test (after mocks)
 // ---------------------------------------------------------------------------
 
-import { getMaxTtsChars } from "@nodaro/shared/models"
+import { getMaxTtsChars, videoAudioPricedOn } from "@nodaro/shared/models"
 import { videoAIHandlers } from "../video-ai.js"
 import { planVoicedDialogue, voicesTheVoicedVideoSends } from "../../../lib/voiced-dialogue-lines.js"
 import { config } from "../../../lib/config.js"
@@ -622,6 +622,30 @@ describe("voiced-video handler — native_speech (VEO)", () => {
     expect(mocks.mockFinalizeJobWithMedia).toHaveBeenCalledWith(
       expect.objectContaining({ extraNonProviderCredits: 4, extraOutputData: expect.objectContaining({ voiceApplied: true }) }),
     )
+  })
+
+  // The route settles the request the same way (generate-video-voiced-sound.test.ts); a job it queued before that is sent with sound too.
+  it("a Kling model speaks the line, so it is sent with its sound on whatever the job's own sound setting says", async () => {
+    for (const provider of ["kling", "kling-3.0", "kling-3-omni"]) {
+      for (const setting of [{}, { sound: false }, { generateAudio: false }, { sound: false, generateAudio: false }]) {
+        await handler(
+          makeJob({
+            imageUrl: "https://x.png",
+            prompt: "she speaks to camera",
+            provider,
+            duration: 5,
+            ...setting,
+            characterVoices: [{ voiceId: "W3C2vBPukr5b5jvoXhPK", voiceType: "library", speaker: "Anna" }],
+            dialogue: [{ speaker: "Anna", line: "hello there" }],
+            voicedAudioAddon: 4,
+          }) as never,
+          ctx,
+        )
+        const [, prov, , , , opts] = mocks.mockImageToVideo.mock.calls.at(-1)!
+        expect(prov).toBe(provider)
+        expect(videoAudioPricedOn(provider, opts as { sound?: boolean; generateAudio?: boolean }), `${provider} ${JSON.stringify(setting)}`).toBe(true)
+      }
+    }
   })
 
   it("keeps the baked clip (voiceApplied false) when only the revoice fails", async () => {

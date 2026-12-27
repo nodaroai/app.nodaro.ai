@@ -8,18 +8,18 @@ import {
 describe("estimateFilmCredits", () => {
   it("includes the fixed base for the shortest film", () => {
     const est = estimateFilmCredits(5, "kling-turbo")
-    // 5s / 5s clip = 1 shot; perShot = 11 + 2 + 2 = 15; base 45 → 60.
+    // 5s / 5s clip = 1 shot; perShot = 16 + 2 + 2 = 20; base 45 → 65.
     expect(est.baseCredits).toBe(FILM_BASE_CREDITS)
     expect(est.shotCount).toBe(1)
-    expect(est.totalCredits).toBe(60)
+    expect(est.totalCredits).toBe(65)
     expect(est.modelKnown).toBe(true)
   })
 
   it("scales shot count with duration / clipSeconds", () => {
-    // 60s / 5s = 12 shots; perShot 15 → 180 + 45 = 225.
+    // 60s / 5s = 12 shots; perShot 20 → 240 + 45 = 285.
     const est = estimateFilmCredits(60, "kling-turbo")
     expect(est.shotCount).toBe(12)
-    expect(est.totalCredits).toBe(225)
+    expect(est.totalCredits).toBe(285)
   })
 
   it("is model-driven — premium models cost far more per second", () => {
@@ -59,7 +59,7 @@ describe("estimateFilmCredits", () => {
   it("reports a credits-per-second figure", () => {
     const est = estimateFilmCredits(60, "kling-turbo")
     expect(est.creditsPerSecond).toBeGreaterThan(0)
-    expect(est.creditsPerSecond).toBeCloseTo(225 / 60, 1)
+    expect(est.creditsPerSecond).toBeCloseTo(285 / 60, 1)
   })
 
   it("every pinnable model in the table has positive cost + clip length", () => {

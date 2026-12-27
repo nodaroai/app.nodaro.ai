@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-12-21T20:55:22.311Z
-generated_from: c569cb9bd5
+generated_at: 2026-12-25T03:05:08.395Z
+generated_from: 8957567fae
 ---
 
 # Generate Video
@@ -252,7 +252,7 @@ Prompt structure: Scene (setting, light) → Character/Element (who, appearance)
 - State exclusions explicitly — "no background music, no other sounds" — or the model tends to add a bed under dialogue.
 
 **Toggle + cost**
-- The audio lever is the node's sound toggle (KIE `sound` param). On kling (2.6) and kling-3.0 enabling audio raises the credit cost (the `:audio` composite); kling-3.0 generates audio by DEFAULT — pass sound: false for the cheaper silent tier. kling-3-omni (Replicate) includes audio in its flat per-duration rate.
+- The audio lever is the node's sound toggle (KIE `sound` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the `:audio` composite); kling-3.0 and kling-3-omni (Replicate) generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
 - Multi-shot kling-3.0 (`multi_shots`) forces sound ON — budget for the audio rate.
 
 **References & elements (kling-3.0 / omni)**

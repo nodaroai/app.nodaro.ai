@@ -4360,7 +4360,6 @@ export const es: ChromeDict = {
   "cfgext.genImgNanoBanana": "Nano Banana — rápido",
   "cfgext.genImgNanoBananaPro": "Nano Banana Pro — mayor fidelidad",
   "cfgext.genImgNanoBanana2": "Nano Banana 2 — versión anterior",
-  "cfgext.genVidKlingTurbo": "Kling Turbo — el más económico",
   "cfgext.genLlmHaiku55": "Claude Haiku 5.5 — el más rápido",
   "cfgext.genLlmSonnet55": "Claude Sonnet 5.5 — predeterminado",
   "cfgext.genLlmOpus5": "Claude Opus 5 — el más profundo",

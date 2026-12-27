@@ -4466,7 +4466,6 @@ export const he: ChromeDict = {
   "cfgext.genImgNanoBanana": "Nano Banana — מהיר",
   "cfgext.genImgNanoBananaPro": "Nano Banana Pro — איכות גבוהה יותר",
   "cfgext.genImgNanoBanana2": "Nano Banana 2 — גרסה קודמת",
-  "cfgext.genVidKlingTurbo": "Kling Turbo — הזול ביותר",
   "cfgext.genLlmHaiku55": "Claude Haiku 5.5 — המהיר ביותר",
   "cfgext.genLlmSonnet55": "Claude Sonnet 5.5 — ברירת מחדל",
   "cfgext.genLlmOpus5": "Claude Opus 5 — המעמיק ביותר",

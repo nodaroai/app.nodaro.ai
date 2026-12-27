@@ -4360,7 +4360,6 @@ export const ko: ChromeDict = {
   "cfgext.genImgNanoBanana": "Nano Banana — 빠름",
   "cfgext.genImgNanoBananaPro": "Nano Banana Pro — 더 높은 충실도",
   "cfgext.genImgNanoBanana2": "Nano Banana 2 — 이전 버전",
-  "cfgext.genVidKlingTurbo": "Kling Turbo — 가장 저렴",
   "cfgext.genLlmHaiku55": "Claude Haiku 5.5 — 가장 빠름",
   "cfgext.genLlmSonnet55": "Claude Sonnet 5.5 — 기본값",
   "cfgext.genLlmOpus5": "Claude Opus 5 — 가장 깊은 추론",

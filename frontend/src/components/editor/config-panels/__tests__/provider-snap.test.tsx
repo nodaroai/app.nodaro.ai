@@ -1748,6 +1748,40 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
 })
 
 // =============================================================================
+// Kling 3 Omni — sound is priced, so its box shows what the run is priced at,
+// whichever field an older node or another model left the setting in.
+// =============================================================================
+
+describe("ImageToVideoConfig / GenerateVideoConfig — the Kling 3 Omni sound box", () => {
+  type SoundLevers = { generateAudio?: boolean; sound?: boolean; kling3Sound?: boolean }
+  const levers: Array<[SoundLevers, boolean]> = [
+    [{}, true],
+    [{ generateAudio: true }, true],
+    [{ generateAudio: false }, false],
+    [{ sound: false }, false],
+    [{ kling3Sound: false }, false],
+    [{ generateAudio: true, sound: false }, true],
+    [{ generateAudio: false, sound: true }, false],
+  ]
+
+  it.each(levers)("%o → ticked: %s, as its price id says", (lever, on) => {
+    const omni = { provider: "kling-3-omni" as const, resolution: "720p", ...lever }
+    const i2v = baseImageToVideoData(omni)
+    const unified = baseGenerateVideoData(omni)
+    const panels: Array<[WorkflowNode, () => ReactElement]> = [
+      [workflowNode("n1", "image-to-video", i2v), () => <ImageToVideoConfig {...commonProps(vi.fn<OnUpdate>(), i2v)} />],
+      [workflowNode("n1", "generate-video", unified), () => <GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), unified)} />],
+    ]
+    for (const [node, panel] of panels) {
+      const { container, unmount } = render(panel())
+      expect(container.querySelector<HTMLInputElement>('input[id$="kling3OmniAudio"]')!.checked, node.type).toBe(on)
+      expect(getModelIdentifier(node), node.type).toBe(`kling-3-omni:5s:720p${on ? ":audio" : ""}`)
+      unmount()
+    }
+  })
+})
+
+// =============================================================================
 // VideoDepthConfig — colormap is per provider (fal: five; Replicate: grayscale
 // + inferno); resolution / side-by-side / output fps are fal-only.
 // =============================================================================

@@ -159,6 +159,23 @@ export function voicesTheVoicedVideoSends(input: VoicedDialogueInput, provider: 
   return typeof voiceId === "string" && voiceId.length > 0 ? [voiceId] : []
 }
 
+/**
+ * A voiced request as its run renders it. A `native_speech` model speaks the
+ * line in the clip itself, which is then revoiced to the cast's first voice, so
+ * that run always renders with its sound on, whatever the request's own sound
+ * setting says. The generate-video route settles the request with this before
+ * anything reads it (the price, the job row, the queue), and the worker sends
+ * what it answers, so a voiced run is priced at the sound it renders with.
+ *
+ * The same object when the request's own setting stands: a cast with no voice
+ * to speak in (the worker renders the plain clip), and any other model (an
+ * `audio_driven` one lip-syncs to the dialogue track and prices no sound).
+ */
+export function voicedRequestAsRun<T extends VoicedDialogueInput>(request: T, provider: string): T {
+  if (getVideoAudioCapability(provider).mode !== "native_speech" || voicesTheVoicedVideoSends(request, provider).length === 0) return request
+  return { ...request, sound: true, generateAudio: true }
+}
+
 /** The price row the voiced add-on reserves on: the model actually synthesised (decided 2026-10-06, Q-VOICED). */
 export function voicedAddonCreditId(body: VoicedDialogueInput): string {
   return planVoicedDialogue(body).synthModel

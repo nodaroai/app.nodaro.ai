@@ -116,7 +116,8 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   it.each(BUCKETED)("%s: with the audio's length known (the audio node the Run plays), its bucket", (provider) => {
     const x = node("x", "lip-sync", { provider })
     expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe(buildLipSyncCreditId(provider, 42))
-    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:15s`)
+    // Kling AI Avatar has a price for every whole second; the others' first tier is 15 s.
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:${provider.startsWith("kling-avatar") ? 12 : 15}s`)
   })
 
   it.each(BUCKETED)("%s: a length the Lip Sync node itself carries is never trusted — with no audio node, the top bucket", (provider) => {
@@ -139,16 +140,16 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   it("a Lip Sync naming no model is quoted as the default it runs (Kling Avatar), never the node-type row", () => {
     const x = node("x", "lip-sync", {})
     expect(getModelIdentifier(x, [], [x])).toBe("kling-avatar:300s")
-    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe("kling-avatar:60s")
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe("kling-avatar:42s")
   })
 
-  it("two audios wired: the LAST one, the audio the Run plays (10 s first, 4 min second → the 5-minute tier)", () => {
+  it("two audios wired: the LAST one, the audio the Run plays (10 s first, 4 min second → 4 minutes)", () => {
     const x = node("x", "lip-sync", { provider: "kling-avatar" })
     const short = node("s", "upload-audio", { url: "https://m.test/s.mp3", metadata: { durationSeconds: 10 } })
     const long = node("l", "upload-audio", { url: "https://m.test/l.mp3", metadata: { durationSeconds: 240 } })
     const wire = (source: string): WorkflowEdge => ({ id: `${source}-x`, source, target: "x", targetHandle: "audio" }) as WorkflowEdge
-    expect(getModelIdentifier(x, [wire("s"), wire("l")], [x, short, long])).toBe("kling-avatar:300s")
-    expect(getModelIdentifier(x, [wire("l"), wire("s")], [x, short, long])).toBe("kling-avatar:15s")
+    expect(getModelIdentifier(x, [wire("s"), wire("l")], [x, short, long])).toBe("kling-avatar:240s")
+    expect(getModelIdentifier(x, [wire("l"), wire("s")], [x, short, long])).toBe("kling-avatar:10s")
   })
 
   it("an audio picked in the node's settings is the one the editor's Run plays, over any wire", () => {
@@ -156,18 +157,18 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
     const long = node("l", "upload-audio", { url: "https://m.test/l.mp3", metadata: { durationSeconds: 240 } })
     const wire = (source: string): WorkflowEdge => ({ id: `${source}-x`, source, target: "x", targetHandle: "audio" }) as WorkflowEdge
     const picked = node("x", "lip-sync", { provider: "kling-avatar", selectedAudioNodeId: "l" })
-    expect(getModelIdentifier(picked, [wire("s")], [picked, short, long])).toBe("kling-avatar:300s")
-    expect(getModelIdentifier(picked, [], [picked, short, long])).toBe("kling-avatar:300s")
+    expect(getModelIdentifier(picked, [wire("s")], [picked, short, long])).toBe("kling-avatar:240s")
+    expect(getModelIdentifier(picked, [], [picked, short, long])).toBe("kling-avatar:240s")
     const pickedShort = node("x", "lip-sync", { provider: "kling-avatar", selectedAudioNodeId: "s" })
-    expect(getModelIdentifier(pickedShort, [wire("l")], [pickedShort, short, long])).toBe("kling-avatar:15s")
+    expect(getModelIdentifier(pickedShort, [wire("l")], [pickedShort, short, long])).toBe("kling-avatar:10s")
   })
 
-  it("a Text to Speech feeding Kling Avatar is quoted at its last take (12 s → 15 s tier), also when it runs again in the run", () => {
+  it("a Text to Speech feeding Kling Avatar is quoted at its last take (12 s), also when it runs again in the run", () => {
     const x = node("x", "lip-sync", { provider: "kling-avatar" })
     const tts = node("v", "text-to-speech", { text: "Hello there.", generatedResults: [{ url: "https://m.test/take.mp3", duration: 12 }], activeResultIndex: 0 })
     const wire: WorkflowEdge = { id: "v-x", source: "v", target: "x", targetHandle: "audio" } as WorkflowEdge
-    expect(getModelIdentifier(x, [wire], [x, tts])).toBe("kling-avatar:15s")
-    expect(getModelIdentifier(x, [wire], [x, tts], new Set(["v", "x"]))).toBe("kling-avatar:15s")
+    expect(getModelIdentifier(x, [wire], [x, tts])).toBe("kling-avatar:12s")
+    expect(getModelIdentifier(x, [wire], [x, tts], new Set(["v", "x"]))).toBe("kling-avatar:12s")
     // A voice with no take yet is unknown: the top tier.
     const fresh = node("v", "text-to-speech", { text: "Hello there." })
     expect(getModelIdentifier(x, [wire], [x, fresh], new Set(["v", "x"]))).toBe("kling-avatar:300s")

@@ -179,10 +179,10 @@ const NOT_A_FIGURE: Readonly<Record<string, readonly string[]>> = {
   "get_node_skill clip-pack": ["2.75 points** (credit"],
   "get_node_skill episode-trailer": ["2.75 points** (credit"],
   "get_node_skill tighten-episode": ["2.75 points** (credit"],
-  // "kling-3.0 enabling audio raises the credit cost": a model version; "nearly 2× the credits": a ratio of two tiers.
-  "get_node_skill generate-video": ["3.0 enabling audio raises the credit", "2× the credits"],
-  "get_node_skill image-to-video": ["3.0 enabling audio raises the credit", "2× the credits"],
-  "get_node_skill text-to-video": ["3.0 enabling audio raises the credit", "2× the credits"],
+  // "kling-3-omni enabling audio raises the credit cost": a model's name; "nearly 2× the credits": a ratio of two tiers.
+  "get_node_skill generate-video": ["3-omni enabling audio raises the credit", "2× the credits"],
+  "get_node_skill image-to-video": ["3-omni enabling audio raises the credit", "2× the credits"],
+  "get_node_skill text-to-video": ["3-omni enabling audio raises the credit", "2× the credits"],
   // "GET /v1/credits/model-cost": a path.
   "get_node_skill speaker-view": ["1/credits"],
 }

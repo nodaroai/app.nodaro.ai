@@ -124,7 +124,7 @@ const KLING_AUDIO_DOCTRINE: ProviderPromptDoctrine = {
   providers: ["kling", "kling-3.0", "kling-3-omni", "kling-turbo", "kling-master"],
   heading: "Kling 2.1 / 2.5 / 2.6 / 3.0 / 3 Omni (kling, kling-3.0, kling-3-omni, kling-turbo, kling-master)",
   tips: [
-    "Kling speaks scripted dialogue natively with lip sync — quote the line and enable sound: [Anna: warm calm voice]: \"We made it.\" On kling/kling-3.0 audio raises the credit cost; kling-3-omni includes it.",
+    "Kling speaks scripted dialogue natively with lip sync — quote the line and enable sound: [Anna: warm calm voice]: \"We made it.\" On kling, kling-3.0 and kling-3-omni audio raises the credit cost.",
     "Structure prompts as Scene → character/element → Motion → Audio → style. Put ALL sound in one 'Audio:' block: dialogue in quotes, then SFX and ambience described plainly ('rain tapping on glass, no music').",
     "Give each speaker a stable label + voice description and reuse it exactly — [Detective: low raspy voice, tired] — pronouns or renamed speakers break voice binding in multi-character scenes.",
     "Tone words in the bracket steer delivery (whispering, crying, fast urgent voice); pace with 'Immediately' / 'after a pause'. 2.6 voices are English/Chinese only; 3.0 adds dialects and code-switching.",
@@ -145,7 +145,7 @@ const KLING_AUDIO_DOCTRINE: ProviderPromptDoctrine = {
 - State exclusions explicitly — "no background music, no other sounds" — or the model tends to add a bed under dialogue.
 
 **Toggle + cost**
-- The audio lever is the node's sound toggle (KIE \`sound\` param). On kling (2.6) and kling-3.0 enabling audio raises the credit cost (the \`:audio\` composite); kling-3.0 generates audio by DEFAULT — pass sound: false for the cheaper silent tier. kling-3-omni (Replicate) includes audio in its flat per-duration rate.
+- The audio lever is the node's sound toggle (KIE \`sound\` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the \`:audio\` composite); kling-3.0 and kling-3-omni (Replicate) generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
 - Multi-shot kling-3.0 (\`multi_shots\`) forces sound ON — budget for the audio rate.
 
 **References & elements (kling-3.0 / omni)**
