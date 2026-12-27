@@ -1,5 +1,5 @@
 // @test-units-by-name names no node type: it reads only wan-3 price rows by id
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 import { z } from "zod"
 
@@ -815,5 +815,112 @@ describe("reference-video duration pre-check — provider omitted (gate parity w
       expect(reserveSpy, String(provider)).not.toHaveBeenCalled()
     }
     await app.close()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Gemini Omni: a video edit renders the stretch of its source clip that it
+// edits, whatever length the request names. So the clip is measured before
+// anything is held, the free-credit limit is asked about those seconds, and a
+// trim that starts where the clip has ended is refused.
+// ---------------------------------------------------------------------------
+describe("Gemini Omni: a video edit is judged on the stretch of its clip that it edits", () => {
+  /** Each model at the one size free credits may run it at. */
+  const MODELS = [["gemini-omni-video", "720p"], ["gemini-omni-flash", "720p"], ["gemini-omni-flash-1-2", "360p"]] as const
+  const LANES = ["generate-video", "text-to-video"] as const
+  const CLIP = refUrl(1)
+  const UNREADABLE = "https://r2.example.com/fail.mp4"
+
+  /** The credit check of an account on free credits: its video limits, and nothing else. */
+  const onFreeCredits = async () => {
+    const { freeVideoRefusal, FREE_VIDEO_LIMITS_DEFAULTS } = await import("../../ee/billing/free-video-limits.js")
+    checkSpy.mockImplementation((async (...args: unknown[]) => {
+      const { video } = args.at(-1) as { video?: Parameters<typeof freeVideoRefusal>[0] }
+      const refusal = video ? freeVideoRefusal(video, FREE_VIDEO_LIMITS_DEFAULTS) : null
+      return refusal ? { allowed: false, error: refusal.error, code: "free_video_limit", watermark: false } : { allowed: true, watermark: false }
+    }) as never)
+  }
+  const run = async (which: (typeof LANES)[number], body: Record<string, unknown>) => {
+    const app = await buildApp(which)
+    const res = await app.inject({ method: "POST", url: `/v1/${which}`, payload: { prompt: "make it snow", referenceVideoUrls: [CLIP], ...body } })
+    await app.close()
+    return res
+  }
+  const nothingHeld = () => {
+    expect(reserveSpy).not.toHaveBeenCalled()
+    expect(fakeJobInsert).not.toHaveBeenCalled()
+    expect(fakeJobUpsert).not.toHaveBeenCalled()
+  }
+
+  beforeEach(onFreeCredits)
+  afterEach(() => { checkSpy.mockImplementation(() => Promise.resolve({ allowed: true, watermark: false })) })
+
+  describe.each(MODELS)("%s", (provider, resolution) => {
+    it.each(LANES)("/v1/%s: a 10 s clip is over the 4 s of free credits, whatever length is asked, and the clip is read once", async (which) => {
+      durationByUrl.set(CLIP, 10)
+      const res = await run(which, { provider, resolution, duration: 4 })
+      expect(res.statusCode).toBe(402)
+      expect(res.json().error).toMatchObject({ code: "free_video_limit", message: expect.stringContaining("at most 4 seconds") })
+      expect(probeSpy).toHaveBeenCalledTimes(1)
+      nothingHeld()
+    })
+
+    it.each(LANES)("/v1/%s: a clip of 4 s or less runs, whatever length is asked", async (which) => {
+      durationByUrl.set(CLIP, 3.4)
+      for (const duration of [4, 10, undefined]) {
+        expect((await run(which, { provider, resolution, duration })).statusCode, String(duration)).toBe(200)
+      }
+    })
+
+    it.each(LANES)("/v1/%s: a clip that cannot be read is held at the longest stretch the model edits, so it is refused", async (which) => {
+      expect((await run(which, { provider, resolution, duration: 4, referenceVideoUrls: [UNREADABLE] })).statusCode).toBe(402)
+      nothingHeld()
+    })
+
+    it.each(LANES)("/v1/%s: a run with no source clip is judged on the length it asks for", async (which) => {
+      const imageUrl = which === "generate-video" ? "https://r2.example.com/start.png" : undefined
+      expect((await run(which, { provider, resolution, duration: 4, referenceVideoUrls: undefined, imageUrl })).statusCode).toBe(200)
+      expect((await run(which, { provider, resolution, duration: 10, referenceVideoUrls: undefined, imageUrl })).statusCode).toBe(402)
+    })
+
+    it("a trim decides the stretch on the lane that sends one", async () => {
+      durationByUrl.set(CLIP, 30)
+      const trimmed = (videoTrimStart: number, videoTrimEnd: number) => ({ provider, resolution, duration: 4, videoTrimStart, videoTrimEnd })
+      expect((await run("generate-video", trimmed(12, 16))).statusCode).toBe(200)
+      expect((await run("generate-video", trimmed(12, 17))).statusCode).toBe(402)
+      expect((await run("generate-video", { ...trimmed(12, 16), referenceVideoUrls: [UNREADABLE] })).statusCode).toBe(200)
+      // The text lane sends no trim: its edit takes the clip from its start.
+      expect((await run("text-to-video", trimmed(12, 16))).statusCode).toBe(402)
+    })
+
+    it.each([[2, 3], [2, 2], [2.04, 2], [5, 12]])("a %s s clip trimmed from %s s leaves nothing to edit: 400 before anything is checked or held", async (clipSec, videoTrimStart) => {
+      durationByUrl.set(CLIP, clipSec)
+      const res = await run("generate-video", { provider, resolution, duration: 4, videoTrimStart })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/trim starts at \d+ s/) })
+      expect(checkSpy).not.toHaveBeenCalled()
+      nothingHeld()
+    })
+
+    it("a trim that leaves something to edit runs, and so does one the platform could not check", async () => {
+      durationByUrl.set(CLIP, 5)
+      expect((await run("generate-video", { provider, resolution, videoTrimStart: 4 })).statusCode).toBe(200)
+      expect((await run("generate-video", { provider, resolution, videoTrimStart: 9, videoTrimEnd: 12, referenceVideoUrls: [UNREADABLE] })).statusCode).toBe(200)
+      durationByUrl.set(CLIP, 2)
+      expect((await run("text-to-video", { provider, resolution, videoTrimStart: 9 })).statusCode).toBe(200)
+    })
+  })
+
+  it("the trim is refused in every edition: it is no credit rule", async () => {
+    edition.credits = false
+    durationByUrl.set(CLIP, 2)
+    expect((await run("generate-video", { provider: "gemini-omni-video", videoTrimStart: 3 })).statusCode).toBe(400)
+    expect(fakeJobInsert).not.toHaveBeenCalled()
+  })
+
+  it("another model's trim is not judged here, and its length is the one it asks for", async () => {
+    durationByUrl.set(CLIP, 2)
+    expect((await run("generate-video", { provider: "seedance-2-fast", resolution: "480p", duration: 4, videoTrimStart: 3 })).statusCode).toBe(200)
+    expect((await run("generate-video", { provider: "seedance-2-fast", resolution: "480p", duration: 5 })).statusCode).toBe(402)
   })
 })

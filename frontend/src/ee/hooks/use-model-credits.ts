@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { queryClient } from "@/lib/query-client"
 import { hasCredits } from "@/lib/edition"
+import { GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, videoProSeconds } from "@nodaro/render-rules"
 import { supportsExtendRender, resolveGvpAnchorWire, isSeedance2Provider } from "@nodaro/shared/models"
 import type { SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { estimateSeedanceHdCredits, estimateVideoProCredits, type VideoProEstimateInput } from "@/lib/api"
@@ -28,7 +29,7 @@ export function useAnalysisCredits(id: string): number {
 
 function videoProEstimateInput(data:GenerateVideoProNodeData, hasOpeningVideo = false):VideoProEstimateInput {
   const provider=data.provider||"seedance-2"
-  return {provider,...(hasOpeningVideo ? { hasOpeningVideo: true } : {}),resolution:data.resolution||"720p",duration:data.duration??8,aspectRatio:data.aspectRatio,
+  return {provider,...(hasOpeningVideo ? { hasOpeningVideo: true } : {}),resolution:data.resolution||"720p",duration:videoProSeconds(data.duration)??GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC,aspectRatio:data.aspectRatio,
     segmentMode:data.segmentMode,preferredSegmentSec:data.preferredSegmentSec,segmentDurations:data.segmentDurations,sourceSegmentDurations:data.sourceSegmentDurations,
     renderMethod:data.renderMethod==="keyframes"||!supportsExtendRender(provider)?"keyframes":"extend",anchorMode:resolveGvpAnchorWire(data.anchorMode,provider),
     contextTailSec:data.contextTailSec,planOnly:data.planOnly,generateAudio:data.generateAudio,

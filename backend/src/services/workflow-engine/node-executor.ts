@@ -167,6 +167,8 @@ import { runStopSignal } from "./run-stop-signal.js"
 import { discardDeletedJobScratch } from "../../lib/job-scratch.js"
 import { ltxRetakeBaseCredits } from "../../lib/ltx-retake-credits.js"
 import { pricedRefVideoInput, probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../../lib/ref-video-probe.js"
+import { geminiOmniEditedSec, geminiOmniTrimProblem } from "../../lib/gemini-omni-12-source.js"
+import { geminiOmniInputProblem } from "../../lib/gemini-omni-inputs.js"
 import { payloadReplicas, readReplica, ReplicaRecordingError, withoutReplicaLinks } from "../../lib/voice-replica.js"
 import { stampSeedanceReferenceTaskTypeForRun } from "../../lib/seedance-task-type-stamp.js"
 import { applyAudioSoundtrack } from "../../lib/audio-soundtrack.js"
@@ -2689,6 +2691,19 @@ async function executeWorkerNode(
     throw err
   }
 
+  // ... and a Gemini Omni run with more source clips or pictures than the model takes: the DAG twin of the
+  // routes' `refuseGeminiOmniInputsPreHandlerFor`. A text-to-video job sends no start frame.
+  const omniInputProblem = geminiOmniInputProblem({
+    provider: payload.provider as string | undefined,
+    imageCount: Array.isArray(payload.referenceImageUrls) ? payload.referenceImageUrls.filter(Boolean).length : 0,
+    videoCount: editVideoCount,
+    hasStartFrame: jobName !== "text-to-video" && Boolean(payload.imageUrl),
+  })
+  if (omniInputProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    throw Object.assign(new Error(omniInputProblem), { errorCode: "too_many_references" })
+  }
+
   // 2a''. An image run's video reference (Nano Banana 3, decided 2026-12-23):
   // the DAG twin of the image routes' preHandler, through the SAME core check —
   // what the run states (payload-builder judged it already) and then the file,
@@ -2754,6 +2769,14 @@ async function executeWorkerNode(
     const err = new Error(refVideoCheck.message) as Error & { errorCode?: string }
     err.errorCode = refVideoCheck.code ?? "video_too_long"
     throw err
+  }
+  // ... and a Gemini Omni edit whose trim starts where its clip has ended: the
+  // DAG twin of the route's `refuseTrimPastSourceEndPreHandler`.
+  const omniTrim = { start: payload.videoTrimStart, end: payload.videoTrimEnd }
+  const trimProblem = geminiOmniTrimProblem({ provider: payload.provider as string | undefined, clipSec: refVideoCheck.durationsSec?.[0], trim: omniTrim })
+  if (trimProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    throw Object.assign(new Error(trimProblem), { errorCode: "validation_error" })
   }
   // Same gate for a provider's reference-AUDIO contract (format + length,
   // VIDEO_REF_AUDIO_RULES — Vidu Q4 takes MP3 only, 3-12s each): the route's
@@ -3450,7 +3473,8 @@ async function executeWorkerNode(
         // The free-credit video limits judge what this node will generate.
         video: drivingAudioMeasured
           ? drivingAudioFreeVideoRequest(String(payload.provider), drivingAudioMeasured)
-          : freeVideoRequestForJob(jobName, reserveModelIdentifier, payload as Record<string, unknown>),
+          : freeVideoRequestForJob(jobName, reserveModelIdentifier, payload as Record<string, unknown>,
+              geminiOmniEditedSec({ provider: payload.provider as string | undefined, clipsSec: refVideoDurationsSec, trim: omniTrim })),
         // A step a pack paid for (lib/covered-step.ts): only what refuses the model is asked.
         ...(ctx.coveredBy ? { covered: true } : {}),
       })

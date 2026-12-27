@@ -161,7 +161,7 @@ Wav2Lip, VideoReTalking and SadTalker are retired from Lip Sync. A saved node, a
 ## Inputs & Outputs
 
 **Inputs:**
-- Portrait Image (required for most providers) — clear face photo
+- Portrait Image — a clear face photo, required by every model that animates one: Kling AI Avatar and Pro, InfiniTalk, OmniHuman 1.5 and 2.0, LongCat Avatar 1.6, LTX 2.5 Fast, the Seedance models and MiniMax H3. A run that gives one of them only a video is refused before any credits are held (`400 lip_sync_image_required` through the API)
 - Video (required for HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync) — the source clip to dub. OmniHuman 2.0 takes an image only
 - Audio (required) — speech or voiceover track
 
@@ -304,6 +304,7 @@ Some requests are refused before the audio is downloaded at all:
 
 - a model your deployment does not offer (`403`, `model_not_available`);
 - a request with no face input, an image or a video, or a `volcengine-lipsync` request with no video (`400`, `validation_error`);
+- a request with only a video on a model that animates a portrait (`400`, `lip_sync_image_required`);
 - a balance that cannot cover even the model's cheapest run (`402`).
 
 **The audio priced is the audio sent.** For the run, Nodaro downloads the audio again and decodes it the same way. If the file at the link changed in between and is now priced higher than the run was held for, the run stops before the model is asked, and nothing is charged. Otherwise the model is sent an MP3 that Nodaro makes from exactly the audio it priced, never the link itself. Audio past the model's maximum is cut to half a second under it.

@@ -1,4 +1,4 @@
-import { GEMINI_OMNI_12_MAX_SOURCE_SEC, geminiOmniBillsSourceClip, isGeminiOmniPerSecondProvider, videoSourceTrimMaxSec } from "@nodaro/shared/models"
+import { GEMINI_OMNI_12_MAX_SOURCE_SEC, geminiOmniBillsSourceClip, geminiOmniEditSec, isGeminiOmniPerSecondProvider, isGeminiOmniProvider, videoSourceTrimMaxSec } from "@nodaro/shared/models"
 import { CONTAINER_OVERHANG_SEC } from "@nodaro/shared/video"
 
 /** A request's trim of its source clip, as the routes and the DAG carry it. */
@@ -23,6 +23,9 @@ const wholeSeconds = (v: unknown): number | undefined =>
 /** A probed length, or undefined where the probe gave none. */
 const measuredSeconds = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined
+
+/** What a file can read past its real length: less than this left of a clip is nothing left of it. */
+const HAIR_SEC = 0.05
 
 /**
  * The window a source clip is sent in, at most the widest `provider` edits
@@ -58,9 +61,38 @@ export function geminiOmniSourceWindow(args: { provider: string; clipSec?: unkno
   // reads a hair past the requested end is not worth one.
   const refused = clipSec !== undefined && isGeminiOmniPerSecondProvider(args.provider) && clipSec > limitSec
   const cut = clipSec !== undefined
-    ? startSec > 0 || refused || endSec < clipSec - 0.05
+    ? startSec > 0 || refused || endSec < clipSec - HAIR_SEC
     : startSec > 0 || wantedEnd !== undefined || pricedClipSec !== undefined || !isGeminiOmniPerSecondProvider(args.provider)
   return { startSec, endSec, spanSec: endSec - startSec, cut }
+}
+
+/**
+ * The whole seconds a Gemini Omni edit renders: the stretch of its source clip
+ * that it edits, whatever length the request names. `clipsSec` is the platform's
+ * own measurement of the clip (`probeAndCheckRefVideoDurations`), so a run is
+ * never judged on a length its caller states; a clip that could not be read
+ * counts as the longest stretch the model edits. Undefined for a run that edits
+ * no clip and for every other model: those render the length they ask for.
+ */
+export function geminiOmniEditedSec(args: { provider: string | undefined; clipsSec: readonly number[] | undefined; trim?: VideoSourceTrim }): number | undefined {
+  const { provider, clipsSec, trim } = args
+  if (!provider || !isGeminiOmniProvider(provider) || !clipsSec || clipsSec.length === 0) return undefined
+  return geminiOmniEditSec(provider, geminiOmniSourceWindow({ provider, clipSec: clipsSec[0], trim }).spanSec)
+}
+
+/**
+ * Why a Gemini Omni edit's trim leaves nothing to edit: it starts where the
+ * source clip has ended. The routes and the workflow run ask it as soon as the
+ * clip is measured, before anything is held, and the runner once more on the
+ * clip it is about to send. Undefined while something is left, and for a clip
+ * nobody could measure (the run is held at the worst case).
+ */
+export function geminiOmniTrimProblem(args: { provider: string | undefined; clipSec?: unknown; pricedClipSec?: unknown; trim?: VideoSourceTrim }): string | undefined {
+  const { provider } = args
+  if (!provider || !isGeminiOmniProvider(provider)) return undefined
+  const { startSec, endSec, spanSec } = geminiOmniSourceWindow({ ...args, provider })
+  if (startSec === 0 || spanSec > HAIR_SEC) return undefined
+  return `The trim starts at ${startSec} s, but the source clip is ${Math.round(endSec * 10) / 10} s long. Start the trim earlier, or use a longer clip.`
 }
 
 /** Held off the limit: a 15 s cut measures 15.015 s at 29.97 fps. */

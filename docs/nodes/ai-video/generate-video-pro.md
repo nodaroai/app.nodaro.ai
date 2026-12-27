@@ -45,7 +45,7 @@ New canvas nodes start with **Max**, **Keyframes / Start frame only**, **Claude 
 |---|---|---|---|
 | Provider | Select | `seedance-2` | Any model that accepts a start still plus reference images — see [Providers](#providers) |
 | Prompt | Text | — | Describes the video; also settable via the `prompt` handle |
-| Duration | Number (4–cap) | 8s | Minimum 4s. Maximum is the configured cap (120s by default) — see [Duration cap](#duration-cap) |
+| Duration | Number (4–cap) | 8s | Minimum 4s. Maximum is the configured cap (120s by default) — see [Duration cap](#duration-cap). Text mapped onto the field is read by the number it starts with (`30 seconds` is 30); text without one is refused before any credits are held |
 | Aspect Ratio | Select | `adaptive` | 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 / Adaptive (matches the wired input) |
 | Resolution | Select | `720p` | By provider — see [Providers](#providers) |
 | Generate Audio | Checkbox | on | |

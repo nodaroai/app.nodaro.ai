@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { geminiOmni12LadderSec, geminiOmniCutEndSec, geminiOmniSourceWindow, videoRefBilledDurations, type VideoSourceTrim } from "../gemini-omni-12-source.js"
+import { geminiOmni12LadderSec, geminiOmniCutEndSec, geminiOmniEditedSec, geminiOmniSourceWindow, geminiOmniTrimProblem, videoRefBilledDurations, type VideoSourceTrim } from "../gemini-omni-12-source.js"
 
 const FLASH_12 = "gemini-omni-flash-1-2"
 const OMNI_VIDEO = "gemini-omni-video"
@@ -122,6 +122,45 @@ describe("videoRefBilledDurations", () => {
     const clips = [40]
     expect(videoRefBilledDurations("seedance-2-5", clips, { start: 5, end: 12 })).toBe(clips)
     expect(videoRefBilledDurations("kling-4", clips, undefined)).toBe(clips)
+  })
+})
+
+describe("geminiOmniEditedSec", () => {
+  const OMNI = [OMNI_VIDEO, "gemini-omni-flash", FLASH_12]
+
+  it.each(OMNI)("%s: the whole seconds of the clip an edit renders, after its trim", (provider) => {
+    expect(geminiOmniEditedSec({ provider, clipsSec: [3.4] })).toBe(4)
+    expect(geminiOmniEditedSec({ provider, clipsSec: [4.04] })).toBe(4)
+    expect(geminiOmniEditedSec({ provider, clipsSec: [30], trim: { start: 12, end: 15 } })).toBe(3)
+    const widest = provider === FLASH_12 ? 15 : 10
+    expect(geminiOmniEditedSec({ provider, clipsSec: [40] })).toBe(widest)
+    // Nobody could read the clip: the longest stretch it can be, or the one its trim names.
+    expect(geminiOmniEditedSec({ provider, clipsSec: [Number.NaN] })).toBe(widest)
+    expect(geminiOmniEditedSec({ provider, clipsSec: [Number.NaN], trim: { start: 2, end: 5 } })).toBe(3)
+  })
+
+  it("says nothing of a run that edits no clip, or of another model", () => {
+    for (const clipsSec of [undefined, []]) expect(geminiOmniEditedSec({ provider: OMNI_VIDEO, clipsSec })).toBeUndefined()
+    expect(geminiOmniEditedSec({ provider: "seedance-2-5", clipsSec: [10] })).toBeUndefined()
+    expect(geminiOmniEditedSec({ provider: undefined, clipsSec: [10] })).toBeUndefined()
+  })
+})
+
+describe("geminiOmniTrimProblem", () => {
+  it.each([OMNI_VIDEO, "gemini-omni-flash", FLASH_12])("%s: a trim that starts where the clip has ended", (provider) => {
+    expect(geminiOmniTrimProblem({ provider, clipSec: 2, trim: { start: 3 } })).toMatch(/^The trim starts at 3 s, but the source clip is 2 s long\./)
+    expect(geminiOmniTrimProblem({ provider, clipSec: 2.04, trim: { start: 2, end: 6 } })).toMatch(/starts at 2 s, but the source clip is 2 s long/)
+    // The clip as it was priced counts too: no more of it than that is sent.
+    expect(geminiOmniTrimProblem({ provider, clipSec: 9, pricedClipSec: 2.4, trim: { start: 3 } })).toMatch(/source clip is 2\.4 s long/)
+    expect(geminiOmniTrimProblem({ provider, clipSec: undefined, pricedClipSec: 2, trim: { start: 3 } })).toBeDefined()
+  })
+
+  it("nothing is wrong while something is left to edit, or while nobody could measure the clip", () => {
+    for (const [clipSec, trim] of [[5, { start: 4 }], [5, undefined], [0.04, undefined], [Number.NaN, { start: 9 }], [undefined, { start: 9 }]] as const) {
+      expect(geminiOmniTrimProblem({ provider: OMNI_VIDEO, clipSec, trim }), `${clipSec} ${JSON.stringify(trim)}`).toBeUndefined()
+    }
+    expect(geminiOmniTrimProblem({ provider: "seedance-2-5", clipSec: 2, trim: { start: 3 } })).toBeUndefined()
+    expect(geminiOmniTrimProblem({ provider: undefined, clipSec: 2, trim: { start: 3 } })).toBeUndefined()
   })
 })
 

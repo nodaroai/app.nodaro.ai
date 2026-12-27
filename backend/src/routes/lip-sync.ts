@@ -19,6 +19,7 @@ import { drivingAudioFaceRefusal, drivingAudioFreeVideoRequest, drivingAudioRefu
 import { checkLipSyncInputs, lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncModelLabel, lipSyncRateBaseCredits } from "../lib/lip-sync-inputs.js"
 import { PROBE_UNAVAILABLE, probeRefusalStatus } from "../providers/video/probe-guard.js"
 import { lipSyncFloorRefusal } from "../lib/lip-sync-floor-check.js"
+import { lipSyncNeedsPortrait } from "../lib/lip-sync-portrait.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { probeAndCheckRefAudio, sentReferenceAudioUrls } from "../lib/ref-audio-probe.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -166,11 +167,16 @@ async function lipSyncResolutionPreHandler(req: FastifyRequest, reply: FastifyRe
  * doors and before anything is priced or held), in every edition, and only on
  * a body the handler's own schema accepts (an invalid one is left to the
  * handler's 400). Every other model passes through unprobed.
+ *
+ * A video where the model animates a portrait is refused first, so a quote says
+ * so too; a request that names no face yet is still quoted.
  */
 async function lipSyncReferenceAudioPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const parsed = lipSyncBody.safeParse(req.body)
   if (!parsed.success) return
   const provider = parsed.data.provider ?? LIP_SYNC_DEFAULT_PROVIDER
+  const face = parsed.data.videoUrl ? faceInputRefusal(provider, parsed.data.imageUrl, parsed.data.videoUrl) : undefined
+  if (face) return reply.status(400).send({ error: face })
   const check = await probeAndCheckRefAudio({
     provider,
     referenceAudioUrls: sentReferenceAudioUrls({ provider, audioUrl: parsed.data.audioUrl, lipSync: true }),
@@ -198,13 +204,17 @@ export function lipSyncMeasureOf(req: FastifyRequest): LipSyncMeasure | undefine
 
 /**
  * The face input a request is refused without, or undefined: an image or a
- * video, and a video for Volcengine (video-to-video dubbing, no image
- * fallback). The handler asks it, and — for a model priced by a length bucket
- * — the measuring step asks it first, so such a request costs no download.
+ * video, an image for a model that animates a portrait, and a video for
+ * Volcengine (video-to-video dubbing, no image fallback). The handler asks it,
+ * and — for a model priced by a length bucket — the measuring step asks it
+ * first, so such a request costs no download.
  */
-function faceInputRefusal(provider: string, imageUrl: unknown, videoUrl: unknown): string | undefined {
-  if (!imageUrl && !videoUrl) return "Either imageUrl or videoUrl is required"
-  if (provider === "volcengine-lipsync" && !videoUrl) return "Volcengine lip sync requires a video input (videoUrl)"
+function faceInputRefusal(provider: string, imageUrl: unknown, videoUrl: unknown): { code: string; message: string } | undefined {
+  if (!imageUrl && !videoUrl) return { code: "validation_error", message: "Either imageUrl or videoUrl is required" }
+  if (!imageUrl && lipSyncNeedsPortrait(provider)) {
+    return { code: "lip_sync_image_required", message: `${lipSyncModelLabel(provider)} animates a portrait image, so a video alone is not enough: send an image (imageUrl). Nothing was charged.` }
+  }
+  if (provider === "volcengine-lipsync" && !videoUrl) return { code: "validation_error", message: "Volcengine lip sync requires a video input (videoUrl)" }
   return undefined
 }
 
@@ -251,7 +261,7 @@ export async function lipSyncInputPreHandler(req: FastifyRequest, reply: Fastify
   // fetching anything), then whether the payer can afford even the cheapest run.
   if (pricing.kind === "bucket") {
     const face = faceInputRefusal(model, parsed.data.imageUrl, parsed.data.videoUrl)
-    if (face) return void reply.status(400).send({ error: { code: "validation_error", message: face } })
+    if (face) return void reply.status(400).send({ error: face })
   }
   const floor = await lipSyncFloorRefusal(req, pricing)
   if (floor) return void reply.status(floor.statusCode).send(floor.body)
@@ -442,12 +452,10 @@ export async function lipSyncRoutes(app: FastifyInstance) {
       })
     }
 
-    // A face input is required — an image or a video, and a video for Volcengine
-    // (video-to-video dubbing, routed through the KIE lipSyncVideo path).
+    // A face input is required — an image or a video, an image where the model animates a portrait, and a
+    // video for Volcengine (video-to-video dubbing, routed through the KIE lipSyncVideo path).
     const face = faceInputRefusal(provider ?? LIP_SYNC_DEFAULT_PROVIDER, imageUrl, videoUrl)
-    if (face) {
-      return reply.status(400).send({ error: { code: "validation_error", message: face } })
-    }
+    if (face) return reply.status(400).send({ error: face })
 
     // B4b: deployment prompt policy at this route's assembly point — only when
     // a prompt exists (most lip-sync providers run promptless). Mirrored into

@@ -11,6 +11,10 @@
  *   - the lock's own `VoiceNotAvailableError` escaping a route, or handed to
  *     `sendInternalError`, which used to answer a 500.
  *
+ * So does a Generate Video Pro or Edit Video Pro run its price refuses
+ * (`VideoProRunRefusedError`, thrown by the plugin route's credit guard): a
+ * 400 `validation_error` with its sentence.
+ *
  * And nothing else changes: every other error answers byte for byte as
  * Fastify's default handler answered it before the refusal handler existed.
  */
@@ -29,6 +33,7 @@ import {
   __flushHttpErrorTelemetry,
   __resetHttpErrorTelemetry,
 } from "../http-errors.js"
+import { VideoProRunRefusedError } from "../generate-video-pro-run.js"
 import { PluginHttpError } from "../private-plugins/types.js"
 import { voiceNotAvailableBody, VoiceNotAvailableError } from "../voice-policy.js"
 
@@ -87,12 +92,25 @@ describe("a refusal that escapes a route", () => {
     expect(JSON.parse(after.body)).toEqual({ error: { code: "voice_not_available", message: dub } })
   })
 
-  it("is not reported as a server error", async () => {
+  it("a Pro video run its price refuses is a 400 with the sentence that says why, not a 500", async () => {
+    const why = "minimax-h3 is not offered on Edit Video Pro. Pick another Edit Video Pro model."
+    const before = await answer(await appThrowing(() => new VideoProRunRefusedError(why), false))
+    expect(before.status).toBe(500)
+
+    const after = await answer(await appThrowing(() => new VideoProRunRefusedError(why), true))
+    expect(after.status).toBe(400)
+    expect(JSON.parse(after.body)).toEqual({ error: { code: "validation_error", message: why } })
+  })
+
+  it.each([
+    ["the voice lock's", () => new VoiceNotAvailableError("gender_not_allowed")],
+    ["a Pro video price's", () => new VideoProRunRefusedError("the duration is not a number of seconds")],
+  ])("%s is not reported as a server error", async (_name, make) => {
     const app = Fastify({ logger: false })
     registerRefusalErrorHandler(app)
     registerErrorTelemetry(app)
     app.get("/throws", async () => {
-      throw new VoiceNotAvailableError("gender_not_allowed")
+      throw make()
     })
     await app.ready()
 
@@ -111,6 +129,7 @@ describe("every other error answers exactly as before", () => {
     ["a PluginHttpError-named 500", () => Object.assign(new Error("x"), { name: "PluginHttpError", statusCode: 500, body: LOCKED })],
     ["a PluginHttpError-named error without a coded body", () => Object.assign(new Error("x"), { name: "PluginHttpError", statusCode: 400, body: { error: "no" } })],
     ["a VoiceNotAvailableError-named error without the code", () => Object.assign(new Error("x"), { name: "VoiceNotAvailableError" })],
+    ["a VideoProRunRefusedError-named error without a sentence", () => Object.assign(new Error(""), { name: "VideoProRunRefusedError" })],
     ["a thrown string", () => "not an error"],
     ["a thrown plain object with a status", () => ({ statusCode: 418, message: "teapot" })],
   ]

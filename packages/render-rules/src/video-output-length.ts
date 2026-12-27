@@ -45,6 +45,7 @@ import {
   pixverseExtendSeconds,
   referenceClipOutputSec,
   tailRecipeSeconds,
+  videoProSeconds,
 } from "./generated-video-length"
 import { LENGTH_KEEPING_VIDEO_TYPES } from "./kept-length"
 import { lengthFollowingBoundSec } from "./length-following-video"
@@ -637,7 +638,7 @@ export const VIDEO_LENGTH_RULES: Readonly<Record<string, OutputLengthRule>> = co
       const cap = ctx?.generateVideoProCapSec ?? GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC
       // An open model: every model the node may run; an open duration: the most a run may ask for (measured walk only).
       const providers = ctx?.openFields?.has("provider") ? settingsProviderModels("generate-video-pro") : [(data.provider as string | undefined) ?? "seedance-2"]
-      const duration = ctx?.openFields?.has("duration") ? cap : num(data.duration)
+      const duration = ctx?.openFields?.has("duration") ? cap : videoProSeconds(data.duration)
       return providers.length === 0 ? "unknown" : fixed(Math.max(...providers.map((p) => generateVideoProLengthSec(p, duration, cap))))
     },
   },

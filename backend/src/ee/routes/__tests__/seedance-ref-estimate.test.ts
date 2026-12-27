@@ -252,6 +252,15 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect((await post({ ...body, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: row(10), min: row(1), exact: false })
   })
 
+  // Nothing is left to edit where the trim starts after the clip has ended: its run is refused, so it has no price.
+  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: a trim that starts past the end of its clip is refused, as the run refuses it", async (provider) => {
+    const refused = await post({ provider, referenceVideoUrls: [CLIP_4], videoTrimStart: 4 })
+    expect(refused.statusCode).toBe(400)
+    expect(refused.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/trim starts at 4 s/) })
+    expect((await post({ provider, referenceVideoUrls: [CLIP_10], videoTrimStart: 9 })).statusCode).toBe(200)
+    expect((await post({ provider, referenceVideoUrls: [], unknownReferenceVideos: 1, videoTrimStart: 9 })).statusCode).toBe(200)
+  })
+
   // MAGI-2: its default route bills no reference clip, its alternate route does
   // (output plus reference-video seconds). With nothing routed here, the
   // estimate is its plain row whatever the clips' lengths, exact — and a seed

@@ -11,7 +11,7 @@ import sharp from "sharp"
 import { resolveFrameFitAspect } from "@nodaro/shared/video"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { uploadJobScratchFile } from "../../lib/job-scratch.js"
-import { geminiOmniCutEndSec, geminiOmniSourceWindow, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
+import { geminiOmniCutEndSec, geminiOmniSourceWindow, geminiOmniTrimProblem, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
 import { cleanupWorkDir, probeMediaDuration } from "../video/ffmpeg-utils.js"
 import { trimVideo } from "../video/trim-video.js"
 import { createSanitizedError } from "./client.js"
@@ -86,10 +86,9 @@ export async function prepareGeminiOmniSource(
   } catch (err) {
     console.warn(`[KIE.ai] ${logLabel}: could not probe the source clip (${urlForLog(videoUrl)}): ${err instanceof Error ? err.message : String(err)}`)
   }
+  const trimProblem = geminiOmniTrimProblem({ provider, clipSec, pricedClipSec, trim })
+  if (trimProblem) throw createSanitizedError(trimProblem, "Video generation")
   const window = geminiOmniSourceWindow({ provider, clipSec, pricedClipSec, trim })
-  if (window.spanSec <= 0) {
-    throw createSanitizedError(`The trim starts past the end of the ${clipSec}s source clip`, "Video generation")
-  }
   if (!window.cut) return { url: videoUrl, billedSec: window.spanSec }
 
   console.log(`[KIE.ai] ${logLabel}: sending ${window.startSec}s-${window.endSec}s of the source clip`)

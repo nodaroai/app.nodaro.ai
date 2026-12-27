@@ -252,6 +252,20 @@ describe("payload-builder-media-required.test.ts", () => {
         .toThrow(/audio_required.*My Node/)
     })
 
+    // Every Lip Sync model but the dubbing ones animates a portrait: a video alone gives it nothing to animate.
+    it("refuses lip-sync when only a video is wired and the model animates a portrait", () => {
+      const wired = { videoUrl: "https://cdn.example/v.mp4", audioUrl: "https://cdn.example/a.mp3" }
+      for (const provider of [undefined, "kling-avatar", "kling-avatar-pro", "infinitalk", "omnihuman-1-5", "omnihuman-2-0", "seedance-2", "seedance-2-5-flash", "minimax-h3"]) {
+        const n = node("lip-sync", provider ? { provider } : {})
+        expect(() => buildPayload(n, JOB, wired, undefined, ctx(n)), String(provider)).toThrow(/image_required.*My Node.*portrait/)
+        expect(() => buildPayload(n, JOB, { ...wired, imageUrl: "https://cdn.example/i.png" }, undefined, ctx(n)), String(provider)).not.toThrow()
+      }
+      for (const provider of ["latentsync", "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"]) {
+        const n = node("lip-sync", { provider })
+        expect(() => buildPayload(n, JOB, wired, undefined, ctx(n)), provider).not.toThrow()
+      }
+    })
+
     it("the second-half refusal carries its own code, not the first half's", () => {
       const n = node("motion-transfer")
       try {

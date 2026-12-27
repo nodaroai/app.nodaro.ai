@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 import { z } from "zod"
+import { LIP_SYNC_PROVIDERS, VIDEO_INPUT_LIP_SYNC_PROVIDERS } from "@nodaro/shared/models"
 
 const state = vi.hoisted(() => ({
   /** What the audio decodes to, in seconds. */
@@ -195,6 +196,65 @@ describe("POST /v1/quote prices Lip Sync as its run reserves", () => {
     expect(run.json().error).toEqual(q.json().error)
     expect(reserveSpy).not.toHaveBeenCalled()
     await app.close()
+  })
+})
+
+// Every model but the dubbing ones animates a portrait: with only a video it has nothing to
+// animate, so its run used to be held and then fail, every time.
+describe("Lip Sync needs a portrait on a model that animates one", () => {
+  const VIDEO = "https://cdn.example.com/clip.mp4"
+  const PORTRAIT = "https://cdn.example.com/face.png"
+  const VOICE = "https://cdn.example.com/voice.mp3"
+  const animates = LIP_SYNC_PROVIDERS.filter((p) => !VIDEO_INPUT_LIP_SYNC_PROVIDERS.has(p as never))
+  const both = async (params: Record<string, unknown>) => {
+    const app = await buildApp()
+    const quote = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "lip-sync", params } })
+    const run = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: params })
+    await app.close()
+    return { quote, run }
+  }
+
+  it("covers the avatar models, the Seedance models and MiniMax H3", () => {
+    expect(animates).toEqual(expect.arrayContaining([
+      "kling-avatar", "kling-avatar-pro", "infinitalk", "omnihuman-1-5", "omnihuman-2-0", "longcat-avatar-1-6", "ltx-2.5-fast",
+      "seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash", "minimax-h3",
+    ]))
+  })
+
+  it.each(animates)("%s with only a video: the quote and the run give the same 400, and nothing is held", async (provider) => {
+    const { quote, run } = await both({ provider, videoUrl: VIDEO, audioUrl: VOICE })
+    expect(run.statusCode).toBe(400)
+    expect(run.json().error.message).toMatch(/portrait/)
+    expect(quote.statusCode).toBe(400)
+    expect(quote.json().error).toEqual(run.json().error)
+    expect(reserveSpy).not.toHaveBeenCalled()
+  })
+
+  it("the default model is judged like the same model named", async () => {
+    const { quote, run } = await both({ videoUrl: VIDEO, audioUrl: VOICE })
+    expect([quote.statusCode, run.statusCode]).toEqual([400, 400])
+    expect(run.json().error).toMatchObject({ code: "lip_sync_image_required", message: "Kling Avatar Standard animates a portrait image, so a video alone is not enough: send an image (imageUrl). Nothing was charged." })
+  })
+
+  // The editor asks for this price while the picture is still being made; the run is refused as before.
+  it("a request that names no face yet is still quoted on a model with one price", async () => {
+    const { quote, run } = await both({ provider: "seedance-2", audioUrl: VOICE })
+    expect([quote.statusCode, run.statusCode]).toEqual([200, 400])
+    expect(run.json().error).toEqual({ code: "validation_error", message: "Either imageUrl or videoUrl is required" })
+    expect(reserveSpy).not.toHaveBeenCalled()
+  })
+
+  it("a video beside the portrait changes nothing, and a dubbing model keeps taking what it took", async () => {
+    for (const params of [
+      { provider: "infinitalk", imageUrl: PORTRAIT, videoUrl: VIDEO },
+      { provider: "seedance-2", imageUrl: PORTRAIT, videoUrl: VIDEO },
+      { provider: "kling-avatar", imageUrl: PORTRAIT },
+      { provider: "volcengine-lipsync", videoUrl: VIDEO },
+      { provider: "latentsync", imageUrl: PORTRAIT },
+    ]) {
+      const { quote, run } = await both({ ...params, audioUrl: VOICE })
+      expect([quote.statusCode, run.statusCode], JSON.stringify(params)).toEqual([200, 200])
+    }
   })
 })
 

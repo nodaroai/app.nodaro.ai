@@ -2,14 +2,16 @@ import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow } from "@nodaro
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
-import { videoRuns } from "./video-run-start";
+import { NO_RERUNS, readNodeRuns } from "./priced-run";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { resolveApplyEdlEstimateMinutes, speakerFramesEstimateBlocks } from "@/lib/apply-edl-estimate";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
-import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, videoRunCount, type ProducerFanOut } from "@nodaro/render-rules";
+import { editVideoProSpan } from "@/lib/edit-video-pro-span";
+import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, runsCounted, renderEstimateCreditId, videoProSeconds, type ProducerFanOut } from "@nodaro/render-rules";
 import { audioIsolationQuotedSec, audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
+import { videoProQuoteKey } from "@/lib/video-pro-quote";
 import { audioSyncCreditId, audioSyncWiredSourceCount } from "@/lib/audio-sync";
 import { wiredSocialPostsVideoSec } from "@/lib/video-analysis-handles";
 import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, V2V_CLIP_RATE_IDS, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, v2vSeededRowCredits, buildVideoAnalysisCreditId, bucketSecondsFromCreditId, smartAnalysisBase, VIDEO_ANALYSIS_BUCKET_CREDITS, buildVideoAuditCreditId, VIDEO_AUDIT_BUCKET_CREDITS, buildVideoCreditModelIdentifier, contentRecipeCreditId, contentIdeasCreditId } from "@nodaro/shared/credits"
@@ -17,13 +19,16 @@ import type { SelectorFields } from "@nodaro/shared/workflow"
 import { buildScraperCreditId, isScraperActor, SCRAPER_CREDIT_COSTS, META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
 import { FAN_OUT_EACH_TYPES, withWiredSettings, FAN_IN_TARGETS, isRenderNodeType } from "@nodaro/shared/nodes"
-import { SEEDANCE_2_CONTINUATION_REF_SEC, isSeedance2Provider, isMinimaxH3Provider, maxSegmentSecFor, normalizeMinimaxH3Resolution, sunoSeparateCreditId } from "@nodaro/shared/models"
+import { SEEDANCE_2_CONTINUATION_REF_SEC, isSeedance2Provider, isMinimaxH3Provider, maxSegmentSecFor, sunoSeparateCreditId } from "@nodaro/shared/models"
+import { getModel } from "@nodaro/shared/model-catalog"
 import { PRO3D_RENDER_CREDIT_ID } from "@nodaro/shared/scene3d"
 // getCachedCredits reads the live React-Query model-cost cache (an `ee/`
 // concern — credits are enterprise-only). Allowlisted in
 // tools/check-ee-imports.mjs (same coupling as ./run-handlers.ts).
-import { getCachedCredits, getCachedVideoProCredits } from "@/ee/hooks/use-model-credits"
+import { getCachedCredits } from "@/ee/hooks/use-model-credits"
 import { speechQuote, upstreamSpeechText } from "@/lib/speech-estimate"
+import { getCachedComponentCredits } from "@/lib/component-credits"
+import { expectNodeOf } from "@/lib/workflow-node"
 // Node units (tools/units/README.md): EXECUTABLE_TYPES and the price mirror
 // are the legacy tables below ∪ every unit (its execution.kind / priceRows).
 import { UNIT_NODE_DEFINITIONS } from "@/lib/unit-definitions"
@@ -369,39 +374,26 @@ function gvpSplit(requestedSec: number): GvpSplitResult {
   return { mode: "multi", clampedD: d, n, s, durations }
 }
 
-/** Static fallbacks — the seeded seedance-2 @ 720p 8s composites (STATIC_CREDIT_COSTS
- *  in backend/src/ee/billing/credits.ts), used only while the live cache is cold.
- *  Post-redenomination values (2026-08-03 fix — these sat at the stale pre-x10
- *  82/50/10 while the backend charged 820/500/100). */
-const GVP_NOREF_FALLBACK = 820
-const GVP_REF_FALLBACK = 500
+/** Static fallback for the generate-video-pro flat fee (STATIC_CREDIT_COSTS in
+ *  backend/src/ee/billing/credits.ts), used only while the live cache is cold. */
 const GVP_FEE_FALLBACK = 100
 
-/** Static fallbacks for the minimax-h3 8s composites (STATIC_CREDIT_COSTS
- *  `minimax-h3:8s` = 260, `minimax-h3:8s:768p` = 160) — the r2v rate equals
- *  the base rate of the selected tier, so ONE composite per tier backs both
- *  rates. */
-const GVP_MINIMAX_H3_FALLBACK = 260
-const GVP_MINIMAX_H3_768P_FALLBACK = 160
+/** Reads the live price of a price row: undefined while it has none. */
+type PriceOf = (rowId: string) => number | undefined
 
 /** Per-second BASE rate for a (provider, resolution, ref) combination: the live
  *  cached price of the row the server's formulas read it from
- *  (`videoSecondRateRow`, `@nodaro/render-rules`), else a static fallback. */
-function gvpPerSecRate(provider: string, resolution: string, ref: boolean): number {
+ *  (`videoSecondRateRow`, `@nodaro/render-rules`). While that row has no live
+ *  price, the model's OWN listed 8-second price at that size (`MODEL_CATALOG`),
+ *  never another model's. 0 for a provider priced per segment (`gvpSegmentCost`). */
+function gvpPerSecRate(provider: string, resolution: string, ref: boolean, priceOf: PriceOf): number {
   const row = videoSecondRateRow(provider, resolution, ref)
-  const cached = getCachedCredits(row.id)
+  const cached = priceOf(row.id)
   if (cached !== undefined) return cached / row.seconds
-  if (isMinimaxH3Provider(provider)) {
-    return (normalizeMinimaxH3Resolution(resolution) === "768P" ? GVP_MINIMAX_H3_768P_FALLBACK : GVP_MINIMAX_H3_FALLBACK) / 8
-  }
-  // COLD-CACHE fallback — Seedance-2 family ONLY. GVP_NOREF/REF_FALLBACK are
-  // literally the seedance-2 @720p 8s composites, so applying them to any
-  // other provider quotes one model's price for another (2026-08-05: the pro
-  // node stopped being Seedance-only, which made that a live mis-quote rather
-  // than a theoretical one). Everything else prices per-segment — see
-  // `gvpSegmentCost`.
-  if (!isSeedance2Provider(provider)) return 0
-  return (ref ? GVP_REF_FALLBACK : GVP_NOREF_FALLBACK) / 8
+  if (!gvpIsPerSecPriced(provider)) return 0
+  // MiniMax H3's row is its 8-second price already (it names only the smaller size, and a reference costs the same).
+  const listed = isMinimaxH3Provider(provider) ? row.id : `${provider}:8s:${resolution}${ref ? "-ref" : ""}`
+  return (getModel(provider)?.pricing.find((price) => price.identifier === listed)?.credits ?? 0) / 8
 }
 
 /** True when this provider prices on the LINEAR per-second axis (the
@@ -417,11 +409,11 @@ function gvpIsPerSecPriced(provider: string): boolean {
  *  borrowed number from another model. The audio is the backend's
  *  (`gvpSegmentAudio`): what the model renders from the node's
  *  `generateAudio` (on when unset) — the same row the run reserves. */
-function gvpSegmentCost(provider: string, resolution: string, durationSec: number, generateAudio: boolean | undefined): number {
+function gvpSegmentCost(provider: string, resolution: string, durationSec: number, generateAudio: boolean | undefined, priceOf: PriceOf): number {
   const identifier = buildVideoCreditModelIdentifier(
     provider, durationSec, gvpSegmentAudio(generateAudio), "image-to-video", undefined, resolution, false,
   )
-  return getCachedCredits(identifier) ?? getCachedCredits(provider) ?? 0
+  return priceOf(identifier) ?? priceOf(provider) ?? 0
 }
 
 /** UI twin of the backend's `computePreferredSplit` (preferred-point lever,
@@ -467,16 +459,20 @@ function gvpExplicitSplit(requestedSec: number, segmentDurations: number[]): Gvp
  *  popup does (single-segment composite for ≤15s, fee + per-second segment
  *  math beyond) instead of a fixed single-segment approximation. Honors the
  *  same split-selection precedence as the backend: explicit `segmentDurations`
- *  > `preferredSegmentSec` > classic pack-to-cap. */
+ *  > `preferredSegmentSec` > classic pack-to-cap. Once the server's
+ *  own price of the node's Run (`lib/video-pro-quote.ts`) is in, that. */
 export function estimateGenerateVideoProCredits(data: GenerateVideoProNodeData, hasOpeningVideo = false): number {
-  const quoted = getCachedVideoProCredits(data, hasOpeningVideo)
-  if (quoted !== undefined) return quoted
+  return getCachedCredits(videoProQuoteKey(data, hasOpeningVideo)) ?? countGenerateVideoPro(data, getCachedCredits)
+}
+
+/** The run counted from its price rows, each read through `priceOf`. */
+function countGenerateVideoPro(data: GenerateVideoProNodeData, priceOf: PriceOf): number {
   const provider = data.provider || "seedance-2"
   // The tier the run renders and is billed at (the pro pricing's own rule): a
   // stored tier the model renders as another (Vidu Q4's 540p, a 360p written
   // into JSON) is quoted at the tier it runs at, never at its own row.
   const resolution = gvpRenderResolution(provider, data.resolution || "720p")
-  const duration = data.duration ?? 8
+  const duration = videoProSeconds(data.duration) ?? GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC
   const explicit =
     Array.isArray(data.segmentDurations) && data.segmentDurations.length > 0
       ? gvpExplicitSplit(duration, data.segmentDurations)
@@ -493,12 +489,12 @@ export function estimateGenerateVideoProCredits(data: GenerateVideoProNodeData, 
     const identifier = buildVideoCreditModelIdentifier(
       provider, split.clampedD, gvpSegmentAudio(data.generateAudio), "text-to-video", undefined, resolution, false,
     )
-    const cached = getCachedCredits(identifier)
+    const cached = priceOf(identifier)
     if (cached !== undefined) return cached
-    return Math.ceil(gvpPerSecRate(provider, resolution, false) * split.clampedD)
+    return Math.ceil(gvpPerSecRate(provider, resolution, false, priceOf) * split.clampedD)
   }
 
-  const fee = getCachedCredits("generate-video-pro") ?? GVP_FEE_FALLBACK
+  const fee = priceOf("generate-video-pro") ?? GVP_FEE_FALLBACK
 
   // FLAT-PRICED providers (veo3 family, the Gemini Omni family, grok-i2v,
   // happyhorse-ref2v, wan-3/wan-3-prime, happywan/happywan-prime) have no per-second axis HERE — GVP
@@ -527,11 +523,11 @@ export function estimateGenerateVideoProCredits(data: GenerateVideoProNodeData, 
     // slider's own limit.
     const n = Math.min(GVP_MAX_SEGMENTS, Math.max(1, Math.ceil(split.clampedD / maxSeg)))
     const per = Math.max(1, Math.round(split.clampedD / n))
-    return fee + n * gvpSegmentCost(provider, resolution, per, data.generateAudio)
+    return fee + n * gvpSegmentCost(provider, resolution, per, data.generateAudio, priceOf)
   }
 
-  const noRefPerSec = gvpPerSecRate(provider, resolution, false)
-  const refPerSec = gvpPerSecRate(provider, resolution, true)
+  const noRefPerSec = gvpPerSecRate(provider, resolution, false, priceOf)
+  const refPerSec = gvpPerSecRate(provider, resolution, true, priceOf)
   // Context-tail override — same [2,15] clamp as the backend helper so the
   // strip estimate tracks the real reservation when the user raises the tail.
   const tailSec = Math.min(15, Math.max(SEEDANCE_2_CONTINUATION_REF_SEC,
@@ -563,10 +559,11 @@ const EVP_FEE_FALLBACK = 100
 
 /** Display-only estimate for an edit-video-pro node. The client can't know
  *  the source's resolution tier (server probes at reserve) — display at 720p. */
-function estimateEditVideoProCredits(data: EditVideoProNodeData): number {
+function estimateEditVideoProCredits(data: EditVideoProNodeData, priceOf: PriceOf): number {
   const provider = data.provider || "seedance-2"
-  const spanStart = Math.max(0, data.spanStart ?? 0)
-  const spanEnd = data.spanEnd ?? spanStart + 8
+  const given = editVideoProSpan(data)
+  const spanStart = Math.max(0, given.spanStart)
+  const spanEnd = given.spanEnd
   const span = Math.min(Math.max(spanEnd - spanStart, 4), 120)
   const D = data.sourceDurationSec
   const headExists = spanStart > 0
@@ -575,9 +572,20 @@ function estimateEditVideoProCredits(data: EditVideoProNodeData): number {
   const split = gvpSplit(span + loss)
   const refOut = spanStart >= SEEDANCE_2_CONTINUATION_REF_SEC ? 1 : 0
   const refIn = D === undefined ? 1 : (tailExists && D - spanEnd >= SEEDANCE_2_CONTINUATION_REF_SEC ? 1 : 0)
-  const fee = getCachedCredits("edit-video-pro") ?? EVP_FEE_FALLBACK
-  const refPerSec = gvpPerSecRate(provider, "720p", true)
+  const fee = priceOf("edit-video-pro") ?? EVP_FEE_FALLBACK
+  const refPerSec = gvpPerSecRate(provider, "720p", true, priceOf)
   return fee + Math.ceil(refPerSec * (split.s + (refOut + (split.n - 1) + refIn) * SEEDANCE_2_CONTINUATION_REF_SEC))
+}
+
+/**
+ * The run of a Generate Video Pro or an Edit Video Pro node counted from its
+ * price rows, each read through `priceOf`: what a run estimate shows while it
+ * has no price of the whole run from the server. Undefined for any other node.
+ */
+export function countVideoPro(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, edges: ReadonlyArray<WorkflowEdge>, priceOf: PriceOf): number | undefined {
+  if (node.type === "edit-video-pro") return estimateEditVideoProCredits(node.data as EditVideoProNodeData, priceOf)
+  if (node.type !== "generate-video-pro") return undefined
+  return countGenerateVideoPro(withWiredSettings(node, nodes, edges).data as GenerateVideoProNodeData, priceOf)
 }
 
 /**
@@ -638,9 +646,10 @@ export function estimateNodeCredits(
   if (unitCreditId !== undefined) {
     return getCachedCredits(unitCreditId) ?? NODE_CREDIT_COSTS[unitCreditId] ?? NODE_CREDIT_COSTS[nodeType] ?? 0
   }
-  // Component nodes: use the published estimatedCredits stored on the node data
+  // Component nodes: the published price stored on the node data, or a run's without the pictures it is not given
   if (nodeType === "component" && node.data) {
-    return (node.data.estimatedCredits as number) ?? 0
+    const component = expectNodeOf({ ...node, id: node.id ?? "" } as WorkflowNode, "component")
+    return getCachedComponentCredits(component.id, component.data, edges)
   }
   // 3D Render Pro aggregates several paid stages and has no flat price, so the
   // estimate is the LIVE configured cost or nothing. A constant here would be
@@ -652,7 +661,7 @@ export function estimateNodeCredits(
     return estimateGenerateVideoProCredits(node.data as GenerateVideoProNodeData, edges?.some(edge => edge.target === node.id && edge.targetHandle === "videoReferences"))
   }
   if (nodeType === "edit-video-pro" && node.data) {
-    return estimateEditVideoProCredits(node.data as EditVideoProNodeData)
+    return estimateEditVideoProCredits(node.data as EditVideoProNodeData, getCachedCredits)
   }
   if (nodeType === "still-to-video") {
     const sec = audioIsolationQuotedSec({ id: node.id ?? "" }, (nodes ?? []) as WorkflowNode[], (edges ?? []) as WorkflowEdge[], reruns)
@@ -1049,12 +1058,11 @@ export function getFanOutMultiplier(
 ): number {
   // `@nodaro/render-rules`' rule — the stored listing reads it too (decided 2026-10-07).
   const counted = nodeFanOut(node, allNodes, edges, rerunIds, readPlan);
-  // The runs a Generate Video node's price was read for: its start is found run by run.
-  return node.type === "generate-video" ? videoRunCount(videoRuns(node.id, allNodes, edges, rerunIds), counted) : counted;
+  // The two whose price needs the run's own count: a Generate Video, and a node of several models.
+  return runsCounted(node, counted, (id) => readNodeRuns(id, allNodes, edges, rerunIds));
 }
 
-/** No upstream node re-runs: a single-node estimate (a node's pill, its Run button). */
-export const NO_RERUNS: ReadonlySet<string> = new Set();
+export { NO_RERUNS };
 
 /**
  * Node types priced per UNIT of what they make → how many units the estimate

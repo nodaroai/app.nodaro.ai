@@ -90,15 +90,20 @@ const VIDEO_JOB_NAMES: ReadonlySet<string> = new Set([
  * and a provider no catalog entry knows (a retired id that reached the job
  * unmapped, a new lane ahead of its catalog entry) is still an extension —
  * judged by the provider it names, else by the id it reserves under.
+ *
+ * `renderedSec`: the seconds the run renders where the server measured them and
+ * the length asked says nothing of them (a Gemini Omni edit of its source clip,
+ * `geminiOmniEditedSec`). Judged in place of the length asked.
  */
-export function freeVideoRequestForJob(jobName: string, reservedId: string, raw: Record<string, unknown> | null | undefined): FreeVideoRequest | undefined {
+export function freeVideoRequestForJob(jobName: string, reservedId: string, raw: Record<string, unknown> | null | undefined, renderedSec?: number): FreeVideoRequest | undefined {
   const base = reservedId.split(":")[0] ?? ""
   if (jobName === "extend-video") {
     const named = typeof raw?.provider === "string" && raw.provider !== "" ? raw.provider : base
     return { ...videoParamsOf(named, raw), extend: true }
   }
   // The lane a job runs on decides how its references are sent (a text-to-video job reads its pictures alone).
-  return VIDEO_JOB_NAMES.has(jobName) || readsVideoBody(base) ? freeVideoRequestOf(raw, jobName === "text-to-video" ? "text-to-video" : "image-to-video") : undefined
+  const video = VIDEO_JOB_NAMES.has(jobName) || readsVideoBody(base) ? freeVideoRequestOf(raw, jobName === "text-to-video" ? "text-to-video" : "image-to-video") : undefined
+  return video && renderedSec !== undefined ? { ...video, duration: renderedSec } : video
 }
 
 /**

@@ -67,6 +67,12 @@ vi.mock("@/lib/video-schemas.js", async () => {
   }
 })
 
+// Every source clip here is 3 s long, read with no network.
+vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../providers/video/ffmpeg-utils.js")>()),
+  probeMediaDuration: async () => 3,
+}))
+
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
@@ -366,5 +372,41 @@ describe("POST /v1/text-to-video — characterReferences on Gemini Omni Flash 1.
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("character_voice_unsupported")
     expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+})
+
+// The image lane's rule (generate-video.gemini.test.ts): one source clip, and 7
+// input places between the pictures and that clip, which takes 2.
+describe("POST /v1/text-to-video: more inputs than a Gemini Omni run takes", () => {
+  const CLIP = "https://example.com/v.mp4"
+  const pictures = (n: number) => Array.from({ length: n }, (_, i) => `https://example.com/p${i + 1}.png`)
+
+  it.each([
+    ["gemini-omni-video", { referenceImageUrls: pictures(9) }, "takes at most 7 reference images; this request sends 9. Remove 2."],
+    // This lane sends no start frame and builds no list from a prompt that names a picture.
+    ["gemini-omni-video", { referenceImageUrls: pictures(9), imageUrl: "https://example.com/i.png", prompt: "{image:1} walks in" }, "takes at most 7 reference images"],
+    ["gemini-omni-flash", { referenceImageUrls: pictures(6), referenceVideoUrls: [CLIP] }, "takes at most 5 reference images beside a source video"],
+    ["gemini-omni-video", { connectedReferences: pictures(9).map((url, i) => ({ id: `r${i}`, defaultName: `Ref ${i}`, source: "wired-image", url })), referenceVideoUrls: [CLIP] }, "this request sends 9. Remove 4."],
+    ["gemini-omni-video", { referenceVideoUrls: [CLIP, "https://example.com/v2.mp4"] }, "takes at most 1 reference video"],
+    ["gemini-omni-flash-1-2", { referenceVideoUrls: [CLIP, "https://example.com/v2.mp4"] }, "takes at most 1 reference video"],
+  ])("%s with %j is refused before a job is made", async (provider, inputs, sentence) => {
+    const { mockInsert } = mockJobInsert({ data: { id: "job-t4" }, error: null })
+    const res = await post({ provider, ...inputs })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toMatchObject({ code: "too_many_references", message: expect.stringContaining(sentence) })
+    expect(mockInsert).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["7 pictures", { provider: "gemini-omni-video", referenceImageUrls: pictures(7) }],
+    ["5 pictures and a source clip", { provider: "gemini-omni-flash", referenceImageUrls: pictures(5), referenceVideoUrls: [CLIP] }],
+    ["9 pictures on Flash 1.2", { provider: "gemini-omni-flash-1-2", referenceImageUrls: pictures(9) }],
+    ["9 connected pictures", { provider: "gemini-omni-video", connectedReferences: pictures(9).map((url, i) => ({ id: `r${i}`, defaultName: `Ref ${i}`, source: "wired-image", url })) }],
+  ])("%s runs", async (_name, body) => {
+    mockJobInsert({ data: { id: "job-t5" }, error: null })
+    const res = await post(body)
+    expect(res.statusCode, res.body).toBe(200)
+    expect(videoQueue.add).toHaveBeenCalledTimes(1)
   })
 })

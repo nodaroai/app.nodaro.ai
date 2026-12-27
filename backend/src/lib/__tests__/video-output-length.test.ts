@@ -222,6 +222,8 @@ describe("generate-video-pro: the clamp its pricing applies", () => {
 
   it("an unset duration is the run's 8 seconds", () => {
     expect(run("generate-video-pro", [], { provider: "seedance-2" })).toEqual(fixed(8))
+    // A length another node gives arrives as text, read as the run reads it.
+    expect(run("generate-video-pro", [], { provider: "seedance-2", duration: "10 seconds" })).toEqual(fixed(10))
   })
 })
 

@@ -684,6 +684,9 @@ export async function computeGenerateVideoProPricing(args: {
 }): Promise<GenerateVideoProPricing> {
   if (args.segmentMode && (args.preferredSegmentSec !== undefined || args.segmentDurations !== undefined)) throw new Error("segmentMode is exclusive with explicit or preferred segment lengths")
   const { durationSec } = args
+  // A length that is no number (a text mapped onto the Duration field) has no
+  // price: the run stops here, before anything is held.
+  if (!Number.isFinite(durationSec)) throw new VideoProRunRefusedError("generate-video-pro: the duration is not a number of seconds")
   // A retired video model (RETIRED_VIDEO_PROVIDERS) is priced as the model it runs as.
   const provider = canonicalVideoProvider(args.provider) as string
   const tailSec = clampContextTailSec(args.tailSec)

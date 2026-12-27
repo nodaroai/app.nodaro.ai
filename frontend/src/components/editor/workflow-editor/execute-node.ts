@@ -80,7 +80,6 @@ import {
   videoRunsHdr,
   selectLoraRoutingForMentions,
   resolveGvpAnchorWire,
-  applyDefaultVideoSelection,
   DEFAULT_TRANSCRIBE_NODE_PROVIDER,
   DEFAULT_TEXT_TO_AUDIO_PROVIDER,
   transcribeLaneSupportsWordTimestamps,
@@ -138,13 +137,15 @@ import { usecaseListDriven } from "./use-case-render-final-set";
 import { findUpstreamSunoIds } from "@/lib/suno-ids";
 import { contentRunResultPatch } from "@/lib/content-run-output";
 import { sourceJsonOf, unitSourceJsonOf } from "@/lib/edit-plan-saved-output";
+import { editVideoProSpan } from "@/lib/edit-video-pro-span";
 import { llmAdvancedParams } from "@/lib/llm-advanced-params"
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 // @registry-lookup runs the one executor of the node type it is given (UNIT_EXECUTORS[node.type])
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoRunLength, type VideoQuoteLane, type VideoRunSettings } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, drivingLinkMedium, drivingPictureOf, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures } from "@nodaro/render-rules";
+import { videoSelectionSent } from "@/lib/video-selection-sent";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
 import { videoOverlayIssueText } from "@/lib/video-overlay-i18n";
@@ -277,7 +278,6 @@ import {
   resolveNodeRefs,
   splitGeneratedItems,
   countRefModalityEdges,
-  referenceModalityForHandle,
   type ReferenceModality,
   resolveSeparator,
   evaluateJsonPath,
@@ -415,7 +415,7 @@ import { newPro3DIdempotencyKey, resolvePro3DSceneRef } from "@/lib/scene3d/pro-
 import { proMediaCompletionPatch } from "@/lib/scene3d/pro-media-result";
 import { scene3DEditInput } from "@/lib/scene3d/scene-input";
 import { addCaptionsPreflight } from "./add-captions-preflight";
-import { resolveNodeInputs, extractNodeOutputAsList, resolveSourceThroughConnectedList, resolveSeedPromptHint, stampElementInjections, type FrontendResolvedInputs } from "./node-input-resolver";
+import { resolveNodeInputs, extractNodeOutputAsList, referencePicturesInHandOrder, resolveSourceThroughConnectedList, resolveSeedPromptHint, framesOfOwnRun, stampElementInjections, wiredReferencePictures, type FrontendResolvedInputs } from "./node-input-resolver";
 import { resolveUpstreamKieTaskId as resolveUpstreamKieTaskIdFrom } from "./upstream-kie-task-id";
 import { collectPreviewItems } from "./preview-items";
 import { buildNodeRefMap, resolveTextRefs } from "@/lib/node-refs";
@@ -463,7 +463,7 @@ import {
 } from "@/lib/video-prompt-assembly";
 import { collectAudioStyleHints, truncateForField, appendField } from "@/lib/audio-style-hints";
 import { probeAudioDuration } from "@/lib/audio-duration";
-import { applyMediaOrder } from "../config-panels/connected-media-list";
+import { applyMediaOrder } from "@/lib/media-order";
 import {
   combineRunUpstreamDurations,
   getUpstreamDuration,
@@ -587,20 +587,6 @@ function resolvePersona(
   const personaModel = (inputs.personaModel ?? (d.personaModel as string | undefined)) as
     | "voice_persona" | "style_persona" | undefined;
   return { personaId, personaModel: personaModel ?? "voice_persona" };
-}
-
-/** The model and length a video node's own run sends: the ones the node shows
- *  and is priced at. The default model's pair for a node that stores no model;
- *  a stored length as the seconds the run renders (`videoRunLength`), as a
- *  workflow run makes of it, so one stored as text ("10") or longer than any
- *  model renders starts too. With none stored, none is sent: the server takes
- *  the model's own default. */
-function videoSelectionSent(
-  lane: VideoQuoteLane,
-  data: VideoRunSettings & { readonly provider?: string | null },
-): { provider: string; duration: number | undefined } {
-  const { provider, duration } = applyDefaultVideoSelection({ provider: data.provider, duration: data.duration });
-  return { provider, duration: duration == null ? undefined : videoRunLength(provider, lane, { ...data, duration }) };
 }
 
 function runProcessingNode(
@@ -2365,8 +2351,9 @@ function executeNodeCore(
   // mirrors the backend payload-builder — any resolved image input wins
   // (start/end frame + legacy `imageUrl`); otherwise fall to t2v.
   if (runType === "generate-video") {
+    const drivingPicture = drivingPictureOf(overrideMediaUrl);
     const hasImage = Boolean(
-      inputs.startFrameUrl || inputs.endFrameUrl || inputs.imageUrl || overrideMediaUrl,
+      inputs.startFrameUrl || inputs.endFrameUrl || inputs.imageUrl || drivingPicture,
     );
     // A connected source video routes to image-to-video ONLY for the Gemini Omni
     // family (gemini-omni-video + gemini-omni-flash — its V2V mode), matching the
@@ -2382,8 +2369,7 @@ function executeNodeCore(
     // (Grok Imagine 1 — its text endpoint has no image parameter, #861).
     // A keyframes model counts only what is wired into its Image References (a
     // wired asset never becomes one of its frames) — mirrors payload-builder.ts.
-    const gvKeyframesModel = !!rawProvider && hasFeature(rawProvider, "keyframes");
-    const hasImageRefs = Boolean(((gvKeyframesModel ? inputs.imageReferenceHandleUrls : inputs.referenceImageUrls) as string[] | undefined)?.length);
+    const hasImageRefs = Boolean(wiredReferencePictures(inputs, rawProvider)?.length);
     const mode: "image-to-video" | "text-to-video" = hasGeminiVideoRef
       ? "image-to-video"
       : resolveVideoModeForInputs(rawProvider, { hasStartFrame: hasImage, hasImageRefs });
@@ -2415,7 +2401,7 @@ function executeNodeCore(
     // `syntheticNode.data` doesn't re-qualify as "authored" inside the inner
     // call (see the comment on `authoredData`'s declaration).
     // Same node, re-typed: it keeps the row it is running on.
-    return executeNode(syntheticNode, ctx, overridePrompt, overrideMediaUrl, listIterationIndex, runId, authoredData, listRowIndex);
+    return executeNode(syntheticNode, ctx, overridePrompt, drivingPicture, listIterationIndex, runId, authoredData, listRowIndex);
   }
 
   // Generate Video Pro — Seedance-2-family multi-segment stitch (Task 13).
@@ -2511,7 +2497,7 @@ function executeNodeCore(
     // a missing one. Resolution order mirrors image-to-video's own fallback
     // chain: live-wired edge (via resolveNodeInputs) > library-picked node >
     // generic imageUrl input (parity with the backend's payload-builder OR-chain).
-    let startFrameUrl: string | undefined = overrideMediaUrl ?? inputs.startFrameUrl;
+    let startFrameUrl: string | undefined = drivingPictureOf(overrideMediaUrl) ?? inputs.startFrameUrl;
     if (!startFrameUrl && gvpData.selectedStartFrameNodeId) {
       const startNode = nodes.find((n) => n.id === gvpData.selectedStartFrameNodeId);
       if (startNode) startFrameUrl = extractNodeOutput(startNode);
@@ -2542,7 +2528,8 @@ function executeNodeCore(
     const gvpRequest = {
       prompt,
       provider: gvpData.provider || "seedance-2",
-      duration: gvpData.duration,
+      // A length another node gives (a Duration node, a mapped text) arrives as text.
+      duration: videoProSeconds(gvpData.duration) ?? GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC,
       aspectRatio: gvpData.aspectRatio ?? "adaptive",
       resolution: gvpData.resolution ?? "720p",
       generateAudio: gvpData.generateAudio,
@@ -2753,8 +2740,7 @@ function executeNodeCore(
       () =>
         runEditVideoPro({
           videoUrl,
-          spanStart: evpData.spanStart,
-          spanEnd: evpData.spanEnd,
+          ...editVideoProSpan(evpData),
           prompt,
           provider: evpData.provider || "seedance-2",
           generateAudio: evpData.generateAudio,
@@ -2773,84 +2759,26 @@ function executeNodeCore(
     const i2vData = expectNodeOf(node, "image-to-video").data;
     const nodeProvider = i2vData.provider;
 
-    let startFrameUrl: string | undefined = overrideMediaUrl ?? inputs.startFrameUrl;
-    if (!startFrameUrl) {
-      const startEdge = edges.find(
-        (e) => e.target === node.id && e.targetHandle === "startFrame",
-      );
-      if (startEdge) {
-        const startNode = nodes.find((n) => n.id === startEdge.source);
-        if (startNode && startNode.type !== "list") {
-          startFrameUrl = extractNodeOutput(startNode, startEdge.sourceHandle ?? undefined);
-        }
-        // List nodes: already resolved via resolveNodeInputs → inputs.startFrameUrl
-      }
-    }
-    if (!startFrameUrl && i2vData.selectedStartFrameNodeId) {
-      const startNode = nodes.find(
-        (n) => n.id === i2vData.selectedStartFrameNodeId,
-      );
-      if (startNode) startFrameUrl = extractNodeOutput(startNode);
-    }
-    if (!startFrameUrl) startFrameUrl = inputs.imageUrl;
+    const frames = framesOfOwnRun(node, nodes, edges, inputs, drivingPictureOf(overrideMediaUrl));
+    let startFrameUrl = frames.startFrameUrl;
+    const endFrameUrl = frames.endFrameUrl;
 
     // Resolve reference image URLs early so we can use them in the start-frame check below.
     // Apply user-defined reorder from `connectedRefImageOrder` (drag list in
     // the config panel) before mention-merge so positional Image-N letters
     // in the assembled prompt respect the user's ordering. Mirrors the
-    // orchestrator's `applyOrderToReferenceUrls` in `payload-builder.ts`.
+    // orchestrator's `picturesInHandOrder` in `video-reference-pictures.ts`.
     // A keyframes model's in-between frames are exactly what is wired into its
     // Image References, in order (decided 2026-11-11): a wired asset's image
     // never becomes one. Mirrors payload-builder.ts.
     const i2vKeyframesModel = !!nodeProvider && hasFeature(nodeProvider, "keyframes");
-    let referenceImageUrls = (i2vKeyframesModel ? inputs.imageReferenceHandleUrls : inputs.referenceImageUrls) as string[] | undefined;
     // A generate-video node re-typed to i2v carries the migrated
     // `referenceImageOrder` (the load migration renames `connectedRefImageOrder`
-    // → `referenceImageOrder`), so fall back to it — otherwise single-node Run
+    // → `referenceImageOrder`), so it is read too — otherwise single-node Run
     // drops the drag order while the DAG (payload-builder reads
     // `referenceImageOrder`) honors it.
-    const i2vRefOrder = i2vData.connectedRefImageOrder
-      ?? ((i2vData as Record<string, unknown>).referenceImageOrder as readonly string[] | undefined);
-    if (i2vRefOrder?.length) {
-      // On a keyframes model the order covers every Image References handle
-      // (`imageReferences` on Generate Video), as the workflow run's does.
-      const refSourceNodes = edges
-        .filter((e) => e.target === node.id && (i2vKeyframesModel ? referenceModalityForHandle(e.targetHandle) === "image" : e.targetHandle === "references"))
-        .map((e) => nodes.find((n) => n.id === e.source))
-        .filter(Boolean) as WorkflowNode[];
-      if (refSourceNodes.length > 0) {
-        const idToUrl = new Map<string, string>();
-        for (const src of refSourceNodes) {
-          const url = extractNodeOutput(src);
-          if (url) idToUrl.set(src.id, url);
-        }
-        const reordered = applyMediaOrder(
-          refSourceNodes.map((n) => ({ id: n.id })),
-          i2vRefOrder,
-        );
-        const orderedUrls = reordered
-          .map((e) => idToUrl.get(e.id))
-          .filter((u): u is string => !!u);
-        if (orderedUrls.length > 0) referenceImageUrls = orderedUrls;
-      }
-    }
-
-    let endFrameUrl: string | undefined = inputs.endFrameUrl;
-    if (!endFrameUrl) {
-      const endEdge = edges.find(
-        (e) => e.target === node.id && e.targetHandle === "endFrame",
-      );
-      if (endEdge) {
-        const endNode = nodes.find((n) => n.id === endEdge.source);
-        if (endNode) endFrameUrl = extractNodeOutput(endNode, endEdge.sourceHandle ?? undefined);
-      }
-    }
-    if (!endFrameUrl && i2vData.selectedEndFrameNodeId) {
-      const endNode = nodes.find(
-        (n) => n.id === i2vData.selectedEndFrameNodeId,
-      );
-      if (endNode) endFrameUrl = extractNodeOutput(endNode);
-    }
+    const referenceImageUrls = referencePicturesInHandOrder(node, nodes, edges, "image-to-video", nodeProvider)
+      ?? wiredReferencePictures(inputs, nodeProvider);
 
     let audioUrl: string | undefined;
     const audioEdge = edges.find(
@@ -2906,7 +2834,7 @@ function executeNodeCore(
     const i2vStructured = readStructuredFields(i2vData.structured);
     const i2vSubject = readSubjectFields(i2vData.subject);
     // Resolve @-mentions in the i2v prompt. Mirrors the backend
-    // `resolveVideoPromptMentions` in `payload-builder.ts` so single-node
+    // `resolveVideoPromptMentions` in `video-reference-pictures.ts` so single-node
     // frontend runs (clicking "Run" on this node) produce the same
     // `prompt` + `imageUrl` + `referenceImageUrls` as orchestrator-driven runs.
     // i2v has two slots: `startFrameUrl` (primary input frame) and
@@ -2979,7 +2907,6 @@ function executeNodeCore(
     const i2vScene3DCaptions = scene3DLayoutVideoCaptions(i2vScene3D, prompt);
     const i2vMention = resolveI2vMentions(prompt);
     prompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D);
-    let i2vMergedRefs: string[] | undefined = referenceImageUrls?.length ? [...referenceImageUrls] : undefined;
     // The start frame the person wired, read before a mentioned picture may
     // fill an empty start slot below: that picture is not a frame they gave.
     const i2vWiredStartFrame = !!startFrameUrl;
@@ -2987,25 +2914,13 @@ function executeNodeCore(
     // asset's image must not join them. A `character-subjects` model (Kling 4.0)
     // has no frame for a character to fill — its image stays a reference seat
     // the provider names. Mirrors payload-builder.ts.
-    if (i2vMention.additionalUrls.length > 0 && !i2vKeyframesModel) {
-      let remainingMentionUrls = i2vMention.additionalUrls;
-      if (!startFrameUrl && !(nodeProvider && hasFeature(nodeProvider, "character-subjects"))) {
-        startFrameUrl = remainingMentionUrls[0];
-        remainingMentionUrls = remainingMentionUrls.slice(1);
-      }
-      if (remainingMentionUrls.length > 0) {
-        const existing = i2vMergedRefs ?? [];
-        const merged: string[] = [];
-        const seen = new Set<string>();
-        for (const u of existing) {
-          if (u && !seen.has(u)) { seen.add(u); merged.push(u); }
-        }
-        for (const u of remainingMentionUrls) {
-          if (u && !seen.has(u)) { seen.add(u); merged.push(u); }
-        }
-        i2vMergedRefs = merged;
-      }
-    }
+    const i2vPictures = withAddedPictures(
+      { startFrame: startFrameUrl, references: referenceImageUrls?.length ? referenceImageUrls : undefined },
+      i2vKeyframesModel ? [] : i2vMention.additionalUrls,
+      !(nodeProvider && hasFeature(nodeProvider, "character-subjects")),
+    );
+    startFrameUrl = i2vPictures.startFrame;
+    const i2vMergedRefs = i2vPictures.references;
 
     // VEO reference mode and Seedance 2 reference-only mode don't require a start frame.
     // Run this check AFTER mention resolution — a `@kira:1:smile dancing` prompt with a
@@ -3330,7 +3245,7 @@ function executeNodeCore(
       );
     }
     // Resolve @-mentions in the v2v prompt. Mirrors the backend
-    // `resolveVideoPromptMentions` in `payload-builder.ts`. v2v has only a
+    // `resolveVideoPromptMentions` in `video-reference-pictures.ts`. v2v has only a
     // single `referenceImageUrl` slot — when an upstream ref image is wired
     // we keep it; otherwise the first resolved mention URL fills it. Extra
     // mention URLs beyond slot 0 are dropped: v2v providers (Wan 2.6 et al)
@@ -3439,7 +3354,7 @@ function executeNodeCore(
     const t2vStructured = readStructuredFields(t2vData.structured);
     const t2vSubject = readSubjectFields(t2vData.subject);
     // Resolve @-mentions in the t2v prompt. Mirrors the backend
-    // `resolveVideoPromptMentions` in `payload-builder.ts`. t2v has no
+    // `resolveVideoPromptMentions` in `video-reference-pictures.ts`. t2v has no
     // `imageUrl` slot — all resolved URLs become entries in
     // `referenceImageUrls`, merged with whatever upstream already provided.
     const countRefModality = (modality: ReferenceModality): number =>
@@ -3510,60 +3425,18 @@ function executeNodeCore(
     // A keyframes model's in-between frames are exactly what is wired into its
     // Image References (decided 2026-11-11) — mirrors payload-builder.ts.
     const t2vKeyframesModel = !!t2vProvider && hasFeature(t2vProvider, "keyframes");
-    let upstreamRefImages = (t2vKeyframesModel ? inputs.imageReferenceHandleUrls : inputs.referenceImageUrls) as string[] | undefined
-    // Fall back to the migrated `referenceImageOrder` (see the i2v branch) so a
+    // The migrated `referenceImageOrder` is read too (see the i2v branch) so a
     // re-typed generate-video node keeps its drag order on single-node Run.
-    const t2vRefOrder = t2vData.connectedRefImageOrder
-      ?? (t2vRaw.referenceImageOrder as readonly string[] | undefined);
-    if (t2vRefOrder?.length) {
-      const t2vRefAllowedTypes = new Set([
-        "generate-image", "upload-image", "character", "object", "creature", "location",
-        "edit-image", "image-to-image", "scene",
-      ]);
-      const refSourceNodes = edges
-        .filter((e) => e.target === node.id && (!t2vKeyframesModel || referenceModalityForHandle(e.targetHandle) === "image"))
-        .map((e) => nodes.find((n) => n.id === e.source))
-        .filter((n): n is WorkflowNode => !!n && t2vRefAllowedTypes.has(n.type as string));
-      if (refSourceNodes.length > 0) {
-        const idToUrl = new Map<string, string>();
-        for (const src of refSourceNodes) {
-          const url = extractNodeOutput(src);
-          if (url) idToUrl.set(src.id, url);
-        }
-        // Dedupe sources (a node could appear in multiple edges) before reorder.
-        const seenIds = new Set<string>();
-        const uniqueSources = refSourceNodes.filter((n) => {
-          if (seenIds.has(n.id)) return false;
-          seenIds.add(n.id);
-          return true;
-        });
-        const reordered = applyMediaOrder(
-          uniqueSources.map((n) => ({ id: n.id })),
-          t2vRefOrder,
-        );
-        const orderedUrls = reordered
-          .map((e) => idToUrl.get(e.id))
-          .filter((u): u is string => !!u);
-        if (orderedUrls.length > 0) upstreamRefImages = orderedUrls;
-      }
-    }
-    // Merge upstream refs with mention-resolved URLs (mention URLs appended,
-    // deduped by URL). Backend payload-builder.ts t2v branch does the same.
-    let t2vRefImages: string[] | undefined = upstreamRefImages?.length ? [...upstreamRefImages] : undefined;
-    // A keyframes model's Image References are its in-between FRAMES: a wired
-    // asset's image must not join them (mirrors payload-builder.ts).
-    if (t2vMention.additionalUrls.length > 0 && !t2vKeyframesModel) {
-      const existing = t2vRefImages ?? [];
-      const merged: string[] = [];
-      const seen = new Set<string>();
-      for (const u of existing) {
-        if (u && !seen.has(u)) { seen.add(u); merged.push(u); }
-      }
-      for (const u of t2vMention.additionalUrls) {
-        if (u && !seen.has(u)) { seen.add(u); merged.push(u); }
-      }
-      t2vRefImages = merged;
-    }
+    const upstreamRefImages = referencePicturesInHandOrder(node, nodes, edges, "text-to-video", t2vProvider)
+      ?? wiredReferencePictures(inputs, t2vProvider);
+    // Mention-resolved URLs join behind them, each picture once. A keyframes
+    // model's Image References are its in-between FRAMES: a wired asset's image
+    // must not join them. Mirrors payload-builder.ts.
+    const t2vRefImages = withAddedPictures(
+      { startFrame: undefined, references: upstreamRefImages?.length ? upstreamRefImages : undefined },
+      t2vKeyframesModel ? [] : t2vMention.additionalUrls,
+      false,
+    ).references;
     const t2vRefVideos = inputs.referenceVideoUrls as string[] | undefined
     const t2vRefAudios = inputs.referenceAudioUrls as string[] | undefined
     const t2vSent = trimVideoReferencesToLimits(t2vProvider, { images: t2vRefImages, videos: t2vRefVideos, audio: t2vRefAudios })
@@ -6128,7 +6001,7 @@ function executeNodeCore(
     if (isCollectionUrl(inputs.imageUrl)) media.push({ type: "image", url: inputs.imageUrl });
     if (isCollectionUrl(inputs.videoUrl)) media.push({ type: "video", url: inputs.videoUrl });
     if (isCollectionUrl(overrideMediaUrl) && !media.some((m) => m.url === overrideMediaUrl)) {
-      media.push({ type: /\.(mp4|mov|webm)(\?|$)/i.test(overrideMediaUrl) ? "video" : "image", url: overrideMediaUrl });
+      media.push({ type: drivingLinkMedium(overrideMediaUrl) === "video" ? "video" : "image", url: overrideMediaUrl });
     }
     const field = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
     // A `{Node}` reference TYPED into one of the four fields resolves to that

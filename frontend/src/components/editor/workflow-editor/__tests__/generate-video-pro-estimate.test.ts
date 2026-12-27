@@ -71,6 +71,12 @@ describe("estimateNodeCredits — generate-video-pro", () => {
     expect(estimateNodeCredits(gvpNode(8))).toBe(820)
   })
 
+  it("a length another node gives as text is read by its number", () => {
+    for (const [text, seconds] of [["16", 16], ["60 seconds", 60], ["", 8]] as const) {
+      expect(estimateNodeCredits(gvpNode(text as unknown as number)), text).toBe(estimateNodeCredits(gvpNode(seconds)))
+    }
+  })
+
   it("D=300 clamps to 120 -> multi, n=9, s=123, 9388 (same as D=120)", () => {
     expect(estimateNodeCredits(gvpNode(300))).toBe(9388)
   })

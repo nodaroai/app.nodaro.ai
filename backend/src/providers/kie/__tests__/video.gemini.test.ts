@@ -332,7 +332,7 @@ describe("KieVideoProvider — gemini-omni-video imageToVideo", () => {
     })
 
     it("a trim past the clip's end, or a cut that fails, is refused before a task is created", async () => {
-      await expect(editClip(5, { videoTrimStart: 9 })).rejects.toThrow(/past the end/)
+      await expect(editClip(5, { videoTrimStart: 9 })).rejects.toThrow(/The trim starts at 9 s, but the source clip is 5 s long/)
       mocks.mockTrimVideo.mockRejectedValue(new Error("ffmpeg failed"))
       await expect(editClip(30)).rejects.toThrow(/Could not cut the source video/)
       expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
@@ -693,6 +693,29 @@ describe("KieVideoProvider — gemini-omni-flash", () => {
     expect(mocks.mockTrimVideo).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [4, undefined, undefined, 0, 4],
+    [6.4, undefined, undefined, 0, 7],
+    [4, 2, undefined, 2, 4],
+    [4, 1, 9, 1, 4],
+    [30, 3, undefined, 3, 13],
+    [null, 3, undefined, 3, 13],
+  ])("a V2V edit of a clip measured at %s s before the hold, trimmed %s to %s, edits %i to %i", async (measured, videoTrimStart, videoTrimEnd, start, ends) => {
+    await provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-flash", 8, undefined, {
+      referenceVideoUrls: ["https://x/v.mp4"], referenceVideoDurationsSec: [measured], videoTrimStart, videoTrimEnd,
+    })
+
+    const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
+    expect(capturedInput.video_list).toEqual([{ url: "https://x/v.mp4", start, ends }])
+  })
+
+  it("a V2V trim that starts where the measured clip has ended never reaches the supplier", async () => {
+    await expect(provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-flash", 8, undefined, {
+      referenceVideoUrls: ["https://x/v.mp4"], referenceVideoDurationsSec: [4], videoTrimStart: 4,
+    })).rejects.toThrow(/The trim starts at 4 s, but the source clip is 4 s long/)
+    expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
+  })
+
   it("360p is NOT exposed on flash — an off-catalog tier collapses to 720p", async () => {
     // The KIE schema lists 360p, but it shares the 720p/1080p credit band, so
     // the catalog deliberately stops at 720p and the runtime allowlist (which is
@@ -732,12 +755,12 @@ describe("KieVideoProvider — gemini-omni-flash", () => {
       provider.textToVideo("p", "gemini-omni-flash", 8, "16:9", {
         referenceVideoUrls: ["https://x/v1.mp4", "https://x/v2.mp4"],
       }),
-    ).rejects.toThrow(/only one source video/)
+    ).rejects.toThrow(/takes at most 1 reference video/)
 
     await expect(
       provider.textToVideo("p", "gemini-omni-flash", 8, "16:9", {
         referenceImageUrls: Array.from({ length: 8 }, (_, i) => `https://x/r${i}.png`),
       }),
-    ).rejects.toThrow(/too many inputs/)
+    ).rejects.toThrow(/takes at most 7 reference images; this request sends 8/)
   })
 })
