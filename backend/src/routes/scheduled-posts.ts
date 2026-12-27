@@ -3,8 +3,10 @@ import { z } from "zod"
 import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
 import { supabase } from "../lib/supabase.js"
 import { MEDIA_REQUIRED_ACTIONS, VALID_ACTIONS } from "../services/social/actions.js"
-import { MediaRefError, normalizeMediaInput } from "../services/social/media-refs.js"
+import { MediaRefError, normalizeMediaInput, resolveMediaRefs } from "../services/social/media-refs.js"
 import { getProvider } from "../services/social/providers/registry.js"
+import { NotPublishedError } from "../services/social/providers/types.js"
+import { tiktokPlanProblem } from "../services/social/tiktok-plan.js"
 import { tiktokChoiceProblem, tiktokSettingsSchema, type TiktokSettings } from "../services/social/tiktok-settings.js"
 
 const SOCIAL_NO_OAUTH_MSG = "Social account management is not available to OAuth apps."
@@ -103,6 +105,20 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: { code: "validation_error", message: err.message } })
       }
       throw err
+    }
+
+    if (connection.platform === "tiktok") {
+      try {
+        const problem = await tiktokPlanProblem({
+          userId,
+          billingContext: req.billingContext,
+          mediaUrl: resolveMediaRefs(mediaRefs)[0]?.url,
+        })
+        if (problem) return reply.status(400).send({ error: { code: "publish_failed", message: problem } })
+      } catch (err) {
+        if (!(err instanceof NotPublishedError)) throw err
+        return reply.status(503).send({ error: { code: "publish_retryable", message: err.message } })
+      }
     }
 
     const { data: row, error } = await supabase

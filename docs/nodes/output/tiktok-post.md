@@ -46,6 +46,7 @@ None. This is a terminal output node.
 - TikTok processes the video after it receives it, which can take a few minutes. The node waits for the result for about a minute (up to 8 minutes for a scheduled post). If TikTok is still working then, the node completes without a link: the video was sent and appears on your profile when TikTok finishes. Check your profile before running the node again, so the video is not posted twice.
 - TikTok downloads the video from this app's own storage. A link to a video on another site is refused: save the video to storage first.
 - Until TikTok has reviewed an app, it can only post to TikTok accounts set to private, with the visibility **Only me**. Self-hosted installs use their own TikTok app, so this applies to them until TikTok reviews that app.
+- On Nodaro Cloud, posting to TikTok needs a paid plan. Videos made on the free plan carry a Nodaro mark, and TikTok does not allow marks on posted videos. A video you made before upgrading still carries the mark: make it again, then post it.
 - TikTok limits how many posts an account can receive from apps each day.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
 - One TikTok account can be connected per user.

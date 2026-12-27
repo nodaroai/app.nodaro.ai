@@ -161,6 +161,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
         request: publishReq,
         extraMetadata,
         jobId: job.id,
+        billingContext: req.billingContext,
       })
 
       // Update job as completed

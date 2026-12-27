@@ -178,6 +178,9 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       request,
       extraMetadata,
       jobId,
+      // A scheduled post carries no workspace, so its payer always reads as
+      // personal here: the account was judged when the post was scheduled.
+      accountChecked: true,
     })
 
     await updateRow(row.id, {

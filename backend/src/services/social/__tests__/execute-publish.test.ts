@@ -12,8 +12,11 @@ const testProvider = {
   photoMaxBytes: undefined as number | undefined,
 }
 vi.mock("../providers/registry.js", () => ({
-  getProvider: (id: string) => (id === "prov" ? testProvider : null),
+  getProvider: (id: string) => (id === "prov" || id === "tiktok" ? testProvider : null),
 }))
+
+const planProblemMock = vi.fn()
+vi.mock("../tiktok-plan.js", () => ({ tiktokPlanProblem: (...args: unknown[]) => planProblemMock(...args) }))
 
 // ---- crypto stand-ins (reversible, assertable) ------------------------------
 vi.mock("../encryption.js", () => ({
@@ -82,6 +85,7 @@ function conn(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   publishMock.mockReset()
+  planProblemMock.mockReset().mockResolvedValue(null)
   refreshMock.mockReset()
   fitRequestPhotosMock.mockReset().mockImplementation(async (request: unknown) => ({ request, copies: [] }))
   discardPhotoCopiesMock.mockReset().mockResolvedValue(undefined)
@@ -89,6 +93,45 @@ beforeEach(() => {
   connectionRows = []
   testProvider.capabilities.refresh = "real"
   testProvider.photoMaxBytes = undefined
+})
+
+describe("executePublish and the plan rule for TikTok", () => {
+  const post = (platform: string, extraMetadata?: Record<string, unknown>) =>
+    executePublish({
+      userId: "u1", platform, jobId: "job-1", extraMetadata, billingContext: { payer: "user", userId: "u1" },
+      request: { action: "post-video", mediaUrl: "https://media.test/v.mp4" },
+    })
+  beforeEach(() => {
+    connectionRows = [conn()]
+    publishMock.mockResolvedValue({ success: true, platformPostId: "p1" })
+  })
+
+  it("sends nothing when the plan does not allow the post", async () => {
+    planProblemMock.mockResolvedValue("needs a paid plan")
+    const refused = post("tiktok")
+    await expect(refused).rejects.toBeInstanceOf(BadBodyError)
+    await expect(refused).rejects.toThrow("needs a paid plan")
+    expect(publishMock).not.toHaveBeenCalled()
+  })
+
+  it("asks with the payer and the video", async () => {
+    await post("tiktok")
+    expect(planProblemMock).toHaveBeenCalledWith({
+      userId: "u1", billingContext: { payer: "user", userId: "u1" }, mediaUrl: "https://media.test/v.mp4",
+    })
+    expect(publishMock).toHaveBeenCalledOnce()
+  })
+
+  it("still follows a post that was already sent", async () => {
+    planProblemMock.mockResolvedValue("needs a paid plan")
+    await post("tiktok", { submittedPostId: "sent-1" })
+    expect(publishMock).toHaveBeenCalledOnce()
+  })
+
+  it("does not ask for another network", async () => {
+    await post("prov")
+    expect(planProblemMock).not.toHaveBeenCalled()
+  })
 })
 
 describe("executePublish", () => {

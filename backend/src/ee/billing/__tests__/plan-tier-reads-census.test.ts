@@ -64,6 +64,7 @@ const TIER_READS: Readonly<Record<string, Entry>> = {
   "ee/pipelines/create-pipeline.ts#createPipeline": asks(2),
   "ee/pipelines/engine.ts#resolveUserTier": asks(2),
   "utils/file-validation.ts#checkStorageQuota": asks(2),
+  "services/social/tiktok-plan.ts#isFreeAccount": asks(2),
   "ee/billing/cleanup-service.ts#cleanupCanceledUserMedia": asks(3),
 
   // ── Spend sites: the spend seam applies the deployment grade (applyOrgEntitlements) ──
