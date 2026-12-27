@@ -115,6 +115,7 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   // backend/src/lib/__tests__/frontend-credit-fallback-parity.test.ts.
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
+  "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
   "wan-videoedit": 320,
   // Audio Isolation: the RATE of ten seconds of audio; every estimate
@@ -606,13 +607,14 @@ export function videoAuditAnalysisWired(
 
 /**
  * The rows the editor compares when Wan 2.7 VideoEdit is charged the larger of
- * its flat row and its rate (`videoToVideoClipPrice`): the live charged prices
- * when BOTH are cached, else both seeded rows (`v2vSeededRowCredits`) — never
- * one of each, which would compare a marked-up price with a base one.
+ * its flat row and its size's rate (`videoToVideoClipPrice`): the live charged
+ * prices when ALL of its rows are cached, else the seeded rows
+ * (`v2vSeededRowCredits`) — never one of each, which would compare a marked-up
+ * price with a base one.
  */
 export function videoToVideoClipRowOf(id: string): number | undefined {
-  const pair = [WAN_VIDEOEDIT_FLOOR_CREDIT_ID, ...V2V_CLIP_RATE_IDS.filter((r) => r.startsWith(`${WAN_VIDEOEDIT_FLOOR_CREDIT_ID}:`))]
-  if (pair.every((p) => getCachedCredits(p) !== undefined)) return getCachedCredits(id) ?? v2vSeededRowCredits(id)
+  const rows = [WAN_VIDEOEDIT_FLOOR_CREDIT_ID, ...V2V_CLIP_RATE_IDS.filter((r) => r.startsWith(`${WAN_VIDEOEDIT_FLOOR_CREDIT_ID}:`))]
+  if (rows.every((r) => getCachedCredits(r) !== undefined)) return getCachedCredits(id) ?? v2vSeededRowCredits(id)
   return v2vSeededRowCredits(id)
 }
 

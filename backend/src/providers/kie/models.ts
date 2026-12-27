@@ -1874,13 +1874,14 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/wan/2-7-image-to-video.md
   // KIE params: first_frame_url (string) + last_frame_url (string) for end frame
   // docs.kie.ai/market/wan/2-7-image-to-video.md lists `resolution` among the
-  // accepted input params, hence acceptsResolution. No value is pinned — an
-  // intent-less request sends no `resolution` key, exactly as before.
+  // accepted input params, hence acceptsResolution. The runner always sends one
+  // (wan-2-7-video.ts): 1080p, KIE's own default, unless the run asks for 720p.
+  // `credits` / `cost` are that default render's (5s 1080p); a run records its bill.
   "wan-2.7-i2v": {
     model: "wan/2-7-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 75,
-    cost: 0.375,  // (5s 720p)
+    credits: 120,
+    cost: 0.6,  // (5s 1080p)
     imageParam: "first_frame_url",  // single string; end frame goes to last_frame_url
     supportsEndFrame: true,
     acceptsResolution: true,
@@ -2769,13 +2770,13 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Wan 2.7 T2V — 2–15s, 720p/1080p
   // See: docs.kie.ai/market/wan/2-7-text-to-video.md
   // docs.kie.ai/market/wan/2-7-text-to-video.md lists `resolution` among the
-  // accepted input params — same schema fact as the wan-2.7-i2v sibling, and
-  // likewise no pinned value.
+  // accepted input params — same schema fact as the wan-2.7-i2v sibling, sent
+  // the same way.
   "wan-2.7-t2v": {
     model: "wan/2-7-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 75,
-    cost: 0.375,  // (5s 720p)
+    credits: 120,
+    cost: 0.6,  // (5s 1080p)
     aspectRatioParam: "ratio",  // KIE uses "ratio" not "aspect_ratio" for this model
     acceptsResolution: true,
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],

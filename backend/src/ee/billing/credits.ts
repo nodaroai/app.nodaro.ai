@@ -2989,9 +2989,10 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-flash": 100,               // est (Flash V2V, faster)
   // Wan 2.7 VideoEdit (decided 2026-11-18, `videoToVideoClipPrice`): charged
   // per second of the clip it delivers at the per-4s row (the price of FOUR
-  // seconds; 720p at the 1080p row for now), but never below the flat row —
-  // a run is charged the larger of the two. Seeded by migration 671.
+  // seconds) of the size it renders, but never below the flat row — a run is
+  // charged the larger of the two. Seeded by migrations 677 and 999003 (720p).
   "wan-videoedit": 320,
+  "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
   "wan-t2v": 270,                // (T2V 5s 1080p default)
   "wan-turbo-t2v": 200,           // (T2V 5s 720p default)
@@ -3005,24 +3006,26 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-2.7-pro:2K": 30,
   "wan-2.7-pro:4K": 30,
 
-  // ⚠️ UNDERCHARGE (deferred — needs owner cost data): the wan-2.7-i2v/t2v
-  // entries below are FLAT prices for "5s 720p", but the nodes expose 2–15s
-  // durations and 720p/1080p (KIE default 1080p). wan-2.7 is NOT in
-  // DURATION_PRICED_PROVIDERS / VIDEO_DURATION_TIERS / the resolution-tier sets
-  // (model-constants.ts), so buildVideoCreditModelIdentifier returns the bare
-  // key and any duration/res is charged the 5s-720p flat rate — an undercharge
-  // vs KIE (the sibling wan-i2v correctly tiers 5/10/15s). FIX requires KIE's
-  // actual per-duration/per-1080p rates for wan-2.7 (NOT published in the
-  // OpenAPI docs / dashboard only); do NOT guess linear — if KIE bills
-  // flat-per-generation, linear tiers would OVERCHARGE users on long clips.
-  // Wire tiers + composite keys (mirror wan-i2v / happyhorse) once rates are
-  // confirmed, then run `audit-credits`.
-
-  // Wan 2.7 I2V (estimated)
-  "wan-2.7-i2v": 188,    // (5s 720p)
-
-  // Wan 2.7 T2V (estimated)
-  "wan-2.7-t2v": 188,    // (5s 720p)
+  // Wan 2.7 I2V / T2V (KIE wan/2-7-image-to-video, wan/2-7-text-to-video) —
+  // ONE ROW PER SECOND across 2-15s at each size, one rate on both ids, by the
+  // per-second ladder rule (rounded UP to the next 10). The size is
+  // normalizeWan27VideoResolution's: 1080p unless the run asks for 720p. The
+  // bare id is the DEFAULT render (5s 1080p). Generated with migration 999003 —
+  // never edit one value by hand.
+  "wan-2.7-i2v": 300,           // (5s 1080p, the default render)
+  "wan-2.7-i2v:2s:720p": 80, "wan-2.7-i2v:3s:720p": 120, "wan-2.7-i2v:4s:720p": 160, "wan-2.7-i2v:5s:720p": 200, "wan-2.7-i2v:6s:720p": 240,
+  "wan-2.7-i2v:7s:720p": 280, "wan-2.7-i2v:8s:720p": 320, "wan-2.7-i2v:9s:720p": 360, "wan-2.7-i2v:10s:720p": 400, "wan-2.7-i2v:11s:720p": 440,
+  "wan-2.7-i2v:12s:720p": 480, "wan-2.7-i2v:13s:720p": 520, "wan-2.7-i2v:14s:720p": 560, "wan-2.7-i2v:15s:720p": 600,
+  "wan-2.7-i2v:2s:1080p": 120, "wan-2.7-i2v:3s:1080p": 180, "wan-2.7-i2v:4s:1080p": 240, "wan-2.7-i2v:5s:1080p": 300, "wan-2.7-i2v:6s:1080p": 360,
+  "wan-2.7-i2v:7s:1080p": 420, "wan-2.7-i2v:8s:1080p": 480, "wan-2.7-i2v:9s:1080p": 540, "wan-2.7-i2v:10s:1080p": 600, "wan-2.7-i2v:11s:1080p": 660,
+  "wan-2.7-i2v:12s:1080p": 720, "wan-2.7-i2v:13s:1080p": 780, "wan-2.7-i2v:14s:1080p": 840, "wan-2.7-i2v:15s:1080p": 900,
+  "wan-2.7-t2v": 300,           // (5s 1080p, the default render)
+  "wan-2.7-t2v:2s:720p": 80, "wan-2.7-t2v:3s:720p": 120, "wan-2.7-t2v:4s:720p": 160, "wan-2.7-t2v:5s:720p": 200, "wan-2.7-t2v:6s:720p": 240,
+  "wan-2.7-t2v:7s:720p": 280, "wan-2.7-t2v:8s:720p": 320, "wan-2.7-t2v:9s:720p": 360, "wan-2.7-t2v:10s:720p": 400, "wan-2.7-t2v:11s:720p": 440,
+  "wan-2.7-t2v:12s:720p": 480, "wan-2.7-t2v:13s:720p": 520, "wan-2.7-t2v:14s:720p": 560, "wan-2.7-t2v:15s:720p": 600,
+  "wan-2.7-t2v:2s:1080p": 120, "wan-2.7-t2v:3s:1080p": 180, "wan-2.7-t2v:4s:1080p": 240, "wan-2.7-t2v:5s:1080p": 300, "wan-2.7-t2v:6s:1080p": 360,
+  "wan-2.7-t2v:7s:1080p": 420, "wan-2.7-t2v:8s:1080p": 480, "wan-2.7-t2v:9s:1080p": 540, "wan-2.7-t2v:10s:1080p": 600, "wan-2.7-t2v:11s:1080p": 660,
+  "wan-2.7-t2v:12s:1080p": 720, "wan-2.7-t2v:13s:1080p": 780, "wan-2.7-t2v:14s:1080p": 840, "wan-2.7-t2v:15s:1080p": 900,
 
   // HappyHorse 1.1 (t2v / i2v / ref2v) — true per-second billing, published on
   // kie.ai/happyhorse-1-1: 22.5 KIE cr/s @720p, 29 KIE cr/s @1080p, identical

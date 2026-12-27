@@ -28,7 +28,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapa
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
+import { kling3RenderMode, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
 import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
@@ -73,6 +73,7 @@ import {
 } from "./models.js"
 import { kieRecordedCost, type KieRecordedCost } from "./billed-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
+import { applyWan27VideoParams, wan27VideoCostUsd } from "./wan-2-7-video.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
@@ -464,11 +465,22 @@ export { applyMinimaxH3Params, minimaxH3TaskModel }
  * records as a run's provider cost (`jobs.provider_cost`) and its basis: what
  * the provider billed for the task when its record states it, for every model on the
  * branch (MiniMax Hailuo 3 first, decided 2026-11-22: a catalog figure
- * misstates a run whose price follows its length and resolution), else the
- * model's catalog figure, marked as a list figure.
+ * misstates a run whose price follows its length and resolution), else what
+ * Wan 2.7 lists for the seconds and size sent, or the model's catalog figure,
+ * marked as a list figure.
  */
-function recordedGenericVideoCost(rawRecordInfo: Parameters<typeof kieRecordedCost>[0], catalogCost: number): KieRecordedCost {
-  return kieRecordedCost(rawRecordInfo, catalogCost, "list_price")
+function recordedGenericVideoCost(
+  rawRecordInfo: Parameters<typeof kieRecordedCost>[0],
+  catalogCost: number,
+  provider: string,
+  sent: Readonly<Record<string, unknown>>,
+): KieRecordedCost {
+  const perSecond = isWan27VideoProvider(provider)
+  return kieRecordedCost(
+    rawRecordInfo,
+    perSecond ? wan27VideoCostUsd(sent.resolution, Number(sent.duration)) : catalogCost,
+    perSecond ? "formula" : "list_price",
+  )
 }
 
 // Audio-duration cap per lip-sync provider (seconds).
@@ -3620,6 +3632,9 @@ export class KieVideoProvider
       input.prompt_optimizer = options.promptOptimizer
     }
 
+    // Wan 2.7: the size and length its credit identifier is priced at, always sent.
+    if (isWan27VideoProvider(provider)) applyWan27VideoParams(input, options?.resolution)
+
     console.log(
       `[KIE.ai] Final input:`,
       JSON.stringify(input, null, 2)
@@ -3648,7 +3663,7 @@ export class KieVideoProvider
       )
     }
 
-    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
+    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, input)
     console.log(
       `[KIE.ai] Video completed: ${videoUrl} (cost: $${i2vCost.cost.toFixed(4)}, ${i2vCost.costBasis})`
     )
@@ -4018,6 +4033,9 @@ export class KieVideoProvider
       applyMinimaxH3Params(input, h3Options)
     }
 
+    // Wan 2.7: the size and length its credit identifier is priced at, always sent.
+    if (isWan27VideoProvider(provider)) applyWan27VideoParams(input, options?.resolution)
+
     console.log(
       `[KIE.ai] Final input:`,
       JSON.stringify(input, null, 2)
@@ -4044,7 +4062,7 @@ export class KieVideoProvider
       )
     }
 
-    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
+    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, input)
     console.log(
       `[KIE.ai] Text-to-video completed: ${videoUrl} (cost: $${t2vCost.cost.toFixed(4)})`
     )
@@ -4179,7 +4197,7 @@ export class KieVideoProvider
         ...(modelConfig.extraParams ?? {}),
         prompt: finalPrompt,
         video_url: videoUrl,
-        resolution: options?.resolution ?? "1080p",
+        resolution: normalizeWan27VideoResolution(options?.resolution),
       }
       if (nativeNegativePrompt) input.negative_prompt = nativeNegativePrompt
       if (options?.aspectRatio) input.aspect_ratio = options.aspectRatio
@@ -4207,7 +4225,12 @@ export class KieVideoProvider
           "Video generation"
         )
       }
-      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+      const seconds = options?.videoToVideoBilledSeconds
+      const { cost, costBasis } = kieRecordedCost(
+        rawRecordInfo,
+        seconds !== undefined ? wan27VideoCostUsd(input.resolution, seconds) : modelConfig.cost,
+        seconds !== undefined ? "formula" : "list_price",
+      )
       console.log(
         `[KIE.ai] Wan VideoEdit completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )

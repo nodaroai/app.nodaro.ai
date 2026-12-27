@@ -60,6 +60,16 @@ describe("the price a clip-priced Video to Video is quoted at", () => {
     expect(getExactPricingUnits(x, [x, upload(6)], [videoWire("v")], NO_RERUNS)).toBe(1.5)
   })
 
+  it("Wan 2.7 VideoEdit at 720p: its own rate, past the flat row from 9 s", () => {
+    const WAN_720P = "wan-videoedit:720p:per-4s"
+    const x = node("x", "video-to-video", { provider: "wan-videoedit", v2vResolution: "720p" })
+    expect(getModelIdentifier(x, [videoWire("v")], [x, upload(8)])).toBe("wan-videoedit")
+    expect(getExactPricingUnits(x, [x, upload(8)], [videoWire("v")], NO_RERUNS)).toBe(1)
+    expect(getModelIdentifier(x, [videoWire("v")], [x, upload(9)])).toBe(WAN_720P)
+    expect(getExactPricingUnits(x, [x, upload(9)], [videoWire("v")], NO_RERUNS)).toBe(2.25)
+    expect(videoToVideoQuote(x, [x], [], videoToVideoClipRowOf)).toEqual({ creditId: WAN_720P, units: 2.5, lengthKnown: false })
+  })
+
   it("with no length known: the model's longest clip, shown as an estimate, never below the hold", () => {
     const hh = node("x", "video-to-video", { provider: "happyhorse-edit" })
     expect(videoToVideoQuote(hh, [hh], [], videoToVideoClipRowOf)).toEqual({ creditId: HH, units: 15, lengthKnown: false })

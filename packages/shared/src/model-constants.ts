@@ -2844,6 +2844,9 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   "happyhorse",
   "happyhorse-i2v",
   "happyhorse-ref2v",
+  // Wan 2.7 — per-second billing at two resolution rates, the same on both ids.
+  "wan-2.7-i2v",
+  "wan-2.7-t2v",
   // Wan 3.0 family — per-second billing at three resolution rates. NOTE:
   // gemini-omni-flash is deliberately ABSENT (like gemini-omni-video): the
   // Gemini Omni branch in buildVideoCreditModelIdentifier early-returns before
@@ -3168,6 +3171,26 @@ export function normalizeKling4Resolution(resolution: string | undefined): "720p
     case "4k": return "4k"
     default: return KLING_4_DEFAULT_RESOLUTION
   }
+}
+
+/** Wan 2.7 image-to-video and text-to-video (KIE `wan/2-7-image-to-video`, `wan/2-7-text-to-video`). Exact ids: the Wan 2.7 image models are not members. */
+export const WAN_27_VIDEO_PROVIDERS = new Set<string>(["wan-2.7-i2v", "wan-2.7-t2v"])
+
+export function isWan27VideoProvider(provider: string | undefined): boolean {
+  return !!provider && WAN_27_VIDEO_PROVIDERS.has(provider)
+}
+
+/** What Wan 2.7 renders when `resolution` is omitted: KIE's own default on all three video schemas. */
+export const WAN_27_VIDEO_DEFAULT_RESOLUTION = "1080p"
+
+/**
+ * The resolution a Wan 2.7 video run (image-to-video, text-to-video, VideoEdit)
+ * renders at: 720p when it asks for it (any case), else 1080p, the model's own
+ * default. The runner always sends what this returns and the credit identifier
+ * (the clip rate, for VideoEdit) reads it, so render == billed.
+ */
+export function normalizeWan27VideoResolution(resolution: unknown): "720p" | "1080p" {
+  return typeof resolution === "string" && resolution.trim().toLowerCase() === "720p" ? "720p" : WAN_27_VIDEO_DEFAULT_RESOLUTION
 }
 
 /** Kling 3.0 (KIE `kling-3.0/video`). */
@@ -4628,6 +4651,11 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   "happyhorse": ["720p", "1080p"],
   "happyhorse-i2v": ["720p", "1080p"],
   "happyhorse-ref2v": ["720p", "1080p"],
+  // Wan 2.7 — per-second billing at two resolution rates. The billed default
+  // (1080p, KIE's own) is declared in PRICING_DEFAULT_RESOLUTION, and
+  // normalizeWan27VideoResolution pins the same 1080p at the wire.
+  "wan-2.7-i2v": ["720p", "1080p"],
+  "wan-2.7-t2v": ["720p", "1080p"],
   // Wan 3.0 / Prime — per-second billing at three published resolution rates.
   // Ascending, matching the catalog; the BILLED default is declared explicitly
   // in PRICING_DEFAULT_RESOLUTION ("720p") rather than carried by index 0, and
@@ -5607,6 +5635,9 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   // Grok Imagine Video 1.5 — per-second billing at 480p / 720p / 1080p (no
   // video-ref dimension, no per-image or per-frame part).
   "grok-imagine-video-1.5": "duration+resolution",
+  // Wan 2.7 — per-second at two resolution rates; no reference or audio dimension.
+  "wan-2.7-i2v": "duration+resolution",
+  "wan-2.7-t2v": "duration+resolution",
   // Wan 3.0 family — per-second billing at three resolution rates (no video-ref
   // dimension: a reference run bills the row of output + clip seconds,
   // `billsReferenceVideoOnOutputLadder`). No gemini-omni-flash
@@ -6194,6 +6225,10 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   "seedance-2-5-flash": "720p",
   "seedance-2-6": "720p",
   "seedance-2-6-flash": "720p",
+  // Wan 2.7 — KIE renders 1080p when `resolution` is omitted, and
+  // normalizeWan27VideoResolution sends the same for anything unknown.
+  "wan-2.7-i2v": WAN_27_VIDEO_DEFAULT_RESOLUTION,
+  "wan-2.7-t2v": WAN_27_VIDEO_DEFAULT_RESOLUTION,
   // Wan 3.0 family — KIE's OWN default is 1080P, but the provider layer pins
   // 720P (normalizeWan3Resolution / WAN_3_DEFAULT_RESOLUTION) so the rendered
   // tier equals the tier the bare identifier bills. This declaration is what
@@ -6267,6 +6302,12 @@ const HAPPYHORSE_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> =
 const SEEDANCE_2_5_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
   { length: 27 },
   (_, i) => ({ maxSeconds: i + 4, suffix: `${i + 4}s` }),
+)
+
+/** Wan 2.7 per-second tiers — one per allowed duration (2-15s), both ids. */
+const WAN_27_VIDEO_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
+  { length: 14 },
+  (_, i) => ({ maxSeconds: i + 2, suffix: `${i + 2}s` }),
 )
 
 /**
@@ -6428,6 +6469,8 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "seedance-2-5-flash": SEEDANCE_2_5_DURATION_TIERS,
   "seedance-2-6": SEEDANCE_2_5_DURATION_TIERS,
   "seedance-2-6-flash": SEEDANCE_2_5_DURATION_TIERS,
+  "wan-2.7-i2v": WAN_27_VIDEO_DURATION_TIERS,
+  "wan-2.7-t2v": WAN_27_VIDEO_DURATION_TIERS,
   "wan-3": WAN_3_DURATION_TIERS,
   "wan-3-prime": WAN_3_DURATION_TIERS,
   "happywan": HAPPYWAN_DURATION_TIERS,

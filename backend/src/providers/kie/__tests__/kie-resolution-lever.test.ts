@@ -105,13 +105,13 @@ describe("the generic-forwarder SKUs, audited against docs.kie.ai", () => {
   })
 
   // `acceptsResolution` is a SCHEMA FACT and nothing more. It must never grow a
-  // pinned value in extraParams by accident: a request that carried no
-  // `resolution` key before the lever guard existed must still carry none.
+  // pinned value in extraParams by accident. (Wan 2.7's runner sends the size
+  // it is priced at itself: wan-2-7-video.ts.)
   it.each([
     ["grok-i2v", KIE_VIDEO_MODELS],
     ["wan-2.7-i2v", KIE_VIDEO_MODELS],
     ["wan-2.7-t2v", KIE_TEXT_TO_VIDEO_MODELS],
-  ] as const)("%s declares the param without pinning a default (intent-less request unchanged)", (id, map) => {
+  ] as const)("%s declares the param without pinning a default in extraParams", (id, map) => {
     const cfg = map[id]
     expect(cfg?.acceptsResolution).toBe(true)
     expect(

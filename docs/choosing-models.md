@@ -158,8 +158,6 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | Wan 2.6 I2V | Alibaba | Everyday | 193<!-- credits: wan-i2v --> | i2v | Wan 2.6 image-to-video — 5/10/15s at 720p/1080p. |
 | Gemini Omni Flash 1.2 | Google | Everyday | 198<!-- credits: gemini-omni-flash-1-2 --> | i2v, t2v | Google Gemini Omni Flash 1.2 — 3–15s video with native sound, from 360p to 4K: from text, up to 6 reference images, exact first and last frames, or a video edit. Priced per second. |
 | LTX 2.3 Fast | Lightricks | Everyday | 198<!-- credits: ltx-2.3-fast --> | i2v, t2v | Lightricks LTX 2.3 Fast — text/image→video up to 20s at 1080p (6/8/10s at 2K and 4K). No audio input, no extend. |
-| Wan 2.7 I2V | Alibaba | Standard | 207<!-- credits: wan-2.7-i2v --> | i2v | Wan 2.7 image-to-video — 2–15s at 720p/1080p, supports start+end frame. |
-| Wan 2.7 T2V | Alibaba | Standard | 207<!-- credits: wan-2.7-t2v --> | t2v | Wan 2.7 text-to-video — 2–15s at 720p/1080p. |
 | Seedance 2 Mini | Bytedance | Standard | 209<!-- credits: seedance-2-mini --> | i2v, t2v | Budget Seedance 2 tier — 480p/720p only, per-second pricing by resolution. |
 | Vidu Q4 | Vidu | Standard | 209<!-- credits: vidu-q4 --> | i2v | Vidu Q4 — start-frame or reference-driven video (up to 15 reference images + 3 MP3 voice/sound clips), native audio, 3-16s at 540p to 4K. |
 | Hailuo 2.3 Pro | MiniMax | Standard | 220<!-- credits: hailuo-2.3-pro --> | i2v | Hailuo 2.3 Pro — newer Hailuo with 768P / 1080P resolutions. |
@@ -177,6 +175,8 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | HappyHorse 1.1 Ref2V | HappyHorse | Standard | 311<!-- credits: happyhorse-ref2v --> | i2v | HappyHorse 1.1 reference-to-video — 1–9 reference images, 3–15s at 720p/1080p, per-second pricing. |
 | Kling 3.0 Motion Transfer | Kuaishou | Standard | 330<!-- credits: kling-3.0-motion --> | motion-transfer | Premium motion transfer via Kling 3.0. |
 | Muse Video 2.0 Extend | Meta | Standard | 330<!-- credits: muse-video-2-extend:720p:per-2s:10u --> | extend | Extend ANY video with Meta Muse Video 2.0: a 4–30s continuation with its sound, made from the source's last 10 seconds at 720p; only the new seconds are joined onto the whole source. It follows the prompt: describing a new subject or place can start a new shot. Held per second of video sent and added, charged for the seconds the model returns; the figure is the hold of the default run, 10s added to a source of 10s or more. |
+| Wan 2.7 I2V | Alibaba | Standard | 330<!-- credits: wan-2.7-i2v --> | i2v | Wan 2.7 image-to-video — 2–15s at 720p/1080p, supports start+end frame. |
+| Wan 2.7 T2V | Alibaba | Standard | 330<!-- credits: wan-2.7-t2v --> | t2v | Wan 2.7 text-to-video — 2–15s at 720p/1080p. |
 | Seedance 2 Fast | Bytedance | Standard | 341<!-- credits: seedance-2-fast --> | i2v, t2v | Cheaper / quicker Seedance 2 tier. |
 | Gemini Omni | Google | Standard | 347<!-- credits: gemini-omni-video --> | i2v, t2v | Google multimodal video with native audio; text/image-to-video + video-edit. |
 | Luma Modify | Luma | Standard | 352<!-- credits: luma-modify --> | v2v | Luma Modify — changes or restyles an existing video from a prompt. |

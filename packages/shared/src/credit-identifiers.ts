@@ -33,6 +33,8 @@ import {
   isKling4FlashProvider,
   KLING_4_FLASH_RESOLUTION,
   isKling3Provider,
+  isWan27VideoProvider,
+  normalizeWan27VideoResolution,
   kling3PricedResolution,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
@@ -593,6 +595,8 @@ function ltxPricedTier(
 function wireNormalizedResolution(provider: string, resolution: string | undefined): string | undefined {
   // HappyWan's runner sends through the same normalizer (speaksWan3Request).
   if (speaksWan3Request(provider)) return normalizeWan3Resolution(resolution, provider).toLowerCase()
+  // Wan 2.7 renders 1080p unless it is asked for 720p.
+  if (isWan27VideoProvider(provider)) return normalizeWan27VideoResolution(resolution)
   if (isViduQ4Provider(provider)) return normalizeViduQ4Resolution(resolution)
   if (isKling4Provider(provider)) return normalizeKling4Resolution(resolution)
   // Kling 4.0 Flash renders 720p whatever it is asked (its runner sends 720p).
@@ -787,7 +791,7 @@ export function buildVideoCreditModelIdentifier(
     // the 720p row, a shortfall `commit_credits` (refund-only) can never collect.
     // Collapsing through the SAME normalizer the runner uses makes render == billed
     // by construction for every spelling, including garbage (→ the declared 720p).
-    // Scoped to the families whose runner normalizes on purpose (Wan 3.0 and
+    // Scoped to the families whose runner normalizes on purpose (Wan 2.7, Wan 3.0 and
     // HappyWan, Vidu
     // Q4, Kling 4.0, Grok Imagine Video 1.5, PixVerse V6 Max): the other RESOLUTION_DURATION_PRICING members pass `resolution` to
     // their wire verbatim, so case-folding their billing without probing their

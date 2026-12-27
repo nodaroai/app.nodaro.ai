@@ -4002,7 +4002,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["720p", "1080p"],
     pricing: [
       { identifier: "wan-videoedit", credits: 320, note: "the least a run costs" },
-      { identifier: "wan-videoedit:1080p:per-4s", credits: 240, note: "per 4 seconds of the clip it delivers (720p at this row too); charged per whole second, never below the flat row" },
+      { identifier: "wan-videoedit:720p:per-4s", credits: 160, note: "720p: per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
+      { identifier: "wan-videoedit:1080p:per-4s", credits: 240, note: "1080p (default): per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
     ],
   },
   // ── Wan 2.7 ──
@@ -4058,7 +4059,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["720p", "1080p"],
     features: ["end-frame"],
     pricing: [
-      { identifier: "wan-2.7-i2v", credits: 188, note: "5s 720p default" },
+      { identifier: "wan-2.7-i2v", credits: 300, note: "default 5s 1080p — see :Ns:res variants for exact" },
+      { identifier: "wan-2.7-i2v:5s:1080p", credits: 300, note: "5s 1080p (the default tier)" },
+      { identifier: "wan-2.7-i2v:5s:720p", credits: 200, note: "5s 720p" },
+      { identifier: "wan-2.7-i2v:2s:720p", credits: 80, note: "2s 720p (min)" },
+      { identifier: "wan-2.7-i2v:15s:1080p", credits: 900, note: "15s 1080p (max)" },
     ],
   },
   "wan-2.7-t2v": {
@@ -4076,7 +4081,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan-2.7-t2v", credits: 188, note: "5s 720p default" },
+      { identifier: "wan-2.7-t2v", credits: 300, note: "default 5s 1080p — see :Ns:res variants for exact" },
+      { identifier: "wan-2.7-t2v:5s:1080p", credits: 300, note: "5s 1080p (the default tier)" },
+      { identifier: "wan-2.7-t2v:5s:720p", credits: 200, note: "5s 720p" },
+      { identifier: "wan-2.7-t2v:2s:720p", credits: 80, note: "2s 720p (min)" },
+      { identifier: "wan-2.7-t2v:15s:1080p", credits: 900, note: "15s 1080p (max)" },
     ],
   },
   // Lightricks LTX 2.5 (KIE) — a different model from LTX 2.3 below, offered

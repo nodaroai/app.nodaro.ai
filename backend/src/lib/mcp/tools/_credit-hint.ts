@@ -141,9 +141,10 @@ export function motionTransferPriceHint(): string {
 
 /**
  * Video to Video's price sentence for the models priced by their clip's
- * length: HappyHorse Edit at 720p and Wan 2.7 VideoEdit, each the whole run's
- * charged price for a 10-second clip, and Wan 2.7 VideoEdit's least charge
- * (its flat row). Off-cloud, the `list_models` pointer.
+ * length: HappyHorse Edit at 720p and Wan 2.7 VideoEdit at 1080p (the size
+ * each renders when none is named), the whole run's charged price for a
+ * 10-second clip, and Wan 2.7 VideoEdit's least charge (its flat row).
+ * Off-cloud, the `list_models` pointer.
  */
 export function videoToVideoClipPriceHint(): string {
   if (!hasCredits()) return OFF_CLOUD
@@ -154,7 +155,7 @@ export function videoToVideoClipPriceHint(): string {
   const hhUnits = 10 / hh.rateSeconds
   const wanUnits = 10 / wan.rateSeconds
   return `per 10 s: happyhorse-edit 720p ${stated(rateCreditsOf(hh.rateId, hhUnits), `${hh.rateId}@${hhUnits}`)} ${cr}, ` +
-    `wan-videoedit ${stated(rateCreditsOf(wan.rateId, wanUnits), `${wan.rateId}@${wanUnits}`)}, min ${stated(creditsOf(WAN_VIDEOEDIT_FLOOR_CREDIT_ID), WAN_VIDEOEDIT_FLOOR_CREDIT_ID)}`
+    `wan-videoedit 1080p ${stated(rateCreditsOf(wan.rateId, wanUnits), `${wan.rateId}@${wanUnits}`)}, min ${stated(creditsOf(WAN_VIDEOEDIT_FLOOR_CREDIT_ID), WAN_VIDEOEDIT_FLOOR_CREDIT_ID)}`
 }
 
 /**

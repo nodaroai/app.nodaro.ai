@@ -842,7 +842,7 @@ const handleVideoToVideo: HandlerFn = async function handleVideoToVideo(job, ctx
   const {
     videoUrl, prompt, provider, duration, resolution, audio, multiShots,
     aspectRatio, seed, referenceImageUrl,
-    negativePrompt, videoEditDuration, audioSetting, promptExtend,
+    negativePrompt, videoEditDuration, audioSetting, promptExtend, videoToVideoBilledSeconds,
   } = job.data as {
     jobId: string
     videoUrl: string
@@ -859,6 +859,7 @@ const handleVideoToVideo: HandlerFn = async function handleVideoToVideo(job, ctx
     videoEditDuration?: string
     audioSetting?: "auto" | "origin"
     promptExtend?: boolean
+    videoToVideoBilledSeconds?: number
   }
   // A queued job with no provider is a Wan 2.6 job (default-models.ts).
   const resolvedV2vProvider = provider ?? QUEUED_VIDEO_TO_VIDEO_PROVIDER
@@ -884,6 +885,7 @@ const handleVideoToVideo: HandlerFn = async function handleVideoToVideo(job, ctx
       videoEditDuration,
       audioSetting,
       promptExtend,
+      videoToVideoBilledSeconds,
     }, { onTaskCreated: v2vOnTaskCreated }),
   )
   await setJobProgress(job, ctx.jobId, 50)

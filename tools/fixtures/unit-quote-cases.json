@@ -36,6 +36,7 @@
    "motion-transfer:720p:per-4s": 126,
    "wan-animate-replace:720p:per-4s": 125,
    "happyhorse-edit:720p:per-4s": 560,
+   "wan-videoedit:720p:per-4s": 160,
    "wan-videoedit:1080p:per-4s": 240,
    "elevenlabs-isolation:per-10s": 10,
    "elevenlabs-voice-changer:per-10s": 10
@@ -1560,6 +1561,46 @@
     "servedUnit": 276,
     "credits": 690,
     "perUnitQuote": 828
+   }
+  },
+  {
+   "name": "Video to Video (Wan 2.7 VideoEdit at 720p): a 10 s clip upload \u2014 10 billed seconds at the 720p rate, past its flat row",
+   "nodes": [
+    {
+     "id": "x",
+     "type": "video-to-video",
+     "data": {
+      "provider": "wan-videoedit",
+      "videoEditDuration": "0",
+      "v2vResolution": "720p"
+     }
+    },
+    {
+     "id": "v",
+     "type": "upload-video",
+     "data": {
+      "url": "https://m.test/clip.mp4",
+      "videoDurationSec": 10,
+      "duration": 10
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "v-x-video",
+     "source": "v",
+     "target": "x",
+     "targetHandle": "video"
+    }
+   ],
+   "node": "x",
+   "expect": {
+    "rateId": "wan-videoedit:720p:per-4s",
+    "units": 2.5,
+    "quoteId": "wan-videoedit:720p:per-4s:2.5u",
+    "servedUnit": 184,
+    "credits": 460,
+    "perUnitQuote": 552
    }
   },
   {

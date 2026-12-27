@@ -1384,6 +1384,7 @@
         "backend/src/providers/kie/suno-separate-refusals.ts",
         "backend/src/providers/kie/suno-stem-fields.ts",
         "backend/src/providers/kie/video.ts",
+        "backend/src/providers/kie/wan-2-7-video.ts",
         "backend/src/providers/kie/wan-3.ts",
         "backend/src/providers/nodaro/audio.ts",
         "backend/src/providers/nodaro/client.ts",

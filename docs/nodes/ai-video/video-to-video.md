@@ -311,16 +311,20 @@ clip's length, or the **Duration** you ask for (5 or 10 s) when that is shorter
 — rounded up to a whole second after forgiving 0.05 s, but never less than
 its flat price: a run is charged the larger of the two.
 
-- Flat price (the least a run costs): 352 credits<!-- credits: wan-videoedit -->.
-- Per second delivered (at 720p and 1080p alike): 66<!-- credits-rate: wan-videoedit:1080p:per-4s@0.25 -->.
+- Flat price (the least a run costs): 352 credits<!-- credits: wan-videoedit -->. An edit
+  of up to 8 seconds at 720p, or up to 5 seconds at 1080p, costs exactly this, so
+  720p is the cheaper size only from 6 seconds on.
+- Per second delivered: 44<!-- credits-rate: wan-videoedit:720p:per-4s@0.25 --> at 720p, 66<!-- credits-rate: wan-videoedit:1080p:per-4s@0.25 --> at 1080p (the default).
 
-| Seconds delivered | Wan 2.7 VideoEdit |
-|-------------------|-------------------|
-| 2–5 s | 352 credits<!-- credits: wan-videoedit --> |
-| 6 s | 396 credits<!-- credits: wan-videoedit:1080p:per-4s@1.5 --> |
-| 10 s | 660 credits<!-- credits: wan-videoedit:1080p:per-4s@2.5 --> |
+| Seconds delivered | 720p | 1080p (default) |
+|-------------------|------|-----------------|
+| 2–5 s | 352 credits<!-- credits: wan-videoedit --> | 352 credits<!-- credits: wan-videoedit --> |
+| 6 s | 352 credits<!-- credits: wan-videoedit --> | 396 credits<!-- credits: wan-videoedit:1080p:per-4s@1.5 --> |
+| 8 s | 352 credits<!-- credits: wan-videoedit --> | 528 credits<!-- credits: wan-videoedit:1080p:per-4s@2 --> |
+| 9 s | 396 credits<!-- credits: wan-videoedit:720p:per-4s@2.25 --> | 594 credits<!-- credits: wan-videoedit:1080p:per-4s@2.25 --> |
+| 10 s | 440 credits<!-- credits: wan-videoedit:720p:per-4s@2.5 --> | 660 credits<!-- credits: wan-videoedit:1080p:per-4s@2.5 --> |
 
-Worked examples: a 3-second clip costs 352 credits<!-- credits: wan-videoedit -->; a 6-second clip costs 396 credits<!-- credits: wan-videoedit:1080p:per-4s@1.5 -->; a 10-second clip costs 660 credits<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->; a 10-second clip with Duration 5 is charged 5 seconds, 352 credits<!-- credits: wan-videoedit -->.
+Worked examples at 1080p: a 3-second clip costs 352 credits<!-- credits: wan-videoedit -->; a 6-second clip costs 396 credits<!-- credits: wan-videoedit:1080p:per-4s@1.5 -->; a 10-second clip costs 660 credits<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->; a 10-second clip with Duration 5 is charged 5 seconds, 352 credits<!-- credits: wan-videoedit -->.
 
 **Limits and refusals.** A clip outside the model's limits is refused with a
 `400` before anything is held, and the message names the limit:

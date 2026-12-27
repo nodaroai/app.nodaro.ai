@@ -79,7 +79,7 @@ import { rememberAnalysisMode } from "@/lib/analysis-mode"
 import { videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
-import { uiResolutionFill } from "@nodaro/shared/video"
+import { uiDurationFill, uiResolutionFill } from "@nodaro/shared/video"
 import { VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_RESOLUTIONS, videoDepthLevers, videoDepthColormaps, resolveVideoDepthColormap, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { DEFAULT_OWN_MOTION } from "@nodaro/prompts/doctrine"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
@@ -1037,7 +1037,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration) ? data.duration : allowedDurations[0])}
+            value={String(allowedDurations.includes(data.duration) ? data.duration : uiDurationFill(currentI2VProvider) ?? allowedDurations[0])}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
@@ -2990,7 +2990,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration) ? data.duration : allowedDurations[0])}
+            value={String(allowedDurations.includes(data.duration) ? data.duration : uiDurationFill(currentProvider) ?? allowedDurations[0])}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
@@ -4127,7 +4127,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <Select
             // An edit runs at its clip's own length (Auto), whatever the node
             // holds: the fixed select shows that, never the stored length.
-            value={String(clipKept?.duration ?? (allowedDurations.includes(data.duration as number) ? data.duration : allowedDurations[0]))}
+            value={String(clipKept?.duration ?? (allowedDurations.includes(data.duration as number) ? data.duration : uiDurationFill(currentProvider) ?? allowedDurations[0]))}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
             disabled={(isGeminiOmni && connectedRefVideos.length > 0) || taskTypeLock === "edit"}
           >

@@ -1865,7 +1865,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `(${videoToVideoClipPriceHint()}).`,
           ),
         duration: z.enum(["5", "10"]).optional().describe("Wan / Wan Flash only — 5s or 10s output."),
-        resolution: z.enum(remakeEngines.length ? VIDEO_REMAKE_SIZES_AND_4K_SPELLINGS : V2V_OWN_RESOLUTIONS).optional().describe(`seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / happyhorse-edit (720p/1080p)${remakeEngines.length ? `; ${videoRemakeEnginesSizes(videoRemakeSizes)}` : ""}.`),
+        resolution: z.enum(remakeEngines.length ? VIDEO_REMAKE_SIZES_AND_4K_SPELLINGS : V2V_OWN_RESOLUTIONS).optional().describe(`seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / wan-videoedit / happyhorse-edit (720p/1080p)${remakeEngines.length ? `; ${videoRemakeEnginesSizes(videoRemakeSizes)}` : ""}.`),
         aspect_ratio: z
           .enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
           .optional()
