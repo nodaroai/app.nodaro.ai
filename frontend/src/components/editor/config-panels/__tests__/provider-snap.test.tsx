@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render } from "@testing-library/react"
+import { fireEvent, render } from "@testing-library/react"
 import { GenerateImageConfig, ModifyImageConfig, UpscaleImageConfig } from "../image-configs"
 import { ImageToVideoConfig, TextToVideoConfig, GenerateVideoConfig, VideoDepthConfig, VideoToVideoConfig } from "../video-configs"
 import { LipSyncConfig } from "../audio-configs"
@@ -1798,6 +1798,45 @@ describe("ImageToVideoConfig / GenerateVideoConfig — the Kling 3 Omni sound bo
       const { container, unmount } = render(panel())
       expect(container.querySelector<HTMLInputElement>('input[id$="kling3OmniAudio"]')!.checked, node.type).toBe(on)
       expect(getModelIdentifier(node), node.type).toBe(`kling-3-omni:5s:720p${on ? ":audio" : ""}`)
+      unmount()
+    }
+  })
+})
+
+// =============================================================================
+// Kling 2.6 — silent unless its sound is turned on, and its box says so.
+// =============================================================================
+
+describe("ImageToVideoConfig / TextToVideoConfig / GenerateVideoConfig — the Kling 2.6 sound box", () => {
+  type SoundLevers = { sound?: boolean; kling3Sound?: boolean }
+  const panelsOf = (levers: SoundLevers, onUpdate: OnUpdate): Array<[WorkflowNode, ReactElement]> => {
+    const kling = { provider: "kling" as const, duration: 5, ...levers }
+    const [i2v, t2v, unified] = [baseImageToVideoData(kling), baseTextToVideoData(kling), baseGenerateVideoData(kling)]
+    return [
+      [workflowNode("n1", "image-to-video", i2v), <ImageToVideoConfig key="i2v" {...commonProps(onUpdate, i2v)} />],
+      [workflowNode("n1", "text-to-video", t2v), <TextToVideoConfig key="t2v" {...commonProps(onUpdate, t2v)} />],
+      [workflowNode("n1", "generate-video", unified), <GenerateVideoConfig key="gv" {...commonProps(onUpdate, unified)} />],
+    ]
+  }
+  const states: Array<[SoundLevers, boolean]> = [
+    [{}, false],
+    [{ sound: true }, true],
+    [{ sound: false }, false],
+    [{ kling3Sound: true }, true],
+    [{ sound: false, kling3Sound: true }, false],
+  ]
+
+  it.each(states)("%o → ticked: %s, as its price id says; a click takes effect", (levers, on) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    for (const [node, panel] of panelsOf(levers, onUpdate)) {
+      const { container, unmount } = render(panel)
+      const box = container.querySelector<HTMLInputElement>('input[id$="lingSound"]')!
+      expect(box.checked, node.type).toBe(on)
+      expect(getModelIdentifier(node), node.type).toBe(`kling:5s${on ? ":audio" : ""}`)
+      onUpdate.mockClear()
+      fireEvent.click(box)
+      const after = { ...node, data: { ...node.data, ...mergedUpdates(onUpdate) } } as WorkflowNode
+      expect(getModelIdentifier(after), node.type).toBe(`kling:5s${on ? "" : ":audio"}`)
       unmount()
     }
   })

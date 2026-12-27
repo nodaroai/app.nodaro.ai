@@ -1,3 +1,5 @@
+import { kling3SettingsAsRun } from "./kling3-clip.js"
+
 /**
  * How far past a whole second a delivered clip's container may read without
  * counting as longer: a quarter second (8.04 s for an 8 s clip). Read by the
@@ -10,7 +12,8 @@ export const CONTAINER_OVERHANG_SEC = 0.25
 /** Read a video node's duration (in seconds) from its data shape.
  *  Tries `generatedResults[activeResultIndex].duration` (post-execution
  *  metadata) first, then `data.duration` (configured at design time on
- *  generate-video / image-to-video / text-to-video nodes). Returns
+ *  generate-video / image-to-video / text-to-video nodes; a Kling 3.0 node
+ *  with multi-shot on: its shots' total, {@link kling3SettingsAsRun}). Returns
  *  undefined when neither is set — callers should fall back to a sensible
  *  default (e.g. 8s).
  *
@@ -26,7 +29,7 @@ export function extractVideoDurationFromNode(
   if (typeof fromResult === "number" && Number.isFinite(fromResult) && fromResult > 0) {
     return fromResult
   }
-  const fromConfig = data.duration
+  const fromConfig = kling3SettingsAsRun(data.provider, data).duration
   if (typeof fromConfig === "number" && Number.isFinite(fromConfig) && fromConfig > 0) {
     return fromConfig
   }

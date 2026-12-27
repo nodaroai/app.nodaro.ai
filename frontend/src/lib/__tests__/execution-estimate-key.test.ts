@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
-import { estimateModelKey } from "../execution-estimate-key"
+import { estimateDurationSec, estimateModelKey } from "../execution-estimate-key"
 
 describe("estimateModelKey: the key a node's run time is estimated by", () => {
   it("is the node's type when the node names no model, the key the server times such runs under", () => {
@@ -25,5 +25,17 @@ describe("estimateModelKey: the key a node's run time is estimated by", () => {
   it("is 'unknown' when there is nothing to go on", () => {
     expect(estimateModelKey(undefined, {})).toBe("unknown")
     expect(estimateModelKey("", {})).toBe("unknown")
+  })
+})
+
+describe("estimateDurationSec: the clip length a node's run time is estimated by", () => {
+  it("is the node's own length, a text one included, and none when it has none", () => {
+    expect([8, "8", undefined, "", 0].map((duration) => estimateDurationSec({ provider: "kling-3.0", duration }))).toEqual([8, 8, undefined, undefined, undefined])
+  })
+
+  it("is the shots' total on a Kling 3.0 multi-shot node, the length its run renders", () => {
+    const data = { provider: "kling-3.0", duration: 4, multiShot: true, shots: [{ prompt: "a", duration: 5 }, { prompt: "b", duration: 6 }] }
+    expect(estimateDurationSec(data)).toBe(11)
+    expect(estimateDurationSec({ ...data, provider: "kling" })).toBe(4)
   })
 })

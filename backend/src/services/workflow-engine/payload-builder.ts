@@ -372,6 +372,7 @@ import { baseImageReservedSeats, imageInputLimitProblem } from "../../lib/image-
 import { aspectRatioForStrictModel } from "../../lib/aspect-ratio.js"
 import { kieImageModelSent } from "../../providers/kie/image-edit-sibling.js"
 import { kling4InputProblem } from "../../lib/kling4-inputs.js"
+import { kling3NodeSettingsAsRun } from "../../lib/kling3-shots.js"
 import {
   judgeResolvedVoices,
   judgeUnnamedVoices,
@@ -4219,6 +4220,9 @@ function buildPayloadOf(
       // estimates that price this run (lib/video-run-levers.ts).
       // The pictures it sends: a ratio its model renders only from one
       // (Seedance 2.6's "adaptive", decided 2026-12-21) is judged on them.
+      // Its length and sound are its clip's: a Kling 3.0 multi-shot run renders
+      // its shots' total, with sound, and is refused here when they cannot make a clip.
+      const i2vClip = kling3NodeSettingsAsRun(provider, data)
       const i2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({
         imageUrl: i2vImageUrl,
         endFrameUrl: resolvedInputs.endFrameUrl,
@@ -4248,8 +4252,8 @@ function buildPayloadOf(
         "image-to-video",
         {
           provider,
-          duration: i2vNorm.duration ?? (data.duration as number | string | undefined),
-          sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
+          duration: i2vNorm.duration ?? (i2vClip.duration as number | string | undefined),
+          sound: (i2vClip.sound ?? data.kling3Sound) as boolean | undefined,
           // `generateAudio` too: the same two audio fields the payload sends, read as
           // the provider runner reads them (videoAudioIntent).
           generateAudio: data.generateAudio as boolean | undefined,
@@ -4404,6 +4408,8 @@ function buildPayloadOf(
       // See the i2v note above (R5): the ui-fill is the effective request for an
       // untouched node, so it is what gets normalized — never raw `data.*`.
       // The pictures it sends (its reference images): a ratio its model renders only from one is judged on them.
+      // Its clip's length and sound (a Kling 3.0 multi-shot run's shots): see the i2v note above.
+      const t2vClip = kling3NodeSettingsAsRun(provider, data)
       const t2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({ referenceImageUrls: t2vReferenceImageUrls }))
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
       // refused before the reservation, never moved to another ratio (decided 2026-12-19).
@@ -4419,8 +4425,8 @@ function buildPayloadOf(
         "text-to-video",
         {
           provider,
-          duration: t2vNorm.duration ?? (data.duration as number | string | undefined),
-          sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
+          duration: t2vNorm.duration ?? (t2vClip.duration as number | string | undefined),
+          sound: (t2vClip.sound ?? data.kling3Sound) as boolean | undefined,
           // `generateAudio` too: the same two audio fields the payload sends, read as
           // the provider runner reads them (videoAudioIntent).
           generateAudio: data.generateAudio as boolean | undefined,
@@ -4816,6 +4822,8 @@ function buildPayloadOf(
       // `data.*` — normalizing raw data would erase the fill (R5).
       // The pictures it sends: a ratio its model renders only from one
       // (Seedance 2.6's "adaptive", decided 2026-12-21) is judged on them.
+      // Its clip's length and sound (a Kling 3.0 multi-shot run's shots): see the i2v note above.
+      const gvClip = kling3NodeSettingsAsRun(resolvedProvider, data)
       const gvNorm = videoGenerationRunNorm(resolvedProvider, data, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }))
       if (gvNorm.adjustments.length > 0) {
         console.warn(
@@ -4860,8 +4868,8 @@ function buildPayloadOf(
         effectiveMode,
         {
           provider: resolvedProvider,
-          duration: gvNorm.duration ?? (data.duration as number | string | undefined),
-          sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
+          duration: gvNorm.duration ?? (gvClip.duration as number | string | undefined),
+          sound: (gvClip.sound ?? data.kling3Sound) as boolean | undefined,
           // `generateAudio` too: the same two audio fields the payload sends, read as
           // the provider runner reads them (videoAudioIntent).
           generateAudio: data.generateAudio as boolean | undefined,

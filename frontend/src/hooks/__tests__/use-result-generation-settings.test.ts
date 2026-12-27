@@ -10,7 +10,9 @@ import {
   useResultJobOutput,
   type ResultGenerationSettings,
 } from "@/hooks/use-result-generation-settings"
+import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import type { Job } from "@/lib/api"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 const mockGetJobStatus = vi.fn()
 vi.mock("@/lib/api", () => ({
@@ -146,6 +148,64 @@ describe("selectSettings — video fields", () => {
   })
 })
 
+describe("Apply settings — a Kling result's size, sound and length", () => {
+  const applied = (input: Record<string, unknown>) =>
+    buildAppliedConfigPatch(selectSettings({ input_data: input } as unknown as Job), { includePrompt: false })
+  const SHOTS = [{ prompt: "a", duration: 5 }, { prompt: "b", duration: 6 }]
+
+  // What a run recorded, and the price of the clip it made. A job says a size
+  // and a sound only when its node had them set.
+  const RESULTS: Array<[string, Record<string, unknown>, string]> = [
+    ["an untouched Kling 3.0 node", { provider: "kling-3.0", aspectRatio: "16:9", duration: 5 }, "kling-3.0:5s:1080p:audio"],
+    ["a silent 720p Kling 3.0 node", { provider: "kling-3.0", duration: 3, mode: "std", sound: false }, "kling-3.0:3s:720p"],
+    ["a Kling 3.0 node sized by its resolution", { provider: "kling-3.0", duration: 8, resolution: "720P" }, "kling-3.0:8s:720p:audio"],
+    ["a Kling 3.0 node with multi-shot on and no shots", { provider: "kling-3.0", duration: 4, sound: false, multiShot: true, shots: [] }, "kling-3.0:4s:1080p:audio"],
+    ["a Kling 3.0 run that recorded no length", { provider: "kling-3.0" }, "kling-3.0:5s:1080p:audio"],
+    ["an untouched Kling 2.6 node", { provider: "kling", aspectRatio: "16:9", duration: 5 }, "kling:5s"],
+    ["a Kling 2.6 node with sound", { provider: "kling", duration: 10, sound: true }, "kling:10s:audio"],
+  ]
+  const NODES: Array<Record<string, unknown>> = [
+    { provider: "kling-3.0", duration: 10, mode: "4K", sound: false },
+    { provider: "kling-3.0", duration: 10, kling3Mode: "4K", kling3Sound: false, resolution: "1080P" },
+    { provider: "kling-3.0", duration: 5, multiShot: true, shots: SHOTS },
+    { provider: "kling", duration: 5, sound: true },
+    { provider: "kling", duration: 5, kling3Sound: true },
+    { provider: "seedance-2-5", duration: 5, resolution: "480p" },
+  ]
+  it.each(RESULTS)("the result of %s: a node it is applied to runs that clip again, whatever the node was set to", (_name, input, creditId) => {
+    for (const before of NODES) {
+      const node = workflowNode("v", "generate-video", { ...before, ...applied(input) })
+      expect(getModelIdentifier(node, [], [node]), JSON.stringify(before)).toBe(creditId)
+    }
+  })
+
+  it("Kling 3.0: the size it rendered comes back in the setting a run reads first, the older names emptied", () => {
+    expect(applied({ provider: "kling-3.0", mode: "std", resolution: "1080P", sound: false })).toStrictEqual({
+      providers: undefined, provider: "kling-3.0", duration: 5, mode: "std", kling3Mode: undefined, resolution: "720P", sound: false, kling3Sound: undefined, multiShot: false, referenceTaskType: undefined,
+    })
+    // 4K is a mode only: the resolution stays the one recorded.
+    expect(applied({ provider: "kling-3.0", mode: "4K", resolution: "1080P" })).toMatchObject({ mode: "4K", resolution: "1080P" })
+    expect(applied({ provider: "kling-3.0", resolution: "720P" })).toMatchObject({ mode: "std", resolution: "720P" })
+  })
+
+  it("a multi-shot result: the length its shots add up to, with sound; the node's own multi-shot settings are left alone", () => {
+    const patch = applied({ provider: "kling-3.0", duration: 4, sound: false, multiShot: true, shots: SHOTS })
+    expect(patch).toMatchObject({ mode: "pro", duration: 11, sound: true })
+    expect(["multiShot" in patch, "shots" in patch]).toEqual([false, false])
+  })
+
+  it("a Kling 3.0 result that was not multi-shot turns multi-shot off, and the node keeps its shots", () => {
+    const patch = applied({ provider: "kling-3.0", duration: 5 })
+    expect([patch.multiShot, "shots" in patch]).toEqual([false, false])
+  })
+
+  it("Kling 2.6: its sound comes back; another model's `sound` and `mode` are left alone", () => {
+    expect(applied({ provider: "kling", sound: true })).toMatchObject({ sound: true, kling3Sound: undefined })
+    const other = applied({ provider: "kling-turbo", mode: "std", sound: true, multiShot: true, resolution: "1080p" })
+    expect([other.resolution, "mode" in other, "sound" in other, "multiShot" in other]).toEqual(["1080p", false, false, false])
+  })
+})
+
 describe("Apply settings — Seedance 2.5 reference task type", () => {
   // Applying a past video result reproduces that run: the task type it
   // declared comes back with the ratio and length it ran at, and a run of a
@@ -180,6 +240,8 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
     const kling = applied({ provider: "kling-3.0", aspectRatio: "16:9", duration: 5, referenceTaskType: "edit" })
     expect(kling).toStrictEqual({
       providers: undefined, provider: "kling-3.0", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined,
+      // The model's own size and sound, which this run rendered.
+      mode: "pro", kling3Mode: undefined, resolution: "1080P", sound: true, kling3Sound: undefined, multiShot: false,
     })
     expect(kling).toHaveProperty("referenceTaskType")
   })

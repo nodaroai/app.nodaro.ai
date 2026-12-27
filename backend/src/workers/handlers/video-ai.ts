@@ -527,6 +527,15 @@ async function layDrivingAudioForJob(
   return laid.kind === "stored" ? laid.stored : undefined
 }
 
+/**
+ * A run's shots in the provider's format. Shots that are not a list are none:
+ * a Kling 3.0 multi-shot run of them is refused before it is queued
+ * (`kling3Clip`), so here they are only left over on a node that reads no shots.
+ */
+function multiPromptOf(shots: Array<{ prompt: string; duration: number }> | undefined) {
+  return Array.isArray(shots) ? shots.map((s) => ({ prompt: s.prompt, duration: s.duration })) : undefined
+}
+
 const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx) {
   // A retired model in a queued job (any producer: a pipeline shot, an older
   // job) runs as the model it became — the one its credit id was priced on.
@@ -603,7 +612,7 @@ const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx
   console.log(`[worker] image-to-video ${ctx.jobId} (provider: ${provider ?? IMAGE_TO_VIDEO_DEFAULT_PROVIDER})${endFrameUrl ? " [with end frame]" : ""}${audioUrl ? " [with audio]" : ""}`)
 
   // Map frontend shots/elements to provider format for Kling 3.0
-  const multiPrompt = shots?.map((s) => ({ prompt: s.prompt, duration: s.duration }))
+  const multiPrompt = multiPromptOf(shots)
   const klingElements = elements?.map((el) => ({
     name: el.name,
     description: el.description,
@@ -964,7 +973,7 @@ const handleTextToVideo: HandlerFn = async function handleTextToVideo(job, ctx) 
   console.log(`[worker] text-to-video ${ctx.jobId} (provider: ${provider ?? TEXT_TO_VIDEO_DEFAULT_PROVIDER})${removeWatermark ? " [remove watermark]" : ""}`)
 
   // Map frontend shots/elements to provider format for Kling 3.0
-  const multiPrompt = shots?.map((s) => ({ prompt: s.prompt, duration: s.duration }))
+  const multiPrompt = multiPromptOf(shots)
   const klingElements = elements?.map((el) => ({
     name: el.name,
     description: el.description,

@@ -1,7 +1,7 @@
 import { guardedToast } from "./toast-hold";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { getJobStatusLean, getExecutionEstimate, cancelJob } from "@/lib/api";
-import { estimateModelKey } from "@/lib/execution-estimate-key";
+import { estimateDurationSec, estimateModelKey } from "@/lib/execution-estimate-key";
 import { calculateProgress } from "@nodaro/shared/workflow"
 import { BACKGROUND_SCRAPE_POLL_BUDGET_MS } from "@nodaro/render-rules"
 
@@ -502,7 +502,7 @@ export function pollJobWithNodeUpdate(
               estimateModelKey(node?.type, nodeData),
               (nodeData.aspect_ratio as string) ?? (nodeData.aspectRatio as string),
               (nodeData.resolution as string) ?? (nodeData.quality as string),
-              Number(nodeData.duration) || undefined,
+              estimateDurationSec(nodeData),
             );
             resolvedEstimate = est.estimatedMs;
           } catch { /* use raw progress if estimate fetch fails */ }

@@ -293,6 +293,19 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(mov.quote.expected).toBe(plain.quote.expected)
   })
 
+  it("a Kling 3.0 multi-shot clip: the length its shots add up to, with sound", async () => {
+    for (const type of ["generate-video", "text-to-video"]) {
+      vi.clearAllMocks()
+      const { quote, identifier, reserved } = await quoteThenRun(type, {
+        prompt: "a street at dusk", provider: "kling-3.0", duration: 4, sound: false, multiShot: true,
+        shots: [{ prompt: "a door", duration: 5 }, { prompt: "a face", duration: 6 }],
+        ...(type === "generate-video" ? { imageUrl: "https://cdn.example.com/image.png" } : {}),
+      })
+      expect([quote.identifier, identifier], type).toEqual(["kling-3.0:11s:1080p:audio", "kling-3.0:11s:1080p:audio"])
+      expect(quote.reserve, type).toBe(reserved)
+    }
+  })
+
   it("a plain text-to-video run", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("text-to-video", { prompt: "a quiet street at dawn" })
     expect(quote.identifier).toBe(identifier)
@@ -799,6 +812,21 @@ describe("POST /v1/quote refusals", () => {
     const res = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "video-to-video", params: { prompt: "no clip" } } })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("validation_error")
+    expect(reserveSpy).not.toHaveBeenCalled()
+    await app.close()
+  })
+
+  it("Kling 3.0 shots that make no clip: the quote and the run answer the same 400, and nothing is reserved", async () => {
+    const app = await buildApp()
+    const params = { prompt: "a street at dusk", provider: "kling-3.0", multiShot: true, shots: [{ prompt: "a", duration: 12 }, { prompt: "b", duration: 6 }] }
+    for (const type of ["generate-video", "text-to-video"]) {
+      const body = type === "generate-video" ? { ...params, imageUrl: "https://cdn.example.com/image.png" } : params
+      const quote = await app.inject({ method: "POST", url: "/v1/quote", payload: { type, params: body } })
+      const run = await app.inject({ method: "POST", url: `/v1/${type}`, payload: body })
+      expect([quote.statusCode, run.statusCode], type).toEqual([400, 400])
+      expect(quote.json().error, type).toMatchObject({ code: "validation_error", message: expect.stringContaining("The shots add up to 18 seconds.") })
+      expect(run.json().error.message, type).toBe(quote.json().error.message)
+    }
     expect(reserveSpy).not.toHaveBeenCalled()
     await app.close()
   })

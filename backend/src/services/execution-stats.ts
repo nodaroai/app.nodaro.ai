@@ -10,7 +10,7 @@ import { dubbingModelIdOfRequest } from "../lib/dubbing-model.js"
 import { supabase } from "../lib/supabase.js"
 import { CATEGORY_DURATION_DEFAULTS } from "@nodaro/shared/workflow"
 import { LLM_FEATURE_DEFAULTS, type LlmFeature } from "@nodaro/shared/llm-models"
-import { dialogueProviderOf } from "@nodaro/shared/models"
+import { dialogueProviderOf, kling3SettingsAsRun } from "@nodaro/shared/models"
 
 // ---------------------------------------------------------------------------
 // Node categories that should NOT be tracked (no meaningful duration signal)
@@ -133,7 +133,8 @@ export function buildStatsKey(nodeType: string, inputData: InputData): StatsKey 
         model_identifier: provider,
         aspect_ratio: str(inputData.aspect_ratio),
         quality: "",
-        duration_seconds: num(inputData.duration) || num(inputData.durationSeconds),
+        // The clip the run renders: a Kling 3.0 multi-shot run's shots added up.
+        duration_seconds: num(kling3SettingsAsRun(provider, inputData).duration) || num(inputData.durationSeconds),
       }
     }
 

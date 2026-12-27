@@ -5,7 +5,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { nonEmptyString } from "@/lib/utils"
 import { isValidUuid } from "@/lib/uuid"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
-import { listedSeedanceTaskType, supportsReferenceTaskType, type SeedanceReferenceTaskType } from "@nodaro/shared/models"
+import { kling26SoundOn, kling3NodeRun, kling3SizePatch, klingSoundPatch } from "@/components/editor/config-panels/kling-settings"
+import { KLING_3_PROVIDER, listedSeedanceTaskType, supportsReferenceTaskType, type Kling3Mode, type SeedanceReferenceTaskType } from "@nodaro/shared/models"
 
 /**
  * The generation config that produced a single output, read back from the
@@ -33,6 +34,13 @@ export interface ResultGenerationSettings {
   readonly duration?: number
   readonly videoSize?: string
   readonly generateAudio?: boolean
+  /** The size a Kling 3.0 run rendered, and whether its clip was made of
+   *  shots; the sound of a Kling 2.6 or Kling 3.0 run. Set for every such run:
+   *  a job records a size and a sound only when its node had them set, and
+   *  rendered the model's own otherwise. Absent for every other model. */
+  readonly kling3Size?: Kling3Mode
+  readonly kling3FromShots?: boolean
+  readonly klingSound?: boolean
   /** Seedance 2.5's reference task type, for a model that takes it: the type
    *  the run declared, or `"auto"` when it declared none — a draft's as any
    *  other run's, since a draft declares as any other run does. Absent for
@@ -68,6 +76,8 @@ function recordedTaskType(provider: string | undefined, recorded: unknown): Seed
 
 export function selectSettings(job: Job): ResultGenerationSettings {
   const d = (job.input_data ?? {}) as Record<string, unknown>
+  // What a Kling 3.0 run rendered, by the run's own reading of its job: its size, and its clip's length and sound.
+  const kling3 = d.provider === KLING_3_PROVIDER ? kling3NodeRun(d) : undefined
   const str = nonEmptyString
   return {
     provider: str(d.provider),
@@ -81,10 +91,13 @@ export function selectSettings(job: Job): ResultGenerationSettings {
     renderingSpeed: str(d.renderingSpeed),
     styleType: str(d.styleType),
     expandPrompt: typeof d.expandPrompt === "boolean" ? d.expandPrompt : undefined,
-    duration: typeof d.duration === "number" ? d.duration : undefined,
+    duration: kling3 ? kling3.clip.durationSec : typeof d.duration === "number" ? d.duration : undefined,
     videoSize: str(d.videoSize),
     // boolean — `false` is a real value (audio explicitly off), so guard on type.
     generateAudio: typeof d.generateAudio === "boolean" ? d.generateAudio : undefined,
+    kling3Size: kling3?.mode,
+    kling3FromShots: kling3?.clip.fromShots,
+    klingSound: d.provider === "kling" ? kling26SoundOn(d) : kling3?.clip.sound,
     referenceTaskType: recordedTaskType(str(d.provider), d.referenceTaskType),
     draft: d.draft === true ? true : undefined,
     warningCode: str((job.output_data ?? {}).warningCode),
@@ -192,6 +205,12 @@ export function buildAppliedConfigPatch(
   if (s.duration !== undefined) patch.duration = s.duration
   if (s.videoSize !== undefined) patch.videoSize = s.videoSize
   if (s.generateAudio !== undefined) patch.generateAudio = s.generateAudio
+  // In the settings a Kling run reads first, so they win over the ones the node has.
+  if (s.kling3Size !== undefined) Object.assign(patch, kling3SizePatch(s.kling3Size))
+  if (s.klingSound !== undefined) Object.assign(patch, klingSoundPatch(s.klingSound))
+  // A clip that was not made of shots: with multi-shot left on, the node would run its own shots, with sound, and
+  // read neither this length nor this sound. Its shots stay on it.
+  if (s.kling3FromShots === false) patch.multiShot = false
   // Seedance 2.5: the declared type comes back with the ratio and length it ran
   // at; a run that declared none sets the node back to Auto (the key removed).
   // A draft result restores its choice like any other result.

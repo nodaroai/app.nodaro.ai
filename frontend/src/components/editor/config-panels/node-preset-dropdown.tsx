@@ -31,6 +31,7 @@ import {
 import { NodePresetNameTakenError, type FactoryNodePreset, type NodePreset, type NodePresetGroup } from "@/lib/api"
 import { buildPresetTree, factoryPresetIdMatchesQuery, presetMatchesQuery, buildResetToDefaultData } from "@/lib/preset-tree"
 import { NodePresetManageDialog } from "./node-preset-manage-dialog"
+import { withKlingRunNames } from "./kling-settings"
 import { noteNewNodesFromDefaults, withOfferedResetModels } from "./new-node-models"
 import { mergeNodeData } from "@/lib/node-data-merge"
 import { NODE_DEF_MAP } from "@/types/nodes"
@@ -87,13 +88,18 @@ export function buildPresetApplyPatch(
 ): Record<string, unknown> {
   // A preset saved on a retired video model (RETIRED_VIDEO_PROVIDERS) applies the model it runs as,
   // so the node's provider snap keeps the preset's settings where that model offers them.
-  const presetData = withRunningPresetProvider(rawPresetData)
+  const presetData = withKlingRunNames(withRunningPresetProvider(rawPresetData), nodeType)
   return {
     ...Object.fromEntries(presetApplyClearKeys(presetData, nodeType).map((k) => [k, undefined])),
     ...(from ? leftoverPresetPromptClear(presetData, from) : {}),
     ...presetData,
     __activePresetId: presetId,
   }
+}
+
+/** Whether the node holds what the preset sets, a video node's Kling size and sound compared as its run reads them. */
+export function nodeMatchesPreset(nodeData: Record<string, unknown>, presetData: Record<string, unknown>, nodeType: string): boolean {
+  return presetDataMatches(withKlingRunNames(nodeData, nodeType), withKlingRunNames(presetData, nodeType))
 }
 
 function withRunningPresetProvider(presetData: Record<string, unknown>): Record<string, unknown> {
@@ -282,7 +288,7 @@ function PresetDropdownInner({ nodeId, nodeType, data, updateNodeData, variant, 
 
   const activeId = data.__activePresetId as string | undefined
   const activePreset = useMemo(() => all.find((p) => p.id === activeId), [all, activeId])
-  const dirty = activePreset ? !presetDataMatches(data, activePreset.data) : false
+  const dirty = activePreset ? !nodeMatchesPreset(data, activePreset.data, nodeType) : false
   const isRunning = data.executionStatus === "running" || data.executionStatus === "pending"
 
   const q = search.trim().toLowerCase()
@@ -359,7 +365,7 @@ function PresetDropdownInner({ nodeId, nodeType, data, updateNodeData, variant, 
       toast.error(t("preset.cantApplyRunning"))
       return
     }
-    if (presetDataMatches(data, p.data)) {
+    if (nodeMatchesPreset(data, p.data, nodeType)) {
       // No config change needed — mark it active (no destructive confirm). Still
       // clear any stale generated plan-state: the node can match the preset's
       // config yet carry a plan/lottieUrl from a prior run, which would otherwise

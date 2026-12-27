@@ -36,6 +36,7 @@ import {
   isKling4FlashProvider,
   KLING_4_FLASH_RESOLUTION,
   isKling3Provider,
+  kling3SettingsAsRun,
   isWan27VideoProvider,
   normalizeWan27VideoResolution,
   kling3PricedResolution,
@@ -928,10 +929,16 @@ export function videoGenerationCreditId(input: {
   /** The node's frame rate, unvalidated: read only for a model whose long clips
    *  render only at some frame rates (catalog `longClipLimit`, LTX 2.5 Fast). */
   fps?: unknown
+  /** The node's multi-shot setting and its shots, unvalidated. Kling 3.0 only: with multi-shot on, the run
+   *  renders the shots' total length, with sound, whatever `duration` and `sound` say ({@link kling3SettingsAsRun}). */
+  multiShot?: unknown
+  shots?: unknown
 }): string {
   // A model offered as one with an id per lane is priced under the id its lane
   // runs, whichever of the two the node names.
-  const args = input.nodeType ? { ...input, provider: resolveVideoProviderForMode(input.provider, input.nodeType) } : input
+  const named = input.nodeType ? { ...input, provider: resolveVideoProviderForMode(input.provider, input.nodeType) } : input
+  // The clip a Kling 3.0 multi-shot run renders: its length and sound, as the runner sends them.
+  const args = kling3SettingsAsRun(named.provider, named)
   const { resolution } = normalizeVideoRequestParams(args.provider, {
     resolution: args.resolution ?? uiResolutionFill(args.provider),
     draft: args.draft === true,

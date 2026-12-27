@@ -410,6 +410,14 @@ describe("GenerateVideoNode — the cost pill's price id", () => {
   })
 })
 
+describe("GenerateVideoNode — a Kling 3.0 multi-shot clip's price id", () => {
+  it("names the row of the shots' total, with sound; with multi-shot off, the node's own length and sound", () => {
+    const kling: Partial<GenerateVideoNodeData> = { provider: "kling-3.0", duration: 4, sound: false, mode: "std", shots: [{ prompt: "a", duration: 5 }, { prompt: "b", duration: 6 }] }
+    expect(pillIdOn({ ...kling, multiShot: true }, [], [])).toBe("kling-3.0:11s:720p:audio")
+    expect(pillIdOn({ ...kling, multiShot: false }, [], [])).toBe("kling-3.0:4s:720p")
+  })
+})
+
 describe("GenerateVideoNode — Grok Imagine's price id follows the pictures it gets", () => {
   // A run that names no size renders 720p from text and 480p from an image, and the two are priced apart.
   function pillIdWith(targetHandle: string | undefined, data: Partial<GenerateVideoNodeData> = {}, file = "https://cdn.example/still.png"): unknown {

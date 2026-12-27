@@ -36,7 +36,8 @@ const DEFAULT_SETTINGS = {
 }
 // Mutable so individual tests can vary what the "job" recorded. The mock factory
 // reads it at call time (render), so reassigning before render takes effect.
-let mockSettings: Record<string, unknown> = { ...DEFAULT_SETTINGS }
+// Undefined: the job is loading, or cannot be read.
+let mockSettings: Record<string, unknown> | undefined = { ...DEFAULT_SETTINGS }
 beforeEach(() => {
   mockSettings = { ...DEFAULT_SETTINGS }
 })
@@ -53,6 +54,7 @@ import {
   GenerateVideoResultInfo,
   videoModelLabelFor,
 } from "../generate-video-result-info"
+import { selectSettings } from "@/hooks/use-result-generation-settings"
 
 // ---------------------------------------------------------------------------
 // videoModelLabelFor — robust label lookup across the i2v ∪ t2v union
@@ -88,12 +90,12 @@ describe("GenerateVideoResultInfo", () => {
     fieldMappings: {},
   }
 
-  function renderPill() {
+  function renderPill(data: GenerateVideoNodeData = nodeData) {
     return render(
       <GenerateVideoResultInfo
         nodeId="gv-1"
         result={{ jobId: "job-1", url: "https://x/v.mp4", timestamp: "2026-08-03T00:00:00.000Z" }}
-        data={nodeData}
+        data={data}
       />,
     )
   }
@@ -103,6 +105,46 @@ describe("GenerateVideoResultInfo", () => {
     expect(
       screen.getByText("Kling 3.0 · 16:9 · 1080p · 5s"),
     ).toBeInTheDocument()
+  })
+
+  it("shows a Kling 3.0 clip at the size it rendered, whatever resolution was recorded beside its mode", () => {
+    mockSettings = { ...DEFAULT_SETTINGS, resolution: "1080P", kling3Size: "4K" }
+    renderPill()
+    expect(screen.getByText("Kling 3.0 · 16:9 · 4K · 5s")).toBeInTheDocument()
+  })
+
+  /** What the pill reads off the job of a run with these settings. */
+  const ranWith = (input: Record<string, unknown>) =>
+    ({ ...selectSettings({ id: "job-1", status: "completed", progress: 100, created_at: "", input_data: input }) })
+  /** The node after a Kling 3.0 size was picked on it: the controls keep the resolution in step with the mode. */
+  const nowAt720 = { ...nodeData, mode: "std", resolution: "720P" }
+
+  it.each([
+    ["Kling 3.0, untouched", { provider: "kling-3.0", aspectRatio: "16:9", duration: 5 }, "Kling 3.0 · 16:9 · 1080P · 5s"],
+    ["Kling 2.6, which has no size to choose", { provider: "kling", aspectRatio: "16:9", duration: 5 }, "Kling · 16:9 · 5s"],
+  ])("a size picked after the run is not the result's: %s", (_name, input, summary) => {
+    mockSettings = ranWith(input)
+    renderPill(nowAt720)
+    expect(screen.getByText(summary)).toBeInTheDocument()
+  })
+
+  it("while the job cannot be read, shows the size the node's next run renders: Kling 3.0's mode before its resolution", () => {
+    mockSettings = undefined
+    const { unmount } = renderPill({ ...nodeData, mode: "4K", resolution: "1080P" })
+    expect(screen.getByText("Kling 3.0 · 4K · 4s")).toBeInTheDocument()
+    unmount()
+    renderPill({ ...nodeData, provider: "seedance-2-fast", resolution: "720p" })
+    expect(screen.getByText(/ · 720p · 4s$/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ["Kling 2.6 is silent unless its own sound is on", { provider: "kling", generateAudio: true }, "Audio off"],
+    ["Kling 3.0 has sound unless its own sound is off", { provider: "kling-3.0", generateAudio: false }, "Audio on"],
+    ["another model's audio setting is its own", { provider: "seedance-2-fast", sound: false, generateAudio: true }, "Audio on"],
+  ])("says whether the clip has sound by the setting its run reads: %s", (_name, input, label) => {
+    mockSettings = ranWith(input)
+    renderPill()
+    expect(screen.getByLabelText(label)).toBeInTheDocument()
   })
 
   it("opens a dialog with the settings rows (incl. Duration + Audio) and two apply buttons", () => {

@@ -7,7 +7,7 @@ import { create } from "zustand"
 import { runFailureText } from "@/lib/execution-error-text"
 import { walletRefusalOf, walletRefusalOfStates } from "@/lib/wallet-refusal-copy"
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
-import { estimateModelKey } from "@/lib/execution-estimate-key"
+import { estimateDurationSec, estimateModelKey } from "@/lib/execution-estimate-key"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import {
   getPublishedApp,
@@ -796,7 +796,7 @@ async function computeProgressSegments(
       model: estimateModelKey(node?.type, data),
       aspectRatio: (data.aspect_ratio as string) ?? (data.aspectRatio as string),
       quality: (data.resolution as string) ?? (data.quality as string),
-      duration: Number(data.duration) || undefined,
+      duration: estimateDurationSec(data),
     }
   })
 

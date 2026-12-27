@@ -1,6 +1,7 @@
 "use client"
 
 import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
+import { KLING_3_PROVIDER, kling3SettingsAsRun } from "@nodaro/shared/models"
 import { useT } from "@/lib/i18n"
 import { Volume2, VolumeX } from "lucide-react"
 import { toast } from "sonner"
@@ -13,6 +14,7 @@ import {
   VIDEO_I2V_MODELS,
   VIDEO_T2V_MODELS,
 } from "@/components/editor/config-panels/model-options"
+import { KLING_3_SIZE_LABEL, kling3NodeRun } from "@/components/editor/config-panels/kling-settings"
 import { ResultSettingsInfo, type ResultSummaryRow } from "./result-settings-info"
 import { nonEmptyString } from "@/lib/utils"
 import type { GeneratedResult, GenerateVideoNodeData } from "@/types/nodes"
@@ -70,13 +72,21 @@ export function GenerateVideoResultInfo({
   // they're concretely typed.
   const provider = settings?.provider ?? data.provider
   const aspect = settings?.aspectRatio ?? nonEmptyString(data.aspectRatio)
-  const resolution = settings?.resolution ?? nonEmptyString(data.resolution)
-  const duration = settings?.duration ?? data.duration
+  // A Kling 3.0 clip is shown at the size it rendered: its run reads the mode
+  // before the resolution.
+  const ranSize = settings?.kling3Size ? KLING_3_SIZE_LABEL[settings.kling3Size] : settings?.resolution
+  // The node's own size is its next run's: it may have been picked since, for
+  // another model. It stands in only while no job says which model ran.
+  const nodeSize = data.provider === KLING_3_PROVIDER ? KLING_3_SIZE_LABEL[kling3NodeRun(data).mode] : nonEmptyString(data.resolution)
+  const resolution = ranSize ?? (settings?.provider ? undefined : nodeSize)
+  const duration = settings?.duration ?? kling3SettingsAsRun(data.provider, data).duration
   // Audio is special: its ABSENCE is meaningful (many providers have no audio
   // lever at all). Show it only when THIS job recorded it — never fall back to
   // the node's current config, which would paint a misleading on/off for a
-  // result whose provider never produced audio.
-  const recordedAudio = settings?.generateAudio
+  // result whose provider never produced audio. A Kling run has a sound setting
+  // of its own and never reads `generateAudio`, which its job can still carry
+  // from the model the node ran before.
+  const recordedAudio = settings?.klingSound ?? settings?.generateAudio
   const model = videoModelLabelFor(provider)
   const durationLabel = typeof duration === "number" ? (duration === VIDEO_DURATION_AUTO ? t("common.auto") : `${duration}s`) : undefined
   const summary = [model, aspect, resolution, durationLabel].filter(Boolean).join(" · ")

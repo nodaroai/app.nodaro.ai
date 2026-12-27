@@ -18,6 +18,7 @@
  * leaves every other source to its caller.
  */
 import { VIDEO_SFX_PRICING, VIDEO_UTIL_PRICING } from "@nodaro/shared/credits"
+import { kling3SettingsAsRun } from "@nodaro/shared/models"
 import { extractVideoDurationFromNode } from "@nodaro/shared/video"
 import { MASK_COMPOSITE_BOUNDS, maskCompositeLeadHandle, pricedClipSeconds, videoMaskBilledSeconds } from "@nodaro/shared/media"
 import { isRenderNodeType } from "@nodaro/shared/nodes"
@@ -568,7 +569,7 @@ export function runForwardedVideoLengthSec(
   if (recorded !== undefined) return recorded
   // A take none of the saved results describe (this run's own, a row with no
   // notes): the node's configured length, never another take's.
-  return positiveSec(data?.duration) ?? kept()
+  return positiveSec(data && kling3SettingsAsRun(data.provider, data).duration) ?? kept()
 }
 
 /** What a run estimate reads that this module cannot know on its own. */

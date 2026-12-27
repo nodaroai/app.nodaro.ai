@@ -7,6 +7,7 @@ import {
   canonicalVideoProvider,
   isSeedanceVideoEditProvider,
   isTailExtendProvider,
+  kling3SettingsAsRun,
   listedSeedanceTaskType,
   resolveVideoModeForInputs,
   resolveVideoProviderForMode,
@@ -55,7 +56,8 @@ export function videoGenerationRunNorm(provider: string, data: Readonly<Record<s
     provider,
     aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(provider),
     resolution: (data.resolution as string | undefined) ?? uiResolutionFill(provider),
-    duration: data.duration as number | string | undefined,
+    // A Kling 3.0 multi-shot run renders its shots' total (`kling3SettingsAsRun`).
+    duration: kling3SettingsAsRun(provider, data).duration as number | string | undefined,
     draft: data.draft === true,
     // The frame rate (LTX 2.5; nothing for a model without the setting): the
     // same reading the routes and the KIE runner take, so the length its cap
@@ -95,9 +97,11 @@ export function videoGenerationRunLevers(
   data: Readonly<Record<string, unknown>>,
   norm: VideoRequestNorm = videoGenerationRunNorm(provider, data),
 ): Record<string, unknown> {
+  // The clip a Kling 3.0 multi-shot run renders: its shots' total, with sound.
+  const clip = kling3SettingsAsRun(provider, data)
   return {
-    duration: norm.duration ?? data.duration,
-    sound: data.sound ?? data.kling3Sound,
+    duration: norm.duration ?? clip.duration,
+    sound: clip.sound ?? data.kling3Sound,
     generateAudio: data.generateAudio,
     // Seedance 2 / MiniMax H3 config pickers render defaults in the UI without
     // persisting them to data until the user explicitly picks: the fills make

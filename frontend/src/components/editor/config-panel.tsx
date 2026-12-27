@@ -47,6 +47,7 @@ import {
 import { PresentationDisplayConfig } from "./config-panels/presentation-display-config"
 import type { ConfigProps } from "./config-panels/types"
 import { PresetDropdown } from "./config-panels/node-preset-dropdown"
+import { KLING_VIDEO_NODE_TYPES } from "./config-panels/kling-settings"
 import { PromptInjectionSection } from "./config-panels/prompt-injection-section"
 import { PromptAffixSection } from "./config-panels/prompt-affix-section"
 import { ParameterPreviewContext } from "./config-panels/parameter-preview-context"
@@ -311,8 +312,6 @@ const RUN_FROM_HERE_TYPES: Set<string> = new Set([
 
 /** What every panel gets beside its node's data (the data is passed per case, typed by the node's type). */
 type PanelBaseProps = Omit<ConfigProps<unknown>, "data"> & { readonly onRemoveColumnEdges: (colHandleId: string) => void }
-
-const KLING3_DIRECTOR_TYPES = new Set(["image-to-video", "text-to-video", "generate-video"])
 
 /** The node units' types (UNIT_CONFIGS holds the panel of each unit that has one). */
 type UnitPanelType = keyof typeof UNIT_CONFIGS
@@ -1389,7 +1388,7 @@ export function ConfigPanel() {
       {/* Phase 1B.2: legacy SceneEditorModal removed — new SceneNode is
           pipeline-managed (see Section L's pipeline panel + Section H's
           storyboard view). */}
-      {KLING3_DIRECTOR_TYPES.has(nodeType) && expandDirectorOpen && (
+      {KLING_VIDEO_NODE_TYPES.has(nodeType) && expandDirectorOpen && (
         <Suspense fallback={null}>
           <Kling3DirectorModal
             isOpen={expandDirectorOpen}
