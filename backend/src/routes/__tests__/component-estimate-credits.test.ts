@@ -6,14 +6,14 @@
  * author's snapshot and asks the shared workflow estimate — the one a
  * published app quotes, at the prices a run is charged.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const { mockEstimate, mockEstimateFlag, appRow } = vi.hoisted(() => ({
   mockEstimate: vi.fn(),
   mockEstimateFlag: { value: false },
   appRow: {
-    component_metadata: { inputs: [], outputs: [], exposedSettings: [] },
+    component_metadata: { inputs: [] as unknown[], outputs: [], exposedSettings: [] },
     snapshot_nodes: [
       { id: "img-1", type: "generate-image", data: { provider: "nano-banana-2", resolution: "1K" } },
       { id: "text-1", type: "text-prompt", data: { text: "hello" } },
@@ -54,6 +54,65 @@ beforeEach(async () => {
   })
   await app.register(componentExecuteRoutes)
   await app.ready()
+})
+
+/** Of each price asked, the nodes whose picture counts as given. */
+const askedWith = () => mockEstimate.mock.calls.map(([, , options]) => (options as { pictureInputNodeIds?: ReadonlySet<string> }).pictureInputNodeIds)
+
+describe("POST /v1/component/estimate-credits — a component that asks for pictures", () => {
+  const picture = (id: string) => ({ id, name: id, type: "image", required: true, fieldKey: "url" })
+  const ask = (more: Record<string, unknown> = {}) => app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver", exposedSettings: {}, ...more } })
+  beforeEach(() => {
+    appRow.component_metadata.inputs = [picture("in::a"), picture("in::b"), picture("photo"), { ...picture("in::c"), type: "text", fieldKey: "text" }]
+    mockEstimate.mockResolvedValueOnce(66).mockResolvedValueOnce(143)
+  })
+  afterEach(() => {
+    appRow.component_metadata = { inputs: [], outputs: [], exposedSettings: [] }
+    mockEstimate.mockReset()
+  })
+
+  it("a port and an exposed upload are priced as given, as its listing prices them, and its price with none of them comes with it when that is higher", async () => {
+    expect((await ask()).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
+    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set()])
+  })
+
+  it("a run that says which it leaves empty is priced without those alone", async () => {
+    expect((await ask({ emptyInputs: ["photo"] })).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
+    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set(["in"])])
+  })
+
+  it.each([
+    ["none", []],
+    ["one port of a node whose other picture port is given", ["in::b"]],
+    ["a text input, or an input it does not have", ["in::c", "another"]],
+  ])("a run that leaves empty %s has the one price", async (_name, emptyInputs) => {
+    expect((await ask({ emptyInputs })).body).toBe('{"estimatedCredits":66}')
+    expect(askedWith()).toEqual([new Set(["in", "photo"])])
+  })
+
+  it("nothing more is said where a run without them costs the same", async () => {
+    mockEstimate.mockReset().mockResolvedValue(33)
+    expect((await ask()).body).toBe('{"estimatedCredits":33}')
+    expect(mockEstimate).toHaveBeenCalledTimes(2)
+  })
+
+  it("a run refused only without them has no such price; the one with them stands", async () => {
+    mockEstimate.mockReset().mockResolvedValueOnce(66).mockRejectedValueOnce(Object.assign(new Error("unpriced"), { name: "LlmUnpricedModelError", code: "llm_model_unpriced", modelId: "claude-opus-5.5" }))
+    const res = await ask()
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ estimatedCredits: 66 })
+  })
+
+  it("any other failure of the second price is a failure, never a price left unsaid", async () => {
+    mockEstimate.mockReset().mockResolvedValueOnce(66).mockRejectedValueOnce(new Error("the price table did not load"))
+    expect((await ask()).statusCode).toBe(500)
+  })
+
+  it("a component that asks for no picture is priced once", async () => {
+    appRow.component_metadata.inputs = []
+    expect((await ask()).body).toBe('{"estimatedCredits":66}')
+    expect(askedWith()).toEqual([new Set()])
+  })
 })
 
 describe("POST /v1/component/estimate-credits", () => {

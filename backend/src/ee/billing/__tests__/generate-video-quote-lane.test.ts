@@ -1,5 +1,11 @@
 // @test-units-by-name names Generate Video and the picture nodes it wires into it, and reads the video price rows by id
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+
+// The listing's price table from the code's own rows, never a database.
+vi.mock("../../../lib/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/config.js")>()),
+  hasCredits: () => false,
+}))
 
 import type { VideoRunStart, VideoStartGraphNode } from "@nodaro/render-rules"
 import { mergeExposedSettings, type ComponentMetadata } from "@nodaro/shared/apps"

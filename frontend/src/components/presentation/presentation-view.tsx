@@ -404,7 +404,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
   // hook), so desktop and phone cannot quote different numbers for one run. Base
   // figure; the app's monetization markup is applied below.
   const liveFigure = useLiveRunFigure(
-    { nodes, edges, inputValues, enabled: hasCredits(), mediaLengths: chosenRecordingLengths },
+    { nodes, edges, inputValues, enabled: hasCredits(), signedIn: !!user, mediaLengths: chosenRecordingLengths },
     { getCachedCredits, prefetchModelCredits, isModelUnpriced },
   )
   const dynamicEstimatedCost = liveFigure.total

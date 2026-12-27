@@ -185,7 +185,7 @@ function snakeCase(key: string): string {
 function resolveListInfo(
   data: Record<string, unknown> | undefined,
 ): { fieldKey: string; type: NormalizedInputField["type"]; description?: string } {
-  const columns = (data?.columns as unknown[] | undefined) ?? []
+  const columns: unknown[] = Array.isArray(data?.columns) ? data.columns : []
   if (columns.length > 1) {
     const names = columns
       .map((c) => (c as { name?: unknown } | null)?.name)
@@ -442,8 +442,7 @@ export function extractAppInputSchema({
       const fieldKey = info?.fieldKey ?? "value"
       const type = info?.type ?? "text"
       const description = (info as { description?: string } | undefined)?.description
-      const label =
-        (node?.data?.label as string | undefined) ?? node?.type ?? item.nodeId
+      const label = String(node?.data?.label ?? node?.type ?? item.nodeId)
       const key = uniqueKey(seen, label, item.nodeId)
       const primaryOptions = type === "select" ? selectOptionsFor(node?.type, fieldKey) : undefined
       // A node exposed whole whose input is text carries its character limit on

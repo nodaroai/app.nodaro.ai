@@ -93,6 +93,7 @@ import { previewSingleRunRefusal } from "./preview-gate";
 import { estimateWholeRun, wholeRunExecutable } from "./estimate-run-credits";
 import type { RunUnpriced } from "./run-unpriced";
 import { ugcPriceNoteKey, ugcRunCredits, ugcRunFigureNow, ugcRunParts, type UgcPriceState } from "./ugc-run-estimate";
+import { useComponentPrices } from "@/hooks/use-component-credits";
 import { runSetPriceState, useUgcRunAnswers } from "@/hooks/use-run-from-here-credits";
 import { PromptQuickEditModal } from "@/components/nodes/prompt-quick-edit-modal";
 import {
@@ -440,10 +441,12 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
   // per UGC video, the confirm and the balance check read too. The badge never
   // waits for them: until they land, or when one cannot be had or checked, it
   // shows its figure marked as an estimate. The Copilot is handed the same
-  // published figure.
+  // published figure. A Component left without a picture is priced by the
+  // server too, and the badge read again when that price lands.
   // ---------------------------------------------------------------------------
   const wholeRunNodes = useMemo(() => wholeRunExecutable(storeNodes), [storeNodes]);
   const ugcAnswers = useUgcRunAnswers(wholeRunNodes, storeNodes, storeEdges);
+  const componentPrices = useComponentPrices(wholeRunNodes, storeEdges, !isReadOnly);
   // What this install runs prices some nodes (Nodaro Video Upscale with no mode): re-price once its answer lands.
   const surfaceAvailability = useSurfaceAvailability();
   useEffect(() => {
@@ -484,7 +487,7 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
     // All costs cached — publish immediately
     setEstimateLoading(false);
     publish(first);
-  }, [storeNodes, storeEdges, wholeRunNodes, ugcAnswers, surfaceAvailability]);
+  }, [storeNodes, storeEdges, wholeRunNodes, ugcAnswers, componentPrices, surfaceAvailability]);
 
   // Only poll /v1/stats while there is local activity worth watching: a
   // workflow/single-node run in progress, store nodes still running/pending,

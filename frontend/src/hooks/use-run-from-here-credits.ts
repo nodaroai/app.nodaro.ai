@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState } from "react"
 import { hashKey, useQueries } from "@tanstack/react-query"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
+import { useComponentPrices } from "@/hooks/use-component-credits"
 import { getCachedModelCredits, prefetchModelCreditCosts } from "@/hooks/use-model-credit-cost"
 import { runModelIds } from "@/components/editor/workflow-editor/estimate-run-credits"
 import type { RunUnpriced } from "@/components/editor/workflow-editor/run-unpriced"
@@ -142,6 +143,7 @@ export function useRunSetPrice(
   }, [executable, nodes, edges, readOnly])
 
   const answers = useUgcRunAnswers(executable, nodes, edges)
+  const componentPrices = useComponentPrices(executable, edges)
 
   return useMemo(() => {
     if (!hasCredits()) return NO_PRICE
@@ -155,9 +157,10 @@ export function useRunSetPrice(
       ...(unchecked ? { unchecked } : {}),
       ...(figure.unpriced ? { unpriced: figure.unpriced } : {}),
     }
-    // `pricesLoaded` re-reads the cache once fetched prices land; `availability` once the install's answer does.
+    // `pricesLoaded` re-reads the cache once fetched prices land; `availability` once the install's answer does;
+    // `componentPrices` once the price of a component left without a picture does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [executable, nodes, edges, pricesLoaded, answers, availability])
+  }, [executable, nodes, edges, pricesLoaded, answers, componentPrices, availability])
 }
 
 /** Why a figure that never waits is not the server's checked one, or undefined when it is (or has no UGC part). */

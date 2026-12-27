@@ -202,7 +202,7 @@ export function MobileAppShell({
   // The recordings the user chose, read for their length (decided 2026-10-07).
   const chosenRecordingLengths = useChosenRecordingLengths(inputNodes, presInputValues)
   const liveFigure = useLiveRunFigure(
-    { nodes: presNodes, edges: presEdges, inputValues: presInputValues, enabled: hasCredits(), mediaLengths: chosenRecordingLengths },
+    { nodes: presNodes, edges: presEdges, inputValues: presInputValues, enabled: hasCredits(), signedIn: !!user, mediaLengths: chosenRecordingLengths },
     { getCachedCredits, prefetchModelCredits, isModelUnpriced },
   )
   const liveBaseEstimate = liveFigure.total

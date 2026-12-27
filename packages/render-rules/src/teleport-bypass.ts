@@ -137,6 +137,8 @@ export function bypassTeleports<E extends TeleportEdgeLike>(
   nodes: ReadonlyArray<{ readonly id?: string; readonly type?: string | null; readonly data?: unknown }>,
   edges: readonly E[],
 ): E[] {
+  // Asked again at every count of a node's runs: a graph without a teleport is not walked.
+  if (!nodes.some((n) => isTeleportNodeType(n.type))) return edges as E[]
   const byId = new Map(nodes.flatMap((n) => (n.id === undefined ? [] : [[n.id, n] as const])))
   const typeOf = (id: string) => byId.get(id)?.type ?? undefined
   const isCut = (id: string) => {

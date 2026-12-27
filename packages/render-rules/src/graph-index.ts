@@ -19,7 +19,8 @@ export function oncePerGraph<Item, Read extends object>(read: (items: readonly I
 
 const NO_WIRES: readonly FanOutGraphEdge[] = []
 
-const byId = oncePerGraph((nodes: readonly EstimateGraphNode[]): ReadonlyMap<string, EstimateGraphNode> => new Map(nodes.map((node) => [node.id, node] as const)))
+/** Of two nodes with one id, the first is meant. */
+const byId = oncePerGraph((nodes: readonly EstimateGraphNode[]): ReadonlyMap<string, EstimateGraphNode> => new Map(nodes.map((node) => [node.id, node] as const).reverse()))
 const byTarget = oncePerGraph((edges: readonly FanOutGraphEdge[]): ReadonlyMap<string, readonly FanOutGraphEdge[]> => {
   const wires = new Map<string, FanOutGraphEdge[]>()
   for (const edge of edges) {

@@ -41,7 +41,8 @@ import {
   telegramPostsFrom,
 } from "@nodaro/shared/social"
 import { mediaLengthSecOf, type EditPlanOutputReader, type EstimateGraphNode } from "./apply-edl-estimate"
-import { bypassTeleports } from "./teleport-bypass"
+import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
+import { bypassTeleports, isTeleportNodeType } from "./teleport-bypass"
 import { editPlanClipFanOut, heldBatchFanOut, inheritedClipFanOut, selectedFanOutCount, type FanOutGraphEdge } from "./clip-fan-out"
 import { SPLIT_MEDIA_ASSUMED_SOURCE_SEC, SPLIT_SHOTS_ASSUMED_SHOT_SEC, splitMediaPartCount, splitMediaParts } from "./split-media-parts"
 import { runWireLengthSec } from "./utility-wire-length"
@@ -140,7 +141,7 @@ function splitMediaFanOut(
   const selector = edgeDataOf(edge) as SelectorFields | undefined
   const held = splitMediaParts({ videoUrls: data.generatedVideoUrls, audioUrls: data.generatedAudioUrls }, edge.sourceHandle)
   if (!rerunIds.has(source.id) && held.length > 0) return keptOrOne(held.length, selector)
-  const inputs = edges.filter((e) => e.target === source.id)
+  const inputs = wiresInto(edges)(source.id)
   const pip = edge.sourceHandle === "audio" || edge.sourceHandle === "audio-out" ? "audio"
     : edge.sourceHandle === "video" || edge.sourceHandle === "video-out" ? "video"
     : undefined
@@ -303,7 +304,7 @@ function eachWireCarriesNothing(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
 ): boolean {
-  const source = nodes.find((n) => n.id === edge.source)
+  const source = nodesOf(nodes)(edge.source)
   if (!source || edgeMode(edge, source) !== "each") return false
   const producer = producerOf(source.type)
   if (producer) return producer(dataOf(source), rerunIds.has(source.id), edgeDataOf(edge) as SelectorFields | undefined, planOutputOf) === 0
@@ -327,8 +328,9 @@ function runsBehind(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
 ): RunsBehind {
-  const behind = ({ id }: EstimateGraphNode) => edges.filter((e) => e.target === id).flatMap((e) => {
-    const source = nodes.find((n) => n.id === e.source)
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const behind = ({ id }: EstimateGraphNode) => into(id).flatMap((e) => {
+    const source = nodeOf(e.source)
     return source && UNIT_LIST_OUTPUTS.some((r) => r.type === source.type) ? [{ source, behindIsCounted: false }] : []
   })
   const counted = new Map<string, number>()
@@ -368,7 +370,8 @@ function eachWireRuns(
   planOutputOf: EditPlanOutputReader,
   runs: RunsBehind,
 ): number {
-  const incoming = edges.filter((e) => e.target === node.id)
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const incoming = into(node.id)
   // A wire that carries nothing (an Edit Plan whose review or selection keeps
   // no clip) means the node does not run, whatever another wire lists. Checked
   // over every wire BEFORE any count, so the answer never depends on the order
@@ -381,7 +384,7 @@ function eachWireRuns(
     // run a fan-in node once on ANY wire (`isFanInNodeType`); counting its other Each wires here
     // over-quotes it, the safe side.
     if (isFanInEdge(node.type, edge.targetHandle)) continue
-    const source = nodes.find((n) => n.id === edge.source)
+    const source = nodeOf(edge.source)
     if (!source) continue
     const mode = edgeMode(edge, source)
     if (mode !== "each") continue
@@ -414,9 +417,8 @@ function eachWireRuns(
 
     // Transitive: a Text node fed by a List on an Each wire.
     if (source.type === "text-prompt") {
-      for (const upEdge of edges) {
-        if (upEdge.target !== source.id) continue
-        const list = nodes.find((n) => n.id === upEdge.source)
+      for (const upEdge of into(source.id)) {
+        const list = nodeOf(upEdge.source)
         if (!list || !FAN_OUT_EACH_TYPES.has(list.type ?? "")) continue
         if (((edgeDataOf(upEdge)?.outputMode as string | undefined) ?? "each") !== "each") continue
         if (list.type !== "list") continue
@@ -437,6 +439,8 @@ function eachWireRuns(
   return 1
 }
 
+const teleportsOf = oncePerGraph((nodes: readonly EstimateGraphNode[]) => nodes.filter((n) => isTeleportNodeType(n.type)))
+
 /**
  * How many times `node` runs: {@link baseFanOut} times its Repeat count — for
  * a type the run repeats (`REPEATABLE_NODE_TYPES`, what both engines'
@@ -455,7 +459,8 @@ export function nodeFanOut(
 ): number {
   // A Teleport pair passes on exactly what entered it — counted as the run
   // fans out through it (both engines read the bypassed graph).
-  return baseFanOut(node, nodes, bypassTeleports(nodes, edges), rerunIds, planOutputOf) * nodeRepeats(node.type, dataOf(node))
+  const carried = teleportsOf(nodes).length > 0 ? bypassTeleports(nodes, edges) : edges
+  return baseFanOut(node, nodes, carried, rerunIds, planOutputOf) * nodeRepeats(node.type, dataOf(node))
 }
 
 /**
@@ -475,7 +480,7 @@ export function fanInClipCount(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
 ): number {
-  const source = nodes.find((n) => n.id === edge.source)
+  const source = nodesOf(nodes)(edge.source)
   if (!source || edgeMode(edge, source) !== "all") return 1
   const runs = nodeFanOut(source, nodes, edges, rerunIds, planOutputOf)
   // The items the source itself hands on: what it would fan a consumer out to on an Each wire.

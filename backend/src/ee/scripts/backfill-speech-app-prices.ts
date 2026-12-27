@@ -53,6 +53,8 @@ import { resolve } from "node:path"
 import { supabase } from "../../lib/supabase.js"
 import { hasCredits, speechLengthPricingEnabled } from "../../lib/config.js"
 import { resolveCanvasResultIds } from "../../lib/canvas-result-ids.js"
+import { componentListInputIds, componentPictureInputIds, componentTextInputIds } from "../../lib/component-picture-inputs.js"
+import type { ComponentMetadata } from "@nodaro/shared/apps"
 import { exposedListNodeIds, exposedMediaNodeIds, exposedTextCaps } from "../../lib/exposed-text-caps.js"
 import { appListingPrice, type AppListingSplit } from "../../lib/app-listing-price.js"
 import { SPEECH_NODE_TYPES, speechEstimate, upstreamSpeechText } from "../../lib/speech-estimate.js"
@@ -71,6 +73,7 @@ export interface AppRow {
   readonly id: string
   readonly slug: string
   readonly publish_type: string
+  readonly component_metadata?: ComponentMetadata | null
   readonly creator_id: string
   readonly snapshot_nodes: unknown
   readonly snapshot_edges: unknown
@@ -213,7 +216,7 @@ async function readAll<T>(table: string, columns: string, filter?: (q: ReturnTyp
 }
 
 async function recomputeListing(
-  row: { creator_id: string; snapshot_nodes: unknown; snapshot_edges: unknown; snapshot_settings: unknown },
+  row: { creator_id: string; snapshot_nodes: unknown; snapshot_edges: unknown; snapshot_settings: unknown; component_metadata?: ComponentMetadata | null },
   publishType: ListingPublishType,
 ): Promise<{ split: AppListingSplit; caps: Readonly<Record<string, number | null>>; nodes: GraphNode[] }> {
   const settings = (row.snapshot_settings ?? {}) as Record<string, unknown>
@@ -225,7 +228,8 @@ async function recomputeListing(
     publishType,
     speechTextCaps: caps,
     replaceableMediaNodeIds: exposedMediaNodeIds(settings, nodes),
-    exposedListNodeIds: exposedListNodeIds(settings, nodes),
+    exposedListNodeIds: publishType === "component" ? componentListInputIds(row.component_metadata, nodes) : exposedListNodeIds(settings, nodes),
+    ...(publishType === "component" ? { pictureInputNodeIds: componentPictureInputIds(row.component_metadata), textInputNodeIds: componentTextInputIds(row.component_metadata) } : {}),
     // As a republish prices it: a general user's run (decided 2026-10-20).
     ...usecaseViewerForEveryone(nodes),
   })
@@ -260,7 +264,7 @@ export async function runBackfill(opts: BackfillOptions): Promise<{ ok: boolean;
   const lines: CandidateLine[] = []
   const appRows = await readAll<AppRow>(
     "published_apps",
-    "id, slug, publish_type, creator_id, snapshot_nodes, snapshot_edges, snapshot_settings, base_estimated_credits, estimated_credits, monetization_enabled, monetization_flat_fee, monetization_percent",
+    "id, slug, publish_type, component_metadata, creator_id, snapshot_nodes, snapshot_edges, snapshot_settings, base_estimated_credits, estimated_credits, monetization_enabled, monetization_flat_fee, monetization_percent",
     (q) => (q as { is: (c: string, v: null) => unknown }).is("deleted_at", null),
   )
   for (const row of selectCandidates(appRows)) {

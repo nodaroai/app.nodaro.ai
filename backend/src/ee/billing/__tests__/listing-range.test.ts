@@ -85,6 +85,20 @@ describe("estimateWorkflowListingRange", () => {
     expect(r.floor.preview).toBeLessThan(r.ceiling.preview)
   })
 
+  it("a field left as saved takes no room from the values the app offers: a longer clip that only the smaller size renders is found", async () => {
+    // Ten seconds at 768P cost more than 1080P, which renders six whatever is asked. 2 x 2 x 4 x 4 x 4 offered values are the most priced one by one; each shape may also be left unset.
+    const clip = (data: Record<string, unknown> = {}): EstimateNode => ({ id: "v", type: "generate-video", data: { prompt: "a fox", provider: "hailuo-2.3-pro", resolution: "768P", duration: 6, ...data } })
+    const image = (id: string): EstimateNode => ({ id, type: "generate-image", data: { prompt: "a fox", provider: "nano-banana" } })
+    const graph = (data?: Record<string, unknown>) => [{ id: "pic", type: "upload-image", data: { url: "https://cdn.example/picture.png" } }, clip(data), image("a"), image("b"), image("c")]
+    const wires = [{ source: "pic", target: "v", sourceHandle: "image", targetHandle: "startFrame" }]
+    const app = { publishType: "app", replaceableMediaNodeIds: new Set<string>() } as const
+    const cost = async (data: Record<string, unknown>) => (await estimateWorkflowListingCredits(graph(data), wires, app)).preview
+    expect(await cost({ duration: 10 })).toBeGreaterThan(await cost({ resolution: "1080P", duration: 10 }))
+    const shapes = ["1:1", "16:9", "9:16", "4:3"]
+    const offered = [field("v", "resolution", ["768P", "1080P"]), field("v", "duration", [6, 10]), ...["a", "b", "c"].map((id) => field(id, "aspectRatio", shapes))]
+    expect((await estimateWorkflowListingRange(graph(), wires, { ...app, snapshotSettings: settings(offered) })).ceiling.preview).toBe(await cost({ duration: 10 }))
+  })
+
   it("a toggle is priced both ways", async () => {
     const t2v: EstimateNode = { id: "t", type: "text-to-video", data: { provider: "kling-3.0", duration: 5, sound: false, generateAudio: false } }
     const r = await range([t2v], [field("t", "generateAudio")])

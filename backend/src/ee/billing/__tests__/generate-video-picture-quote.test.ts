@@ -7,7 +7,13 @@
  * builder, and holds the estimate to what that run is charged. The other
  * models, inputs and node types: generate-video-quote-lane.test.ts.
  */
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
+
+// The listing's price table from the code's own rows, never a database.
+vi.mock("../../../lib/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/config.js")>()),
+  hasCredits: () => false,
+}))
 
 import { bypassTeleports } from "@nodaro/render-rules"
 import { computeGatedIds, isSkipNode, isSourceNode } from "../../../services/workflow-engine/execution-graph.js"
