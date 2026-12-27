@@ -307,6 +307,8 @@ export interface MeasuredWireReadOptions {
    * when it is a parameter node whose saved value is the creator's sample.
    */
   readonly openSourceIds?: ReadonlySet<string>
+  /** The lengths earlier reads of this same graph with these same options found: a caller that prices many steps hands on one map, and a long chain is walked once. */
+  readonly lengthsRead?: Map<string, number | undefined>
   /**
    * The length of a node the caller can read and the walk cannot plan — the
    * app listing's reading of a generated voice from its script (Text to
@@ -472,11 +474,20 @@ export function measuredWireLengthSec(
   rerunIds: ReadonlySet<string>,
   options: MeasuredWireLengthOptions,
 ): number | undefined {
+  // Each node once, however many wires lead to it. One still being read is unknown: a cycle stops there.
+  const read = options.lengthsRead ?? new Map<string, number | undefined>()
   const edges = bypassTeleports(nodes, drawnEdges)
   const running = runningNodeIdsOf(nodes, rerunIds)
-  const walk = (id: string | undefined, seen: ReadonlySet<string>): number | undefined => {
+  const walk = (id: string | undefined): number | undefined => {
     const resolved = resolveGraphOrigin(nodes.find((n) => n.id === id), nodes, edges)
-    if (!resolved || seen.has(resolved.id)) return undefined
+    if (!resolved) return undefined
+    if (!read.has(resolved.id)) {
+      read.set(resolved.id, undefined)
+      read.set(resolved.id, lengthOf(resolved))
+    }
+    return read.get(resolved.id)
+  }
+  const lengthOf = (resolved: EstimateGraphNode): number | undefined => {
     if (isRenderNodeType(resolved.type)) {
       // Known: a render that does not run again hands on its cut, and the length recorded with it — its EDL's
       // length, not a measurement. A render's file measures at or past its cut, so a refusal read on the record
@@ -506,16 +517,15 @@ export function measuredWireLengthSec(
     }
     // Only the graph's known lengths: anything below is planned or estimated.
     if (options.knownOnly) return undefined
-    const walked = new Set(seen).add(resolved.id)
     const origin = withWiredSettings(resolved, nodes, edges)
     const known = options.knownLengthSec?.(origin)
     if (known !== undefined) return known
-    const planned = plannedVideoLengthSec(origin, (source) => walk(source, walked), nodes, edges, options)
+    const planned = plannedVideoLengthSec(origin, walk, nodes, edges, options)
     if (planned !== undefined || !options.voiceTakeAsMinimum || !GENERATED_VOICE_NODE_TYPES.has(origin.type ?? "")) return planned
     // A generated voice made again in this run: the take it holds, a minimum (see the option).
     return positiveSec(activeTake(origin.data)?.duration) ?? mediaLengthSecOf(origin.data as Record<string, unknown> | undefined)
   }
-  return walk(sourceId, new Set())
+  return walk(sourceId)
 }
 
 /**

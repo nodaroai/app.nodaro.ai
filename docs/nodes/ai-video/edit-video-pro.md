@@ -77,6 +77,8 @@ credits ≈ 110 + refRate(resolution) × (bridgeSeconds + referenceSeconds)   (o
 
 The resolution tier is derived from the **source** video, never requested directly — the server reads the source's actual dimensions when reserving credits (see [Providers](#providers)). If that read fails for any reason, the reservation worst-cases at the top tier the selected provider supports, so the reservation can only ever be too high, never too low — any difference between a worst-case reservation and the real cost is refunded once the run completes. When the read succeeds, which is the common case, the reservation already matches the final charge exactly.
 
+A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed price of a published app or template) prices the node by the same formula and reads the source the same way. A source that is not there yet, because another node makes it in the same run or the app's user brings it, is estimated at that worst case.
+
 ### Worked examples (720p, `seedance-2`)
 
 | Scenario | Span | Source length | Bridge length | Segments | Reserved credits |

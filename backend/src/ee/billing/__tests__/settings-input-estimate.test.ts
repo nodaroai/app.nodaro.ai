@@ -4,7 +4,14 @@
  * price the wired values too — an estimate below the reservation lets a run
  * start on a balance that cannot pay for it.
  */
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
+
+// The run's own entry point prices from the code's rows here, never a database.
+vi.mock("../../../lib/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/config.js")>()),
+  hasCredits: () => false,
+}))
+
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { CreditsService, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../credits.js"
 
@@ -35,6 +42,30 @@ describe("workflow estimate — Settings input", () => {
     const quoted = CreditsService.estimateWorkflowBaseCredits([video, length, veo], wired)
     expect(quoted).toBe(CreditsService.estimateWorkflowBaseCredits([asRun], []))
     expect(quoted).not.toBe(CreditsService.estimateWorkflowBaseCredits([video], []))
+  })
+
+  it("prices a model that comes through a Teleport pair, or is mapped onto the node, as one on a wire", async () => {
+    const saved: EstimateNode = { ...video, data: { ...video.data, duration: 8 } }
+    const pair: EstimateNode[] = [{ id: "send", type: "teleport-send", data: {} }, { id: "receive", type: "teleport-receive", data: {} }]
+    const throughPair = [
+      { source: "veo", target: "send", targetHandle: "in" },
+      { source: "send", target: "receive", targetHandle: "in", data: { teleporter: true } },
+      { source: "receive", target: "v", targetHandle: "settings" },
+    ] as EstimateEdge[]
+    const mapped: EstimateNode = { ...saved, data: { ...saved.data, fieldMappings: { provider: { sourceNodeId: "veo" } } } }
+    const right = await CreditsService.estimateWorkflowCredits([asRun], [])
+    expect(await CreditsService.estimateWorkflowCredits([saved, veo, ...pair], throughPair)).toBe(right)
+    expect(await CreditsService.estimateWorkflowCredits([mapped, veo], [])).toBe(right)
+    expect(right).not.toBe(await CreditsService.estimateWorkflowCredits([saved], []))
+  })
+
+  it("an image node of three models makes one run on a wired one, and three on one mapped onto its model", () => {
+    const image: EstimateNode = { id: "v", type: "generate-image", data: { label: "Image", prompt: "a fox", provider: "nano-banana", providers: ["nano-banana", "seedream", "gpt-image"] } }
+    const banana: EstimateNode = { id: "model", type: "provider", data: { label: "Provider", provider: "nano-banana-pro" } }
+    const one = CreditsService.estimateWorkflowBaseCredits([{ ...image, data: { ...image.data, provider: "nano-banana-pro", providers: undefined } }], [])
+    expect(CreditsService.estimateWorkflowBaseCredits([image, banana], [{ source: "model", target: "v", targetHandle: "settings" }])).toBe(one)
+    const mapped: EstimateNode = { ...image, data: { ...image.data, fieldMappings: { provider: { sourceNodeId: "model" } } } }
+    expect(CreditsService.estimateWorkflowBaseCredits([mapped, banana], [])).toBe(3 * one)
   })
 
   it("prices a node as stored when the caller has no edges", () => {

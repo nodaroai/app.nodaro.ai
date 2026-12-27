@@ -1,0 +1,34 @@
+/**
+ * Which run a price is for. Every price and default size the editor shows is
+ * asked with the ids of the nodes its run executes (`rerunIds`), and the set
+ * says which engine runs them too: a node's own Run is the browser's, every
+ * other run the server's, and the two read a few wires another way
+ * (`RunEngineReading`, `@nodaro/render-rules`). Whoever prices the run says
+ * which it is. The number of its nodes does not: a toolbar's run may have one
+ * node to execute as well.
+ */
+import type { WorkflowNode } from "@/types/nodes"
+
+export type RunEngine = "browser" | "server"
+
+/** The ids of a run the browser makes. */
+class BrowserRunIds extends Set<string> {}
+
+/** No upstream node re-runs: a single-node estimate (a node's pill, its Run button). */
+export const NO_RERUNS: ReadonlySet<string> = new BrowserRunIds()
+
+/** The ids of the nodes a run executes, made by `engine`. */
+export function runIdsOf(executable: readonly WorkflowNode[], engine: RunEngine): ReadonlySet<string> {
+  const ids = executable.map((node) => node.id)
+  return engine === "browser" ? new BrowserRunIds(ids) : new Set(ids)
+}
+
+/** Whether the browser makes this run. With no ids it is a node's own price: of its own Run. */
+export const runsInBrowser = (rerunIds: ReadonlySet<string>): boolean => rerunIds.size === 0 || rerunIds instanceof BrowserRunIds
+
+/**
+ * Set to true on a node of a PRICED VIEW of an app's graph, never stored or
+ * sent: an input still empty, which the app's page waits for before it lets
+ * the run start. The run will have it, so it is priced as filled.
+ */
+export const RUN_WAITS_FOR_INPUT = "__runWaitsForInput"

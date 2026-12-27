@@ -489,11 +489,16 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(videoQueue.add).not.toHaveBeenCalled()
   })
 
-  it("HappyWan Prime HDR at 4K reserves more than SDR at 4K (its add-on line)", async () => {
-    const sdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k" })
+  it.each([
+    ["happywan-prime", "4k"],
+    ["kling-4", "1080p"],
+    ["kling-4", "4k"],
+  ])("%s HDR at %s reserves more than SDR (its add-on line), and is quoted at it", async (provider, resolution) => {
+    const sdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider, duration: 5, resolution })
     reserveSpy.mockClear()
-    const hdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k", dynamicRange: "hdr" })
+    const hdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider, duration: 5, resolution, dynamicRange: "hdr" })
     expect(hdr.reserved).toBeGreaterThan(sdr.reserved)
+    expect(hdr.quote.reserve).toBe(hdr.reserved)
   })
 
   // `grok` is Grok Imagine's text-to-video id; /v1/generate-video runs it as

@@ -36,7 +36,8 @@ import {
 } from "./types";
 import { connectionJustLost, jobGoneMessage, shouldStopPolling } from "./poll-connection";
 import { estimateRunCreditLines, sumRunCreditLines } from "./estimate-run-credits";
-import { runCreditsWithUgc, ugcPriceNoteKey, ugcRunFigureNow, ugcRunParts, type UgcRunPriced } from "./ugc-run-estimate";
+import type { RunEngine } from "./priced-run";
+import { componentPricesIn, runCreditsWithUgc, ugcPriceNoteKey, ugcRunFigureNow, ugcRunParts, type UgcRunPriced } from "./ugc-run-estimate";
 import { creditUnits } from "@/lib/credit-units";
 import { continuationConfirmDetail, renderConfirmDetail } from "./render-confirm-detail";
 import { groupCreditSubtotals, macroGroupOf } from "./macro-credit-groups";
@@ -73,6 +74,7 @@ import { usecaseRefusalOnCanvas } from "./use-case-refusal";
 import { offerPartWalletStepOnce, offerWalletStepOnce } from "./wallet-offer-once";
 import { listWalletRefusalsOfStamps, listWalletRefusalsPatch, partWalletOfferRefusal } from "@/lib/list-wallet-refusals";
 import { collapseExpandedClones } from "./execution-graph";
+import { runGraph } from "./run-graph";
 import { shouldAbandonNode } from "./abandon-guard";
 import { getListFanOutForNode } from "./node-input-resolver";
 import { executeNode, rejectAllManualEdits } from "./execute-node";
@@ -377,9 +379,9 @@ export function isContinuationTrigger(trigger: RunConfirmInfo["trigger"]): trigg
 
 /**
  * Run-confirmation gate. Returns true to proceed, false to abort. It writes
- * nothing, so callers confirm BEFORE any mutation; a run set holding UGC nodes
- * waits here (5 s at most) for the server's figure, before the caller marks
- * anything pending. Execute-All (`alwaysConfirm`) confirms regardless of cost;
+ * nothing, so callers confirm BEFORE any mutation; a run set holding UGC nodes,
+ * or a component left without a picture, waits here (5 s at most) for the
+ * server's figure, before the caller marks anything pending. Execute-All (`alwaysConfirm`) confirms regardless of cost;
  * other triggers confirm only when the estimate exceeds RUN_CONFIRM_CREDITS.
  * `skip` bypasses (e.g. "Run instead", which already confirmed via its discard
  * dialog), and so does a missing `confirmRun` provider or nothing executable —
@@ -510,9 +512,10 @@ export async function confirmRunOrAbort(
   // Asked even when the editor expects nothing to run: the server decides.
   if (isContinuationTrigger(trigger)) {
     const pricesUgc = hasCredits() && executable.length > 0 && ugcRunParts(executable, allNodes, edges) !== null;
-    const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     const priced = pricesUgc ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits) : null;
+    if (!priced && hasCredits()) await componentPricesIn(executable, edges);
     if (!alive()) return false;
+    const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     if (priced) opts?.onPriced?.(priced);
     const shares = priced?.nodeCredits;
     const detail = continuationConfirmDetail(
@@ -541,9 +544,10 @@ export async function confirmRunOrAbort(
   // holding UGC nodes gives each of them its share of the server's figure, so
   // the lines still add up to the one figure the run is priced at.
   if (renderId && (trigger === "render-final" || trigger === "update-preview")) {
-    const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     const priced = pricesUgc ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits) : null;
+    if (!priced && hasCredits()) await componentPricesIn(executable, edges);
     if (!alive()) return false;
+    const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     if (priced) opts?.onPriced?.(priced);
     const shares = priced?.nodeCredits;
     const lines = shares ? own.map((l) => (shares.has(l.nodeId) ? { ...l, credits: shares.get(l.nodeId)! } : l)) : own;
@@ -559,7 +563,9 @@ export async function confirmRunOrAbort(
     const detail = renderConfirmDetail(renderId, trigger, executable, lines, allNodes, edges);
     return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...detail, ...priceFields(priced, notes) })) && alive();
   }
-  const priced = hasCredits() ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits) : null;
+  // The browser makes a node's own Run, the server every other: each is priced for the runs its engine makes.
+  const engine = trigger === "single" ? "browser" : "server";
+  const priced = hasCredits() ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits, engine) : null;
   if (!alive()) return false;
   if (priced && pricesUgc) opts?.onPriced?.(priced);
   const estimatedCredits = priced?.credits ?? null;
@@ -582,7 +588,7 @@ export async function confirmRunOrAbort(
   // total in every confirm (R8, decided 2026-10-12). The sum is a fold of the
   // very lines `estimateRunCredits` adds up, so it cannot disagree with the total.
   const groups = estimatedCredits !== null && executable.some((n) => macroGroupOf(n, allNodes))
-    ? groupCreditSubtotals(estimateRunCreditLines(executable, allNodes, edges, getCachedCredits), allNodes)
+    ? groupCreditSubtotals(estimateRunCreditLines(executable, allNodes, edges, getCachedCredits, engine), allNodes)
         .map((g) => ({ id: g.groupId, label: g.label, credits: g.credits }))
     : [];
   return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...priceFields(priced, notes), ...(groups.length > 0 ? { groups } : {}) })) && alive();
@@ -790,9 +796,10 @@ function gateFigure(
   executable: WorkflowNode[],
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
+  engine: RunEngine | undefined,
 ): UgcRunPriced | null {
   if (!confirmed?.unchecked) return confirmed;
-  const now = ugcRunFigureNow(executable, nodes, edges, getCachedCredits);
+  const now = ugcRunFigureNow(executable, nodes, edges, getCachedCredits, engine);
   if (now.figure.estimate !== "server") return confirmed;
   return { ...confirmed, credits: now.figure.credits, hold: now.figure.hold };
 }
@@ -805,6 +812,8 @@ export interface BalanceCheckRun {
   readonly executable: WorkflowNode[];
   readonly nodes: WorkflowNode[];
   readonly edges: WorkflowEdge[];
+  /** Who makes the run: "browser" for a node's own ▶, else the server. */
+  readonly engine?: RunEngine;
 }
 
 /**
@@ -875,7 +884,7 @@ export async function checkRunBalance(ctx: ExecutionContext, run: BalanceCheckRu
     // figure its confirmation priced — or the server's answer, when that
     // landed after the confirmation priced without it (gateFigure). A run
     // with no UGC part is priced here. One graph: the nodes and the wires the run was read on.
-    const priced = gateFigure(run.confirmed, run.executable, run.nodes, run.edges) ?? (await runCreditsWithUgc(run.executable, run.nodes, run.edges, getCachedCredits));
+    const priced = gateFigure(run.confirmed, run.executable, run.nodes, run.edges, run.engine) ?? (await runCreditsWithUgc(run.executable, run.nodes, run.edges, getCachedCredits, run.engine));
     if (spendable >= priced.hold) return true;
     ctx.setInsufficientCreditsData({
       required: priced.hold,
@@ -976,7 +985,7 @@ export async function handleRunSingleNode(
       // Run's own check, on the graph it was clicked on, before anything is
       // marked or fetched: a refusal resolves as not started and frees the
       // node's ▶. Any other run starts as it always did.
-      if (confirmed && (!(await checkRunBalance(ctx, { confirmed, executable: [asked], nodes: st.nodes, edges: st.edges })) || !alive())) return false;
+      if (confirmed && (!(await checkRunBalance(ctx, { confirmed, executable: [asked], nodes: st.nodes, edges: st.edges, engine: "browser" })) || !alive())) return false;
       // A linked video upstream that was never fetched is fetched now — the node
       // would otherwise be handed a web page instead of a video file.
       if (!(await ensureVideoLinksBeforeRun([nodeId], setIsRunning)) || !alive()) return false;
@@ -1035,15 +1044,14 @@ export async function handleRunSingleNode(
     return true;
   }
 
-  const { nodes: currentNodes, edges: currentEdges } =
-    useWorkflowStore.getState();
+  const { nodes: currentNodes, edges: currentEdges } = runGraph();
   // The plan pins every iteration to the ROW it reads and carries the handle
   // the driving list is wired to (see @nodaro/shared fan-out-rows).
   const expanded = planFanOut(
     getListFanOutForNode(node, currentNodes, currentEdges),
     node.type ?? "",
     // Planned on the node as it runs: a Provider wired into its Settings
-    // input makes a several-model image run one model.
+    // input, also through a Teleport pair, makes a several-model image run one model.
     withWiredSettings(node, currentNodes, currentEdges).data as Record<string, unknown>,
   );
 

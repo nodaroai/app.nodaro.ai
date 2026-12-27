@@ -1,3 +1,4 @@
+// @test-units-by-name it looks up only the video models' price rows, by id, never a node unit
 /**
  * A run priced by the second (a reference clip's seconds with the output's, a
  * stitched run's segments, a replaced span) costs its model's rate × its
@@ -20,9 +21,8 @@ import {
 } from "@nodaro/shared/models"
 import { gvpOfferedResolutions, videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
-import { computeEditVideoProPricing } from "../edit-video-pro-credits.js"
-import { computeGenerateVideoProPricing } from "../generate-video-pro-credits.js"
 import { minimaxH3BaseCredits } from "../minimax-h3-credits.js"
+import { computeEditVideoProPricing, computeGenerateVideoProPricing } from "../video-pro-run-pricing.js"
 import { seedance2RefVideoBaseCredits } from "../seedance2-ref-video-credits.js"
 
 /** What the models with a rate row cost a second, with nothing rounded. */

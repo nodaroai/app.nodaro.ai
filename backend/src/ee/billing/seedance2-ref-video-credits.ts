@@ -48,35 +48,36 @@ const staticRowBase: RefVideoRowBase = (identifier) => STATIC_CREDIT_COSTS[ident
  * prices; `getModelCreditBaseCost`, which falls back to the code's table), so
  * a reference-video run priced on its model's own ladder (Wan 3.0) is priced
  * from the same source as the same model's run without one. `price` is pure:
- * a first pass with the code's rows names the rows it reads, they are read
- * once, and the second pass prices with them. A model whose reference-video
- * price reads no row through `rowBase` (every other one today) is priced
- * exactly as before, with no read.
+ * each pass names the rows it reads, a row not yet read answering with the
+ * code's, they are read together, and it prices again until a pass reads
+ * nothing new. A price that reads no row through `rowBase` is priced exactly
+ * as before, with no read.
  */
 export async function pricedWithStoredRows<T>(price: (rowBase: RefVideoRowBase) => T): Promise<T> {
-  const read = new Set<string>()
-  const reader: RefVideoRowBase = (identifier) => {
-    read.add(identifier)
-    return staticRowBase(identifier)
-  }
-  let first: { value: T } | undefined
-  try {
-    first = { value: price(reader) }
-  } catch (err) {
-    // A row the code's table lacks may still be stored; the second pass decides.
-    if (!(err instanceof PriceNotConfiguredError) || read.size === 0) throw err
-  }
-  // Nothing read through `rowBase`: that pass is the price, exactly as before.
-  if (read.size === 0) return first!.value
-  const stored = new Map<string, number | undefined>(await Promise.all([...read].map(async (identifier) => {
-    try {
-      return [identifier, (await getModelCreditBaseCost(identifier)).creditCost] as const
-    } catch (err) {
-      if (err instanceof PriceNotConfiguredError) return [identifier, undefined] as const
-      throw err
+  const stored = new Map<string, number | undefined>()
+  for (;;) {
+    const unread = new Set<string>()
+    const reader: RefVideoRowBase = (identifier) => {
+      if (stored.has(identifier)) return stored.get(identifier)
+      unread.add(identifier)
+      return staticRowBase(identifier)
     }
-  })))
-  return price((identifier) => (stored.has(identifier) ? stored.get(identifier) : staticRowBase(identifier)))
+    try {
+      const priced = price(reader)
+      if (unread.size === 0) return priced
+    } catch (err) {
+      // A row the code's table lacks may still be stored; the next pass decides.
+      if (!(err instanceof PriceNotConfiguredError) || unread.size === 0) throw err
+    }
+    await Promise.all([...unread].map(async (identifier) => {
+      try {
+        stored.set(identifier, (await getModelCreditBaseCost(identifier)).creditCost)
+      } catch (err) {
+        if (!(err instanceof PriceNotConfiguredError)) throw err
+        stored.set(identifier, undefined)
+      }
+    }))
+  }
 }
 
 /**

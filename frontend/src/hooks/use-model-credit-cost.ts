@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { getModelCreditCost, fetchBatchModelCreditCosts, estimateSeedanceHdCredits, estimateSeedanceRefCredits } from "@/lib/api"
+import { getModelCreditCost, fetchBatchModelCreditCosts, estimateSeedanceHdCredits, estimateSeedanceRefCredits, estimateVideoProCredits } from "@/lib/api"
 import { isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { isSeedanceHdDraftKey, isSeedanceHdQuoteKey, parseSeedanceHdDraftKey, parseSeedanceHdQuoteKey, seedanceHdQuoteKeySize } from "@/lib/seedance-hd-quote-key"
+import { isVideoProQuoteKey, parseVideoProQuoteKey } from "@/lib/video-pro-quote"
 import type { SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { hasCredits } from "@/lib/edition"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
@@ -89,9 +90,9 @@ export function forgetEstimateModels(): void {
   forgetLlmPricingMode()
 }
 
-/** The one query both readers below share, so a price either of them fetched
- *  is already cached for the other. */
-function modelCreditCostQuery(model: string) {
+/** The one query every reader of a price shares, so a price any of them fetched
+ *  is already cached for the others. */
+export function modelCreditCostQuery(model: string) {
   return {
     queryKey: queryKeys.credits.modelCost(model),
     queryFn: async () => {
@@ -169,8 +170,26 @@ export function seedanceHdDraftQuery(draftTaskId: string, size?: SeedanceDraftFi
   }
 }
 
-/** A quote key priced by its own endpoint, never by the model-cost batch. */
-const isQuoteKey = (key: string): boolean => isSeedanceRefQuoteKey(key) || isSeedanceHdQuoteKey(key) || isSeedanceHdDraftKey(key)
+/**
+ * The one query a Generate Video Pro run's price is fetched through
+ * (`lib/video-pro-quote.ts`): by the node's own Run button and by the run
+ * estimate's prefetch alike, so a node that is not drawn is priced too.
+ */
+export function videoProQuoteQuery(quoteKey: string) {
+  return {
+    queryKey: queryKeys.credits.videoPro(quoteKey),
+    queryFn: async () => {
+      const request = parseVideoProQuoteKey(quoteKey)
+      if (!request) throw new Error("not a Generate Video Pro quote key")
+      return estimateVideoProCredits(request)
+    },
+    // Routing and prices can change while a node keeps its settings.
+    staleTime: 30_000,
+  }
+}
+
+/** A quote key priced by its own endpoint, for a signed-in person, never by the model-cost batch. */
+export const isQuoteKey = (key: string): boolean => isSeedanceRefQuoteKey(key) || isSeedanceHdQuoteKey(key) || isSeedanceHdDraftKey(key) || isVideoProQuoteKey(key)
 
 /** The machine-readable code an API refusal carries, when it carries one. */
 const refusalCode = (err: unknown): string | undefined => {
@@ -298,6 +317,8 @@ export function getCachedModelCredits(model: string): number | undefined {
   // A reference-video quote key: what that run reserves (or, with a clip not
   // produced yet, the most it can) — `seedance-ref-quote-key.ts`.
   if (isSeedanceRefQuoteKey(model)) return queryClient.getQueryData<SeedanceRefQuote>(queryKeys.credits.seedanceRef(model))?.credits
+  // A Generate Video Pro run: the server's price of the whole video.
+  if (isVideoProQuoteKey(model)) return queryClient.getQueryData<{ credits: number }>(queryKeys.credits.videoPro(model))?.credits
   // A Seedance 2.5 HD finalize of a draft not made yet: the server's price of it.
   if (isSeedanceHdQuoteKey(model)) return queryClient.getQueryData<number>(queryKeys.credits.seedanceHdPlan(model))
   // …and of a draft that exists: its exact price at its size, the pill's own answer.
@@ -314,12 +335,14 @@ export function getCachedModelCredits(model: string): number | undefined {
 export async function prefetchModelCreditCosts(models: readonly string[]): Promise<void> {
   if (!hasCredits() || models.length === 0) return
   // Reference-video quote keys go to their own endpoint (the server probes the
-  // clips); one it refuses (a clip the run would refuse too) is not asked again.
+  // clips), a Pro video's to its own; one the server refuses (a clip or a
+  // setting the run would refuse too) is not asked again.
   // A failure that says nothing about the request (a rate limit, a server or
   // network failure) is asked again on the first estimate after its back-off.
   // A key that failed for a moment is left alone until its back-off has passed (`QUOTE_RETRY_BACKOFF_MS`).
   const askable = (m: string) => getCachedModelCredits(m) === undefined && !unpricedModelIds.has(m) && !quoteBackingOff(m)
   const quotes = models.filter((m) => isSeedanceRefQuoteKey(m) && askable(m))
+  const proQuotes = models.filter((m) => isVideoProQuoteKey(m) && askable(m))
   // So do Seedance 2.5 HD keys: a finalize of a draft not made yet, or of one
   // that exists. Only a lasting refusal is remembered (`HD_*_LASTING_REFUSALS`).
   const hdQuotes = models.filter((m) => isSeedanceHdQuoteKey(m) && askable(m))
@@ -329,6 +352,8 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
     if (isTransientQuoteFailure(err)) quoteRetryAt.set(key, Date.now() + QUOTE_RETRY_BACKOFF_MS)
     else if (lasting(err)) rememberUnpricedModels([key])
   }
+  // A sign-in that lapsed refuses every request, and says nothing about this one.
+  const refusesRequest = (err: unknown) => refusalCode(err) !== "unauthorized"
   const lastingCode = (codes: ReadonlySet<string>) => (err: unknown) => {
     const code = refusalCode(err)
     return code !== undefined && codes.has(code)
@@ -337,7 +362,8 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
     quoteRetryAt.delete(key)
   }
   const quoted = Promise.allSettled([
-    ...quotes.map((key) => queryClient.fetchQuery(seedanceRefQuoteQuery(key)).then(answered(key), failed(key, () => true))),
+    ...quotes.map((key) => queryClient.fetchQuery(seedanceRefQuoteQuery(key)).then(answered(key), failed(key, refusesRequest))),
+    ...proQuotes.map((key) => queryClient.fetchQuery({ ...videoProQuoteQuery(key), retry: false }).then(answered(key), failed(key, refusesRequest))),
     ...hdQuotes.map((key) => queryClient.fetchQuery(seedanceHdQuoteQuery(key)).then(answered(key), failed(key, lastingCode(HD_PLAN_LASTING_REFUSALS)))),
     ...hdDrafts.map((key) => {
       const { taskId, size } = parseSeedanceHdDraftKey(key)!

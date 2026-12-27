@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi } from "vitest"
 
-vi.mock("@/ee/hooks/use-model-credits", () => ({ getCachedCredits: vi.fn(), getCachedVideoProCredits: vi.fn() }))
+vi.mock("@/ee/hooks/use-model-credits", () => ({ getCachedCredits: vi.fn() }))
 
 import { resolveNodeInputs } from "../node-input-resolver"
 import { extractNodeOutput } from "../execution-graph"

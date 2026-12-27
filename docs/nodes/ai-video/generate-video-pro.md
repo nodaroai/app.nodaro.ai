@@ -266,6 +266,12 @@ The plan renders as a segment table on the node (hover for a copy-JSON button). 
 
 ## Credit pricing
 
+The node's Run button, and the confirmation before its run, show what the run holds for the whole video, by the formulas below, at the length and on the model it runs with (its own, or the ones another node gives it). The Execute total, **Run from here** and a published app's Run button do the same for theirs.
+
+A Keyframes node with none of Long, Short or Max chosen (an older node, or one with a Preferred segment length or `segmentDurations`) can be held at a different price in a workflow's run than when you run it alone, because the anchor frames are then priced on another image model. Each button shows the price of the run it starts.
+
+A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed price of a published app or template) and the balance check of a continued run price the node by the formulas below, from the settings its run reads.
+
 ### Single segment (≤ 15s)
 
 Billed via the same per-second Seedance 2 composite identifiers Generate Video uses (`seedance-2:<N>s:<resolution>`) — see Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing) for the full per-resolution rate ladder and worked examples.

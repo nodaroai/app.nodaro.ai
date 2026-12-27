@@ -43,7 +43,13 @@ describe("a list the run makes", () => {
     ]
     for (const count of [1, 2, 3, 7]) for (const data of selectors) {
       const rows = { count, item: PICTURE }
-      expect(picked(rows, { source: "list", target: "video", data }), `${count} items, ${JSON.stringify(data)}`).toEqual({ item: PICTURE, count: selectListItems(writtenOut(rows), data).length })
+      const keptOf = (length: number) => selectListItems(writtenOut({ ...rows, count: length }), data).length
+      const wire = { source: "list", target: "video", data }
+      expect(picked(rows, wire), `${count} items, ${JSON.stringify(data)}`).toEqual({ item: PICTURE, count: keptOf(count) })
+      // One that may be longer is still, but where the pick is as many of any longer one. One that nothing counts has an item at least, whatever is picked.
+      const longer = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((more) => keptOf(count + more))
+      expect(picked({ ...rows, open: true }, wire), `${count} items or more, ${JSON.stringify(data)}`)
+        .toEqual(count === 1 ? { ...rows, open: true } : { item: PICTURE, count: keptOf(count), open: longer.some((kept) => kept !== keptOf(count)) })
     }
   })
 })

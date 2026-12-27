@@ -194,7 +194,9 @@ vi.mock("@/lib/prompt-builder", () => ({
   buildScenePrompt: () => "scene prompt",
 }))
 
-vi.mock("../node-input-resolver", () => ({
+vi.mock("../node-input-resolver", async (importOriginal) => ({
+  // The rest is real: a video's own Run picks its frames and references from the inputs below.
+  ...(await importOriginal<typeof import("../node-input-resolver")>()),
   resolveNodeInputs: (...args: unknown[]) => mockResolveNodeInputs(...args),
   // Phase E3/3 — object branch calls this to compose seedPromptHint from
   // upstream picker nodes wired to the `type` handle. Default to "" so the

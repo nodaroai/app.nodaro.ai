@@ -94,7 +94,7 @@ import { routeUseCaseInput } from "./use-case-inputs.js"
 import { routeUnitInput } from "./unit-inputs.js"
 import { buildNodeRefMap } from "./payload-builder.js"
 import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, splitMediaPartsFor } from "./saved-data.js"
-import { columnListFor, isUnitTakePip, resolveLlmChatItems, scenePromptsFor, selectorChannelFor, usecasePlanListFor, wireListsFor } from "./wire-lists.js"
+import { columnListFor, isUnitTakePip, resolveLlmChatItems, scenePicturesFor, scenePromptsFor, selectorChannelFor, usecasePlanListFor, wireListsFor } from "./wire-lists.js"
 import { IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE } from "./inline-executor.js"
 
 /**
@@ -2416,13 +2416,7 @@ function routeOutput(
 
     if (handle === "images" && scenes.length > 0) {
       // Pass generated image URLs as referenceImageUrls
-      const imageUrls: string[] = []
-      for (const s of scenes) {
-        const genImages = s.generatedImages as Array<{ url: string }> | undefined
-        const activeIdx = (s.activeImageIndex as number | undefined) ?? 0
-        const url = genImages?.[activeIdx]?.url
-        if (url) imageUrls.push(url)
-      }
+      const imageUrls = scenePicturesFor(nodeStates[src.id])
       if (imageUrls.length > 0) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), ...imageUrls]
       }

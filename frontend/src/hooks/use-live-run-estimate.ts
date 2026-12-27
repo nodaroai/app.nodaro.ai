@@ -39,8 +39,11 @@ import { estimateWholeRun, wholeRunExecutable } from "@/components/editor/workfl
 import { areAllInputsFilled } from "@/components/presentation/helpers"
 import { emptyPictureInputs } from "@/lib/component-credits"
 import { chosenRecordingUrl } from "@/lib/run-price"
+import { withSavedCells } from "@/components/editor/workflow-editor/priced-run"
 import { RUN_WAITS_FOR_INPUT } from "@/components/editor/workflow-editor/video-run-start"
 import { withoutMediaLength } from "@nodaro/render-rules"
+import { useComponentPrices } from "@/hooks/use-component-credits"
+import { isQuoteKey } from "@/hooks/use-model-credit-cost"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import type { ComponentNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
@@ -62,6 +65,12 @@ export interface LiveRunEstimateArgs {
   readonly inputValues?: Record<string, Record<string, unknown>>
   /** False on editions without credits — nothing is computed and 0 is returned. */
   readonly enabled: boolean
+  /**
+   * False for a visitor who is not signed in: the server prices a component (a
+   * Component node left without a picture) and quotes a whole run (a Generate
+   * Video Pro video) for a signed-in person only.
+   */
+  readonly signedIn?: boolean
   /**
    * The lengths (seconds) read for the recordings the user chose, by url
    * (`useChosenRecordingLengths`): a chosen recording is priced at its own
@@ -121,12 +130,13 @@ export function applyRunInputValues(
  * `nodes` with each app input its user has not filled yet marked
  * (`RUN_WAITS_FOR_INPUT`), by the rule that keeps the page's Run disabled
  * (`areAllInputsFilled`): the run starts once it is filled, so a start frame
- * the user has still to add is priced as given, not as a run from text. Only
- * with the user's input values: without them nothing waits.
+ * the user has still to add is priced as given, not as a run from text. Its
+ * Lists are read as they are saved (`withSavedCells`). Only with the user's
+ * input values: without them it is a run the editor starts, and nothing waits.
  */
 function withAwaitedInputs(nodes: WorkflowNode[], { nodes: appNodes, edges, inputValues }: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues">): WorkflowNode[] {
   if (!inputValues) return nodes
-  return markedAsFilled(nodes, new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id)))
+  return markedAsFilled(withSavedCells(nodes), new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id)))
 }
 
 /** `nodes` with these ones marked (`RUN_WAITS_FOR_INPUT`): what they hand on comes with the run, not from the graph. */
@@ -172,7 +182,7 @@ export function componentRunGraphOf(
   const metadata = data.componentMetadata
   const empty = new Set(emptyPictureInputs(id, data, wires))
   const given = (metadata?.inputs ?? []).filter((input) => input.type === "image" && !empty.has(input.id)).map((input) => parseHandleId(input.id).nodeId)
-  const nodes = applyRunInputValues(published.nodes, metadata ? mergeExposedSettings({}, data.exposedSettings ?? {}, metadata) : undefined)
+  const nodes = applyRunInputValues(withSavedCells(published.nodes), metadata ? mergeExposedSettings({}, data.exposedSettings ?? {}, metadata) : undefined)
   return wholeRunGraph(markedAsFilled(nodes, new Set(given)), published.edges)
 }
 
@@ -210,7 +220,7 @@ export function useLiveRunEstimate(args: LiveRunEstimateArgs, deps: LiveRunEstim
  * call's estimate — any metered node in the run makes its Run label `≈N`.
  */
 export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimateDeps): LiveRunFigure {
-  const { nodes, edges, inputValues, enabled, mediaLengths } = args
+  const { nodes, edges, inputValues, enabled, signedIn, mediaLengths } = args
   const [estimate, setEstimate] = useState<LiveRunFigure>(NO_FIGURE)
   // Edit Plan's id follows the server's per-minute answer, which can land after
   // the nodes (the runner seeds it from the app detail, the dashboard asks the
@@ -220,6 +230,8 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
   // nodes too, and decides the mode a node with none is priced in (Nodaro
   // Video Upscale: Sharp where Transparent cannot run): recompute when it does.
   const availabilityVersion = useSurfaceAvailability()
+  // So does the price of a component the app leaves without a picture.
+  const componentPrices = useComponentPrices(nodes, edges, enabled && signedIn !== false)
   const firstRunRef = useRef(true)
   // Read through a ref so a caller passing fresh function identities each
   // render does not re-trigger the effect (only the graph and inputs should).
@@ -240,7 +252,8 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
       }
       // Quote what is known now, then the exact figure once prices land.
       setEstimate(figureOf(first))
-      prefetchModelCredits(first.uncachedModelIds).then(() => {
+      const askable = signedIn === false ? first.uncachedModelIds.filter((id) => !isQuoteKey(id)) : first.uncachedModelIds
+      prefetchModelCredits(askable).then(() => {
         if (cancelled) return
         setEstimate(figureOf(computeLiveRunEstimate({ nodes, edges, inputValues, mediaLengths }, getCachedCredits, isModelUnpriced)))
       })
@@ -260,7 +273,7 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
       cancelled = true
       clearTimeout(timer)
     }
-  }, [nodes, edges, inputValues, enabled, mediaLengths, editPlanModesVersion, availabilityVersion])
+  }, [nodes, edges, inputValues, enabled, signedIn, mediaLengths, editPlanModesVersion, availabilityVersion, componentPrices])
 
   return estimate
 }

@@ -6,7 +6,6 @@ import { estimateRunCredits } from "../estimate-run-credits"
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   getCachedCredits: () => 2,
-  getCachedVideoProCredits: vi.fn(),
 }))
 
 describe("Still to Video quote", () => {

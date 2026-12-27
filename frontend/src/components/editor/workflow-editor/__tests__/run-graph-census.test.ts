@@ -29,9 +29,9 @@ const RAW_EDGE_READS: Record<string, { count: number; reason: string }> = {
   },
 }
 
-/** `const { …edges… } = useWorkflowStore.getState()` or `useWorkflowStore.getState().edges`. */
+/** `const { …edges… } = useWorkflowStore.getState()`, on one line or two, or `useWorkflowStore.getState().edges`. */
 function rawEdgeReads(source: string): number {
-  const destructures = [...source.matchAll(/const \{([^}]*)\} = useWorkflowStore\.getState\(\)/g)].filter((m) =>
+  const destructures = [...source.matchAll(/const \{([^}]*)\} =\s+useWorkflowStore\.getState\(\)/g)].filter((m) =>
     /(^|[\s,])edges\b/.test(m[1]),
   ).length
   const direct = (source.match(/useWorkflowStore\.getState\(\)\.edges\b/g) ?? []).length

@@ -28,7 +28,7 @@
  * still on its way when the wait ends, the caller says which; a run is never
  * blocked on the price.
  */
-import { hashKey, isCancelledError, type QueryState } from "@tanstack/react-query"
+import { hashKey, isCancelledError, type QueryKey, type QueryState } from "@tanstack/react-query"
 import {
   UGC_ESTIMATE_PARTS,
   ugcEstimateRunParts,
@@ -38,11 +38,13 @@ import {
   type UgcEstimateRunParts,
 } from "@nodaro/render-rules"
 import { ugcEstimateApi, ugcTicketQuoteApi, type UgcRunEstimate, type UgcTicketQuote, type UgcTicketQuoteRequest } from "@/lib/api"
+import { componentPriceQueries } from "@/lib/component-credits"
 import type { MessageKey } from "@/lib/i18n/en"
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { estimateRunCreditLines, estimateRunCredits, sumRunCreditLines } from "./estimate-run-credits"
+import type { RunEngine } from "./priced-run"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { previewRunnable } from "./preview-gate"
 
@@ -207,8 +209,10 @@ export function ugcRunCredits(
   answerOf: UgcAnswerOf,
   /** The quotes of UGC Clips' saved clips (`ugcRunTicketQuery`); absent or unanswered: the estimate prices those clips. */
   ticketAnswerOf: UgcTicketAnswerOf = () => undefined,
+  /** Who makes the run (`estimateRunCreditLines`): "browser" for a node's own Run. */
+  engine?: RunEngine,
 ): UgcRunFigure {
-  const lines = estimateRunCreditLines(executable, allNodes, edges, cachedCost)
+  const lines = estimateRunCreditLines(executable, allNodes, edges, cachedCost, engine)
   const own = sumRunCreditLines(lines)
   const ugc = ugcRunParts(executable, allNodes, edges)
   const ownApprox = linesHoldEstimate(lines)
@@ -282,6 +286,7 @@ export function ugcRunFigureNow(
   allNodes: WorkflowNode[],
   edges: WorkflowEdge[],
   cachedCost: CachedCost,
+  engine?: RunEngine,
 ): { readonly figure: UgcRunFigure; readonly unchecked: UgcPriceState | null } {
   let failed = false
   let held = false
@@ -292,7 +297,7 @@ export function ugcRunFigureNow(
       else held = true
     }
     return state?.data
-  }, cachedTicketAnswerOf)
+  }, cachedTicketAnswerOf, engine)
   const unchecked: UgcPriceState | null =
     figure.estimate === "client" ? (failed ? "editor" : "checking")
       : figure.estimate === "server" ? (held ? "held" : figure.lengthUnread ? "length" : figure.screenshotsUnread ? "editor" : null)
@@ -342,6 +347,25 @@ async function askServer(fetchAnswer: () => Promise<unknown>, key: string, deadl
   }
 }
 
+/** Has `query`'s answer in the cache by `deadline`, when it can be had: asked for unless a current one is there, or it could not be had a moment ago. */
+async function answerBy<T>(
+  query: { readonly queryKey: QueryKey; readonly queryFn: (context: { signal: AbortSignal }) => Promise<T>; readonly staleTime: number; readonly retry: false },
+  deadline: number,
+): Promise<void> {
+  const key = hashKey(query.queryKey)
+  if (isCurrent(queryClient.getQueryState<T, Error>(query.queryKey))) uncheckedAt.delete(key)
+  else if (!remembered(key)) await askServer(() => queryClient.fetchQuery(query), key, deadline)
+}
+
+/**
+ * Waits (5 s at most) for what the run's components cost without the pictures
+ * they are not given (`lib/component-credits.ts`), so the figure read next counts
+ * it. One that cannot be had leaves the price its node stores.
+ */
+export async function componentPricesIn(executable: WorkflowNode[], edges: WorkflowEdge[], deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS): Promise<void> {
+  await Promise.all(componentPriceQueries(executable, edges).map((query) => answerBy(query, deadline)))
+}
+
 /** Why a run's figure is not the server's checked one. */
 export type UgcRunUnchecked =
   /** An answer is still on its way (the wait ended before it landed): the figure is the editor's own. */
@@ -375,7 +399,8 @@ export interface UgcRunPriced {
  * video's answer can be had within 5 s, else as `unchecked` says, for the
  * caller to say so. A failure is remembered for 60 s, so the balance check,
  * asked right after the confirmation, does not wait again; an answer in the
- * cache, a late one included, always comes first. An older answer whose
+ * cache, a late one included, always comes first. The components of the run left
+ * without a picture are waited for alike, in the same 5 s. An older answer whose
  * re-check failed still prices the run, flagged `held`. An ask the wait gave up
  * on that is still on its way has not failed: it is flagged `checking` (no
  * answer yet) or `checkingHeld` (an older answer's re-check), read from the
@@ -386,28 +411,21 @@ export async function runCreditsWithUgc(
   allNodes: WorkflowNode[],
   edges: WorkflowEdge[],
   cachedCost: CachedCost,
+  engine?: RunEngine,
 ): Promise<UgcRunPriced> {
   const inputs = ugcRunInputs(executable, allNodes, edges)
+  // One wait for every video, for the quote of every UGC Clip's saved clips, and for every component left without a picture.
+  const deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS
   if (inputs.length === 0) {
-    const credits = estimateRunCredits(executable, allNodes, edges, cachedCost)
+    await componentPricesIn(executable, edges, deadline)
+    const credits = estimateRunCredits(executable, allNodes, edges, cachedCost, engine)
     return { credits, hold: credits, rendersClips: false, mayReuseClips: false }
   }
-  // One wait for every video, and for the quote of every UGC Clip's saved clips.
-  const deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS
   await Promise.all([
-    ...inputs.map(async (input) => {
-      const query = ugcRunEstimateQuery(input)
-      const key = hashKey(query.queryKey)
-      if (isCurrent(queryClient.getQueryState<UgcRunEstimate, Error>(query.queryKey))) uncheckedAt.delete(key)
-      else if (!remembered(key)) await askServer(() => queryClient.fetchQuery(query), key, deadline)
-    }),
+    componentPricesIn(executable, edges, deadline),
+    ...inputs.map((input) => answerBy(ugcRunEstimateQuery(input), deadline)),
     // A quote that cannot be had leaves those clips at the estimate's full price: nothing to flag.
-    ...ugcRunTicketQuotes(executable, allNodes, edges).map(async (quote) => {
-      const query = ugcRunTicketQuery(quote)
-      const key = hashKey(query.queryKey)
-      if (isCurrent(queryClient.getQueryState<UgcTicketQuote, Error>(query.queryKey))) uncheckedAt.delete(key)
-      else if (!remembered(key)) await askServer(() => queryClient.fetchQuery(query), key, deadline)
-    }),
+    ...ugcRunTicketQuotes(executable, allNodes, edges).map((quote) => answerBy(ugcRunTicketQuery(quote), deadline)),
   ])
   // Whatever answers the cache holds now, these asks', late ones or a button's, are the figure on every surface.
   // An ask still in flight (the wait ended first) has not failed: only one that is not is "could not be checked".
@@ -424,7 +442,7 @@ export async function runCreditsWithUgc(
       else held = true
     }
     return state?.data
-  }, cachedTicketAnswerOf)
+  }, cachedTicketAnswerOf, engine)
   const unchecked: UgcRunUnchecked | undefined =
     figure.estimate === "client" ? (missingFailed ? "editor" : "checking")
       : held ? "held" : checkingHeld ? "checkingHeld" : figure.lengthUnread ? "length" : figure.screenshotsUnread ? "editor" : undefined

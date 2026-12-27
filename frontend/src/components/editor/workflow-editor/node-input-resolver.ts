@@ -12,7 +12,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES, ugcClipSavedList } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, editPlanProducerKind, handedOnTaskOf, promptWiresLeftOut, savedStringList, splitMediaParts, type ListRead } from "@nodaro/render-rules"
+import { bypassTeleports, editPlanProducerKind, handedOnTaskOf, outputMedium, promptWiresLeftOut, savedListRows, savedStringList, scenePicturesOnWire, scenesOnWire, splitMediaParts, type ListRead } from "@nodaro/render-rules"
 import {
   DYNAMIC_PRODUCER_TYPES,
   VIDEO_PRODUCER_TYPES,
@@ -45,6 +45,7 @@ import {
 } from "@nodaro/shared/video"
 import { SOCIAL_POST_NODE_TYPES, socialSearchPostVideo } from "@nodaro/shared/social"
 import { SUNO_TRACK_SOURCE_TYPES, sunoSeparateHandleIds } from "@nodaro/shared/models"
+import { hasFeature } from "@nodaro/shared/model-catalog"
 import type { ConnectedReference } from "@nodaro/shared/types"
 import { editPlanTranscriptOrigin } from "@nodaro/shared/edl"
 import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType } from "@nodaro/render-rules"
@@ -61,6 +62,7 @@ import { extractNodeOutput, IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE, computeGro
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
 import { isVisualPickerType } from "@/lib/parameter-picker-types";
+import { applyMediaOrder } from "@/lib/media-order";
 import { appendVideoAsMixTrack } from "./mix-audio-video-track";
 import { routeUseCaseInput, usecaseHandsOnEpisode, usecaseHoldsVideo, type UseCaseResolvedInputs } from "./use-case-io";
 import { routeUnitInput, type UnitResolvedInputs } from "./unit-inputs";
@@ -475,7 +477,8 @@ function resolveUpstreamWithEdgeFilter(
   edges: ReadonlyArray<{ source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }>,
   nodes: ReadonlyArray<{ id: string; type?: string; data: Record<string, unknown> }>,
   splitColumns: ReadonlyArray<{ id: string; handleId: string; type?: string; splitDelimiter?: string }> | undefined,
-  keepEmpty = false,
+  keepEmpty: boolean,
+  filling: ReadonlySet<string>,
 ): string[] | undefined {
   const edgeData = edge.data as Record<string, unknown> | undefined;
   const selector = edgeData as SelectorFields | undefined;
@@ -496,6 +499,8 @@ function resolveUpstreamWithEdgeFilter(
           edge.sourceHandle ?? undefined,
           edges,
           nodes,
+          false,
+          filling,
         )
       : (extractNodeOutputAsList(upstreamNode, edge.sourceHandle ?? undefined) ?? []);
     if (raw.length === 0) {
@@ -521,6 +526,7 @@ function resolveUpstreamWithEdgeFilter(
       edges,
       nodes,
       keepEmpty,
+      filling,
     );
   } else {
     upstreamVals = columnListOf(upstreamNode, edge.sourceHandle, keepEmpty);
@@ -543,14 +549,21 @@ function resolveUpstreamWithEdgeFilter(
  *  `keepEmpty` (fan-out callers) returns the column ROW-ALIGNED: an empty cell
  *  stays in place as "" instead of pulling the rows below it up, so two columns
  *  of one table still pair by row. A row that is blank in EVERY column is not a
- *  row. Every other caller keeps the compact "values that exist" list. */
+ *  row. Every other caller keeps the compact "values that exist" list.
+ *
+ *  `filling` are the columns that wait for this one: one that its own wires lead
+ *  back to (Lists that fill each other) brings no list. */
 export function resolveLoopColumnValues(
   loopNode: { id: string; data: Record<string, unknown> },
   sourceHandle: string | undefined,
   edges: ReadonlyArray<{ source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }>,
   nodes: ReadonlyArray<{ id: string; type?: string; data: Record<string, unknown> }>,
   keepEmpty = false,
+  filling: ReadonlySet<string> = new Set(),
 ): string[] {
+  const column = `${loopNode.id} ${sourceHandle}`;
+  if (filling.has(column)) return [];
+  const waiting = new Set([...filling, column]);
   const loopData = loopNode.data as LoopNodeData;
   const cols = loopData.columns ?? [];
   const colIndex = cols.findIndex((c) => c.handleId === sourceHandle);
@@ -572,6 +585,7 @@ export function resolveLoopColumnValues(
           nodes,
           loopData.columns,
           keepEmpty,
+          waiting,
         );
         if (result) return result;
       }
@@ -591,6 +605,8 @@ export function resolveLoopColumnValues(
         edges,
         nodes,
         loopData.columns,
+        false,
+        waiting,
       );
       if (result) return result;
     }
@@ -599,10 +615,10 @@ export function resolveLoopColumnValues(
   // 3. Manual rows (only when a column was matched)
   if (colIndex >= 0) {
     if (keepEmpty) {
-      const aligned = liveRowColumn(loopData.rows ?? [], colIndex);
+      const aligned = liveRowColumn(savedListRows(loopData.rows), colIndex);
       return aligned.some((v) => v.length > 0) ? aligned : [];
     }
-    return (loopData.rows ?? []).map((row) => row[colIndex]).filter((v) => v?.trim());
+    return savedListRows(loopData.rows).map((row) => row[colIndex]).filter((v) => v?.trim());
   }
 
   return [];
@@ -648,6 +664,9 @@ const IMAGE_REFERENCE_TARGET_TYPES = new Set([
   "video-to-video",
   "switchx",
 ]);
+
+/** The nodes that generate a video, which take reference clips and sounds. */
+const VIDEO_GENERATION_TYPES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video", "text-to-video"]);
 
 const REFERENCE_HANDLE_MAP: Record<string, "referenceImageUrls" | "referenceVideoUrls" | "referenceAudioUrls"> = {
   // Legacy / i2v single-name handle ids (kept for un-migrated workflows)
@@ -1182,8 +1201,7 @@ export function extractNodeOutputAsList(
     // New format: columns + rows (same as loop)
     const cols = data.columns as Array<{ handleId: string }> | undefined;
     if (cols) {
-      const rows = (data.rows as string[][] | undefined) ?? [];
-      const values = rows.map((r) => r[0]?.trim()).filter((v) => v && v.length > 0);
+      const values = savedListRows(data.rows).map((r) => r[0]?.trim()).filter((v) => v && v.length > 0);
       return values.length > 0 ? values : undefined;
     }
     // Rows-only shape (rows present, columns absent): the loop→list rename does
@@ -1191,9 +1209,8 @@ export function extractNodeOutputAsList(
     // backend extractors + execution-graph.ts::extractNodeOutput by mapping
     // column-0 values, BEFORE the legacy `items` fallback — otherwise the FE
     // returns undefined while the backend reads the rows (FE/BE parity bug).
-    const rows = data.rows as string[][] | undefined;
-    if (rows) {
-      const values = rows.map((r) => r[0]?.trim()).filter((v) => v && v.length > 0);
+    if (data.rows) {
+      const values = savedListRows(data.rows).map((r) => r[0]?.trim()).filter((v) => v && v.length > 0);
       return values.length > 0 ? values : undefined;
     }
     // Legacy format: items string
@@ -1304,7 +1321,7 @@ export function getListFanOutForNode(
     if (sourceNode.type === "generate-script" && edge.sourceHandle === "images") {
       const scenePrompts = scenePromptsOf(sourceNode);
       if (scenePrompts.length > 1) {
-        consider(edge, scenePrompts);
+        consider(edge, selectListItems(scenePrompts, edge.data as SelectorFields | undefined));
         continue;
       }
     }
@@ -1658,6 +1675,8 @@ export function resolveNodeInputs(
     // Set when this wire's list HAS the current row and the cell is empty: the
     // wire then contributes nothing for the row (no scalar fallback below).
     let rowIsEmpty = false;
+    // Set when `output` is the item of this wire's list that this run is for.
+    let isRunsItem = false;
     // An Edit Plan's clips as the person's review leaves them hold "" at every
     // dropped clip (TA16). A wire that picks rows of them without iterating (a
     // selector that leaves one kept clip or none, an item pick) reads the kept
@@ -1821,6 +1840,7 @@ export function resolveNodeInputs(
           const picked = filtered.length > 0 ? filtered[listIterationIndex % filtered.length] : undefined;
           if (filtered.length > 0 && isBlankCell(picked)) rowIsEmpty = true;
           else output = picked;
+          isRunsItem = picked !== undefined;
         }
       }
     }
@@ -2003,6 +2023,12 @@ export function resolveNodeInputs(
     // routing at the end of the chain and the backend input-resolver.ts.
     if (routedType === "group" || routedType === "collect") {
       const lane = parseGroupHandle(resolvedSourceHandle);
+      // The clip or the sound a video's run is for is its reference, as a List's is.
+      if (isRunsItem && lane !== "image" && lane === referenceModalityForHandle(srcEdge.targetHandle) && VIDEO_GENERATION_TYPES.has(consumerType)) {
+        const references = lane === "video" ? "referenceVideoUrls" : "referenceAudioUrls";
+        inputs[references] = [...(inputs[references] ?? []), output];
+        continue;
+      }
       if (lane === "image") {
         if (IMAGE_REFERENCE_TARGET_TYPES.has(node.type ?? "")) {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
@@ -3408,19 +3434,14 @@ export function resolveNodeInputs(
       const scenes = (script?.scenes as Array<Record<string, unknown>>) ?? [];
 
       if (handle === "images" && scenes.length > 0) {
+        const picked = scenesOnWire(scenes, srcEdge);
         // Pass generated image URLs as referenceImageUrls
-        const imageUrls: string[] = [];
-        for (const s of scenes) {
-          const genImages = s.generatedImages as Array<{ url: string }> | undefined;
-          const activeIdx = (s.activeImageIndex as number | undefined) ?? 0;
-          const url = genImages?.[activeIdx]?.url;
-          if (url) imageUrls.push(url);
-        }
+        const imageUrls = scenePicturesOnWire(scenes, srcEdge);
         if (imageUrls.length > 0) {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), ...imageUrls];
         }
         // Also pass imagePrompts as text for generate-image list mode
-        inputs.prompt = scenes.map((s) => (s.imagePrompt as string) ?? "").join("\n");
+        if (picked.length > 0) inputs.prompt = picked.map((s) => (s.imagePrompt as string) ?? "").join("\n");
       } else if (handle === "dialogue") {
         const lines: Array<{ speaker: string; text: string; emotion?: string }> = [];
         for (const s of scenes) {
@@ -3646,4 +3667,108 @@ export function resolveNodeInputs(
   flushImageRefEdge();
 
   return inputs;
+}
+
+/**
+ * The start and the end frame a video node's own Run in the browser sends:
+ * `driving`, the picture of the list that runs the node, or what the wires bring;
+ * else what the node on the frame's own input shows, or the node chosen for it in
+ * the panel; and as the start frame, at last, a picture on another input.
+ */
+export function framesOfOwnRun(
+  node: WorkflowNode,
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  inputs: FrontendResolvedInputs,
+  driving: string | undefined,
+): { readonly startFrameUrl: string | undefined; readonly endFrameUrl: string | undefined } {
+  const { selectedStartFrameNodeId, selectedEndFrameNodeId } = node.data as { readonly selectedStartFrameNodeId?: string; readonly selectedEndFrameNodeId?: string };
+  const shownBy = (id: string | undefined, pip?: string | null): string | undefined => {
+    const source = id ? nodes.find((n) => n.id === id) : undefined;
+    return source ? extractNodeOutput(source, pip ?? undefined) : undefined;
+  };
+  const wireInto = (handle: string) => edges.find((e) => e.target === node.id && e.targetHandle === handle);
+  const [start, end] = [wireInto("startFrame"), wireInto("endFrame")];
+  // A List's picture for the start frame is the one its wire brings, or none.
+  const isFromList = nodes.some((n) => n.id === start?.source && n.type === "list");
+  return {
+    startFrameUrl: driving
+      ?? (inputs.startFrameUrl
+        || (isFromList ? undefined : shownBy(start?.source, start?.sourceHandle))
+        || shownBy(selectedStartFrameNodeId)
+        || inputs.imageUrl),
+    endFrameUrl: inputs.endFrameUrl || shownBy(end?.source, end?.sourceHandle) || shownBy(selectedEndFrameNodeId),
+  };
+}
+
+/**
+ * The pictures the wires of a video node bring its run as references. The
+ * in-between frames of a `keyframes` model are what is wired into its Image
+ * References (decided 2026-11-11): a wired asset's image is none of them.
+ */
+export function wiredReferencePictures(inputs: FrontendResolvedInputs, provider: string | undefined): string[] | undefined {
+  return provider && hasFeature(provider, "keyframes") ? inputs.imageReferenceHandleUrls : inputs.referenceImageUrls;
+}
+
+/** The nodes whose picture Text to Video lists for its user to put in order. */
+const ORDERED_IN_TEXT_TO_VIDEO: ReadonlySet<string> = new Set([
+  "generate-image", "upload-image", "character", "object", "creature", "location",
+  "edit-image", "image-to-image", "scene",
+]);
+
+/**
+ * The same pictures as a video node's own Run in the browser sends them once its
+ * user has put them in order by dragging, one for each node they come from (the
+ * picture it shows): those named in the order first, the others behind them.
+ * Undefined with no order set, and where none of these nodes holds a picture: the
+ * Run then sends what the wires bring. A Generate Video node keeps its order as
+ * `referenceImageOrder`, the older nodes as `connectedRefImageOrder`.
+ *
+ * Image to Video orders its references, Text to Video, which has no frame, a
+ * picture on any of its inputs.
+ */
+export function referencePicturesInHandOrder(
+  node: WorkflowNode,
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  lane: "image-to-video" | "text-to-video",
+  provider: string | undefined,
+): string[] | undefined {
+  const { connectedRefImageOrder, referenceImageOrder } = node.data as HandOrders;
+  const isKeyframes = !!provider && hasFeature(provider, "keyframes");
+  const isOrdered = ({ targetHandle }: WorkflowEdge): boolean =>
+    isKeyframes ? referenceModalityForHandle(targetHandle) === "image" : lane === "text-to-video" || targetHandle === "references";
+  const wired = sourcesInto(node.id, nodes, edges, isOrdered);
+  return shownInOrder(lane === "text-to-video" ? [...new Set(wired.filter((n) => ORDERED_IN_TEXT_TO_VIDEO.has(n.type ?? "")))] : wired, connectedRefImageOrder ?? referenceImageOrder);
+}
+
+/** The same in a workflow run, for its price: the server's rule is `picturesInHandOrder` (video-reference-pictures.ts). */
+export function referencePicturesInServerOrder(
+  node: WorkflowNode,
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  provider: string | undefined,
+): string[] | undefined {
+  const { connectedRefImageOrder, referenceImageOrder } = node.data as HandOrders;
+  const isAnyInput = node.type === "text-to-video" && !(provider && hasFeature(provider, "keyframes"));
+  const wired = sourcesInto(node.id, nodes, edges, ({ targetHandle }) => isAnyInput || referenceModalityForHandle(targetHandle) === "image");
+  // A List shows no picture of its own there, a writer its words and a 3D render its clip.
+  const showsPicture = (source: WorkflowNode) => source.type !== "list" && ["image", "data"].includes(outputMedium(source, undefined));
+  const ordered = wired.filter((source) => (isAnyInput ? source.type === "extract-frame" || ORDERED_IN_TEXT_TO_VIDEO.has(source.type ?? "") : showsPicture(source)));
+  return shownInOrder([...new Set(ordered)], node.type === "generate-video" ? referenceImageOrder : connectedRefImageOrder);
+}
+
+interface HandOrders {
+  readonly connectedRefImageOrder?: readonly string[];
+  readonly referenceImageOrder?: readonly string[];
+}
+
+const sourcesInto = (nodeId: string, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], counts: (edge: WorkflowEdge) => boolean): WorkflowNode[] =>
+  edges.filter((e) => e.target === nodeId && counts(e)).flatMap((e) => nodes.find((n) => n.id === e.source) ?? []);
+
+/** The picture each of these nodes shows, in the order set by hand. */
+function shownInOrder(sources: readonly WorkflowNode[], order: readonly string[] | undefined): string[] | undefined {
+  if (!order?.length) return undefined;
+  const pictures = applyMediaOrder(sources, order).flatMap((source) => extractNodeOutput(source) || []);
+  return pictures.length > 0 ? pictures : undefined;
 }

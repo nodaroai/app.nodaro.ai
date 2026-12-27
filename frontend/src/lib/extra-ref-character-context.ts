@@ -11,7 +11,7 @@ import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
  * when the user-typed extra ref doesn't override.
  *
  * The same loop as the workflow run's (`buildExtraRefCharacterContextLookup` in
- * payload-builder.ts): the wired characters only, named by
+ * wired-character-refs.ts): the wired characters only, named by
  * `wiredCharacterNamesOf`, the first node of a character in wire order giving
  * its settings. A node wired only by its plain image pip is no character, so it
  * never supplies them (decided 2026-11-13) — before, it could, when its edge

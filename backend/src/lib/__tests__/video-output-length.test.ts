@@ -72,7 +72,7 @@ import { generateVideoProClampedSec, generateVideoProLengthSec } from "../genera
 import { tailRecipeSeconds } from "../extend-recipe.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../private-plugins/ugc-clip-ceiling-registry.js"
 import { pixverseExtendSeconds } from "../extend-native.js"
-import { computeGenerateVideoProPricing } from "../../ee/billing/generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../../ee/billing/video-pro-run-pricing.js"
 import { probeDataOf } from "./helpers/unbounded-length-probe.js"
 
 const fixed = (sec: number): InputLength => ({ fixedSec: sec, perEpisodeSec: 0 })

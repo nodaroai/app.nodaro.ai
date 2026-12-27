@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { generateVideoProviderSnap, hdrResolutionOptions, videoHdrSnap } from "@/lib/generate-video-provider-snap"
 import { hdrAddonCreditIdOf, hdrResolutionText } from "@/lib/video-hdr"
 import { getVideoResolutionOptions } from "@/components/editor/config-panels/model-options"
+import { estimateRunCreditLines } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { NODE_QUICK_CONFIGS } from "@/components/nodes/node-quick-configs"
 import { videoHdrResolutionProblem } from "@nodaro/shared/models"
 import { parseSeedanceRefQuoteKey, seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
@@ -97,6 +98,26 @@ describe("the node's HDR add-on id", () => {
   it("the Run's refusal names the sizes HDR takes", () => {
     const problem = videoHdrResolutionProblem("kling-4", { resolution: "720p", dynamicRange: "hdr", nothingCharged: true })!
     expect(hdrResolutionText("kling-4", problem)).toContain("1080p / 4k")
+  })
+
+  // The model through the Settings input, the length mapped onto the node: what the run renders.
+  const wired = (provider: string, data: Record<string, unknown>) => {
+    const node = { id: "gv", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "gv", duration: 5, dynamicRange: "hdr", fieldMappings: { duration: { sourceNodeId: "len" } }, ...data } } as unknown as WorkflowNode
+    const nodes = [node, { id: "model", type: "provider", data: { provider } }, { id: "len", type: "duration", data: { seconds: 10 } }] as unknown as WorkflowNode[]
+    return { node, nodes, edges: [{ id: "e", source: "model", target: "gv", targetHandle: "settings" }] as WorkflowEdge[] }
+  }
+
+  it("follows the model and the length another node gives the node", () => {
+    const on = wired("kling-4", { provider: "kling-4-flash", resolution: "1080p" })
+    expect(hdrAddonCreditIdOf(on.node, on.nodes, on.edges)).toBe("kling-4-hdr:10s:1080p")
+    const off = wired("kling-4-flash", { provider: "kling-4", resolution: "1080p" })
+    expect(hdrAddonCreditIdOf(off.node, off.nodes, off.edges)).toBeUndefined()
+  })
+
+  it("a run refused for its HDR size on the model it is given has no price, and says why", () => {
+    const { node, nodes, edges } = wired("kling-4", { provider: "kling-4-flash", resolution: "720p" })
+    const [line] = estimateRunCreditLines([node], nodes, edges, () => 100)
+    expect(line).toMatchObject({ credits: 0, unpriced: true, unpricedMessage: expect.stringContaining("1080p / 4k") })
   })
 })
 

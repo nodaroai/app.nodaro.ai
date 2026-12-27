@@ -185,6 +185,23 @@ export function lipSyncRunResolution(provider: string, resolution: unknown): unk
   return isSeedanceLipSyncProvider(provider) ? seedanceLipSyncResolution(provider, resolution) : resolution
 }
 
+/**
+ * A node as the model its run renders on: a Generate Video that names none runs
+ * the default model at the length paired with it (`applyDefaultVideoSelection`),
+ * an older Image to Video or Text to Video its own default, and a node saved on
+ * a replaced model the one it runs as now. Any other node as it is. For the
+ * estimates, which read the node before the payload builder fills it.
+ */
+export function videoNodeAsRun<N extends { readonly type: string; readonly data?: Record<string, unknown> }>(node: N): N {
+  const data = node.data ?? {}
+  if (node.type === "generate-video" && !data.provider) {
+    return { ...node, data: { ...data, ...applyDefaultVideoSelection({ duration: data.duration as number | string | undefined }) } }
+  }
+  const named = data.provider ?? (node.type === "image-to-video" || node.type === "text-to-video" ? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER : undefined)
+  const runsAs = canonicalVideoProvider(named)
+  return runsAs === data.provider ? node : { ...node, data: { ...data, provider: runsAs } }
+}
+
 /** The frames a run seats, from what is wired into the node (an estimate's structural reading). */
 export interface VideoRunFrames {
   readonly hasStartFrame: boolean

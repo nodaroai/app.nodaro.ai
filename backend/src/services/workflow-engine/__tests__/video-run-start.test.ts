@@ -3,14 +3,14 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import {
   bypassTeleports,
   isTeleportNodeType,
   nodeFanOut,
   SERVER_READING,
-  videoRunCount,
+  runsCounted,
   videoRunStarts,
   type EstimateGraphEdge,
   type VideoRunStart,
@@ -18,7 +18,7 @@ import {
 } from "@nodaro/render-rules"
 import { VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
 import { IMAGE_PRODUCER_TYPES, withWiredSettings } from "@nodaro/shared/nodes"
-import { planFanOut } from "@nodaro/shared/workflow"
+import { decodeProviderItem, planFanOut } from "@nodaro/shared/workflow"
 
 import { START_CASES } from "../../../../../packages/render-rules/fixtures/video-start-cases.js"
 import { randomChain } from "../../../../../packages/render-rules/fixtures/video-start-chains.js"
@@ -223,7 +223,7 @@ describe("the walk behind a wire", () => {
     expect(videoRunStartsOf([node("s", "teleport-send"), node("r", "teleport-receive")], pair, new Set(["s", "r"]))("video")).toBe("text")
   })
 
-  it("takes twice the steps for twice as long a chain, or ring, of Teleport pairs or of Lists", () => {
+  it("takes twice the steps for twice as long a chain, or ring, of Teleport pairs, of Lists or of images on Each wires", () => {
     const teleports = (pairs: number, ring: boolean) => ({
       nodes: Array.from({ length: pairs }, (_, i) => [node(`s${i}`, "teleport-send"), node(`r${i}`, "teleport-receive")]).flat(),
       edges: Array.from({ length: pairs }, (_, i) => [
@@ -237,7 +237,13 @@ describe("the walk behind a wire", () => {
       edges: Array.from({ length: count }, (_, i) => (i > 0 || ring ? wire(`l${(i || count) - 1}`, `l${i}`, "c1_in", "c1") : wire("up", "l0", "c1_in"))),
       last: wire(`l${count - 1}`, "video", "startFrame", "c1"),
     })
-    for (const build of [teleports, lists]) for (const ring of [false, true]) {
+    const each = (edge: EstimateGraphEdge) => ({ ...edge, data: { outputMode: "each" } })
+    const images = (count: number, ring: boolean) => ({
+      nodes: Array.from({ length: count }, (_, i) => node(`i${i}`, "generate-image")),
+      edges: Array.from({ length: count }, (_, i) => (i > 0 || ring ? each(wire(`i${(i || count) - 1}`, `i${i}`, "references")) : wire("up", "i0", "references"))),
+      last: each(wire(`i${count - 1}`, "video", "startFrame")),
+    })
+    for (const build of [teleports, lists, images]) for (const ring of [false, true]) {
       /** How often the rule looks at the end of a wire. */
       const stepsOver = (length: number): number => {
         let steps = 0
@@ -249,8 +255,9 @@ describe("the walk behind a wire", () => {
           })
         }
         const { nodes, edges, last } = build(length, ring)
-        const start = videoRunStartsOf([node("up", "upload-image", { url: PICTURE }), ...nodes], [...edges, last].map(counted), NONE)("video")
-        expect(start).toBe(ring ? "text" : "frame")
+        const made = new Set(build === images ? nodes.map(({ id }) => id) : [])
+        const start = videoRunStartsOf([node("up", "upload-image", { url: PICTURE }), ...nodes], [...edges, last].map(counted), made)("video")
+        expect(start).toBe(ring && build !== images ? "text" : "frame")
         return steps
       }
       expect(stepsOver(400), `${build.name}, ring: ${ring}`).toBeLessThan(2.2 * stepsOver(200))
@@ -263,14 +270,24 @@ describe("the walk behind a wire", () => {
   })
 })
 
-describe("how many times a video is quoted", () => {
-  it("once per run of its lists; for a list nothing measures, as often as any other node would be; never, when a wire that carries nothing keeps it from running", () => {
-    const runs = { start: "frame", count: 3 } as const
-    expect(videoRunCount({ ...runs, open: false }, 5)).toBe(3)
-    expect(videoRunCount({ ...runs, open: true }, 5)).toBe(5)
-    expect(videoRunCount({ ...runs, open: true }, 2)).toBe(3)
-    expect(videoRunCount({ ...runs, open: true }, 0)).toBe(0)
-    expect(videoRunCount(undefined, 5)).toBe(5)
+describe("how many times a node is quoted", () => {
+  const image = (data: Record<string, unknown>) => ({ id: "image", type: "generate-image", data: { provider: "nano-banana", ...data } })
+  it.each([
+    { name: "a Generate Video", node: { id: VIDEO_ID, type: "generate-video" } },
+    { name: "an image of two models", node: image({ providers: ["nano-banana", "nano-banana-pro"] }) },
+  ])("$name: once per run of its lists; for a list nothing measures, as often as any other node would be; never, when a wire that carries nothing keeps it from running", ({ node }) => {
+    const quoted = (open: boolean, counted: number) => runsCounted(node, counted, () => ({ count: 3, open }))
+    expect(quoted(false, 5)).toBe(3)
+    expect(quoted(true, 5)).toBe(5)
+    expect(quoted(true, 2)).toBe(3)
+    expect(quoted(true, 0)).toBe(0)
+    expect(runsCounted(node, 5, () => undefined)).toBe(5)
+  })
+
+  it("an image of one model: by the count every node goes by, without a look at its lists", () => {
+    const read = vi.fn()
+    expect(runsCounted(image({}), 5, read)).toBe(5)
+    expect(read).not.toHaveBeenCalled()
   })
 })
 
@@ -307,8 +324,9 @@ function madeBy(n: SimpleNode, made: Record<string, unknown> | undefined, runs: 
 const ofModel = ({ nodes }: StartGraph, provider: string): SimpleNode[] =>
   nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider } } : n)) as SimpleNode[]
 
-/** One request of the video, by the id its credits are reserved under. */
+/** One request of the video: the model it asks for, and the id its credits are reserved under. */
 interface SentRequest {
+  readonly model: string
   readonly start: VideoRunStart
   readonly creditId: string | undefined
 }
@@ -323,18 +341,20 @@ function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v"): readonl
   const inputs = plan
     ? plan.items.map((_, k) => resolveFanOutIterationInputs(video, plan, k, edges, nodeStates, nodes))
     : [resolveNodeInputs(video, edges, nodeStates, nodes)]
-  return inputs.map((row): SentRequest => {
-    const { payload, modelIdentifier } = buildPayload(video, "job", row, undefined, { nodes, edges, nodeStates }) as { payload: { imageUrl?: string; referenceImageUrls?: string[] }; modelIdentifier?: string }
-    return { start: payload.imageUrl ? "frame" : payload.referenceImageUrls?.length ? "images" : "text", creditId: modelIdentifier }
+  return inputs.map((row, k): SentRequest => {
+    const model = decodeProviderItem(plan?.items[k] ?? "") ?? provider
+    const { payload, modelIdentifier } = buildPayload({ ...video, data: { ...video.data, provider: model } }, "job", row, undefined, { nodes, edges, nodeStates }) as { payload: { imageUrl?: string; referenceImageUrls?: string[] }; modelIdentifier?: string }
+    return { model, start: payload.imageUrl ? "frame" : payload.referenceImageUrls?.length ? "images" : "text", creditId: modelIdentifier }
   })
 }
 
-/** The models a video asks for: each of them runs once per item of its lists. */
-const modelsOf = ({ nodes }: StartGraph): number => (nodes.find((n) => n.id === VIDEO_ID)!.data.providers as string[] | undefined)?.length ?? 1
+/** The requests, by the model they ask for: a video of several models runs as often on each, or for a list's items on its own alone. */
+const byModel = (requests: readonly SentRequest[]): SentRequest[][] =>
+  [...new Set(requests.map(({ model }) => model))].map((model) => requests.filter((request) => request.model === model))
 
 function sentRuns(graph: StartGraph, run: Run): RunsOfVideo {
   const requests = requestsOf(graph, run)
-  return { start: DEAREST_FIRST.find((start) => requests.some((request) => request.start === start))!, count: requests.length / modelsOf(graph) }
+  return { start: DEAREST_FIRST.find((start) => requests.some((request) => request.start === start))!, count: byModel(requests)[0]!.length }
 }
 
 const rerunIdsOf = ({ nodes }: StartGraph, run: Run): ReadonlySet<string> => new Set(run === "whole" ? nodes.map((n) => n.id) : [VIDEO_ID])
@@ -344,7 +364,8 @@ function quotedRuns(graph: StartGraph, run: Run): QuotedRuns {
   const { nodes, wires } = graph
   const rerunIds = rerunIdsOf(graph, run)
   const runs = serverVideoRunsOf(nodes, wires, rerunIds)(VIDEO_ID)!
-  return { ...runs, count: videoRunCount(runs, nodeFanOut(nodes.find((n) => n.id === VIDEO_ID)!, nodes, wires, rerunIds)) }
+  const video = nodes.find((n) => n.id === VIDEO_ID)!
+  return { ...runs, count: runsCounted(video, nodeFanOut(video, nodes, wires, rerunIds), () => runs) }
 }
 
 describe("a video is quoted for the runs the server makes of it, from what their requests start from", () => {
@@ -358,7 +379,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
   })
 
   it("a field that one of two records has makes one run, though the wire picks that record twice", () => {
-    const field = { mode: "list", extractedText: PICTURE, __listResults: [PICTURE], __alignedListResults: [PICTURE, ""] }
+    const field = { outputType: "list", extractedText: PICTURE, __listResults: [PICTURE], __alignedListResults: [PICTURE, ""] }
     const graph: StartGraph = {
       nodes: [{ id: "photos", type: "extract-field", data: field }, { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } }],
       wires: [{ id: "w", source: "photos", sourceHandle: null, target: VIDEO_ID, targetHandle: "imageReferences", data: { selectorMode: "list", listExpression: "1,1" } }],
@@ -378,8 +399,9 @@ describe("a video is quoted for the runs the server makes of it, from what their
     { name: "a script's scenes", type: "generate-script", pip: "images", made: (items: string[]) => ({ generatedScript: { scenes: items.map((imagePrompt) => ({ imagePrompt })) } }) },
     { name: "a field of every record", type: "extract-field", pip: null, data: { outputType: "list" }, made: (items: string[]) => ({ extractedText: items.join("\n"), __listResults: items, __alignedListResults: items }) },
   ]
+  const topics = { id: "topics", type: "list", data: { columns: [{ handleId: "c1", type: "text" }], rows: [["one"], ["two"], ["three"]] } }
+  const scenesOf = (count: number) => ({ generatedScript: { scenes: Array.from({ length: count }, (_, i) => ({ imagePrompt: `scene ${i}` })) } })
   it.each(ONE_RUNS_LISTS)("$name are not counted by how often their node runs", ({ type, pip, data, made }) => {
-    const topics = { id: "topics", type: "list", data: { columns: [{ handleId: "c1", type: "text" }], rows: [["one"], ["two"], ["three"]] } }
     const quotedAndSent = (words: string[]) => {
       const graph: StartGraph = {
         nodes: [topics, { id: "words", type, data: { ...data } }, { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } }],
@@ -395,6 +417,220 @@ describe("a video is quoted for the runs the server makes of it, from what their
     const quoted = { start: "text", count: 1, open: true }
     expect(quotedAndSent(["x"])).toEqual([quoted, 1])
     expect(quotedAndSent(["v", "w", "x", "y", "z"])).toEqual([quoted, 5])
+  })
+
+  it.each([
+    { name: "a Split Text", type: "split-text", made: (items: string[]) => ({ splitResults: items, __listResults: items }) },
+    { name: "a JSON Process", type: "json-process", made: (items: string[]) => ({ processedResult: items, __listResults: items }) },
+    { name: "an Extract Field", type: "extract-field", data: { outputType: "list" }, made: (items: string[]) => ({ extractedText: items.join("\n"), __listResults: items }) },
+  ])("$name that runs three times fills three rows of a List, whatever one run of it found before", ({ type, data, made }) => {
+    for (const before of [undefined, ["x"], ["x", "y"], ["v", "w", "x", "y", "z"]]) {
+      const graph: StartGraph = {
+        nodes: [
+          topics,
+          { id: "words", type, data: { ...data, ...(before && made(before)) } },
+          { id: "lines", type: "list", data: { columns: [{ handleId: "c1", type: "text", connectedSourceId: "words" }], rows: [[""]] } },
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "topics", sourceHandle: "c1", target: "words", targetHandle: "in" },
+          { id: "b", source: "words", sourceHandle: null, target: "lines", targetHandle: "c1_in" },
+          { id: "c", source: "lines", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "prompt" },
+        ],
+        made: { words: made(before ?? ["x", "y"]) },
+      }
+      // Before its first run nothing says whether an Extract Field will have a row for every record, which are those of one run.
+      const quoted = type === "extract-field" && !before ? { count: 1, open: true } : { count: 3, open: false }
+      expect([quotedRuns(graph, "whole"), sentRuns(graph, "whole")], `${before?.length ?? "no"} parts from before`)
+        .toEqual([{ start: "text", ...quoted }, { start: "text", count: 3 }])
+    }
+  })
+
+  it.each([
+    { name: "its Repeat of three", data: { repeatCount: 3 }, beside: 0, into: "startFrame", least: 3, ofFour: 12 },
+    { name: "its two models", data: { providers: ["nano-banana", "seedream"] }, beside: 0, into: "startFrame", least: 2, ofFour: 4 },
+    { name: "its Repeat for each of two prompts beside it", data: { repeatCount: 3 }, beside: 2, into: "startFrame", least: 6, ofFour: 12 },
+    { name: "its Repeat, a picture to start from each, on Image References too", data: { repeatCount: 3 }, beside: 0, into: "imageReferences", least: 3, ofFour: 12 },
+  ])("an image behind a script that is not written yet hands on at least $name", ({ data, beside, into, least, ofFour }) => {
+    const quotedAndSent = (scenes: number) => {
+      const graph: StartGraph = {
+        nodes: [
+          { id: "script", type: "generate-script", data: {} },
+          { ...topics, data: { ...topics.data, rows: topics.data.rows.slice(0, beside) } },
+          { id: "image", type: "generate-image", data: { provider: "nano-banana", ...data } },
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "script", sourceHandle: "images", target: "image", targetHandle: "prompt" },
+          { id: "b", source: "topics", sourceHandle: "c1", target: "image", targetHandle: "negative" },
+          { id: "c", source: "image", sourceHandle: null, target: VIDEO_ID, targetHandle: into, data: { outputMode: "each" } },
+        ],
+        made: {
+          script: scenesOf(scenes),
+          image: { generatedResults: [{ url: PICTURE }], generatedImageUrl: PICTURE },
+        },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+    }
+    const quoted = { start: "frame", count: least, open: true }
+    expect(quotedAndSent(1)).toEqual([quoted, { start: "frame", count: least }])
+    expect(quotedAndSent(4)).toEqual([quoted, { start: "frame", count: ofFour }])
+  })
+
+  it("a script of one scene leaves the runs to the lines of a Text Prompt", () => {
+    const quotedAndSent = (scenes: number) => {
+      const graph: StartGraph = {
+        nodes: [topics, { id: "script", type: "generate-script", data: {} }, { id: "text", type: "text-prompt", data: { text: "a fox at {topics}" } }, { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } }],
+        wires: [
+          { id: "a", source: "topics", sourceHandle: "c1", target: "text", targetHandle: "variables" },
+          { id: "b", source: "text", sourceHandle: null, target: VIDEO_ID, targetHandle: "prompt" },
+          { id: "c", source: "script", sourceHandle: "images", target: VIDEO_ID, targetHandle: "negative" },
+        ],
+        made: { script: scenesOf(scenes) },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole").count]
+    }
+    const quoted = { start: "text", count: 3, open: true }
+    expect(quotedAndSent(1)).toEqual([quoted, 3])
+    expect(quotedAndSent(4)).toEqual([quoted, 4])
+  })
+
+  it.each([
+    { name: "it holds, while the wire into it brings none", typed: [[""]], between: [[""]], count: 3 },
+    { name: "the List before it holds, whose wire brings it one blank row", typed: [[PICTURE, "day"], ["", "night"]], pick: { selectorMode: "list", listExpression: "2" }, between: [[PICTURE]], count: 2 },
+  ])("a List hands on the pictures $name: the server clears no cell when it starts a run", ({ typed, pick, between, count }) => {
+    const list = (id: string, rows: string[][], connectedSourceId?: string) => ({ id, type: "list", data: { columns: [{ handleId: "c1", type: "image-url", connectedSourceId }, { handleId: "c2", type: "text" }], rows } })
+    const graph: StartGraph = {
+      nodes: [
+        list("typed", typed),
+        list("between", between, "typed"),
+        list("scenes", [[PICTURE], [PICTURE], [PICTURE]], "between"),
+        list("lines", [["", "a fox"], ["", "a hen"]]),
+        { id: VIDEO_ID, type: "generate-video", data: {} },
+      ],
+      wires: [
+        { id: "a", source: "typed", sourceHandle: "c1", target: "between", targetHandle: "c1_in", data: pick },
+        { id: "b", source: "between", sourceHandle: "c1", target: "scenes", targetHandle: "c1_in" },
+        { id: "c", source: "scenes", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "startFrame" },
+        { id: "d", source: "lines", sourceHandle: "c2", target: VIDEO_ID, targetHandle: "prompt" },
+      ],
+      made: {},
+    }
+    for (const run of RUN_KINDS) expect([quotedRuns(graph, run), sentRuns(graph, run)], run).toEqual([{ start: "frame", count, open: false }, { start: "frame", count }])
+  })
+
+  const recordsOf = (count: number) => ({ generatedJson: Array.from({ length: count }, (_, i) => ({ name: `name ${i}` })) })
+  const names = (count: number) => Array.from({ length: count }, (_, i) => `name ${i}`)
+  const pictures = { id: "pictures", type: "list", data: { columns: [{ handleId: "c1", type: "image-url" }], rows: [[PICTURE], [PICTURE], [PICTURE]] } }
+  it.each([
+    { name: "the records of a scrape", from: { sourceHandle: "json" } },
+    { name: "the JSON an Extract Field takes of them", field: { outputType: "json" }, made: (count: number) => ({ extractedText: names(count).join("\n"), generatedJson: names(count) }) },
+    { name: "the text an Extract Field takes of each", field: { field: "name" }, mode: { outputMode: "each" }, made: () => ({ extractedText: "a name" }) },
+  ])("$name, on an Each wire beside three pictures: a run each, as many as the last run found", ({ from, field, mode, made }) => {
+    const quotedAndSent = (count: number, held?: number) => {
+      const graph: StartGraph = {
+        nodes: [
+          pictures,
+          { id: "scrape", type: "web-scrape", data: held ? recordsOf(held) : {} },
+          { id: "field", type: "extract-field", data: { ...field, ...(held && made?.(held)) } },
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in", data: mode },
+          { id: "b", source: from ? "scrape" : "field", sourceHandle: from?.sourceHandle ?? null, target: VIDEO_ID, targetHandle: "prompt", data: { outputMode: "each" } },
+          { id: "c", source: "pictures", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "imageReferences" },
+        ],
+        made: { scrape: recordsOf(count), field: made?.(count) ?? {} },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+    }
+    expect(quotedAndSent(5)).toEqual([{ start: "images", count: 3, open: true }, { start: "images", count: 5 }])
+    expect(quotedAndSent(5, 5)).toEqual([{ start: "images", count: 5, open: false }, { start: "images", count: 5 }])
+  })
+
+  it("the text an Extract Field takes of all the records is one run's, and a List's column takes the records as one", () => {
+    const quotedAndSent = (source: string, sourceHandle: string | null, list: boolean) => {
+      const graph: StartGraph = {
+        nodes: [
+          { id: "scrape", type: "web-scrape", data: {} },
+          { id: "field", type: "extract-field", data: { field: "name" } },
+          { id: "lines", type: "list", data: { columns: [{ handleId: "c1", type: "text" }], rows: [[""]] } },
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in" },
+          { id: "b", source, sourceHandle, target: list ? "lines" : VIDEO_ID, targetHandle: list ? "c1_in" : "prompt", data: { outputMode: "each" } },
+          { id: "c", source: "lines", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "negative" },
+        ],
+        made: { scrape: recordsOf(4), field: { extractedText: names(4).join("\n") } },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+    }
+    const one = [{ start: "text", count: 1, open: false }, { start: "text", count: 1 }]
+    expect(quotedAndSent("field", null, false)).toEqual(one)
+    expect(quotedAndSent("scrape", "json", true)).toEqual(one)
+  })
+
+  it("the one idea of a run picked twice makes two runs, before the run and from the idea it holds", () => {
+    const ideas = { ideaBriefs: ["a fox"], generatedJson: [{ title: "a fox" }], generatedText: "a fox" }
+    for (const held of [false, true]) {
+      const graph: StartGraph = {
+        nodes: [
+          { id: "ideas", type: "content-ideas", data: { count: 1, ...(held && ideas) } },
+          { id: VIDEO_ID, type: "generate-video", data: {} },
+        ],
+        wires: [{ id: "a", source: "ideas", sourceHandle: null, target: VIDEO_ID, targetHandle: "prompt", data: { outputMode: "each", selectorMode: "list", listExpression: "last,last-2" } }],
+        made: { ideas },
+      }
+      expect([quotedRuns(graph, "whole"), sentRuns(graph, "whole")]).toEqual([{ start: "text", count: 2, open: false }, { start: "text", count: 2 }])
+    }
+  })
+
+  it("a pick that keeps none of the fewest pictures there can be leaves a List's column open, counted by the rows it holds", () => {
+    const quotedAndSent = (scenes: number) => {
+      const graph: StartGraph = {
+        nodes: [
+          { id: "script", type: "generate-script", data: {} },
+          { id: "image", type: "generate-image", data: { provider: "nano-banana", repeatCount: 4 } },
+          { id: "scenes", type: "list", data: { columns: [{ handleId: "c1", type: "image-url", connectedSourceId: "image" }], rows: Array.from({ length: 8 }, () => [PICTURE]) } },
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "script", sourceHandle: "images", target: "image", targetHandle: "prompt" },
+          { id: "b", source: "image", sourceHandle: null, target: "scenes", targetHandle: "c1_in", data: { selectorMode: "range", rangeFrom: "3", rangeTo: "last-2" } },
+          { id: "c", source: "scenes", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "startFrame" },
+        ],
+        made: { script: scenesOf(scenes), image: { generatedResults: [{ url: PICTURE }], generatedImageUrl: PICTURE } },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+    }
+    expect(quotedAndSent(3)).toEqual([{ start: "frame", count: 8, open: true }, { start: "frame", count: 8 }])
+  })
+
+  it.each([
+    { name: "words on Negative", items: true, start: "images", more: "images" },
+    { name: "pictures on Image References", items: false, start: "frame", more: "frame" },
+  ] as const)("$name that may outnumber three pictures on Image References: from the dearest start of any number", ({ items, start, more }) => {
+    const quotedAndSent = (count: number) => {
+      const graph: StartGraph = {
+        nodes: [
+          { id: "script", type: "generate-script", data: {} },
+          { id: "image", type: "generate-image", data: { provider: "nano-banana" } },
+          pictures,
+          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+        ],
+        wires: [
+          { id: "a", source: "script", sourceHandle: "images", target: items ? VIDEO_ID : "image", targetHandle: items ? "negative" : "prompt" },
+          ...(items ? [] : [{ id: "b", source: "image", sourceHandle: null, target: VIDEO_ID, targetHandle: "imageReferences", data: { outputMode: "each" } }]),
+          { id: "c", source: "pictures", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "imageReferences" },
+        ],
+        made: { script: scenesOf(count), image: { generatedResults: [{ url: PICTURE }], generatedImageUrl: PICTURE } },
+      }
+      return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+    }
+    const quoted = { start, count: 3, open: true }
+    expect(quotedAndSent(2)).toEqual([quoted, { start: "frame", count: 3 }])
+    expect(quotedAndSent(5)).toEqual([quoted, { start: more, count: 5 }])
   })
 
   /** The graphs whose runs are not the ones quoted. */
@@ -462,7 +698,6 @@ describe("the estimate of a run is the price of the requests it sends", () => {
     STATIC_CREDIT_COSTS[getNodeModelIdentifier({ id: VIDEO_ID, type: "generate-video", data: { provider, prompt: "a fox" } }, { videoStart }) ?? ""]
   /** The models whose price says what a run starts from, no size set. */
   const MODELS = VIDEO_GEN_PROVIDERS.filter((provider) => new Set(DEAREST_FIRST.map((start) => priceFrom(provider, start))).size > 1)
-  const GRAPHS_OF_ONE_MODEL = START_CASES.filter((graph) => modelsOf(graph) === 1)
 
   function estimated(graph: StartGraph, run: Run, provider: string): number {
     let credits = 0
@@ -477,9 +712,10 @@ describe("the estimate of a run is the price of the requests it sends", () => {
 
   it.each(MODELS)("%s", (provider) => {
     const apart: string[] = []
-    for (const graph of GRAPHS_OF_ONE_MODEL) for (const run of RUN_KINDS) {
-      if (quotedRuns(graph, run).open) continue
-      const due = requestsOf(graph, run, provider).map(({ creditId }) => STATIC_CREDIT_COSTS[creditId ?? ""]!)
+    for (const graph of START_CASES) for (const run of RUN_KINDS) {
+      const requests = requestsOf(graph, run, provider)
+      if (quotedRuns(graph, run).open || byModel(requests).length > 1) continue
+      const due = requests.map(({ creditId }) => STATIC_CREDIT_COSTS[creditId ?? ""]!)
       // One price stands for all the runs of a node: the dearest of theirs.
       const quoted = estimated(graph, run, provider)
       if (quoted !== due.length * Math.max(...due)) apart.push(`${graph.name}, ${run}: ${quoted} quoted, ${due.join(" + ")} due`)

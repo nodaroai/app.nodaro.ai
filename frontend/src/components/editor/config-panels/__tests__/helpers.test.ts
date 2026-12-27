@@ -509,9 +509,9 @@ describe("getModelIdentifier", () => {
     expect(getModelIdentifier(node)).toBe("flux")
   })
 
-  it("returns node type when no provider in data", () => {
-    const node = makeNode({ type: "generate-image", data: { label: "Img" } })
-    expect(getModelIdentifier(node)).toBe("generate-image")
+  it("returns node type when no provider in data and the node has no default model", () => {
+    const node = makeNode({ type: "upload-image", data: { label: "Img" } })
+    expect(getModelIdentifier(node)).toBe("upload-image")
   })
 
   it("returns 'unknown' when node has no type and no provider", () => {
@@ -642,6 +642,50 @@ describe("getModelIdentifier", () => {
   it("a flux-2 node carrying a foreign resolution token still asks for a priced id", () => {
     const node = makeNode({ type: "generate-image", data: { label: "Img", provider: "flux-2-pro", resolution: "2K" } })
     expect(getModelIdentifier(node)).toBe("flux-2-pro:2MP:0ref")
+  })
+
+  // The pictures wired in move a Generate Image to the model's edit, and FLUX.2 is priced by their number.
+  it("an image node is priced on the model its wired pictures send it to, and by their number", () => {
+    const priced = (type: "generate-image" | "modify-image", provider: string, pictures: number) => {
+      const node = makeNode({ type, data: { label: "Img", provider } })
+      const photos = Array.from({ length: pictures }, (_, i) => makeNode({ id: `p${i}`, type: "upload-image", data: { label: "Photo", url: `https://cdn.example/${i}.png` } }))
+      // The first picture on Modify Image's own input is the one it edits.
+      const wires = photos.map((p, i) => ({ id: `e${i}`, source: p.id, target: "n1", targetHandle: type === "modify-image" && i === 0 ? "image" : "references" }))
+      return getModelIdentifier(node, wires, [...photos, node])
+    }
+    expect([0, 1, 3].map((n) => priced("generate-image", "flux-2-pro", n))).toEqual(["flux-2-pro:1MP:0ref", "flux-2-pro:1MP:1ref", "flux-2-pro:1MP:3ref"])
+    expect([0, 1, 3].map((n) => priced("generate-image", "flux-flex", n))).toEqual(["flux-flex", "flux-i2i", "flux-i2i"])
+    expect([0, 1].map((n) => priced("generate-image", "seedream-5-pro", n))).toEqual(["seedream-5-pro", "seedream-5-pro-i2i"])
+    expect([1, 3].map((n) => priced("modify-image", "flux-2-max", n))).toEqual(["flux-2-max:1MP:1ref", "flux-2-max:1MP:3ref"])
+  })
+
+  // One wire may bring more than one picture, and the price goes by those the run sends.
+  it("an image node is priced by every picture its wires bring: a set on a Bundle wire, the views its prompt mentions, a place's photos", () => {
+    const pic = (name: string) => `https://cdn.example/${name}.png`
+    const layers = makeNode({ id: "layers", type: "split-into-layers", data: { label: "Layers", generatedImageUrl: pic("l"), generatedLayerUrls: [pic("l1"), pic("l2"), pic("l3")] } })
+    const maya = makeNode({ id: "maya", type: "character", data: { label: "C", characterName: "Maya", sourceImageUrl: pic("maya"), expressions: [{ name: "smile", url: pic("smile") }, { name: "frown", url: pic("frown") }] } })
+    const attic = makeNode({ id: "attic", type: "location", data: { label: "L", locationName: "Attic", sourceImageUrl: pic("attic"), referencePhotos: [{ kind: "wide", url: pic("wide") }, { kind: "interior", url: pic("inside") }] } })
+    const photo = makeNode({ id: "photo", type: "upload-image", data: { label: "Photo", url: pic("photo") } })
+    const nodes = [layers, maya, attic, photo]
+    const from = (source: WorkflowNode, sourceHandle: string, targetHandle: string, data?: Record<string, unknown>) => makeEdge({ id: `${source.id}-${targetHandle}`, source: source.id, sourceHandle, target: "n1", targetHandle, ...(data ? { data } : {}) } as Partial<WorkflowEdge>)
+    const images = (type: SceneNodeType, prompt: string, wires: WorkflowEdge[], reruns?: ReadonlySet<string>) => {
+      const node = makeNode({ type, data: { label: "Img", provider: "flux-2-pro", prompt } })
+      return Number(/:(\d+)ref$/.exec(getModelIdentifier(node, wires, [...nodes, node], reruns) ?? "")?.[1])
+    }
+    const bundle = from(layers, "layers", "references", { outputMode: "all" })
+    expect(images("generate-image", "a cat", [bundle])).toBe(3)
+    expect(images("reference-board", "a cat", [bundle])).toBe(3)
+    expect(images("modify-image", "a cat", [from(photo, "image", "image"), bundle])).toBe(4)
+
+    const cast = from(maya, "characterRef", "assets")
+    expect(images("generate-image", "a cat", [cast])).toBe(1)
+    expect(images("generate-image", "@maya:1:smile and @maya:1:frown", [cast])).toBe(2)
+
+    const place = from(attic, "locationRef", "assets")
+    expect(images("modify-image", "a cat", [from(photo, "image", "image"), place])).toBe(4)
+    // A Generate Image's own Run leaves the reference photos out; a workflow run sends them beside a character.
+    expect(images("generate-image", "a cat", [cast, place])).toBe(2)
+    expect(images("generate-image", "a cat", [cast, place], new Set(["n1"]))).toBe(4)
   })
 
   it("motion-graphics defaults to the elements feature", () => {
@@ -1224,10 +1268,11 @@ describe("getModelIdentifier: an image node naming no model", () => {
 
   it("quotes GPT Image 2.6 when that is the default it runs on", () => {
     expect(getModelIdentifier(node("modify-image", {}))).toBe("gpt-image-2-6-flare-i2i:medium:1K:1ref")
-    expect(getModelIdentifier(node("generate-image", { aspectRatio: "21:9" }))).toBe("gpt-image-2-6-sunburst:medium:1K")
+    // A workflow's run takes the default that draws the ratio.
+    expect(getModelIdentifier(node("generate-image", { aspectRatio: "21:9" }), [], [], new Set(["n"]))).toBe("gpt-image-2-6-sunburst:medium:1K")
   })
 
-  it("keeps the node-type row when the default isn't priced per image", () => {
-    expect(getModelIdentifier(node("generate-image", { aspectRatio: "16:9" }))).toBe("generate-image")
+  it("quotes the default when it isn't priced per image too, never the node-type row", () => {
+    expect(getModelIdentifier(node("generate-image", { aspectRatio: "16:9" }))).toBe("gpt-image-2")
   })
 })

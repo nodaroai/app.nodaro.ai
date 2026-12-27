@@ -78,7 +78,7 @@ export function stripVideoImageTokens(text: string | undefined): string | undefi
  * Expand a wired upstream Character node into a canonical entry + one entry
  * per asset variant (expressions / poses / motions / angles / bodyAngles /
  * lighting). Mirrors the backend `expandWiredCharacterRefs` in
- * `payload-builder.ts` so single-node frontend runs produce the same
+ * `wired-character-refs.ts` so single-node frontend runs produce the same
  * `@kira:N:variant` mention resolution as orchestrator-driven runs.
  *
  * Returns `[entryId, ConnectedReference]` pairs so callers can drop them
@@ -180,7 +180,7 @@ export function expandCharacterNodeIntoRefs(
 /**
  * Expand every wired upstream Character node into canonical + per-variant
  * `ConnectedReference` entries. Frontend mirror of the backend
- * `expandWiredCharacterRefs` in `payload-builder.ts`, dropping the asset-id
+ * `expandWiredCharacterRefs` in `wired-character-refs.ts`, dropping the asset-id
  * keys (callers only need the list, not the map).
  *
  * Used by the video branches' `@-mention` resolution. The image branches use
@@ -266,7 +266,7 @@ function expandWiredEntityExtrasForVideo(
  * for unmentioned wired characters.
  *
  * Frontend mirror of the backend `resolveVideoPromptMentions` in
- * `payload-builder.ts`. Without this, single-node frontend runs (clicking
+ * `video-reference-pictures.ts`. Without this, single-node frontend runs (clicking
  * "Run" on a single video node) skipped @-mention resolution while running
  * the full workflow worked correctly — producing inconsistent behavior.
  *
@@ -372,7 +372,7 @@ export function resolveVideoPromptMentions(
   // (held-prop / styling / text) as the extra's `elementInjection`, mirroring how
   // the mention/canonical paths derive `ConnectedReference.elementInjection` (via
   // `stampElementInjections`). Same map + "Inject Elements" off-switch as those
-  // paths (BE mirror in `payload-builder.ts`). The per-EXTRA `identityLock` is
+  // paths (BE mirror in `video-reference-pictures.ts`). The per-EXTRA `identityLock` is
   // still not populated (`ExtraRef` carries no lock field) — the NODE's mapped
   // lock reaches the extras via `lookupCharacterBySlug().identityLock` and the
   // core's `ex.identityLock ?? meta.identityLock` fallback (Character Node

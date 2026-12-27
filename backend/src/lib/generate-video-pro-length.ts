@@ -3,7 +3,7 @@
  * the one place the run's reservation and the listing read the same rule.
  *
  * `computeGenerateVideoProCreditOverride` (node-executor.ts) prices the run at
- * `duration ?? DEFAULT`, and `computeGenerateVideoProPricing`
+ * `duration ?? DEFAULT`, and `generateVideoProPricingFrom`
  * (ee/billing/generate-video-pro-credits.ts) clamps that onto
  * [the model's shortest segment, `generateVideoProCapSec()`]. The rule itself
  * is `@nodaro/render-rules`' (`generateVideoProLengthSec`, pure, the cap passed

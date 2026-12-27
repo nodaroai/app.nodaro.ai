@@ -14,6 +14,7 @@ import { walletCreditsHint, walletRefusalOfFailedStates, type WalletCreditsHint 
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
 import { mergeNodeInputOverrides, type ComponentMetadata } from "@nodaro/shared/apps"
+import { componentPictureInputIds } from "../lib/component-picture-inputs.js"
 import { collectComponentOutputs } from "./_collect-component-outputs.js"
 import { JOB_POLL_INTERVAL_MS, POLL_ABSOLUTE_TIMEOUT_MS } from "../services/workflow-engine/types.js"
 import { BudgetedDeadline, executionBudgetExcessMs, executionMayDispatchBudgetedJob } from "../lib/execution-budget.js"
@@ -21,7 +22,7 @@ import { executionQueuedMs } from "../lib/concurrency-lanes/execution-wait.js"
 import { estimateWorkflowCreditsDetailed, type EstimateEdge, type EstimateNode } from "../ee/billing/credits.js"
 import { existingDraftsFor } from "../ee/billing/existing-drafts-option.js"
 import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
-import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
+import { isEstimateRefusal, replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -510,6 +511,8 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     appSlug: z.string().min(1),
     pinnedVersion: z.number().int().min(0).optional(),
     exposedSettings: z.record(z.string(), z.unknown()).optional(),
+    /** The picture inputs the run leaves empty (`ComponentHandle.id`); absent, all of them. */
+    emptyInputs: z.array(z.string()).optional(),
   })
 
   app.post("/v1/component/estimate-credits", async (req: FastifyRequest, reply: FastifyReply) => {
@@ -518,11 +521,11 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: { code: "bad_request", message: parsed.error.message } })
     }
 
-    const { appSlug, pinnedVersion, exposedSettings } = parsed.data
+    const { appSlug, pinnedVersion, exposedSettings, emptyInputs } = parsed.data
 
     let query = supabase
       .from("published_apps")
-      .select("snapshot_nodes, snapshot_edges, component_metadata, creator_id")
+      .select("snapshot_nodes, snapshot_edges, component_metadata, creator_id, monetization_enabled, monetization_flat_fee, monetization_percent")
       .eq("slug", appSlug)
       .eq("publish_type", "component")
       .eq("is_active", true)
@@ -562,9 +565,23 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     // A use-case node is priced on the recordings and framing source the caller's run reads (decided 2026-10-19/20),
     // and a finalize of a Seedance draft the caller already has at its exact price (decided 2026-11-13).
     const viewer = await usecaseViewerEstimateFor(priced, req.userId)
+    // Its picture inputs are priced as given, as its listing prices them: the workflow around it fills them in.
+    // A video whose picture is left out runs from text, which some models charge more for: priced beside it.
+    const metadata = app.component_metadata as ComponentMetadata | null
+    const pictureInputNodeIds = componentPictureInputIds(metadata)
+    const stillGiven = emptyInputs ? componentPictureInputIds(metadata, emptyInputs) : new Set<string>()
     let estimate: Awaited<ReturnType<typeof estimateWorkflowCreditsDetailed>>
+    let withoutPictures = 0
     try {
-      estimate = await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId) })
+      estimate = await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId), pictureInputNodeIds })
+      if (stillGiven.size < pictureInputNodeIds.size) {
+        try {
+          withoutPictures = (await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId), pictureInputNodeIds: stillGiven })).credits
+        } catch (err) {
+          // Refused only without them: such a run has no price.
+          if (!isEstimateRefusal(err)) throw err
+        }
+      }
     } catch (err) {
       // A metered LLM model with no price (R49), or a routed video node its route cannot take: refused as
       // its run would be, with the refusal's own status and reason, as the workflow estimate answers it
@@ -572,8 +589,18 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
       if (await replyIfEstimateRefused(reply, err, "POST /v1/component/estimate-credits")) return reply
       throw err
     }
-    // A metered LLM line makes the figure an estimate (`≈`, spec §8.5); present only then.
-    return reply.send({ estimatedCredits: estimate.credits, ...(estimate.estimate ? { estimatedCreditsIsEstimate: true } : {}) })
+    // The creator's fee is settled on what the run used (orchestrator-worker.ts), so it is said beside the
+    // prices, for the caller to add to the one it runs at: only where this caller's run pays one.
+    const creatorFee = { flatFee: app.monetization_flat_fee ?? 0, percent: app.monetization_percent ?? 0 }
+    const paysFee = app.monetization_enabled === true && app.creator_id !== req.userId && (creatorFee.flatFee > 0 || creatorFee.percent > 0)
+    // The price without those pictures is present only when it is higher. A metered LLM line makes the
+    // figure an estimate (`≈`, spec §8.5); present only then.
+    return reply.send({
+      estimatedCredits: estimate.credits,
+      ...(withoutPictures > estimate.credits ? { estimatedCreditsWithoutPictures: withoutPictures } : {}),
+      ...(estimate.estimate ? { estimatedCreditsIsEstimate: true } : {}),
+      ...(paysFee ? { creatorFee } : {}),
+    })
   })
 
   // ── How long this component run may take (podcast Track 0.11 follow-up) ──

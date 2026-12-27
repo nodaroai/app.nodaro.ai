@@ -950,7 +950,7 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
     // Gated by a Preview render: a single run of it is refused, so it has no price.
     if (previewSingleRunRefusal(nodeId, storeNodes, storeEdges)) return null;
     // One node's own cost: nothing upstream re-runs, so its inputs are what they are.
-    const { figure, unchecked } = ugcRunFigureNow([node], storeNodes, storeEdges, getCachedCredits);
+    const { figure, unchecked } = ugcRunFigureNow([node], storeNodes, storeEdges, getCachedCredits, "browser");
     return { credits: figure.credits, unchecked };
   }
 

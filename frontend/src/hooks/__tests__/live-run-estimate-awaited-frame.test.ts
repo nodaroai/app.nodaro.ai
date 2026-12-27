@@ -20,8 +20,8 @@ vi.mock("@/hooks/use-model-credit-cost", () => ({
 }))
 
 import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
-import { computeLiveRunEstimate, runGraphOf } from "../use-live-run-estimate"
-import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { componentRunGraphOf, computeLiveRunEstimate, runGraphOf } from "../use-live-run-estimate"
+import type { ComponentNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const AT_512P = "hailuo-standard:6s:512p"
 const FROM_TEXT = "hailuo-standard:6s"
@@ -71,6 +71,24 @@ describe("an app's live price, before its user adds the start frame", () => {
     expect(videoRunStart("v", run.nodes, run.edges, run.rerunIds)).toBe("frame")
     expect(rowsOf(app, {})).toContain(AT_512P)
     expect(rowsOf(app, {})).not.toContain(FROM_TEXT)
+  })
+
+  it("a List keeps the picture a wire brought it before, while the wire brings none: only the editor clears it as it starts a run", () => {
+    const { nodes, edges } = appOf({ url: "" })
+    const scenes = {
+      id: "l", type: "list", position: { x: 0, y: 0 },
+      data: { label: "Scenes", columns: [{ id: "c1", handleId: "c1", name: "Picture", type: "image-url", connectedSourceId: "u" }], rows: [["https://cdn.example/before.png"]] },
+    } as unknown as WorkflowNode
+    const app = {
+      nodes: [...nodes, scenes],
+      edges: [{ ...edges[0]!, target: "l", targetHandle: "c1_in" }, { ...edges[0]!, id: "f", source: "l", sourceHandle: "c1" }] as WorkflowEdge[],
+    }
+    expect(rowsOf(app, {})).toEqual([AT_512P])
+    expect(rowsOf(app)).toEqual([FROM_TEXT])
+    // A component's run is an app's: made by the server, from its published version.
+    const component = { id: "c", data: { label: "Component" } as unknown as ComponentNodeData }
+    const run = componentRunGraphOf(app, component, [])
+    expect(videoRunStart("v", run.nodes, run.edges, run.rerunIds)).toBe("frame")
   })
 
   it("in the editor, where Run waits for no input, it is priced as the editor prices it", () => {

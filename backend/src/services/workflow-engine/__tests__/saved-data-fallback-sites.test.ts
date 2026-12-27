@@ -63,14 +63,18 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     count: 12,
     why: "the saved-output reader itself (usecaseSavedNodeOutput), reached only through extractSavedNodeOutput — fields: its generatedVideoUrl / generatedAudioUrl / generatedText reads, a no-plan type's (Speaker Layout's) generatedJson as held (the edit its render drew; no review applies), and a list-result node's saved deliveries (__listResults, Trailer's formats); calls: editPlanSavedOutput (a use-case node's plan with the person's review applied)",
   },
+  "services/workflow-engine/node-ref-map.ts": { count: 1, why: "fields: Split Text's split for a list ref (behind savedDataAllowed)" },
   "services/workflow-engine/payload-builder.ts": {
-    count: 5,
+    count: 3,
     why: [
       "calls: Scene3D references (behind savedDataAllowed)",
-      "fields: Split Text's split for a list ref (behind savedDataAllowed)",
-      "two wired entities' canonical images (location / object / creature: the entity's own definition, read exactly as the editor preview reads it so both produce the same refs)",
+      "fields: a wired entity's canonical image (location / object / creature: the entity's own definition, read exactly as the editor preview reads it so both produce the same refs)",
       "generate-mask's fallback image from its OWN data (not an upstream's output)",
     ].join("; "),
+  },
+  "services/workflow-engine/video-reference-pictures.ts": {
+    count: 1,
+    why: "fields: a wired entity's canonical image (location / object / creature), as in payload-builder.ts",
   },
   "services/workflow-engine/inline-executor.ts": {
     count: 3,

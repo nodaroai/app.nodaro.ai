@@ -2681,7 +2681,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeGenerateVideoProPricing requires a Cloud-edition build")
         }
         const { computeGenerateVideoProPricing: computePricing } = await import(
-          "../../ee/billing/generate-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A model the admin routed for this service: the run's routed pricing
@@ -2695,7 +2695,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeEditVideoProPricing requires a Cloud-edition build")
         }
         const { computeEditVideoProPricing: computePricing } = await import(
-          "../../ee/billing/edit-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A model the admin routed for Edit Video Pro: the run's routed pricing (PluginRoutedRunPricing).
@@ -2708,7 +2708,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeGenerateVideoProContinuationPricing requires a Cloud-edition build")
         }
         const { computeGenerateVideoProContinuationPricing: computePricing } = await import(
-          "../../ee/billing/generate-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A continuation of a routed run's model: on the route, at its own quote for the

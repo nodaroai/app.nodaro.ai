@@ -19,9 +19,16 @@ interface WiredSource {
 const NEGATIVE_PROMPT_NODES: ReadonlySet<string> = new Set(["generate-image", "generate-video"])
 
 /** The name a prompt calls a node by: its label, else its type. */
-function nameOf(source: WiredSource): string {
+export function promptNameOf(source: WiredSource): string {
   const label = (source.data as { readonly label?: unknown } | null | undefined)?.label
-  return (typeof label === "string" && label) || source.type || source.id
+  return canonicalVarName((typeof label === "string" && label) || source.type || source.id)
+}
+
+/** The sources the author placed in `consumer`'s prompt, or its negative one, by their name. */
+export function placedByName(consumer: { readonly data?: unknown }, promptField = "prompt"): (source: WiredSource) => boolean {
+  const data = (consumer.data ?? {}) as Readonly<Record<string, unknown>>
+  const placed = extractReferencedLabels(data[promptField] as string | undefined, data.negativePrompt as string | undefined)
+  return (source) => placed.has(promptNameOf(source))
 }
 
 /**
@@ -34,8 +41,8 @@ export function promptWiresLeftOut(
   promptField = "prompt",
 ): (targetHandle: string | null | undefined, source: WiredSource) => boolean {
   const data = (consumer.data ?? {}) as Readonly<Record<string, unknown>>
-  const placed = extractReferencedLabels(data[promptField] as string | undefined, data.negativePrompt as string | undefined)
-  const leavesOut = (injects: unknown, source: WiredSource) => injects === false || placed.has(canonicalVarName(nameOf(source)))
+  const isPlaced = placedByName(consumer, promptField)
+  const leavesOut = (injects: unknown, source: WiredSource) => injects === false || isPlaced(source)
   return (targetHandle, source) => {
     if (targetHandle === "prompt") return leavesOut(data.injectPrompt, source)
     return targetHandle === "negative" && NEGATIVE_PROMPT_NODES.has(consumer.type ?? "") && leavesOut(data.injectNegative, source)

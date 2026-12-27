@@ -111,13 +111,22 @@ export function inheritedClipFanOut(
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
-  visited: Set<string> = new Set(),
 ): number {
-  if (visited.has(source.id) || FAN_OUT_EACH_TYPES.has(source.type ?? "")) return 1
-  visited.add(source.id)
-  for (const edge of edges) {
-    if (edge.target !== source.id) continue
-    const upstream = nodes.find((n) => n.id === edge.source)
+  const hasClips = nodes.some((n) => n.type === "edit-plan" || heldBatchFanOut(n, rerunIds) > 1)
+  if (!hasClips || FAN_OUT_EACH_TYPES.has(source.type ?? "")) return 1
+  const nodeById = new Map([...nodes].reverse().map((n) => [n.id, n] as const))
+  const wiresInto = new Map<string, FanOutGraphEdge[]>()
+  // The last wire first: `open` gives them back in the order they were drawn.
+  for (const edge of [...edges].reverse()) {
+    const into = wiresInto.get(edge.target)
+    if (into) into.push(edge)
+    else wiresInto.set(edge.target, [edge])
+  }
+  const visited = new Set([source.id])
+  // A chain of thousands is no call inside a call.
+  const open = [...(wiresInto.get(source.id) ?? [])]
+  for (let edge = open.pop(); edge; edge = open.pop()) {
+    const upstream = nodeById.get(edge.source)
     if (!upstream) continue
     const explicit = edgeDataOf(edge)?.outputMode as string | undefined
     if (upstream.type === "edit-plan") {
@@ -132,8 +141,9 @@ export function inheritedClipFanOut(
     if (!listResultsServeHandle(upstream.type, edge.sourceHandle)) continue
     const held = heldBatchFanOut(upstream, rerunIds)
     if (held > 1) return held
-    const n = inheritedClipFanOut(upstream, nodes, edges, rerunIds, planOutputOf, visited)
-    if (n !== 1) return n
+    if (visited.has(upstream.id) || FAN_OUT_EACH_TYPES.has(upstream.type ?? "")) continue
+    visited.add(upstream.id)
+    for (const next of wiresInto.get(upstream.id) ?? []) open.push(next)
   }
   return 1
 }

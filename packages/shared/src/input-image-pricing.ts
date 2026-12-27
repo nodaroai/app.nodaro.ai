@@ -112,6 +112,7 @@ export function pricedEstimatedImages(
     listed(data.referenceImageUrls) +
     listed(data.characterDefinitionIds) +
     listed(data.extraRefs) +
+    listed(data.extractedReferenceUrls) +
     single(data.referenceImageUrl) +
     single(data.baseImageUrl) +
     single(data.sourceImageUrl) +

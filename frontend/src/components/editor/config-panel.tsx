@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
+import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
 import { useNodeVideoPrice, runButtonCreditOverride } from "@/hooks/use-seedance-ref-price"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { hdrAddonCreditIdOf } from "@/lib/video-hdr"
@@ -26,6 +27,9 @@ import { nodeLabelFieldValue, nodeLabelFieldCommit, nodeTypeDefaultLabel } from 
 const Kling3DirectorModal = lazy(() => import("@/components/editor/kling3-director-modal").then(m => ({ default: m.Kling3DirectorModal })))
 import { GenerateButton } from "@/ee/components/credits/GenerateButton"
 import { useUseCaseCredits } from "@/hooks/use-use-case-credits"
+import { useComponentCredits } from "@/hooks/use-component-credits"
+import { useSeveralModelsPriceIds } from "@/hooks/use-several-models-price-ids"
+import { nodeOf } from "@/lib/workflow-node"
 import { RUN_BUTTON_CLASS } from "@/lib/run-button-style"
 import { videoImageGateBlocked } from "@/lib/video-image-gate"
 import { isTiktokPost, tiktokPostProblem } from "@/lib/tiktok-post"
@@ -620,7 +624,7 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "sub-workflow-input": return <SubWorkflowInputConfig {...base} data={node.data} />
     case "sub-workflow-output": return <SubWorkflowOutputConfig {...base} data={node.data} />
     case "sub-workflow": return <SubWorkflowConfig {...base} data={node.data} />
-    case "component": return <ComponentConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "component": return <ComponentConfig key={displayedNodeId} {...base} data={node.data} nodeId={selectedNodeId} />
     case "character": return <CharacterConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "face": return <FaceConfig {...base} data={node.data} />
     case "object": return <ObjectConfig {...base} data={node.data} nodeId={selectedNodeId!} />
@@ -899,15 +903,12 @@ export function ConfigPanel() {
     [update, sources, fieldMappings, handleMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, removeLoopColumnEdges]
   )
 
-  // Multi-provider sum + repeat count for the GenerateButton's displayed total.
+  // The sum of the models one press runs, for the GenerateButton's displayed total.
   // Hooks called unconditionally with safe defaults when no node is selected.
   const _earlyType = displayNode?.type as string | undefined
-  const _earlyData = (displayNode?.data ?? {}) as Record<string, unknown>
-  const _isMultiProviderNode = _earlyType === "generate-image"
-    && Array.isArray(_earlyData.providers)
-    && (_earlyData.providers as unknown[]).length >= 2
-  const _providersForSum = _isMultiProviderNode ? (_earlyData.providers as readonly string[]) : []
-  const _providerSum = useProvidersCreditsSum(_providersForSum, _earlyData)
+  const _severalModelsIds = useSeveralModelsPriceIds(displayNode?.id ?? "")
+  const _isMultiProviderNode = _severalModelsIds.length > 0
+  const _providerSum = useProvidersCreditsSum(_severalModelsIds)
   // A metered LLM node: its two price ids in one batch (the metered key and the
   // tier id). Subscribing re-renders the panel when the answer lands, so the
   // Run button below re-reads `getModelIdentifier` — the key, shown `≈N`, once
@@ -920,6 +921,8 @@ export function ConfigPanel() {
   // A use-case node (any type): its chain on its real source plus its fee —
   // the node's own pill figure — never the bare fee its credit id names.
   const _usecaseCredits = useUseCaseCredits(isUseCaseNodeType(_earlyType) && displayNode ? displayNode.id : "")
+  // A Component: its stored price, or a run's without the pictures its inputs are not given.
+  const _componentCredits = useComponentCredits(displayNode?.id ?? "", nodeOf(displayNode, "component")?.data)
   // A per-unit node (minutes of a render, seconds of a retake, …): its model
   // cost is a RATE, so the Run button prices every unit it will reserve — as
   // the server's price for the whole run (lib/unit-quote.ts), never the
@@ -936,12 +939,13 @@ export function ConfigPanel() {
   // clips, exactly as the node prices it (never the -ref row, below the reserve).
   const _videoPrice = useNodeVideoPrice(displayNode?.id ?? "", 0)
   // Kling 4.0 HDR: the add-on's own row on top of the clip's, as the run holds both (and as the node's pill shows).
-  const _hdrAddonId = displayNode ? hdrAddonCreditIdOf(displayNode) : undefined
+  const _hdrAddonId = displayNode ? hdrAddonCreditIdOf(displayNode, nodes, _pricedEdges) : undefined
   const _hdrAddonCredits = useModelCredits(_hdrAddonId, 0)
   const _hdrClipCredits = useModelCredits(_hdrAddonId && displayNode ? getModelIdentifier(displayNode, _pricedEdges, nodes) : undefined, 0)
-  const _repeatMultiplier = (_earlyType && REPEATABLE_NODE_TYPES.has(_earlyType)
-    ? getEffectiveRepeatCount(_earlyData)
-    : 1) * (_unitRateId !== undefined && _unitQuote === undefined ? Math.ceil(_units) : 1)
+  // One press runs the node once per item of a wired list, times its repeats: the
+  // node's own Run button multiplies by the same count.
+  const _runMultiplier = (displayNode ? nodeRunCount(displayNode, nodes, edges) : 1)
+    * (_unitRateId !== undefined && _unitQuote === undefined ? Math.ceil(_units) : 1)
 
   if (!displayNode) {
     // On mobile, render nothing when no node selected (bottom sheet simply gone)
@@ -1294,14 +1298,14 @@ export function ConfigPanel() {
                       isUseCaseNodeType(nodeType)
                         ? _usecaseCredits
                         : nodeType === "component"
-                        ? (nodeData.estimatedCredits as number) || undefined
+                        ? _componentCredits || undefined
                         : _isMultiProviderNode && _providerSum > 0
                           ? _providerSum
                           : _hdrAddonId && _hdrAddonCredits > 0 && _hdrClipCredits > 0
                             ? _hdrClipCredits + _hdrAddonCredits
                             : _unitQuote,
                     )}
-                    multiplier={_repeatMultiplier}
+                    multiplier={_runMultiplier}
                   />
                 )}
 

@@ -2,24 +2,24 @@
 /**
  * What a Generate Video run starts from (a frame, reference images or text) and
  * how many times its lists run it, over what the nodes hold on the canvas:
- * `videoRunsOf` (`@nodaro/render-rules`), the rule the server's estimate reads.
+ * `graphRunsOf` (`@nodaro/render-rules`), the rule the server's estimate reads.
  * Every quote and every default size the editor shows for the node reads it here.
  */
-import { BROWSER_READING, isTeleportNodeType, SERVER_READING, videoRunsOf, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { BROWSER_READING, graphRunsOf, isTeleportNodeType, SERVER_READING, type GraphRuns, type NodeRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
 import { isListOutputHandle } from "@nodaro/shared/nodes"
 import { TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
 import { unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
 import { extractNodeOutput } from "./execution-graph"
 import { heldNodeList } from "./node-input-resolver"
-import { EXECUTABLE_TYPES, NO_RERUNS } from "./types"
+import { NO_RERUNS, registerNodeRunsReader, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
+import { EXECUTABLE_TYPES } from "./types"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
-/**
- * Set to true on a node of a PRICED VIEW of an app's graph, never stored or
- * sent: an input still empty, which the app's page waits for before it lets
- * the run start. The run will have it, so it is priced as filled.
- */
-export const RUN_WAITS_FOR_INPUT = "__runWaitsForInput"
+export { RUN_WAITS_FOR_INPUT }
+
+/** Whether a priced view of a graph carries this mark on the node. */
+const isMarked = ({ data }: VideoStartGraphNode, mark: string): boolean => (data as Record<string, unknown> | undefined)?.[mark] === true
 
 /** The outputs the server reads nothing of: a frozen Teleport pair's (a live one is the wire behind it), a Preview's and a Scene's last frame. */
 const isEmptyOnServer = ({ type }: VideoStartGraphNode, sourceHandle: string | null | undefined): boolean =>
@@ -37,14 +37,13 @@ const isOneInColumnOnServer = (source: WorkflowNode, sourceHandle: string | null
   LISTS_BESIDE_ITS_RESULTS.has(source.type ?? "") || isListOutputHandle(source.type, sourceHandle) || unitSourceJsonOf(source, sourceHandle) !== undefined
 
 /**
- * What each run knows of the nodes. One node's own Run is the browser's: every
- * other node hands on what the canvas holds. A run of more nodes is the
- * server's, which reads a few nodes another way: some hand nothing on
- * (`isEmptyOnServer`); a Telegram message is there by then (`messageToCome`);
- * the rows of a batch are the results its node holds (a failed one is no row);
- * and a List's column takes one item of some lists (`isOneInColumnOnServer`).
- * How each reads the wires is `RunEngineReading`. A whole run with only this
- * node to run is read as its own.
+ * What each run knows of the nodes. A node's own Run is the browser's: every
+ * other node hands on what the canvas holds. Any other run is the server's, a
+ * run of this node alone too, which reads a few nodes another way: some hand
+ * nothing on (`isEmptyOnServer`); a Telegram message is there by then
+ * (`messageToCome`); the rows of a batch are the results its node holds (a
+ * failed one is no row); and a List's column takes one item of some lists
+ * (`isOneInColumnOnServer`). How each reads the wires is `RunEngineReading`.
  */
 function readersOf(onServer: boolean): VideoStartReaders {
   return {
@@ -59,7 +58,8 @@ function readersOf(onServer: boolean): VideoStartReaders {
       if (onServer && (isEmptyOnServer(source, sourceHandle) || (read === "column" && isOneInColumnOnServer(source, sourceHandle)))) return undefined
       return heldNodeList(source, sourceHandle, onServer && read === "row" ? "runs" : read)
     },
-    filledBeforeRun: (source) => (source.data as Record<string, unknown> | undefined)?.[RUN_WAITS_FOR_INPUT] === true,
+    filledBeforeRun: (source) => isMarked(source, RUN_WAITS_FOR_INPUT),
+    clearsCells: (list) => !isMarked(list, RUN_READS_SAVED_CELLS),
   }
 }
 
@@ -67,16 +67,23 @@ interface GraphReader {
   readonly nodes: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[] | undefined
   readonly rerunIds: ReadonlySet<string>
-  readonly runsOf: (nodeId: string | undefined) => VideoRuns | undefined
+  readonly runs: GraphRuns
 }
 
-/** The reader of the graph asked about last: the video nodes of one canvas share its index, built once per change. */
+/** The reader of the graph asked about last: the nodes of one canvas share its index, built once per change. */
 let lastReader: GraphReader | undefined
+
+function runsIn(nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>): GraphRuns {
+  if (!lastReader || lastReader.nodes !== nodes || lastReader.edges !== edges || lastReader.rerunIds !== rerunIds) {
+    lastReader = { nodes, edges, rerunIds, runs: graphRunsOf(nodes, edges, rerunIds, readersOf(!runsInBrowser(rerunIds))) }
+  }
+  return lastReader.runs
+}
 
 /**
  * The runs of this node; undefined when the wires are not known. `rerunIds` are
- * the nodes the priced run executes; by default none, one node's own Run, which
- * makes no image first.
+ * the nodes the priced run executes, by the engine that runs them
+ * (`priced-run.ts`); by default none, the node's own Run, which makes no image first.
  */
 export function videoRuns(
   nodeId: string | undefined,
@@ -84,11 +91,11 @@ export function videoRuns(
   edges: readonly WorkflowEdge[] | undefined,
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): VideoRuns | undefined {
-  if (!lastReader || lastReader.nodes !== nodes || lastReader.edges !== edges || lastReader.rerunIds !== rerunIds) {
-    lastReader = { nodes, edges, rerunIds, runsOf: videoRunsOf(nodes, edges, rerunIds, readersOf(rerunIds.size > 1)) }
-  }
-  return lastReader.runsOf(nodeId)
+  return runsIn(nodes, edges, rerunIds).videoRuns(nodeId)
 }
+
+// `types.ts` counts a node's runs, and may not import this module: it sits in the editor's import cycle.
+registerNodeRunsReader((nodeId, nodes, edges, rerunIds): NodeRuns | undefined => runsIn(nodes, edges, rerunIds).nodeRuns(nodeId))
 
 /** What the runs of this node start from (`videoRuns`): the dearest of their starts. */
 export function videoRunStart(

@@ -3,23 +3,24 @@
  * (`video-start-outputs.ts`): the values it holds, one per row; or, of a list
  * the run makes, how many items it has and one of them. The items of such a
  * list are all alike, and lists made of lists multiply to millions, so they are
- * counted and never written out.
+ * counted and never written out. A list whose length nothing says before the
+ * run is counted at the fewest items it can have, and marked open.
  */
+import { defaultEdgeOutputMode } from "@nodaro/shared/nodes"
 import { resolveIndex, resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { selectedItemCount } from "./selected-count"
+import { keepsAsManyOfLonger, selectedItemCount } from "./selected-count"
 
 /** A list the run makes: so many items, each of them `item`. */
 export interface MadeRows {
   readonly count: number
   readonly item: string
+  /** Set when nothing says before the run how many items there are: so many at least. */
+  readonly open?: boolean
 }
 
 /** A value per row, "" in a row with none; or a list the run makes. */
 export type Rows = readonly string[] | MadeRows
-
-/** The same; or a list the run makes, whose length nothing says before it. */
-export type HandedRows = Rows | "unknown"
 
 /** What stands for a text the run makes. */
 export const MADE_WORDS = "made"
@@ -41,6 +42,9 @@ export function readable<T>(read: () => T): T | undefined {
 
 const isMade = (rows: Rows): rows is MadeRows => "count" in rows
 
+/** Whether it may turn out longer than it is counted. */
+export const isOpen = (rows: Rows): boolean => isMade(rows) && rows.open === true
+
 export const rowCount = (rows: Rows): number => (isMade(rows) ? rows.count : rows.length)
 
 /** How many of its rows hold a value. */
@@ -50,10 +54,14 @@ export const withoutBlanks = (rows: Rows): Rows => (isMade(rows) ? rows : rows.f
 
 export const valueAt = (rows: Rows, row: number): string | undefined => (isMade(rows) ? (row >= 0 && row < rows.count ? rows.item : undefined) : rows[row])
 
-/** The items a wire picks of a list (its range), "" kept in its row. */
+/** The items a wire picks of a list (its range), "" kept in its row. Of one that may turn out longer it may pick more; where nothing at all counts it, no pick says how many. */
 export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
-  return readable((): Rows => (isMade(rows) ? { ...rows, count: selectedItemCount(rows.count, selector) } : selectListItems([...rows], selector))) ?? rows
+  return readable((): Rows => {
+    if (!isMade(rows)) return selectListItems([...rows], selector)
+    if (rows.open && rows.count === 1) return rows
+    return { ...rows, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
+  }) ?? rows
 }
 
 /** The mode set on a wire: Selected (`last`), an item, Each or Bundle (`all`). */
@@ -63,6 +71,13 @@ export const modeOf = (wire: FanOutGraphEdge): unknown => (wire.data as { readon
 export function picksOne(wire: FanOutGraphEdge): boolean {
   const mode = modeOf(wire)
   return mode === "last" || (typeof mode === "string" && mode.startsWith("item"))
+}
+
+/** Whether the node a wire lands on runs once on each item it brings: as both engines read its own mode, else its output's. */
+export function runsEachItem(wire: FanOutGraphEdge, { type }: { readonly type?: string | null }): boolean {
+  // A script's scenes on any mode, Generate Text's items on all but a pick of one.
+  if (isItemsPip(type ?? "", wire.sourceHandle)) return type === "generate-script" || !picksOne(wire)
+  return (modeOf(wire) ?? defaultEdgeOutputMode(type, wire.sourceHandle)) === "each"
 }
 
 /** The item a wire picks by its place (`item` counts from 1 in `itemIndex`, the older `item:N` from 0): the first of the list when it has none there. */

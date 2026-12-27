@@ -41,6 +41,7 @@ import { useInlinePromptActive } from "./inline-node-prompt/use-inline-prompt-ac
 import { useFullResolution } from "@/hooks/use-full-resolution"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
 import { useUpstreamImageAspect } from "@/hooks/use-upstream-image-aspect"
+import { useSeveralModelsPriceIds } from "@/hooks/use-several-models-price-ids"
 import { useImageInputGraph, useWiredImageRefCount } from "@/hooks/use-wired-image-ref-count"
 import { imageDownloadExtension } from "@/lib/image"
 
@@ -77,10 +78,11 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
     showInline ? `calc(100% - ${chromeHeight}px - ${px}px)` : `calc(100% - ${px}px)`
   const isSettingsOpen = useWorkflowStore((s) => s.selectedNodeId === id)
   // What the node runs with once its Settings input is read (a wired Aspect
-  // Ratio / Provider — a Provider also makes a several-model node one model).
-  // Its chips, run strip and price read it, the resolution the engines apply.
+  // Ratio / Provider — a Provider also makes a several-model node one model):
+  // its chips and run strip show it. Its price is the run's, so it also reads a
+  // setting mapped onto the node, in the order the engines do.
   const settings = useWiredSettings(id, "generate-image", nodeData as unknown as Record<string, unknown>)
-  const runData = settings.data as unknown as GenerateImageData
+  const runData = settings.priced as unknown as GenerateImageData
   const status = nodeData.executionStatus ?? "idle"
   const results = nodeData.generatedResults ?? []
   const activeIndex = nodeData.activeResultIndex ?? 0
@@ -135,15 +137,16 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
     wiredImageRefs,
     undefined,
     imageInputGraph,
+    "generate-image",
   )
   // Single-provider primary cost (also primes the cache). Multi-provider total
-  // is the SUM across all selected providers — `RunNodeButton` will further
+  // is the SUM across the models the run reads — `RunNodeButton` will further
   // multiply by repeatCount and any upstream-list fan-out, so we just supply
   // the per-press cost here.
   const primaryCredits = useModelCredits(creditModelId, 1)
-  const isMultiProvider = (runData.providers?.length ?? 0) >= 2
-  const providersForSum = isMultiProvider ? (runData.providers as readonly string[]) : []
-  const providerSum = useProvidersCreditsSum(providersForSum, runData as unknown as Record<string, unknown>)
+  const severalModelsIds = useSeveralModelsPriceIds(id)
+  const isMultiProvider = severalModelsIds.length > 0
+  const providerSum = useProvidersCreditsSum(severalModelsIds)
   // While the multi-provider queries are still loading, providerSum is 0 — pass
   // 0 so RunNodeButton hides the credit pill rather than flashing a stale value.
   const credits = isMultiProvider ? providerSum : primaryCredits

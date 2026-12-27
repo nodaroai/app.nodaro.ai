@@ -7,7 +7,7 @@
  *
  * Each node is read as its run's admission will read it: the request its run
  * sends (built by the run's own builder, `videoNodeRunOf`, from the node's
- * settings with the run's values and its wired settings on them), every unset
+ * settings with the run's values and the ones other nodes give it on them), every unset
  * setting filled as admission fills it (`routeRequestSettings`), and what is
  * wired into it (`routeChoiceWiringOfNode`), judged by the ONE reading
  * admission shares (`routeChoiceAskOf`, `@nodaro/render-rules`
@@ -15,7 +15,7 @@
  * shape, sound, reference mode and draft; on every other lane its mode. A node
  * no run builder covers is read by its type (`nodeRouteChoiceAsk`: Generate
  * Video Pro by its first clip's mode and the clip lengths its plan states, a
- * finalize by its 1080p). Only a value a field mapping writes at run time is
+ * finalize by its 1080p). Only a value a mapped node has once it has run is
  * left to the node's own admission, which refuses it before its hold
  * (ee/billing/video-route-admission.ts).
  *

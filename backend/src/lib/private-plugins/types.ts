@@ -2857,7 +2857,7 @@ export interface PluginHttpToolkit {
   unitRatePrice?(rateId: string, units: number): Promise<{ unitBaseCredits: number; baseCredits: number }>
   /**
    * Mirrors `computeGenerateVideoProPricing`
-   * (`ee/billing/generate-video-pro-credits.ts`) — see `GenerateVideoProPricing`.
+   * (`ee/billing/video-pro-run-pricing.ts`) — see `GenerateVideoProPricing`.
    * Core may not statically import `ee/`; the toolkit implementation reaches
    * it via a runtime-gated dynamic `import()` (mirrors
    * `middleware/credit-guard.ts`'s shim pattern and `load.ts`'s
@@ -2975,7 +2975,7 @@ export interface PluginHttpToolkit {
     generateAudio?: boolean
   }): Promise<GenerateVideoProPricing & { /** ADDITIVE-OPTIONAL: present when the run is routed (`PluginRoutedRunPricing`). */ route?: PluginRoutedRunPricing }>
   /**
-   * Mirrors `computeEditVideoProPricing` (`ee/billing/edit-video-pro-credits.ts`)
+   * Mirrors `computeEditVideoProPricing` (`ee/billing/video-pro-run-pricing.ts`)
    * — same runtime-gated dynamic `import()` shim as
    * `computeGenerateVideoProPricing` above. `sourceUrl` optional: absent or
    * unreachable degrades to the worst-case reserve instead of throwing.
@@ -2988,7 +2988,7 @@ export interface PluginHttpToolkit {
   }): Promise<EditVideoProPricing & { /** ADDITIVE-OPTIONAL: present when the run is routed (`PluginRoutedRunPricing`). */ route?: PluginRoutedRunPricing }>
   /**
    * Mirrors `computeGenerateVideoProContinuationPricing`
-   * (`ee/billing/generate-video-pro-credits.ts`, 2026-07-21) — the CONTINUE
+   * (`ee/billing/video-pro-run-pricing.ts`, 2026-07-21) — the CONTINUE
    * reserve: the parent plan's segment durations are already known, so the
    * reserve is exact (no worst-case padding): `feeBase` + segments ≥
    * `fromSegment` at the ref rate (each new segment consumes one continuation

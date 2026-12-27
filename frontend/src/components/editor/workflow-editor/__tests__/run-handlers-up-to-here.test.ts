@@ -57,6 +57,7 @@ vi.mock("../types", () => ({
   getFanOutMultiplier: () => 1,
   getCostMultiplier: () => 1,
   getCostFactors: () => ({ fanOut: 1, units: 1, unitKind: null }),
+  countVideoPro: () => undefined,
 }))
 
 // The real saved-output reader (it decides which upstream nodes "have run"); the

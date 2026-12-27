@@ -43,6 +43,13 @@ export const queryKeys = {
     // A Seedance 2 reference-video quote, keyed by its quote key (the request
     // it prices, `lib/seedance-ref-quote.ts`) — the server probes the clips.
     seedanceRef: (quoteKey: string) => ["credits", "seedance-ref", quoteKey] as const,
+    // A Generate Video Pro run's price, keyed the same way (`lib/video-pro-quote.ts`).
+    videoPro: (quoteKey: string) => ["credits", "video-pro", quoteKey] as const,
+    // A component's price: which one and the picture inputs left empty, then the
+    // node's own settings (together, the request itself). Without the settings,
+    // the prefix every answer for that component shares.
+    component: (component: object, settings?: object) =>
+      settings ? (["credits", "component", component, settings] as const) : (["credits", "component", component] as const),
   },
 
   // What this deployment's uploads take (GET /v1/uploads/limits): the same

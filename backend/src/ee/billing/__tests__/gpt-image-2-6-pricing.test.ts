@@ -95,9 +95,11 @@ describe("GPT Image 2.6 in an estimate and at the route", () => {
     expect(getNodeModelIdentifier(node as never, { imageRefsWired: 0 })).toBe("gpt-image-2-6-sunburst-i2i:low:1K:2ref")
   })
 
-  it("no other model is touched by the count", () => {
-    const node = { id: "c", type: "generate-image", data: { provider: "flux-2-max", resolution: "2 MP", referenceImageUrls: ["https://a.png"] } }
-    expect(getNodeModelIdentifier(node as never, { imageRefsWired: 2 })).toBe("flux-2-max:2MP:0ref")
+  it("a model that charges nothing for pictures is priced without them, and FLUX.2 by their number", () => {
+    const priced = (provider: string, imageRefsWired: number) =>
+      getNodeModelIdentifier({ id: "c", type: "generate-image", data: { provider, resolution: "2 MP", referenceImageUrls: ["https://a.png"] } } as never, { imageRefsWired })
+    expect(priced("nano-banana-2", 2)).toBe(priced("nano-banana-2", 0))
+    expect(priced("flux-2-max", 2)).toBe("flux-2-max:2MP:3ref")
   })
 
   it("the route's CHECK prices a transparent run at the size it renders", () => {

@@ -20,12 +20,12 @@
  */
 import { usecaseMulticamOffered } from "@/lib/use-case-multicam-viewer"
 import { usecaseFramesWithheld } from "@/lib/use-case-frames-viewer"
-import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import type { GenerateVideoProNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { componentStoredEstimate, llmNodePriceIds, meteredModeProbeId, scrapeAnalysisPriceIds, scrapeAnalysisRunCredits } from "@/lib/llm-price-ids"
 import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/use-model-credit-cost"
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
-import { NODE_CREDIT_COSTS, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
+import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
 import { previewRunnable } from "./preview-gate"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
@@ -35,8 +35,11 @@ import { USE_CASE_FEE_STATIC_CREDITS, expandUseCaseNodes, isUseCaseNodeType, use
 import { speechPriceIdsFor } from "@/lib/speech-estimate"
 import { unitQuoteIdFor, upperUnits } from "@/lib/unit-quote"
 import { carriedEdges } from "./carried-edges"
+import { providerVariants } from "./node-run-count"
+import { runIdsOf, runsInBrowser, type RunEngine } from "./priced-run"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
+import { videoProQuoteKey } from "@/lib/video-pro-quote"
 import { seedanceHdQuoteIdFor } from "@/lib/seedance-hd-quote"
 import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { audioIsolationQuotedSec, audioIsolationQuote, lipSyncQuoteIsEstimate, motionTransferPriceIds, motionTransferQuote, nodaroVideoUpscaleRefusedSec, videoToVideoQuote, voiceChangerQuote } from "@/lib/video-utility-estimate"
@@ -45,6 +48,7 @@ import { tx } from "@/lib/i18n"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText, wiredVideoFrames } from "@/lib/video-start-frame-only"
 import { hdrAddonCreditIdOf, hdrResolutionText } from "@/lib/video-hdr"
 import { applyDefaultVideoSelection, videoHdrResolutionProblem } from "@nodaro/shared/models"
+import { withWiredSettings } from "@nodaro/shared/nodes"
 import { uiResolutionFill } from "@nodaro/shared/video"
 // @registry-lookup prices each node of a run by its own type (NODE_CREDIT_COSTS / estimateNodeCredits)
 
@@ -68,18 +72,19 @@ export function runNodeLabel(node: Pick<WorkflowNode, "type" | "data">): string 
  * how many units each run prices, and its credits. The total
  * (`estimateRunCredits`) is the sum of these lines — one code path, so the
  * Render final confirm's breakdown can never disagree with its total
- * (U1, decided 2026-10-06).
+ * (U1, decided 2026-10-06). `engine` makes the run: the browser only a node's own.
  */
 export function estimateRunCreditLines(
   executable: WorkflowNode[],
   allNodes: WorkflowNode[],
   rawEdges: WorkflowEdge[],
   cachedCost: (modelId: string) => number | undefined,
+  engine: RunEngine = "server",
 ): RunCreditLine[] {
   // A use-case node is priced as the chain it builds plus its fee, on the
   // expanded graph (the server's own expansion) — use-case lines below.
   const expanded = expandedForEditor(allNodes, rawEdges)
-  if (expanded) return usecaseRunLines(executable, allNodes, rawEdges, expanded, cachedCost)
+  if (expanded) return usecaseRunLines(executable, allNodes, rawEdges, expanded, cachedCost, engine)
   // Priced on the graph the run executes: a Teleport pair passes on exactly
   // what entered it (carried-edges.ts; the server estimate does the same).
   const edges = carriedEdges(allNodes, rawEdges)
@@ -89,17 +94,17 @@ export function estimateRunCreditLines(
   // The executable set is exactly what re-runs: an upstream planner inside it
   // re-plans (its canvas result is stale); one outside it keeps its result, so a
   // single-node / run-from-here render is priced on the plan that will render.
-  const rerunIds = new Set(executable.map((n) => n.id))
+  const rerunIds = runIdsOf(executable, engine)
   return runs.map((node) => {
-    // Several providers on one node: each runs, at its own price — the run's
-    // own expansion, read through `@nodaro/render-rules`' `nodeProviders`, the
-    // rule the stored listing and the server's run estimate read too (decided
-    // 2026-10-07). Still one line per node: its credits are their sum.
-    const variants = providerVariants(node)
     // A per-unit node (minutes of a render, seconds of a retake, …) is priced
     // as the WHOLE run the server charges — its `<rate>:<units>u` price, never
     // the one-unit price × the units, which rounds up per unit.
     const quantity = getCostFactors(node, allNodes, edges, rerunIds)
+    // Several providers on one node: each runs, at its own price — the run's
+    // own expansion, read through `@nodaro/render-rules`' `providersOfRun`, the
+    // rule the stored listing and the server's run estimate read too (decided
+    // 2026-10-07). Still one line per node: its credits are their sum.
+    const variants = providerVariants(node, allNodes, edges, quantity.fanOut)
     const cost = variants.reduce((sum, v) => sum + oneRunCost(v, allNodes, edges, rerunIds, cachedCost, exactUnitsOf(quantity)), 0)
     // A metered LLM node priced at its server estimate (the key it resolves
     // to is one the server marked `estimates`): the line, and every total it
@@ -129,7 +134,8 @@ export function estimateRunCreditLines(
     // A run the editor's Run refuses before calling the server: a start-frame-only size, HDR at a size
     // without it, or a Seedance 2.5 Extend at 4K of a source the graph knows is under 4K (decided
     // 2026-11-25; the rule the server's run estimate reads, `seedanceExtend4kSourceProblem`).
-    const startFrameOnly = startFrameOnlyRefusal(node, edges) ?? hdrResolutionRefusal(node) ?? extend4kRefusal(node, allNodes, edges, rerunIds)
+    const asRun = withWiredSettings(node, allNodes, edges)
+    const startFrameOnly = startFrameOnlyRefusal(asRun, edges) ?? hdrResolutionRefusal(asRun) ?? extend4kRefusal(node, allNodes, edges, rerunIds)
     const unpricedMessage = unpricedId !== undefined ? refusedModelMessage(unpricedId) : startFrameOnly
     // Both factors are shown by the confirm; the units are already in `cost`.
     return {
@@ -146,7 +152,7 @@ export function estimateRunCreditLines(
 /**
  * The sentence a Generate Video node's run is refused with for HDR at a size
  * that does not render it (Kling 4.0 at 720p, `videoHdrResolutionProblem`),
- * judged on its saved settings, else undefined.
+ * judged on the settings it runs with, else undefined.
  */
 function hdrResolutionRefusal(node: WorkflowNode): string | undefined {
   if (node.type !== "generate-video") return undefined
@@ -158,7 +164,7 @@ function hdrResolutionRefusal(node: WorkflowNode): string | undefined {
 
 /**
  * The sentence a video node's run is refused with for a resolution that takes
- * a start frame only, judged on its saved settings and what is wired into it
+ * a start frame only, judged on the settings it runs with and what is wired into it
  * (the editor's Run refuses it before calling the server), else undefined.
  */
 function startFrameOnlyRefusal(node: WorkflowNode, edges: WorkflowEdge[]): string | undefined {
@@ -253,12 +259,6 @@ export function runLinesAreEstimate(lines: readonly RunCreditLine[]): boolean {
   return lines.some((line) => line.estimate === true)
 }
 
-/** The node once per provider it runs (`nodeProviders`), else the node itself. */
-function providerVariants(node: WorkflowNode): WorkflowNode[] {
-  return nodeProviders(node.type, node.data as Record<string, unknown>)
-    ?.map((provider) => ({ ...node, data: { ...node.data, provider } }) as WorkflowNode) ?? [node]
-}
-
 /**
  * The credit ids a run of `executable` is priced at — each of several
  * providers' own — plus a speech node's unit row and the price of its whole
@@ -270,22 +270,25 @@ function providerVariants(node: WorkflowNode): WorkflowNode[] {
 export function runModelIds(
   executable: WorkflowNode[],
   allNodes: WorkflowNode[],
-  edges: WorkflowEdge[],
+  rawEdges: WorkflowEdge[],
 ): string[] {
   // A use-case node: its chain's ids on the expanded graph, and its fee's.
-  const expanded = expandedForEditor(allNodes, edges)
+  const expanded = expandedForEditor(allNodes, rawEdges)
   if (expanded) {
     return [...new Set([
       ...runModelIds(expandedRun(executable, expanded), expanded.nodes, expanded.edges),
       ...executable.flatMap((n) => (isUseCaseNodeType(n.type) && paysFee(expanded, n.id) ? [usecaseFeeCreditId(n.type)] : [])),
     ])]
   }
+  // The wires the lines are priced on, so each id they read is asked for.
+  const edges = carriedEdges(allNodes, rawEdges)
   const runs = previewRunnable(executable, allNodes, edges)
   const rerunIds = new Set(executable.map((n) => n.id))
   return [...new Set([
     ...runs.flatMap((n) => {
-      const units = exactUnitsOf(getCostFactors(n, allNodes, edges, rerunIds))
-      return providerVariants(n).flatMap((v) => {
+      const quantity = getCostFactors(n, allNodes, edges, rerunIds)
+      const units = exactUnitsOf(quantity)
+      return providerVariants(n, allNodes, edges, quantity.fanOut).flatMap((v) => {
         const id = getModelIdentifier(v, edges, allNodes, rerunIds)
         // A metered LLM node: BOTH its price ids in the one batch — the server
         // answers the metered key as an estimate, or (rollback) `missing`, and
@@ -295,14 +298,16 @@ export function runModelIds(
         // quote as an estimate (metered) or `missing` (rollback), which decides how the run is priced.
         const scrape = scrapeAnalysisPriceIds(v)
         // A per-unit run: also the whole run's price — the figure it is charged.
-        // A Seedance reference-video run: its quote, which the server prices
-        // from the probed clips (`lib/seedance-ref-quote.ts`).
+        // A Seedance reference-video run, a Pro video: its quote, the server's
+        // price of the whole run (`wholeRunQuoteKeyOf`). A Pro video also asks
+        // for the rows it is counted from while there is no quote of it.
         // A Component holding a stored estimate flag: the mode probe, so the flag is read only while metered.
         const probe = componentStoredEstimate(v) ? [meteredModeProbeId()] : []
         // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it, at the finalize's size.
         // A Motion Transfer: its rate row, the whole-run quote of it and its floor row — both figures its floor rule compares.
         const motion = v.type === "motion-transfer" ? motionTransferPriceIds(v, allNodes, edges, rerunIds) : []
-        return [id, hdrAddonCreditIdOf(v), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, unitQuoteIdFor(id, units), seedanceRefQuoteKeyFor(v, allNodes, edges, rerunIds), seedanceHdQuoteIdFor(v, allNodes, edges, rerunIds)]
+        const proRows = countedFromRows(v, allNodes, edges, () => undefined).unpricedRows
+        return [id, hdrAddonCreditIdOf(v, allNodes, edges), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, ...proRows, unitQuoteIdFor(id, units), wholeRunQuoteKeyOf(v, allNodes, edges, rerunIds), seedanceHdQuoteIdFor(v, allNodes, edges, rerunIds)]
       })
     }),
     ...speechPriceIdsFor(runs, allNodes, edges),
@@ -353,6 +358,33 @@ export function estimateWholeRun(
 }
 
 /**
+ * The key of the server's price of `node`'s whole run, every second and segment
+ * of it counted: a Generate Video Pro run, or a run priced from the clips it
+ * sends (`seedanceRefQuoteKeyFor`). Undefined for a run priced from its row.
+ */
+function wholeRunQuoteKeyOf(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): string | undefined {
+  if (node.type !== "generate-video-pro") return seedanceRefQuoteKeyFor(node, allNodes, edges, rerunIds)
+  const hasOpeningVideo = edges.some((e) => e.target === node.id && e.targetHandle === "videoReferences")
+  return videoProQuoteKey(withWiredSettings(node, allNodes, edges).data as GenerateVideoProNodeData, hasOpeningVideo, !runsInBrowser(rerunIds))
+}
+
+/** A Pro video's run counted from its price rows (`countVideoPro`), and the rows among them that have no price here. */
+function countedFromRows(
+  node: WorkflowNode,
+  allNodes: WorkflowNode[],
+  edges: WorkflowEdge[],
+  cachedCost: (modelId: string) => number | undefined,
+): { readonly credits: number; readonly unpricedRows: readonly string[] } {
+  const unpricedRows: string[] = []
+  const credits = countVideoPro(node, allNodes, edges, (rowId) => {
+    const price = cachedCost(rowId)
+    if (price === undefined) unpricedRows.push(rowId)
+    return price
+  })
+  return { credits: credits ?? 0, unpricedRows }
+}
+
+/**
  * The price of one run of `node` (one provider) at `units` of its price row:
  * the server's price for the whole run when it is cached (what the run is
  * charged — marked up and rounded up once), else one unit's price × the units
@@ -368,10 +400,11 @@ function oneRunCost(
 ): number {
   // A Seedance run with reference video(s) is billed input + output seconds:
   // the server's quote from the probed clips is what it reserves (with a clip
-  // not produced yet, the most it can reserve). Uncached → the row below.
-  const refQuoteKey = seedanceRefQuoteKeyFor(node, allNodes, edges, rerunIds)
-  const refQuote = refQuoteKey === undefined ? undefined : cachedCost(refQuoteKey)
-  if (refQuote !== undefined) return refQuote * upperUnits(units)
+  // not produced yet, the most it can reserve). So is its quote of a Pro video.
+  // Either is the price of the whole run, its units counted. Uncached → the row below.
+  const wholeQuoteKey = wholeRunQuoteKeyOf(node, allNodes, edges, rerunIds)
+  const wholeQuote = wholeQuoteKey === undefined ? undefined : cachedCost(wholeQuoteKey)
+  if (wholeQuote !== undefined) return wholeQuote
   // A Seedance 2.5 HD finalize of a draft this run makes is charged by that
   // draft: quoted at the length the draft's run reserves for and the size the
   // finalize renders at — its `seedance-2-5-hd:{N}s` row (`…:4k` at 4K), or (a
@@ -385,7 +418,7 @@ function oneRunCost(
   if (scrape !== undefined) return scrape
   const modelId = getModelIdentifier(node, edges, allNodes, rerunIds)
   // Kling 4.0 HDR: its add-on's own row on top of the clip's, as the run holds both.
-  const hdrId = hdrAddonCreditIdOf(node)
+  const hdrId = hdrAddonCreditIdOf(node, allNodes, edges)
   const hdr = hdrId === undefined ? 0 : (cachedCost(hdrId) ?? NODE_CREDIT_COSTS[hdrId] ?? 0) * upperUnits(units)
   const quoteId = unitQuoteIdFor(modelId, units)
   const whole = quoteId === undefined ? undefined : cachedCost(quoteId)
@@ -403,6 +436,11 @@ function oneUnitCost(
   cachedCost: (modelId: string) => number | undefined,
 ): number {
   const cached = cachedCost(modelId)
+  // A Pro node's id is its model's, the price of one clip: with no quote, its run is counted from its rows. A row
+  // with no live price counts at its listed one, which can be less than the run holds: never below the model's own.
+  const { credits, unpricedRows } = countedFromRows(node, allNodes, edges, cachedCost)
+  const whole = unpricedRows.length === 0 ? credits : Math.max(credits, cached ?? 0)
+  if (whole > 0) return whole
   if (modelId === STILL_VIDEO_RATE) {
     const seconds = audioIsolationQuotedSec(node, allNodes, edges, rerunIds)
     return stillVideoCredits(cached ?? 2, node.data.resolution, seconds ?? 60)
@@ -435,8 +473,9 @@ export function estimateRunCredits(
   allNodes: WorkflowNode[],
   edges: WorkflowEdge[],
   cachedCost: (modelId: string) => number | undefined,
+  engine?: RunEngine,
 ): number {
-  return sumRunCreditLines(estimateRunCreditLines(executable, allNodes, edges, cachedCost))
+  return sumRunCreditLines(estimateRunCreditLines(executable, allNodes, edges, cachedCost, engine))
 }
 
 // ---------------------------------------------------------------------------
@@ -506,12 +545,13 @@ function usecaseRunLines(
   rawEdges: WorkflowEdge[],
   expanded: ExpandedGraph,
   cachedCost: (modelId: string) => number | undefined,
+  engine: RunEngine,
 ): RunCreditLine[] {
   const inner = new Map(
-    estimateRunCreditLines(expandedRun(executable, expanded), expanded.nodes, expanded.edges, cachedCost).map((l) => [l.nodeId, l] as const),
+    estimateRunCreditLines(expandedRun(executable, expanded), expanded.nodes, expanded.edges, cachedCost, engine).map((l) => [l.nodeId, l] as const),
   )
   const edges = carriedEdges(allNodes, rawEdges)
-  const rerunIds = new Set(executable.map((n) => n.id))
+  const rerunIds = runIdsOf(executable, engine)
   return executable.flatMap((node): RunCreditLine[] => {
     const type = node.type
     if (!isUseCaseNodeType(type)) {

@@ -37,6 +37,7 @@ import { Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { NODE_DEF_MAP, type WorkflowNode, type WorkflowEdge } from "@/types/nodes"
 import type { CharacterDef } from "@nodaro/shared/types"
+import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { modifyImageSentImages } from "@/components/editor/workflow-editor/modify-image-sent-images"
 import { cn } from "@/lib/utils"
 import { audioReferencesLabel } from "@/lib/audio-reference-handles"
@@ -508,7 +509,7 @@ export function HandlePopover({
   // only when the graph changes, never on a plain re-render. React Flow's
   // `getNode` returns the node object itself, which changes with the graph.
   const consumerAsRun = useMemo(
-    () => (consumerNode ? withWiredSettings(consumerNode as WorkflowNode, nodes, edges) : undefined),
+    () => (consumerNode ? withWiredSettings(consumerNode as WorkflowNode, nodes, carriedEdges(nodes, edges)) : undefined),
     [consumerNode, nodes, edges],
   )
   const consumerMasked = consumerAsRun ? nodeIsMasked(nodeId, consumerAsRun.data as Record<string, unknown>, edges) : false

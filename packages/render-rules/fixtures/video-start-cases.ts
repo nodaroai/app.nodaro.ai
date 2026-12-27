@@ -44,7 +44,7 @@ const picture = (url: string) => ({ generatedResults: [{ url }], generatedImageU
 /** What an image node holds after it ran once per row; a row whose picture failed is "". */
 const batch = (...rows: readonly string[]) => ({ generatedResults: rows.filter(Boolean).map((url) => ({ url })), generatedImageUrl: rows.find(Boolean), __listResults: rows })
 /** What an Extract Field holds after it read a field of every record; a record without it is "". */
-const field = (...rows: readonly string[]) => ({ mode: "list", extractedText: rows.filter(Boolean).join("\n"), __listResults: rows.filter(Boolean), __alignedListResults: rows })
+const field = (...rows: readonly string[]) => ({ outputType: "list", extractedText: rows.filter(Boolean).join("\n"), __listResults: rows.filter(Boolean), __alignedListResults: rows })
 const stills = (...urls: readonly string[]) => ({ generatedJson: { stills: urls.map((url, index) => ({ url, index })) }, __listResults: urls })
 const layers = (...urls: readonly string[]) => ({ ...picture(A), generatedLayerUrls: urls })
 /** What a list node holds after it ran, by the field its type keeps it in; a run of it hands on the same again. */
@@ -111,6 +111,21 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("image", "video.imageReferences", "each")],
     made: { image: picture(C) },
   },
+  // A Bundle's pick that leaves nothing: a node whose pip is a list brings nothing, any other its one picture.
+  ...["startFrame", "imageReferences"].flatMap((input) => [{ selectorMode: "range", rangeFrom: "3", rangeTo: "1" }, { selectorMode: "list", listExpression: "3..1" }].map((pick): StartCase => ({
+    name: `no layer of a picture, picked by its ${pick.selectorMode}, as a Bundle into ${input}`,
+    starts: every("text"),
+    nodes: [node("split", "split-into-layers", { maxLayers: 3, ...layers(A, B, C) }), video()],
+    wires: [wire("split.layers", `video.${input}`, { outputMode: "all", ...pick })],
+    made: { split: layers(A, B, C) },
+  }))),
+  {
+    name: "no picture of a batch, as a Bundle",
+    starts: every("frame"),
+    nodes: [node("image", "generate-image", batch(A, B, C)), video()],
+    wires: [wire("image", "video.startFrame", { outputMode: "all", selectorMode: "range", rangeFrom: "3", rangeTo: "1" })],
+    made: { image: picture(C) },
+  },
   // Every node that holds a list runs the video once per item of it.
   ...["filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "split-text", "extract-field"].map((type): StartCase => ({
     name: `two pictures held by a node of type ${type} into Image References`,
@@ -158,6 +173,13 @@ export const START_CASES: readonly StartCase[] = [
     name: "two models beside a List whose second row has no picture",
     starts: every("text"),
     nodes: [list("scenes", [A, ""], ["", "y"]), video({ providers: ["grok-i2v", "bytedance-pro"] })],
+    wires: [wire("scenes.c1", "video.startFrame")],
+    made: {},
+  },
+  {
+    name: "two models and a List of two pictures: the List runs its own model, once for each",
+    starts: every("frame"),
+    nodes: [list("scenes", [A, ""], [B, ""]), video({ providers: ["grok-i2v", "bytedance-pro"] })],
     wires: [wire("scenes.c1", "video.startFrame")],
     made: {},
   },

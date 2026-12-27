@@ -11,7 +11,7 @@ import { unitTakePipOf } from "../../lib/unit-compose.js"
 // @registry-enumerates isUnitTakePip asks the output pip of the one source type it is given (unitDescriptorOf)
 import { extractAllGeneratedResults, splitGeneratedItems } from "@nodaro/shared/workflow"
 import { listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
-import { isUseCaseNodeType, savedStringList, type ListRead } from "@nodaro/render-rules"
+import { isUseCaseNodeType, savedStringList, scenePicturesOnWire, type ListRead } from "@nodaro/render-rules"
 import { heldOutputOf, unitListPipItemsFor, unitLookPipJsonFor, unitTakeBatchFor } from "./output-extractor.js"
 import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, seededFromSavedData, splitMediaPartsFor } from "./saved-data.js"
 import type { NodeExecutionState, SimpleNode } from "./types.js"
@@ -121,6 +121,12 @@ export function scenePromptsFor(state: NodeExecutionState | undefined): string[]
   const scenes: unknown = (state?.output?.script as Record<string, unknown> | undefined)?.scenes
   if (!Array.isArray(scenes)) return []
   return scenes.map((scene: { imagePrompt?: unknown } | null) => (typeof scene?.imagePrompt === "string" ? scene.imagePrompt : ""))
+}
+
+/** The pictures made for the scenes a wire hands on, the one each of them shows: the `images` pip hands them on together, beside the prompts. */
+export function scenePicturesFor(state: NodeExecutionState | undefined, wire: { readonly data?: unknown }): string[] {
+  const scenes: unknown = (state?.output?.script as Record<string, unknown> | undefined)?.scenes
+  return Array.isArray(scenes) ? scenePicturesOnWire(scenes, wire) : []
 }
 
 /**

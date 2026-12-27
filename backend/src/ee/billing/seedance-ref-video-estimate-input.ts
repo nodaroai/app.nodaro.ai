@@ -19,6 +19,7 @@ import {
 } from "@nodaro/shared/nodes"
 import { videoCharacterClipsBilledAsReferenceVideo, wiredCharacterSubjectClips } from "@nodaro/shared/video"
 import { routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
+import { videoNodeAsRun } from "../../lib/video-run-levers.js"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
 import { knownClipUrl } from "./upload-clip-lengths.js"
 
@@ -72,7 +73,11 @@ export interface RefVideoEstimateRequest {
  */
 export type RefVideoPricing = "default" | "routed"
 
-/** The request `node` (already read through its Settings input) makes, or undefined when its price (`pricing`) does not follow reference clips. */
+/** `node` as its run reads it: the settings other nodes give it, and the model it runs on. */
+const asRun = (node: EstimateNode, nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined): EstimateNode =>
+  videoNodeAsRun(withWiredSettings(node, nodes, edges) as EstimateNode)
+
+/** The request `node` (already as its run reads it, {@link asRun}) makes, or undefined when its price (`pricing`) does not follow reference clips. */
 function refVideoEstimateRequest(
   node: EstimateNode,
   nodes: ReadonlyArray<EstimateNode>,
@@ -231,8 +236,7 @@ export function seedanceRefVideoEstimateInput(
   prices: Pick<ChargedPriceTable, "uploadClipSec">,
   pricing: RefVideoPricing = "default",
 ): (Omit<RefVideoEstimateRequest, "clipSources" | "soundtrack"> & { durationsSec: number[]; unknownClips: number }) | undefined {
-  const priced = withWiredSettings(node, nodes, edges) as EstimateNode
-  const request = refVideoEstimateRequest(priced, nodes, edges, pricing)
+  const request = refVideoEstimateRequest(asRun(node, nodes, edges), nodes, edges, pricing)
   if (!request) return undefined
   const durationsSec: number[] = []
   let unknownClips = 0
@@ -264,7 +268,7 @@ export function refVideoClipSources(
   edges: ReadonlyArray<EstimateEdge> | undefined,
 ): Array<EstimateNode | undefined> {
   return nodes.flatMap((node) => {
-    const request = refVideoEstimateRequest(withWiredSettings(node, nodes, edges) as EstimateNode, nodes, edges, "routed")
+    const request = refVideoEstimateRequest(asRun(node, nodes, edges), nodes, edges, "routed")
     return request ? [...request.clipSources, ...(request.soundtrack ? [request.soundtrack.source] : [])] : []
   })
 }

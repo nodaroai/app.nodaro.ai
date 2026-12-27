@@ -50,6 +50,16 @@ describe("seedanceRefQuoteRequest — Generate Video", () => {
     })
   })
 
+  it.each([
+    ["a wire into its Settings", [], [edge("ten", "gv", "settings")], {}],
+    ["a Teleport pair into its Settings", ["send", "receive"], [edge("ten", "send", "in"), { ...edge("send", "receive", "in"), data: { teleporter: true } }, edge("receive", "gv", "settings")], {}],
+    ["a mapping", [], [], { fieldMappings: { duration: { sourceNodeId: "ten" } } }],
+  ] as const)("asks for the length its run takes through %s", (_name, pair, edges, more) => {
+    const g = gv({ resolution: "720p", ...more })
+    const nodes = [upload, node("ten", "duration", { seconds: 10 }), ...pair.map((id) => node(id, `teleport-${id}`, {})), g]
+    expect(seedanceRefQuoteRequest(g, nodes, [edge("clip", "gv", "videoReferences"), ...edges])?.duration).toBe(10)
+  })
+
   it("counts a wired clip with no output yet as unknown", () => {
     const g = gv({})
     expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toEqual({
@@ -367,6 +377,15 @@ describe("the Extend Video models whose price follows the source", () => {
     },
   )
 
+  it("a node that names none is quoted on the model it runs", () => {
+    const keyOn = (data: Record<string, unknown>) => {
+      const ext = node("ex", "extend-video", { prompt: "keep going", duration: 8, ...data })
+      return seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")])
+    }
+    expect(keyOn({})).toBeDefined()
+    expect(keyOn({})).toBe(keyOn({ provider: "seedance-2-5-extend" }))
+  })
+
   it.each(["kling-4-extend", "veo-extend", "pixverse-v6-extend"])("%s is not", (provider) => {
     const ext = node("ex", "extend-video", { provider, prompt: "keep going", duration: 8 })
     expect(seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")]), provider).toBeUndefined()
@@ -374,11 +393,14 @@ describe("the Extend Video models whose price follows the source", () => {
 })
 
 describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () => {
-  it("prices the source clip at Auto with the node's one resolution field and its draft toggle", () => {
-    const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", draft: true })
-    expect(seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")])).toEqual({
-      provider: "seedance-2-5", resolution: "1080p", duration: VIDEO_DURATION_AUTO, draft: true, referenceVideoUrls: [CLIP],
-    })
+  it("prices the source clip at Auto at the size the node's one resolution field runs at: a draft's is 480p", () => {
+    const asked = (data: Record<string, unknown>) => {
+      const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", ...data })
+      return seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")])
+    }
+    const same = { provider: "seedance-2-5", duration: VIDEO_DURATION_AUTO, referenceVideoUrls: [CLIP] }
+    expect(asked({})).toEqual({ ...same, resolution: "1080p" })
+    expect(asked({ draft: true })).toEqual({ ...same, resolution: "480p", draft: true })
   })
 
   it("is undefined for a route provider (flat-priced)", () => {

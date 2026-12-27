@@ -22,6 +22,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { CachedImage } from "@/components/ui/cached-image"
+import { applyMediaOrder } from "@/lib/media-order"
 import type { SourceNodeInfo } from "./types"
 
 // --- Thumbnail extraction ---
@@ -65,30 +66,6 @@ export function getSourceThumbnail(
   )
     return (nd.sourceImageUrl as string) || undefined
   return undefined
-}
-
-// --- Order utility ---
-
-export function applyMediaOrder<T extends { id: string }>(
-  items: readonly T[],
-  order: readonly string[],
-): T[] {
-  if (!order.length) return [...items]
-  const ordered: T[] = []
-  const seen = new Set<string>()
-  for (const id of order) {
-    const item = items.find((i) => i.id === id)
-    if (item) {
-      ordered.push(item)
-      seen.add(id)
-    }
-  }
-  for (const item of items) {
-    if (!seen.has(item.id)) {
-      ordered.push(item)
-    }
-  }
-  return ordered
 }
 
 // --- Types ---

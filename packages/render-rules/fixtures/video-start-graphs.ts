@@ -125,9 +125,9 @@ export function randomStartGraph(seed: number): RandomStartGraph {
 
   /** A field read off records, one of which may lack it: what it holds now, a run hands on again; one that holds nothing yet finds a value in every record. */
   const records = (rows: readonly string[]): Output => {
-    const listOf = (cells: readonly string[]) => ({ extractedText: cells.filter(Boolean).join("\n"), mode: "list", __listResults: cells.filter(Boolean), __alignedListResults: cells })
+    const listOf = (cells: readonly string[]) => ({ extractedText: cells.filter(Boolean).join("\n"), outputType: "list", __listResults: cells.filter(Boolean), __alignedListResults: cells })
     const held = rows.some(Boolean)
-    const id = add("extract-field", { mode: "list", ...(held && listOf(rows)) })
+    const id = add("extract-field", { outputType: "list", ...(held && listOf(rows)) })
     made[id] = listOf(held ? rows : pictures(MOST_ROWS))
     return { id, pip: null }
   }

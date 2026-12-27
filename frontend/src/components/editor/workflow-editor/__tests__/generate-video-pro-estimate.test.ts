@@ -24,12 +24,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   getCachedCredits: vi.fn(),
-  getCachedVideoProCredits: vi.fn(() => undefined),
 }))
 
 import { getCachedCredits } from "@/ee/hooks/use-model-credits"
+import { GVP_PROVIDERS } from "@nodaro/render-rules"
+import { getModel } from "@nodaro/shared/model-catalog"
+import { isMinimaxH3Provider, isSeedance2Provider } from "@nodaro/shared/models"
+import { estimateRunCredits } from "../estimate-run-credits"
 import { estimateNodeCredits } from "../types"
-import type { GenerateVideoProNodeData } from "@/types/nodes"
+import type { GenerateVideoProNodeData, WorkflowNode } from "@/types/nodes"
 
 function gvpNode(duration: number, overrides: Partial<GenerateVideoProNodeData> = {}) {
   return {
@@ -92,6 +95,33 @@ describe("estimateNodeCredits — generate-video-pro", () => {
     expect(estimateNodeCredits(gvpNode(16))).toBe(1888)
   })
 
+  // The live price of a rate row can be missing for good, not only while it
+  // loads: a deployment may price a model on a route that lists no such row.
+  it("no live price: every model falls back to its own listed price, never Seedance 2's", () => {
+    vi.mocked(getCachedCredits).mockReturnValue(undefined)
+    // One segment of 8 s: the model's 8-second row itself.
+    expect(estimateNodeCredits(gvpNode(8, { provider: "seedance-2-fast" }))).toBe(500)
+    expect(estimateNodeCredits(gvpNode(8, { provider: "seedance-2-mini", resolution: "480p" }))).toBe(80)
+    expect(estimateNodeCredits(gvpNode(8, { provider: "seedance-2-5" }))).toBe(861)
+    expect(estimateNodeCredits(gvpNode(8, { provider: "minimax-h3", resolution: "2K" }))).toBe(260)
+    expect(estimateNodeCredits(gvpNode(8, { provider: "minimax-h3", resolution: "768P" }))).toBe(160)
+    // Two segments (16 s): the 100 fee, 15 s at the plain rate, 4 s at the rate with a reference video.
+    expect(estimateNodeCredits(gvpNode(16, { provider: "seedance-2-fast" }))).toBe(100 + Math.ceil((500 / 8) * 15) + Math.ceil((300 / 8) * 4))
+    expect(estimateNodeCredits(gvpNode(16, { provider: "seedance-2", resolution: "1080p" }))).toBe(100 + Math.ceil((2040 / 8) * 15) + Math.ceil((1240 / 8) * 4))
+  })
+
+  it("every size a per-second model renders has its listed 8-second price, with and without a reference video", () => {
+    vi.mocked(getCachedCredits).mockReturnValue(undefined)
+    for (const provider of GVP_PROVIDERS.map((p) => p.value).filter((p) => isSeedance2Provider(p) || isMinimaxH3Provider(p))) {
+      for (const resolution of getModel(provider)!.resolutions ?? []) {
+        for (const duration of [8, 16]) {
+          const shown = estimateNodeCredits(gvpNode(duration, { provider, resolution } as Partial<GenerateVideoProNodeData>))
+          expect(shown, `${provider} ${resolution} ${duration}s`).toBeGreaterThan(duration === 8 ? 0 : 100)
+        }
+      }
+    }
+  })
+
   // Levered paths (2026-08-03) — before this the estimate IGNORED
   // preferredSegmentSec entirely and misquoted every levered run.
   it("preferredSegmentSec=6 @ D=45 -> the levered split's 4215 (backend golden), not the classic 3701", () => {
@@ -127,5 +157,15 @@ describe("estimateNodeCredits — generate-video-pro", () => {
     vi.mocked(getCachedCredits).mockImplementation((id: string) => rows[id])
     expect(estimateNodeCredits(gvpNode(60, { provider: "seedance-2-fast", resolution: "480p" }))).toBe(1474)
     expect(estimateNodeCredits({ type: "edit-video-pro", data: { provider: "seedance-2-mini", spanStart: 0, spanEnd: 8 } })).toBe(225)
+  })
+
+  // Both nodes are named to the server by their model, whose own price is one clip's.
+  it("a run is estimated at the whole video, never at one clip of its model", () => {
+    const clip = 902
+    const run = (node: object) => estimateRunCredits([node as WorkflowNode], [node as WorkflowNode], [], (id) => (id === "seedance-2" ? clip : undefined))
+    expect(run({ id: "pro", ...gvpNode(60) })).toBe(5076)
+    const edit = { id: "edit", type: "edit-video-pro", data: { provider: "seedance-2", spanStart: 0, spanEnd: 30 } }
+    expect(run(edit)).toBe(estimateNodeCredits(edit))
+    expect(run(edit)).toBeGreaterThan(clip)
   })
 })

@@ -125,7 +125,8 @@ again.
   estimate counts: a node's Repeat count, each of several providers on one
   node at its own price, and the runs a List, Content Ideas or other Each wire
   fans out (a Content Ideas that makes fresh ideas at its idea count, 5 when
-  none is set). The app's **Run** button shows the run's part of that listed
+  none is set). More than one item runs a node of several providers on its own
+  provider alone, once per item. The app's **Run** button shows the run's part of that listed
   price, for example **91 + 16/min**, until you choose your recording: the
   listed price less its Render final part, which is run and charged on its
   own. Once you have chosen it, and the browser has read its length, the

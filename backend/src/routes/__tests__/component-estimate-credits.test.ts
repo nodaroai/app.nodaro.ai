@@ -20,6 +20,10 @@ const { mockEstimate, mockEstimateFlag, appRow } = vi.hoisted(() => ({
       { id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "1080P", mode: "pro" } },
     ],
     snapshot_edges: [{ source: "text-1", target: "img-1", targetHandle: "prompt" }],
+    creator_id: "maya",
+    monetization_enabled: false,
+    monetization_flat_fee: 0,
+    monetization_percent: 0,
   },
 }))
 
@@ -85,6 +89,30 @@ describe("POST /v1/component/estimate-credits", () => {
     expect(nodes[2]).toEqual({ id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "720P", mode: "std" } })
     // A cleared setting is no value, as in the run.
     expect(nodes[0]).toEqual({ id: "img-1", type: "generate-image", data: { provider: "nano-banana-2" } })
+  })
+
+  describe("the creator's fee", () => {
+    const ask = async () => (await app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver" } })).json()
+    const fee = (flat: number | null, percent: number | null, creator = "maya") =>
+      Object.assign(appRow, { monetization_enabled: true, monetization_flat_fee: flat, monetization_percent: percent, creator_id: creator })
+    afterEach(() => { Object.assign(appRow, { monetization_enabled: false, monetization_flat_fee: 0, monetization_percent: 0, creator_id: "maya" }) })
+
+    it("comes beside the price, which it is not in", async () => {
+      fee(10, 20)
+      expect(await ask()).toEqual({ estimatedCredits: 33, creatorFee: { flatFee: 10, percent: 20 } })
+      fee(null, 50)
+      expect(await ask()).toEqual({ estimatedCredits: 33, creatorFee: { flatFee: 0, percent: 50 } })
+    })
+
+    it("is not said where the run pays none: switched off, not set, or the creator's own run", async () => {
+      fee(0, 0)
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+      fee(10, 20, "user-1")
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+      fee(10, 20)
+      appRow.monetization_enabled = false
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+    })
   })
 
   it("R49: a metered LLM model with no price is refused 400 llm_model_unpriced", async () => {
