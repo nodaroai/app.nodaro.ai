@@ -18,7 +18,6 @@ import {
   FAN_OUT_EACH_TYPES,
   isFanInEdge,
   listResultsServeHandle,
-  withWiredSettings,
 } from "@nodaro/shared/nodes"
 import {
   decodeProviderItem,
@@ -50,6 +49,8 @@ import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
 import { UNIT_LIST_RULES } from "./unit-list-rules"
 import { listCountIsOpen } from "./open-list-count"
 import { unitHeldBatch, unitSideFieldOf } from "./unit-batch-side-outputs"
+import { usecaseResultItems } from "./use-case-registry"
+import { withSettingsWired } from "./wired-settings"
 
 /** Downstream runs one run of a producer makes the node after it run. */
 export type ProducerFanOut = (
@@ -493,9 +494,9 @@ export function fanInClipCount(
 /**
  * How many items one run of `source` hands on from this pip, where its settings
  * say it: a clips plan's clips, a Content Ideas' ideas, a feed's posts, a split
- * recording's parts, a node unit's list at the most a run makes. What
- * {@link baseFanOut} counts behind its Each wire when it runs, without the runs
- * of its own. Undefined for any other output.
+ * recording's parts, a Trailer's formats, a Clip Pack's clips, a node unit's
+ * list at the most a run makes. What {@link baseFanOut} counts behind its Each
+ * wire when it runs, without the runs of its own. Undefined for any other output.
  */
 export function itemsOfOneRun(
   source: EstimateGraphNode,
@@ -503,10 +504,13 @@ export function itemsOfOneRun(
   nodes: readonly EstimateGraphNode[],
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
+  planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
 ): number | undefined {
   const producer = producerOf(source.type)
   if (producer) return producer(dataOf(source), true)
-  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, editPlanSavedOutput)
+  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, planOutputOf)
+  const delivered = usecaseResultItems(source.type, dataOf(source))
+  if (delivered !== undefined) return delivered
   const listed = unitListFanOut(source, sourceHandle, true, undefined, () => 1)
   return listed === undefined ? undefined : Math.max(1, listed)
 }
@@ -531,7 +535,7 @@ export function nodeProviders(type: string | undefined, data: Record<string, unk
 }
 
 /** A node and the graph its wired Settings are read from. */
-type SettingsGraph = Parameters<typeof withWiredSettings>
+type SettingsGraph = Parameters<typeof withSettingsWired>
 
 /**
  * The providers of a node counted to run `runs` times ({@link nodeFanOut}):
@@ -549,5 +553,5 @@ export function providersOfRun(
   const type = node.type ?? undefined
   const providersIn = ({ data }: SettingsGraph[0]) => nodeProviders(type, data as Record<string, unknown> | undefined)
   if (!providersIn(node) || runs > nodeRepeats(type, node.data as Record<string, unknown> | undefined)) return undefined
-  return providersIn(withWiredSettings(node, nodes, edges))
+  return providersIn(withSettingsWired(node, nodes, edges))
 }

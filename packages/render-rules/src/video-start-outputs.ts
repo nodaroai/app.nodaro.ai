@@ -25,19 +25,23 @@
  * call inside a call, and one that comes back on itself ends with nothing.
  */
 import { getOutputType } from "@nodaro/shared/apps"
-import { declaredJsonOutput, FAN_OUT_EACH_TYPES, isListOutputHandle, ownsItsList, withWiredSettings } from "@nodaro/shared/nodes"
+import { resolveEffectiveSourceType } from "@nodaro/shared/entities"
+import { declaredJsonOutput, FAN_OUT_EACH_TYPES, listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
 import { listColumnMediaType } from "@nodaro/shared/video"
-import { isCollectInEdge, liveRowColumn, parseGroupHandle, splitByLoopDelimiter } from "@nodaro/shared/workflow"
-import type { EstimateGraphNode } from "./apply-edl-estimate"
+import { isCollectInEdge, liveRowColumn, NO_SPLIT_DELIMITER, parseGroupHandle, splitByLoopDelimiter } from "@nodaro/shared/workflow"
+import type { EditPlanOutputReader, EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { runningNodeIdsOf } from "./measured-wire-length"
-import { itemsOfOneRun, PRODUCER_FAN_OUT } from "./node-fan-out"
-import { outputsListed, runsOfNode, type NodeRuns } from "./node-run-lists"
+import { EACH_WIRE_FAN_OUT, itemsOfOneRun, PRODUCER_FAN_OUT } from "./node-fan-out"
+import { outputsListed, runsOfNode, type ListedRuns } from "./node-run-lists"
 import { ENTITY_PICTURE_TYPES, isPictureSet, outputMedium } from "./output-medium"
+import { holdsFirstRunJson, listOutputBehind, writesJsonAlone } from "./run-batch-outputs"
 import type { RunEngineReading } from "./run-engine-reading"
 import { savedListRows, savedStringList } from "./saved-string-list"
 import { bypassTeleports, isTeleportNodeType, teleportOrigins, type TeleportOrigin } from "./teleport-bypass"
-import { hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, readable, rowCount, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
+import { usecaseResultIsText } from "./use-case-registry"
+import { hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
+import { withSettingsWired } from "./wired-settings"
 
 /** A graph node as this rule reads it: a Group's members name it in `parentId`. */
 export interface VideoStartGraphNode extends EstimateGraphNode {
@@ -66,7 +70,12 @@ export interface VideoStartReaders {
   readonly rowsToCome?: (list: VideoStartGraphNode) => number | undefined
   /** Whether the start of the run clears the cells of this List that a wire filled last time, as the editor's does. Else it is made from them, where the wire brings nothing. */
   readonly clearsCells?: (list: VideoStartGraphNode) => boolean
+  /** What an Edit Plan that does not run hands on, where its cut says how long a clip is: the one saved in it when this is left out. */
+  readonly planOutputOf?: EditPlanOutputReader
 }
+
+/** What the one value of an output is that the run writes. */
+export type Written = "words" | "json"
 
 /** What one output hands on. */
 export interface HandedOn {
@@ -75,8 +84,8 @@ export interface HandedOn {
   readonly list: (read: ListRead) => Rows | undefined
   /** The list that a run takes one value of: the blanks are left out of it, and of each List it comes through. */
   readonly values: () => Rows | undefined
-  /** Whether its one value is a text the run writes: a List's column splits it into rows that nothing counts before. */
-  readonly written: () => boolean
+  /** What its one value is, where the run writes it: a List's column may split it into rows that nothing counts before. */
+  readonly written: () => Written | undefined
 }
 
 /** The graph as the rule reads it, indexed once for every video node in it. */
@@ -85,13 +94,21 @@ export interface StartGraph {
   readonly nodeOf: (nodeId: string) => VideoStartGraphNode | undefined
   /** The wires into a node. A live Teleport pair is the wire behind it, so one that still leaves a Teleport leaves a frozen pair. */
   readonly wiresInto: (nodeId: string) => readonly FanOutGraphEdge[]
+  /** The wire a drawn one is read as: the one behind the live Teleport pair it leaves, else itself. */
+  readonly wireOf: (drawn: FanOutGraphEdge) => FanOutGraphEdge
   /** The node, and its pip, that feeds a frozen pair. */
   readonly behindPair: (nodeId: string) => TeleportOrigin | null
   readonly outputOf: (nodeId: string, pip: string | null | undefined) => HandedOn
   /** The outputs one hands on what it has from: a Group's or a Collect's image members, the wires into a List's column, what feeds a frozen pair. */
   readonly readsFrom: (nodeId: string, pip: string | null | undefined) => readonly OutputPip[]
+  /** Reads these outputs, and all behind them first: no answer about them is then a call inside a call, however long the chain. */
+  readonly readBehind: (outputs: readonly OutputPip[]) => void
   /** The texts typed into a List's first column: what both engines read of it where they follow no wire. */
   readonly typedTexts: (list: VideoStartGraphNode) => Rows
+  /** How many rows a List has, the blank ones too. */
+  readonly rowsIn: (list: VideoStartGraphNode) => number
+  /** Whether a node does not run for want of a clip: it cuts those of a clips plan that keeps none, or is behind one that does. */
+  readonly isStopped: (nodeId: string) => boolean
 }
 
 /** One output of a node. */
@@ -108,15 +125,25 @@ export const joinsReferences = (type: string, pip: string | null | undefined): b
 
 const dataOf = (node: VideoStartGraphNode): Readonly<Record<string, unknown>> => (node.data ?? {}) as Readonly<Record<string, unknown>>
 
-/** Extract Field, a Selector, Site Capture, …: a run gives them as many items as it finds, so only the list they hold now says how many. */
-const listsWhatItFinds = (type: string, pip: string | null | undefined): boolean =>
-  ownsItsList(type) || (FAN_OUT_EACH_TYPES.has(type) && !Object.hasOwn(PRODUCER_FAN_OUT, type)) || listsRecords(type, pip)
+/** The input for the cut that a node renders: it does not run without one. On any other input a plan that keeps no clip is one value less. */
+const CUTS_CLIPS = "edl"
 
-/** The nodes whose JSON is a list of the records they find. */
+/** The frame of each shot of a clip, on the two outputs of a cut list: as many as it has shots. */
+const listsShots = (pip: string | null | undefined): boolean => pip === "firstFrames" || pip === "lastFrames"
+
+/** The scrapers, whose JSON is a list of the records they find. */
 const RECORD_TYPES: ReadonlySet<string> = new Set(["web-scrape", "meta-ads-scrape", "instagram-scrape"])
 
-/** Such a JSON is a list to an Each wire alone: a run each. A List's column takes it as one value. */
-const listsRecords = (type: string, pip: string | null | undefined): boolean => RECORD_TYPES.has(type) && declaredJsonOutput(type, pip) !== undefined
+/** A JSON that lists what the run finds: records, chapters, the frames of shots. It is a list to an Each wire, from whichever output of the node: a run each. A List's column takes one value there. */
+const listsInJson = (type: string, pip: string | null | undefined): boolean => RECORD_TYPES.has(type) || usecaseResultIsText(type) || listsShots(pip)
+
+/** Extract Field, a Selector, Site Capture, …: a run gives them as many items as it finds, so only the list they hold now says how many. */
+const listsWhatItFinds = (type: string, pip: string | null | undefined): boolean =>
+  ownsItsList(type) || (FAN_OUT_EACH_TYPES.has(type) && !Object.hasOwn(PRODUCER_FAN_OUT, type)) || listsInJson(type, pip)
+
+/** The lists that an Each wire reads as one though they hold a single item, so that a pick which names it twice makes two runs of it. */
+const listsOne = (type: string, pip: string | null | undefined, read: ListRead): boolean =>
+  read !== "column" && (listOutputBehind(type, pip) !== undefined || Object.hasOwn(EACH_WIRE_FAN_OUT, type) || listsInJson(type, pip) || (read === "runs" && type === "content-ideas"))
 
 /** An Extract Field that takes one text of what it reads, whatever it finds: neither its list nor its JSON, an array of which is a list. */
 const takesOneText = (source: VideoStartGraphNode): boolean => source.type === "extract-field" && !["list", "json"].includes(dataOf(source).outputType as string)
@@ -144,12 +171,18 @@ function leavesEmpty(source: VideoStartGraphNode, pip: string | null | undefined
   const data = dataOf(source)
   if (source.type === "scene") return true
   if (source.type === "image-overlay") return pip === "mask" && data.maskMode === "none"
-  return (pip === "firstFrames" || pip === "lastFrames") && data.frames !== true
+  return listsShots(pip) && data.frames !== true
 }
 
+/** The nodes that hand a wire which names none of their outputs the words they have beside their JSON. */
+const WORDS_WHEN_UNNAMED: ReadonlySet<string> = new Set(["collection-read", "competitor-read", "content-recipe", "inspiration-read", "telegram-channel-feed", "transcribe"])
+
+const handsOnJson = (type: string, pip: string | null | undefined): boolean =>
+  declaredJsonOutput(type, pip) !== undefined && !(!pip && WORDS_WHEN_UNNAMED.has(type))
+
 /** What a run makes on this pip, one of it. */
-function madeOn(source: VideoStartGraphNode, pip: string | null | undefined): string {
-  const medium = outputMedium(source, pip)
+function madeOn({ type, data }: VideoStartGraphNode, pip: string | null | undefined): string {
+  const medium = outputMedium({ type: resolveEffectiveSourceType(type, pip), data }, pip)
   return Object.hasOwn(MADE, medium) ? MADE[medium] : MADE_WORDS
 }
 
@@ -185,6 +218,12 @@ function tableOf(list: VideoStartGraphNode, clears: boolean, toCome?: number): L
   return { columns, placeOf, rows: clears ? cleared(rows) : rows }
 }
 
+/** Whether a List's column may find several rows in what the run writes: not where it splits no text, nor where it splits at a line break and gets a JSON, which is one line. */
+function splitsWritten(columns: readonly ListColumn[] | undefined, written: Written | undefined): boolean {
+  const delimiter = columns?.find(({ type }) => (type ?? "text") === "text")?.splitDelimiter ?? "\n"
+  return written !== undefined && delimiter !== NO_SPLIT_DELIMITER && !(written === "json" && delimiter.includes("\n"))
+}
+
 /** What is typed into a column of a List: by row, or its values alone. */
 function cellsOf({ rows, alike }: ListTable, column: number, byRow: boolean): Rows {
   const values = rows.map((row) => row[column] ?? "").filter(hasText)
@@ -193,7 +232,7 @@ function cellsOf({ rows, alike }: ListTable, column: number, byRow: boolean): Ro
 }
 
 /** An output that is not a List's. */
-const handing = (one: HandedOn["one"], list: HandedOn["list"] = () => undefined, written: HandedOn["written"] = () => false): HandedOn => ({
+const handing = (one: HandedOn["one"], list: HandedOn["list"] = () => undefined, written: HandedOn["written"] = () => undefined): HandedOn => ({
   one,
   list,
   values: () => {
@@ -240,6 +279,7 @@ export function startGraphOf(
   const nodeOf = (nodeId: string) => nodeById.get(nodeId)
   const edges = bypassTeleports(nodes, drawnEdges)
   const wiresInto = grouped(edges, (e) => e.target)
+  const behindDrawn = once(() => new Map(edges === drawnEdges ? [] : drawnEdges.map((drawn, i) => [drawn, edges[i]!] as const)), new Map<FanOutGraphEdge, FanOutGraphEdge>())
   const childrenOf = grouped(nodes, (n) => n.parentId)
   const behindPair = teleportOrigins((id) => nodeOf(id)?.type, edges)
   const running = runningNodeIdsOf(nodes, rerunIds)
@@ -248,7 +288,7 @@ export function startGraphOf(
   /** The outputs `readBehind` has come by, and those of them that wait for what is behind them. */
   const behindRead = new Set<string>()
   const waiting = new Set<string>()
-  const runs = new Map<string, () => NodeRuns>()
+  const runs = new Map<string, () => ListedRuns>()
   /** Each List's table is read once, whichever of its columns are asked for. */
   const tables = new Map<string, ListTable>()
   const tableIn = (list: VideoStartGraphNode): ListTable => {
@@ -305,15 +345,15 @@ export function startGraphOf(
       const rows = type === "list" ? fed().list("row") : undefined
       return (rows && valueAt(withoutBlanks(rows), 0)) ?? fed().one()
     }
-    return handing(once(first, undefined), undefined, once(() => fed().written(), false))
+    return handing(once(first, undefined), undefined, once(() => fed().written(), undefined))
   }
 
   /** How many times the run runs a node. Asked of one that waits for itself: once. */
-  const runsOf = (source: VideoStartGraphNode): NodeRuns => {
-    const read = runs.get(source.id) ?? once<NodeRuns>(() => {
+  const runsOf = (source: VideoStartGraphNode): ListedRuns => {
+    const read = runs.get(source.id) ?? once<ListedRuns>(() => {
       readBehind(outputsListed(graph, source))
-      return runsOfNode(graph, withWiredSettings(source, nodes, wiresInto(source.id)))
-    }, { count: 1, open: false })
+      return runsOfNode(graph, withSettingsWired(source, nodes, edges))
+    }, { least: 1, count: 1, open: false })
     runs.set(source.id, read)
     return read()
   }
@@ -326,35 +366,45 @@ export function startGraphOf(
     const item = (found && valueAt(withoutBlanks(found), 0)) ?? madeOn(source, pip)
     const listed = (read: ListRead) => once((): Rows | undefined => {
       const rows = rowsMade(source, pip, read, found, item)
-      // One item is no list, but where one run makes a list (a split image's layers). The runs are counted by the rows that have one.
+      // One item is no list, but where the run makes a list whatever it holds (a split image's layers). The runs are counted by the rows that have one.
       const count = read === "runs" ? valueCount(rows) : rowCount(rows)
-      return count > 1 || isOpen(rows) || (read !== "column" && isListOutputHandle(type, pip)) || (read === "runs" && type === "content-ideas") ? rows : undefined
+      return count > 1 || isOpen(rows) || listsOne(type, pip, read) ? rows : undefined
     }, undefined)
     const lists = { runs: listed("runs"), row: listed("row"), column: listed("column") }
-    // JSON is one value, not a text to split.
-    const written = !found && item === MADE_WORDS && declaredJsonOutput(type, pip) === undefined
+    const written = found || item !== MADE_WORDS ? undefined : handsOnJson(type, pip) ? "json" : "words"
     return handing(found ? held.one : () => item, (read) => lists[read](), () => written)
   }
 
   /**
    * The rows a node that the run makes hands on, each of them `item`: a value of
-   * each of its runs when there are several, else the list its one run makes,
+   * each of its runs when there are several (`run-batch-outputs.ts` says which
+   * outputs hold the first run's all the same), else the list its one run makes,
    * `found` again where it lists what it finds. Open when nothing says before
-   * the run how many there are.
+   * the run how many there are: then a price counts as many as the graph names.
    */
   const rowsMade = (source: VideoStartGraphNode, pip: string | null | undefined, read: ListRead, found: Rows | undefined, item: string): Rows => {
     const type = source.type ?? ""
-    const some = (count: number, open = false): MadeRows => ({ count, item, open })
+    const some = (count: number, open = false, priced = count): MadeRows => ({ count, item, open, ...(priced > count && { priced }) })
     if (listsFirstRun(source, pip, read, found)) return found ?? some(1, true)
-    const ofOneRun = itemsOfOneRun(source, pip, nodes, edges, rerunIds)
+    const list = listOutputBehind(type, pip)
+    const ofOneRun = itemsOfOneRun(source, list ?? pip, nodes, edges, rerunIds, readers.planOutputOf)
     if (type === "split-media") return some(ofOneRun ?? 1)
     const times = runsOf(source)
     // Every run's list, one after the other; of each run a List's column takes one item.
-    if (isListOutputHandle(type, pip)) return some(read === "column" ? times.count : times.count * (ofOneRun ?? 1), times.open)
-    // It runs as often as is known, at least, and maybe as often as it took to make the list it holds.
-    if (times.open) return some(Math.max(times.count, found ? valueCount(found) : Math.min(2, ofOneRun ?? 1)), true)
-    if (times.count > 1) return some(times.count)
-    if (read === "column" && listsRecords(type, pip)) return some(1)
+    if (list !== undefined) {
+      const ofEach = read === "column" ? 1 : ofOneRun ?? 1
+      return some(times.least * ofEach, times.open, times.count * ofEach)
+    }
+    if (read !== "column" && (holdsFirstRunJson(type, pip) || !listResultsServeHandle(type, pip))) return listsInJson(type, pip) ? found ?? some(1, true) : some(1)
+    const inOneRun = found ? valueCount(found) : ofOneRun ?? 1
+    const alone = writesJsonAlone(type)
+    if (times.open) {
+      // It runs as often as is known, at least, and maybe as often as it took to make the list it holds.
+      return alone ? some(1, true, inOneRun) : some(Math.max(times.least, found ? inOneRun : Math.min(2, inOneRun)), true, Math.max(times.count, inOneRun))
+    }
+    if (times.count > 1 && !alone) return some(times.count)
+    if (times.count > 1) return read === "runs" && listsInJson(type, pip) ? found ?? some(1, true) : some(1)
+    if (read === "column" && listsInJson(type, pip)) return some(1)
     return found ?? some(ofOneRun ?? 1, ofOneRun === undefined && listsWhatItFinds(type, pip) && !takesOneText(source))
   }
 
@@ -372,10 +422,10 @@ export function startGraphOf(
     const held = () => membersOf(source, pip).map((member) => outputOf(member.source, member.sourceHandle))
     if (engine.listsMembers) {
       const values = once(() => held().map((output) => output.one()).filter((value) => value !== undefined), [])
-      return { one: () => values()[0], list: values, values, written: () => false }
+      return { one: () => values()[0], list: values, values, written: () => undefined }
     }
     const first = once(() => held().find((output) => hasText(output.one())), undefined)
-    return handing(() => first()?.one(), undefined, () => first()?.written() ?? false)
+    return handing(() => first()?.one(), undefined, () => first()?.written())
   }
 
   /** The wires that fill a List's column: its own, and the older `in` one where the engine reads it. */
@@ -387,7 +437,8 @@ export function startGraphOf(
   /** The outputs behind one: those it hands on, or whose lists say how often the run makes it. */
   const behindOf = ({ source, sourceHandle }: OutputPip): readonly OutputPip[] => {
     const node = nodeOf(source)
-    return [...readsFrom(source, sourceHandle), ...(node && isMade(node) ? outputsListed(graph, node) : [])]
+    const handedOn = node?.type === "group" || node?.type === "collect" ? membersOf(node, sourceHandle) : readsFrom(source, sourceHandle)
+    return [...handedOn, ...(node && isMade(node) ? outputsListed(graph, node) : [])]
   }
 
   /** Reads these outputs and all behind them, the farthest first: each has its answer before another asks for it. One that has none behind it is read as it is asked. */
@@ -423,7 +474,8 @@ export function startGraphOf(
       readBehind(readsFrom(list.id, pip))
       const { own, older } = wiresIntoColumn(list, table, pip)
       const brought = (own && broughtBy(own, columns, byRow)) ?? (older && broughtBy(older, columns, false))
-      if (brought) return brought
+      // As many as the List has rows is what a price counts of one that nothing measures.
+      if (brought) return pricedAtLeast(brought, rowsIn(list))
       if (named < 0) {
         // One text is no list: it is handed on as the first cell.
         const texts = engine.listsFirstColumn ? typedTexts(list) : []
@@ -436,11 +488,15 @@ export function startGraphOf(
       one: () => (engine.readsFirstCell && named > 0 ? undefined : rows[0]?.[Math.max(named, 0)]),
       list: once(() => cells(true), []),
       values: once(() => cells(false), []),
-      written: () => false,
+      written: () => undefined,
     }
   }
 
   const typedTexts = (list: VideoStartGraphNode): Rows => cellsOf(tableIn(list), 0, false)
+  const rowsIn = (list: VideoStartGraphNode): number => {
+    const { rows, alike } = tableIn(list)
+    return alike ?? rows.length
+  }
 
   /** What a wire brings a List's column: the list its source hands on, whole, or its one value, split by the column's delimiter. */
   const broughtBy = (wire: FanOutGraphEdge, columns: readonly ListColumn[] | undefined, byRow: boolean): Rows | undefined => {
@@ -461,8 +517,8 @@ export function startGraphOf(
     const taken = isOne ? [] : picked(rows, wire)
     if (rowCount(taken) > 0) return taken
     // The pick keeps none of the fewest items there can be, and some of more.
-    if (isOpen(taken)) return oneAtLeast(valueAt(rows, 0) ?? MADE_WORDS)
-    if (output.written()) return oneAtLeast(MADE_WORDS)
+    if (isOpen(taken)) return pricedAtLeast(oneAtLeast(valueAt(rows, 0) ?? MADE_WORDS), pricedCount(taken))
+    if (splitsWritten(columns, output.written())) return oneAtLeast(MADE_WORDS)
     const parts = hasText(one) ? splitByLoopDelimiter(one, columns) : []
     const split = older && !engine.listsOlderWire ? picked(parts, wire) : parts
     return rowCount(split) > 0 ? split : undefined
@@ -479,6 +535,45 @@ export function startGraphOf(
     return fedBy ? [{ source: fedBy.nodeId, sourceHandle: fedBy.sourceHandle }] : []
   }
 
-  const graph: StartGraph = { engine, nodeOf, wiresInto, behindPair, outputOf, readsFrom, typedTexts }
+  /**
+   * The nodes that a clips plan with no clip kept leaves without a run: those
+   * that cut its clips and, as they make nothing then, those on their Each
+   * wires, and on. A plan the run makes keeps every clip. A list operator lists
+   * what it is handed all the same.
+   */
+  const stopped = once((): ReadonlySet<string> => {
+    const found = new Set<string>()
+    const plans = nodes.filter((n) => n.type === "edit-plan" && !isMade(n))
+    if (plans.length === 0) return found
+    const wiresFrom = grouped(edges, (e) => e.source)
+    const eachFrom = (node: VideoStartGraphNode) => wiresFrom(node.id).filter((wire) => runsEachItem(wire, node))
+    const keepsNone = (wire: FanOutGraphEdge) => {
+      const clips = outputOf(wire.source, wire.sourceHandle).list("runs") ?? []
+      return rowCount(clips) > 0 && valueCount(picked(clips, wire)) === 0
+    }
+    const open = plans.flatMap(eachFrom).filter((wire) => wire.targetHandle === CUTS_CLIPS && keepsNone(wire))
+    for (let wire = open.pop(); wire; wire = open.pop()) {
+      const node = nodeOf(wire.target)
+      if (!node || found.has(node.id)) continue
+      found.add(node.id)
+      const type = node.type ?? ""
+      if (isMade(node) && !FAN_OUT_EACH_TYPES.has(type)) open.push(...eachFrom(node).filter((next) => listResultsServeHandle(type, next.sourceHandle)))
+    }
+    return found
+  }, new Set())
+
+  const graph: StartGraph = {
+    engine,
+    nodeOf,
+    wiresInto,
+    wireOf: (drawn) => behindDrawn().get(drawn) ?? drawn,
+    behindPair,
+    outputOf,
+    readsFrom,
+    readBehind,
+    typedTexts,
+    rowsIn,
+    isStopped: (nodeId) => stopped().has(nodeId),
+  }
   return graph
 }

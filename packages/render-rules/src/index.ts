@@ -1069,6 +1069,7 @@ export type { ListRead } from "./video-start-outputs"
 // The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
 export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
 export { runsCounted, type NodeRuns } from "./node-run-lists"
+export type { RunCounter } from "./run-counter"
 export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from "./video-run-start"
 // A Topaz Video Upscale's quote: the run's resolver over the clip's known frame and rate (the documented minimum where unknown).
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"

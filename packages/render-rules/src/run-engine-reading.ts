@@ -43,6 +43,8 @@ export interface RunEngineReading {
   readonly textPromptLists: ReadonlySet<string>
   /** Of several such lists, whether the longest makes the runs. Else the first wired. */
   readonly longestTextPromptList: boolean
+  /** Whether a list on the input for the values a condition names (`variables`) runs the node once per item, as one on any other input does. Else it only names them. */
+  readonly runsOnVariables: boolean
   /** Whether the members of a Group or a Collect are a list, whatever their medium: a run each on an Each wire, a row each in a List's column. Else the first is handed on. */
   readonly listsMembers: boolean
   /**
@@ -65,6 +67,7 @@ export const BROWSER_READING: RunEngineReading = {
   countsBeforePick: false,
   textPromptLists: FAN_OUT_EACH_TYPES,
   longestTextPromptList: true,
+  runsOnVariables: false,
   listsMembers: true,
   placesPastFrozenPair: true,
   startsFromMasks: true,
@@ -80,6 +83,7 @@ export const SERVER_READING: RunEngineReading = {
   countsBeforePick: true,
   textPromptLists: new Set(["list", "split-text"]),
   longestTextPromptList: false,
+  runsOnVariables: true,
   listsMembers: false,
   placesPastFrozenPair: false,
   startsFromMasks: false,

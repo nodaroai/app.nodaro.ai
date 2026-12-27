@@ -17,6 +17,8 @@ export interface MadeRows {
   readonly item: string
   /** Set when nothing says before the run how many items there are: so many at least. */
   readonly open?: boolean
+  /** How many of an open list a price counts, where the graph names more than are there for sure (`pricedAtLeast`). */
+  readonly priced?: number
 }
 
 /** A value per row, "" in a row with none; or a list the run makes. */
@@ -50,6 +52,12 @@ export const rowCount = (rows: Rows): number => (isMade(rows) ? rows.count : row
 /** How many of its rows hold a value. */
 export const valueCount = (rows: Rows): number => (isMade(rows) ? rows.count : rows.filter(hasText).length)
 
+/** How many values of it a price counts: as many as it has or, of a list that may turn out longer, at the fewest it can have, or as many as the graph names. */
+export const pricedCount = (rows: Rows): number => (isMade(rows) ? Math.max(rows.count, rows.priced ?? 0) : valueCount(rows))
+
+/** A list that may turn out longer, counted at `count` items or more where a price is asked. */
+export const pricedAtLeast = (rows: Rows, count: number): Rows => (isMade(rows) && rows.open && count > pricedCount(rows) ? { ...rows, priced: count } : rows)
+
 export const withoutBlanks = (rows: Rows): Rows => (isMade(rows) ? rows : rows.filter(hasText))
 
 export const valueAt = (rows: Rows, row: number): string | undefined => (isMade(rows) ? (row >= 0 && row < rows.count ? rows.item : undefined) : rows[row])
@@ -59,8 +67,9 @@ export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
     if (!isMade(rows)) return selectListItems([...rows], selector)
-    if (rows.open && rows.count === 1) return rows
-    return { ...rows, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
+    const priced = rows.priced !== undefined && { priced: selectedItemCount(rows.priced, selector) }
+    if (rows.open && rows.count === 1) return { ...rows, ...priced }
+    return { ...rows, ...priced, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
   }) ?? rows
 }
 

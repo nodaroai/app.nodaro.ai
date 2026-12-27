@@ -3,21 +3,17 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import {
-  bypassTeleports,
-  isTeleportNodeType,
-  nodeFanOut,
   SERVER_READING,
-  runsCounted,
   videoRunStarts,
   type EstimateGraphEdge,
   type VideoRunStart,
   type VideoStartGraphNode,
 } from "@nodaro/render-rules"
 import { VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
-import { IMAGE_PRODUCER_TYPES, withWiredSettings } from "@nodaro/shared/nodes"
+import { IMAGE_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { decodeProviderItem, planFanOut } from "@nodaro/shared/workflow"
 
 import { START_CASES } from "../../../../../packages/render-rules/fixtures/video-start-cases.js"
@@ -38,15 +34,10 @@ import {
 import { ODD_VALUE_CASES } from "../../../../../packages/render-rules/fixtures/video-start-odd-values.js"
 import { CreditsService, getNodeModelIdentifier, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../../../ee/billing/credits.js"
 import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
-import { assembleFanOutResult } from "../../../workers/fan-out-result.js"
-import { runsInALevel } from "../execution-graph.js"
-import { executeTeleporterPassthrough } from "../inline-executor.js"
 import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
-import { extractSavedNodeOutput, fanOutIterationValue, heldOutputOf } from "../output-extractor.js"
 import { buildPayload } from "../payload-builder.js"
-import { seededFromSavedData } from "../saved-data.js"
-import type { NodeExecutionState, SimpleEdge, SimpleNode } from "../types.js"
-import { serverVideoRunsOf, videoRunStartsOf } from "../video-run-start.js"
+import { serverRunsOf, videoRunStartsOf } from "../video-run-start.js"
+import { loaded, statesOf } from "./server-run-plan.js"
 
 const PICTURE = "https://cdn.example.com/a.png"
 const NONE: ReadonlySet<string> = new Set()
@@ -270,59 +261,12 @@ describe("the walk behind a wire", () => {
   })
 })
 
-describe("how many times a node is quoted", () => {
-  const image = (data: Record<string, unknown>) => ({ id: "image", type: "generate-image", data: { provider: "nano-banana", ...data } })
-  it.each([
-    { name: "a Generate Video", node: { id: VIDEO_ID, type: "generate-video" } },
-    { name: "an image of two models", node: image({ providers: ["nano-banana", "nano-banana-pro"] }) },
-  ])("$name: once per run of its lists; for a list nothing measures, as often as any other node would be; never, when a wire that carries nothing keeps it from running", ({ node }) => {
-    const quoted = (open: boolean, counted: number) => runsCounted(node, counted, () => ({ count: 3, open }))
-    expect(quoted(false, 5)).toBe(3)
-    expect(quoted(true, 5)).toBe(5)
-    expect(quoted(true, 2)).toBe(3)
-    expect(quoted(true, 0)).toBe(0)
-    expect(runsCounted(node, 5, () => undefined)).toBe(5)
-  })
-
-  it("an image of one model: by the count every node goes by, without a look at its lists", () => {
-    const read = vi.fn()
-    expect(runsCounted(image({}), 5, read)).toBe(5)
-    expect(read).not.toHaveBeenCalled()
-  })
-})
-
 type Run = "alone" | "whole"
 const RUN_KINDS: readonly Run[] = ["alone", "whole"]
 const GRAPHS = 3000
 
-/** The state a run finds each node in: what a node the run executes made, what any other holds. A node comes after the ones it reads. */
-function statesOf(graph: StartGraph, edges: SimpleEdge[], run: Run): Record<string, NodeExecutionState> {
-  const nodes = [...graph.nodes] as SimpleNode[]
-  const states: Record<string, NodeExecutionState> = {}
-  for (const n of nodes) {
-    if (n.id === VIDEO_ID || n.type === "group" || n.type === "collect") continue
-    if (run === "alone" || !runsInALevel(n.type) || n.data.skipped === true) states[n.id] = seededFromSavedData(heldOutputOf(n))
-    else if (isTeleportNodeType(n.type)) states[n.id] = { status: "completed", output: executeTeleporterPassthrough(n, resolveNodeInputs(n, edges, states, nodes)) }
-    else states[n.id] = madeBy(n, graph.made[n.id], planFanOut(getListFanOutForNode(n, edges, states, nodes), n.type, withWiredSettings(n, nodes, edges).data)?.items.length)
-  }
-  return states
-}
-
-/** What a node makes of its runs, each of which writes `made`: by its lists, its models or its Repeat there are several (`runs`), and the run puts their results together. */
-function madeBy(n: SimpleNode, made: Record<string, unknown> | undefined, runs: number | undefined): NodeExecutionState {
-  const output = made && extractSavedNodeOutput({ ...n, data: { ...n.data, ...made } })
-  const batch = (made?.__listResults as string[] | undefined) ?? []
-  if (!output) return { status: "completed" }
-  if (runs === undefined) return { status: "completed", output: { ...output, ...(batch.length > 1 && { listResults: batch }) } }
-  const settled = Array.from({ length: runs }, (_, index) => {
-    const one = batch[index] === undefined ? output : { ...output, imageUrl: batch[index] }
-    return { status: "fulfilled", value: { index, result: { output: one }, resultValue: fanOutIterationValue(one, n.type) } } as const
-  })
-  return { status: "completed", output: assembleFanOutResult(settled, runs, n.type).output }
-}
-
-const ofModel = ({ nodes }: StartGraph, provider: string): SimpleNode[] =>
-  nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider } } : n)) as SimpleNode[]
+const ofModel = (graph: StartGraph, provider: string): StartGraph =>
+  ({ ...graph, nodes: graph.nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider } } : n)) })
 
 /** One request of the video: the model it asks for, and the id its credits are reserved under. */
 interface SentRequest {
@@ -333,10 +277,10 @@ interface SentRequest {
 
 /** The requests the server sends for the video: its own code plans the runs, resolves the inputs of each and builds its request. */
 function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v"): readonly SentRequest[] {
-  const nodes = ofModel(graph, provider)
+  const server = loaded(ofModel(graph, provider))
+  const { nodes, edges } = server
   const video = nodes.find((n) => n.id === VIDEO_ID)!
-  const edges = bypassTeleports(nodes, graph.wires as readonly SimpleEdge[]) as SimpleEdge[]
-  const nodeStates = statesOf(graph, edges, run)
+  const nodeStates = statesOf(graph, server, rerunIdsOf(graph, run))
   const plan = planFanOut(getListFanOutForNode(video, edges, nodeStates, nodes), video.type, video.data)
   const inputs = plan
     ? plan.items.map((_, k) => resolveFanOutIterationInputs(video, plan, k, edges, nodeStates, nodes))
@@ -361,11 +305,8 @@ const rerunIdsOf = ({ nodes }: StartGraph, run: Run): ReadonlySet<string> => new
 
 /** The runs its estimate is made for. */
 function quotedRuns(graph: StartGraph, run: Run): QuotedRuns {
-  const { nodes, wires } = graph
-  const rerunIds = rerunIdsOf(graph, run)
-  const runs = serverVideoRunsOf(nodes, wires, rerunIds)(VIDEO_ID)!
-  const video = nodes.find((n) => n.id === VIDEO_ID)!
-  return { ...runs, count: runsCounted(video, nodeFanOut(video, nodes, wires, rerunIds), () => runs) }
+  const { nodeRuns, videoRuns } = serverRunsOf(graph.nodes, graph.wires, rerunIdsOf(graph, run))
+  return { ...videoRuns(VIDEO_ID)!, ...nodeRuns(VIDEO_ID)! }
 }
 
 describe("a video is quoted for the runs the server makes of it, from what their requests start from", () => {
@@ -697,7 +638,7 @@ describe("the estimate of a run is the price of the requests it sends", () => {
     let credits = 0
     CreditsService.estimateWorkflowCreditsAt(
       { base: (id) => STATIC_CREDIT_COSTS[id], charge: (_id, base) => base },
-      ofModel(graph, provider) as EstimateNode[], graph.wires as readonly EstimateEdge[],
+      ofModel(graph, provider).nodes as readonly EstimateNode[], graph.wires as readonly EstimateEdge[],
       { runNodeIds: rerunIdsOf(graph, run) },
       (id, figure) => { if (id === VIDEO_ID) credits = figure },
     )
