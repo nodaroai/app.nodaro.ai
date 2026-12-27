@@ -287,13 +287,25 @@ export function useCaseRowsSource(units, legacyTypes = []) {
  * declared — the unit's own run rule that says how many items a run makes
  * (listRule, a key of UNIT_LIST_RULES), counted before a first run and never
  * above the most one run can make (listLimit), with the node's settings the
- * rule reads to decide the count (listReads) — and the unit's media take pip
+ * rule reads to decide the count (listReads) — the unit's media take pip
  * (`take`, its first output when that is not a list), whose Each wire lists
- * the batch of a run once per upstream item.
+ * the batch of a run once per upstream item — and its JSON outputs that line up
+ * with the list (`aligned`, their `alignedWith`), whose Each wire lists an
+ * entry for each of its items. After it, every other JSON output of a worker
+ * unit: after a run once per upstream item it holds the first run's value, and
+ * a unit that has no other kind of output (`alone`) hands on nothing per run.
  */
 export function listOutputsSource(units, legacyTypes = []) {
-  const rows = inPositionOrder(units, legacyTypes).flatMap((u) => {
-    const outputs = Array.isArray(u.manifest.handles?.outputs) ? u.manifest.handles.outputs : []
+  const ordered = inPositionOrder(units, legacyTypes)
+  const outputsOf = (u) => (Array.isArray(u.manifest.handles?.outputs) ? u.manifest.handles.outputs : [])
+  const firstRunJson = ordered.filter((u) => u.manifest.execution?.kind === "worker").flatMap((u) => {
+    const alone = outputsOf(u).every((o) => o?.kind === "look") ? ", alone: true" : ""
+    return outputsOf(u)
+      .filter((o) => o?.kind === "look" && o.alignedWith === undefined)
+      .map((o) => `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(o.id)}${alone} }, ${tag(u.type)}`)
+  })
+  const rows = ordered.flatMap((u) => {
+    const outputs = outputsOf(u)
     const first = outputs[0]
     const take = first && first.list !== true && typeof first.id === "string" ? `, take: ${JSON.stringify(first.id)}` : ""
     return outputs
@@ -302,7 +314,9 @@ export function listOutputsSource(units, legacyTypes = []) {
         const rule = typeof h.listRule === "string" ? `, rule: ${JSON.stringify(h.listRule)}` : ""
         const limit = Number.isInteger(h.listLimit) ? `, limit: ${h.listLimit}` : ""
         const reads = Array.isArray(h.listReads) ? `, reads: [${h.listReads.map((k) => JSON.stringify(k)).join(", ")}]` : ""
-        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${rule}${limit}${reads}${take} }, ${tag(u.type)}`
+        const lined = outputs.filter((o) => o?.alignedWith === h.id)
+        const aligned = lined.length > 0 ? `, aligned: [${lined.map((o) => JSON.stringify(o.id)).join(", ")}]` : ""
+        return `  { type: ${JSON.stringify(u.type)}, pip: ${JSON.stringify(h.id)}, from: ${JSON.stringify(h.from)}${rule}${limit}${reads}${take}${aligned} }, ${tag(u.type)}`
       })
   })
   return [
@@ -311,14 +325,22 @@ export function listOutputsSource(units, legacyTypes = []) {
     "// counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run",
     "// rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted",
     "// before a first run and never above the most one run can make (`limit`, listLimit), the node's",
-    "// settings that rule reads to decide the count (`reads`, listReads), and the unit's media take pip",
-    "// (`take`), whose Each wire lists a run once per upstream item's batch. render-rules is private",
-    "// (never published).",
+    "// settings that rule reads to decide the count (`reads`, listReads), the unit's media take pip",
+    "// (`take`), whose Each wire lists a run once per upstream item's batch, and the JSON outputs that",
+    "// line up with the list (`aligned`, alignedWith): as many entries as it has items. render-rules is",
+    "// private (never published).",
     "",
     'import type { UnitListRule } from "./unit-list-rules"',
     "",
-    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string }> = [",
+    "export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string; readonly aligned?: readonly string[] }> = [",
     ...rows,
+    "]",
+    "",
+    "// The units' JSON outputs that line up with no list, in position order: after a run once per upstream",
+    "// item each holds the first run's value. `alone`: the unit hands on JSON and nothing else, so such a",
+    "// run leaves an Each wire no value per item.",
+    "export const UNIT_FIRST_RUN_JSON: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly alone?: true }> = [",
+    ...firstRunJson,
     "]",
     "",
   ].join("\n")
