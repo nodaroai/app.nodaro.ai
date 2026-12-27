@@ -82,7 +82,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile"
 import { StatusBadge, cardEditOffered } from "./output-cards/shared"
 import type { OutputCardActions } from "./output-cards/shared"
 import { HiddenNodesPill } from "./hidden-nodes-pill"
-import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, getLoopFirstMedia, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, patchAsRunValues, exposedFieldValue, exposedFieldDataKey } from "./helpers"
+import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, getLoopFirstMedia, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, patchAsRunValues, choiceOnSavedNode, exposedFieldValue, exposedFieldDataKey } from "./helpers"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import { RunTargetSelector } from "./run-target-selector"
 import { ViewModeSelector } from "./view-mode-selector"
@@ -1414,7 +1414,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                 if (isFullscreen) {
                   presUpdateInput(item.nodeId, dataKey, v)
                 } else {
-                  updateNodeData(item.nodeId, { [dataKey]: v })
+                  updateNodeData(item.nodeId, choiceOnSavedNode(node, { [dataKey]: v }))
                 }
               }}
               // Outside full screen a write lands in the saved node: corrections stay a run's business.
@@ -1423,7 +1423,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                 if (isFullscreen) {
                   for (const [k, v] of Object.entries(patchAsRunValues(patch))) presUpdateInput(item.nodeId, k, v)
                 } else {
-                  updateNodeData(item.nodeId, patch)
+                  updateNodeData(item.nodeId, choiceOnSavedNode(node, patch))
                 }
               }}
               // An app's choices left out at publish are not offered (lib/app-left-out-choices.ts).

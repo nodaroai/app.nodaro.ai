@@ -33,7 +33,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, savedDesignedVoiceId, savedStringList } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -508,16 +508,14 @@ export function extractSourceNodeOutput(
       // routeOutput couldn't resolve a default value.
       const cols = data.columns as Array<{ handleId: string }> | undefined
       if (cols) {
-        const rows = (data.rows as string[][] | undefined) ?? []
-        const first = rows[0]?.[0]?.trim()
+        const first = firstListCell(data.rows)
         return first ? { text: first } : undefined
       }
       // Rows-only shape (rows present, columns absent) — the loop→list rename
       // does NOT backfill columns, so a renamed rows-only loop lands here. Read
       // the first row's first cell (as the retired `loop` case did), BEFORE the
       // legacy `items` fallback, so `list` is a true superset of `loop`.
-      const rows = data.rows as string[][] | undefined
-      const firstRowVal = rows?.[0]?.[0]?.trim()
+      const firstRowVal = firstListCell(data.rows)
       if (firstRowVal) return { text: firstRowVal }
       // Legacy format: newline-separated items string
       const items = (data.items as string | undefined) || ""
@@ -676,16 +674,15 @@ export function extractSourceNodeOutputAsList(
       // just a single-column grid — its data lives in rows, not `items`.
       const cols = data.columns as Array<{ handleId: string }> | undefined
       if (cols) {
-        const rows = (data.rows as string[][] | undefined) ?? []
-        const values = rows.map((r) => r[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
+        const values = savedListRows(data.rows).map((r) => r[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
         return values.length > 1 ? values : undefined
       }
       // Rows-only shape (rows present, columns absent) — the loop→list rename
       // does NOT backfill columns, so a renamed rows-only loop lands here. Fan
       // out over the first column (as the retired `loop` case did), BEFORE the
       // legacy `items` fallback, so `list` is a true superset of `loop`.
-      const rows = data.rows as string[][] | undefined
-      if (rows && rows.length > 1) {
+      const rows = savedListRows(data.rows)
+      if (rows.length > 1) {
         const values = rows.map((row) => row[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
         return values.length > 1 ? values : undefined
       }

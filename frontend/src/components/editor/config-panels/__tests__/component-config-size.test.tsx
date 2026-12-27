@@ -53,6 +53,12 @@ function runs(held: Held, node: Pick<ComponentNodeData, "componentMetadata" | "e
   return videoRunSize("kling-3.0", "text-to-video", mergeNodeInputOverrides("generate-video", nodeOf(held), sent.gv ?? {}))
 }
 
+/** Waits until the panel is done: the published version's price is on the node, and what a card corrects by itself is stored. */
+async function settled(store: { node: ComponentNodeData }) {
+  await waitFor(() => expect(store.node.estimatedCredits).toBe(319))
+  await act(async () => { await new Promise((done) => setTimeout(done, 0)) })
+}
+
 /** Opens the settings of a component that stores `exposedSettings`, and gives the node as the panel leaves it. */
 async function open(held: Held, metadata: ComponentMetadata, exposedSettings: Record<string, unknown>, serves: "nodes" | "nodes and settings" | "nothing") {
   api.app = serves === "nothing" ? null : {
@@ -70,8 +76,7 @@ async function open(held: Held, metadata: ComponentMetadata, exposedSettings: Re
     return <ComponentConfig {...configProps(node, { onUpdate: (update) => setNode((n) => ({ ...n, ...update }) as ComponentNodeData) })} nodeId="c1" />
   }
   render(<Workflow />)
-  // The published version has been read: its price is on the node.
-  if (serves !== "nothing") await waitFor(() => expect(store.node.estimatedCredits).toBe(319))
+  if (serves !== "nothing") await settled(store)
   return store
 }
 
@@ -138,11 +143,13 @@ describe("a component's size on a model that renders another one from a picture"
     "an Upload Image": { node: PICTURE, wire: frameFrom("pic", "image"), id: "pic", fieldKey: "url" },
     "a Sub-workflow Input": { node: PORT, wire: frameFrom("port", "p1"), id: "port::p1", fieldKey: "p1" },
   }
-  const SAVED: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>]> = [
-    ["Seedance v1 Lite at 1080p, Grok Imagine picked here", { provider: "bytedance-lite", resolution: "1080p", duration: 5 }, { "gv:provider": "grok-i2v" }],
-    ["Seedance 2 at 4k, Grok Imagine picked here", { provider: "seedance-2", resolution: "4k", duration: 5 }, { "gv:provider": "grok-i2v" }],
-    ["Grok Imagine at 1080p", { provider: "grok-i2v", resolution: "1080p", duration: 6 }, {}],
-    ["Grok Imagine at 4k", { provider: "grok-i2v", resolution: "4k", duration: 6 }, {}],
+  /** What the component's node holds, what this workflow chose, and what the panel stores beside it when the video starts from a picture. */
+  const SAVED: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]> = [
+    ["Seedance v1 Lite at 1080p, Grok Imagine picked here", { provider: "bytedance-lite", resolution: "1080p", duration: 5 }, { "gv:provider": "grok-i2v" }, {}],
+    // 4k is no size of the model picked here, so its card moves it to the one the run makes, as it does on a node.
+    ["Seedance 2 at 4k, Grok Imagine picked here", { provider: "seedance-2", resolution: "4k", duration: 5 }, { "gv:provider": "grok-i2v" }, { "gv:resolution": "720p" }],
+    ["Grok Imagine at 1080p", { provider: "grok-i2v", resolution: "1080p", duration: 6 }, {}, {}],
+    ["Grok Imagine at 4k", { provider: "grok-i2v", resolution: "4k", duration: 6 }, {}, {}],
   ]
 
   /** Opens the component's settings: what its card shows, and what its run renders from there once the panel has written what it writes. */
@@ -163,7 +170,7 @@ describe("a component's size on a model that renders another one from a picture"
       return <ComponentConfig {...configProps(node, { onUpdate: (update) => setNode((n) => ({ ...n, ...update }) as ComponentNodeData) })} nodeId="c1" />
     }
     const { unmount } = render(<Workflow />)
-    await waitFor(() => expect(store.node.estimatedCredits).toBe(319))
+    await settled(store)
     const sent = mergeNodeInputOverrides("generate-video", data, mergeExposedSettings({}, store.node.exposedSettings, store.node.componentMetadata).gv ?? {})
     const result = { shown: shown(), runs: videoRunSize(String(sent.provider), input && given ? "image-to-video" : "text-to-video", sent), stored: store.node.exposedSettings }
     unmount()
@@ -171,8 +178,10 @@ describe("a component's size on a model that renders another one from a picture"
   }
   afterEach(() => { api.wires = []; api.estimate.mockResolvedValue({ estimatedCredits: 0 }) })
 
-  it.each(SAVED)("saved on %s: 720p from a picture, whichever input brings it", async (_name, data, chosen) => {
-    for (const from of ["an Upload Image", "a Sub-workflow Input"] as const) expect(await opened(data, chosen, from, true), from).toEqual({ shown: "720p", runs: "720p", stored: chosen })
+  it.each(SAVED)("saved on %s: 720p from a picture, whichever input brings it", async (_name, data, chosen, corrected) => {
+    for (const from of ["an Upload Image", "a Sub-workflow Input"] as const) {
+      expect(await opened(data, chosen, from, true), from).toEqual({ shown: "720p", runs: "720p", stored: { ...chosen, ...corrected } })
+    }
   })
 
   it.each(SAVED)("saved on %s: 1080p from text, and from a picture input left empty", async (_name, data, chosen) => {

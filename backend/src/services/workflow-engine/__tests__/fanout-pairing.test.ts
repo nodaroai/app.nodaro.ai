@@ -407,3 +407,27 @@ describe("LLM JSON -> 2x Extract Field -> one Generate Image", () => {
     ])
   })
 })
+
+describe("a script's scenes, by the range or the list its wire picks", () => {
+  const scenes = [1, 2, 3].map((n) => ({ imagePrompt: `scene ${n}`, generatedImages: [{ url: `https://cdn.example/${n}.png` }] }))
+  const nodes = [node("script", "generate-script"), genImage()]
+  const states: States = { script: { status: "completed", output: { text: "the script", script: { scenes } } } as unknown as NodeExecutionState }
+  const wire = (pick: Record<string, unknown>) => [edge("e", "script", "images", "gi1", "prompt", pick)]
+  const single = (pick: Record<string, unknown>) => resolveNodeInputs(nodes[1], wire(pick), states, nodes)
+
+  it("one scene picked: one run, of that scene and its picture", () => {
+    for (const pick of [{ rangeFrom: "2", rangeTo: "2" }, { selectorMode: "list", listExpression: "2" }]) {
+      expect(runFanOut(nodes[1], wire(pick), nodes, states).plan).toBeNull()
+      expect(single(pick)).toMatchObject({ prompt: "scene 2", referenceImageUrls: ["https://cdn.example/2.png"] })
+    }
+  })
+
+  it("two scenes picked: a run each", () => {
+    const { iterations } = runFanOut(nodes[1], wire({ rangeFrom: "2", rangeTo: "3" }), nodes, states)
+    expect(iterations.map((i) => i.overridePrompt)).toEqual(["scene 2", "scene 3"])
+  })
+
+  it("a pick that names none hands on nothing", () => {
+    expect(single({ rangeFrom: "3", rangeTo: "1" }).prompt).toBeUndefined()
+  })
+})

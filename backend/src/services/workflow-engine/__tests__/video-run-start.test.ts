@@ -388,10 +388,6 @@ describe("a video is quoted for the runs the server makes of it, from what their
     expect([quotedRuns(graph, "whole"), sentRuns(graph, "whole")]).toEqual([{ start: "images", count: 1, open: false }, { start: "images", count: 1 }])
   })
 
-  /** Whether a wire picks rows of a field that some record lacks. */
-  const picksOfAField = ({ nodes, wires }: StartGraph): boolean =>
-    bypassTeleports(nodes, wires).some(({ source, target, data }) => target === VIDEO_ID && !!data?.selectorMode && (nodes.find((n) => n.id === source)?.data.__alignedListResults as string[] | undefined)?.includes(""))
-
   /** The outputs that list what one run of their node wrote: of a node that runs several times, the first run's list alone is handed on. */
   const ONE_RUNS_LISTS = [
     { name: "Generate Text's items", type: "llm-chat", pip: "items", made: (items: string[]) => ({ generatedText: items.join("\n===NEXT===\n") }) },
@@ -637,8 +633,6 @@ describe("a video is quoted for the runs the server makes of it, from what their
   const NAMED: NamedDifferences = {
     // It may turn out to hold one item or several, and pictures that each start a run: the dearest start is quoted, and as many runs as any other node is counted for.
     "a list nothing measures before the run": ({ quoted, sent }) => quoted.open && noDearer(sent, quoted),
-    // Fewer than two of the rows picked have a value: the server picks again among those that do, and may find two.
-    "rows picked of a field that a record lacks": ({ graph, quoted, sent }) => picksOfAField(graph) && noDearer(sent, quoted) && quoted.count < sent.count,
   }
 
   it(`over ${GRAPHS} random graphs, each with the video run alone and with every node run`, () => {

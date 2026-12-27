@@ -1,6 +1,6 @@
 import type { WorkflowNode } from "@/types/nodes"
 import { EDIT_VIDEO_PRO_SPAN_DEFAULTS, EDIT_VIDEO_PRO_DEFAULT_SPAN_SEC } from "@/types/nodes"
-import { migrateToItems, canonicalExposedFieldKey } from "@nodaro/shared/apps"
+import { migrateToItems, canonicalExposedFieldKey, mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import { deriveLottieSlotFields, LOTTIE_SLOT_FIELD_PREFIX } from "@nodaro/shared/media"
 import type { ExposableField, PresentationItem } from "@nodaro/shared/types"
 import type { VideoLinkGraphEdge, VideoLinkGraphNode } from "@nodaro/shared/video"
@@ -262,4 +262,19 @@ export function patchAsRunValues(patch: Record<string, unknown>): Record<string,
     out[key] = value === undefined ? null : value
   }
   return out
+}
+
+/**
+ * What a choice on a card of the editor's Present tab writes into its node, which is the saved one there: the
+ * choice, and without the settings its run would read in its place, which a run given that choice leaves out
+ * (`mergeNodeInputOverrides`): the several models an image node was saved with, when one is picked.
+ */
+export function choiceOnSavedNode(node: Pick<WorkflowNode, "type" | "data">, chosen: Record<string, unknown>): Record<string, unknown> {
+  const saved = node.data as Record<string, unknown>
+  const asRun = mergeNodeInputOverrides(node.type, saved, chosen)
+  const written = { ...chosen }
+  for (const key of [...Object.keys(saved), ...Object.keys(asRun)]) {
+    if (!(key in chosen) && asRun[key] !== saved[key]) written[key] = asRun[key]
+  }
+  return written
 }

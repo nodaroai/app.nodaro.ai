@@ -89,7 +89,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { PICKER_CATALOGS } from "@nodaro/prompts/picker-catalogs"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { promptPlacementField } from "@nodaro/prompts/prompt-fields"
-import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType, promptWiresLeftOut, usecaseResultIsText } from "@nodaro/render-rules"
+import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType, promptWiresLeftOut, savedListRows, scenesOnWire, usecaseResultIsText } from "@nodaro/render-rules"
 import { routeUseCaseInput } from "./use-case-inputs.js"
 import { routeUnitInput } from "./unit-inputs.js"
 import { buildNodeRefMap } from "./payload-builder.js"
@@ -930,7 +930,7 @@ function resolveListLoopColumnItems(
   if (legacyItems) return legacyItems
 
   // Manual mode: extract column values directly from rows.
-  const rows = (sourceNode.data.rows as string[][] | undefined) ?? []
+  const rows = savedListRows(sourceNode.data.rows)
   const items = keepEmpty
     ? liveRowColumn(rows, colIndex)
     : (rows.map((row) => row[colIndex]?.trim()).filter(Boolean) as string[])
@@ -1156,11 +1156,12 @@ export function getListFanOutForNode(
 
     // 4. Any node with listResults from a prior fan-out execution — read through
     //    its row-aligned twin when it publishes one (Extract Field), so its holes
-    //    keep the rows of a sibling list in place.
+    //    keep the rows of a sibling list in place. The rows a wire picks of that
+    //    twin are its pick: never again of the list without the holes, below.
     if (state?.output?.listResults && state.output.listResults.length > 1) {
       const before = candidates.length
       consider(edge, selectListItems(state.output.alignedListResults ?? state.output.listResults, selectorArg))
-      if (candidates.length > before) continue
+      if (candidates.length > before || state.output.alignedListResults) continue
     }
 
     // 4d. The take pip of a node unit whose takes carry side outputs lists only
@@ -2357,7 +2358,7 @@ function routeOutput(
     // `|| output` fallback — producing a single item instead of the full list.
     const cols = src.data.columns as Array<{ handleId: string }> | undefined
     const items = cols
-      ? ((src.data.rows as string[][] | undefined) ?? [])
+      ? savedListRows(src.data.rows)
           .map((r) => r[0]?.trim() ?? "")
           .filter((v) => v.length > 0)
       : ((src.data.items as string | undefined) || "")
@@ -2415,13 +2416,14 @@ function routeOutput(
     const scenes = (script?.scenes as Array<Record<string, unknown>>) ?? []
 
     if (handle === "images" && scenes.length > 0) {
+      const picked = scenesOnWire(scenes, edge)
       // Pass generated image URLs as referenceImageUrls
-      const imageUrls = scenePicturesFor(nodeStates[src.id])
+      const imageUrls = scenePicturesFor(nodeStates[src.id], edge)
       if (imageUrls.length > 0) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), ...imageUrls]
       }
       // Also pass imagePrompts as text for generate-image list mode
-      inputs.prompt = scenes.map((s) => (s.imagePrompt as string) ?? "").join("\n")
+      if (picked.length > 0) inputs.prompt = picked.map((s) => (s.imagePrompt as string) ?? "").join("\n")
     } else if (handle === "dialogue") {
       const lines: Array<{ speaker: string; text: string; emotion?: string }> = []
       for (const s of scenes) {

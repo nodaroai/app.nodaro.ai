@@ -307,6 +307,28 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("photo", "video.startFrame"), wire("words.items", "prompts.c2_in", { selectorMode: "list", listExpression: "1,2" }), wire("prompts.c2", "video.prompt")],
     made: { words: { generatedText: "x" } },
   },
+  {
+    name: "a range of a field's values that only the second record in it has: one run",
+    starts: every("frame"),
+    nodes: [upload("photo", A), node("texts", "extract-field", field("", "x", "y")), video()],
+    wires: [wire("photo", "video.startFrame"), wire("texts", "video.prompt", { outputMode: "each", selectorMode: "range", rangeFrom: "1", rangeTo: "2" })],
+    made: { texts: field("", "x", "y") },
+  },
+  // Lists that the editor does not draw, but a client or an import can write.
+  {
+    name: "two Lists that fill each other, the first into the prompt",
+    starts: every("frame"),
+    nodes: [upload("photo", A), list("one", ["", "x"]), list("two", ["", "y"]), video()],
+    wires: [wire("photo", "video.startFrame"), wire("two.c2", "one.c2_in"), wire("one.c2", "two.c2_in"), wire("one.c2", "video.prompt")],
+    made: {},
+  },
+  ...["c1", undefined].map((handleId): StartCase => ({
+    name: `rows that are no rows between two prompts of a List ${handleId ? "with a column" : "with rows alone"}`,
+    starts: every("frame"),
+    nodes: [upload("photo", A), node("prompts", "list", { ...(handleId && { columns: [{ id: handleId, handleId, name: "Column 1", type: "text" }] }), rows: [null, ["y"], 7, [7], ["z"]] }), video()],
+    wires: [wire("photo", "video.startFrame"), wire(handleId ? `prompts.${handleId}` : "prompts", "video.prompt")],
+    made: {},
+  })),
   // A node that runs several times hands on what each of its runs made.
   ...[
     { name: "an image of two models", data: { providers: ["nano-banana", "seedream"] }, by: [] },

@@ -108,7 +108,26 @@ describe("mergeExposedSettings — what a component's run is sent of its setting
     expect(sent({ "gv:resolution": "1080P" }, [setting("resolution", "1080P")])).toEqual({})
     expect(sent({ "gv:resolution": "720P" }, [setting("resolution", "1080P")])).toEqual({ gv: { resolution: "720P" } })
     const withModel = [setting("resolution", "1080P"), setting("provider", "kling-3.0")]
-    expect(sent({ "gv:resolution": "1080P", "gv:provider": "kling-3.0" }, withModel)).toEqual({ gv: { provider: "kling-3.0" } })
+    expect(sent({ "gv:resolution": "1080P", "gv:provider": "kling-3.0" }, withModel)).toEqual({})
+    expect(sent({ "gv:resolution": "720P", "gv:provider": "kling-3.0" }, withModel)).toEqual({ gv: { resolution: "720P" } })
+  })
+
+  // Older settings panels stored every published value the first time they were opened. A model sent with a run is
+  // the only one it runs (an image node saved with several makes one picture), and a sound replaces the one the
+  // node holds under another name.
+  it("a model equal to the published one is nobody's choice: the node runs every model it was saved with", () => {
+    const model = [setting("provider", "nano-banana-2", "nano-banana-2")]
+    expect(sent({ "gv:provider": "nano-banana-2" }, model)).toEqual({})
+    expect(sent({ "gv:provider": "gpt-image-2" }, model)).toEqual({ gv: { provider: "gpt-image-2" } })
+  })
+
+  it("a sound equal to the published one is nobody's choice, unless another model was picked", () => {
+    const sound: ExposedSetting = { nodeId: "gv", field: "generateAudio", label: "Generate Audio", type: "toggle", defaultValue: true }
+    const model: ExposedSetting = { nodeId: "gv", field: "provider", label: "Model", type: "select", defaultValue: "seedance-2-5" }
+    expect(sent({ "gv:generateAudio": true }, [sound])).toEqual({})
+    expect(sent({ "gv:generateAudio": false }, [sound])).toEqual({ gv: { generateAudio: false } })
+    expect(sent({ "gv:generateAudio": true, "gv:provider": "seedance-2-5" }, [sound, model])).toEqual({})
+    expect(sent({ "gv:generateAudio": true, "gv:provider": "happywan" }, [sound, model])).toEqual({ gv: { generateAudio: true, provider: "happywan" } })
   })
 
   it("a size is sent for a model picked in the workflow, and for every other model", () => {

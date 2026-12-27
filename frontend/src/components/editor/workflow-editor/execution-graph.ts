@@ -15,7 +15,7 @@ import { resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
 import { savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, firstListCell, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -222,9 +222,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
         const colIndex = (loopData.columns ?? []).findIndex(
           (c: { handleId: string }) => c.handleId === sourceHandle,
         );
-        if (colIndex >= 0) return loopData.rows?.[0]?.[colIndex]?.trim() || "";
+        if (colIndex >= 0) return firstListCell(loopData.rows, colIndex);
       }
-      return loopData.rows?.[0]?.[0]?.trim() || "";
+      return firstListCell(loopData.rows);
     }
     // Rows-only shape (rows present, columns absent) — the loop→list rename
     // does NOT backfill columns, so a renamed rows-only loop lands here. With
@@ -233,7 +233,7 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     // the first row's first cell, BEFORE the legacy `items` fallback. This makes
     // `list` a true superset of `loop`.
     if (loopData.rows) {
-      return loopData.rows?.[0]?.[0]?.trim() || "";
+      return firstListCell(loopData.rows);
     }
     // Legacy format: items string
     const items = (data.items as string | undefined) || "";
