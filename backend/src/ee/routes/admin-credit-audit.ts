@@ -24,6 +24,7 @@ import {
 import type { KieModelConfig } from "../../providers/kie/models.js"
 import { KIE_CREDIT_USD } from "../../providers/kie/models.js"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { isVideoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS } from "../billing/credits.js"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { usageAmount } from "../../lib/usage-amount.js"
@@ -720,7 +721,8 @@ export async function adminCreditAuditRoutes(app: FastifyInstance) {
         }
         const prefix = m.ourKey + ":"
         for (const k of Object.keys(STATIC_CREDIT_COSTS)) {
-          if (k.startsWith(prefix)) allTiers.push(STATIC_CREDIT_COSTS[k])
+          // A rate row is the price of thousands of seconds, not of a task.
+          if (k.startsWith(prefix) && !isVideoSecondRateRow(k)) allTiers.push(STATIC_CREDIT_COSTS[k])
         }
       }
 

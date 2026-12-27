@@ -1614,7 +1614,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .optional()
           .describe(
-            `Lip-sync model. Default kling-avatar. Prices include their billing units. Options: ` +
+            `Lip-sync model. Default kling-avatar. Prices include their billing units (live: list_models). Options: ` +
             LIP_SYNC_PROVIDERS.map((id) => `${id}${lipSyncPriceSuffix(id)}`).join(", ") +
             `. Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). ` +
             `An unknown model is refused.`,

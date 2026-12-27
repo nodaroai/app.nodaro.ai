@@ -40,10 +40,12 @@ describe("seedance2AutoDurationActualBaseCredits", () => {
     expect(pricedId()).toBe(`seedance-2-5:${seconds}s:480p`)
   })
 
-  it("the 2.0 family lands on its coarser ladder, like a fixed request", async () => {
-    probe.probeMediaDuration.mockResolvedValue(6.02)
-    await seedance2AutoDurationActualBaseCredits({ provider: "seedance-2", resolution: "720p", outputUrl: OUT })
-    expect(pricedId()).toBe("seedance-2:8s:720p")
+  it("the 2.0 family lands on the second it delivered, like a fixed request", async () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini"]) {
+      probe.probeMediaDuration.mockResolvedValue(6.02)
+      await seedance2AutoDurationActualBaseCredits({ provider, resolution: "720p", outputUrl: OUT })
+      expect(pricedId()).toBe(`${provider}:6s:720p`)
+    }
   })
 
   it("Muse Video 2.0 (decided 2026-12-19): a 7.3 s delivery is priced as an 8 s request on its 720p ladder (its docs' worked example)", async () => {

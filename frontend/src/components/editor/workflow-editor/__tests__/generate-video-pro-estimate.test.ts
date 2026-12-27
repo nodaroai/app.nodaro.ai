@@ -1,4 +1,4 @@
-// @test-units-by-name estimates only generate-video-pro nodes
+// @test-units-by-name estimates only generate-video-pro and edit-video-pro nodes
 /**
  * Golden-table test for the generate-video-pro DISPLAY-ONLY credit estimate
  * (`estimateNodeCredits`'s "generate-video-pro" branch in ../types.ts).
@@ -106,5 +106,20 @@ describe("estimateNodeCredits — generate-video-pro", () => {
 
   it("a malformed explicit array (out-of-range entry) degrades to the classic split for display", () => {
     expect(estimateNodeCredits(gvpNode(16, { segmentDurations: [3, 14] }))).toBe(1888)
+  })
+
+  // Fast and Mini: their rate a second is read from the price of 2,000 seconds,
+  // never from the 8-second row, which is rounded up (backend twin:
+  // backend/src/ee/billing/__tests__/video-second-rates.test.ts).
+  it("Seedance 2 Fast at 480p, 60 s -> 1474, and Edit Video Pro on Mini, 8 s -> 225, as the server holds them", () => {
+    const rows: Record<string, number> = {
+      "seedance-2-fast:8s:480p": 240, "seedance-2-fast:8s:480p-ref": 140,
+      "seedance-2-fast:480p:per-2000s": 58500, "seedance-2-fast:480p-ref:per-2000s": 34000,
+      "seedance-2-mini:8s:720p-ref": 100, "seedance-2-mini:720p-ref:per-2000s": 25000,
+      "generate-video-pro": 100, "edit-video-pro": 100,
+    }
+    vi.mocked(getCachedCredits).mockImplementation((id: string) => rows[id])
+    expect(estimateNodeCredits(gvpNode(60, { provider: "seedance-2-fast", resolution: "480p" }))).toBe(1474)
+    expect(estimateNodeCredits({ type: "edit-video-pro", data: { provider: "seedance-2-mini", spanStart: 0, spanEnd: 8 } })).toBe(225)
   })
 })

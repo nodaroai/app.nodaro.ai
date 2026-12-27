@@ -90,8 +90,8 @@ describe("seedance-2-5 pricing identifiers", () => {
     buildVideoCreditModelIdentifier(ID, duration, undefined, undefined, undefined, resolution, hasVideoRef)
 
   it("gives every allowed second its OWN tier — no round-up to a coarser rung", () => {
-    // The 2.0 family's 4/8/12/15 ladder would price a 23s render at the 15s
-    // rung; commit_credits only refunds a surplus, so that gap is permanent.
+    // A ladder that ends at 15s, like the 2.0 family's, would price a 23s render
+    // at that rung; commit_credits only refunds a surplus, so that gap is permanent.
     expect(VIDEO_DURATION_TIERS[ID]).toHaveLength(27)
     expect(build(23, "720p")).toBe("seedance-2-5:23s:720p")
     expect(build(17, "480p")).toBe("seedance-2-5:17s:480p")

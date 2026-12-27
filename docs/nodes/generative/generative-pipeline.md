@@ -289,7 +289,13 @@ Extends the previous shot's rendered video rather than generating a fresh clip f
 
 **ShotSpec field:** `extends_shot_id` (string, optional) — the `id` of the shot to extend.
 
-**Pricing:** No additional pricing row. Extension uses the same per-second credit cost as a normal generation with that model.
+**Pricing:** No additional pricing row. On Seedance 2, Seedance 2 Fast and Seedance 2 Mini the shot is charged like any run with a reference video: the prior clip's seconds plus its own, at the model's reference-video rate (see [Generate Video → Credit pricing](../ai-video/generate-video.md#credit-pricing)). A shot is at most 8 seconds, and it never costs more than this:
+
+| Model | Most a shot of up to 4 s costs | Most a shot of 5 to 8 s costs |
+|-------|---:|---:|
+| Seedance 2 | 275<!-- credits: seedance-2:4s:720p-ref --> | 550<!-- credits: seedance-2:8s:720p-ref --> |
+| Seedance 2 Fast | 220<!-- credits: (seedance-2-fast:4s:720p-ref@0 + 200) --> | 440<!-- credits: (seedance-2-fast:8s:720p-ref@0 + 400) --> |
+| Seedance 2 Mini | 143<!-- credits: (seedance-2-mini:4s:720p-ref@0 + 130) --> | 275<!-- credits: (seedance-2-mini:8s:720p-ref@0 + 250) --> |
 
 ---
 

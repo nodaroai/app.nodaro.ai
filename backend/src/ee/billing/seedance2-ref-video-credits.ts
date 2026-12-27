@@ -19,6 +19,7 @@ import {
 } from "@nodaro/shared/models"
 import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
 import { CONTAINER_OVERHANG_SEC } from "@nodaro/shared/video"
+import { videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
 // The probe lives in CORE (lib/ref-video-probe.ts) because the routes' duration
@@ -79,36 +80,18 @@ export async function pricedWithStoredRows<T>(price: (rowBase: RefVideoRowBase) 
 }
 
 /**
- * The models whose reference-video run is priced per exact billed second
- * (decided 2026-12-21: Seedance 2.6 and Seedance 2.6 Flash, a Flash edit
- * included): the billed seconds × the rate, rounded up once, never an 8 s row
- * ÷ 8. Every other Seedance keeps its 8 s `-ref` row ÷ 8.
- */
-export const SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS: ReadonlySet<string> = new Set(["seedance-2-6", "seedance-2-6-flash"])
-
-/** The seconds one exact-rate row prices: the fewest that make each decided rate a whole number of credits. */
-export const SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS = 2000
-
-/** An exact-rate model's rate row at `resolution`: the price of {@link SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS} billed seconds. */
-export function seedanceRefVideoRateRowId(provider: string, resolution: string): string {
-  return `${provider}:${resolution}-ref:per-${SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS}s`
-}
-
-/**
  * BASE (0%-markup) credit total for a Seedance 2 "with video input" reference run.
  *
  * KIE bills these runs by `unit × (input_video_duration + output_duration)`, but the
- * seeded `-ref` credit composites only encode the per-8s output rate. `commit_credits`
+ * seeded `-ref` credit composites only price the seconds of the output. `commit_credits`
  * can only refund (never up-charge), so we must reserve the correct amount up front —
- * this helper scales the exact per-second base rate by the FULL billed duration
- * (sum of reference-video durations + output duration).
+ * this helper prices the FULL billed duration (sum of reference-video durations +
+ * output duration) at the model's rate a second, rounded up once.
  *
- * The per-second base rate is derived EXACTLY from the seeded 8s `-ref` composite:
- * `perSecBase = STATIC_CREDIT_COSTS["{provider}:8s:{res}-ref"] / 8`
- * (e.g. 720p 50/8 = 6.25, 1080p 124/8 = 15.5, 4k 256/8 = 32, 480p 23/8 = 2.875).
- * Seedance 2.6 and 2.6 Flash ({@link SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS})
- * read their rate row instead, the price of 2,000 billed seconds
- * ({@link seedanceRefVideoRateRowId}): the row × the billed seconds ÷ 2,000.
+ * The rate is read from the row `videoSecondRateRow` (`@nodaro/render-rules`) names:
+ * the 8s `-ref` row where that is exactly 8 seconds of the rate (`seedance-2:8s:720p-ref`,
+ * 500: 62.5 a second), else the model's row of 2,000 seconds
+ * (`seedance-2-fast:480p-ref:per-2000s`, 34000: 17 a second).
  *
  * `resolution` is clamped to the provider's catalog resolutions (single source of
  * truth) — an unsupported tier (e.g. a stale 1080p on seedance-2-mini, which only
@@ -121,7 +104,7 @@ export function seedanceRefVideoRateRowId(provider: string, resolution: string):
  * feeds it the measured ones.
  *
  * Hard-fail policy: throws `PriceNotConfiguredError` (the same error
- * `getModelCreditBaseCost` throws) when the clamped 8s `-ref` composite is missing.
+ * `getModelCreditBaseCost` throws) when the row of the clamped size is missing.
  */
 export function seedance2RefVideoBaseCredits(args: {
   provider: string
@@ -201,24 +184,16 @@ export function seedance2RefVideoBaseCredits(args: {
       ? normalizeKling4Resolution(resolution)
       : supported.includes(want) ? want : (supported[supported.length - 1] ?? "480p")
 
-  // Seedance 2.6 / 2.6 Flash: per exact billed second (decided 2026-12-21).
-  if (SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS.has(provider)) {
-    const rateId = seedanceRefVideoRateRowId(provider, res)
-    const rate = STATIC_CREDIT_COSTS[rateId]
-    if (rate === undefined) throw new PriceNotConfiguredError(rateId)
-    return quoteBaseCredits(rate, billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec), SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS)
-  }
-
-  const identifier = `${provider}:8s:${res}-ref`
-  const composite8s = STATIC_CREDIT_COSTS[identifier]
-  if (composite8s === undefined) {
-    // Hard-fail: an unconfigured composite must never silently fall back to a wrong
+  const row = videoSecondRateRow(provider, res, /* withReference */ true)
+  const price = STATIC_CREDIT_COSTS[row.id]
+  if (price === undefined) {
+    // Hard-fail: an unconfigured row must never silently fall back to a wrong
     // (under-)reservation — matches getModelCreditBaseCost's policy.
-    throw new PriceNotConfiguredError(identifier)
+    throw new PriceNotConfiguredError(row.id)
   }
-
-  const perSecBase = composite8s / 8
-  return Math.ceil(perSecBase * billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec))
+  const billedSec = billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec)
+  // An 8-second row is divided first, as these runs are quoted and settled.
+  return row.seconds === 8 ? Math.ceil((price / 8) * billedSec) : quoteBaseCredits(price, billedSec, row.seconds)
 }
 
 /**

@@ -61,8 +61,8 @@ describe("golden-table composite sanity (seedance-2 family, credits.ts)", () => 
     expect(STATIC_CREDIT_COSTS["seedance-2:8s:4k-ref"]).toBe(2560)
   })
   it("seedance-2-mini @ 720p 8s composites", () => {
-    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p"]).toBe(410)
-    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p-ref"]).toBe(250)
+    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p"]).toBe(170)
+    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p-ref"]).toBe(100)
   })
   it("generate-video-pro fee row", () => {
     expect(STATIC_CREDIT_COSTS["generate-video-pro"]).toBe(100)
@@ -108,6 +108,17 @@ describe("computeGenerateVideoProPricing — golden table (seedance-2 @ 720p unl
     expect(result.feeBase).toBe(0)
     expect(result.creditIdentifier).toBe("seedance-2:15s:720p")
     expect(result.reserveBase).toBe(1540)
+  })
+
+  it("a single run of the Seedance 2 family is priced on the row of the length it renders, 4 to 15 s", async () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini"]) {
+      for (let durationSec = 4; durationSec <= 15; durationSec++) {
+        const result = await computeGenerateVideoProPricing({ provider, resolution: "720p", durationSec })
+        expect(result.segmentDurations, `${provider} ${durationSec}s`).toEqual([durationSec])
+        expect(result.creditIdentifier).toBe(`${provider}:${durationSec}s:720p`)
+        expect(result.reserveBase).toBe(STATIC_CREDIT_COSTS[`${provider}:${durationSec}s:720p`])
+      }
+    }
   })
 
   it("D=16 -> multi, n=2, s=17, durations [9,8], reserveBase 189", async () => {
@@ -249,14 +260,14 @@ describe("resolution clamp", () => {
     expect(result.segmentCount).toBe(5)
     expect(result.totalRawSec).toBe(62)
     expect(result.segmentDurations).toEqual([14, 12, 12, 12, 12])
-    // Clamped to mini's top tier 720p: noRefPerSec = 410/8, refPerSec = 250/8
-    // (NOT an unpriced 1080p lookup).
-    expect(result.noRefPerSec).toBeCloseTo(410 / 8)
-    expect(result.refPerSec).toBeCloseTo(250 / 8)
-    // 100 + ceil((410/8)×15) + ceil((250/8)×((5-1)×2+(62-15)))
-    // = 100 + ceil(768.75) + ceil(31.25×55) = 100 + 769 + ceil(1718.75)
-    // = 100 + 769 + 1719 = 2588
-    expect(result.reserveBase).toBe(2588)
+    // Clamped to mini's top tier 720p: its rates a second, 20.5 without a
+    // reference and 12.5 with one (NOT an unpriced 1080p lookup).
+    expect(result.noRefPerSec).toBe(20.5)
+    expect(result.refPerSec).toBe(12.5)
+    // 100 + ceil(20.5×15) + ceil(12.5×((5-1)×2+(62-15)))
+    // = 100 + ceil(307.5) + ceil(12.5×55) = 100 + 308 + ceil(687.5)
+    // = 100 + 308 + 688 = 1096
+    expect(result.reserveBase).toBe(1096)
   })
 
   it("seedance-2 @ 4k uses 4k rates", async () => {

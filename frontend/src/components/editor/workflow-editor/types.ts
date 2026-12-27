@@ -1,4 +1,4 @@
-import { STILL_VIDEO_RATE, stillVideoCredits } from "@nodaro/render-rules"
+import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow } from "@nodaro/render-rules"
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
@@ -383,22 +383,16 @@ const GVP_FEE_FALLBACK = 100
 const GVP_MINIMAX_H3_FALLBACK = 260
 const GVP_MINIMAX_H3_768P_FALLBACK = 160
 
-/** Per-second BASE rate for a (provider, resolution, ref) combination, read from the
- *  live cached composite when available (mirrors the backend's perSecRate identifier
- *  scheme exactly: `${provider}:8s:${resolution}[-ref]`, minimax-h3 → the bare
- *  `minimax-h3:8s` for 2K/anything-else and `minimax-h3:8s:768p` for a
- *  verified 768P selection), else a static fallback. */
+/** Per-second BASE rate for a (provider, resolution, ref) combination: the live
+ *  cached price of the row the server's formulas read it from
+ *  (`videoSecondRateRow`, `@nodaro/render-rules`), else a static fallback. */
 function gvpPerSecRate(provider: string, resolution: string, ref: boolean): number {
+  const row = videoSecondRateRow(provider, resolution, ref)
+  const cached = getCachedCredits(row.id)
+  if (cached !== undefined) return cached / row.seconds
   if (isMinimaxH3Provider(provider)) {
-    const is768p = normalizeMinimaxH3Resolution(resolution) === "768P"
-    const composite = is768p
-      ? (getCachedCredits(`${provider}:8s:768p`) ?? GVP_MINIMAX_H3_768P_FALLBACK)
-      : (getCachedCredits(`${provider}:8s`) ?? GVP_MINIMAX_H3_FALLBACK)
-    return composite / 8
+    return (normalizeMinimaxH3Resolution(resolution) === "768P" ? GVP_MINIMAX_H3_768P_FALLBACK : GVP_MINIMAX_H3_FALLBACK) / 8
   }
-  const identifier = `${provider}:8s:${resolution}${ref ? "-ref" : ""}`
-  const cached = getCachedCredits(identifier)
-  if (cached !== undefined) return cached / 8
   // COLD-CACHE fallback — Seedance-2 family ONLY. GVP_NOREF/REF_FALLBACK are
   // literally the seedance-2 @720p 8s composites, so applying them to any
   // other provider quotes one model's price for another (2026-08-05: the pro

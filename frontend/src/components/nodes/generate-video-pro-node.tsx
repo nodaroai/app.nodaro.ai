@@ -28,7 +28,7 @@ import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types
 import { isSeedance2Provider } from "@nodaro/shared/models"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
-import { gvpRenderResolution, gvpSegmentAudio } from "@nodaro/render-rules"
+import { gvpRenderResolution, gvpSegmentAudio, videoSecondRateRow } from "@nodaro/render-rules"
 import { useWiredSettings } from "@/hooks/use-wired-settings"
 import { SettingsChips, SettingsPriceNote } from "./settings-chips"
 import { estimateGenerateVideoProCredits } from "@/components/editor/workflow-editor/types"
@@ -219,8 +219,8 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
     false,
   )
   useModelCredits(creditIdentifier, 82)
-  useModelCredits(`${provider}:8s:${resolution}`, 82)
-  useModelCredits(`${provider}:8s:${resolution}-ref`, 50)
+  useModelCredits(videoSecondRateRow(provider, resolution, false).id, 82)
+  useModelCredits(videoSecondRateRow(provider, resolution, true).id, 50)
   useModelCredits("generate-video-pro", 10)
   const hasOpeningVideo = useWorkflowStore(s => s.edges.some(edge => edge.target === id && edge.targetHandle === "videoReferences"))
   const liveEstimate = useVideoProCredits(runData, hasOpeningVideo)

@@ -1,6 +1,7 @@
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { VIDEO_REF_VIDEO_DURATION_LIMITS, normalizeMinimaxH3Resolution, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
+import { videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError } from "./credits.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -32,17 +33,13 @@ const REF_VIDEO_WORST_CASE_SEC = 15
 const PROVIDER_ID = "minimax-h3"
 
 /**
- * KIE bills minimax-h3 input images beyond the FIRST FIVE at 4 KIE cr each
- * (kie.ai/minimax-h3 pricing; reference audio is free). One
- * figure, beside the request builder the default send's cost reads it from.
+ * The input images a minimax-h3 run is not charged for: each one beyond the
+ * FIRST FIVE has a price of its own (reference audio is free). One figure,
+ * beside the request builder the default send's cost reads it from.
  */
 export { MINIMAX_H3_FREE_INPUT_IMAGES }
 
-/**
- * BASE credits per chargeable input image: 4 KIE cr × 2.5
- * credits-per-KIE-credit — the same credit conversion the per-second
- * composites use (Nodaro = ceil(KIE / 4) × 10 ≈ KIE × 2.5).
- */
+/** BASE credits per chargeable input image. */
 const EXTRA_IMAGE_BASE_CREDITS = MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS * 2.5
 
 /**
@@ -84,13 +81,14 @@ export function minimaxH3BillableRefImageCount(args: {
  * BASE (0%-markup) credit total for a MiniMax Hailuo 3 run that the seeded
  * duration composites cannot express: reference-video input (KIE bills
  * `unit × (input_video_duration + output_duration)` at the SELECTED
- * resolution's rate) and/or more than 5 input images (4 KIE cr each beyond
- * the first 5 — resolution-independent).
+ * resolution's rate) and/or more than 5 input images (each one beyond the
+ * first 5 at {@link EXTRA_IMAGE_BASE_CREDITS}, whatever the resolution).
  *
- * The per-second base rate is derived EXACTLY from the seeded 8s composite of
- * the selected resolution tier — `STATIC_CREDIT_COSTS["minimax-h3:8s"] / 8`
- * (= 32.5) for 2K, `STATIC_CREDIT_COSTS["minimax-h3:8s:768p"] / 8` (= 20)
- * for 768P — the same derivation seedance2RefVideoBaseCredits uses, so
+ * The per-second base rate is read from the row `videoSecondRateRow`
+ * (`@nodaro/render-rules`) names, the seeded 8s composite of the selected
+ * resolution tier — `STATIC_CREDIT_COSTS["minimax-h3:8s"] / 8` (= 32.5) for
+ * 2K, `STATIC_CREDIT_COSTS["minimax-h3:8s:768p"] / 8` (= 20) for 768P — as
+ * seedance2RefVideoBaseCredits reads its own, so
  * DB/table repricing flows through automatically. `resolution` collapses via
  * normalizeMinimaxH3Resolution (anything not exactly 768P bills at 2K —
  * matching what KIE renders for omitted/unknown values); the r2v rate equals
@@ -107,12 +105,12 @@ export function minimaxH3BaseCredits(args: {
   resolution?: unknown
 }): number {
   const res = normalizeMinimaxH3Resolution(typeof args.resolution === "string" ? args.resolution : undefined)
-  const anchorId = res === "768P" ? "minimax-h3:8s:768p" : "minimax-h3:8s"
-  const composite8s = STATIC_CREDIT_COSTS[anchorId]
-  if (composite8s === undefined) {
-    throw new PriceNotConfiguredError(anchorId)
+  const row = videoSecondRateRow(PROVIDER_ID, res, /* withReference */ true)
+  const price = STATIC_CREDIT_COSTS[row.id]
+  if (price === undefined) {
+    throw new PriceNotConfiguredError(row.id)
   }
-  const perSecBase = composite8s / 8
+  const perSecBase = price / row.seconds
   const extraImages = Math.max(0, args.referenceImageCount - MINIMAX_H3_FREE_INPUT_IMAGES)
   return Math.ceil(
     perSecBase * (args.inputVideoDurationSec + args.outputDurationSec) +

@@ -1281,6 +1281,8 @@ export {
 } from "./suno-speech"
 // Generate Video Pro's resolution rule: the tier a run renders, and the menus derived from it.
 export { gvpOfferedResolutions, gvpRenderResolution, gvpRendersAspectRatio, gvpRendersResolutionAsNamed } from "./gvp-resolution"
+// The price row a video priced by the second takes its rate from: the server's formulas and the editor's estimate.
+export { isVideoSecondRateRow, videoSecondRateRow, type VideoSecondRateRow } from "./video-second-rate"
 // The audio a Generate Video Pro segment is sent with and priced at (the plugin toolkit, the pro pricing, the editor's estimate).
 export { GVP_GENERATE_AUDIO_DEFAULT, gvpSegmentAudio, pluginVideoAudioRequest } from "./gvp-audio"
 // The anchor choices Generate Video Pro's panel offers for a model (no "reference" where the model takes no reference images).

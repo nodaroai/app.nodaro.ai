@@ -10,9 +10,9 @@
  */
 import { describe, expect, it } from "vitest"
 import { seedanceExtendSourceCreditId, seedanceExtendFullWindowCreditId } from "@nodaro/shared/credits"
-import { seedanceExtendPrice } from "@nodaro/render-rules"
+import { seedanceExtendPrice, videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
-import { seedance2RefVideoBaseCredits, SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS, seedanceRefVideoRateRowId } from "../seedance2-ref-video-credits.js"
+import { seedance2RefVideoBaseCredits } from "../seedance2-ref-video-credits.js"
 import { seedance2RefVideoQuote } from "../seedance2-ref-video-quote.js"
 import { routedPriceIdOf } from "../video-route-listing.js"
 import { parseQuoteCreditId, quoteBaseCredits } from "../../../lib/unit-quote-rates.js"
@@ -28,8 +28,7 @@ function quotedBase(id: string): number {
 
 describe("the rate rows: the price of 2,000 billed seconds, each decided rate exactly", () => {
   it("Seedance 2.6 at 720p / 1080p / 4K and Seedance 2.6 Flash at 720p / 1080p", () => {
-    expect(SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS).toBe(2000)
-    expect(seedanceRefVideoRateRowId("seedance-2-6", "720p")).toBe("seedance-2-6:720p-ref:per-2000s")
+    expect(videoSecondRateRow("seedance-2-6", "720p", true)).toEqual({ id: "seedance-2-6:720p-ref:per-2000s", seconds: 2000 })
     expect(STATIC_CREDIT_COSTS["seedance-2-6:720p-ref:per-2000s"]).toBe(128635) // 64.3175 a second
     expect(STATIC_CREDIT_COSTS["seedance-2-6:1080p-ref:per-2000s"]).toBe(318247) // 159.1235
     expect(STATIC_CREDIT_COSTS["seedance-2-6:4k-ref:per-2000s"]).toBe(528629) // 264.3145

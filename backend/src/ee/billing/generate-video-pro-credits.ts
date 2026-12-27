@@ -8,8 +8,6 @@ import {
 } from "@nodaro/shared/credits"
 import {
   SEEDANCE_2_CONTINUATION_REF_SEC,
-  isMinimaxH3Provider,
-  normalizeMinimaxH3Resolution,
   segmentDurationsFor,
   minSegmentSecFor,
   maxSegmentSecFor,
@@ -18,7 +16,7 @@ import {
   supportsEndAnchor,
   canonicalVideoProvider,
 } from "@nodaro/shared/models"
-import { gvpRenderResolution, gvpSegmentAudio } from "@nodaro/render-rules"
+import { gvpRenderResolution, gvpSegmentAudio, videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
 
 /**
@@ -532,10 +530,10 @@ export function clampContextTailSec(v: unknown): number {
 const clampResolution = gvpRenderResolution
 
 /**
- * Per-second BASE rate for a (provider, resolution, ref) combination, derived
- * from the seeded 8s composite (the family's per-second rate is linear, so
- * the 8s tier is used as the canonical anchor regardless of the actual
- * segment duration — mirrors `seedance2RefVideoBaseCredits`).
+ * Per-second BASE rate for a (provider, resolution, ref) combination, read from
+ * the row `videoSecondRateRow` (`@nodaro/render-rules`) names, whatever the
+ * actual segment duration — the row `seedance2RefVideoBaseCredits` and Edit
+ * Video Pro read too, and the editor's estimate.
  *
  * `minimax-h3` (2026-08-02; 768P lever 2026-08-03) has a DIFFERENT identifier
  * shape: a two-rate resolution axis (bare = 2K default, ":768p" = cheaper
@@ -550,33 +548,26 @@ const clampResolution = gvpRenderResolution
  * credits — the same treatment as tailUpscale/identityPlate (a pro segment
  * sends anchor + plate + a few cast refs, typically within the free tier).
  *
- * Hard-fail policy: throws `PriceNotConfiguredError` when the composite is
+ * Hard-fail policy: throws `PriceNotConfiguredError` when the row is
  * missing — never silently falls back to a wrong (under-)reservation.
  */
-function perSecIdentifier(provider: string, resolution: string, ref: boolean): string {
-  return isMinimaxH3Provider(provider)
-    ? (normalizeMinimaxH3Resolution(resolution) === "768P" ? `${provider}:8s:768p` : `${provider}:8s`)
-    : `${provider}:8s:${resolution}${ref ? "-ref" : ""}`
-}
-
 function perSecRate(provider: string, resolution: string, ref: boolean): number {
-  const identifier = perSecIdentifier(provider, resolution, ref)
-  const composite = STATIC_CREDIT_COSTS[identifier]
-  if (composite === undefined) {
-    throw new PriceNotConfiguredError(identifier)
+  const row = videoSecondRateRow(provider, resolution, ref)
+  const price = STATIC_CREDIT_COSTS[row.id]
+  if (price === undefined) {
+    throw new PriceNotConfiguredError(row.id)
   }
-  return composite / 8
+  return price / row.seconds
 }
 
 /**
  * Whether this (provider, resolution) is priced on the LINEAR per-second axis
- * at all — i.e. it seeds both the no-ref and ref 8s composites the formulas
- * above divide by 8.
+ * at all — i.e. both the no-ref and the ref row its rate a second is read
+ * from are seeded.
  *
  * True for the Seedance-2 family and minimax-h3, which is why the per-second
- * closed-form is the ONLY path those runs ever take: their reserve stays
- * byte-identical to what it was before the pro node opened up. Every other
- * blessed SKU (veo3 family, the Gemini Omni family — gemini-omni-video and
+ * closed-form is the ONLY path those runs ever take. Every other blessed SKU
+ * (veo3 family, the Gemini Omni family — gemini-omni-video and
  * gemini-omni-flash — the Wan 3.0 family, kling-3-omni, grok-i2v,
  * happyhorse-ref2v) prices FLAT per generation, so there is no `:8s:` row to
  * divide — those take {@link segmentCost} instead.
@@ -598,8 +589,8 @@ function hasPerSecRate(provider: string, resolution: string): boolean {
   // one with both rows is an extend provider.
   return (
     supportsExtendRender(provider) &&
-    STATIC_CREDIT_COSTS[perSecIdentifier(provider, resolution, false)] !== undefined &&
-    STATIC_CREDIT_COSTS[perSecIdentifier(provider, resolution, true)] !== undefined
+    STATIC_CREDIT_COSTS[videoSecondRateRow(provider, resolution, false).id] !== undefined &&
+    STATIC_CREDIT_COSTS[videoSecondRateRow(provider, resolution, true).id] !== undefined
   )
 }
 

@@ -38,7 +38,7 @@ const img = await client.nodes.runAndWait("generate-image", {
 })
 const vid = await client.nodes.runAndWait("generate-video", {
   prompt: "…", imageUrl: img.imageUrl,             // start frame → image-to-video
-  provider: "seedance-2-fast", duration: 4,        // platform default; 4/8/12/15s
+  provider: "seedance-2-fast", duration: 4,        // platform default; any length 4-15s
 })
 // outputs: .imageUrl / .videoUrl / .audioUrl on the resolved object
 ```

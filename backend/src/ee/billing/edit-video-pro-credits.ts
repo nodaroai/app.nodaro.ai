@@ -1,5 +1,6 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { SEEDANCE_2_CONTINUATION_REF_SEC, editVideoProProviderRefusal } from "@nodaro/shared/models"
+import { videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError } from "./credits.js"
 import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
 
@@ -76,10 +77,10 @@ export function deriveBridgeResolution(provider: string, width: number, height: 
 function refRates(provider: string): Record<string, number> {
   const rates: Record<string, number> = {}
   for (const tier of catalogTiers(provider)) {
-    const identifier = `${provider}:8s:${tier}-ref`
-    const composite = STATIC_CREDIT_COSTS[identifier]
-    if (composite === undefined) throw new PriceNotConfiguredError(identifier)
-    rates[tier] = composite / 8
+    const row = videoSecondRateRow(provider, tier, /* withReference */ true)
+    const price = STATIC_CREDIT_COSTS[row.id]
+    if (price === undefined) throw new PriceNotConfiguredError(row.id)
+    rates[tier] = price / row.seconds
   }
   return rates
 }

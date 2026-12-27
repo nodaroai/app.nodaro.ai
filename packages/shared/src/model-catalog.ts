@@ -3516,7 +3516,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p", "1080p", "4k"],
     pricing: [
-      { identifier: "seedance-2", credits: 380, note: "default — see :NsR variants for exact" },
+      { identifier: "seedance-2", credits: 820, note: "default 8s 720p — see :Ns:res variants for exact" },
       { identifier: "seedance-2:8s:480p", credits: 380, note: "8s 480p" },
       { identifier: "seedance-2:8s:720p", credits: 820, note: "8s 720p" },
       { identifier: "seedance-2:8s:1080p", credits: 2040, note: "8s 1080p" },
@@ -3544,11 +3544,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "seedance-2-fast", credits: 310, note: "default — see :NsR variants" },
-      { identifier: "seedance-2-fast:8s:480p", credits: 310 },
-      { identifier: "seedance-2-fast:8s:720p", credits: 660 },
-      { identifier: "seedance-2-fast:8s:480p-ref", credits: 180 },
-      { identifier: "seedance-2-fast:8s:720p-ref", credits: 400 },
+      { identifier: "seedance-2-fast", credits: 500, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-fast:8s:480p", credits: 240 },
+      { identifier: "seedance-2-fast:8s:720p", credits: 500 },
+      { identifier: "seedance-2-fast:8s:480p-ref", credits: 140 },
+      { identifier: "seedance-2-fast:8s:720p-ref", credits: 300 },
     ],
   },
   "seedance-2-mini": {
@@ -3568,11 +3568,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "seedance-2-mini", credits: 190, note: "default — see :NsR variants" },
-      { identifier: "seedance-2-mini:8s:480p", credits: 190 },
-      { identifier: "seedance-2-mini:8s:720p", credits: 410 },
-      { identifier: "seedance-2-mini:8s:480p-ref", credits: 120 },
-      { identifier: "seedance-2-mini:8s:720p-ref", credits: 250 },
+      { identifier: "seedance-2-mini", credits: 170, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-mini:8s:480p", credits: 80 },
+      { identifier: "seedance-2-mini:8s:720p", credits: 170 },
+      { identifier: "seedance-2-mini:8s:480p-ref", credits: 50 },
+      { identifier: "seedance-2-mini:8s:720p-ref", credits: 100 },
     ],
   },
   // Seedance 2.5 — the next Seedance generation, not a tier of the 2.0 ladder.

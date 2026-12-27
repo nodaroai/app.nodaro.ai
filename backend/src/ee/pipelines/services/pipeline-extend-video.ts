@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
-import { isSeedance2Provider, pricedOutputDurationSec, veoExtendTier, type VeoExtendRequestTier } from "@nodaro/shared/models"
+import { isSeedance2Provider, pricedOutputDurationSec, veoExtendTier, videoDefaultResolution, type VeoExtendRequestTier } from "@nodaro/shared/models"
+import { getAppSettings } from "../../../lib/app-settings.js"
+import { probeRefVideoDurations } from "../../../lib/ref-video-probe.js"
+import { seedance2RefVideoBaseCreditsFromDurations } from "../../billing/seedance2-ref-video-credits.js"
+import { applyServiceMarkup } from "../../billing/service-margin.js"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 
 /**
@@ -62,6 +66,65 @@ export interface PipelineExtendVideoResult {
   /** R2 URL of the extended clip. */
   assetUrl: string
   creditsSpent: number
+}
+
+/**
+ * The models whose continuation is priced as any run with a reference video:
+ * the prior clip's seconds and the new shot's. A model not listed is priced at
+ * its row.
+ *
+ * Beside each, the most its continuation costs: base credits by the new shot's
+ * length, the price a shot of that length has always had, so a longer prior
+ * clip never raises it.
+ */
+const CONTINUATION_CEILINGS: Readonly<Record<string, ReadonlyArray<{ upToSec: number; baseCredits: number }>>> = {
+  "seedance-2": [{ upToSec: 4, baseCredits: 250 }, { upToSec: 8, baseCredits: 500 }, { upToSec: 12, baseCredits: 750 }, { upToSec: 15, baseCredits: 940 }],
+  "seedance-2-fast": [{ upToSec: 4, baseCredits: 200 }, { upToSec: 8, baseCredits: 400 }, { upToSec: 12, baseCredits: 600 }, { upToSec: 15, baseCredits: 750 }],
+  "seedance-2-mini": [{ upToSec: 4, baseCredits: 130 }, { upToSec: 8, baseCredits: 250 }, { upToSec: 12, baseCredits: 380 }, { upToSec: 15, baseCredits: 470 }],
+}
+
+/**
+ * The BASE credits a continuation holds on one of those models, from the
+ * measured seconds of the clip it continues: the rule every reference-video run
+ * is held at (`seedance2RefVideoBaseCreditsFromDurations`; a clip that cannot be
+ * measured counts as the longest the model takes), up to the model's ceiling
+ * for the shot's length. Undefined for a model that holds its row. Exported for
+ * its test.
+ */
+export function continuationBaseCredits(model: string, durationSec: number, priorClipSec: readonly number[]): number | undefined {
+  const steps = CONTINUATION_CEILINGS[model]
+  if (!steps) return undefined
+  const outputDurationSec = pricedOutputDurationSec(model, durationSec)
+  const billed = seedance2RefVideoBaseCreditsFromDurations({
+    provider: model,
+    // The request names no resolution, so it renders the model's default.
+    resolution: videoDefaultResolution(model) ?? "720p",
+    outputDurationSec,
+    requestedDuration: durationSec,
+    referenceTaskType: undefined,
+    durationsSec: priorClipSec,
+  })
+  const ceiling = steps.find((step) => outputDurationSec <= step.upToSec) ?? steps[steps.length - 1]!
+  return Math.min(billed, ceiling.baseCredits)
+}
+
+/**
+ * What a continuation on one of those models holds, and the measurement it was
+ * priced on. That rides the job, so the settlement reads the same seconds when
+ * it charges what was delivered and returns the rest; it never charges above
+ * the hold.
+ */
+async function continuationHold(
+  model: string,
+  durationSec: number,
+  priorClipUrl: string,
+  modelIdentifier: string,
+): Promise<{ creditOverride: number; refVideoDurationsSec: number[] } | undefined> {
+  if (!(model in CONTINUATION_CEILINGS)) return undefined
+  const refVideoDurationsSec = await probeRefVideoDurations({ provider: model, referenceVideoUrls: [priorClipUrl] })
+  const base = continuationBaseCredits(model, durationSec, refVideoDurationsSec)
+  if (base === undefined) return undefined
+  return { creditOverride: applyServiceMarkup(base, await getAppSettings(), modelIdentifier), refVideoDurationsSec }
 }
 
 /**
@@ -131,6 +194,8 @@ export async function pipelineExtendVideo(
       /* resolution */ undefined,
       /* hasVideoRef */ true,
     )
+    const hold = await continuationHold(model, effectiveDuration, priorClipUrl, modelIdentifier)
+    const measured = hold ? { refVideoDurationsSec: hold.refVideoDurationsSec } : {}
     return runPipelineWorkerJob({
       supabase,
       pipelineId,
@@ -143,6 +208,7 @@ export async function pipelineExtendVideo(
         imageUrl: priorLastFrameUrl,
         referenceVideoUrls: [priorClipUrl],
         duration: effectiveDuration,
+        ...measured,
         ...(seeds !== undefined ? { seed: seeds } : {}),
         ...(shotId !== undefined ? { shot_id: shotId } : {}),
       },
@@ -155,10 +221,12 @@ export async function pipelineExtendVideo(
         provider: model,
         duration: effectiveDuration,
         referenceVideoUrls: [priorClipUrl],
+        ...measured,
         ...(seeds !== undefined ? { seed: seeds } : {}),
         usageLogId,
       }),
       modelIdentifier,
+      creditOverride: hold?.creditOverride,
       assetType: "video",
       pickOutputUrl: (output) =>
         (output.videoUrl as string | undefined) ?? (output.url as string | undefined),

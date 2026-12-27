@@ -122,12 +122,13 @@ describe("generate-video-pro × Kling (audio-priced, its switch reads only `soun
 
 describe("generate-video-pro × models whose price does not depend on audio: today's prices, whatever generateAudio says", () => {
   // Pinned literals (STATIC_CREDIT_COSTS, model_pricing misses), read before
-  // the pro pricing began following each segment's rendered audio.
+  // the pro pricing began following each segment's rendered audio. The two
+  // Seedance 2 Mini totals follow that model's rate rows (video-second-rates.test.ts).
   const PINNED = [
     { provider: "seedance-2", resolution: "720p", renderMethod: "extend", reserveBase: 2388 },
     { provider: "seedance-2", resolution: "1080p", renderMethod: "keyframes", reserveBase: 6575 },
-    { provider: "seedance-2-mini", resolution: "720p", renderMethod: "extend", reserveBase: 1244 },
-    { provider: "seedance-2-mini", resolution: "480p", renderMethod: "keyframes", reserveBase: 794 },
+    { provider: "seedance-2-mini", resolution: "720p", renderMethod: "extend", reserveBase: 558 },
+    { provider: "seedance-2-mini", resolution: "480p", renderMethod: "keyframes", reserveBase: 438 },
     // MiniMax H3 at the prices of 2026-12-25.
     { provider: "minimax-h3", resolution: "768P", renderMethod: "extend", reserveBase: 640 },
     { provider: "minimax-h3", resolution: "2K", renderMethod: "keyframes", reserveBase: 1013 },

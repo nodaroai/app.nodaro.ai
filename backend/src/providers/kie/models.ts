@@ -1561,10 +1561,13 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
 // Verified against docs.kie.ai - 2024
 //
 // The Seedance entries' `cost` (2.0, 2.0 Fast, 2.0 Mini, 2.5, 2.5 Flash, in
-// both maps) is a floor of two seconds at 720p with no reference video, not a
-// run's cost. These models bill per second; the charge is the per-second
-// composite (credits.ts), never this figure. It is only the provider cost an
-// adapter reports when the task record names no credits, and:
+// both maps) is a floor, not a run's cost: two seconds at 720p with no
+// reference video, and on 2.0 Fast and 2.0 Mini, whose shortest 480p clip costs
+// less than that, a round figure below the cheapest run
+// (ee/billing/__tests__/seedance-2-pricing.test.ts). These models bill per
+// second; the charge is the per-second composite (credits.ts), never this
+// figure. It is only the provider cost an adapter reports when the task record
+// names no credits, and:
 //  - Seedance 2.5 and 2.5 Flash: the worker replaces it with the figure for the
 //    seconds it measured (`withMeasuredRenderCost`, video-ai.ts), and the row's
 //    display cost follows (lib/job-cost-columns.ts). An unmeasured run keeps it.
@@ -1707,12 +1710,12 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   // Seedance 2.0 Fast — docs.kie.ai/market/bytedance/seedance-2-fast
-  // Per-second pricing: 480p no-ref 15.5 cr/s, 480p ref 8 cr/s, 720p no-ref 33 cr/s, 720p ref 20 cr/s
+  // Billed per second, by resolution and reference video. Per-second composites in credits.ts are authoritative.
   "seedance-2-fast": {
     model: "bytedance/seedance-2-fast",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 66,
-    cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 40,
+    cost: 0.2,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
       resolution: videoDefaultResolution("seedance-2-fast"),
@@ -1728,13 +1731,13 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   // Seedance 2.0 Mini — docs.kie.ai/market/bytedance/seedance-2-mini
-  // Budget tier, 480p/720p only. Per-second pricing: 480p no-ref 9.5 cr/s, 480p ref 6 cr/s,
-  // 720p no-ref 20.5 cr/s, 720p ref 12.5 cr/s. Per-second composites in credits.ts are authoritative.
+  // Budget tier, 480p/720p only. Billed per second, by resolution and reference video.
+  // Per-second composites in credits.ts are authoritative.
   "seedance-2-mini": {
     model: "bytedance/seedance-2-mini",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 41,
-    cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 14,
+    cost: 0.07,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
       resolution: videoDefaultResolution("seedance-2-mini"),
@@ -2429,8 +2432,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "seedance-2-fast": {
     model: "bytedance/seedance-2-fast",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 66,
-    cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 40,
+    cost: 0.2,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
       resolution: videoDefaultResolution("seedance-2-fast"),
       aspect_ratio: "adaptive",
@@ -2446,8 +2449,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "seedance-2-mini": {
     model: "bytedance/seedance-2-mini",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 41,
-    cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 14,
+    cost: 0.07,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
       resolution: videoDefaultResolution("seedance-2-mini"),
       aspect_ratio: "adaptive",

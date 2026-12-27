@@ -91,11 +91,13 @@ Some damage cannot be told from a complete file. Such a file is priced on, and s
 
 **Seedance lip-sync price.** A Seedance lip-sync run makes one **8-second** clip from the portrait and the voice line, with no reference video, so it is charged the model's plain 8-second price at the resolution it renders — whatever the voice line's length. A resolution the model does not render runs (and is charged) at its top tier: 1080p or 4K on `seedance-2-fast`, `seedance-2-mini` or `seedance-2-5-flash` runs at 720p. On `seedance-2-5` 4K runs at 4K (until 2026-11-25 it ran, and was charged, at 1080p), and only an explicit 4K does (`4k`, `2160p` or `UHD`, in any case): a size it does not list, such as 1440p, runs at 1080p. No resolution set runs at 720p.
 
+The table states the default provider's price. A deployment can run a Seedance model on another provider it operates ([Video route](../../features/video-route.md)); the price shown in the app, in run estimates and by `/v1/quote` is always the live one, and can be lower or higher.
+
 | Model | 480p | 720p | 1080p | 4K |
 |---|---:|---:|---:|---:|
 | `seedance-2` | 418<!-- credits: seedance-2:8s:480p --> | 902<!-- credits: seedance-2:8s:720p --> | 2244<!-- credits: seedance-2:8s:1080p --> | 4576<!-- credits: seedance-2:8s:4k --> |
-| `seedance-2-fast` | 341<!-- credits: seedance-2-fast:8s:480p --> | 726<!-- credits: seedance-2-fast:8s:720p --> | — | — |
-| `seedance-2-mini` | 209<!-- credits: seedance-2-mini:8s:480p --> | 451<!-- credits: seedance-2-mini:8s:720p --> | — | — |
+| `seedance-2-fast` | 264<!-- credits: seedance-2-fast:8s:480p --> | 550<!-- credits: seedance-2-fast:8s:720p --> | — | — |
+| `seedance-2-mini` | 88<!-- credits: seedance-2-mini:8s:480p --> | 187<!-- credits: seedance-2-mini:8s:720p --> | — | — |
 | `seedance-2-5` | 420<!-- credits: seedance-2-5:8s:480p --> | 948<!-- credits: seedance-2-5:8s:720p --> | 2328<!-- credits: seedance-2-5:8s:1080p --> | 5522<!-- credits: seedance-2-5:8s:4k --> |
 | `seedance-2-5-flash` | 407<!-- credits: seedance-2-5-flash:8s:480p --> | 902<!-- credits: seedance-2-5-flash:8s:720p --> | — | — |
 
