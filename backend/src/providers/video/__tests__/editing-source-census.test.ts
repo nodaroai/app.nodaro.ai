@@ -198,6 +198,7 @@ const READS_AS_GIVEN: ReadonlyArray<readonly [string, readonly string[]]> = [
     "audio-separation", "text-to-dialogue", "voice-remix", "voice-design", "forced-alignment", "speaker-map",
     "suno-generate", "suno-cover", "suno-extend", "suno-lyrics", "suno-separate", "suno-music-video", "suno-mashup",
     "suno-replace-section", "suno-add-instrumental", "suno-add-vocals", "suno-convert-wav", "suno-upload-extend", "suno-speech",
+    "suno-remove-fx",
   ]],
   ["images (and GIFs), never a kept video original", [
     "image-collage", "image-overlay", "still-to-video", "slideshow", "gif-to-video", "generate-image", "edit-image",

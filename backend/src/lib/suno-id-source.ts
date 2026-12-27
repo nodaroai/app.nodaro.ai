@@ -53,6 +53,16 @@ export const SUNO_COVER_PROMPT_MESSAGE =
 export const SUNO_NOT_A_TRACK_CODE = "suno_not_a_track"
 export const SUNO_NOT_A_TRACK_MESSAGE =
   "This is a Suno Speech take, not a Suno song: it cannot be converted to WAV, extended or separated by its Suno ids. Use its audio where the node takes any audio."
+/**
+ * The answer for ids that are not shown to be the caller's own (403, under
+ * `SUNO_TASK_NOT_YOURS_CODE`): one sentence for another account's task and for
+ * a task no job here carries, so it reveals nothing about whose a task is.
+ */
+export const SUNO_TRACK_NOT_OWN_MESSAGE =
+  "This task is not one of this account's finished Suno jobs. Use the ids of a song or a separation you made, or pass the audio itself."
+export const SUNO_TRACK_SOURCE_CODE = "suno_track_source"
+export const SUNO_TRACK_SOURCE_MESSAGE =
+  "These ids do not name a track or stem of a finished Suno run of yours. Use the ids of a song or a separation you made, or pass the audio itself."
 export const SUNO_WAV_STEM_CODE = "suno_wav_stem"
 export const SUNO_WAV_DEMUCS_MESSAGE =
   "This separation was made by Demucs, not Suno, so its stems have no Suno ids to convert. Convert a stem from a Suno separation, or use the stem's audio elsewhere."
@@ -268,6 +278,59 @@ export async function resolveSunoWavSource(args: { taskId: string; audioId: stri
   const known = Object.values(ids as Record<string, unknown>).some((id) => id === args.audioId)
   if (!known) return { ok: false, status: 400, code: SUNO_WAV_STEM_CODE, message: SUNO_WAV_NOT_A_STEM_MESSAGE }
   return { ok: true, stem: true }
+}
+
+/** The stem ids a finished Suno separation kept (`output_data.sunoStemIds`, by stem name). */
+function savedStemIdsOf(output: Readonly<Record<string, unknown>> | null | undefined): string[] {
+  const ids = output?.sunoStemIds
+  if (!ids || typeof ids !== "object" || Array.isArray(ids)) return []
+  return Object.values(ids as Record<string, unknown>).flatMap((id) => (str(id) ? [str(id)!] : []))
+}
+
+/**
+ * The caller's OWN job rows that carry a task: filtered by the account in the
+ * query, so however many rows other accounts hold for the same task, the
+ * caller's are never cut by the row limit.
+ */
+async function ownTaskRows(taskId: string, userId: string): Promise<TaskRow[]> {
+  // trash-read: what a task made, and whose it is, does not change when its
+  // job is moved to the Trash.
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("user_id, job_type, status, created_at, output_data")
+    .eq("provider_task_id", taskId)
+    .eq("user_id", userId)
+    .limit(ROWS_PER_TASK)
+  if (error) throw new Error(`Suno task lookup failed: ${error.message}`)
+  return (data ?? []) as TaskRow[]
+}
+
+const NOT_OWN: SunoIdRefusal = { ok: false, status: 403, code: SUNO_TASK_NOT_YOURS_CODE, message: SUNO_TRACK_NOT_OWN_MESSAGE }
+
+/** A track or stem the caller may name by its ids alone, or the refusal to answer with. */
+export type SunoOwnTrackSource = { readonly ok: true } | SunoIdRefusal
+
+/**
+ * Whether the caller may hand a tool a track or stem BY ITS IDS ALONE, with
+ * no file beside them (decided 2026-12-27; Remove FX's API form). The strict
+ * rule: the task must be provably the caller's own — a job of theirs carries
+ * it, finished — and the audio id one of the tracks or stems that job saved
+ * (the id itself, never a part of one). Another account's task is refused
+ * (403), and so is a task no job here carries, with the very same answer:
+ * nothing shows it is theirs, and ids alone would let a caller read any
+ * account's audio. Only the caller's own rows are read. A Suno Speech take is not a song. A
+ * lookup that fails throws: nothing is let through unread. A request with a
+ * file never comes here — the file is what runs, whoever made it.
+ */
+export async function resolveSunoOwnTrackSource(args: { taskId: string; audioId: string; userId: string }): Promise<SunoOwnTrackSource> {
+  const own = ownRowOf(await ownTaskRows(args.taskId, args.userId), args.userId)
+  if (!own) return NOT_OWN
+  if (isSunoSpeechOutput(own.output_data)) return NOT_A_TRACK
+  const saved = own.status === "completed"
+    ? [...savedTracksOf(own.output_data).map((t) => t.id), ...savedStemIdsOf(own.output_data)]
+    : []
+  if (!saved.includes(args.audioId)) return { ok: false, status: 400, code: SUNO_TRACK_SOURCE_CODE, message: SUNO_TRACK_SOURCE_MESSAGE }
+  return { ok: true }
 }
 
 /** How far back a track id is looked for among the caller's own Suno Speech runs: a little past what Suno keeps a file. */

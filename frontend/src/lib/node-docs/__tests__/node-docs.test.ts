@@ -38,6 +38,7 @@ const snapshot: Snapshot = JSON.parse(readFileSync(join(__dirname, "..", "node-d
  */
 const AWAITING_DOCS_PAGE: Readonly<Record<string, string>> = {
   "segment-objects": "new node (decided 2026-12-19): its page is in docs/nodes/ai-image/segment-objects.md and reaches the docs site with the next release",
+  "suno-remove-fx": "new node (decided 2026-12-27): its page is in docs/nodes/suno-music/suno-remove-fx.md and reaches the docs site with the next release",
 }
 
 const hasPage = (type: string) => type in NODE_DOCS_SECTIONS || type in NODE_DOCS_ALIASES

@@ -5,9 +5,11 @@ import type { UnitRecover } from "../kit.js"
 import { recover as unit_long_image } from "../long-image/recover.js" // unit:long-image
 import { recover as unit_segment_objects } from "../segment-objects/recover.js" // unit:segment-objects
 import { recover as unit_split_into_layers } from "../split-into-layers/recover.js" // unit:split-into-layers
+import { recover as unit_suno_remove_fx } from "../suno-remove-fx/recover.js" // unit:suno-remove-fx
 
 export const UNIT_RECOVERS: Readonly<Record<string, UnitRecover>> = Object.assign(Object.create(null), {
   "long-image": unit_long_image, // unit:long-image
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
+  "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
 } satisfies Readonly<Record<string, UnitRecover>>)

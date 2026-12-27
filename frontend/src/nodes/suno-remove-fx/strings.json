@@ -1,0 +1,12 @@
+{
+  "keys": {
+    "apiErr.startSunoRemoveFx": {"en": "Failed to start Remove FX", "de": "„Effekte entfernen“ konnte nicht gestartet werden", "es": "No se pudo iniciar Quitar efectos", "he": "הפעלת הסרת האפקטים נכשלה", "ja": "エフェクト除去を開始できませんでした", "ko": "이펙트 제거를 시작하지 못했습니다", "pt-br": "Não foi possível iniciar Remover efeitos"},
+    "sunoRemoveFx.about": {"en": "Removes reverb, delay and other effects from one audio track (a vocal or an instrument) and returns it dry. Connect the track to the Audio input.", "de": "Entfernt Hall, Delay und andere Effekte aus einer Audiospur (Gesang oder Instrument) und gibt sie trocken zurück. Verbinde die Spur mit dem Audio-Eingang.", "es": "Quita la reverberación, el delay y otros efectos de una pista de audio (una voz o un instrumento) y la devuelve seca. Conecta la pista a la entrada de audio.", "he": "מסיר ריוורב, דיליי ואפקטים אחרים מרצועת שמע אחת (שירה או כלי נגינה) ומחזיר אותה יבשה. חברו את הרצועה לכניסת השמע.", "ja": "1 つのオーディオトラック（ボーカルまたは楽器）からリバーブ、ディレイなどのエフェクトを取り除き、ドライな状態で返します。トラックをオーディオ入力に接続してください。", "ko": "오디오 트랙 하나(보컬 또는 악기)에서 리버브, 딜레이 등의 이펙트를 제거해 드라이한 상태로 돌려줍니다. 트랙을 오디오 입력에 연결하세요.", "pt-br": "Remove reverb, delay e outros efeitos de uma faixa de áudio (uma voz ou um instrumento) e a devolve seca. Conecte a faixa à entrada de áudio."},
+    "sunoRemoveFx.noAudio": {"en": "Connect an audio track to the Audio input.", "de": "Verbinde eine Audiospur mit dem Audio-Eingang.", "es": "Conecta una pista de audio a la entrada de audio.", "he": "חברו רצועת שמע לכניסת השמע.", "ja": "オーディオトラックをオーディオ入力に接続してください。", "ko": "오디오 트랙을 오디오 입력에 연결하세요.", "pt-br": "Conecte uma faixa de áudio à entrada de áudio."},
+    "sunoRemoveFx.price": {"en": "A run costs {credits} credits and returns two dry files.", "de": "Eine Ausführung kostet {credits} Credits und liefert zwei trockene Dateien.", "es": "Una ejecución cuesta {credits} créditos y devuelve dos archivos secos.", "he": "הרצה עולה {credits} קרדיטים ומחזירה שני קבצים יבשים.", "ja": "1 回の実行で {credits} クレジットかかり、ドライなファイルを 2 つ返します。", "ko": "실행 한 번에 {credits}크레딧이 들며 드라이 파일 2개를 돌려줍니다.", "pt-br": "Uma execução custa {credits} créditos e devolve dois arquivos secos."},
+    "sunoRemoveFx.takes": {"en": "Show dry files", "de": "Trockene Dateien anzeigen", "es": "Mostrar archivos secos", "he": "הצגת הקבצים היבשים", "ja": "ドライファイルを表示", "ko": "드라이 파일 보기", "pt-br": "Mostrar arquivos secos"}
+  },
+  "labels": {
+    "Remove FX": {"de": "Effekte entfernen", "es": "Quitar efectos", "he": "הסרת אפקטים", "ja": "エフェクト除去", "ko": "이펙트 제거", "pt-br": "Remover efeitos"}
+  }
+}
