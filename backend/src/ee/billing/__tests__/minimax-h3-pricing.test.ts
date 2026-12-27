@@ -44,7 +44,7 @@ describe("minimax-h3 static credits — per-second at the 768P rate", () => {
     it(`${id} = ${credits}`, () => { expect(STATIC_CREDIT_COSTS[id]).toBe(credits) })
   }
 
-  it("every 768P tier derives from the SAME ceil formula as the seeded value", () => {
+  it("every 768P tier is 20 credits a second, rounded up to the next 10", () => {
     for (let d = 4; d <= 15; d++) {
       expect(STATIC_CREDIT_COSTS[`minimax-h3:${d}s:768p`]).toBe(Math.ceil((20 * d) / 10) * 10)
     }

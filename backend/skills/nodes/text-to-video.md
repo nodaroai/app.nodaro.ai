@@ -310,8 +310,8 @@ subject → action → scene/environment → lighting → camera movement → st
 - Audio is generated with the clip. Quote dialogue to have it spoken; describe SFX and ambience plainly ("rain on glass, low synth bed"). State exclusions ("no music") or a bed may be invented.
 
 **Duration & tiers**
-- 4 / 6 / 8 / 10 seconds. 720p/1080p tier or the pricier 4K tier — pick 4K only when the deliverable needs it (nearly 2× the credits).
-- gemini-omni-flash is the faster/cheaper tier with the identical request surface — same 4/6/8/10s, same 720p/1080p and 4K tiers, same video-edit path. Everything above applies verbatim.
+- 4 / 6 / 8 / 10 seconds. 720p, 1080p or the pricier 4K tier — pick 4K only when the deliverable needs it (over 2× the credits on gemini-omni-video).
+- gemini-omni-flash is the faster tier with the identical request surface — same 4/6/8/10s, same 720p/1080p and 4K tiers, same video-edit path. Everything above applies verbatim.
 
 Source: KIE gemini-omni-video market contract (parameters + live behavior probed for the
 aspect-ratio hard-reject, see providers/kie/video.ts). Captured 2026-08-09.

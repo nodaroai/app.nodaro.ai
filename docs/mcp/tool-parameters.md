@@ -1238,7 +1238,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `motion_prompt` | string | yes | Creature/camera-move description (e.g. 'slow 360-degree rotation', 'parallax pan'). From 1 to 2000 characters. |
 | `source_image_url` | string (URL) | yes | Source frame — typically the creature's approved main image URL. |
-| `provider` | string |  | i2v provider. Defaults to 'kling-turbo' (5s, 121<!-- credits: kling-turbo:5s --> cr). One of `kling-turbo`, `kling`, `kling-3.0`, `minimax`, `hailuo-2.3`, `wan-i2v`, `seedance-2-mini`, `bytedance-lite`. Default `kling-turbo`. |
+| `provider` | string |  | i2v provider. Defaults to 'kling-turbo' (5s, 176<!-- credits: kling-turbo:5s --> cr). One of `kling-turbo`, `kling`, `kling-3.0`, `minimax`, `hailuo-2.3`, `wan-i2v`, `seedance-2-mini`, `bytedance-lite`. Default `kling-turbo`. |
 | `name` | string | yes | Display name for the creature (used in the generated prompt context). From 1 to 200 characters. |
 | `category` | string |  | At most 100 characters. |
 | `style` | string |  | At most 50 characters. |
@@ -1466,7 +1466,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `motion_prompt` | string | yes | Object/camera-move description (e.g. 'slow 360-degree rotation', 'parallax pan'). From 1 to 2000 characters. |
 | `source_image_url` | string (URL) | yes | Source frame — typically the object's approved main image URL. |
-| `provider` | string |  | i2v provider. Defaults to 'kling-turbo' (5s, 121<!-- credits: kling-turbo:5s --> cr). One of `kling-turbo`, `kling`, `kling-3.0`, `minimax`, `hailuo-2.3`, `wan-i2v`, `seedance-2-mini`, `bytedance-lite`. Default `kling-turbo`. |
+| `provider` | string |  | i2v provider. Defaults to 'kling-turbo' (5s, 176<!-- credits: kling-turbo:5s --> cr). One of `kling-turbo`, `kling`, `kling-3.0`, `minimax`, `hailuo-2.3`, `wan-i2v`, `seedance-2-mini`, `bytedance-lite`. Default `kling-turbo`. |
 | `name` | string | yes | Display name for the object (used in the generated prompt context). From 1 to 200 characters. |
 | `category` | string |  | At most 100 characters. |
 | `style` | string |  | At most 50 characters. |
@@ -2626,7 +2626,7 @@ Needs `workflows:execute`.
 | `video_url` | string (URL) |  |  |
 | `video_asset_id` | string |  |  |
 | `model` | string |  | No model: a Video Remake quote on the configured MCP default, falling back to `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. Options: nodaro-prism, nodaro-pulse, wan, wan-flash, wan-videoedit, luma-modify, happyhorse-edit, seedance-2-5, seedance-2-5-flash, seedance-2-6-flash, happywan, happywan-prime. An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). `happywan`/`happywan-prime`: one 2-45s clip, no reference_video_urls. `wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. `happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged (per 10 s: happyhorse-edit 720p 1540<!-- credits: happyhorse-edit:720p:per-4s@2.5 --> cr, wan-videoedit 1080p 660<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->, min 352<!-- credits: wan-videoedit -->). |
-| `duration` | string |  | Wan / Wan Flash only — 5s or 10s output. One of `5`, `10`. |
+| `duration` | string |  | Wan / Wan Flash only: 5s or 10s. One of `5`, `10`. |
 | `resolution` | string |  | seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / wan-videoedit / happyhorse-edit (720p/1080p); delivered: nodaro-prism and nodaro-pulse 720p/1080p/4k (deployment default if omitted). One of `480p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `aspect_ratio` | string |  | wan-videoedit only. One of `16:9`, `9:16`, `4:3`, `3:4`, `1:1`, `21:9`. |
 | `audio` | boolean |  | Wan Flash only — generate the clip with audio. |

@@ -1,3 +1,4 @@
+// @test-units-by-name names only the video nodes it prices, and reads the Wan 2.7 price rows by id
 import { describe, it, expect } from "vitest"
 import { V2V_CLIP_RATES, buildVideoCreditModelIdentifier, videoToVideoClipPrice, wanVideoEditRateFromSeconds } from "@nodaro/shared/credits"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"

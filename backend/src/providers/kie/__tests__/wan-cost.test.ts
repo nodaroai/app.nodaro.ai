@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it reads the Wan price rows by id
 import { describe, expect, it } from "vitest"
 import { wanRun, type WanRunLane } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"

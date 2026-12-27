@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it reads the motion models' price rows by id
 import { describe, expect, it } from "vitest"
 import { LOCATION_ATMOSPHERE_PROVIDERS, OBJECT_MOTION_PROVIDERS, videoDefaultResolution } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS } from "../../ee/billing/credits.js"

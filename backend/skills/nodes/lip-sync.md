@@ -89,7 +89,7 @@ Make a face talk to an audio track (`lip_sync` over MCP): lip-sync, talking head
 - **`seedance-2-fast`** — the same Seedance 2 phoneme lip sync, cheaper and faster (480p/720p only).
 - **`kling-avatar`** (default) — KIE talking head, 720p, speech-optimized; the best cost/quality balance for plain talking-head shots.
 - **`kling-avatar-pro`** — KIE premium talking head, 1080p; sharper mouth sync and micro-expressions.
-- **`infinitalk`** — KIE flexible resolution via the `resolution` parameter; the cheapest KIE option at 480p.
+- **`infinitalk`** — KIE flexible resolution via the `resolution` parameter; one flat price per resolution, whatever the audio's length (up to 15 s).
 - **`omnihuman-1-5`** — prompt-directed performance, 720p/1080p, premium.
 - **`longcat-avatar-1-6`** — animate one photograph or illustrated character to speech or singing. Use JPEG, PNG or WebP up to 20 MB, at least 256 px on both sides, and 1–180 s of audio up to 50 MB. Choose 480p or 720p (default), optional seed 0–2147483647 and up to 2000 characters of motion direction. Billed on measured audio rounded up to 0.01 s.
 - **`omnihuman-2-0`** — a different model from 1.5 (not its replacement): one still image driven by the voice, with an optional prompt (≤ 300 characters) for the scene, motion and camera; 720p, 4 s to 5 minutes. Long monologues and explainers. No resolution, seed or fast mode.

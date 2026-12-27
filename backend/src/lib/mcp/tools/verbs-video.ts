@@ -1570,8 +1570,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
   // ── lip_sync ──
   // Drives a face image (or face video) with an audio track to produce a
   // talking-head video. Default model is kling-avatar (good quality, half
-  // the cost of kling-avatar-pro). InfiniTalk is the cheapest option and
-  // supports 480p/720p resolution control.
+  // the cost of kling-avatar-pro). InfiniTalk supports 480p/720p resolution
+  // control.
   server.registerTool(
     "lip_sync",
     {
@@ -1615,7 +1615,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .optional()
           .describe(
-            `Lip-sync model. Default kling-avatar. Prices include their billing units. Options: ` +
+            `Default kling-avatar. Options: ` +
             LIP_SYNC_PROVIDERS.map((id) => `${id}${lipSyncPriceSuffix(id)}`).join(", ") +
             `. Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). ` +
             `An unknown model is refused.`,
@@ -1865,7 +1865,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "`happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged " +
             `(${videoToVideoClipPriceHint()}).`,
           ),
-        duration: z.enum(["5", "10"]).optional().describe("Wan / Wan Flash only — 5s or 10s output."),
+        duration: z.enum(["5", "10"]).optional().describe("Wan / Wan Flash only: 5s or 10s."),
         resolution: z.enum(remakeEngines.length ? VIDEO_REMAKE_SIZES_AND_4K_SPELLINGS : V2V_OWN_RESOLUTIONS).optional().describe(`seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / wan-videoedit / happyhorse-edit (720p/1080p)${remakeEngines.length ? `; ${videoRemakeEnginesSizes(videoRemakeSizes)}` : ""}.`),
         aspect_ratio: z
           .enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
