@@ -554,6 +554,21 @@ describe("getModelIdentifier", () => {
     )
   })
 
+  // Seedance v1 with no resolution set renders 480p from an image and 720p from
+  // text, at different prices, so its estimate reads what is wired.
+  it("a Seedance v1 node with no resolution is quoted at the one its wiring renders", () => {
+    const node = makeNode({ type: "generate-video", data: { label: "Vid", provider: "bytedance-pro", duration: 10 } })
+    const wired = (targetHandle: string, target = "n1") => getModelIdentifier(node, [{ id: "e1", source: "img", target, targetHandle }], [node])
+    expect(getModelIdentifier(node, [], [node])).toBe("bytedance-pro:10s:720p")
+    expect(wired("startFrame")).toBe("bytedance-pro:10s:480p")
+    expect(wired("endFrame")).toBe("bytedance-pro:10s:480p")
+    expect(wired("imageReferences")).toBe("bytedance-pro:10s:720p")
+    expect(wired("startFrame", "another-node")).toBe("bytedance-pro:10s:720p")
+    // The older single-mode nodes state their way of running themselves.
+    expect(getModelIdentifier(makeNode({ type: "image-to-video", data: { label: "Vid", provider: "bytedance-pro" } }))).toBe("bytedance-pro:5s:480p")
+    expect(getModelIdentifier(makeNode({ type: "text-to-video", data: { label: "Vid", provider: "bytedance-pro" } }))).toBe("bytedance-pro:5s:720p")
+  })
+
   // Flux 2 is priced per megapixel and its identifier INTERPOLATES the
   // resolution. A node carrying another model's token ("2K") used to build
   // "flux-2-pro:2KMP:0ref" — unpriced, so the badge 503'd (18 app-reports).

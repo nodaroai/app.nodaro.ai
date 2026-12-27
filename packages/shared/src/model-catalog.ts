@@ -4517,7 +4517,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["480p", "720p", "1080p"],
-    pricing: [{ identifier: "bytedance-lite", credits: 57 }],
+    pricing: [
+      { identifier: "bytedance-lite", credits: 30, note: "default 5s 480p from an image" },
+      { identifier: "bytedance-lite:5s:480p", credits: 30 },
+      { identifier: "bytedance-lite:10s:480p", credits: 50 },
+      { identifier: "bytedance-lite:5s:720p", credits: 60 },
+      { identifier: "bytedance-lite:10s:720p", credits: 120 },
+      { identifier: "bytedance-lite:5s:1080p", credits: 130 },
+      { identifier: "bytedance-lite:10s:1080p", credits: 250 },
+    ],
   },
   "bytedance-pro": {
     id: "bytedance-pro",
@@ -4533,7 +4541,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["480p", "720p", "1080p"],
-    pricing: [{ identifier: "bytedance-pro", credits: 175 }],
+    pricing: [
+      { identifier: "bytedance-pro", credits: 60, note: "default 5s 480p from an image" },
+      { identifier: "bytedance-pro:5s:480p", credits: 60 },
+      { identifier: "bytedance-pro:10s:480p", credits: 120 },
+      { identifier: "bytedance-pro:5s:720p", credits: 130 },
+      { identifier: "bytedance-pro:10s:720p", credits: 260 },
+      { identifier: "bytedance-pro:5s:1080p", credits: 300 },
+      { identifier: "bytedance-pro:10s:1080p", credits: 590 },
+    ],
   },
   "bytedance-pro-fast": {
     id: "bytedance-pro-fast",
@@ -4548,7 +4564,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
-    pricing: [{ identifier: "bytedance-pro-fast", credits: 90 }],
+    pricing: [
+      { identifier: "bytedance-pro-fast", credits: 60, note: "default 5s 720p from an image" },
+      { identifier: "bytedance-pro-fast:5s:720p", credits: 60 },
+      { identifier: "bytedance-pro-fast:10s:720p", credits: 110 },
+      { identifier: "bytedance-pro-fast:5s:1080p", credits: 120 },
+      { identifier: "bytedance-pro-fast:10s:1080p", credits: 240 },
+    ],
   },
 
   // ── OpenAI Sora ──

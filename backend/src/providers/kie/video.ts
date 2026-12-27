@@ -28,7 +28,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapa
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { kling3RenderMode, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
+import { kling3RenderMode, isSeedanceV1Provider, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
 import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
@@ -74,6 +74,7 @@ import {
 import { kieRecordedCost, type KieRecordedCost } from "./billed-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
 import { applyWan27VideoParams, wan27VideoCostUsd } from "./wan-2-7-video.js"
+import { seedanceV1CostUsd, seedanceV1KieCredits, seedanceV1Levers } from "./seedance-v1.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
@@ -461,13 +462,24 @@ async function runVideoTaskWithSeedanceEditRetry(
 export { applyMinimaxH3Params, minimaxH3TaskModel }
 
 /**
+ * What the provider lists, in USD, for the clip a request asks for: read from the
+ * body that was sent (its seconds, size and sound), one line per family it bills
+ * by the clip. Undefined for a model with one flat figure.
+ */
+function listedClipCostUsd(provider: string, sent: Readonly<Record<string, unknown>>): number | undefined {
+  if (isWan27VideoProvider(provider)) return wan27VideoCostUsd(sent.resolution, Number(sent.duration))
+  if (isSeedanceV1Provider(provider)) return seedanceV1CostUsd(provider, sent)
+  return undefined
+}
+
+/**
  * What the generic createTask branch of Image to Video and Text to Video
  * records as a run's provider cost (`jobs.provider_cost`) and its basis: what
  * the provider billed for the task when its record states it, for every model on the
  * branch (MiniMax Hailuo 3 first, decided 2026-11-22: a catalog figure
- * misstates a run whose price follows its length and resolution), else what
- * Wan 2.7 lists for the seconds and size sent, or the model's catalog figure,
- * marked as a list figure.
+ * misstates a run whose price follows its length and resolution), else what the
+ * provider lists for the clip the request asked for ({@link listedClipCostUsd},
+ * marked as computed), or the model's catalog figure, marked as a list figure.
  */
 function recordedGenericVideoCost(
   rawRecordInfo: Parameters<typeof kieRecordedCost>[0],
@@ -475,12 +487,8 @@ function recordedGenericVideoCost(
   provider: string,
   sent: Readonly<Record<string, unknown>>,
 ): KieRecordedCost {
-  const perSecond = isWan27VideoProvider(provider)
-  return kieRecordedCost(
-    rawRecordInfo,
-    perSecond ? wan27VideoCostUsd(sent.resolution, Number(sent.duration)) : catalogCost,
-    perSecond ? "formula" : "list_price",
-  )
+  const listed = listedClipCostUsd(provider, sent)
+  return kieRecordedCost(rawRecordInfo, listed ?? catalogCost, listed === undefined ? "list_price" : "formula")
 }
 
 // Audio-duration cap per lip-sync provider (seconds).
@@ -3567,6 +3575,9 @@ export class KieVideoProvider
       }
     }
 
+    // Seedance v1: the length and resolution its credit identifier priced.
+    if (isSeedanceV1Provider(provider)) Object.assign(input, seedanceV1Levers(provider, "image-to-video", duration, options?.resolution))
+
     // Grok I2V mode (fun/normal/spicy)
     if (options?.grokMode && provider === "grok-i2v") {
       input.mode = options.grokMode
@@ -3663,7 +3674,7 @@ export class KieVideoProvider
       )
     }
 
-    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, input)
+    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, sentInput)
     console.log(
       `[KIE.ai] Video completed: ${videoUrl} (cost: $${i2vCost.cost.toFixed(4)}, ${i2vCost.costBasis})`
     )
@@ -3671,7 +3682,7 @@ export class KieVideoProvider
     // Audit log for standard I2V path
     logCreditAudit({
       modelKey: provider,
-      expectedKieCredits: modelConfig.credits,
+      expectedKieCredits: isSeedanceV1Provider(provider) ? seedanceV1KieCredits(provider, sentInput) : modelConfig.credits,
       modelConfig: { duration: sentInput.duration ?? sentInput.n_frames, sound: sentInput.sound, provider },
       rawResponseSample: rawRecordInfo,
       actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
@@ -4012,6 +4023,8 @@ export class KieVideoProvider
     if (options?.resolution && !isSeedance2Provider(provider) && kieModelAcceptsResolution(provider, modelConfig)) {
       input.resolution = options.resolution
     }
+    // Seedance v1: the length and resolution its credit identifier priced.
+    if (isSeedanceV1Provider(provider)) Object.assign(input, seedanceV1Levers(provider, "text-to-video", duration, options?.resolution))
 
     // Each re-encoded reference video's source, for a routed send that must fit one to the route.
     let referenceVideoSources: ReadonlyMap<string, string> | undefined
@@ -4050,7 +4063,7 @@ export class KieVideoProvider
     const route = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
     if ("result" in route) return route.result
     const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-    const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
+    const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo, sentInput } =
       await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts, afterRouteSend(route, KIE_VIDEO_SEND))
 
     const videoUrl =
@@ -4062,7 +4075,7 @@ export class KieVideoProvider
       )
     }
 
-    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, input)
+    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, sentInput)
     console.log(
       `[KIE.ai] Text-to-video completed: ${videoUrl} (cost: $${t2vCost.cost.toFixed(4)})`
     )

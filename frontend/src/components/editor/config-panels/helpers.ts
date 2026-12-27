@@ -4,7 +4,7 @@ import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
 import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
-import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, generateVideoQuoteNodeType } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, priceReadsInputImages, pricedEstimatedImages, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { countImageInputEdges, nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
@@ -54,6 +54,7 @@ import {
 import { buildScraperCreditId, isScraperActor, metaAdsScrapeCreditIdFromNode, instagramScrapeCreditIdFromNode, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shared/captions"
 import { addCaptionsEngineHere } from "@/lib/caption-engine"
+import { wiredVideoFrame } from "@/lib/video-start-frame-only"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
 import { isRenderNodeType, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
@@ -719,7 +720,9 @@ export function getModelIdentifier(
   // Video nodes with duration/audio-based variable pricing or T2V cost overrides.
   // generate-video uses i2v as the FE display default — the backend
   // payload-builder swaps for t2v dynamically at execution based on connected
-  // inputs (matches generate-video-node.tsx's credit-estimate behavior).
+  // inputs (matches generate-video-node.tsx's credit-estimate behavior). Seedance
+  // v1 is quoted by its wiring (`generateVideoQuoteNodeType`): its default
+  // resolution differs between a run from text and one from an image.
   //
   // ABOVE the `!provider` bail on purpose: a provider-less video node is not an
   // unpriced node. The routes and the orchestrator both fill the provider from
@@ -735,7 +738,9 @@ export function getModelIdentifier(
     })
     const sound = (data.sound ?? data.kling3Sound) as boolean | undefined
     const videoNodeType: "image-to-video" | "text-to-video" =
-      nodeType === "text-to-video" ? "text-to-video" : "image-to-video"
+      nodeType === "generate-video"
+        ? generateVideoQuoteNodeType(sel.provider, wiredVideoFrame(node.id, edges ?? []))
+        : nodeType === "text-to-video" ? "text-to-video" : "image-to-video"
     // The reference video is a GRAPH fact — a wired videoReferences edge —
     // never node data (nothing writes `referenceVideoUrls` into these nodes).
     // A wire that is only a character's video subject moves no price on Kling

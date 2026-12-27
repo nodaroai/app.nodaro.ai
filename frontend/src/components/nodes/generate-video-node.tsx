@@ -49,7 +49,8 @@ import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types
 import { getHandleConnectionLimit } from "@/lib/handle-limits"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { drivingAudioQuotedCreditId } from "@/lib/video-utility-estimate"
-import { applyDefaultVideoSelection } from "@nodaro/shared/models"
+import { wiredVideoFrame } from "@/lib/video-start-frame-only"
+import { applyDefaultVideoSelection, generateVideoQuoteNodeType } from "@nodaro/shared/models"
 import { audioReferencesLabel, sendsReferenceVideo } from "@/lib/audio-reference-handles"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
@@ -178,13 +179,16 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
   // and the one Video to Video's Seedance edit lane quotes for the same call.
   // Audio-to-video (LTX 2.5 Fast with an audio clip wired): the row of the clip's length, as the Run quotes it.
   const drivingAudioId = useWorkflowStore((s) => drivingAudioQuotedCreditId({ id, data: runData as Record<string, unknown> }, s.nodes as WorkflowNode[], s.edges))
+  const frameWired = useWorkflowStore((s) => wiredVideoFrame(id, s.edges ?? []))
   const creditIdentifier = drivingAudioId ?? videoGenerationCreditId({
     provider,
     duration: runDuration,
     // The audio fields the run reserves from (payload-builder: `sound ?? kling3Sound`, then `generateAudio`).
     sound: (runData.sound ?? runData.kling3Sound) as boolean | undefined,
     generateAudio: runData.generateAudio as boolean | undefined,
-    nodeType: "image-to-video",
+    // Seedance v1 is quoted by its wiring: its default resolution differs
+    // between a run from text and one from an image. Every other model: i2v.
+    nodeType: generateVideoQuoteNodeType(provider, frameWired),
     mode: (runData.mode ?? runData.kling3Mode ?? runData.videoSize) as string | undefined,
     resolution: runData.resolution as string | undefined,
     draft: runData.draft === true,

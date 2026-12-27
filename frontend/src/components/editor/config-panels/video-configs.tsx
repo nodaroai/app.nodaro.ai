@@ -62,14 +62,15 @@ import { extendVideoPricingUnits } from "@/lib/extend-video-estimate"
 import { unitQuoteCredits, unitQuoteIdFor } from "@/lib/unit-quote"
 import { motionTransferShownSize, motionTransferSizes, motionTransferSnap } from "@/lib/motion-transfer-sizes"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
-import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
+import { nodeStartFrameOnlyProblem, offersVideoResolution, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isVeoProvider, videoReferenceRunLengthSec, type VideoRunReferenceInputs, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider } from "@nodaro/shared/models"
-import { gvpAnchorChoicesFor, nodeReferenceRun, seedanceFinalizeResolutionOfNode } from "@nodaro/render-rules"
+import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "@nodaro/shared/models"
+import { generateVideoQuoteLane, gvpAnchorChoicesFor, offersVideoSize, seedanceFinalizeResolutionOfNode, videoEditRunSize, videoRunLength, videoRunSize, videoSizeShown, nodeReferenceRun } from "@nodaro/render-rules"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
-import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
-import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
+import { HAILUO_DEFAULT_RESOLUTION, videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider, wanRun } from "@nodaro/shared/models"
+import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun, speechToVideoRun, SPEECH_TO_VIDEO_FPS, SPEECH_TO_VIDEO_FRAMES, SPEECH_TO_VIDEO_RESOLUTIONS, SPEECH_TO_VIDEO_STEPS } from "@nodaro/shared/credits"
 import { characterMentionSlug, characterMentionableAssetArrays, entityImageUrl, locationMentionSlug, resolveEffectiveSourceType } from "@nodaro/shared/entities"
 import { sourceCharacterNames, sourceOriginId } from "./source-character-names"
 import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference } from "@nodaro/shared/types"
@@ -79,7 +80,7 @@ import { rememberAnalysisMode } from "@/lib/analysis-mode"
 import { videoAnalysisTierOptions, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
-import { uiDurationFill, uiResolutionFill } from "@nodaro/shared/video"
+import { uiResolutionFill } from "@nodaro/shared/video"
 import { VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_RESOLUTIONS, videoDepthLevers, videoDepthColormaps, resolveVideoDepthColormap, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { DEFAULT_OWN_MOTION } from "@nodaro/prompts/doctrine"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
@@ -94,7 +95,7 @@ import { SeedanceTaskTypeSelect, SeedanceExtendAutoLengthHint, seedanceTaskTypeP
 import { seedanceClipKept, withShownDuration } from "@/lib/seedance-task-type"
 import { useWiredSettingField } from "./wired-settings-context"
 import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
-import { generateVideoProviderSnap, hdrResolutionOptions, videoHdrSnap } from "@/lib/generate-video-provider-snap"
+import { generateVideoProviderSnap, hdrResolutionOptions, videoHdrSnap, videoSizeAndLengthSnap } from "@/lib/generate-video-provider-snap"
 import { Switch } from "@/components/ui/switch"
 import { MappableField } from "./mappable-field"
 import { TagTextarea } from "./tag-textarea"
@@ -136,11 +137,13 @@ import { PromptHelperButton } from "./prompt-helper-button"
 import { SpanRangeSlider } from "./span-range-slider"
 import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
-import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
+import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution } from "@/lib/free-video-locks"
 import { klingPreviewOffered } from "@/lib/surface-availability"
+import { videoSoundOn, videoSoundPatch } from "@/lib/video-sound"
 import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
+import { kling26SoundOn, klingSoundPatch } from "./kling-settings"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
 import { Ltx25Fields, ltx25LengthSnap, ltx25OfferedDurations, type Ltx25FieldData } from "./ltx-2-5-fields"
 import { Magi2Fields, type Magi2FieldData } from "./magi-2-fields"
@@ -511,13 +514,14 @@ function KlingPreviewFields({
 }) {
   const t = useT()
   const provider = "kling-4-5-preview"
+  const soundOn = videoSoundOn(provider, data)
   return (
     <>
       {(data.draft || (data.duration !== 3 && data.aspectRatio !== "auto")) && (
         <SeedanceDraftToggle provider={provider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
       )}
       <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-        <Select value={data.draft ? "480p" : data.resolution || "1080p"} disabled={data.draft === true} onValueChange={(resolution) => onUpdate({ resolution })}>
+        <Select value={videoSizeShown(provider, undefined, data)} disabled={data.draft === true} onValueChange={(resolution) => onUpdate({ resolution })}>
           <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {getVideoResolutionOptions(provider)?.map(o => <LockableSelectItem key={o.value} value={o.value} locked={freeResLock(o.value)}>{o.label}</LockableSelectItem>)}
@@ -529,9 +533,9 @@ function KlingPreviewFields({
           options={getAspectRatiosForVideoModel(provider)} value={data.aspectRatio || defaultVideoAspectRatio(provider)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })} />
       </MappableField>}
-      {(data.generateAudio === false || (klingPreviewOffered("silent") && (data.draft || data.resolution !== "480p") && data.duration !== 3 && data.aspectRatio !== "auto")) && (
+      {(!soundOn || (klingPreviewOffered("silent") && (data.draft || data.resolution !== "480p") && data.duration !== 3 && data.aspectRatio !== "auto")) && (
         <label className="flex items-center gap-2 text-xs">
-          <input type="checkbox" checked={data.generateAudio !== false} {...soundSwitch} onChange={e => onUpdate({ generateAudio: e.target.checked })} />
+          <input type="checkbox" checked={soundOn} {...soundSwitch} onChange={e => onUpdate(videoSoundPatch(e.target.checked))} />
           {t("vidcfg.generateAudioDefaultOn")}
         </label>
       )}
@@ -576,6 +580,9 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
 
   const currentI2VProvider = data.provider || "seedance-2-fast"
+  // The clip the run makes, as the Generate Video panel reads it: what the size and length controls below show.
+  const runSize = videoRunSize(data.provider, "image-to-video", data)
+  const runLength = videoRunLength(data.provider, "image-to-video", data)
   // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
   const soundSwitch = routeSoundSwitch({ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }, t("routeChoice.unavailable"))
 
@@ -585,29 +592,15 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   // duration — the rendered Select defaults to allowedDurations[0] when
   // data.duration is invalid, but without a snap data.duration carries the
   // stale value into the request and into credit pricing.
-  // Note: reads from VIDEO_DURATION_OPTIONS (not KIE_VIDEO_DURATIONS) so
-  // providers spliced in outside MODEL_CATALOG (LTX 2.3) are also covered.
+  // The size and the length move by `videoSizeAndLengthSnap`: on a switch of the
+  // model to its own default, as the panel opens to the ones the run makes.
+  const isLtx25I2v = isLtx25Provider(currentI2VProvider)
+  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
+  const snappedFor = useRef(currentI2VProvider)
   useEffect(() => {
-    const updates: Partial<ImageToVideoData> = {}
-    const opts = getVideoResolutionOptions(currentI2VProvider)
-    if (opts) {
-      if (data.resolution && !opts.some((o) => o.value === data.resolution)) {
-        // Snap to the tier the provider actually RENDERS and BILLS for an
-        // unset value, not to `opts[0]`. They coincide for every family whose
-        // catalog list starts at its default, but NOT for Wan 3.0, whose
-        // ascending ladder starts at 480p while the credit identifier, the
-        // DAG payload fill and `runWan3` all default to 720p — snapping to
-        // opts[0] silently dropped a switched-over node to the cheapest tier.
-        // Same shared helper the backend payload builder uses.
-        updates.resolution = openVideoResolution(freeVideoLimits, currentI2VProvider, [uiResolutionFill(currentI2VProvider), ...opts.map((o) => o.value)])
-      }
-    } else if (data.resolution !== undefined) {
-      updates.resolution = undefined
-    }
-    const baseDurations = VIDEO_DURATION_OPTIONS[currentI2VProvider]?.map((o) => o.value) ?? null
-    if (baseDurations && data.duration && !baseDurations.includes(data.duration)) {
-      updates.duration = openVideoDuration(freeVideoLimits, currentI2VProvider, baseDurations)
-    }
+    const switched = snappedFor.current !== currentI2VProvider
+    snappedFor.current = currentI2VProvider
+    const updates: Partial<ImageToVideoData> = videoSizeAndLengthSnap(data, currentI2VProvider, "image-to-video", freeVideoLimits, switched)
     // Start/end frame handling — a stale value the select cannot render is
     // cleared, and delivery is cleared outright on a model with no reference-
     // image support (the lever does not exist there; the backend collapses it
@@ -630,23 +623,16 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
     }
     if (hasStaleSeedanceDraft(currentI2VProvider, data.draft)) updates.draft = undefined
     if (hasStaleSeedanceTaskType(currentI2VProvider, data.referenceTaskType)) updates.referenceTaskType = undefined
+    // LTX 2.5: the Generate Video rule (`generateVideoProviderSnap` — its 1080p /
+    // 10 s defaults, its frame rate, no negative prompt), then the length its
+    // resolution and frame rate allow, moved in view as the server moves it.
+    if (isLtx25I2v) {
+      const ltx25 = generateVideoProviderSnap(data as Record<string, unknown>, currentI2VProvider, freeVideoLimits, { switched })
+      Object.assign(updates, ltx25)
+    }
     if (Object.keys(updates).length > 0) {
       onUpdate(updates)
     }
-  }, [currentI2VProvider]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // LTX 2.5: the Generate Video rule (`generateVideoProviderSnap` — its 1080p /
-  // 10 s defaults, its frame rate, no negative prompt), then the length its
-  // resolution and frame rate allow, moved in view as the server moves it.
-  const isLtx25I2v = isLtx25Provider(currentI2VProvider)
-  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
-  const snappedFor = useRef(currentI2VProvider)
-  useEffect(() => {
-    const switched = snappedFor.current !== currentI2VProvider
-    snappedFor.current = currentI2VProvider
-    if (!isLtx25I2v) return
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentI2VProvider, freeVideoLimits, { switched })
-    if (Object.keys(updates).length > 0) onUpdate(updates as Partial<ImageToVideoData>)
   }, [currentI2VProvider]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!isLtx25I2v) return
@@ -817,7 +803,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">{t("vidcfg.generationMode")}</Label>
           <Select value={data.veoMode || "frame-to-frame"} onValueChange={(v) => onUpdate({ veoMode: v as "frame-to-frame" | "reference" })}>
-            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8 text-xs" aria-label={t("vidcfg.generationMode")}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="frame-to-frame">{t("vidcfg.frameToFrame")}</SelectItem>
               <SelectItem value="reference">{t("vidcfg.referenceMode")}</SelectItem>
@@ -1001,8 +987,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               <input
                 type="checkbox"
                 id="generateAudio"
-                checked={data.generateAudio !== false}
-                onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+                checked={videoSoundOn(data.provider, data)}
+                onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
                 {...soundSwitch}
                 className="rounded border-muted-foreground/40"
               />
@@ -1037,12 +1023,12 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration) ? data.duration : uiDurationFill(currentI2VProvider) ?? allowedDurations[0])}
+            value={String(runLength ?? allowedDurations[0])}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {allowedDurations.map((d) => (
+              {withShownDuration(allowedDurations, runLength).map((d) => (
                 <LockableSelectItem key={d} value={String(d)} locked={freeDurLock(String(d))}>{isAutoVideoDuration(d) ? t("vidcfg.durationAuto") : t("vidcfg.nSeconds", { n: d })}</LockableSelectItem>
               ))}
             </SelectContent>
@@ -1175,8 +1161,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <input
             type="checkbox"
             id="klingSound"
-            checked={(data as Record<string, unknown>).kling3Sound !== false}
-            onChange={(e) => onUpdate({ kling3Sound: e.target.checked })}
+            checked={kling26SoundOn(data)}
+            onChange={(e) => onUpdate(klingSoundPatch(e.target.checked))}
             className="rounded border-muted-foreground/40"
           />
           <label htmlFor="klingSound" className="text-xs">{t("vidcfg.enableSound")}</label>
@@ -1224,8 +1210,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             <input
               type="checkbox"
               id="kling3OmniAudio"
-              checked={data.generateAudio !== false}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentI2VProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -1239,7 +1225,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
             >
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -1275,7 +1261,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
               disabled={isSeedanceDraftOn(currentI2VProvider, data.draft)}
             >
@@ -1302,8 +1288,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             <input
               type="checkbox"
               id="seedance2Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentI2VProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -1401,8 +1387,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             <input
               type="checkbox"
               id="i2v-wan3Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentI2VProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -1446,8 +1432,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             <input
               type="checkbox"
               id="i2v-viduQ4Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentI2VProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -1558,7 +1544,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
         <div>
           <Label className="text-xs">{t("field.resolution")}</Label>
           <Select
-            value={data.resolution || (data.provider === "hailuo-standard" ? "512P" : "768P")}
+            value={data.resolution || HAILUO_DEFAULT_RESOLUTION}
             onValueChange={(v) => {
               const updates: Record<string, unknown> = { resolution: v }
               // 1080P only supports 6s — snap duration if needed
@@ -1591,7 +1577,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
             >
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -1698,6 +1684,8 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   // — a retune of the model's resolutions reaches this select for free), less
   // a size the model renders only on a new clip (HappyWan Prime's 4K).
   const seedanceResolutions = getVideoEditResolutionOptions(provider) ?? []
+  // The size the run renders and is charged for, for whatever size the node holds.
+  const runSize = videoEditRunSize(provider, data)
   // Seed is shown only where it reaches the provider — MODEL_CATALOG `noSeed`,
   // pinned to the KIE configs' `omitSeed` (seed-capability-parity.test.ts).
   // Seedance 2.5 takes none, so its Edit lane has no Seed field.
@@ -1712,9 +1700,14 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
     const updates: Partial<VideoToVideoData> = {}
     if (isVideoEdit) {
       // Snap any stale/invalid values that would fail route Zod validation
-      if (!["0", "5", "10"].includes(data.videoEditDuration as string)) updates.videoEditDuration = "0"
+      if (!["0", "5", "10"].includes(data.videoEditDuration as string)) {
+        // A length stored as a number is the one it says.
+        const asked = String(data.videoEditDuration)
+        updates.videoEditDuration = asked === "5" || asked === "10" ? asked : "0"
+      }
       if (data.audioSetting !== undefined && !["auto", "origin"].includes(data.audioSetting)) updates.audioSetting = undefined
-      if (!["720p", "1080p"].includes(data.v2vResolution as string)) updates.v2vResolution = "1080p"
+      // The size its run reads ("720P" is 720p, none is 1080p), so opening the panel never changes what runs.
+      if (data.v2vResolution !== runSize) updates.v2vResolution = runSize as VideoToVideoData["v2vResolution"]
     } else {
       // Clear wan-videoedit-exclusive fields when switching to another provider
       if (data.videoEditDuration !== undefined) updates.videoEditDuration = undefined
@@ -1722,15 +1715,15 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       if (data.promptExtend !== undefined) updates.promptExtend = undefined
     }
     if (!isVideoEdit && data.v2vResolution !== undefined) {
-      // Leaving Seedance: 480p is not a Wan resolution → snap to the first valid
-      // option. Entering Seedance: 720p/1080p are both valid, so nothing moves.
-      // HappyHorse Edit shares the Wan list (720p / 1080p, shown below): a
-      // stale 480p snaps to 720p, the size it runs at when none is named.
+      // Leaving Seedance: 480p is not a Wan resolution, and entering one of its
+      // models may leave 4K behind: a size the model does not offer moves to
+      // the one its run renders for it (480p on Wan → 720p, 4K → 1080p), so
+      // opening the panel never changes what runs.
       const valid = isSeedanceEdit
         ? seedanceResolutions.map((o) => o.value)
         : V2V_RESOLUTION_OPTIONS.map((o) => o.value as string)
       if (!valid.includes(data.v2vResolution)) {
-        updates.v2vResolution = valid[0] as VideoToVideoData["v2vResolution"]
+        updates.v2vResolution = (runSize !== undefined && valid.includes(runSize) ? runSize : valid[0]) as VideoToVideoData["v2vResolution"]
       }
     }
     if (hasStaleSeedanceDraft(provider, data.draft)) updates.draft = undefined
@@ -1938,7 +1931,7 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       {isWan && (
         <>
           <MappableField field="v2vDuration" label={t("field.duration")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-            <Select value={data.v2vDuration || "5"} onValueChange={(v) => onUpdate({ v2vDuration: v as "5" | "10" })}>
+            <Select value={String(wanRun(provider, "video-to-video", { duration: data.v2vDuration })?.durationSec)} onValueChange={(v) => onUpdate({ v2vDuration: v as "5" | "10" })}>
               <SelectTrigger aria-label={t("field.duration")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {V2V_DURATION_OPTIONS.map((o) => (
@@ -1948,7 +1941,7 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             </Select>
           </MappableField>
           <MappableField field="v2vResolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-            <Select value={data.v2vResolution || "1080p"} onValueChange={(v) => onUpdate({ v2vResolution: v as "720p" | "1080p" })}>
+            <Select value={runSize} onValueChange={(v) => onUpdate({ v2vResolution: v as "720p" | "1080p" })}>
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {V2V_RESOLUTION_OPTIONS.map((o) => (
@@ -2153,7 +2146,7 @@ function SwitchXConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField,
 
       <MappableField field="alphaMode" label={t("field.mode")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Select value={mode} onValueChange={(v) => onUpdate({ alphaMode: v as SwitchXData["alphaMode"] })}>
-          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 text-xs" aria-label={t("field.mode")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="auto">{t("vidcfg.relightAuto")}</SelectItem>
             <SelectItem value="fill">{t("vidcfg.relightFill")}</SelectItem>
@@ -2207,7 +2200,7 @@ function SwitchXConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField,
 
       <MappableField field="maxResolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Select value={String(data.maxResolution ?? 1080)} onValueChange={(v) => onUpdate({ maxResolution: Number(v) as 720 | 1080 })}>
-          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 text-xs" aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="1080">1080p</SelectItem>
             <SelectItem value="720">720p</SelectItem>
@@ -2799,6 +2792,9 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   })
   useEffect(() => { prefetchModelCredits(VIDEO_T2V_MODELS.map((m) => m.value)) }, [])
   const currentProvider = data.provider || "seedance-2-fast"
+  // The clip the run makes, as the Generate Video panel reads it: what the size and length controls below show.
+  const runSize = videoRunSize(data.provider, "text-to-video", data)
+  const runLength = videoRunLength(data.provider, "text-to-video", data)
   // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
   const soundSwitch = routeSoundSwitch({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, t("routeChoice.unavailable"))
   const isLtx25T2v = isLtx25Provider(currentProvider)
@@ -2806,47 +2802,18 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   const allowedDurations = isLtx25T2v
     ? [...ltx25OfferedDurations(currentProvider, data as unknown as Ltx25FieldData)]
     : KIE_T2V_DURATIONS[currentProvider] || null
-  // LTX 2.5: the Generate Video rule on a switch (its 1080p / 10 s defaults,
-  // its frame rate, no negative prompt), then the length its resolution and
-  // frame rate allow, moved in view as the server moves it.
-  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
-  const snappedFor = useRef(currentProvider)
-  useEffect(() => {
-    const switched = snappedFor.current !== currentProvider
-    snappedFor.current = currentProvider
-    if (!isLtx25T2v) return
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched })
-    if (Object.keys(updates).length > 0) onUpdate(updates as Partial<TextToVideoData>)
-  }, [currentProvider]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!isLtx25T2v) return
-    const snap = ltx25LengthSnap(currentProvider, data as unknown as Ltx25FieldData)
-    if (Object.keys(snap).length > 0) onUpdate(snap as Partial<TextToVideoData>)
-  }, [currentProvider, data.resolution, data.fps, data.duration]) // eslint-disable-line react-hooks/exhaustive-deps
   const isSeedance2 = isSeedance2Provider(currentProvider)
   const isMinimaxH3 = isMinimaxH3Provider(currentProvider)
 
   // Fail-safe: keep `data.resolution` and `data.duration` consistent with
   // the current provider's valid sets, or clear/snap when invalid.
   // See ImageToVideoConfig for the rationale.
-  // Note: reads from VIDEO_DURATION_OPTIONS (not KIE_T2V_DURATIONS) so
-  // providers spliced in outside MODEL_CATALOG (LTX 2.3) are also covered.
+  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
+  const snappedFor = useRef(currentProvider)
   useEffect(() => {
-    const updates: Partial<TextToVideoData> = {}
-    const opts = getVideoResolutionOptions(currentProvider)
-    if (opts) {
-      if (data.resolution && !opts.some((o) => o.value === data.resolution)) {
-        // See ImageToVideoConfig — snap to the rendered/billed default
-        // (uiResolutionFill), never to the cheapest tier at opts[0].
-        updates.resolution = openVideoResolution(freeVideoLimits, currentProvider, [uiResolutionFill(currentProvider), ...opts.map((o) => o.value)])
-      }
-    } else if (data.resolution !== undefined) {
-      updates.resolution = undefined
-    }
-    const baseDurations = VIDEO_DURATION_OPTIONS[currentProvider]?.map((o) => o.value) ?? null
-    if (baseDurations && data.duration && !baseDurations.includes(data.duration)) {
-      updates.duration = openVideoDuration(freeVideoLimits, currentProvider, baseDurations)
-    }
+    const switched = snappedFor.current !== currentProvider
+    snappedFor.current = currentProvider
+    const updates: Partial<TextToVideoData> = videoSizeAndLengthSnap(data, currentProvider, "text-to-video", freeVideoLimits, switched)
     // Aspect ratio — snap a stale EXPLICIT value (Seedance "adaptive"/"21:9"/
     // "4:3"/"3:4") to the new provider's first valid option. See ImageToVideo
     // for the rationale; data-driven off the dropdown's own option source.
@@ -2856,10 +2823,22 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
     }
     if (hasStaleSeedanceDraft(currentProvider, data.draft)) updates.draft = undefined
     if (hasStaleSeedanceTaskType(currentProvider, data.referenceTaskType)) updates.referenceTaskType = undefined
+    // LTX 2.5: the Generate Video rule (its 1080p / 10 s defaults, its frame
+    // rate, no negative prompt), then the length its resolution and frame rate
+    // allow, moved in view as the server moves it.
+    if (isLtx25T2v) {
+      const ltx25 = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched })
+      Object.assign(updates, ltx25)
+    }
     if (Object.keys(updates).length > 0) {
       onUpdate(updates)
     }
   }, [currentProvider]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!isLtx25T2v) return
+    const snap = ltx25LengthSnap(currentProvider, data as unknown as Ltx25FieldData)
+    if (Object.keys(snap).length > 0) onUpdate(snap as Partial<TextToVideoData>)
+  }, [currentProvider, data.resolution, data.fps, data.duration]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const T2V_IMAGE_TYPES = ["generate-image", "upload-image", "character", "object", "location", "edit-image", "image-to-image", "scene"]
 
@@ -2990,12 +2969,12 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="duration" label={t("field.durationSeconds")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         {allowedDurations ? (
           <Select
-            value={String(allowedDurations.includes(data.duration) ? data.duration : uiDurationFill(currentProvider) ?? allowedDurations[0])}
+            value={String(runLength ?? allowedDurations[0])}
             onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {allowedDurations.map((d) => (
+              {withShownDuration(allowedDurations, runLength).map((d) => (
                 <LockableSelectItem key={d} value={String(d)} locked={freeDurLock(String(d))}>{isAutoVideoDuration(d) ? t("vidcfg.durationAuto") : t("vidcfg.nSeconds", { n: d })}</LockableSelectItem>
               ))}
             </SelectContent>
@@ -3075,8 +3054,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           <input
             type="checkbox"
             id="t2vKlingSound"
-            checked={(data as Record<string, unknown>).kling3Sound !== false}
-            onChange={(e) => onUpdate({ kling3Sound: e.target.checked })}
+            checked={kling26SoundOn(data)}
+            onChange={(e) => onUpdate(klingSoundPatch(e.target.checked))}
             className="rounded border-muted-foreground/40"
           />
           <label htmlFor="t2vKlingSound" className="text-xs">{t("vidcfg.enableSound")}</label>
@@ -3177,8 +3156,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
             <input
               type="checkbox"
               id="t2v-wan3Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -3291,7 +3270,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={(data.resolution as string) || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
               disabled={isSeedanceDraftOn(currentProvider, data.draft)}
             >
@@ -3309,8 +3288,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
             <input
               type="checkbox"
               id="seedance2T2VAudio"
-              checked={(data.generateAudio as boolean | undefined) ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -3401,6 +3380,26 @@ export const TextToVideoConfig = memo(TextToVideoConfigImpl)
 //     `connectedRefImageOrder`).
 //   - Kling 3.0 dispatches to Kling3StudioConfig (same as i2v/t2v).
 // ---------------------------------------------------------------------------
+/** The Generate Video models whose own block of settings shows their sizes, beside the families `showsOwnSizes` reads by their flags. */
+const OWN_SIZE_CONTROL: ReadonlySet<string> = new Set([
+  "kling-3-omni", "kling-4-5-preview", "grok-i2v", "pixverse-v7", "pixverse-v6-max",
+  "hailuo-2.3", "hailuo-2.3-pro", "hailuo-standard",
+  "bytedance-lite", "bytedance-pro", "bytedance-pro-fast",
+])
+
+/** What an LTX 2.3 Fast clip longer than 10 s takes beside its length: 1080p, at 24 or 25 fps. Nothing for any other clip. */
+const ltxLongClipSettings = (
+  provider: string,
+  held: { readonly resolution?: unknown; readonly fps?: unknown },
+  seconds: number | undefined,
+): { resolution?: "1080p"; fps?: 25 } =>
+  provider !== "ltx-2.3-fast" || seconds === undefined || seconds <= 10
+    ? {}
+    : {
+        ...(held.resolution !== "1080p" ? { resolution: "1080p" as const } : {}),
+        ...(held.fps !== undefined && held.fps !== 24 && held.fps !== 25 ? { fps: 25 as const } : {}),
+      }
+
 function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
@@ -3490,6 +3489,15 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   const soundtrackModel = hasFeature(currentProvider, "audio-soundtrack")
   const soundtrackOn = soundtrackModel && data.audioSoundtrack !== false
   const refCaps = VIDEO_REF_LIMITS_BY_PROVIDER[currentProvider]
+  // The clip the run makes, by the run's own rules: what it starts from, the
+  // size it renders and its seconds. The size and length controls below show
+  // these, as the run strip does: the stored value where the model renders it,
+  // the one it renders instead where it does not, its default for none. Asked
+  // with the model the node names: one that names none has a length of its own.
+  const runStart = videoRunStart(nodeId, nodes, edges)
+  const runLane = generateVideoQuoteLane(currentProvider, runStart)
+  const runSize = videoRunSize(data.provider, runLane, data)
+  const runLength = videoRunLength(data.provider, runLane, data)
 
   // Fail-safe: snap stale resolution / duration / fps / aspect / frame / draft /
   // reference task type values that don't apply to the current provider
@@ -3501,7 +3509,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   useEffect(() => {
     const switched = snappedFor.current !== currentProvider
     snappedFor.current = currentProvider
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched })
+    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched, start: runStart })
     if (Object.keys(updates).length > 0) {
       onUpdate(updates as Partial<ImageToVideoData>)
     }
@@ -3513,21 +3521,16 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // shorter durations. Runs on both provider AND duration changes — the
   // constraint depends on duration so the provider-only effect above can't
   // catch the case where the user bumps duration from 8s -> 16s while on Fast.
+  // Not as the panel opens: a saved 16s at 4k runs 10s at 4k, so there the
+  // length moves (the snap above) and the size stays.
   const currentDuration = data.duration
+  const ltxLengthSeen = useRef(`${currentProvider}:${currentDuration}`)
   useEffect(() => {
-    if (currentProvider !== "ltx-2.3-fast") return
-    if (currentDuration === undefined || currentDuration <= 10) return
-    const updates: Partial<ImageToVideoData> & { fps?: unknown } = {}
-    if (data.resolution !== "1080p") {
-      updates.resolution = "1080p"
-    }
-    const currentFps = data.fps as number | undefined
-    if (currentFps !== undefined && currentFps !== 24 && currentFps !== 25) {
-      updates.fps = 25
-    }
-    if (Object.keys(updates).length > 0) {
-      onUpdate(updates as Partial<ImageToVideoData>)
-    }
+    const asSaved = ltxLengthSeen.current === `${currentProvider}:${currentDuration}`
+    ltxLengthSeen.current = `${currentProvider}:${currentDuration}`
+    if (asSaved && runLength !== currentDuration) return
+    const updates = ltxLongClipSettings(currentProvider, data, currentDuration)
+    if (Object.keys(updates).length > 0) onUpdate(updates)
   }, [currentProvider, currentDuration]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // LTX 2.5: the lengths its resolution and frame rate allow (catalog
@@ -3546,7 +3549,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // Hailuo 2.3 Pro/Standard: 1080P only supports 6s duration
   const allowedDurations = isLtx25
     ? [...ltx25OfferedDurations(currentProvider, data as unknown as Ltx25FieldData)]
-    : baseDurations && (currentProvider === "hailuo-2.3-pro" || currentProvider === "hailuo-2.3") && data.resolution === "1080P"
+    : baseDurations && (currentProvider === "hailuo-2.3-pro" || currentProvider === "hailuo-2.3") && runSize === "1080P"
       ? baseDurations.filter((d) => d <= 6)
       : baseDurations
   const supportsEndFrame = PROVIDERS_WITH_END_FRAME.includes(currentProvider)
@@ -3718,6 +3721,13 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     : keyframesMiddleCap !== undefined ? keyframesMiddleCap
     : (refCaps?.images ?? 3)
 
+  // The sizes of a model with no settings block of its own that shows them
+  // (the control below): the ones its run strip lists.
+  const showsOwnSizes = isVeo || isSeedance2 || isMinimaxH3 || isWan3 || isViduQ4 || isKling4 || isKling4Flash || isLtx25 || isGeminiOmni || OWN_SIZE_CONTROL.has(currentProvider)
+  const plainSizeOptions = showsOwnSizes ? [] : (getVideoResolutionOptions(currentProvider) ?? []).filter((o) =>
+    offersVideoSize(currentProvider, runStart, o.value)
+    && offersVideoResolution(currentProvider, o.value, data, { hasEndFrame, inBetweenFrameCount: connectedRefImages.length }))
+
   // LTX 2.5: a wired frame sets the clip's shape (the image endpoints take no
   // ratio), so the ratio control hides and a stored ratio is cleared.
   const ltx25FrameWired = isLtx25 && connectedImages.length > 0
@@ -3857,7 +3867,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs">{t("vidcfg.generationMode")}</Label>
           <Select value={data.veoMode || "frame-to-frame"} onValueChange={(v) => onUpdate({ veoMode: v as "frame-to-frame" | "reference" })}>
-            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8 text-xs" aria-label={t("vidcfg.generationMode")}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="frame-to-frame">{t("vidcfg.frameToFrame")}</SelectItem>
               <SelectItem value="reference">{t("vidcfg.referenceMode")}</SelectItem>
@@ -4060,7 +4070,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               <div>
                 <Label className="text-xs">{t("field.resolution")}</Label>
                 <Select
-                  value={(data.resolution as string) || opts[0].value}
+                  value={runSize ?? opts[0].value}
                   onValueChange={(v) => onUpdate({ resolution: v })}
                 >
                   <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4093,8 +4103,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               <input
                 type="checkbox"
                 id="gv-generateAudio"
-                checked={data.generateAudio !== false}
-                onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+                checked={videoSoundOn(data.provider, data)}
+                onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
                 {...soundSwitch}
                 className="rounded border-muted-foreground/40"
               />
@@ -4127,13 +4137,18 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <Select
             // An edit runs at its clip's own length (Auto), whatever the node
             // holds: the fixed select shows that, never the stored length.
-            value={String(clipKept?.duration ?? (allowedDurations.includes(data.duration as number) ? data.duration : uiDurationFill(currentProvider) ?? allowedDurations[0]))}
-            onValueChange={(v) => onUpdate({ duration: parseInt(v, 10) })}
+            value={String(clipKept?.duration ?? runLength ?? allowedDurations[0])}
+            // With what a long LTX 2.3 Fast clip needs: at 4k a stored 14 s
+            // shows as 10 s, and choosing 14 s again must still give 14 s.
+            onValueChange={(v) => {
+              const duration = parseInt(v, 10)
+              onUpdate({ duration, ...ltxLongClipSettings(currentProvider, data, duration) })
+            }}
             disabled={(isGeminiOmni && connectedRefVideos.length > 0) || taskTypeLock === "edit"}
           >
             <SelectTrigger aria-label={t("field.durationSeconds")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {withShownDuration(allowedDurations, clipKept?.duration).map((d) => (
+              {withShownDuration(allowedDurations, clipKept?.duration ?? runLength).map((d) => (
                 <LockableSelectItem key={d} value={String(d)} locked={freeDurLock(String(d))}>{isAutoVideoDuration(d) ? t("vidcfg.durationAuto") : t("vidcfg.nSeconds", { n: d })}</LockableSelectItem>
               ))}
             </SelectContent>
@@ -4278,8 +4293,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <input
             type="checkbox"
             id="gv-klingSound"
-            checked={(data as Record<string, unknown>).kling3Sound !== false}
-            onChange={(e) => onUpdate({ kling3Sound: e.target.checked })}
+            checked={kling26SoundOn(data)}
+            onChange={(e) => onUpdate(klingSoundPatch(e.target.checked))}
             className="rounded border-muted-foreground/40"
           />
           <label htmlFor="gv-klingSound" className="text-xs">{t("vidcfg.enableSound")}</label>
@@ -4313,7 +4328,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <div>
             <Label className="text-xs">{t("field.quality")}</Label>
             <Select
-              value={data.resolution || "720p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
             >
               <SelectTrigger aria-label={t("field.quality")}><SelectValue /></SelectTrigger>
@@ -4327,8 +4342,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <input
               type="checkbox"
               id="gv-kling3OmniAudio"
-              checked={data.generateAudio !== false}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -4342,13 +4357,15 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
             >
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <LockableSelectItem value="480p" locked={freeResLock("480p")}>480p</LockableSelectItem>
                 <LockableSelectItem value="720p" locked={freeResLock("720p")}>720p</LockableSelectItem>
+                {/* A saved size a run from text renders though the menu does not offer it (1080p): named, so the control is never blank. */}
+                {runSize !== undefined && runSize !== "480p" && runSize !== "720p" && <SelectItem value={runSize}>{runSize}</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -4390,7 +4407,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
               disabled={isSeedanceDraftOn(currentProvider, data.draft)}
             >
@@ -4420,8 +4437,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <input
               type="checkbox"
               id="gv-seedance2Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -4444,15 +4461,15 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       {isMinimaxH3 && (
         <>
           {/* Two-rate resolution lever (2K default / 768P cheaper) — options
-              are catalog-driven; the fail-safe effect snaps stale values to
-              opts[0] ("2K"). */}
+              are catalog-driven; the fail-safe effect moves a stale value to the
+              one the run renders for it. */}
           {(() => {
             const opts = getVideoResolutionOptions(currentProvider)
             return opts && opts.length > 0 ? (
               <div>
                 <Label className="text-xs">{t("field.resolution")}</Label>
                 <Select
-                  value={(data.resolution as string) || opts[0].value}
+                  value={runSize ?? opts[0].value}
                   onValueChange={(v) => onUpdate({ resolution: v })}
                 >
                   <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4504,7 +4521,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             return opts && opts.length > 0 ? (
               <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
                 <Select
-                  value={(data.resolution as string) || "720p"}
+                  value={runSize ?? "720p"}
                   onValueChange={(v) => onUpdate({ resolution: v })}
                 >
                   <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4555,8 +4572,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <input
               type="checkbox"
               id="gv-wan3Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -4577,7 +4594,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             return opts && opts.length > 0 ? (
               <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
                 <Select
-                  value={(data.resolution as string) || uiResolutionFill(currentProvider) || opts[0].value}
+                  value={runSize ?? opts[0].value}
                   onValueChange={(v) => onUpdate({ resolution: v })}
                 >
                   <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4604,8 +4621,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <input
               type="checkbox"
               id="gv-viduQ4Audio"
-              checked={data.generateAudio ?? true}
-              onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              checked={videoSoundOn(currentProvider, data)}
+              onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
               {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
@@ -4626,7 +4643,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             return opts && opts.length > 0 ? (
               <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
                 <Select
-                  value={(data.resolution as string) || uiResolutionFill(currentProvider) || opts[0].value}
+                  value={runSize ?? opts[0].value}
                   onValueChange={(v) => onUpdate({ resolution: v })}
                 >
                   <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4759,26 +4776,22 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         />
       )}
 
-      {(currentProvider === "wan-i2v" || currentProvider === "wan-turbo") && (
+      {/* The size of every model that has more than one and no block of its own
+          that shows it: Wan 2.6, 2.2 Turbo and 2.7, HappyHorse, Runway, LTX 2.3
+          and Grok Imagine Video 1.5 (its 1080p only while a start frame alone is
+          wired, as the run strip). */}
+      {plainSizeOptions.length > 1 && (
         <div>
           <Label className="text-xs">{t("field.resolution")}</Label>
           <Select
-            value={data.resolution || (currentProvider === "wan-turbo" ? "480p" : "720p")}
+            value={runSize}
             onValueChange={(v) => onUpdate({ resolution: v })}
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {currentProvider === "wan-turbo" ? (
-                <>
-                  <LockableSelectItem value="480p" locked={freeResLock("480p")}>480p</LockableSelectItem>
-                  <LockableSelectItem value="720p" locked={freeResLock("720p")}>720p</LockableSelectItem>
-                </>
-              ) : (
-                <>
-                  <LockableSelectItem value="720p" locked={freeResLock("720p")}>720p</LockableSelectItem>
-                  <LockableSelectItem value="1080p" locked={freeResLock("1080p")}>1080p</LockableSelectItem>
-                </>
-              )}
+              {plainSizeOptions.map((o) => (
+                <LockableSelectItem key={o.value} value={o.value} locked={freeResLock(o.value)}>{localizeOption(o.label)}</LockableSelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -4788,7 +4801,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         <div>
           <Label className="text-xs">{t("field.resolution")}</Label>
           <Select
-            value={data.resolution || (currentProvider === "hailuo-standard" ? "512P" : "768P")}
+            value={runSize}
             onValueChange={(v) => {
               const updates: Record<string, unknown> = { resolution: v }
               // 1080P only supports 6s — snap duration if needed
@@ -4802,7 +4815,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             <SelectContent>
               {currentProvider === "hailuo-standard" ? (
                 <>
-                  <SelectItem value="512P">512P</SelectItem>
+                  {/* From a picture only: from text it always renders 768P. */}
+                  {offersVideoSize(currentProvider, runStart, "512P") && <SelectItem value="512P">512P</SelectItem>}
                   <SelectItem value="768P">768P</SelectItem>
                 </>
               ) : (
@@ -4821,7 +4835,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           <div>
             <Label className="text-xs">{t("field.resolution")}</Label>
             <Select
-              value={data.resolution || "480p"}
+              value={runSize}
               onValueChange={(v) => onUpdate({ resolution: v })}
             >
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4859,7 +4873,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         <div>
           <Label className="text-xs">{t("field.resolution")}</Label>
           <Select
-            value={data.resolution || "720p"}
+            value={runSize}
             onValueChange={(v) => onUpdate({ resolution: v })}
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -4879,7 +4893,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             </div>
           )}
           <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-            <Select value={(data.resolution as string) || "720p"} onValueChange={(v) => onUpdate({ resolution: v })}>
+            <Select value={runSize ?? "720p"} onValueChange={(v) => onUpdate({ resolution: v })}>
               <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {(getVideoResolutionOptions(currentProvider) ?? []).map((o) => (
@@ -5052,15 +5066,14 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
   }, [data.provider]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fail-safe (Provider Enum Sync step 12b / CLAUDE.md pitfall 5): mini/fast
-  // have no 1080p/4k — snap a stale resolution to the new provider's first
-  // valid option, mirroring GenerateVideoConfig's / ImageToVideoConfig's snap
-  // effect above (same VIDEO_RESOLUTION_OPTIONS source, so it can't drift).
-  // A value the model's catalog lists is kept even when the Pro menu does not
-  // offer it (it runs as the tier the select shows).
+  // have no 1080p/4k — a size the model does not list moves to the one its run
+  // renders it at, the one the select shows. A value the model's catalog lists
+  // is kept even when the Pro menu does not offer it (it runs as the tier the
+  // select shows).
   useEffect(() => {
     const opts = gvpVideoResolutionOptions(currentProvider)
     if (opts && data.resolution && !gvpKeepsResolution(currentProvider, data.resolution)) {
-      onUpdate({ resolution: opts[0]?.value })
+      onUpdate({ resolution: gvpShownResolution(currentProvider, data.resolution) ?? opts[0]?.value })
     }
   }, [currentProvider]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -5242,7 +5255,8 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
         <div>
           <Label className="text-xs">{t("field.resolution")}</Label>
           <Select
-            value={gvpShownResolution(currentProvider, data.resolution) ?? resolutionOptions[0].value}
+            // A node that stores none runs at 720p, or at the size its model renders for it.
+            value={gvpShownResolution(currentProvider, data.resolution || "720p") ?? resolutionOptions[0].value}
             onValueChange={(v) => onUpdate({ resolution: v })}
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
@@ -6216,7 +6230,14 @@ export function SpeechToVideoConfig({ data, onUpdate, sources, fieldMappings, on
     // wan-s2v ∈ NATIVE_NEGATIVE_VIDEO_PROVIDERS) → routing is "native", no Avoid.
     videoProvider: "wan-s2v",
   })
-  useEffect(() => { prefetchModelCredits(["speech-to-video", "speech-to-video:580p", "speech-to-video:720p"]) }, [])
+  // The clip the node runs: its size, frames, frame rate and steps as the run
+  // sends them and the price reads them, so a saved one outside the model's
+  // range shows as the one it renders.
+  const clip = speechToVideoRun({ resolution: data.resolution, numFrames: data.numFrames, fps: data.fps, inferenceSteps: data.inferenceSteps })
+  // Each resolution at the length the node's frames and frame rate make.
+  const resolutionCreditIds = SPEECH_TO_VIDEO_RESOLUTIONS.map((resolution) => speechToVideoRun({ resolution, numFrames: data.numFrames, fps: data.fps }).creditId)
+  const resolutionCreditKey = resolutionCreditIds.join(",")
+  useEffect(() => { prefetchModelCredits(resolutionCreditKey.split(",")) }, [resolutionCreditKey])
   const [showAdvanced, setShowAdvanced] = useState(false)
   // Reference images for the PromptEditor `@`-autocomplete (wired character /
   // image producers), matching the i2v / t2v sibling panels.
@@ -6240,14 +6261,17 @@ export function SpeechToVideoConfig({ data, onUpdate, sources, fieldMappings, on
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs text-muted-foreground">{t("field.resolution")}</Label>
         <Select
-          value={data.resolution || "480p"}
+          value={clip.resolution}
           onValueChange={(v) => onUpdate({ resolution: v as "480p" | "580p" | "720p" })}
         >
-          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="480p">{t("vidcfg.resWithCredits", { res: "480p", credits: creditUnits(getCachedCredits("speech-to-video") ?? 4) })}</SelectItem>
-            <SelectItem value="580p">{t("vidcfg.resWithCredits", { res: "580p", credits: creditUnits(getCachedCredits("speech-to-video:580p") ?? 6) })}</SelectItem>
-            <SelectItem value="720p">{t("vidcfg.resWithCredits", { res: "720p", credits: creditUnits(getCachedCredits("speech-to-video:720p") ?? 8) })}</SelectItem>
+            {SPEECH_TO_VIDEO_RESOLUTIONS.map((res, i) => {
+              const credits = getCachedCredits(resolutionCreditIds[i]!)
+              return (
+                <SelectItem key={res} value={res}>{credits != null ? t("vidcfg.resWithCredits", { res, credits: creditUnits(credits) }) : res}</SelectItem>
+              )
+            })}
           </SelectContent>
         </Select>
       </div>
@@ -6354,73 +6378,82 @@ export function SpeechToVideoConfig({ data, onUpdate, sources, fieldMappings, on
         <div className="flex flex-col gap-3 border-t pt-3 border-muted-foreground/10">
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("field.seedOptional")}</Label>
-            <Input
-              type="number"
-              value={data.seed ?? ""}
-              onChange={(e) => onUpdate({ seed: e.target.value ? Number(e.target.value) : undefined })}
+            <ClampedNumberInput
+              value={data.seed}
+              onCommit={(n) => onUpdate({ seed: n })}
+              allowEmpty
               placeholder={t("vidcfg.phRandom")}
+              aria-label={t("field.seedOptional")}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("vidcfg.numFrames")}</Label>
-            <Input
-              type="number"
-              value={data.numFrames ?? ""}
-              onChange={(e) => onUpdate({ numFrames: e.target.value ? Number(e.target.value) : undefined })}
+            {/* The model renders whole steps of frames: the number kept is the one it renders. */}
+            <ClampedNumberInput
+              value={data.numFrames == null ? undefined : clip.numFrames}
+              onCommit={(n) => onUpdate({ numFrames: n })}
+              allowEmpty
               placeholder={t("vidcfg.phDefault")}
-              min={16}
-              max={81}
+              min={SPEECH_TO_VIDEO_FRAMES.min}
+              max={SPEECH_TO_VIDEO_FRAMES.max}
+              step={SPEECH_TO_VIDEO_FRAMES.step}
+              snapToStep
+              aria-label={t("vidcfg.numFrames")}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("vidcfg.fps824")}</Label>
-            <Input
-              type="number"
-              value={data.fps ?? ""}
-              onChange={(e) => onUpdate({ fps: e.target.value ? Number(e.target.value) : undefined })}
+            <ClampedNumberInput
+              value={data.fps == null ? undefined : clip.fps}
+              onCommit={(n) => onUpdate({ fps: n })}
+              allowEmpty
               placeholder={t("vidcfg.phDefault")}
-              min={8}
-              max={24}
+              min={SPEECH_TO_VIDEO_FPS.min}
+              max={SPEECH_TO_VIDEO_FPS.max}
+              aria-label={t("vidcfg.fps824")}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("vidcfg.inferenceSteps150")}</Label>
-            <Input
-              type="number"
-              value={data.inferenceSteps ?? ""}
-              onChange={(e) => onUpdate({ inferenceSteps: e.target.value ? Number(e.target.value) : undefined })}
+            <ClampedNumberInput
+              value={clip.inferenceSteps}
+              onCommit={(n) => onUpdate({ inferenceSteps: n })}
+              allowEmpty
               placeholder={t("vidcfg.phDefault")}
-              min={1}
-              max={50}
+              min={SPEECH_TO_VIDEO_STEPS.min}
+              max={SPEECH_TO_VIDEO_STEPS.max}
+              aria-label={t("vidcfg.inferenceSteps150")}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("vidcfg.guidanceScale020")}</Label>
-            <Input
-              type="number"
-              step="0.1"
-              value={data.guidanceScale ?? ""}
-              onChange={(e) => onUpdate({ guidanceScale: e.target.value ? Number(e.target.value) : undefined })}
+            <ClampedNumberInput
+              step={0.1}
+              value={data.guidanceScale}
+              onCommit={(n) => onUpdate({ guidanceScale: n })}
+              allowEmpty
               placeholder={t("vidcfg.phDefault")}
               min={0}
               max={20}
+              aria-label={t("vidcfg.guidanceScale020")}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">{t("vidcfg.shift020")}</Label>
-            <Input
-              type="number"
-              step="0.1"
-              value={data.shift ?? ""}
-              onChange={(e) => onUpdate({ shift: e.target.value ? Number(e.target.value) : undefined })}
+            <ClampedNumberInput
+              step={0.1}
+              value={data.shift}
+              onCommit={(n) => onUpdate({ shift: n })}
+              allowEmpty
               placeholder={t("vidcfg.phDefault")}
               min={0}
               max={20}
+              aria-label={t("vidcfg.shift020")}
             />
           </div>
         </div>

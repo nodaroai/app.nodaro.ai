@@ -1378,6 +1378,7 @@
         "backend/src/providers/kie/seedance-cost.ts",
         "backend/src/providers/kie/seedance-draft.ts",
         "backend/src/providers/kie/seedance-edit-mode.ts",
+        "backend/src/providers/kie/seedance-v1.ts",
         "backend/src/providers/kie/suno-add-track.ts",
         "backend/src/providers/kie/suno-client.ts",
         "backend/src/providers/kie/suno-mashup.ts",

@@ -36,6 +36,8 @@ import {
   isWan27VideoProvider,
   normalizeWan27VideoResolution,
   kling3PricedResolution,
+  isSeedanceV1Provider,
+  seedanceV1RenderResolution,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
   isMuseVideo2Provider,
@@ -800,7 +802,11 @@ export function buildVideoCreditModelIdentifier(
     // asked: priced through the same function its runner sends from.
     const requested = isKling3Provider(effectiveProvider)
       ? kling3PricedResolution(mode, resolution)
-      : wireNormalizedResolution(effectiveProvider, resolution)
+      // Seedance v1's default depends on its way of running (text or image):
+      // the same function its runner sends from.
+      : isSeedanceV1Provider(effectiveProvider)
+        ? seedanceV1RenderResolution(effectiveProvider, nodeType, resolution)
+        : wireNormalizedResolution(effectiveProvider, resolution)
     const res = requested && resTiers.includes(requested) ? requested : fallback
     identifier += `:${res}`
     // A reference VIDEO bills at its own per-second rate (Kling 4.0).

@@ -2886,6 +2886,10 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   // without native audio (the `:audio` rows, AUDIO_ADDON_PROVIDERS).
   "pixverse-v6-max",
   "pixverse-v7",
+  // Seedance v1 (Lite / Pro / Pro Fast) — 5 or 10 s at each resolution.
+  "bytedance-lite",
+  "bytedance-pro",
+  "bytedance-pro-fast",
 ])
 
 /**
@@ -3228,6 +3232,46 @@ export function kling3RenderMode(mode: unknown, resolution: unknown): Kling3Mode
 export function kling3PricedResolution(mode: unknown, resolution: unknown): "720p" | "1080p" | "4k" {
   const m = kling3RenderMode(mode, resolution)
   return m === "std" ? "720p" : m === "4K" ? "4k" : "1080p"
+}
+
+/** Seedance v1 on KIE: Lite and Pro (text or image to video) and Pro Fast (image to video only). */
+export const SEEDANCE_V1_PROVIDERS = ["bytedance-lite", "bytedance-pro", "bytedance-pro-fast"] as const
+export type SeedanceV1Provider = (typeof SEEDANCE_V1_PROVIDERS)[number]
+export type SeedanceV1Resolution = "480p" | "720p" | "1080p"
+
+/** Whether a provider id is one of {@link SEEDANCE_V1_PROVIDERS}. */
+export function isSeedanceV1Provider(provider: string | undefined): provider is SeedanceV1Provider {
+  return (SEEDANCE_V1_PROVIDERS as readonly (string | undefined)[]).includes(provider)
+}
+
+/**
+ * The resolution a Seedance v1 run renders at: the one it names (any case) when
+ * the model has it, else the default of its way of running — Lite and Pro
+ * render 480p from an image and 720p from text; Pro Fast renders 720p. The
+ * runner sends what this returns and the credit identifier bills it, so the
+ * price is always the price of the clip that is made.
+ */
+export function seedanceV1RenderResolution(
+  provider: SeedanceV1Provider,
+  nodeType: "image-to-video" | "text-to-video" | undefined,
+  resolution: unknown,
+): SeedanceV1Resolution {
+  const asked = typeof resolution === "string" ? resolution.trim().toLowerCase() : ""
+  const proFast = provider === "bytedance-pro-fast"
+  if (asked === "1080p" || asked === "720p") return asked
+  if (asked === "480p" && !proFast) return asked
+  return proFast || nodeType === "text-to-video" ? "720p" : "480p"
+}
+
+/**
+ * The way of running a Generate Video node is quoted in. Its run goes from an
+ * image when a start or end frame is wired, else from text. Only Seedance v1's
+ * price depends on that (its default resolution differs), so every other model
+ * keeps the image-to-video quote; wiring that is not known is quoted as text,
+ * the dearer of the two.
+ */
+export function generateVideoQuoteNodeType(provider: string, frameWired: boolean | undefined): "image-to-video" | "text-to-video" {
+  return isSeedanceV1Provider(provider) && frameWired !== true ? "text-to-video" : "image-to-video"
 }
 
 /** Most in-between frames Kling 4.0 Keyframes takes (`keyframe_urls`). */
@@ -4709,6 +4753,11 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // 1080p at the wire. Fast has no 1440p row past 10 s (`longClipLimit`).
   "ltx-2.5-fast": ["720p", "1080p", "1440p"],
   "ltx-2.5-pro": ["720p", "1080p"],
+  // Seedance v1 — read through seedanceV1RenderResolution, which always names
+  // one of the model's tiers, so no default tier is read here.
+  "bytedance-lite": ["480p", "720p", "1080p"],
+  "bytedance-pro": ["480p", "720p", "1080p"],
+  "bytedance-pro-fast": ["720p", "1080p"],
 }
 
 /**
@@ -5673,6 +5722,10 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   // LTX 2.5 — per-second at each resolution (frame rate does not change it).
   "ltx-2.5-fast": "duration+resolution",
   "ltx-2.5-pro": "duration+resolution",
+  // Seedance v1 — 5 or 10 s at each resolution, the same from text and from an image.
+  "bytedance-lite": "duration+resolution",
+  "bytedance-pro": "duration+resolution",
+  "bytedance-pro-fast": "duration+resolution",
 }
 
 /**
@@ -6433,6 +6486,18 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   ],
   "hailuo-standard": [
     { maxSeconds: 6, suffix: "6s" },
+    { maxSeconds: 10, suffix: "10s" },
+  ],
+  "bytedance-lite": [
+    { maxSeconds: 5, suffix: "5s" },
+    { maxSeconds: 10, suffix: "10s" },
+  ],
+  "bytedance-pro": [
+    { maxSeconds: 5, suffix: "5s" },
+    { maxSeconds: 10, suffix: "10s" },
+  ],
+  "bytedance-pro-fast": [
+    { maxSeconds: 5, suffix: "5s" },
     { maxSeconds: 10, suffix: "10s" },
   ],
   "seedance-2": [

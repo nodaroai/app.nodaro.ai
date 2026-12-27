@@ -1407,6 +1407,27 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
   })
 })
 
+// Seedance v1 (Lite, Pro) renders 480p from an image and 720p from text when no
+// resolution is set, and is priced at the one it renders: the panel shows that one.
+describe("GenerateVideoConfig — Seedance v1's unset resolution follows the wiring", () => {
+  const shown = (provider: "bytedance-lite" | "bytedance-pro", ...handles: string[]) => {
+    const edges: WorkflowEdge[] = handles.map((targetHandle, i) => ({ id: `e${i}`, source: `s${i}`, target: "n1", targetHandle }))
+    const data = baseGenerateVideoData({ provider, resolution: undefined })
+    const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), data)} edges={edges} />)
+    // The resolution select: the one that offers 1080p.
+    const value = container.querySelector('option[value="1080p"]')!.closest("[data-value]")!.getAttribute("data-value")
+    unmount()
+    return value
+  }
+
+  it.each(["bytedance-lite", "bytedance-pro"] as const)("%s: 720p from text, 480p once a start or end frame is wired", (provider) => {
+    expect(shown(provider)).toBe("720p")
+    expect(shown(provider, "imageReferences")).toBe("720p")
+    expect(shown(provider, "startFrame")).toBe("480p")
+    expect(shown(provider, "endFrame")).toBe("480p")
+  })
+})
+
 // =============================================================================
 // Wan 3.0 + Gemini Omni Flash — render == billed defaults
 // =============================================================================

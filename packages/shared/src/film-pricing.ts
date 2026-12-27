@@ -62,8 +62,8 @@ export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
   "minimax": { credits: 18, clipSeconds: 6 }, // fixed ~6s
   "hailuo-standard": { credits: 8, clipSeconds: 6 }, // hailuo-standard:6s
   "wan-turbo": { credits: 13, clipSeconds: 5 }, // 5s 480p
-  "bytedance-lite": { credits: 6, clipSeconds: 5 },
-  "bytedance-pro": { credits: 18, clipSeconds: 5 },
+  "bytedance-lite": { credits: 6, clipSeconds: 5 }, // bytedance-lite:5s:720p
+  "bytedance-pro": { credits: 13, clipSeconds: 5 }, // bytedance-pro:5s:720p
 }
 
 /**

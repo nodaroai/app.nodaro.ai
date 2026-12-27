@@ -10,11 +10,11 @@ import {
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isDrivingAudioRun } from "@nodaro/shared/credits"
 import { countFrameEdges, countRefModalityEdges } from "@nodaro/shared/workflow"
-import { nodeReferenceRun } from "@nodaro/render-rules"
-import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
+import { generateVideoQuoteLane, nodeReferenceRun, offersVideoLength, offersVideoSize, videoRunLength, videoSizeChoice, videoSizeShown, type VideoRunStart } from "@nodaro/render-rules"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
 import { withPickedChoice } from "@/lib/retired-choices"
-import { getModel, isAutoVideoDuration, pictureOnlyAspectRatioAt, isSeedanceDraftCapable, normalizeModelInput, videoDurationsAt } from "@nodaro/shared/model-catalog"
+import { getModel, isAutoVideoDuration, pictureOnlyAspectRatioAt, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
@@ -27,6 +27,8 @@ import type { GenerateVideoNodeData } from "@/types/nodes"
 import { offersVideoResolution, wiredVideoFrames, wiredVideoSendsPicture } from "@/lib/video-start-frame-only"
 import { useSeedanceTaskTypeAsRun } from "@/hooks/use-seedance-task-type-as-run"
 import { seedanceClipKept } from "@/lib/seedance-task-type"
+import { KLING_3_PROVIDER } from "@nodaro/shared/models"
+import { kling3NodeRun } from "@/components/editor/config-panels/kling-settings"
 
 /**
  * Single source for the generate-video run-strip derivation: model / aspect /
@@ -50,9 +52,10 @@ export function generateVideoModelSwitchPatch(
   data: Record<string, unknown>,
   provider: string,
   limits: FreeVideoLimits | null = null,
+  start?: VideoRunStart,
 ): Record<string, unknown> {
   // The person's own switch: a saved value the new model is not offered right now moves to the nearest offered one.
-  return withPickedChoice(data, "provider", { provider, ...generateVideoProviderSnap(data, provider, limits, { switched: true }) })
+  return withPickedChoice(data, "provider", { provider, ...generateVideoProviderSnap(data, provider, limits, { switched: true, start }) })
 }
 
 export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNodeData) {
@@ -109,12 +112,18 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // stored values, which the run moves (and keeps on the node).
   const clipKept = seedanceClipKept(taskTypeAsRun)
   const keptReason = clipKept ? tx(clipKept.taskType === "edit" ? "vidcfg.seedanceTaskTypeEditLocked" : "vidcfg.seedanceTaskTypeExtendLocked") : undefined
+  // A Kling 3.0 multi-shot run is as long as its shots, whatever length the
+  // node holds: shown, fixed, as the config panel does.
+  const shotsClip = currentProvider === KLING_3_PROVIDER ? kling3NodeRun(data).clip : undefined
+  const shotsSec = shotsClip?.fromShots ? shotsClip.durationSec : undefined
+  const fixedSec = clipKept?.duration ?? shotsSec
   const fixedFields = useMemo(() => {
     const fixed = new Map<string, string>()
     if (keptReason !== undefined) fixed.set("aspectRatio", keptReason)
     if (keptReason !== undefined && clipKept?.duration !== undefined) fixed.set("duration", keptReason)
+    if (shotsSec !== undefined) fixed.set("duration", tx("cfgext.kling3DurationFromShots", { n: shotsSec }))
     return fixed
-  }, [keptReason, clipKept?.duration])
+  }, [keptReason, clipKept?.duration, shotsSec])
   const pictureRatios = useMemo(
     () => getAspectRatiosForVideoModel(currentProvider).filter((o) => pictureOnlyAspectRatioAt(currentProvider, o.value, sendsPicture) === o.value),
     [currentProvider, sendsPicture],
@@ -132,24 +141,28 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `availability` is the version the filter reads through
     [freeVideoLimits, availability, audioRefCount],
   )
-  // A model whose long clips render only at some resolutions and frame rates
-  // (catalog `longClipLimit`, LTX 2.5 Fast) offers only the lengths its
-  // resolution and frame rate allow — the rule the run is priced and sent by.
+  // What the run starts from: some models render, and are priced at, another
+  // size from text than from an image, for a size the node names or none.
+  const runStart = useWorkflowStore((s) => videoRunStart(nodeId, s.nodes, s.edges))
+  // The size the run renders and is charged for, by the run's own rule
+  // (`videoSizeShown`): never the first option for a size the model does not
+  // list, and Kling 3.0's by its quality, which its run reads first.
+  const runSize = videoSizeShown(currentProvider, runStart, data)
+  const runLane = generateVideoQuoteLane(currentProvider, runStart)
+  // Only the lengths the run renders at the node's resolution and frame rate
+  // (LTX 2.5 Fast: 10 s at most at 1440p) — the rule the run is priced and sent by.
   const durationOptions = useMemo(() => {
     if (drivingAudio) return []
-    const offered = getModel(currentProvider)?.longClipLimit
-      ? videoDurationsAt(currentProvider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(currentProvider), fps: data.fps })
-      : undefined
-    const lengths = getDurationsForVideoModel(currentProvider).filter((o) => !offered || offered.includes(o.value))
+    const lengths = getDurationsForVideoModel(currentProvider).filter((o) => offersVideoLength(currentProvider, runLane, { resolution: runSize, fps: data.fps }, o.value))
     const listed = offeredRouteOptions("generate-video", routeData, "duration", lengths, data.duration)
       .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoDuration(freeVideoLimits, currentProvider, o.value, referenceRun) }))
     // An edit's own length (Auto) where the menu lists none (Seedance 2.6
-    // Flash takes Auto on an edit alone): added so the fixed lever names it.
-    const kept = clipKept?.duration
-    if (kept === undefined || listed.some((o) => o.value === kept)) return listed
-    return [...listed, { value: kept, label: isAutoVideoDuration(kept) ? tx("vidcfg.durationAuto") : `${kept}s`, locked: null }]
+    // Flash takes Auto on an edit alone), and a multi-shot length it does not
+    // list: added so the fixed lever names it.
+    if (fixedSec === undefined || listed.some((o) => o.value === fixedSec)) return listed
+    return [...listed, { value: fixedSec, label: isAutoVideoDuration(fixedSec) ? tx("vidcfg.durationAuto") : `${fixedSec}s`, locked: null }]
     // `availability`: the version the hidden choices are read through.
-  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability, clipKept?.duration, referenceRun])
+  }, [currentProvider, freeVideoLimits, runSize, runLane, data.duration, data.fps, drivingAudio, routeData, availability, fixedSec, referenceRun])
   // What is wired beside the start frame (primitives, so the strip re-renders
   // only when they change): a tier that takes a start frame only (Grok Imagine
   // Video 1.5 at 1080p) is offered only while nothing else would be sent.
@@ -159,17 +172,19 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // offers just that — the same rule as the generic strip and the panel. A
   // start-frame-only tier is left out while other frames are wired, unless it
   // is the node's saved value: that stays, never snapped, and the panel's note
-  // and the Run say why such a run is refused.
+  // and the Run say why such a run is refused. A size the run does not render
+  // from where it starts (Hailuo 02 Standard's 512P, from text) is left out.
   const resolutionOptions = useMemo(() => {
     const opts = VIDEO_RESOLUTION_OPTIONS[currentProvider]
     if (!opts) return undefined
     const frames = { hasEndFrame, inBetweenFrameCount }
     const nodeSettings = { resolution: data.resolution, duration: data.duration }
-    const sizes = draftLockedResolutions(currentProvider, data.draft, opts).filter((o) => offersVideoResolution(currentProvider, o.value, nodeSettings, frames))
+    const sizes = draftLockedResolutions(currentProvider, data.draft, opts)
+      .filter((o) => offersVideoSize(currentProvider, runStart, o.value) && offersVideoResolution(currentProvider, o.value, nodeSettings, frames))
     return offeredRouteOptions("generate-video", routeData, "resolution", sizes, data.resolution)
       .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoResolution(freeVideoLimits, currentProvider, o.value) }))
     // `availability`: the version the hidden choices are read through.
-  }, [currentProvider, data.draft, data.resolution, data.duration, hasEndFrame, inBetweenFrameCount, freeVideoLimits, routeData, availability])
+  }, [currentProvider, data.draft, data.resolution, data.duration, runStart, hasEndFrame, inBetweenFrameCount, freeVideoLimits, routeData, availability])
   // The registry's Draft lever (one definition for every strip); null when the
   // model cannot draft.
   const draftControl = useMemo(
@@ -188,33 +203,18 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // string at the read boundary; the dropdowns + payload builders all
   // expect strings.
   const currentAspect: string = clipKept?.aspectRatio ?? pictureOnlyAspectRatioAt(currentProvider, (typeof data.aspectRatio === "string" ? data.aspectRatio : undefined) ?? aspectOptions[0]?.value ?? "", sendsPicture)
-  // An UNSET duration/resolution must display the value the node actually
-  // renders and bills, which is `durations[0]` / `resolutions[0]` only for the
-  // families whose credit-identifier fallback happens to be the first tier.
-  // Wan 3.0 is the counter-example this launch introduced: it renders and bills
-  // 5s @ 720p while its ascending ladders start at 2s / 480p, so a bare index-0
-  // read showed "480p" on a node the badge priced (and `runWan3` rendered) at
-  // 720p. `uiResolutionFill` / `uiDurationFill` are the SAME shared helpers the
-  // DAG payload builder and the config-panel fail-safe use, so the strip, the
-  // panel, the credit badge and the wire cannot drift apart.
+  // The length and the size shown are the ones the run renders and is charged
+  // for, for whatever the node stores: a value the model lists as it is, one it
+  // does not list (an import, a switch made elsewhere) as the one it renders
+  // instead, none as the model's own default. Read by the run's own rules
+  // (`videoRunLength`, `videoSizeShown`), so the strip, the panel, the price and
+  // the request cannot drift apart. A size or length the menu has no row for
+  // (Kling 3.0's 4K) is named as it is.
   const currentDuration: number | undefined =
-    clipKept?.duration ??
-    (typeof data.duration === "number" ? data.duration : undefined) ??
-    uiDurationFill(currentProvider) ??
-    durationOptions[0]?.value
-  // A stored value the model lacks (a switch made while the panel was closed,
-  // an import) displays as what the model renders instead — the server's own
-  // `normalizeModelInput` coercion.
-  const storedResolution = typeof data.resolution === "string" ? data.resolution : undefined
-  const renderedResolution =
-    storedResolution !== undefined && resolutionOptions && !resolutionOptions.some((o) => o.value === storedResolution)
-      ? normalizeModelInput(currentProvider, { resolution: storedResolution }).resolution
-      : storedResolution
-  const currentResolution: string =
-    renderedResolution ??
-    (resolutionOptions ? uiResolutionFill(currentProvider) : undefined) ??
-    resolutionOptions?.[0]?.value ??
-    ""
+    fixedSec ??
+    videoRunLength(data.provider, runLane, data) ??
+    (typeof data.duration === "number" ? data.duration : undefined)
+  const currentResolution: string = (resolutionOptions ? runSize : undefined) ?? (typeof data.resolution === "string" ? data.resolution : "")
 
   // Short labels for the pill — strips the parenthetical descriptor that
   // option labels often carry ("1080p (High)" → "1080p", "16:9 (Landscape)" →
@@ -235,7 +235,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
 
   const handleModelChange = (value: string) => {
     if (lockedVideoModel(freeVideoLimits, value, isDrivingAudioRun(value, audioRefCount) ? { audioDriven: true } : undefined)) return
-    updateNodeData(nodeId, generateVideoModelSwitchPatch(data as Record<string, unknown>, value, freeVideoLimits))
+    updateNodeData(nodeId, generateVideoModelSwitchPatch(data as Record<string, unknown>, value, freeVideoLimits, runStart))
   }
   const handleAspectChange = (value: string) => {
     updateNodeData(nodeId, { aspectRatio: value })
@@ -255,7 +255,7 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     // HDR turns off at a size it does not render (HappyWan Prime below 4K, Kling 4.0 at
     // 720p): the size picked is kept, never a pair the run refuses (decided 2026-12-19).
     const hdrOff = staleVideoHdrPatch(currentProvider, { dynamicRange: data.dynamicRange, resolution: value }) ?? {}
-    updateNodeData(nodeId, { resolution: value, ...lengthSnap, ...hdrOff })
+    updateNodeData(nodeId, { ...videoSizeChoice(currentProvider, value), ...lengthSnap, ...hdrOff })
   }
 
   return {

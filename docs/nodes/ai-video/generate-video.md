@@ -88,7 +88,7 @@ Generate Video covers the union of the legacy image-to-video and text-to-video c
 | Seedance 2.6 | `seedance-2-6` (Seedance 2.6), `seedance-2-6-flash` (Seedance 2.6 Flash) | T2V, I2V (first frame, first and last frame), reference | Served only through the alternate route, so listed only where it serves them (see [Seedance 2.6 and Seedance 2.6 Flash](#seedance-26-and-seedance-26-flash)). **4–30s, any whole second** (default 8), no Auto; `seedance-2-6`: **720p (default) / 1080p / 4K**, up to 30 image / 10 video / 10 audio references; `seedance-2-6-flash`: **720p (default) / 1080p**, up to 10 image / 5 video / 5 audio references; native audio; no draft, MOV or seed |
 | MiniMax H3 | `minimax-h3` | T2V, I2V (first/last frame), reference | 4–15s (any second, default 6); resolution **2K (default) / 768P** (768P is the cheaper per-second rate); aspect 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 + **adaptive** (default; pure T2V requires a concrete ratio and renders 16:9 when left on adaptive). Up to 9 image + 3 video + 3 audio refs; audio always on |
 | Hailuo | `hailuo-2.3-pro`, `hailuo-2.3`, `hailuo-standard` | T2V (`hailuo-standard`), I2V | 6 / 10s |
-| Bytedance | `bytedance-lite`, `bytedance-pro`, `bytedance-pro-fast` | T2V (lite, pro), I2V | 5 / 10s |
+| Bytedance | `bytedance-lite`, `bytedance-pro`, `bytedance-pro-fast` | T2V (lite, pro), I2V | 5 / 10s; 480p / 720p / 1080p (`bytedance-pro-fast`: 720p / 1080p); priced by length and resolution (see [Seedance v1](#seedance-v1)) |
 | MiniMax | `minimax` | T2V, I2V | Fixed 5s, end-frame supported |
 | Grok Imagine 1 | `grok-i2v` (one picker row; remaps to `grok` for T2V) | T2V + I2V — mode auto-selected by image presence | 6 / 10s; resolution + mode (fun/normal/spicy) |
 | Grok Imagine 1.5 | `grok-imagine-video-1.5` | I2V (input image required): start / in-between / end frames, seamless loop | 1–15s (default 8); **480p (default) / 720p / 1080p** — any other value renders and bills 480p; 1080p takes a start frame only; an exact start frame and end frame, the same image as both for a seamless loop, and up to 4 in-between frames (see [Grok Imagine 1.5 frames](#grok-imagine-15-frames)); no seed; per-second pricing; offered in the T2V picker too but returns "requires an input image" without one |
@@ -765,6 +765,31 @@ If neither has the identifier, the route returns HTTP 503 `price_not_configured`
 
 **Audio default (`sound` omitted).** When the request doesn't set `sound`, the `:audio` composite follows the model's own default: `kling-3.0` generates audio by default, so an intent-less request is billed at the `:audio` rate (pass `sound: false` for the cheaper silent tier); `kling` (2.6) defaults to silent; `pixverse-v6-max` generates audio by default too, and is billed at its `:audio` rate unless the request sends `sound: false` (or, with no `sound`, `generateAudio: false`). Explicit `sound: true` / `false` always wins.
 
+### Seedance v1
+
+Bytedance Lite, Pro and Pro Fast are charged per clip, by its length and its
+resolution: `<model>:<5|10>s:<480p|720p|1080p>`. A clip costs the same from text
+and from an image.
+
+| Model | 480p, 5 s | 480p, 10 s | 720p, 5 s | 720p, 10 s | 1080p, 5 s | 1080p, 10 s |
+|---|---|---|---|---|---|---|
+| `bytedance-lite` | 33<!-- credits: bytedance-lite:5s:480p --> | 55<!-- credits: bytedance-lite:10s:480p --> | 66<!-- credits: bytedance-lite:5s:720p --> | 132<!-- credits: bytedance-lite:10s:720p --> | 143<!-- credits: bytedance-lite:5s:1080p --> | 275<!-- credits: bytedance-lite:10s:1080p --> |
+| `bytedance-pro` | 66<!-- credits: bytedance-pro:5s:480p --> | 132<!-- credits: bytedance-pro:10s:480p --> | 143<!-- credits: bytedance-pro:5s:720p --> | 286<!-- credits: bytedance-pro:10s:720p --> | 330<!-- credits: bytedance-pro:5s:1080p --> | 649<!-- credits: bytedance-pro:10s:1080p --> |
+| `bytedance-pro-fast` | — | — | 66<!-- credits: bytedance-pro-fast:5s:720p --> | 121<!-- credits: bytedance-pro-fast:10s:720p --> | 132<!-- credits: bytedance-pro-fast:5s:1080p --> | 264<!-- credits: bytedance-pro-fast:10s:1080p --> |
+
+- **No resolution set.** Lite and Pro render 480p from an image (a start or end
+  frame) and 720p from text; Pro Fast renders 720p. The run is charged for the
+  resolution it renders, and the node's Resolution menu shows that one. So an
+  untouched 5 s Pro clip is 66<!-- credits: bytedance-pro:5s:480p --> credits with a start frame wired and
+  143<!-- credits: bytedance-pro:5s:720p --> from text.
+- **No 480p on Pro Fast.** A request that asks for it renders 720p and is charged
+  for 720p.
+- **Every clip is 5 or 10 seconds.** With no duration set it is 5 s; any other
+  length runs, and is charged, at the nearer of the two (7 s as 5 s, 8 s as 10 s).
+- A bare id is priced as the model's default clip from an image: 5 s at 480p for
+  `bytedance-lite` (33<!-- credits: bytedance-lite -->) and `bytedance-pro` (66<!-- credits: bytedance-pro -->), 5 s at 720p for
+  `bytedance-pro-fast` (66<!-- credits: bytedance-pro-fast -->).
+
 ### Kling 3.0
 
 Kling 3.0 is charged per second of the clip (3–15 s), by its mode and its
@@ -791,6 +816,9 @@ reserves its output seconds at that same length.
 
 | Model | Default length | Charged as | Credits |
 |---|---|---|---|
+| `bytedance-lite` | 5s | `bytedance-lite:5s:720p` | 66<!-- credits: bytedance-lite:5s:720p --> |
+| `bytedance-pro` | 5s | `bytedance-pro:5s:720p` | 143<!-- credits: bytedance-pro:5s:720p --> |
+| `bytedance-pro-fast` | 5s | `bytedance-pro-fast:5s:720p` | 66<!-- credits: bytedance-pro-fast:5s:720p --> |
 | `seedance-2` | 8s | `seedance-2:8s:720p` | 902<!-- credits: seedance-2:8s:720p --> |
 | `seedance-2-fast` | 8s | `seedance-2-fast:8s:720p` | 726<!-- credits: seedance-2-fast:8s:720p --> |
 | `seedance-2-mini` | 8s | `seedance-2-mini:8s:720p` | 451<!-- credits: seedance-2-mini:8s:720p --> |
@@ -806,9 +834,9 @@ reserves its output seconds at that same length.
 | `ltx-2.5-pro` | 10s | `ltx-2.5-pro:10s:1080p` | 561<!-- credits: ltx-2.5-pro:10s:1080p --> |
 | `ltx-2.3-pro` | 6s | `ltx-2.3-pro:1080p:6s` | 264<!-- credits: ltx-2.3-pro:1080p:6s --> |
 
-(The Seedance rows are shown at 720p; an omitted resolution is a separate lever,
-described above.) A **duration the model does not offer** is charged as the
-nearest length it does:
+(The Seedance rows, `bytedance-*` included, are shown at 720p; an omitted
+resolution is a separate lever, described above.) A **duration the model does not
+offer** is charged as the nearest length it does:
 
 | Model | You set | Rendered and charged as | Credits |
 |---|---|---|---|
@@ -837,6 +865,14 @@ nearest length it does:
 | `minimax-h3` | 8s out | 2K (default) | reference | + 5s reference video | 1306<!-- credits: minimax-h3:8s@1.625 --> |
 | `minimax-h3` | 8s out | 768P | reference | + 5s reference video | 806<!-- credits: minimax-h3:8s:768p@1.625 --> |
 | `minimax-h3` | 6s | 2K (default) | reference | 8 input images (3 over the free 5) | 693<!-- credits: (minimax-h3:6s + 80) --> |
+| `bytedance-lite` | 5s | 480p (default from an image) | i2v | — | 33<!-- credits: bytedance-lite:5s:480p --> |
+| `bytedance-lite` | 5s | 720p (default from text) | t2v | — | 66<!-- credits: bytedance-lite:5s:720p --> |
+| `bytedance-lite` | 10s | 1080p | any | — | 275<!-- credits: bytedance-lite:10s:1080p --> |
+| `bytedance-pro` | 5s | 480p (default from an image) | i2v | — | 66<!-- credits: bytedance-pro:5s:480p --> |
+| `bytedance-pro` | 5s | 720p (default from text) | t2v | — | 143<!-- credits: bytedance-pro:5s:720p --> |
+| `bytedance-pro` | 10s | 1080p | any | — | 649<!-- credits: bytedance-pro:10s:1080p --> |
+| `bytedance-pro-fast` | 5s | 720p (default) | i2v | image required | 66<!-- credits: bytedance-pro-fast:5s:720p --> |
+| `bytedance-pro-fast` | 10s | 1080p | i2v | image required | 264<!-- credits: bytedance-pro-fast:10s:1080p --> |
 | `seedance-2` | 8s | 720p | i2v | no ref | 902<!-- credits: seedance-2:8s:720p --> |
 | `seedance-2` | 8s | 1080p | i2v | no ref | 2244<!-- credits: seedance-2:8s:1080p --> |
 | `seedance-2` | 8s | 1080p | i2v | with ref | 1364<!-- credits: seedance-2:8s:1080p-ref --> |

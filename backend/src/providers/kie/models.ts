@@ -1964,8 +1964,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-lite": {
     model: "bytedance/v1-lite-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 22.5,
-    cost: 0.1125,  // (actual from audit)
+    credits: 10,
+    cost: 0.05,  // default render (5s 480p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "480p" },
     allowedDurations: [5, 10],
@@ -1977,8 +1977,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro": {
     model: "bytedance/v1-pro-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (actual from audit)
+    credits: 23.1,
+    cost: 0.1155,  // default render (5s 480p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "480p" },
     allowedDurations: [5, 10],
@@ -1989,8 +1989,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro-fast": {
     model: "bytedance/v1-pro-fast-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 36,
-    cost: 0.18,  // (actual from audit)
+    credits: 20.52,
+    cost: 0.1026,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "720p" },
     allowedDurations: [5, 10],
@@ -2542,7 +2542,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     model: "bytedance/v1-lite-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
     credits: 22.5,
-    cost: 0.1125,  // (actual from audit)
+    cost: 0.1125,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5, 10],
   },
@@ -2551,8 +2551,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro": {
     model: "bytedance/v1-pro-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (actual from audit)
+    credits: 51.3,
+    cost: 0.2565,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5, 10],
   },

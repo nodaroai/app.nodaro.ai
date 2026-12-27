@@ -127,6 +127,7 @@ import {
   SEED_AUDIO_V2A_ID,
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_SEPARATION_ID,
+  generateVideoQuoteNodeType,
 } from "@nodaro/shared/models"
 import {
   CAMERA_SWITCH_CREDIT_ID,
@@ -203,7 +204,7 @@ import { getLlmModel, getLlmTier, defaultReasoningEffort, llmDefaultsFeature, LL
 import { FLUX2_RES_MP, MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeCreditId, seedanceDraftFinalizeResolutionOf, type Flux2Model, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { renderVideoCreditId, scene3DRenderTierCredits } from "@nodaro/shared/scene3d"
 import { META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SCRAPE_ANALYSIS_FEATURE, scrapeAnalysisPriceParts, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode, COMPETITOR_SCAN_CREDIT_COSTS, SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
-import { countImageInputEdges, countRefModalityEdges, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
+import { countImageInputEdges, countRefModalityEdges, FRAME_TARGET_HANDLES, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
 // Provider-$ cost formulas — CORE lib (not @nodaro/shared, an irrevocably
 // published Apache package). See the 2026-07-06 public-flip IP audit, S5.
 import { flux2BaseCredits } from "../../lib/pricing/flux2-cost.js"
@@ -2779,9 +2780,18 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // Hailuo Standard duration-tiered pricing
   "hailuo-standard:6s": 80,
   "hailuo-standard:10s": 130,
-  "bytedance-lite": 57,            // (actual from audit)
-  "bytedance-pro": 175,            // (actual from audit)
-  "bytedance-pro-fast": 90,       // (actual from audit)
+  // ── Seedance v1 (KIE bytedance/v1-*) ──
+  //    One row per length (5 / 10 s) and resolution, the same from text or from
+  //    an image, each rounded UP to the next 10. The resolution is
+  //    seedanceV1RenderResolution's (an unnamed one is 480p from an image and
+  //    720p from text on Lite / Pro, 720p on Pro Fast). The bare ids are the
+  //    default render from an image, 5 s.
+  "bytedance-lite": 30,
+  "bytedance-lite:5s:480p": 30, "bytedance-lite:10s:480p": 50, "bytedance-lite:5s:720p": 60, "bytedance-lite:10s:720p": 120, "bytedance-lite:5s:1080p": 130, "bytedance-lite:10s:1080p": 250,
+  "bytedance-pro": 60,
+  "bytedance-pro:5s:480p": 60, "bytedance-pro:10s:480p": 120, "bytedance-pro:5s:720p": 130, "bytedance-pro:10s:720p": 260, "bytedance-pro:5s:1080p": 300, "bytedance-pro:10s:1080p": 590,
+  "bytedance-pro-fast": 60,
+  "bytedance-pro-fast:5s:720p": 60, "bytedance-pro-fast:10s:720p": 110, "bytedance-pro-fast:5s:1080p": 120, "bytedance-pro-fast:10s:1080p": 240,
   "kling-master": 400,            // (5s fallback)
   // Kling Master duration-tiered pricing
   "kling-master:5s": 400,
@@ -7815,6 +7825,7 @@ function estimateNodeCredits(
     // measured walk: it is not one of the steps moved onto it), priced as Video Mask's (the 30 fps basis).
     videoFaceMeshSec: node.type === "video-face-mesh" ? videoMaskClipSecOf(node, edges, wireSec, wireFps) : undefined,
     videoRefWired: videoRefWired(node, edges, nodes),
+    videoFrameWired: edges && node.id ? edges.some((e) => e.target === node.id && FRAME_TARGET_HANDLES.has(e.targetHandle ?? "")) : undefined,
     // Audio-to-video (LTX 2.5 Fast): its first audio wire, read as Lip Sync's audio wire is read.
     ...drivingAudioWireOf(node, edges, (sourceId) => wires.measuredSec(sourceId, "lip-sync", LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)),
     imageRefsWired: edges && node.id ? countImageInputEdges(edges, node.id) : undefined,
@@ -9473,6 +9484,8 @@ export function getNodeModelIdentifier(
     videoFaceMeshSec?: number
     /** A video generation node with a reference video wired (a GRAPH fact; undefined = unknown → the plain ladder). */
     videoRefWired?: boolean
+    /** Generate Video: a start or end frame is wired (undefined = the wiring is not known). */
+    videoFrameWired?: boolean
     /** Audio-to-video (LTX 2.5 Fast): an audio clip is wired (a GRAPH fact; undefined = unknown → the node's own length). */
     drivingAudioWired?: boolean
     /** …and the length a run estimate knows for it (undefined = not known: the longest clip the run can hold). */
@@ -9996,14 +10009,15 @@ export function getNodeModelIdentifier(
   // execution time based on the wiring shape, which the pre-execution
   // estimate doesn't see. Default to the i2v identifier so display estimates
   // reflect the more common path; the runtime reservation in payload-builder
-  // computes the correct identifier from the resolved inputs.
+  // computes the correct identifier from the resolved inputs. Seedance v1 is
+  // quoted by its wiring: its default resolution differs between the two.
   if (nodeType === "generate-video") {
     return videoGenerationCreditId({
       provider,
       duration: data.duration as number | string | undefined,
       sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
       generateAudio: data.generateAudio as boolean | undefined,
-      nodeType: "image-to-video",
+      nodeType: generateVideoQuoteNodeType(provider, graph.videoFrameWired),
       mode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,

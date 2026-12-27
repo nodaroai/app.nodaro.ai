@@ -5,7 +5,9 @@ import {
   buildVideoCreditModelIdentifier,
   buildMotionCreditModelIdentifier,
   motionTransferResolution,
+  videoGenerationCreditId,
 } from "../credit-identifiers.js"
+import { generateVideoQuoteNodeType, SEEDANCE_V1_PROVIDERS, seedanceV1RenderResolution, VIDEO_VARIABLE_PRICING } from "../model-constants.js"
 
 // ---------------------------------------------------------------------------
 // buildCreditModelIdentifier
@@ -429,6 +431,51 @@ describe("buildVideoCreditModelIdentifier", () => {
 
     it("a mode that is not Kling's (a videoSize) is ignored", () => {
       expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "high")).toBe("kling-3.0:5s:1080p")
+    })
+  })
+
+  // --- Seedance v1: one row per length and resolution, at the resolution the run renders ---
+  describe("Seedance v1 rows at the length and resolution it renders", () => {
+    const MODES = ["image-to-video", "text-to-video"] as const
+
+    it.each([
+      ["bytedance-lite", ["480p", "720p", "1080p"]],
+      ["bytedance-pro", ["480p", "720p", "1080p"]],
+      ["bytedance-pro-fast", ["720p", "1080p"]],
+    ] as const)("%s: a row for each length and resolution, the same from text and from an image", (provider, resolutions) => {
+      for (const mode of MODES) for (const seconds of [5, 10]) for (const resolution of resolutions) {
+        expect(buildVideoCreditModelIdentifier(provider, seconds, undefined, mode, undefined, resolution)).toBe(`${provider}:${seconds}s:${resolution}`)
+      }
+    })
+
+    it.each([
+      ["bytedance-lite", "image-to-video", "480p"],
+      ["bytedance-lite", "text-to-video", "720p"],
+      ["bytedance-pro", "image-to-video", "480p"],
+      ["bytedance-pro", "text-to-video", "720p"],
+      ["bytedance-pro-fast", "image-to-video", "720p"],
+    ] as const)("%s %s with nothing set is 5 s at %s, the clip it renders", (provider, mode, resolution) => {
+      expect(buildVideoCreditModelIdentifier(provider, undefined, undefined, mode)).toBe(`${provider}:5s:${resolution}`)
+      expect(videoGenerationCreditId({ provider, nodeType: mode })).toBe(`${provider}:5s:${resolution}`)
+      expect(seedanceV1RenderResolution(provider, mode, undefined)).toBe(resolution)
+    })
+
+    it("a length it does not render is the nearest one it does; a resolution it lacks is its default", () => {
+      expect(buildVideoCreditModelIdentifier("bytedance-pro", 7, undefined, "image-to-video", undefined, "720p")).toBe("bytedance-pro:5s:720p")
+      expect(buildVideoCreditModelIdentifier("bytedance-pro", 8, undefined, "image-to-video", undefined, "1080P")).toBe("bytedance-pro:10s:1080p")
+      expect(buildVideoCreditModelIdentifier("bytedance-lite", 5, undefined, "text-to-video", undefined, "4k")).toBe("bytedance-lite:5s:720p")
+      expect(buildVideoCreditModelIdentifier("bytedance-pro-fast", 5, undefined, "image-to-video", undefined, "480p")).toBe("bytedance-pro-fast:5s:720p")
+    })
+
+    it("a Generate Video node is quoted by its wiring; wiring not known is the dearer text run", () => {
+      for (const provider of SEEDANCE_V1_PROVIDERS) {
+        expect(VIDEO_VARIABLE_PRICING[provider]).toBe("duration+resolution")
+        expect(generateVideoQuoteNodeType(provider, true)).toBe("image-to-video")
+        expect(generateVideoQuoteNodeType(provider, false)).toBe("text-to-video")
+        expect(generateVideoQuoteNodeType(provider, undefined)).toBe("text-to-video")
+      }
+      // Every other model keeps the image-to-video quote, whatever is wired.
+      for (const wired of [true, false, undefined]) expect(generateVideoQuoteNodeType("kling", wired)).toBe("image-to-video")
     })
   })
 

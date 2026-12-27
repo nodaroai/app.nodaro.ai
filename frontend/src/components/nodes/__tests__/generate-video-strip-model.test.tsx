@@ -179,6 +179,34 @@ describe("useGenerateVideoStripModel — a resolution that takes a start frame o
   })
 })
 
+// Seedance v1 (Lite, Pro) renders 480p from an image and 720p from text when no
+// resolution is set, and is priced at the one it renders: the strip shows that one.
+describe("useGenerateVideoStripModel — Seedance v1's unset resolution follows the wiring", () => {
+  afterEach(() => {
+    store.edges = []
+  })
+  const shown = (provider: string, ...handles: string[]) => {
+    store.edges = handles.map((targetHandle, i) => ({ id: `e${i}`, source: `s${i}`, target: "n1", targetHandle }))
+    return strip({ provider }).currentResolution
+  }
+
+  it.each(["bytedance-lite", "bytedance-pro"])("%s: 720p from text, 480p once a start or end frame is wired", (provider) => {
+    expect(shown(provider)).toBe("720p")
+    expect(shown(provider, "imageReferences")).toBe("720p")
+    expect(shown(provider, "startFrame")).toBe("480p")
+    expect(shown(provider, "endFrame")).toBe("480p")
+  })
+
+  it("Pro Fast: 720p either way", () => {
+    expect(shown("bytedance-pro-fast")).toBe("720p")
+    expect(shown("bytedance-pro-fast", "startFrame")).toBe("720p")
+  })
+
+  it("a resolution set on the node is what shows", () => {
+    expect(strip({ provider: "bytedance-pro", resolution: "1080p" }).currentResolution).toBe("1080p")
+  })
+})
+
 // HDR below the sizes it renders (decided 2026-12-19): a size picked in the run
 // strip that HDR does not render turns HDR off and keeps the size picked —
 // never a pair the run refuses, never the size raised back.
