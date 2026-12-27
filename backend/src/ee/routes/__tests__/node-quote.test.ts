@@ -1088,11 +1088,11 @@ describe("/v1/video-to-video with no model named", () => {
     }
   })
 
-  it("an explicit wan request is unchanged: its flat row, its own lane, its own levers", async () => {
+  it("an explicit wan request: the row of its length and size, its own lane, its own levers", async () => {
     const { videoQueue } = await import("../../../lib/queue.js")
     const { quote, identifier, reserved } = await quoteThenRun("video-to-video", { videoUrl: CLIP, provider: "wan", duration: "10", resolution: "1080p" })
-    expect(identifier).toBe("wan")
-    expect(quote).toMatchObject({ identifier: "wan", reserve: reserved, adjustments: [], warnings: [] })
+    expect(identifier).toBe("wan:10s:1080p")
+    expect(quote).toMatchObject({ identifier: "wan:10s:1080p", reserve: reserved, adjustments: [], warnings: [] })
     const [name, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
     expect(name).toBe("video-to-video")
     expect(queued).toMatchObject({ provider: "wan", duration: "10", resolution: "1080p", videoUrl: CLIP })

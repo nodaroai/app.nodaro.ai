@@ -1851,7 +1851,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 70,
     cost: 0.35,  // (5s, 720p default)
-    // NOTE: 1080p=104.5, 10s-720p=140, 10s-1080p=209.5, 15s-720p=210, 15s-1080p=315
+    // By length and resolution: wan-cost.ts.
     imageParam: "image_urls",  // Array format (max 1)
     extraParams: { resolution: "720p" },
     allowedDurations: [5, 10, 15],
@@ -2520,9 +2520,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan": {
     model: "wan/2-6-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 104.5,
-    cost: 0.5225,  // (5s, 1080p default)
-    // NOTE: 720p=70, 10s-720p=140, 10s-1080p=209.5, 15s-720p=210, 15s-1080p=315
+    credits: 105,
+    cost: 0.525,  // (5s, 1080p default); by length and resolution: wan-cost.ts
     extraParams: { resolution: "1080p" },
     allowedDurations: [5, 10, 15],
   },
@@ -2563,7 +2562,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 80,
     cost: 0.40,  // (5s, 720p default)
-    // NOTE: 480p=40, 580p=60
+    // By resolution: wan-cost.ts (480p is half).
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5],
   },
@@ -2811,8 +2810,8 @@ export const KIE_VIDEO_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan": {
     model: "wan/2-6-video-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (5s, 720p default)
+    credits: 105,
+    cost: 0.525,  // (5s, 1080p default); by length and resolution: wan-cost.ts
     imageParam: "video_urls",  // Array format: ["video_url"]
     extraParams: {},
   },
@@ -2826,8 +2825,8 @@ export const KIE_VIDEO_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan-flash": {
     model: "wan/2-6-flash-video-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 40,
-    cost: 0.20,  // Estimated — flash variant ~57% of standard
+    credits: 30,
+    cost: 0.15,  // (5s, 1080p default, no audio); by length, resolution and audio: wan-cost.ts
     imageParam: "video_urls",
     extraParams: {},
   },

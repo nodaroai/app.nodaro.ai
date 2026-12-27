@@ -3,9 +3,10 @@
  * Single source of truth for model capability sets and variable pricing rules.
  */
 import { z } from "zod"
-import { MODEL_CATALOG, isVideoAutoAspectToken, videoAutoAspectRunsAt, videoDurationsAt, type ModelInputAdjustment } from "./model-catalog.js"
+import { GROK_IMAGINE_RESOLUTIONS, MODEL_CATALOG, isVideoAutoAspectToken, videoAutoAspectRunsAt, videoDurationsAt, type ModelInputAdjustment } from "./model-catalog.js"
 import { isAutoVideoDuration, VIDEO_DURATION_AUTO } from "./video-duration-auto.js"
 import { explicitFourKOf } from "./explicit-4k.js"
+import { KLING_3_PROVIDER } from "./kling3-clip.js"
 import type { DeclaredSeedanceTaskType } from "./seedance-task-type.js"
 
 /** Base USD value of 1 Nodaro credit. Used for cost→credit conversion. */
@@ -2093,6 +2094,19 @@ export function isGrokExtendSourceModel(p: unknown): boolean {
   return typeof p === "string" && (GROK_EXTEND_SOURCE_MODELS as readonly string[]).includes(p)
 }
 
+export type GrokImagineResolution = (typeof GROK_IMAGINE_RESOLUTIONS)[number]
+
+/**
+ * The size a Grok Imagine run (`grok` / `grok-i2v`) renders at: the one it asks
+ * for (any case), else its mode's default, 720p from text and 480p from an
+ * image. The runner sends what this returns and the credit identifier bills it,
+ * so render == billed for a request that names no size too.
+ */
+export function grokImagineResolution(mode: "text-to-video" | "image-to-video", resolution: unknown): GrokImagineResolution {
+  const asked = typeof resolution === "string" ? resolution.trim().toLowerCase() : ""
+  return GROK_IMAGINE_RESOLUTIONS.find((r) => r === asked) ?? (mode === "text-to-video" ? "720p" : "480p")
+}
+
 /**
  * The video node types whose run Grok Extend can continue, set to one of
  * {@link GROK_EXTEND_SOURCE_MODELS}: a Grok Imagine text- or image-to-video
@@ -2829,6 +2843,7 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   "kling-master",
   "grok-i2v",
   "wan-i2v",
+  "wan",
   "hailuo-2.3-pro",
   "hailuo-2.3",
   "hailuo-standard",
@@ -2936,14 +2951,14 @@ export function isEditVideoProProvider(provider: string | undefined): boolean {
 }
 
 /**
- * The refusal for an Edit Video Pro run on a model it holds back
- * ({@link EDIT_VIDEO_PRO_HELD_BACK_PROVIDERS}), or undefined: refused before
- * anything is priced or held, on the route's pricing and the workflow run
- * alike (a stored, imported or MCP-written node too). Any other model keeps
- * its own handling (an unknown one is refused by its price lookup).
+ * The refusal for an Edit Video Pro run on a model it does not offer
+ * ({@link isEditVideoProProvider}), or undefined: refused before anything is
+ * priced or held, on the route's pricing and the workflow run alike (a stored,
+ * imported or MCP-written node too). A run that names no model runs on the
+ * default one, and a retired id is judged as the model it runs as.
  */
 export function editVideoProProviderRefusal(provider: string | undefined): string | undefined {
-  return provider !== undefined && EDIT_VIDEO_PRO_HELD_BACK_PROVIDERS.has(provider)
+  return provider !== undefined && !isEditVideoProProvider(canonicalVideoProvider(provider))
     ? `${provider} is not offered on Edit Video Pro. Pick another Edit Video Pro model.`
     : undefined
 }
@@ -3197,8 +3212,8 @@ export function normalizeWan27VideoResolution(resolution: unknown): "720p" | "10
   return typeof resolution === "string" && resolution.trim().toLowerCase() === "720p" ? "720p" : WAN_27_VIDEO_DEFAULT_RESOLUTION
 }
 
-/** Kling 3.0 (KIE `kling-3.0/video`). */
-export const KLING_3_PROVIDER = "kling-3.0"
+// Kling 3.0's id, and the clip its run renders (a leaf module, so the length readers the catalog is built on can read it too).
+export { KLING_3_PROVIDER, kling3Clip, kling3SettingsAsRun, type Kling3Clip, type Kling3ClipSettings } from "./kling3-clip.js"
 
 /** Whether a provider id is {@link KLING_3_PROVIDER}. */
 export function isKling3Provider(provider: string | undefined): provider is "kling-3.0" {
@@ -3263,15 +3278,57 @@ export function seedanceV1RenderResolution(
   return proFast || nodeType === "text-to-video" ? "720p" : "480p"
 }
 
+/** The size a Hailuo run that names none renders ({@link hailuoRender}). */
+export const HAILUO_DEFAULT_RESOLUTION = "768P"
+
+/** The Hailuo models with a resolution setting, each priced per clip by length and resolution. */
+export type HailuoSizedProvider = "hailuo-2.3" | "hailuo-2.3-pro" | "hailuo-standard"
+
+/** Whether a provider id is a {@link HailuoSizedProvider}. Exact ids: `minimax` (Hailuo 02 Pro) has one size, `minimax-h3` its own rule. */
+export function isHailuoSizedProvider(provider: string | undefined): provider is HailuoSizedProvider {
+  return provider === "hailuo-2.3" || provider === "hailuo-2.3-pro" || provider === "hailuo-standard"
+}
+
 /**
- * The way of running a Generate Video node is quoted in. Its run goes from an
- * image when a start or end frame is wired, else from text. Only Seedance v1's
- * price depends on that (its default resolution differs), so every other model
- * keeps the image-to-video quote; wiring that is not known is quoted as text,
- * the dearer of the two.
+ * The clip a Hailuo 2.3, 2.3 Pro or 02 Standard run renders. The KIE runner
+ * sends what this returns and the credit identifier bills it, so render ==
+ * billed:
+ *  - resolution: the one asked when the model lists it (any case), else 768P,
+ *    also when none is named. Hailuo 02 Standard from text is always 768P: its
+ *    text-to-video endpoint takes no resolution.
+ *  - seconds: 6 or 10 (6 when none is named); 6 at 1080P, whatever was asked
+ *    (catalog `longClipLimit`).
  */
-export function generateVideoQuoteNodeType(provider: string, frameWired: boolean | undefined): "image-to-video" | "text-to-video" {
-  return isSeedanceV1Provider(provider) && frameWired !== true ? "text-to-video" : "image-to-video"
+export function hailuoRender(
+  provider: HailuoSizedProvider,
+  run: { readonly resolution?: unknown; readonly duration?: number | string; readonly textOnly?: boolean },
+): { resolution: string; durationSec: number } {
+  const asked = typeof run.resolution === "string" ? run.resolution.trim().toUpperCase() : undefined
+  const listed = provider === "hailuo-standard" && run.textOnly === true
+    ? undefined
+    : MODEL_CATALOG[provider]?.resolutions?.find((r) => r === asked)
+  const resolution = listed ?? HAILUO_DEFAULT_RESOLUTION
+  return {
+    resolution,
+    durationSec: videoDurationCappedAt(provider, pricedOutputDurationSec(provider, run.duration), { resolution }),
+  }
+}
+
+/** Kling 3 Omni (Replicate `kwaivgi/kling-v3-omni-video`). */
+export const KLING_3_OMNI_PROVIDER = "kling-3-omni"
+
+/** Whether a provider id is {@link KLING_3_OMNI_PROVIDER}. */
+export function isKling3OmniProvider(provider: string | undefined): provider is "kling-3-omni" {
+  return provider === KLING_3_OMNI_PROVIDER
+}
+
+/**
+ * The resolution a Kling 3 Omni run renders at: 1080p (the supplier's `pro`
+ * mode) when asked for, else 720p (`standard`). The runner sends the mode of
+ * this resolution and the credit identifier prices it, so the two cannot differ.
+ */
+export function kling3OmniResolution(resolution: unknown): "720p" | "1080p" {
+  return typeof resolution === "string" && resolution.trim().toLowerCase() === "1080p" ? "1080p" : "720p"
 }
 
 /** Most in-between frames Kling 4.0 Keyframes takes (`keyframe_urls`). */
@@ -3460,7 +3517,7 @@ export function videoKeyframesMiddleCap(
 
 /**
  * Google Gemini Omni family — the KIE "gemini-omni-video" market model and its
- * faster/cheaper "google/gemini-omni-flash-1-1" sibling. Both take the SAME
+ * faster "google/gemini-omni-flash-1-1" sibling. Both take the SAME
  * request shape (prompt + image_urls references, video-edit through the i2v
  * handle, 4/6/8/10s, 720p/1080p or a 4K band) and are dispatched through the
  * same runner, so every behavioural branch that used to compare against the
@@ -3479,6 +3536,14 @@ export const GEMINI_OMNI_PROVIDERS = new Set<string>([
 
 export function isGeminiOmniProvider(provider: string | undefined): boolean {
   return !!provider && GEMINI_OMNI_PROVIDERS.has(provider)
+}
+
+/** The Gemini Omni models with 1080p rows of their own (`<id>:1080p:<N>`); on the others 1080p costs what 720p does. */
+export const GEMINI_OMNI_1080P_PRICED_PROVIDERS: ReadonlySet<string> = new Set(["gemini-omni-video"])
+
+/** The resolution a Gemini Omni Video / Flash run is sent and priced at: the one asked when the model lists it, else 720p. */
+export function geminiOmniRenderResolution(provider: string, resolution: string | undefined): string {
+  return resolution !== undefined && (MODEL_CATALOG[provider]?.resolutions ?? []).includes(resolution) ? resolution : "720p"
 }
 
 /**
@@ -3503,6 +3568,30 @@ export const GEMINI_OMNI_12_MAX_SOURCE_SEC = 15
 /** The widest trim window a request may set on a Gemini Omni source clip, in seconds. */
 export function videoSourceTrimMaxSec(provider: string | undefined): number {
   return isGeminiOmniPerSecondProvider(provider) ? GEMINI_OMNI_12_MAX_SOURCE_SEC : 10
+}
+
+/**
+ * The Gemini Omni models whose video edit is priced by the seconds of the clip
+ * it edits, so the run cuts the clip to that stretch before it sends it: Gemini
+ * Omni Video (its `:vref:<N>s` rows) and the per-second SKUs (their own
+ * ladder). An edit on the others (Gemini Omni Flash 1.1) has one price.
+ */
+const GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS: ReadonlySet<string> = new Set(["gemini-omni-video", ...GEMINI_OMNI_PER_SECOND_PROVIDERS])
+
+/** Whether a video edit on `provider` is priced by the seconds of its source clip ({@link GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS}). */
+export function geminiOmniBillsSourceClip(provider: string | undefined): boolean {
+  return !!provider && GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS.has(provider)
+}
+
+/**
+ * The whole seconds a Gemini Omni Video edit of a `clipSec` clip sends and is
+ * priced on: rounded up, from 1 to the widest window the model edits. A file
+ * reads a hair past its length, so up to 0.05 s over a second is that second.
+ * A length nobody could read is the widest window.
+ */
+export function geminiOmniEditSec(provider: string | undefined, clipSec: number): number {
+  const widest = videoSourceTrimMaxSec(provider)
+  return Number.isFinite(clipSec) ? Math.min(widest, Math.max(1, Math.ceil(clipSec - 0.05))) : widest
 }
 
 /**
@@ -4182,9 +4271,9 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   "seedance-2-6": { ...SEEDANCE_2_5_REF_LIMITS, requestRefusesOverLimit: true, audioNeedsVisual: true },
   "seedance-2-6-flash": { ...SEEDANCE_2_5_FLASH_REF_LIMITS, requestRefusesOverLimit: true, audioNeedsVisual: true },
   // MiniMax Hailuo 3 — identical multimodal caps (9 images / 3 videos / 3
-  // audio per docs.kie.ai/market/minimax-h3/reference-to-video). Note: KIE
-  // bills input images beyond the first 5 (11 KIE cr each) — see the
-  // minimax-h3 credit helper in backend ee/billing.
+  // audio per docs.kie.ai/market/minimax-h3/reference-to-video). Note: input
+  // images beyond the first 5 are charged — see the minimax-h3 credit helper
+  // in backend ee/billing.
   "minimax-h3": { ...SEEDANCE_2_REF_LIMITS },
   // Wan 3.0 family — all-purpose reference mode: up to 10 images / 5 videos
   // (each 1-15s, ≤15s combined) / 5 audio clips (each 1-15s, ≤15s combined).
@@ -4685,6 +4774,9 @@ export const RESOLUTION_VIDEO_REF_PRICING = SEEDANCE_2_PROVIDERS
  * RESOLUTION_VIDEO_REF_PRICING (Seedance gen), which also adds `-ref` variants.
  */
 export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
+  // Grok Imagine from text or an image: one rate per size, read through
+  // grokImagineResolution, whose default is the run's mode's (text 720p, image 480p).
+  "grok-i2v": GROK_IMAGINE_RESOLUTIONS,
   // 480p is KIE's default and the bare id's tier; the runner and the credit
   // identifier both read normalizeGrokVideo15Resolution.
   "grok-imagine-video-1.5": ["480p", "720p", "1080p"],
@@ -4747,6 +4839,10 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // resolution), which always names one of the three, so no default tier is
   // read (with neither, it is pro). The audio state is its own `:audio` suffix.
   "kling-3.0": ["720p", "1080p", "4k"],
+  // Kling 3 Omni — per-second billing at two mode rates (standard = 720p, pro =
+  // 1080p), read through kling3OmniResolution, which its runner sends from. The
+  // audio state is its own `:audio` suffix.
+  "kling-3-omni": ["720p", "1080p"],
   // LTX 2.5 — per-second billing at each resolution on both endpoints.
   // Ascending; the billed default (1080p, the schemas' own) is declared in
   // PRICING_DEFAULT_RESOLUTION, and normalizeLtx25Resolution pins the same
@@ -4777,7 +4873,9 @@ export const VIDEO_REF_RATE_PROVIDERS = new Set<string>([
  * Video models whose reference-VIDEO runs also bill the clips' own seconds:
  * the Seedance 2 family (`unit × (input + output)`), the
  * VIDEO_REF_RATE_PROVIDERS (Kling 4.0: `unit × (output + max(output, input))`),
- * the per-second Gemini Omni SKUs (`unit × source clip`, the output follows it)
+ * Gemini Omni Video and the per-second Gemini Omni SKUs
+ * ({@link geminiOmniBillsSourceClip}: the source clip's own seconds and nothing
+ * else, the output follows it),
  * Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}: the model's
  * own row for `ceil(output + input)` seconds) and HappyWan / Prime
  * ({@link billsReferenceVideoInputPart}: the output's own row plus the clips'
@@ -4789,7 +4887,7 @@ export const VIDEO_REF_RATE_PROVIDERS = new Set<string>([
  */
 export function billsReferenceVideoSeconds(provider: string | undefined): boolean {
   return isSeedance2Provider(provider)
-    || isGeminiOmniPerSecondProvider(provider)
+    || geminiOmniBillsSourceClip(provider)
     || (!!provider && VIDEO_REF_RATE_PROVIDERS.has(provider))
     || billsReferenceVideoOnOutputLadder(provider)
     || billsReferenceVideoInputPart(provider)
@@ -5314,6 +5412,8 @@ export function videoNamedFrameProblem(
 export const AUDIO_ADDON_PROVIDERS = new Set([
   "kling-3.0",
   "kling",
+  // Kling 3 Omni — every (seconds × resolution) row has an `:audio` twin.
+  "kling-3-omni",
   // PixVerse V6 Max — every (seconds × quality) row has an `:audio` twin at
   // the with-audio rate (`pixverse-v6-max:5s:720p:audio`).
   "pixverse-v6-max",
@@ -5365,8 +5465,8 @@ export interface VideoAudioCapability {
   affectsCost?: boolean
   /**
    * The model generates audio when the caller expresses NO intent (its own
-   * config default is on — kling-3.0's `sound: true`, kling-3-omni's
-   * `generate_audio: true`). The `:audio` credit suffix mirrors this default
+   * config default is on — kling-3.0's `sound: true` — or our runner turns it
+   * on, kling-3-omni's `generate_audio: true`). The `:audio` credit suffix mirrors this default
    * so an intent-less request is billed for the audio it actually produces
    * (see buildVideoCreditModelIdentifier). Absent ⇒ default off.
    */
@@ -5376,10 +5476,15 @@ export interface VideoAudioCapability {
    * also carries, after `sound` (PixVerse V6 Max, decided 2026-11-12: the
    * Generate Video Pro engine sends only `generateAudio`). Read through
    * {@link videoAudioIntent}, so the switch the model gets and the `:audio`
-   * row the run is priced at follow the same fields. Absent on Kling, which
-   * keeps reading `sound` alone.
+   * row the run is priced at follow the same fields. Absent on Kling 2.6 and
+   * 3.0, which keep reading `sound` alone.
+   *
+   * `"first"`: the model's own switch IS `generateAudio`, so it is read ahead
+   * of `sound` (Kling 3 Omni, Kling 4.5 Preview). A node switched to it from
+   * another model keeps that model's `sound`, which must not override the
+   * switch the node shows.
    */
-  readsGenerateAudio?: true
+  readsGenerateAudio?: true | "first"
 }
 
 /** The audio fields a video request carries: `sound` (canonical) and the older `generateAudio`. */
@@ -5412,10 +5517,11 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   "kling-3.0": { mode: "native_speech", field: "sound", affectsCost: true, defaultOn: true },
   // Kling 3.0 Omni (Replicate kwaivgi/kling-v3-omni-video) — the Omni tier's
   // headline feature IS native dialogue (per-character voices, unified audio
-  // timeline). Lever is Replicate's `generate_audio` (default true in our
-  // provider config → defaultOn); audio is priced into the flat per-duration
-  // rate, so NOT cost-affecting (no :audio composite).
-  "kling-3-omni": { mode: "native_speech", field: "generateAudio", defaultOn: true },
+  // timeline). Lever is Replicate's `generate_audio`; a request that names no
+  // audio setting renders AND bills audio (defaultOn: the runner sends the
+  // switch explicitly). Cost-affecting: `:audio` credit suffix. The switch and
+  // the price follow the same fields, `generateAudio` then `sound`.
+  "kling-3-omni": { mode: "native_speech", field: "generateAudio", affectsCost: true, defaultOn: true, readsGenerateAudio: "first" },
   // Seedance 2.0 — multimodal; lip-syncs to a supplied reference-audio track.
   "seedance-2": { mode: "audio_driven", field: "generateAudio" },
   "seedance-2-fast": { mode: "audio_driven", field: "generateAudio" },
@@ -5472,8 +5578,10 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   "kling-4": { mode: "ambient", alwaysOn: true, defaultOn: true },
   "kling-4-keyframes": { mode: "ambient", alwaysOn: true, defaultOn: true },
   // Kling 4.0 Flash — the same: native audio on both endpoints, no lever.
-  "kling-4-5-preview": { mode: "ambient", field: "generateAudio", defaultOn: true },
   "kling-4-flash": { mode: "ambient", alwaysOn: true, defaultOn: true },
+  // Kling 4.5 Preview — a switch of its own, read before `sound` by its run and
+  // its checks; the price is the same either way.
+  "kling-4-5-preview": { mode: "ambient", field: "generateAudio", defaultOn: true, readsGenerateAudio: "first" },
   // PixVerse V6 Max — a boolean `generate_audio_switch` lever on both
   // endpoints. Cost-affecting: the with-audio rows bill at a higher per-second
   // rate (`:audio` suffix, AUDIO_ADDON_PROVIDERS), so — like Kling — only the
@@ -5570,14 +5678,22 @@ export function videoModelCanSpeakDialogue(model: string | undefined): boolean {
  * it is PRICED at) both resolve through it, so the two cannot disagree.
  *
  * - A cost-affecting model reads `sound` alone (Kling: the field its `:audio`
- *   surcharge has always keyed off), unless it declares `readsGenerateAudio`
- *   (PixVerse V6 Max): then `sound`, else `generateAudio`.
+ *   surcharge has always keyed off), unless it declares `readsGenerateAudio`:
+ *   then `sound`, else `generateAudio` (PixVerse V6 Max).
+ * - A model that declares `"first"` reads the two in the other order (Kling 3
+ *   Omni, Kling 4.5 Preview).
  * - Every other model reads `sound`, else the `generateAudio` alias.
  */
 export function videoAudioIntent(provider: string | undefined, req: VideoAudioRequest | undefined): boolean | undefined {
-  const cap = getVideoAudioCapability(provider)
-  if (cap.affectsCost && cap.readsGenerateAudio !== true) return req?.sound
+  if (getVideoAudioCapability(provider).readsGenerateAudio === "first") return req?.generateAudio ?? req?.sound
+  if (videoReadsSoundAlone(provider)) return req?.sound
   return req?.sound ?? req?.generateAudio
+}
+
+/** Whether a model's sound is read from `sound` alone, whatever `generateAudio` says (Kling 2.6 and 3.0). */
+export function videoReadsSoundAlone(provider: string | undefined): boolean {
+  const cap = getVideoAudioCapability(provider)
+  return cap.affectsCost === true && !cap.readsGenerateAudio
 }
 
 /**
@@ -5599,13 +5715,14 @@ export function videoAudioPricedOn(provider: string | undefined, req: VideoAudio
  *
  * - `sound` is the canonical neutral name; `generateAudio` is accepted as a
  *   legacy alias (the workflow node + some clients send that key). `sound` wins
- *   if both are present.
+ *   if both are present, except on a model whose own switch is `generateAudio`
+ *   (`readsGenerateAudio: "first"`).
  * - **The intent is {@link videoAudioIntent}'s** — the same reading the `:audio`
  *   credit surcharge (`AUDIO_ADDON_PROVIDERS` in `credit-identifiers.ts`) is
  *   built from. That makes a billed-but-not-generated (or generated-but-not-
  *   billed) divergence structurally impossible: the model and the surcharge
- *   read the same fields. Kling honours ONLY `sound`; PixVerse V6 Max
- *   (`readsGenerateAudio`) and every free model also the `generateAudio` alias.
+ *   read the same fields. Kling 2.6 and 3.0 honour ONLY `sound`; a model with
+ *   `readsGenerateAudio` and every free model also the `generateAudio` alias.
  * - No-op for `alwaysOn` models (VEO — audio can't be toggled) and silent /
  *   unlisted models (no `field`), and when the caller expressed no intent
  *   (leaves the model's own default in place).
@@ -5622,7 +5739,7 @@ export function applyVideoAudioToggle(
   const cap = getVideoAudioCapability(provider)
   if (!cap.field) return // alwaysOn (VEO) or silent/unlisted model — nothing to toggle
   // The one reading of the request's audio fields, shared with the credit
-  // surcharge (see videoAudioIntent). `sound` is canonical and wins when both are set.
+  // surcharge (see videoAudioIntent, which also says which field wins when both are set).
   const enabled = videoAudioIntent(provider, opts)
   if (enabled === undefined) return // no intent — keep the model's own default
   if (cap.field === "generateAudio") input.generate_audio = enabled
@@ -5660,15 +5777,16 @@ export const VEO_RESOLUTION_TIERED_PROVIDERS = new Set<string>([
  */
 export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio" | "duration+mode" | "duration+resolution+ref" | "duration+resolution" | "duration+resolution+audio"> = {
   "kling-3.0": "duration+resolution+audio",
-  "kling-3-omni": "duration",
+  "kling-3-omni": "duration+resolution+audio",
   "kling": "duration+audio",
   "kling-turbo": "duration",
   "kling-master": "duration",
-  "grok-i2v": "duration",
-  "wan-i2v": "duration",
-  "hailuo-2.3-pro": "duration",
-  "hailuo-2.3": "duration",
-  "hailuo-standard": "duration",
+  "grok-i2v": "duration+resolution",
+  "wan-i2v": "duration+resolution",
+  "wan": "duration+resolution",
+  "hailuo-2.3-pro": "duration+resolution",
+  "hailuo-2.3": "duration+resolution",
+  "hailuo-standard": "duration+resolution",
   "seedance-2": "duration+resolution+ref",
   "seedance-2-fast": "duration+resolution+ref",
   "seedance-2-mini": "duration+resolution+ref",
@@ -6268,10 +6386,17 @@ export function maxVideoDurationSec(provider: string): number | undefined {
  * reserves the 480p price against a 720p render, and `commit_credits` cannot
  * collect the difference afterwards.
  *
- * Providers absent here keep the historical 480p fallback — deliberately, so
- * adding this map cannot reprice anything already live.
+ * Read it through {@link videoDefaultResolution}: the price of a request that
+ * names no resolution (`buildVideoCreditModelIdentifier`), the resolution the
+ * request is sent with (`pricedVideoSelection`) and the Seedance family's
+ * provider request (backend kie/models.ts) all take it from that one function.
  */
 export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
+  // Seedance 2, 2 Fast and 2 Mini — a request that names no resolution renders
+  // 720p, and is charged the 720p row (decided 2026-12-25).
+  "seedance-2": "720p",
+  "seedance-2-fast": "720p",
+  "seedance-2-mini": "720p",
   // KIE renders 720p when `resolution` is omitted (kie/models.ts extraParams).
   "seedance-2-5": "720p",
   // Seedance 2.5 Flash — KIE's documented default is 720p too (kie/models.ts extraParams).
@@ -6295,6 +6420,11 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   // so the rendered tier is the tier the bare identifier bills.
   "happywan": "720p",
   "happywan-prime": "720p",
+  // Wan 2.6 — what the runner sends for no resolution (`wanRun`). Wan Turbo is
+  // one id with a default per lane (480p from an image, 720p from text), so it
+  // is not listed: `wanRun` fills it for the runner and the price.
+  "wan-i2v": "720p",
+  "wan": "1080p",
   // Vidu Q4 — KIE renders 720p when `resolution` is omitted, and
   // normalizeViduQ4Resolution pins the same tier for anything unknown.
   "vidu-q4": "720p",
@@ -6312,6 +6442,10 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   // Gemini Omni Flash 1.2 — KIE renders 720p when `resolution` is omitted, and
   // the runner sends 720p for anything off its list.
   "gemini-omni-flash-1-2": "720p",
+  // Grok Imagine — a run that names no size renders 480p from an image and 720p
+  // from text (`grok` is its text-to-video id): grokImagineResolution.
+  "grok-i2v": grokImagineResolution("image-to-video", undefined),
+  "grok": grokImagineResolution("text-to-video", undefined),
   // Grok Imagine Video 1.5 — KIE renders 480p when `resolution` is omitted, and
   // normalizeGrokVideo15Resolution pins the same tier for anything unknown. It
   // is also the cheapest tier, so the bill does not move; declared so a run
@@ -6327,6 +6461,20 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   // omitted or unknown one (normalizeLtx25Resolution), never the cheaper 720p.
   "ltx-2.5-fast": LTX_2_5_DEFAULT_RESOLUTION,
   "ltx-2.5-pro": LTX_2_5_DEFAULT_RESOLUTION,
+  // Hailuo 2.3, 2.3 Pro and 02 Standard: the runner sends 768P when none is named (hailuoRender).
+  "hailuo-2.3": HAILUO_DEFAULT_RESOLUTION,
+  "hailuo-2.3-pro": HAILUO_DEFAULT_RESOLUTION,
+  "hailuo-standard": HAILUO_DEFAULT_RESOLUTION,
+}
+
+/**
+ * The resolution a request that names none renders at, and so the one it is
+ * priced, judged on free credits and sent at: the ONE function each of those
+ * reads. Undefined for a model with no declared default. A retired model reads
+ * the model it runs as.
+ */
+export function videoDefaultResolution(provider: string): string | undefined {
+  return PRICING_DEFAULT_RESOLUTION[canonicalVideoProvider(provider) as string]
 }
 
 /** Gemini Omni Flash 1.2 per-second tiers — one per allowed duration (3–15s). */
@@ -6343,8 +6491,18 @@ const HAPPYHORSE_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> =
 )
 
 /**
+ * Seedance 2, 2 Fast and 2 Mini per-second tiers — one per allowed duration
+ * (4–15s), so a clip is priced at the length it renders. Older clients still
+ * ask for the 4, 8, 12 and 15 s ids.
+ */
+const SEEDANCE_2_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
+  { length: 12 },
+  (_, i) => ({ maxSeconds: i + 4, suffix: `${i + 4}s` }),
+)
+
+/**
  * Seedance 2.5 per-second tiers — one per allowed duration (4–30s), like
- * minimax-h3 and unlike the 2.0 family's coarse 4/8/12/15 ladder.
+ * minimax-h3 and the Seedance 2 family.
  *
  * Per-second is REQUIRED here, not a nicety: the ladder snaps a request UP to
  * the first tier whose `maxSeconds` covers it and falls back to the LAST tier
@@ -6449,11 +6607,8 @@ const LTX_2_5_PRO_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> 
  */
 export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; suffix: string }>> = {
   "kling-3.0": KLING_3_DURATION_TIERS,
-  "kling-3-omni": [
-    { maxSeconds: 5, suffix: "5s" },
-    { maxSeconds: 10, suffix: "10s" },
-    { maxSeconds: 15, suffix: "15s" },
-  ],
+  // Kling 3 Omni — the same 3-15 s, one tier per second.
+  "kling-3-omni": KLING_3_DURATION_TIERS,
   "kling": [
     { maxSeconds: 5, suffix: "5s" },
     { maxSeconds: 10, suffix: "10s" },
@@ -6469,7 +6624,6 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "grok-i2v": [
     { maxSeconds: 6, suffix: "6s" },
     { maxSeconds: 10, suffix: "10s" },
-    { maxSeconds: 15, suffix: "15s" },
   ],
   "wan-i2v": [
     { maxSeconds: 5, suffix: "5s" },
@@ -6500,18 +6654,8 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
     { maxSeconds: 5, suffix: "5s" },
     { maxSeconds: 10, suffix: "10s" },
   ],
-  "seedance-2": [
-    { maxSeconds: 4, suffix: "4s" },
-    { maxSeconds: 8, suffix: "8s" },
-    { maxSeconds: 12, suffix: "12s" },
-    { maxSeconds: 15, suffix: "15s" },
-  ],
-  "seedance-2-mini": [
-    { maxSeconds: 4, suffix: "4s" },
-    { maxSeconds: 8, suffix: "8s" },
-    { maxSeconds: 12, suffix: "12s" },
-    { maxSeconds: 15, suffix: "15s" },
-  ],
+  "seedance-2": SEEDANCE_2_DURATION_TIERS,
+  "seedance-2-mini": SEEDANCE_2_DURATION_TIERS,
   // The length tiers of the earlier Seedance Extend rows
   // (`seedance-2-extend:<tier>:<res>`). No extend is priced on them any more —
   // each Seedance extend provider has a row per second (`tailExtendCreditId`)
@@ -6523,12 +6667,7 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
     { maxSeconds: 12, suffix: "12s" },
     { maxSeconds: 15, suffix: "15s" },
   ],
-  "seedance-2-fast": [
-    { maxSeconds: 4, suffix: "4s" },
-    { maxSeconds: 8, suffix: "8s" },
-    { maxSeconds: 12, suffix: "12s" },
-    { maxSeconds: 15, suffix: "15s" },
-  ],
+  "seedance-2-fast": SEEDANCE_2_DURATION_TIERS,
   "seedance-2-5": SEEDANCE_2_5_DURATION_TIERS,
   // Seedance 2.5 Flash — the same 4-30s, one tier per second.
   "seedance-2-5-flash": SEEDANCE_2_5_DURATION_TIERS,
@@ -6552,8 +6691,8 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "ltx-2.5-fast": LTX_2_5_FAST_DURATION_TIERS,
   "ltx-2.5-pro": LTX_2_5_PRO_DURATION_TIERS,
   "gemini-omni-flash-1-2": GEMINI_OMNI_12_DURATION_TIERS,
-  // MiniMax Hailuo 3 — true per-second billing (KIE 36.5 cr/s @2K, 22.5 cr/s
-  // @768P). One tier per allowed second (4-15s) so the composite identifier
+  // MiniMax Hailuo 3 — true per-second billing, at 2K and at 768P.
+  // One tier per allowed second (4-15s) so the composite identifier
   // maps 1:1 to the seeded price — no rounding/overcharge for any on-menu
   // duration; the ":768p" resolution suffix is appended after the tier.
   "minimax-h3": [
@@ -6680,10 +6819,10 @@ export type LocationAtmosphereProvider =
  * product-loop use case (several times kling-turbo's per-clip cost).
  */
 export const OBJECT_MOTION_PROVIDERS = [
-  "kling-turbo",      // 5s, fast, cheap (10 credits) — default
+  "kling-turbo",      // 5/10s — default
   "kling",            // 5/10s
   "kling-3.0",        // 3-15s, premium
-  "minimax",          // 5s, end-frame support
+  "minimax",          // 6s, end-frame support
   "hailuo-2.3",       // 6/10s
   "wan-i2v",          // 5/10/15s
   "seedance-2-mini",  // 4-15s, 480p/720p
@@ -6934,10 +7073,9 @@ export const LEGACY_VIDEO_NODE_DEFAULT_PROVIDER = "kling"
 
 /**
  * Duration paired with the default provider when BOTH provider and duration
- * are omitted. Pins the nothing-specified request to the default model's
- * cheapest seeded tier (4s @ 480p — resolution omission already resolves to
- * 480p in buildVideoCreditModelIdentifier), so first-touch cost stays at
- * entry level and longer clips are an explicit choice.
+ * are omitted: the default model's shortest clip, so first-touch cost stays
+ * low and longer clips are an explicit choice. The resolution is a separate
+ * lever: a request that names none renders and pays videoDefaultResolution.
  */
 export const DEFAULT_VIDEO_DURATION_SEC = 4
 

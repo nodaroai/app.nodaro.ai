@@ -1392,6 +1392,18 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
     )
   })
 
+  it("shows the size Wan 2.6 renders when none is named: 1080p from text, 720p from a wired frame", () => {
+    const shown = (...handles: string[]) => {
+      const edges = handles.map((targetHandle) => ({ id: "f", source: "img1", target: "n1", targetHandle }))
+      const { container, unmount } = render(<GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider: "wan-i2v" }))} edges={edges} />)
+      const value = container.querySelector('option[value="1080p"]')?.closest("[data-value]")?.getAttribute("data-value")
+      unmount()
+      return value
+    }
+    expect(shown()).toBe("1080p")
+    expect(shown("startFrame")).toBe("720p")
+  })
+
   it("renders without crashing for t2v-only providers in the unified picker (grok)", () => {
     // `grok` only appears in VIDEO_T2V_MODELS; verify GenerateVideoConfig (which
     // uses VIDEO_GEN_MODELS = i2v ∪ t2v) still mounts and reads its provider.

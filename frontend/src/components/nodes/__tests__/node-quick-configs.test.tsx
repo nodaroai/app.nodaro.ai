@@ -845,6 +845,13 @@ describe("video-to-video NODE_QUICK_CONFIGS registration", () => {
     // runway-aleph has no resolution lever at all → hidden + cleared.
     expect(resolve(resolutionControl, { provider: "runway-aleph" })).toEqual([])
   })
+
+  it("an unset resolution shows the 1080p Wan 2.6 renders, a named one itself", () => {
+    const [, resolutionControl] = getQuickConfigs("video-to-video")
+    const shown = (value: string, provider: string) => resolutionControl.shown?.(value, { provider })
+    expect([shown("", "wan"), shown("", "wan-flash"), shown("720p", "wan")]).toEqual(["1080p", "1080p", "720p"])
+    expect(shown("", "seedance-2-5")).toBe("")
+  })
 })
 
 describe("video-depth NODE_QUICK_CONFIGS registration", () => {

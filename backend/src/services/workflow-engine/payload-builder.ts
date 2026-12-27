@@ -199,6 +199,7 @@ import {
   videoNamedFrameProblem,
   videoRunsHdr,
   PRICING_DEFAULT_RESOLUTION,
+  wanRun,
   supportsExtendRender,
   COMPOSER_PLAN_MAP,
   ASPECT_RATIO_DIMENSIONS,
@@ -5536,9 +5537,11 @@ function buildPayloadOf(
       // length chose. Until then the id is the model's rate row.
       // HappyHorse Edit sends the size it is priced at: 720p unless 1080p is named.
       const v2vResolution = videoToVideoSentResolution(v2vProvider, data.v2vResolution)
+      // Wan 2.6 and Wan 2.6 Flash are priced by the length, resolution and audio they are sent with.
+      const v2vWan = wanRun(v2vProvider, "video-to-video", { duration: data.v2vDuration, resolution: v2vResolution, audio: data.audio })
       const v2vModelId = isClipPricedV2vProvider(v2vProvider)
         ? videoToVideoClipRateOf(v2vProvider, v2vResolution)!.rateId
-        : v2vProvider
+        : v2vWan?.creditId ?? v2vProvider
       return {
         jobName: "video-to-video",
         queueName: "video-generation",
@@ -5548,9 +5551,9 @@ function buildPayloadOf(
           videoUrl: resolvedInputs.videoUrl || data.videoUrl,
           prompt: v2vPrompt,
           provider: v2vProvider,
-          duration: data.v2vDuration as string | undefined,
-          resolution: v2vResolution,
-          audio: data.audio as boolean | undefined,
+          duration: v2vWan ? String(v2vWan.durationSec) : data.v2vDuration as string | undefined,
+          resolution: v2vWan?.resolution ?? v2vResolution,
+          audio: v2vWan?.audio ?? data.audio as boolean | undefined,
           multiShots: data.multiShots as boolean | undefined,
           aspectRatio: data.aspectRatio as string | undefined,
           seed: data.seed as number | undefined,

@@ -71,6 +71,7 @@ import {
   DEFAULT_SUNO_MODEL,
   type SunoMashupVocals,
 } from "./model-constants.js"
+import { wanRun } from "./wan-run.js"
 import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
@@ -530,8 +531,6 @@ export function resolveImageGenCreditIdentifier(opts: {
 // vs I2V/V2V due to different default resolutions or colliding with image model names.
 const T2V_CREDIT_OVERRIDES: Record<string, string> = {
   "grok": "grok-i2v",           // T2V grok, same as I2V grok (not image grok = 4 cr)
-  "wan": "wan-t2v",             // T2V wan 1080p = (V2V wan 720p = 70 cr)
-  "wan-turbo": "wan-turbo-t2v", // T2V wan-turbo 720p = (I2V wan-turbo 480p = 40 cr)
 }
 
 /**
@@ -658,6 +657,9 @@ export function buildVideoCreditModelIdentifier(
   // Grok Extend is priced at its SOURCE's resolution, which only its source
   // check knows: a resolution handed here is never read, so the dearer row.
   if (isGrokExtendProvider(provider)) return grokExtendCreditId(duration)
+  // Wan 2.6 and Wan Turbo: the run their runner sends (`wanRun`), its own row.
+  const wan = wanRun(provider, nodeType ?? "image-to-video", { duration, resolution })
+  if (wan) return wan.creditId
   // T2V overrides: some providers have different base costs for text-to-video
   let effectiveProvider = provider
   if (nodeType === "text-to-video") {

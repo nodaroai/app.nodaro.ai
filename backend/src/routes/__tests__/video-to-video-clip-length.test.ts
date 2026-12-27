@@ -186,14 +186,14 @@ describe("POST /v1/video-to-video — HappyHorse Edit and Wan 2.7 VideoEdit pric
     expectNothingHeld()
   })
 
-  it("every other model is never probed and keeps its flat row", async () => {
+  it("every other model is never probed: Wan 2.6 on the row of its settings, the rest on a flat row", async () => {
     for (const provider of ["wan", "wan-flash", "runway-aleph", "luma-modify"]) {
       expect((await run({ provider })).statusCode).toBe(200)
     }
     expect(state.probes).toBe(0)
     expect(state.guardCalls).toEqual([
-      { identifier: "wan", base: undefined },
-      { identifier: "wan-flash", base: undefined },
+      { identifier: "wan:5s:1080p", base: undefined },
+      { identifier: "wan-flash:5s:1080p", base: undefined },
       { identifier: "runway-aleph", base: undefined },
       { identifier: "luma-modify", base: undefined },
     ])

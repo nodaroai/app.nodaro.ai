@@ -20,7 +20,7 @@ import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { CachedImage } from "@/components/ui/cached-image"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
-import { isSeedanceVideoEditProvider, videoToVideoProviderOf } from "@nodaro/shared/models"
+import { isSeedanceVideoEditProvider, videoToVideoProviderOf, wanRun } from "@nodaro/shared/models"
 import { seedanceVideoEditCreditId } from "@nodaro/shared/credits"
 import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 import { useExactUnitQuote } from "@/hooks/use-unit-quote-credits"
@@ -101,7 +101,9 @@ function VideoToVideoNodeComponent({ id, data, selected }: NodeProps) {
   })
   const creditIdentifier = isSeedanceVideoEditProvider(v2vProvider)
     ? seedanceVideoEditCreditId(v2vProvider, nodeData.v2vResolution, nodeData.draft === true)
-    : clipCreditId ?? v2vProvider
+    : clipCreditId
+      ?? wanRun(v2vProvider, "video-to-video", { duration: nodeData.v2vDuration, resolution: nodeData.v2vResolution, audio: nodeData.audio })?.creditId
+      ?? v2vProvider
   const flatCredits = useModelCredits(clipUnits === undefined ? creditIdentifier : undefined, v2vProvider === "luma-modify" ? 32 : 25)
   const rateCredits = useExactUnitQuote(clipUnits !== undefined ? clipCreditId : undefined, clipUnits ?? 1)
   const rowCredits = clipUnits !== undefined ? (rateCredits ?? 0) : flatCredits

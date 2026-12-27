@@ -1387,6 +1387,7 @@
         "backend/src/providers/kie/video.ts",
         "backend/src/providers/kie/wan-2-7-video.ts",
         "backend/src/providers/kie/wan-3.ts",
+        "backend/src/providers/kie/wan-cost.ts",
         "backend/src/providers/nodaro/audio.ts",
         "backend/src/providers/nodaro/client.ts",
         "backend/src/providers/nodaro/image.ts",

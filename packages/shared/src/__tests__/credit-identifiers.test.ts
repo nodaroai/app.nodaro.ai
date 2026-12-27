@@ -531,13 +531,13 @@ describe("buildVideoCreditModelIdentifier", () => {
       )
     })
 
-    it('wan + text-to-video returns "wan-t2v" (override target has no duration pricing)', () => {
-      expect(buildVideoCreditModelIdentifier("wan", 10, false, "text-to-video")).toBe("wan-t2v")
+    it("wan + text-to-video returns wan-t2v's row for its length, at 1080p when none is named", () => {
+      expect(buildVideoCreditModelIdentifier("wan", 10, false, "text-to-video")).toBe("wan-t2v:10s:1080p")
     })
 
-    it('wan-turbo + text-to-video returns "wan-turbo-t2v"', () => {
+    it("wan-turbo + text-to-video returns wan-turbo-t2v's 5 s row, at 720p when none is named", () => {
       expect(buildVideoCreditModelIdentifier("wan-turbo", 10, false, "text-to-video")).toBe(
-        "wan-turbo-t2v",
+        "wan-turbo-t2v:5s:720p",
       )
     })
 
@@ -618,7 +618,7 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
 
     it("wan-i2v 15s", () => {
-      expect(buildVideoCreditModelIdentifier("wan-i2v", 15)).toBe("wan-i2v:15s")
+      expect(buildVideoCreditModelIdentifier("wan-i2v", 15)).toBe("wan-i2v:15s:720p")
     })
 
     it("grok-i2v 6s", () => {

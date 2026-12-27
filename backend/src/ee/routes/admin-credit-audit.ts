@@ -30,7 +30,7 @@ import { usageAmount } from "../../lib/usage-amount.js"
 import { creditStatusMapFor, type JobCreditFigures } from "../../lib/job-credit-status.js"
 
 // T2V credit overrides: some providers bill differently for text-to-video vs image-to-video.
-// Must mirror T2V_CREDIT_OVERRIDES from packages/shared/src/credit-identifiers.ts.
+// Grok mirrors T2V_CREDIT_OVERRIDES, Wan the text heads of wanRun (both @nodaro/shared).
 const T2V_CREDIT_OVERRIDES: Record<string, string> = {
   "grok": "grok-i2v",
   "wan": "wan-t2v",

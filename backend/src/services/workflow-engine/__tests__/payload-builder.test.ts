@@ -438,11 +438,16 @@ describe("buildPayload", () => {
       expect(result.payload.provider).toBe("grok-i2v")
     })
 
-    it("Wan 2.6 base (wan-i2v) remaps by mode", () => {
+    it("Wan 2.6 base (wan-i2v) remaps by mode, reserved at the row of what that mode renders", () => {
       const t2v = buildPayload(node("n1", "generate-video", { provider: "wan-i2v", prompt: "x" }), jobId, {})
       expect(t2v.payload.provider).toBe("wan")
+      expect(t2v.modelIdentifier).toBe("wan-t2v:5s:1080p")
       const i2v = buildPayload(node("n2", "generate-video", { provider: "wan-i2v" }), jobId, { startFrameUrl: "https://cdn/f.png" })
       expect(i2v.payload.provider).toBe("wan-i2v")
+      expect(i2v.modelIdentifier).toBe("wan-i2v:5s:720p")
+      const named = buildPayload(node("n3", "generate-video", { provider: "wan-i2v", duration: 15, resolution: "1080p" }), jobId, { startFrameUrl: "https://cdn/f.png" })
+      expect(named.payload).toMatchObject({ duration: 15, resolution: "1080p" })
+      expect(named.modelIdentifier).toBe("wan-i2v:15s:1080p")
     })
 
     it("Wan 2.7 base (wan-2.7-i2v) remaps by mode", () => {

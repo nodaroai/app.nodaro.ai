@@ -81,10 +81,18 @@ describe("the price a clip-priced Video to Video is quoted at", () => {
     expect(Math.ceil(NODE_CREDIT_COSTS[WAN]! * 2.5)).toBeGreaterThanOrEqual(NODE_CREDIT_COSTS["wan-videoedit"]!)
   })
 
-  it("every other model keeps its flat row and is never an estimate", () => {
-    const x = node("x", "video-to-video", { provider: "wan" })
-    expect(videoToVideoQuote(x, [x, upload(10)], [videoWire("v")], videoToVideoClipRowOf)).toBeUndefined()
-    expect(getModelIdentifier(x, [videoWire("v")], [x, upload(10)])).toBe("wan")
-    expect(getExactPricingUnits(x, [x, upload(10)], [videoWire("v")], NO_RERUNS)).toBe(1)
+  it("every other model keeps a price of its own, whatever the clip, and is never an estimate", () => {
+    const quoted = (data: Record<string, unknown>) => {
+      const x = node("x", "video-to-video", data)
+      expect(videoToVideoQuote(x, [x, upload(10)], [videoWire("v")], videoToVideoClipRowOf)).toBeUndefined()
+      expect(getExactPricingUnits(x, [x, upload(10)], [videoWire("v")], NO_RERUNS)).toBe(1)
+      return getModelIdentifier(x, [videoWire("v")], [x, upload(10)])
+    }
+    expect(quoted({ provider: "luma-modify" })).toBe("luma-modify")
+    // Wan 2.6 and Wan 2.6 Flash: the row of the length, size and (Flash) audio the node names, or runs at.
+    expect(quoted({ provider: "wan" })).toBe("wan:5s:1080p")
+    expect(quoted({ provider: "wan", v2vDuration: "10", v2vResolution: "720p" })).toBe("wan:10s:720p")
+    expect(quoted({ provider: "wan-flash", v2vResolution: "720p" })).toBe("wan-flash:5s:720p")
+    expect(quoted({ provider: "wan-flash", v2vDuration: "10", audio: true })).toBe("wan-flash:10s:1080p:audio")
   })
 })

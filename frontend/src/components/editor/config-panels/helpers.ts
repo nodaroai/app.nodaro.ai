@@ -4,10 +4,10 @@ import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
 import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
-import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, generateVideoQuoteNodeType } from "@nodaro/shared/models"
+import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, wanRun } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
-import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, priceReadsInputImages, pricedEstimatedImages, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
-import { countImageInputEdges, nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
+import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type SourceImageSize } from "@nodaro/shared/model-catalog"
+import { nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
 import {
   buildCreditModelIdentifier as sharedBuildCreditModelIdentifier,
   AUDIO_ISOLATION_RATE_ID,
@@ -43,6 +43,8 @@ import {
   lipSyncAudioRateOf,
   videoOverlayCreditId,
   geminiOmniExtendQuoteCreditId,
+  infinitalkCreditId,
+  speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
   buildLlmCreditIdentifier,
@@ -54,15 +56,16 @@ import {
 import { buildScraperCreditId, isScraperActor, metaAdsScrapeCreditIdFromNode, instagramScrapeCreditIdFromNode, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shared/captions"
 import { addCaptionsEngineHere } from "@/lib/caption-engine"
-import { wiredVideoFrame } from "@/lib/video-start-frame-only"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
 import { isRenderNodeType, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
 import { videoAuditAnalysisWired, videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
+import { runsInBrowser } from "@/components/editor/workflow-editor/priced-run"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
-import { bypassTeleports, drawnSourceId, REPLACE_AUDIO_NODE_TYPE, replaceAudioNodeCreditId } from "@nodaro/render-rules"
+import { bypassTeleports, drawnSourceId, estimatedImageRun, generateVideoQuoteLane, REPLACE_AUDIO_NODE_TYPE, replaceAudioNodeCreditId, wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output"
 import { renderVideoCreditIdForNode } from "@/lib/render-video-plan"
 import { resolveEditPlanEstimateDurationSec } from "@/lib/edit-plan-estimate"
@@ -569,7 +572,7 @@ export function getModelIdentifier(
       const hasSource = typeof data.sourceImageUrl === "string" && data.sourceImageUrl.length > 0
       return sharedBuildCreditModelIdentifier(entityProvider, undefined, undefined, undefined, undefined, hasSource ? 1 : 0)
     }
-    return buildCreditModelIdentifier(entityProvider, data)
+    return buildCreditModelIdentifier(entityProvider, data, 0, undefined, undefined, nodeType)
   }
   // A Creature node on FLUX 3 Klein is priced like the entities above (the
   // server's estimate includes it); every other Creature quote is unchanged.
@@ -718,11 +721,8 @@ export function getModelIdentifier(
   if (nodeType === "switchx") return switchXQuoteCreditId(data)
 
   // Video nodes with duration/audio-based variable pricing or T2V cost overrides.
-  // generate-video uses i2v as the FE display default — the backend
-  // payload-builder swaps for t2v dynamically at execution based on connected
-  // inputs (matches generate-video-node.tsx's credit-estimate behavior). Seedance
-  // v1 is quoted by its wiring (`generateVideoQuoteNodeType`): its default
-  // resolution differs between a run from text and one from an image.
+  // generate-video is quoted on the lane its wiring runs (`generateVideoQuoteLane`),
+  // the run's own rule and the one generate-video-node.tsx's price pill reads.
   //
   // ABOVE the `!provider` bail on purpose: a provider-less video node is not an
   // unpriced node. The routes and the orchestrator both fill the provider from
@@ -738,8 +738,7 @@ export function getModelIdentifier(
     })
     const sound = (data.sound ?? data.kling3Sound) as boolean | undefined
     const videoNodeType: "image-to-video" | "text-to-video" =
-      nodeType === "generate-video"
-        ? generateVideoQuoteNodeType(sel.provider, wiredVideoFrame(node.id, edges ?? []))
+      nodeType === "generate-video" ? generateVideoQuoteLane(sel.provider, videoRunStart(node.id, nodes, edges, reruns))
         : nodeType === "text-to-video" ? "text-to-video" : "image-to-video"
     // The reference video is a GRAPH fact — a wired videoReferences edge —
     // never node data (nothing writes `referenceVideoUrls` into these nodes).
@@ -765,6 +764,8 @@ export function getModelIdentifier(
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       fps: data.fps,
+      multiShot: data.multiShot,
+      shots: data.shots,
       hasVideoRef: sendsPricedReferenceVideo(node, nodes ?? [], edges ?? [], sel.provider, typeof data.audioSoundtrack === "boolean" ? data.audioSoundtrack : undefined, reruns),
     })
   }
@@ -923,17 +924,23 @@ export function getModelIdentifier(
   // speech-to-speech `model`, never a provider.
   if (nodeType === "voice-changer") return VOICE_CHANGER_RATE_ID
 
-  // A node naming no model whose default is priced per input image: as the server estimate.
+  // Speech to Video: the row of the clip its resolution, frames and frame rate make, as the server estimate.
+  if (nodeType === "speech-to-video") return speechToVideoRun({ resolution: data.resolution, numFrames: data.numFrames, fps: data.fps }).creditId
+
+  // An image node naming no model is priced on the one its run uses. The own Run of a Generate Image or a
+  // Modify Image keeps the default at every ratio; a workflow run, and a Reference Board, take one that draws the ratio.
+  const workflowRun = !runsInBrowser(reruns ?? NO_RERUNS_FOR_ID)
+  const drawnRatio = workflowRun || nodeType === "reference-board" ? data.aspectRatio as string | undefined : undefined
+  const nodeDefault = data.provider ? undefined : defaultImageModelForNode(nodeType, drawnRatio)
   // An Extend Video node naming no provider runs on the node's default
   // (`EXTEND_VIDEO_DEFAULT_PROVIDER`) and is quoted as that run, never the
   // node-type row (mirror of the backend estimator).
-  const nodeDefault = data.provider ? undefined : defaultImageModelForNode(nodeType, data.aspectRatio as string | undefined)
   // A Lip Sync naming no model runs the default one (`LIP_SYNC_DEFAULT_PROVIDER`), as the server estimate quotes it.
   // A Video to Video naming no model runs the default (Seedance 2.5 edit), as the server estimate quotes it.
   const provider = (nodeType === "video-to-video" ? videoToVideoProviderOf(data.provider) : data.provider as string | undefined)
     ?? (nodeType === "extend-video" ? EXTEND_VIDEO_DEFAULT_PROVIDER : undefined)
     ?? (nodeType === "lip-sync" ? LIP_SYNC_DEFAULT_PROVIDER : undefined)
-    ?? (nodeDefault && isPricedPerInputImage(nodeDefault) ? nodeDefault : undefined)
+    ?? nodeDefault
   if (!provider) return nodeType
 
   // Video to Video, Seedance EDIT lane: Seedance has no v2v endpoint — the node
@@ -946,6 +953,12 @@ export function getModelIdentifier(
   // an under-quote of every longer or higher-res edit.
   if (nodeType === "video-to-video" && isSeedanceVideoEditProvider(provider)) {
     return seedanceVideoEditCreditId(provider, data.v2vResolution as string | undefined, data.draft === true)
+  }
+
+  // Video to Video on Wan 2.6 / Wan 2.6 Flash: the row of the run the node's settings send.
+  if (nodeType === "video-to-video") {
+    const wan = wanRun(provider, "video-to-video", { duration: data.v2vDuration, resolution: data.v2vResolution, audio: data.audio })
+    if (wan) return wan.creditId
   }
 
   // Extend-video: VEO Extend has one price, its Lite tier's, whatever tier the
@@ -1015,6 +1028,7 @@ export function getModelIdentifier(
     // (`minimax-h3:8s`): the row the run holds (decided 2026-11-16).
     const referenceAudioId = referenceAudioLipSyncCreditId(provider, data.resolution)
     if (referenceAudioId) return referenceAudioId
+    if (provider === "infinitalk") return infinitalkCreditId(data.resolution)
     // An audio-to-video model (LTX 2.5 Fast, decided 2026-11-23): the row of the voice the editor's Run
     // plays, by the run's own rule; the longest clip it can hold while that length is not known.
     if (isDrivingAudioLipSyncProvider(provider)) {
@@ -1022,28 +1036,35 @@ export function getModelIdentifier(
     }
   }
 
+  const graph = { nodes: nodes ?? [], edges: edges ?? [], rerunIds: reruns }
   return buildCreditModelIdentifier(
     provider,
     data,
-    edges && priceReadsInputImages(provider) ? countImageInputEdges(edges, node.id) : 0,
+    wiredImageCount(node, graph),
     // A masked edit on a model that follows its photo is priced at the size
     // nearest the photo, when the node it comes from records the photo's size.
     {
       masked: nodeIsMasked(node.id, data, edges),
       sourceImage: edges && nodes ? wiredImageSize(node.id, nodes, edges) : undefined,
     },
-    edges && nodes ? { nodeId: node.id, nodes, edges } : undefined,
+    edges && nodes ? { nodeId: node.id, ...graph } : undefined,
+    nodeType,
+    workflowRun,
   )
 }
 
 /**
  * Build composite credit model identifier from provider + node data.
  * Extracts quality/resolution/renderingSpeed from data and delegates to the shared function.
- * `wiredImageRefs`: reference images wired into the node, for a model priced per input image.
+ * `wiredImageRefs`: reference images wired into the node.
  * `photo`: whether the node carries a mask and the size of its photo, when
  * known: a masked edit on a model that follows its photo (GPT Image 2.6 Flare
  * and Sunburst) runs, and is priced, at the size nearest the photo; Nodaro
  * Upscale is priced by the photo's size × its factor, mask or no mask.
+ * `nodeType`: the node that runs, for what its run makes of the images: a
+ * Generate Image sends them to the model's edit, a Modify Image adds its source.
+ * `workflowRun`: a workflow's run, which is priced with every reference; the
+ * node's own Run only with those its model takes.
  */
 export function buildCreditModelIdentifier(
   provider: string,
@@ -1052,20 +1073,17 @@ export function buildCreditModelIdentifier(
   photo?: { masked?: boolean; sourceImage?: SourceImageSize },
   // The node and its graph: Kling Image 4.0 then counts input items as its
   // run does (a character's views grouped, each image once).
-  graph?: ImageInputGraph,
+  graph?: ImageRunGraph,
+  nodeType?: string,
+  workflowRun = false,
 ): string {
   // Nodaro Image Upscale is priced by the OUTPUT's size: the wired photo's recorded
   // size × the factor, by the one sizing every lane uses — the hold when the
   // photo's size is not known (what the run reserves until it reads it).
   if (provider === "nodaro-image-upscale") return nodaroImageUpscaleCreditId(photo?.sourceImage, data.upscaleFactor)
-  // flux-2-max bills per reference image — the UI cost preview pulls the
-  // ref count from `data.referenceImageUrls` (panel-local mirror of the wired
-  // refs) so the displayed credit number matches what the route will charge.
-  const refs = data.referenceImageUrls as string[] | undefined
-  // A model priced per input image (GPT Image 2.6, MiniMax H3 Image, Seedream
-  // 5.5, Kling Image 4.0), or FLUX 3 Klein (priced on the edit id it runs on whenever an image
-  // goes), counts every image the run will send.
-  const refCount = priceReadsInputImages(provider) ? pricedEstimatedImages(provider, data, wiredImageRefs, graph) : (refs?.length ?? 0)
+  // The model the run goes to with those images, and how many of them its price
+  // counts: the server's estimate reads the same rule.
+  const { model, images } = estimatedImageRun(nodeType, provider, data, wiredImageRefs, graph, !workflowRun)
   // Topaz bills on the upscale FACTOR. The legacy `targetResolution` still on
   // stored node data is mapped forward by resolveTopazUpscale — the same
   // authority the route, the estimator and the worker use — so the credit badge
@@ -1084,17 +1102,17 @@ export function buildCreditModelIdentifier(
     : undefined
   // "8K" on a model that does not list it is priced at the size its run is
   // sent at, its largest (the catalog snap), as the estimate, hold and charge are.
-  const asked = typeof data.resolution === "string" ? (imageResolutionFor8K(provider, data.resolution) ?? data.resolution) : undefined
+  const asked = typeof data.resolution === "string" ? (imageResolutionFor8K(model, data.resolution) ?? data.resolution) : undefined
   const resolution = followed ?? (asked !== undefined
-    ? resolutionAtAspectRatio(provider, data.aspectRatio, asked)
+    ? resolutionAtAspectRatio(model, data.aspectRatio, asked)
     : undefined)
   return sharedBuildCreditModelIdentifier(
-    provider,
+    model,
     data.quality as string | undefined,
     resolution,
     data.renderingSpeed as string | undefined,
     targetResolution,
-    refCount,
+    images,
     // A GIF (its band of frames) and an SVG (its level) price apart from a
     // PNG, JPEG or WebP: read only by a model priced by format (GPT Image 2.6).
     imageFormatLeversOf(data),

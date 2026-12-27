@@ -174,8 +174,8 @@ describe("a named model is sent as its sibling for the lane taken", () => {
     expect(t2v.provider).toBe("grok")
     expect(t2v.aspectRatio).toBe("9:16")
     expect(t2v.resolution).toBeUndefined()
-    // wan-i2v runs 5, 10 or 15 seconds; its text-to-video sibling 5 only.
-    expect((await run("generate_video", { model: "wan-i2v", duration: 10 })).hit!.body.duration).toBe(5)
+    // wan-i2v and its text-to-video sibling both run 5, 10 or 15 seconds.
+    expect((await run("generate_video", { model: "wan-i2v", duration: 10 })).hit!.body.duration).toBe(10)
     // grok lists no length; grok-i2v runs 6 or 10 seconds.
     const i2v = (await run("animate_image", { model: "grok", duration: 10 })).hit!.body
     expect(i2v.provider).toBe("grok-i2v")

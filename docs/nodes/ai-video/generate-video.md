@@ -49,7 +49,7 @@ One `settings` input takes the Generation Settings nodes — [Aspect Ratio](../p
 - **Motion** adds how much the shot moves ("subtle, gentle motion…" / "moderate, natural motion…" / "dynamic, energetic motion…") beside the Look hints, under the same Inject Look switch.
 - When two nodes of one kind are wired, the last connection wins.
 
-The price is the price of the wired values: the Run button, the workflow total and the reservation all use the fitted duration and the wired model. A note under the Run button says so while a setting is wired.
+The price is the price of the wired values: the Run button, the workflow total and the reservation all use the fitted duration and the wired model, whether the setting is wired in directly or through a [Teleport](../utility/teleport-receive.md) pair. A length, a model or an aspect ratio mapped onto the field itself from a Duration, Provider, Aspect Ratio or Text node is priced the same way. A note under the Run button says so while a setting is wired.
 
 ## Mode dispatch
 
@@ -73,31 +73,31 @@ The backend orchestrator inspects the wired inputs at job-build time and dispatc
 
 ## Providers
 
-**Default:** when a request omits `provider`, the platform uses **`seedance-2-fast`** — and when `duration` is also omitted, it defaults to **4 seconds** (the cheapest tier: `seedance-2-fast:4s:480p`, 176 credits<!-- credits: seedance-2-fast:4s:480p -->). An explicitly chosen provider keeps its own duration semantics. The same default applies to single-node runs, API/SDK calls, and workflow (DAG) execution.
+**Default:** when a request omits `provider`, the platform uses **`seedance-2-fast`** — and when `duration` is also omitted, it defaults to **4 seconds**. A request that also omits `resolution` renders and is charged at 720p; a Generate Video node shows, sends and is charged at 480p, the cheapest size, until you change it (a node saved with no model too). The run is priced as that model's throughout, its reference videos and spoken dialogue included; `POST /v1/quote` prices a request before you send it. An explicitly chosen provider keeps its own duration semantics. The same default applies to single-node runs, API/SDK calls, and workflow (DAG) execution.
 
 
 Generate Video covers the union of the legacy image-to-video and text-to-video catalogs (`VIDEO_GEN_PROVIDERS` in `@nodaro/shared`):
 
 | Family | Models | Modes | Notes |
 |---|---|---|---|
-| VEO 3.1 | `veo3_lite` (Lite) | T2V, I2V, first+last, reference | 4 / 6 / 8s; 720p / 1080p; generate-audio default on; auto-translate. **Reference mode runs at 8s** — VEO accepts no other length once image references are wired, so a 4s or 6s request is run at 8s (VEO pricing is flat across the three lengths, so the credit cost is unchanged); the settings panel says so when another length is set, and `GET /v1/models` lists the length as `referenceRunDurationSec`. A start frame wired beside references is kept, in a single Run, a workflow run and an API call alike: the references go first and the frame after them, named in the prompt as the opening frame (asked of the model, not pixel-exact). VEO takes three pictures in all, so two references fit beside a start frame and one beside a start and an end frame; the frames are kept and the references past that are not used. With a start frame and three references the third reference is not used, so change a prompt that addresses the third picture: an `@image_3` there now names the start frame's seat. The exception is a run that asks for reference mode itself: a node whose **Generation Mode** is set to Reference mode with references wired beside its start frame, or an API request that names `generationType: "REFERENCE_2_VIDEO"`, is sent as its references alone and the start frame is not used. (On a Generate Video node the editor's Run reads that setting for every wiring; a workflow run reads it only when references are wired beside a start frame with no end frame.) An end frame wired beside references with no start frame is not used (`referenceRunIgnoresLoneEndFrame`). With **Delivery** set to Reference, a wired start or end frame is itself sent as a reference picture, so the run is a reference run (8 s) with or without other references wired. Everything that counts the clip's seconds counts the 8 s delivered: the [Loop trim add-on](#loop-trim-add-on), the length a later step is estimated on, and the [free-credit limit](../../features/free-credits.md#video-on-free-credits) (with references wired, VEO 3.1 Lite needs paid credits while the limit is under 8 s). `veo3` (VEO 3.1 Quality) and `veo3.1` (VEO 3.1 Fast) were retired by the provider on 2026-12-09: a saved node, an app run or an API call that names either runs, and is priced, as `veo3_lite`, and says so ([below](#a-retired-model-says-so)) |
-| Gemini Omni | `gemini-omni-video` (Pro), `gemini-omni-flash` (Flash) | T2V, I2V, video-edit (V2V) | 4 / 6 / 8 / 10s; 720p / 1080p / 4K (4K not on free tier); generates an audio track by default and takes audio direction from the prompt, but no in-model dialogue (see section); up to 7 reference images; V2V uses trim window ≤ 10 s. `gemini-omni-flash` is the cheaper, faster sibling on an **identical** request shape — same duration menu, same resolution tiers, same 16:9 / 9:16-only aspect, same 7-unit input quota (a wired source video takes 2 units) |
+| VEO 3.1 | `veo3_lite` (Lite) | T2V, I2V, first+last, reference | 4 / 6 / 8s; 720p / 1080p; sound on unless turned off (**Generate Audio**, or `sound: false` / `generateAudio: false` through the API), at the same price; auto-translate. **Reference mode runs at 8s** — VEO accepts no other length once image references are wired, so a 4s or 6s request is run at 8s (VEO pricing is flat across the three lengths, so the credit cost is unchanged); the settings panel says so when another length is set, and `GET /v1/models` lists the length as `referenceRunDurationSec`. A start frame wired beside references is kept, in a single Run, a workflow run and an API call alike: the references go first and the frame after them, named in the prompt as the opening frame (asked of the model, not pixel-exact). VEO takes three pictures in all, so two references fit beside a start frame and one beside a start and an end frame; the frames are kept and the references past that are not used. With a start frame and three references the third reference is not used, so change a prompt that addresses the third picture: an `@image_3` there now names the start frame's seat. The exception is a run that asks for reference mode itself: a node whose **Generation Mode** is set to Reference mode with references wired beside its start frame, or an API request that names `generationType: "REFERENCE_2_VIDEO"`, is sent as its references alone and the start frame is not used. (On a Generate Video node the editor's Run reads that setting for every wiring; a workflow run reads it only when references are wired beside a start frame with no end frame.) An end frame wired beside references with no start frame is not used (`referenceRunIgnoresLoneEndFrame`). With **Delivery** set to Reference, a wired start or end frame is itself sent as a reference picture, so the run is a reference run (8 s) with or without other references wired. Everything that counts the clip's seconds counts the 8 s delivered: the [Loop trim add-on](#loop-trim-add-on), the length a later step is estimated on, and the [free-credit limit](../../features/free-credits.md#video-on-free-credits) (with references wired, VEO 3.1 Lite needs paid credits while the limit is under 8 s). `veo3` (VEO 3.1 Quality) and `veo3.1` (VEO 3.1 Fast) were retired by the provider on 2026-12-09: a saved node, an app run or an API call that names either runs, and is priced, as `veo3_lite`, and says so ([below](#a-retired-model-says-so)) |
+| Gemini Omni | `gemini-omni-video` (Pro), `gemini-omni-flash` (Flash) | T2V, I2V, video-edit (V2V) | 4 / 6 / 8 / 10s; 720p / 1080p / 4K (4K not on free tier); generates an audio track by default and takes audio direction from the prompt, but no in-model dialogue (see section); up to 7 reference images; V2V uses trim window ≤ 10 s. `gemini-omni-flash` is the faster sibling on an **identical** request shape — same duration menu, same resolution tiers, same 16:9 / 9:16-only aspect, same 7-unit input quota (a wired source video takes 2 units) |
 | Gemini Omni Flash 1.2 | `gemini-omni-flash-1-2` | T2V, I2V, first+last, reference, video-edit (V2V) | Every second from 3 to 15; 360p / 720p / 1080p / 4K (4K not on free tier); native audio; up to 6 reference images; up to 2 character references (not with a start or end frame), no pinned voices. See [Gemini Omni Flash 1.2](#gemini-omni-flash-12). |
 | Kling | `kling`, `kling-turbo`, `kling-3.0`, `kling-master` | T2V, I2V (`kling-master` is I2V-only) | 5 / 10s (Kling 3.0: continuous 3–15s) |
 | Seedance 2 | `seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `seedance-2-5-flash` | T2V, I2V, reference (S2) | S2: 4–15s; **`seedance-2-5`: 4–30s in one shot**. Aspect 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / **21:9** / **adaptive** — **`adaptive` is the default** (output matches the wired input; was `16:9`); on `seedance-2-5` a wired start frame forces `adaptive` (any explicit ratio is rejected, so the frame sets the ratio). Resolution by variant (separate KIE models): `seedance-2` (full) **480p / 720p / 1080p / 4K**; `seedance-2-fast` **480p / 720p only** (no 1080p, no 4K); `seedance-2-mini` **480p / 720p only**; `seedance-2-5` **480p / 720p / 1080p / 4K** (1080p added 2026-08-17, native 4K 2026-11-25 — see [Seedance 2.5 at 4K](#seedance-25-at-4k)); `seedance-2-5-flash` **480p / 720p**. Refs: up to 9 image + 3 video + 3 audio (**`seedance-2-5`: 30 / 10 / 10**; **`seedance-2-5-flash`: 10 / 5 / 5**). `seedance-2-5-flash` runs 4–30s and forces `adaptive` with a start frame, like `seedance-2-5` — see [Seedance 2.5 Flash](#seedance-25-flash) |
 | Seedance 2.6 | `seedance-2-6` (Seedance 2.6), `seedance-2-6-flash` (Seedance 2.6 Flash) | T2V, I2V (first frame, first and last frame), reference | Served only through the alternate route, so listed only where it serves them (see [Seedance 2.6 and Seedance 2.6 Flash](#seedance-26-and-seedance-26-flash)). **4–30s, any whole second** (default 8), no Auto; `seedance-2-6`: **720p (default) / 1080p / 4K**, up to 30 image / 10 video / 10 audio references; `seedance-2-6-flash`: **720p (default) / 1080p**, up to 10 image / 5 video / 5 audio references; native audio; no draft, MOV or seed |
 | MiniMax H3 | `minimax-h3` | T2V, I2V (first/last frame), reference | 4–15s (any second, default 6); resolution **2K (default) / 768P** (768P is the cheaper per-second rate); aspect 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 + **adaptive** (default; pure T2V requires a concrete ratio and renders 16:9 when left on adaptive). Up to 9 image + 3 video + 3 audio refs; audio always on |
-| Hailuo | `hailuo-2.3-pro`, `hailuo-2.3`, `hailuo-standard` | T2V (`hailuo-standard`), I2V | 6 / 10s |
+| Hailuo | `hailuo-2.3-pro`, `hailuo-2.3`, `hailuo-standard` | T2V (`hailuo-standard`), I2V | 6 / 10s; 768P (default), 1080P on 2.3 and 2.3 Pro (6s only), 512P on `hailuo-standard` I2V |
 | Bytedance | `bytedance-lite`, `bytedance-pro`, `bytedance-pro-fast` | T2V (lite, pro), I2V | 5 / 10s; 480p / 720p / 1080p (`bytedance-pro-fast`: 720p / 1080p); priced by length and resolution (see [Seedance v1](#seedance-v1)) |
-| MiniMax | `minimax` | T2V, I2V | Fixed 5s, end-frame supported |
-| Grok Imagine 1 | `grok-i2v` (one picker row; remaps to `grok` for T2V) | T2V + I2V — mode auto-selected by image presence | 6 / 10s; resolution + mode (fun/normal/spicy) |
+| MiniMax | `minimax` | T2V, I2V | Fixed 6s, end-frame supported |
+| Grok Imagine 1 | `grok-i2v` (one picker row; remaps to `grok` for T2V) | T2V + I2V — mode auto-selected by image presence | 6 / 10s; 480p / 720p (with none set: 720p from text, 480p from an image); mode (fun/normal/spicy). See [its prices](#grok-imagine-1) |
 | Grok Imagine 1.5 | `grok-imagine-video-1.5` | I2V (input image required): start / in-between / end frames, seamless loop | 1–15s (default 8); **480p (default) / 720p / 1080p** — any other value renders and bills 480p; 1080p takes a start frame only; an exact start frame and end frame, the same image as both for a seamless loop, and up to 4 in-between frames (see [Grok Imagine 1.5 frames](#grok-imagine-15-frames)); no seed; per-second pricing; offered in the T2V picker too but returns "requires an input image" without one |
 | Wan | `wan-i2v` (Wan 2.6), `wan-2.7-i2v` (Wan 2.7), `wan-turbo` | T2V + I2V — Wan 2.6/2.7 are one picker row each (remap to `wan` / `wan-2.7-t2v` for T2V); `wan-turbo` fixed 5s | 5 / 10 / 15s; Wan 2.7: 2–15s, any whole second (default 5), 720p / 1080p (default **1080p**) |
 | Wan 3.0 | `wan-3` (Wan 3.0), `wan-3-prime` (Wan 3.0 Prime) | T2V, I2V (first/last frame), reference | **2–30s, any whole second** (default 5); 480p / 720p / 1080p (default **720p**); aspect **adaptive** (default) / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 — no 21:9; up to 10 image + 5 video + 5 audio refs (a wired first/last frame **folds into the reference pool** — the provider takes frames or references, never both); ambient audio on by default (switchable off). `wan-3-prime` is the **high-speed** variant — faster turnaround at a higher per-second price, not a higher-quality tier |
 | HappyWan | `happywan` (HappyWan), `happywan-prime` (HappyWan Prime) | T2V, I2V (first frame, last frame or both), reference | **2–45s, any whole second** (default 5), or **Auto** — the model picks the length (see [HappyWan pricing](#happywan-pricing)); 480p / 720p / 1080p (default **720p**), and on `happywan-prime` **4K** too, with an **HDR** option (see [HappyWan Prime at 4K](#happywan-prime-at-4k)); aspect **adaptive** (default) / 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16, and on `happywan-prime` at 4K **UHD** / **DCI** — **adaptive leaves the shape to the model**: an edit keeps its clip's shape, and a run with no frame or clip to follow comes back in a shape the model picks (one text run came back 992×432, close to 21:9), so name a ratio when the shape matters; up to 50 image + 10 video + 10 audio refs (a wired first/last frame **folds into the reference pool** — the provider takes frames or references, never both); an end frame alone is the clip's closing frame; ambient audio on by default (switchable off); no seed; prompt up to 20,000 characters. A different model from Wan 3.0. `happywan-prime` is the higher tier, at a higher per-second price |
 | Vidu Q4 | `vidu-q4` | I2V (start frame), reference — **image required** (no text-to-video) | **3–16s, any whole second** (default 5); **540p / 720p / 1080p / 2K / 4K** (default **720p**; 4K not on the free tier). One id over two provider endpoints, picked by what is wired: a **start frame alone** animates that frame (the prompt is optional; the output keeps the frame's shape, so the aspect ratio is not sent); **any reference image or reference audio** switches to reference mode (up to **15 image + 3 audio** refs, a prompt is **required**, aspect 16:9 (default) / 9:16 / 1:1 / 4:3 / 3:4). No end frame and no reference videos. Native audio on by default (switchable off); reference audio is **MP3 only, 3–12s per clip** |
 | HappyHorse 1.1 | `happyhorse-i2v` (one picker row; remaps to `happyhorse` for T2V), `happyhorse-ref2v` | T2V + I2V — mode auto-selected by image presence; Ref2V is reference-only (image required) | 3–15s; 720p / 1080p; per-second pricing; 9 aspect ratios (T2V/Ref2V) incl. 4:5 / 5:4 / 21:9 / 9:21 |
-| Kling 3 Omni | `kling-3-omni` | I2V (input image required) | 3–15s; 720p / 1080p; end frame + up to 7 reference images; native audio; runs on Replicate |
+| Kling 3 Omni | `kling-3-omni` | I2V (input image required) | 3–15s; 720p / 1080p; end frame + up to 7 reference images; native audio on by default (switchable off); per-second pricing (see [Kling 3 Omni pricing](#kling-3-omni-pricing)); runs on Replicate |
 | Kling 4.0 | `kling-4` (Kling 4.0), `kling-4-keyframes` (Kling 4.0 Keyframes) | `kling-4`: T2V, reference (images, videos, characters, voices); `kling-4-keyframes`: T2V, start / in-between / end frames | **3–30s, any whole second** (default 5); **720p (default) / 1080p / 4K** — any other value renders and bills 720p; **HDR** at 1080p and 4K (an add-on on the output seconds); aspect **auto** (default; follows the materials, 16:9 with none) / 16:9 / 9:16 / 1:1 / 21:9 / 4:3; native audio always on (no toggle); no seed; prompt up to 8,000 characters. `kling-4` takes up to **10 image + 5 video refs, 7 characters and 3 voice clips — 15 materials in all**; `kling-4-keyframes` takes a start frame, up to **8 in-between frames** and an end frame, capped by duration. See [Kling 4.0](#kling-40-references-characters-and-keyframes) |
 | Kling 4.5 Preview | `kling-4-5-preview` | Text, first frame, first and last frames | 3–45s in whole seconds, 480p or 1080p, sound included |
 | Kling 4.0 Flash | `kling-4-flash` | T2V, I2V (start frame), reference (images, videos, characters, each character's voice) | **3–20s, any whole second** (default 5); **720p only** — any other value renders and bills 720p; aspect **auto** (default) / 16:9 / 9:16 / 1:1 / 21:9; native audio always on (no toggle); no seed; no end frame; prompt up to 8,000 characters. One id over two provider endpoints, picked by what is wired: a **start frame alone** is the exact opening frame; anything else runs in reference mode with up to **10 image + 5 video refs and 7 characters — 15 materials in all**, reference videos **2–20s together**, and Audio Refs clip N becomes **character N's voice** (a character needs 2–4 images to carry one). See [Kling 4.0 Flash](#kling-40-flash) |
@@ -219,7 +219,7 @@ Seedance 2.5 Flash (`seedance-2-5-flash`) is the faster, lower-cost tier of Seed
 Seedance 2.6 (`seedance-2-6`) and its faster, lower-cost tier Seedance 2.6 Flash (`seedance-2-6-flash`) are served **only through the alternate route** ([Video route](../../features/video-route.md)): no default provider runs them. They are listed, in every menu, model list and tool, only on a deployment whose route serves them. Anywhere else (Community, Business, or a Cloud deployment without the route) they are not offered, and a saved node that names one is refused before any credits are held.
 
 - **Lengths and sizes.** Both run **4–30 s** in one shot, any whole second (default 8). Seedance 2.6 renders **720p, 1080p or 4K**, Seedance 2.6 Flash **720p or 1080p** (default 720p on both). A value a model does not render (480p on either, 4K on Flash) runs, and is charged, at its nearest size. There is **no Auto length**: a request with `duration: -1` is refused before any credits are held (`422 route_cannot_take_request`, `reason: "size_or_length"`), except on Seedance 2.6 Flash's edit below.
-- **Inputs.** Text alone, a start frame, a start and end frame, or references: up to **30 image / 10 video / 10 audio** on Seedance 2.6 and **10 image / 5 video / 5 audio** on Seedance 2.6 Flash. A request over a cap is refused before any credits are held. Reference audio is WAV or MP3 (any other common format is converted to MP3), 2–30 s a clip and 30 s in total, and it needs something to see beside it: reference audio with no start or end frame, reference image or reference video is refused before any credits are held (`422 route_cannot_take_request`, `reason: "setting_not_offered"`, `setting: "Reference audio with no picture or video"`). A voiced run (spoken dialogue in its characters' voices, on the API, SDK and MCP) sends its dialogue track as reference audio, so it needs a start frame, a reference image or a reference video; one with none (an end frame alone is not sent with the track) is refused the same way, naming `"Dialogue with no picture"`. With a start frame (alone or with an end frame) the aspect ratio is always `adaptive`: the frame sets it.
+- **Inputs.** Text alone, a start frame, a start and end frame, or references: up to **30 image / 10 video / 10 audio** on Seedance 2.6 and **10 image / 5 video / 5 audio** on Seedance 2.6 Flash. A request over a cap is refused before any credits are held. Reference audio is WAV or MP3 (any other common format is converted to MP3), 2–30 s a clip and 30 s in total, and it needs something to see beside it: reference audio with no start or end frame, reference image or reference video is refused before any credits are held (`422 route_cannot_take_request`, `reason: "setting_not_offered"`, `setting: "Reference audio with no picture or video"`). A voiced run (spoken dialogue in its characters' voices, on the API, SDK and MCP) sends its dialogue track as reference audio, so it needs a start or end frame, a reference image or a reference video; one with none is refused the same way, naming `"Dialogue with no picture"`. With a start frame (alone or with an end frame) the aspect ratio is always `adaptive`: the frame sets it.
 - **Aspect ratio.** **Adaptive** (the default) takes the shape of a picture the run sends: its start frame, or else its first reference image. A run that sends no picture (a prompt alone, or reference videos or audio only) is made at **16:9**, so the node offers Adaptive only while a start or end frame or a reference image is wired, and shows 16:9 otherwise. That rule is a generation's: a Seedance 2.6 Flash **edit** or **extend** (the reference video used as **The video to edit** or **The video to extend**, Video to Video's edit, Extend Video) keeps its clip's own shape, a portrait clip portrait, and shows Adaptive. A node that holds Adaptive keeps it: wiring a picture again brings it back. The run, `POST /v1/generate-video`, `POST /v1/text-to-video` and the MCP tools send the same 16:9 for a request with no picture. A fixed ratio is made as chosen, except beside a start frame with no references, where the clip always takes the frame's shape. The ratio never changes the price.
 - **Sound** is generated with the picture (on by default). Neither model has **Draft**, MOV output or a seed; a node switched from another model keeps those settings, and they are left out of the run.
 - **Seedance 2.6 Flash also edits and extends.** It edits one clip by instruction in [Video to Video](./video-to-video.md) (**Seedance 2.6 Flash Edit**) and continues a clip in [Extend Video](./extend-video.md) (**Seedance 2.6 Flash**). Seedance 2.6 does neither; it is not offered in Generate Video Pro or Edit Video Pro, and neither is Flash.
@@ -443,9 +443,9 @@ LTX 2.3 Pro's `audioReferences` input takes one clip; LTX 2.3 Fast has it muted 
 - **Resolutions** — 720p, 1080p, and 4K on **both** SKUs. **4K is not available on the free tier.** (Flash's API also lists a 360p tier; Nodaro does not expose it — it falls in the same credit band as 720p/1080p, so it could only hand you a worse render at the same price.)
 - **Durations** — 4 / 6 / 8 / 10 seconds for 720p / 1080p; 4 / 6 / 8 / 10 seconds for 4K.
 - **Aspect ratio** — **16:9 or 9:16 only**, and the model requires one on every call (it does not pick a default of its own). Nodaro always sends one: leave the field untouched and you get **16:9**; any other ratio reaching the API (`1:1`, `4:3`, `21:9`, `Auto`, …) is snapped to whichever of 16:9 / 9:16 is closest rather than rejected.
-- **Reference images** — up to 7 images can be wired into the `imageReferences` handle (both SKUs).
-- **Choosing between them** — **Flash** is the cheaper, faster SKU; **Pro** is the higher-cost tier. Everything else — the 4 / 6 / 8 / 10 s menu, the resolution tiers, the aspect constraint, the reference quota and the V2V trim window — is identical, so the choice is purely price and turnaround.
-- **V2V trim window** — when a source video is connected, the fields `videoTrimStart` and `videoTrimEnd` (integer seconds) define the trim window, which must span ≤ 10 seconds. The duration is derived automatically from the wired clip; override manually in the config panel if needed.
+- **Reference images** — up to 7 images can be wired into the `imageReferences` handle (both SKUs). A source video takes 2 of the 7 input places, which leaves 5 images beside it, and an edit takes one source video. A run with more is refused before any credits are held (`400 too_many_references` through the API), except that images beside a start frame, and connected references without a source video, are cut to fit.
+- **Choosing between them** — **Flash** is the faster SKU, but not the cheaper one: `gemini-omni-video` costs less at every length in 720p and 1080p, at 4K up to 8 s, and on every video edit; Flash costs less only for a 10 s clip at 4K ([the prices](#gemini-omni-credit-pricing)). Everything else — the 4 / 6 / 8 / 10 s menu, the resolution tiers, the aspect constraint, the reference quota and the V2V trim window — is identical, so the choice is purely price and turnaround.
+- **V2V trim window** — when a source video is connected, the fields `videoTrimStart` and `videoTrimEnd` (integer seconds) define the trim window, which must span ≤ 10 seconds. Without them the edit takes the clip's first 10 seconds. On `gemini-omni-video` only that stretch is sent to the model, and its seconds are what the edit costs. A trim that starts where the clip has already ended is refused before the run starts, so no credits are held.
 
 #### Character references (Gemini Omni)
 
@@ -540,20 +540,29 @@ The 30 presets (gender, style and pitch are the provider's own labels):
 
 #### Gemini Omni credit pricing
 
-Composite credit identifier: `<model>:<resolution_prefix>:<duration>` — e.g. `gemini-omni-video:4k:8`, `gemini-omni-flash:6`. The 720p / 1080p band carries no resolution prefix; 4K adds `4k:`. Video-edit uses a flat per-call price regardless of output duration (`:vref`, or `:4k:vref` at 4K). **A request that omits `duration` is priced and rendered at the 8 s tier** — so it bills the `:8` row, 297<!-- credits: gemini-omni-flash:8 --> for `gemini-omni-flash` and 418<!-- credits: gemini-omni-video:8 --> for `gemini-omni-video`. (The credit builder always emits a `:N` composite on this family, so neither model's bare identifier is reachable from the generate path; `gemini-omni-video`'s legacy bare row (347<!-- credits: gemini-omni-video -->) is never charged.)
+Composite credit identifier: `<model>:<resolution_prefix>:<duration>` — e.g. `gemini-omni-video:4k:8`, `gemini-omni-flash:6`. 720p carries no resolution prefix and 4K adds `4k:`. 1080p adds `1080p:` on `gemini-omni-video`; on `gemini-omni-flash` it costs the same as 720p and carries none. **A video edit on `gemini-omni-video` is charged by the seconds of the clip it edits**, after any trim: 1 to 10, rounded up to a whole second (`:vref:<N>s`, after the same prefix). The run holds that price when it starts; if the clip cannot be measured it holds the 10 s price (`:vref`), and after the run it is charged for the length delivered. On `gemini-omni-flash` an edit is one flat price per run, whatever the trim window (`:vref`). **A request that omits `duration` is priced and rendered at the 8 s tier** — so at 720p it bills the `:8` row, 297<!-- credits: gemini-omni-flash:8 --> for `gemini-omni-flash` and 198<!-- credits: gemini-omni-video:8 --> for `gemini-omni-video` — and one that omits the resolution, or names one the model does not list, at 720p. (The credit builder always emits a `:N` composite on this family, so neither model's bare identifier is reachable from the generate path; both price that default 8 s run.)
 
 | Setting | `gemini-omni-flash` (Flash) | `gemini-omni-video` (Pro) |
 |---|---:|---:|
-| 720p / 1080p · 4 s | 176<!-- credits: gemini-omni-flash:4 --> | 253<!-- credits: gemini-omni-video:4 --> |
-| 720p / 1080p · 6 s | 231<!-- credits: gemini-omni-flash:6 --> | 330<!-- credits: gemini-omni-video:6 --> |
-| 720p / 1080p · 8 s (default) | 297<!-- credits: gemini-omni-flash:8 --> | 418<!-- credits: gemini-omni-video:8 --> |
-| 720p / 1080p · 10 s | 352<!-- credits: gemini-omni-flash:10 --> | 495<!-- credits: gemini-omni-video:10 --> |
-| 4K · 4 s | 407<!-- credits: gemini-omni-flash:4k:4 --> | 583<!-- credits: gemini-omni-video:4k:4 --> |
-| 4K · 6 s | 462<!-- credits: gemini-omni-flash:4k:6 --> | 660<!-- credits: gemini-omni-video:4k:6 --> |
-| 4K · 8 s | 528<!-- credits: gemini-omni-flash:4k:8 --> | 748<!-- credits: gemini-omni-video:4k:8 --> |
-| 4K · 10 s | 583<!-- credits: gemini-omni-flash:4k:10 --> | 825<!-- credits: gemini-omni-video:4k:10 --> |
-| Video-edit · 720p / 1080p (flat) | 462<!-- credits: gemini-omni-flash:vref --> | 660<!-- credits: gemini-omni-video:vref --> |
-| Video-edit · 4K (flat) | 693<!-- credits: gemini-omni-flash:4k:vref --> | 990<!-- credits: gemini-omni-video:4k:vref --> |
+| 720p · 4 s | 176<!-- credits: gemini-omni-flash:4 --> | 99<!-- credits: gemini-omni-video:4 --> |
+| 720p · 6 s | 231<!-- credits: gemini-omni-flash:6 --> | 154<!-- credits: gemini-omni-video:6 --> |
+| 720p · 8 s (default) | 297<!-- credits: gemini-omni-flash:8 --> | 198<!-- credits: gemini-omni-video:8 --> |
+| 720p · 10 s | 352<!-- credits: gemini-omni-flash:10 --> | 253<!-- credits: gemini-omni-video:10 --> |
+| 1080p · 4 s | 176<!-- credits: gemini-omni-flash:4 --> | 110<!-- credits: gemini-omni-video:1080p:4 --> |
+| 1080p · 6 s | 231<!-- credits: gemini-omni-flash:6 --> | 165<!-- credits: gemini-omni-video:1080p:6 --> |
+| 1080p · 8 s | 297<!-- credits: gemini-omni-flash:8 --> | 220<!-- credits: gemini-omni-video:1080p:8 --> |
+| 1080p · 10 s | 352<!-- credits: gemini-omni-flash:10 --> | 275<!-- credits: gemini-omni-video:1080p:10 --> |
+| 4K · 4 s | 407<!-- credits: gemini-omni-flash:4k:4 --> | 242<!-- credits: gemini-omni-video:4k:4 --> |
+| 4K · 6 s | 462<!-- credits: gemini-omni-flash:4k:6 --> | 363<!-- credits: gemini-omni-video:4k:6 --> |
+| 4K · 8 s | 528<!-- credits: gemini-omni-flash:4k:8 --> | 484<!-- credits: gemini-omni-video:4k:8 --> |
+| 4K · 10 s | 583<!-- credits: gemini-omni-flash:4k:10 --> | 605<!-- credits: gemini-omni-video:4k:10 --> |
+| Video-edit · 720p · 3 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 77<!-- credits: gemini-omni-video:vref:3s --> |
+| Video-edit · 720p · 5 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 132<!-- credits: gemini-omni-video:vref:5s --> |
+| Video-edit · 720p · 10 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 253<!-- credits: gemini-omni-video:vref:10s --> |
+| Video-edit · 1080p · 5 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 143<!-- credits: gemini-omni-video:1080p:vref:5s --> |
+| Video-edit · 1080p · 10 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 275<!-- credits: gemini-omni-video:1080p:vref:10s --> |
+| Video-edit · 4K · 5 s of clip | 693<!-- credits: gemini-omni-flash:4k:vref --> | 308<!-- credits: gemini-omni-video:4k:vref:5s --> |
+| Video-edit · 4K · 10 s of clip | 693<!-- credits: gemini-omni-flash:4k:vref --> | 605<!-- credits: gemini-omni-video:4k:vref:10s --> |
 
 > **Free credits:** until an account buys anything, video is limited to clips of up to 4 seconds at the model's lowest resolution, and Kling (except Kling 4.0 Flash) and Seedance 2.5 (except Seedance 2.5 Flash) are not available — see [Free credits](../../features/free-credits.md#video-on-free-credits).
 
@@ -575,7 +584,7 @@ The mode comes from what you wire:
 | A start and end frame at more than 10 s, or an end frame alone | The frames go in that same list, named in the prompt, and guide the clip the same way: not exact. |
 | Source video | Video-edit: describe the change. Up to 5 reference images can ride along, and any frames you wire count toward those 5. |
 
-**Video-edit.** The result follows the source clip, so `duration` is ignored. The clip can be up to 15 seconds: a longer one uses its first 15 seconds, and `videoTrimStart` / `videoTrimEnd` pick another stretch of up to 15 seconds.
+**Video-edit.** The result follows the source clip, so `duration` is ignored. The clip can be up to 15 seconds: a longer one uses its first 15 seconds, and `videoTrimStart` / `videoTrimEnd` pick another stretch of up to 15 seconds. A trim that starts where the clip has already ended, or a second source video, is refused before the run starts.
 
 **Aspect ratio.** `16:9`, `9:16`, or `auto`. With exact frames, `auto` picks whichever of `16:9` or `9:16` is closer to the start frame. With reference images it follows them, and with neither it is `16:9`.
 
@@ -763,7 +772,7 @@ The run is charged that row at the deployment's own pricing settings — the pri
 
 If neither has the identifier, the route returns HTTP 503 `price_not_configured` — no silent fallback to 1 credit<!-- credits: n/a -->.
 
-**Audio default (`sound` omitted).** When the request doesn't set `sound`, the `:audio` composite follows the model's own default: `kling-3.0` generates audio by default, so an intent-less request is billed at the `:audio` rate (pass `sound: false` for the cheaper silent tier); `kling` (2.6) defaults to silent; `pixverse-v6-max` generates audio by default too, and is billed at its `:audio` rate unless the request sends `sound: false` (or, with no `sound`, `generateAudio: false`). Explicit `sound: true` / `false` always wins.
+**Audio default (`sound` omitted).** When the request doesn't set `sound`, the `:audio` composite follows the model's own default: `kling-3.0` generates audio by default, so an intent-less request is billed at the `:audio` rate (pass `sound: false` for the cheaper silent tier); `kling` (2.6) defaults to silent; `pixverse-v6-max` generates audio by default too, and is billed at its `:audio` rate unless the request sends `sound: false` (or, with no `sound`, `generateAudio: false`); `kling-3-omni` generates audio by default as well, and is billed at its `:audio` rate unless the request sends `generateAudio: false` (or, with no `generateAudio`, `sound: false`). Explicit `sound: true` / `false` always wins, except on `kling-3-omni`, whose own switch is `generateAudio`: there it is read first. A run with a [character voice](#character-voice) on Kling 2.6, 3.0 or 3 Omni is always rendered, and billed, with sound, and so is a Kling 3.0 [multi-shot](#kling-30) run.
 
 ### Seedance v1
 
@@ -780,8 +789,14 @@ and from an image.
 - **No resolution set.** Lite and Pro render 480p from an image (a start or end
   frame) and 720p from text; Pro Fast renders 720p. The run is charged for the
   resolution it renders, and the node's Resolution menu shows that one. So an
-  untouched 5 s Pro clip is 66<!-- credits: bytedance-pro:5s:480p --> credits with a start frame wired and
-  143<!-- credits: bytedance-pro:5s:720p --> from text.
+  untouched 5 s Pro clip is 66<!-- credits: bytedance-pro:5s:480p --> credits from a start frame and
+  143<!-- credits: bytedance-pro:5s:720p --> from text. What counts is the picture, not the wire: with a frame
+  wired from a node that holds no picture yet (an empty Upload Image, a Generate
+  Image that has not run), the node runs from text, and shows that resolution and
+  price. When the same run makes the picture first, the run total counts it
+  ([one exception](#a-start-picture-and-the-price-shown)). (The
+  MCP tools ask for 480p on Lite and Pro when you name no size and have saved
+  none, from text too.)
 - **No 480p on Pro Fast.** A request that asks for it renders 720p and is charged
   for 720p.
 - **Every clip is 5 or 10 seconds.** With no duration set it is 5 s; any other
@@ -804,6 +819,154 @@ at pro. 4K costs the same with or without sound.
 | pro (1080p) | 286<!-- credits: kling-3.0:5s:1080p --> | 418<!-- credits: kling-3.0:5s:1080p:audio --> | 836<!-- credits: kling-3.0:10s:1080p:audio --> | 1254<!-- credits: kling-3.0:15s:1080p:audio --> |
 | 4K | 1045<!-- credits: kling-3.0:5s:4k --> | 1045<!-- credits: kling-3.0:5s:4k:audio --> | 2079<!-- credits: kling-3.0:10s:4k:audio --> | 3124<!-- credits: kling-3.0:15s:4k:audio --> |
 
+**Multi-shot.** With `multiShot` on and a list of `shots` (each with its own
+`prompt` and `duration`), Kling 3.0 renders one clip as long as its shots added
+up, always with sound. That clip is what the Run button shows and what the run
+is charged; the node's own Duration and Sound are not used.
+
+- Example: a pro (1080p) node with a Duration of 4 s and Sound off, and three
+  shots of 2, 4 and 4 seconds, renders a 10-second clip with sound and costs
+  836 credits<!-- credits: kling-3.0:10s:1080p:audio -->.
+- **The shots must add up to 3 to 15 seconds**, and each one needs a length.
+  Anything else, `shots` that are not a list included, is refused before any
+  credits are held, with a message that says what to change: a `400`
+  (`validation_error`) from `POST /v1/generate-video`, `POST /v1/text-to-video`
+  and `POST /v1/quote`, and a failed node in a workflow run.
+- With multi-shot on and no shots, the clip is the node's own Duration, with sound.
+- A run with a [character voice](#character-voice) renders one shot of the
+  request's own `duration`; its `shots` are not used.
+- `multiShot` and `shots` change nothing on another model.
+
+**Apply settings.** Applying the settings of an earlier Kling 3.0 result sets
+the node to the size, length and sound that clip was rendered with, also when
+its node had none of them set (then they are the model's own: 1080p, with
+sound). A clip that was not made of shots turns multi-shot off, and the node
+keeps its shots. A multi-shot result restores the length its shots added up to,
+not the shots. A Kling 2.6 result restores its length and its sound the same way.
+
+### Hailuo
+
+Hailuo 2.3, Hailuo 2.3 Pro and Hailuo 02 Standard are charged per clip, by its
+length and its resolution: `<model>:6s` and `<model>:10s` are 768P, and another
+size is named in the id (`hailuo-2.3:6s:1080p`). A run that names no resolution
+renders 768P and is charged for it. (The MCP tools ask for 512P on Hailuo 02
+Standard when you name no size and have saved none, so such a run from an image
+renders and bills at 512P.)
+
+| Model | 512P, 6 s | 512P, 10 s | 768P, 6 s | 768P, 10 s | 1080P, 6 s |
+|---|---|---|---|---|---|
+| `hailuo-2.3` | — | — | 88<!-- credits: hailuo-2.3:6s --> | 143<!-- credits: hailuo-2.3:10s --> | 143<!-- credits: hailuo-2.3:6s:1080p --> |
+| `hailuo-2.3-pro` | — | — | 132<!-- credits: hailuo-2.3-pro:6s --> | 253<!-- credits: hailuo-2.3-pro:10s --> | 220<!-- credits: hailuo-2.3-pro:6s:1080p --> |
+| `hailuo-standard` | 33<!-- credits: hailuo-standard:6s:512p --> | 55<!-- credits: hailuo-standard:10s:512p --> | 88<!-- credits: hailuo-standard:6s --> | 143<!-- credits: hailuo-standard:10s --> | — |
+
+- **1080P renders 6 seconds only.** A 10 s request at 1080P renders 6 s and is
+  charged for 6 s.
+- **512P is image-to-video only.** Hailuo 02 Standard from text renders 768P
+  whatever the node asks, and is charged for 768P.
+  A frame input counts once there is a picture for it: one the source holds, or
+  one an earlier step of the same run makes
+  ([one exception](#a-start-picture-and-the-price-shown)). While it is wired to an empty
+  Upload Image, or to an image that is not made and does not run, the video runs
+  from text, and the price shown is the 768P one.
+- `minimax` (Hailuo 02 Pro) is one price per clip, 6 seconds:
+  165<!-- credits: minimax --> credits.
+
+### Grok Imagine 1
+
+Grok Imagine 1 is charged by the length it renders (6 or 10 s) and its
+resolution, at the same prices from text and from an image:
+`grok-i2v:<6|10>s:<480p|720p|1080p>`.
+
+| Resolution | 6 s | 10 s |
+|---|---|---|
+| 480p | 44<!-- credits: grok-i2v:6s:480p --> | 66<!-- credits: grok-i2v:10s:480p --> |
+| 720p | 77<!-- credits: grok-i2v:6s:720p --> | 132<!-- credits: grok-i2v:10s:720p --> |
+| 1080p (from text only, API and MCP) | 132<!-- credits: grok-i2v:6s:1080p --> | 220<!-- credits: grok-i2v:10s:1080p --> |
+
+A run that sets no resolution renders, and is charged at, 720p from text and
+480p from an image (a start frame, an end frame or a reference image). What
+counts is the picture that reaches the run, not the wire: with an empty Upload
+Image as its start frame, the video is made from text.
+
+The Run button and the workflow estimate show the image price when the picture
+is already there, or when a step of the same run makes it
+([one exception](#a-start-picture-and-the-price-shown)). Otherwise they show
+the text price, the higher of the two. A published app whose user supplies the
+picture is listed from the image price up to the text price, since the user may
+leave it out. Set 480p or 720p on the node, and the price is the same with a
+picture or without.
+
+An image run that asks for 1080p renders, and is charged at, 720p.
+
+### Wan 2.6 and Wan 2.2 Turbo
+
+Charged by the clip's length and resolution: `wan-i2v:<5|10|15>s:<720p|1080p>`
+from an image, `wan-t2v:<5|10|15>s:<720p|1080p>` from text. Wan 2.2 Turbo makes
+5 s clips only: `wan-turbo:5s:<480p|720p>` from an image,
+`wan-turbo-t2v:5s:<480p|720p>` from text. The same length and resolution costs
+the same from an image and from text.
+
+| Model | Resolution | 5 s | 10 s | 15 s |
+|---|---|---|---|---|
+| Wan 2.6 | 720p | 198<!-- credits: wan-i2v:5s:720p --> | 385<!-- credits: wan-i2v:10s:720p --> | 583<!-- credits: wan-i2v:15s:720p --> |
+| Wan 2.6 | 1080p | 297<!-- credits: wan-i2v:5s:1080p --> | 583<!-- credits: wan-i2v:10s:1080p --> | 869<!-- credits: wan-i2v:15s:1080p --> |
+| Wan 2.2 Turbo | 480p | 110<!-- credits: wan-turbo:5s:480p --> | — | — |
+| Wan 2.2 Turbo | 720p | 220<!-- credits: wan-turbo:5s:720p --> | — | — |
+
+A request that names no length makes 5 s. One that names no resolution renders
+and is charged at the model's own: Wan 2.6 at 720p from an image and 1080p from
+text, Wan 2.2 Turbo at 480p from an image and 720p from text. (The MCP tools ask
+for 720p on Wan 2.6 and 480p on Wan 2.2 Turbo when you name no size and have
+saved none.) A length or resolution the model does not have becomes the closest
+one it has.
+
+### Kling 3 Omni pricing
+
+Kling 3 Omni is charged per second of the clip (3–15 s), by its resolution and
+its sound: `kling-3-omni:<N>s:<720p|1080p>[:audio]`. A request without a
+resolution renders and is charged at 720p, and one without an audio setting
+renders and is charged with sound.
+
+| Resolution | 5 s, no sound | 5 s, sound | 10 s, sound | 15 s, sound |
+|---|---|---|---|---|
+| 720p | 462<!-- credits: kling-3-omni:5s:720p --> | 616<!-- credits: kling-3-omni:5s:720p:audio --> | 1232<!-- credits: kling-3-omni:10s:720p:audio --> | 1848<!-- credits: kling-3-omni:15s:720p:audio --> |
+| 1080p | 616<!-- credits: kling-3-omni:5s:1080p --> | 770<!-- credits: kling-3-omni:5s:1080p:audio --> | 1540<!-- credits: kling-3-omni:10s:1080p:audio --> | 2310<!-- credits: kling-3-omni:15s:1080p:audio --> |
+
+### Kling 2.6 and Kling 2.5 Turbo pricing
+
+Both render 5 or 10 seconds. Kling 2.6 is silent unless `sound` is on, and
+sound about doubles its price; Kling 2.5 Turbo has no sound.
+
+| Model | 5 s | 10 s | 5 s, sound | 10 s, sound |
+|---|---|---|---|---|
+| `kling` (Kling 2.6) | 176<!-- credits: kling:5s --> | 352<!-- credits: kling:10s --> | 352<!-- credits: kling:5s:audio --> | 693<!-- credits: kling:10s:audio --> |
+| `kling-turbo` (Kling 2.5 Turbo) | 176<!-- credits: kling-turbo:5s --> | 352<!-- credits: kling-turbo:10s --> | — | — |
+
+### A start picture and the price shown
+
+Seedance v1 Lite and Pro, Wan 2.6, Wan 2.2 Turbo and Grok Imagine 1 render a
+smaller size from a picture than from text when the node sets no resolution, and
+Hailuo 02 Standard renders 512P from a picture only. For these the price from
+text is the higher one, and which of the two is shown depends on the picture:
+
+- **On the node and in the run total:** the price from the picture when it is
+  there, or when an earlier step of the same run makes it; the price from text
+  when it is not.
+- **In a published app's or component's listed price,** when its user supplies
+  the picture: from the price with it, up to the price without it. The picture
+  may be on an Upload Image, in a List the user fills or on a component's picture
+  input, and wired straight into the video or through a Collect, a Group, another
+  List's column or a Teleport. A picture the creator keeps inside a component is
+  always there, so it is listed at the price with it alone.
+- **One run is charged more than the price shown.** The run skips the step that
+  makes the picture because nothing reached it (a feed with no new post, a filter
+  that kept no row, or a [Router](../utility/router.md) that took another route),
+  while the video still runs on another wire, such as a prompt from another node.
+  The video is then made from text, at the price from text.
+
+Set a resolution on the node (768P on Hailuo 02 Standard) and the price is the
+same with a picture or without.
+
 ### When no duration is set
 
 A request with no `duration` renders the model's own default length and is
@@ -820,30 +983,33 @@ reserves its output seconds at that same length.
 | `bytedance-pro` | 5s | `bytedance-pro:5s:720p` | 143<!-- credits: bytedance-pro:5s:720p --> |
 | `bytedance-pro-fast` | 5s | `bytedance-pro-fast:5s:720p` | 66<!-- credits: bytedance-pro-fast:5s:720p --> |
 | `seedance-2` | 8s | `seedance-2:8s:720p` | 902<!-- credits: seedance-2:8s:720p --> |
-| `seedance-2-fast` | 8s | `seedance-2-fast:8s:720p` | 726<!-- credits: seedance-2-fast:8s:720p --> |
-| `seedance-2-mini` | 8s | `seedance-2-mini:8s:720p` | 451<!-- credits: seedance-2-mini:8s:720p --> |
+| `seedance-2-fast` | 8s | `seedance-2-fast:8s:720p` | 550<!-- credits: seedance-2-fast:8s:720p --> |
+| `seedance-2-mini` | 8s | `seedance-2-mini:8s:720p` | 187<!-- credits: seedance-2-mini:8s:720p --> |
 | `seedance-2-5` | 8s | `seedance-2-5:8s:720p` | 948<!-- credits: seedance-2-5:8s:720p --> |
 | `seedance-2-5-flash` | 8s | `seedance-2-5-flash:8s:720p` | 902<!-- credits: seedance-2-5-flash:8s:720p --> |
 | `seedance-2-6` | 8s | `seedance-2-6:8s:720p` | 946<!-- credits: seedance-2-6:8s:720p --> |
 | `seedance-2-6-flash` | 8s | `seedance-2-6-flash:8s:720p` | 381<!-- credits: seedance-2-6-flash:8s:720p --> |
-| `grok-i2v` | 6s | `grok-i2v:6s` | 55<!-- credits: grok-i2v:6s --> |
-| `hailuo-2.3-pro` | 6s | `hailuo-2.3-pro:6s` | 143<!-- credits: hailuo-2.3-pro:6s --> |
-| `kling` | 5s | `kling:5s` | 152<!-- credits: kling:5s --> |
+| `grok-i2v` (from an image) | 6s | `grok-i2v:6s:480p` | 44<!-- credits: grok-i2v:6s:480p --> |
+| `grok` (from text) | 6s | `grok-i2v:6s:720p` | 77<!-- credits: grok-i2v:6s:720p --> |
+| `hailuo-2.3-pro` | 6s | `hailuo-2.3-pro:6s` | 132<!-- credits: hailuo-2.3-pro:6s --> |
+| `kling` | 5s | `kling:5s` | 176<!-- credits: kling:5s --> |
+| `kling-3-omni` | 5s | `kling-3-omni:5s:720p:audio` | 616<!-- credits: kling-3-omni:5s:720p:audio --> |
 | `wan-2.7-i2v` | 5s | `wan-2.7-i2v:5s:1080p` | 330<!-- credits: wan-2.7-i2v:5s:1080p --> |
 | `ltx-2.5-fast` | 10s | `ltx-2.5-fast:10s:1080p` | 429<!-- credits: ltx-2.5-fast:10s:1080p --> |
 | `ltx-2.5-pro` | 10s | `ltx-2.5-pro:10s:1080p` | 561<!-- credits: ltx-2.5-pro:10s:1080p --> |
 | `ltx-2.3-pro` | 6s | `ltx-2.3-pro:1080p:6s` | 264<!-- credits: ltx-2.3-pro:1080p:6s --> |
 
-(The Seedance rows, `bytedance-*` included, are shown at 720p; an omitted
-resolution is a separate lever, described above.) A **duration the model does not
-offer** is charged as the nearest length it does:
+(The Seedance rows are shown at 720p. For `seedance-*` that is also what a request
+that names no resolution renders and is charged; what a `bytedance-*` request with
+none renders is described above.) A **duration the model does not offer** is
+charged as the nearest length it does:
 
 | Model | You set | Rendered and charged as | Credits |
 |---|---|---|---|
-| `kling` | 7s | `kling:5s` | 152<!-- credits: kling:5s --> |
-| `kling` | 8s | `kling:10s` | 303<!-- credits: kling:10s --> |
-| `grok-i2v` | 8s | `grok-i2v:6s` | 55<!-- credits: grok-i2v:6s --> |
-| `grok-i2v` | 15s | `grok-i2v:10s` | 88<!-- credits: grok-i2v:10s --> |
+| `kling` | 7s | `kling:5s` | 176<!-- credits: kling:5s --> |
+| `kling` | 8s | `kling:10s` | 352<!-- credits: kling:10s --> |
+| `grok-i2v` | 8s | `grok-i2v:6s:480p` | 44<!-- credits: grok-i2v:6s:480p --> |
+| `grok-i2v` | 15s | `grok-i2v:10s:480p` | 66<!-- credits: grok-i2v:10s:480p --> |
 | `ltx-2.3-pro` | 7s | `ltx-2.3-pro:1080p:6s` | 264<!-- credits: ltx-2.3-pro:1080p:6s --> |
 
 ### Worked examples
@@ -852,19 +1018,21 @@ offer** is charged as the nearest length it does:
 |---|---|---|---|---|---|
 | `veo3_lite` | 8s | 1080p | i2v | — | 99<!-- credits: veo3_lite:1080p --> |
 | `veo3_lite` | 8s | 720p | t2v | — | 83<!-- credits: veo3_lite --> |
-| `kling-turbo` | 5s | — | i2v | — | 121<!-- credits: kling-turbo:5s --> |
+| `kling-turbo` | 5s | — | i2v | — | 176<!-- credits: kling-turbo:5s --> |
+| `kling` | 10s | — | t2v | sound on | 693<!-- credits: kling:10s:audio --> |
+| `kling-3-omni` | 7s | 1080p | i2v | sound off | 869<!-- credits: kling-3-omni:7s:1080p --> |
 | `kling-3.0` | 10s | 1080p (pro) | i2v | sound on | 836<!-- credits: kling-3.0:10s:1080p:audio --> |
 | `kling-3.0` | 5s | 720p (std) | t2v | sound off | 209<!-- credits: kling-3.0:5s:720p --> |
 | `kling-3.0` | 5s | 4K | i2v | sound on or off | 1045<!-- credits: kling-3.0:5s:4k --> |
-| `minimax` | 5s | — | i2v | — | 158<!-- credits: minimax --> |
-| `minimax-h3` | 6s | 2K (default) | any | ≤ 5 input images | 605<!-- credits: minimax-h3:6s --> |
-| `minimax-h3` | 8s | 2K (default) | any | ≤ 5 input images | 803<!-- credits: minimax-h3:8s --> |
-| `minimax-h3` | 15s | 2K (default) | any | ≤ 5 input images | 1507<!-- credits: minimax-h3:15s --> |
-| `minimax-h3` | 8s | 768P | any | ≤ 5 input images | 495<!-- credits: minimax-h3:8s:768p --> |
-| `minimax-h3` | 15s | 768P | any | ≤ 5 input images | 935<!-- credits: minimax-h3:15s:768p --> |
-| `minimax-h3` | 8s out | 2K (default) | reference | + 5s reference video | 1306<!-- credits: minimax-h3:8s@1.625 --> |
-| `minimax-h3` | 8s out | 768P | reference | + 5s reference video | 806<!-- credits: minimax-h3:8s:768p@1.625 --> |
-| `minimax-h3` | 6s | 2K (default) | reference | 8 input images (3 over the free 5) | 693<!-- credits: (minimax-h3:6s + 80) --> |
+| `minimax` | 6s | — | i2v | — | 165<!-- credits: minimax --> |
+| `minimax-h3` | 6s | 2K (default) | any | ≤ 5 input images | 220<!-- credits: minimax-h3:6s --> |
+| `minimax-h3` | 8s | 2K (default) | any | ≤ 5 input images | 286<!-- credits: minimax-h3:8s --> |
+| `minimax-h3` | 15s | 2K (default) | any | ≤ 5 input images | 539<!-- credits: minimax-h3:15s --> |
+| `minimax-h3` | 8s | 768P | any | ≤ 5 input images | 176<!-- credits: minimax-h3:8s:768p --> |
+| `minimax-h3` | 15s | 768P | any | ≤ 5 input images | 330<!-- credits: minimax-h3:15s:768p --> |
+| `minimax-h3` | 8s out | 2K (default) | reference | + 5s reference video | 466<!-- credits: minimax-h3:8s@1.625 --> |
+| `minimax-h3` | 8s out | 768P | reference | + 5s reference video | 286<!-- credits: minimax-h3:8s:768p@1.625 --> |
+| `minimax-h3` | 6s | 2K (default) | reference | 8 input images (3 over the free 5) | 248<!-- credits: (minimax-h3:6s + 25) --> |
 | `bytedance-lite` | 5s | 480p (default from an image) | i2v | — | 33<!-- credits: bytedance-lite:5s:480p --> |
 | `bytedance-lite` | 5s | 720p (default from text) | t2v | — | 66<!-- credits: bytedance-lite:5s:720p --> |
 | `bytedance-lite` | 10s | 1080p | any | — | 275<!-- credits: bytedance-lite:10s:1080p --> |
@@ -875,12 +1043,13 @@ offer** is charged as the nearest length it does:
 | `bytedance-pro-fast` | 10s | 1080p | i2v | image required | 264<!-- credits: bytedance-pro-fast:10s:1080p --> |
 | `seedance-2` | 8s | 720p | i2v | no ref | 902<!-- credits: seedance-2:8s:720p --> |
 | `seedance-2` | 8s | 1080p | i2v | no ref | 2244<!-- credits: seedance-2:8s:1080p --> |
-| `seedance-2` | 8s | 1080p | i2v | with ref | 1364<!-- credits: seedance-2:8s:1080p-ref --> |
+| `seedance-2` | 8s out | 1080p | reference | + 5s reference video | 2217<!-- credits: seedance-2:8s:1080p-ref@1.625 --> |
 | `seedance-2` | 8s | 4K | i2v | no ref | 4576<!-- credits: seedance-2:8s:4k --> |
-| `seedance-2` | 8s | 4K | i2v | with ref | 2816<!-- credits: seedance-2:8s:4k-ref --> |
-| `seedance-2-fast` | 8s | 720p | i2v | with ref | 440<!-- credits: seedance-2-fast:8s:720p-ref --> |
-| `seedance-2-mini` | 8s | 720p | i2v | no ref | 451<!-- credits: seedance-2-mini:8s:720p --> |
-| `seedance-2-mini` | 8s | 480p | i2v | with ref | 132<!-- credits: seedance-2-mini:8s:480p-ref --> |
+| `seedance-2` | 8s out | 4K | reference | + 10s reference video | 6336<!-- credits: seedance-2:8s:4k-ref@2.25 --> |
+| `seedance-2-fast` | 5s | 720p | i2v | no ref | 341<!-- credits: seedance-2-fast:5s:720p --> |
+| `seedance-2-fast` | 8s out | 720p | reference | + 5s reference video | 537<!-- credits: seedance-2-fast:720p-ref:per-2000s@0.0065 --> |
+| `seedance-2-mini` | 8s | 720p | i2v | no ref | 187<!-- credits: seedance-2-mini:8s:720p --> |
+| `seedance-2-mini` | 8s out | 480p | reference | + 5s reference video | 86<!-- credits: seedance-2-mini:480p-ref:per-2000s@0.0065 --> |
 | `seedance-2-5` | 8s | 480p | i2v | no ref | 420<!-- credits: seedance-2-5:8s:480p --> |
 | `seedance-2-5` | 8s | 720p | i2v | no ref | 948<!-- credits: seedance-2-5:8s:720p --> |
 | `seedance-2-5` | 8s | 720p | i2v | with ref | 836<!-- credits: seedance-2-5:8s:720p-ref --> |
@@ -984,16 +1153,22 @@ offer** is charged as the nearest length it does:
 
 **Wan 2.7** (`wan-2.7-t2v` / `wan-2.7-i2v`) is per-second priced via the composite identifier `<id>:<N>s:<resolution>` (N = 2–15, resolution = `720p` / `1080p`), with the same prices from text and from an image, with or without an end frame. Each length has its own price — 44 credits<!-- credits-rate: wan-2.7-t2v:10s:720p@0.1 --> a second @ 720p and 66<!-- credits-rate: wan-2.7-t2v:10s:1080p@0.1 --> @ 1080p. Examples: 2s/720p = 88<!-- credits: wan-2.7-t2v:2s:720p -->, 5s/720p = 220<!-- credits: wan-2.7-t2v:5s:720p -->, 5s/1080p = 330<!-- credits: wan-2.7-t2v:5s:1080p -->, 10s/720p = 440<!-- credits: wan-2.7-t2v:10s:720p -->, 15s/1080p = 990<!-- credits: wan-2.7-t2v:15s:1080p -->. When the resolution is unspecified the run renders and bills at 1080p, and when the length is unspecified at 5 seconds. (The MCP tools ask for 720p when you name no size and have saved none, so such a run renders and bills at 720p.)
 
-**Seedance 2** (full `seedance-2`) is per-second priced via the composite identifier `seedance-2:<N>s:<resolution>` (no-ref) or `seedance-2:<N>s:<resolution>-ref` (any reference wired). Each length has its own price, which depends on resolution and on whether a reference is present — about these many credits a second:
+**Seedance 2** (`seedance-2`), **Seedance 2 Fast** (`seedance-2-fast`) and **Seedance 2 Mini** (`seedance-2-mini`) are per-second priced via the composite identifier `<id>:<N>s:<resolution>` (N = 4–15), with `-ref` at its end when a reference video is wired. Every length from 4 to 15 seconds has its own price, which depends on the resolution and on whether a reference video is wired — about these many credits a second:
 
-| Resolution | Credits/sec (no ref) | Credits/sec (with ref) |
-|---|---:|---:|
-| 4K | ≈ 572 | ≈ 352 |
-| 1080p | ≈ 280 | ≈ 170 |
-| 720p | ≈ 113 | ≈ 69 |
-| 480p | ≈ 52 | ≈ 32 |
+| Model | Resolution | Credits/sec (no reference video) | Credits/sec (with a reference video) |
+|---|---|---:|---:|
+| `seedance-2` | 4K | ≈ 572 | ≈ 352 |
+| `seedance-2` | 1080p | ≈ 280 | ≈ 170 |
+| `seedance-2` | 720p | ≈ 113 | ≈ 69 |
+| `seedance-2` | 480p | ≈ 52 | ≈ 32 |
+| `seedance-2-fast` | 720p | ≈ 69 | ≈ 41 |
+| `seedance-2-fast` | 480p | ≈ 33 | ≈ 19 |
+| `seedance-2-mini` | 720p | ≈ 23 | ≈ 14 |
+| `seedance-2-mini` | 480p | ≈ 11 | ≈ 7 |
 
-So at 8s: 1080p = **2244**<!-- credits: seedance-2:8s:1080p --> no-ref / **1364**<!-- credits: seedance-2:8s:1080p-ref --> with-ref; 4K = **4576**<!-- credits: seedance-2:8s:4k --> no-ref / **2816**<!-- credits: seedance-2:8s:4k-ref --> with-ref. Wiring any reference (image / video / audio) selects the cheaper `-ref` ladder. 4K is the full `seedance-2` only — `seedance-2-fast` (480p / 720p) and `seedance-2-mini` (480p / 720p) are separate, cheaper models with their own ladders (neither has a 1080p SKU).
+So at 5s and 720p: **572**<!-- credits: seedance-2:5s:720p --> on `seedance-2`, **341**<!-- credits: seedance-2-fast:5s:720p --> on `seedance-2-fast` and **121**<!-- credits: seedance-2-mini:5s:720p --> on `seedance-2-mini`. At 8s on `seedance-2`: 1080p = **2244**<!-- credits: seedance-2:8s:1080p -->, 4K = **4576**<!-- credits: seedance-2:8s:4k -->. Only the full `seedance-2` renders 1080p and 4K; the other two render 480p and 720p. With a reference video wired, the run is charged the lower rate on the reference clip's seconds plus its own: 8s out with a 5s reference video on `seedance-2` at 1080p = **2217**<!-- credits: seedance-2:8s:1080p-ref@1.625 --> (see *Reference videos bill input + output duration* below). On Fast and Mini that rate has a row of its own, the price of 2,000 seconds (`seedance-2-fast:<resolution>-ref:per-2000s`, `seedance-2-mini:<resolution>-ref:per-2000s`): 15s out with a 15s reference video at 480p = **561**<!-- credits: seedance-2-fast:480p-ref:per-2000s@0.015 --> on `seedance-2-fast` and **198**<!-- credits: seedance-2-mini:480p-ref:per-2000s@0.015 --> on `seedance-2-mini`. Reference images and reference audio do not change the price.
+
+**An API request that omits `resolution` renders and is charged at 720p** on `seedance-2`, `seedance-2-fast` and `seedance-2-mini` (and on Seedance 2.5 and 2.5 Flash). To render and pay for 480p, send `resolution: "480p"`. A Generate Video node always sends the resolution it shows, 480p until you change it. On free credits, name 480p: a request with no resolution is refused, because it would render at 720p. To read a request's price before you send it, ask `POST /v1/quote`: the price of a plain model id is one fixed clip's, not your request's.
 
 **Seedance 2.5** (`seedance-2-5`) uses the same `-ref` split, on its own prices — and one tier per second across its full **4–30s** range, so no duration rounds up to a coarser tier. About these many credits a second:
 
@@ -1029,16 +1204,16 @@ So at 8s: Seedance 2.6 at 720p = **946**<!-- credits: seedance-2-6:8s:720p --> n
 
 **A reference video on Seedance 2.6 and 2.6 Flash bills at least 5/3 of the output, per exact second.** A run with a reference video is billed on its clips' seconds plus its own, like the rest of the Seedance 2 family — but never on fewer than **5/3 of the seconds it makes**, rounded up to a whole second — and it is priced per exact billed second: the billed seconds × the tier's price of a second, rounded up to a whole credit once (no 8-second steps). The price of a second is not a whole number of credits, so its row is the price of 2,000 billed seconds (`seedance-2-6:<resolution>-ref:per-2000s`, `seedance-2-6-flash:<resolution>-ref:per-2000s`). Example, `seedance-2-6` at 720p, 8 s out: with a 2 s clip, 2 + 8 = 10 seconds is under the floor of 14, so it bills 14 seconds = **992**<!-- credits: seedance-2-6:720p-ref:per-2000s@0.007 -->; with a 10 s clip it bills 10 + 8 = 18 seconds = **1274**<!-- credits: seedance-2-6:720p-ref:per-2000s@0.009 -->; with a 12.2 s clip it bills 20.2 seconds = **1430**<!-- credits: seedance-2-6:720p-ref:per-2000s@0.0101 -->. The reservation and the settlement read the same floor and the same rate, so a run never settles below the floor. Reference images and audio do not count.
 
-**MiniMax H3** (`minimax-h3`) is per-second priced at two resolution rates. The composite is `minimax-h3:<N>s` (N = 4–15) for **2K** — the default, and what any non-768P resolution value renders and bills as — and `minimax-h3:<N>s:768p` for **768P**, the cheaper tier. Each length has its own price — about 100 credits a second @2K and about 62 @768P. Examples: @2K 4s = 407<!-- credits: minimax-h3:4s -->, 6s = 605<!-- credits: minimax-h3:6s --> (the default duration), 8s = 803<!-- credits: minimax-h3:8s -->, 15s = 1507<!-- credits: minimax-h3:15s -->; @768P 4s = 253<!-- credits: minimax-h3:4s:768p -->, 6s = 374<!-- credits: minimax-h3:6s:768p -->, 8s = 495<!-- credits: minimax-h3:8s:768p -->, 15s = 935<!-- credits: minimax-h3:15s:768p -->. There is no `-ref` dimension. Two extra billing dimensions are reserved dynamically on top of the composite:
+**MiniMax H3** (`minimax-h3`) is per-second priced at two resolution rates. The composite is `minimax-h3:<N>s` (N = 4–15) for **2K** — the default, and what any non-768P resolution value renders and bills as — and `minimax-h3:<N>s:768p` for **768P**, the cheaper tier. Each length has its own price — about 36 credits a second @2K and 22 @768P. Examples: @2K 4s = 143<!-- credits: minimax-h3:4s -->, 6s = 220<!-- credits: minimax-h3:6s --> (the default duration), 8s = 286<!-- credits: minimax-h3:8s -->, 15s = 539<!-- credits: minimax-h3:15s -->; @768P 4s = 88<!-- credits: minimax-h3:4s:768p -->, 6s = 132<!-- credits: minimax-h3:6s:768p -->, 8s = 176<!-- credits: minimax-h3:8s:768p -->, 15s = 330<!-- credits: minimax-h3:15s:768p -->. There is no `-ref` dimension. Two extra billing dimensions are reserved dynamically on top of the composite:
 
-- **Reference-video input seconds** bill at the selected resolution's per-second rate: the run is priced as one charge for `Σ reference_video_seconds + output_seconds` seconds at the tier's 8s price ÷ 8 (about 100 credits a second @2K, about 62 @768P), rounded up to a whole credit. Examples: 8s output + a 5s reference video = **1306**<!-- credits: minimax-h3:8s@1.625 --> @2K, **806**<!-- credits: minimax-h3:8s:768p@1.625 --> @768P.
-- **Input images beyond the first 5** (counting frames folded into the reference pool) add about 30 credits each, whatever the resolution, priced together with the clip. Example @2K: 6s output with 8 pool images = **693**<!-- credits: (minimax-h3:6s + 80) -->. Reference audio is free.
+- **Reference-video input seconds** bill at the selected resolution's per-second rate: the run is priced as one charge for `Σ reference_video_seconds + output_seconds` seconds at the tier's 8s price ÷ 8 (about 36 credits a second @2K, 22 @768P), rounded up to a whole credit. Examples: 8s output + a 5s reference video = **466**<!-- credits: minimax-h3:8s@1.625 --> @2K, **286**<!-- credits: minimax-h3:8s:768p@1.625 --> @768P. A clip that is not made yet, or cannot be measured, counts as 15 seconds, and the clips together never count for more than 15 seconds, the most the model takes: however many are wired, they bring an 8s output to at most **823**<!-- credits: minimax-h3:8s@2.875 --> @2K and **506**<!-- credits: minimax-h3:8s:768p@2.875 --> @768P.
+- **Input images beyond the first 5** (counting frames folded into the reference pool) add about 11 credits each, whatever the resolution, priced together with the clip. Example @2K: 6s output with 8 pool images = **248**<!-- credits: (minimax-h3:6s + 25) -->. Reference audio is free. A workflow run's estimate and a published app's listed price count every picture the run will send, those the app's user adds included.
 
-**Reference videos bill input + output duration.** A run with a reference video is billed as `per_sec × (input_video_duration + output_duration)`, not output alone (Kling 4.0 counts the input differently — output + the longer of the output and the input; Wan 3.0 bills the whole seconds of input + output on its ordinary ladder; see below). When one or more reference videos are wired, the runtime ffprobes their durations at reservation time and reserves the full scaled base up front (per-second base rate = the provider's 8s composite ÷ 8, on the `-ref` ladder for Seedance 2 and Kling 4.0 and the selected resolution tier's ladder for MiniMax H3; Seedance 2.6 and 2.6 Flash read their exact rate per second instead, above) — credits can only be refunded (never up-charged) at commit, so the full duration is reserved. A reference clip that cannot be measured counts as the provider's per-clip cap (30 s on Seedance 2.5 and Kling 4.0, 15 s otherwise) so a blip never under-charges; on completion it is measured again, and if it can be read then, the run is charged its real length (never more than the cap). Reference **images** and **audio** do not add input duration — only reference **videos** do (and for `minimax-h3`, images beyond the first 5 add the per-image surcharge above). On the Seedance 2 family and Kling 4.0 the editor quotes this exact reservation: the node's price and its Run button come from the server, which measures the wired reference videos and prices them the way the run does (`POST /v1/credits/seedance-ref-estimate`, see the [API reference](../../api-integration.md#seedance-reference-video-estimates)). While a wired reference video has not been produced yet, the node shows a range — from the shortest clip the model accepts up to its worst case — and the Run button the top of that range; no figure is shown while the clips are being measured. The server's own estimates — a workflow run's estimate and a published app's listed price — price the run the same way: an uploaded reference clip is measured, and a clip they cannot know (one a node in the run generates, or one the app's user uploads) at the model's worst case, so a quote is never below what the run reserves.
+**Reference videos bill input + output duration.** A run with a reference video is billed as `per_sec × (input_video_duration + output_duration)`, not output alone (Kling 4.0 counts the input differently — output + the longer of the output and the input; Wan 3.0 bills the whole seconds of input + output on its ordinary ladder; see below. A video edit on Gemini Omni has [prices of its own](#gemini-omni-credit-pricing)). When one or more reference videos are wired, the runtime ffprobes their durations at reservation time and reserves the full scaled base up front (per-second base rate = the provider's 8s composite ÷ 8, on the `-ref` ladder for Seedance 2 and Kling 4.0 and the selected resolution tier's ladder for MiniMax H3; Seedance 2 Fast, Seedance 2 Mini, Seedance 2.6 and 2.6 Flash read their exact rate per second instead, above) — credits can only be refunded (never up-charged) at commit, so the full duration is reserved. A reference clip that cannot be measured counts as the provider's per-clip cap (30 s on Seedance 2.5 and Kling 4.0, 15 s otherwise) so a blip never under-charges; on completion it is measured again, and if it can be read then, the run is charged its real length (never more than the cap). MiniMax H3 is the exception: its clip is not measured again. Reference **images** and **audio** do not add input duration — only reference **videos** do (and for `minimax-h3`, images beyond the first 5 add the per-image surcharge above). On the Seedance 2 family, Kling 4.0 and MiniMax H3 the editor quotes this exact reservation: the node's price and its Run button come from the server, which measures the wired reference videos and prices them the way the run does (`POST /v1/credits/seedance-ref-estimate`, see the [API reference](../../api-integration.md#seedance-reference-video-estimates)). While a wired reference video has not been produced yet, the node shows a range — from the shortest clip the model accepts up to its worst case — and the Run button the top of that range; no figure is shown while the clips are being measured. The server's own estimates — a workflow run's estimate and a published app's listed price — price the run the same way: an uploaded reference clip is measured, and a clip they cannot know (one a node in the run generates, or one the app's user uploads) at the model's worst case, so a quote is never below what the run reserves.
 
 **Seedance 2 reference runs reserve for an edit and settle to what was delivered.** With a video wired, Seedance may treat the run as an **edit** of that clip (see *Seedance 2.5 video editing* below), and an edit renders the clip's own length rather than the node's Duration. The reservation therefore bills the output at the **longer of the requested duration and the longest reference clip** (with Duration **Auto**, at the longest reference clip plus a second instead — see *Auto duration* below). When the run completes, the platform measures the delivered clip and settles to the price of `Σ reference_video_seconds + delivered_seconds` seconds at that rate, refunding the rest — so a style run pays exactly its requested duration and an edit pays for the length it rendered. Example, `seedance-2-5` @1080p (the 8 s `-ref` price ÷ 8 a second) with a 30 s clip wired and Duration 12 s: reserved for 30 + 30 seconds = **15675**<!-- credits: seedance-2-5:8s:1080p-ref@7.5 -->; a style run that delivers 12 s settles to 30 + 12 seconds = **10973**<!-- credits: seedance-2-5:8s:1080p-ref@5.25 -->; an edit that delivers the full 30 s settles at the reservation. The reference clips are measured once, when the run is reserved, and the settlement prices the input side from those same measurements — only the delivered clip is measured at the end. A reference clip that could not be measured counts as the provider's per-clip cap both ways (30 s on Seedance 2.5, 15 s otherwise), the summed input never above the provider's total cap; a delivered clip that cannot be measured settles at the reservation. The settlement is never above the reservation, and it applies whether the run is completed by the worker or by the recovery sweep that finishes a run whose worker died. Seedance 2.6 and Seedance 2.6 Flash edit a clip only when the request declares an edit (Video to Video's edit on Seedance 2.6 Flash), so a reference run that does not renders the length it asks for: it is reserved, quoted and estimated at the requested Duration, never at the longest clip's length. A declared Seedance 2.6 Flash edit is billed on its source clip alone, its seconds in and the same seconds out, whatever length comes back: at the platform's price it is reserved, quoted and charged that one figure and is not settled to the length it delivers (see [Video to Video → Seedance 2.6 Flash Edit](video-to-video.md#seedance-26-flash-edit)). Example, `seedance-2-6` at 4K, 8 s asked with one 30 s clip: billed 30 + 8 = 38 seconds = **11049**<!-- credits: seedance-2-6:4k-ref:per-2000s@0.019 -->, not 60.
 
-**Auto duration (Seedance 2 family).** Duration **Auto** (`duration: -1` on the API, SDK and MCP) lets the model pick the clip length: the source clip's own length when Seedance treats the run as a video edit, a length within the model's range otherwise. Because only the model knows the length, an Auto run is **reserved at the model's longest clip** — 30 s on `seedance-2-5`, 15 s on `seedance-2` / `seedance-2-fast` / `seedance-2-mini` — and **settled to what was delivered**, refunding the rest. With no reference video wired, the delivered clip is priced exactly as a fixed-duration request of that length: its seconds (rounded up, ignoring a container overhang under a quarter second) select the same `<id>:<N>s:<resolution>` tier. Example, `seedance-2-5` @480p: reserved at `seedance-2-5:30s:480p` = **1584**<!-- credits: seedance-2-5:30s:480p -->; a delivered 5 s clip settles at `seedance-2-5:5s:480p` = **264**<!-- credits: seedance-2-5:5s:480p -->. On the 2.0 family the delivered length lands on the 4 / 8 / 12 / 15 s ladder like any fixed request — a 6 s clip from `seedance-2` @720p settles at `seedance-2:8s:720p` = **902**<!-- credits: seedance-2:8s:720p -->, against a `seedance-2:15s:720p` = **1694**<!-- credits: seedance-2:15s:720p --> reservation. With a reference video wired, an Auto run is usually an **edit of the first clip** (`@video_1`), which renders that clip's own length, but the model may edit another clip — so once every reference clip is measured, the output is reserved for the **longest** clip's length **rounded up to a whole second, plus one second**, never above the model's longest clip; every wired clip still counts on the input side. With one clip, that clip is the longest. It then rides the reference-video settlement above. Example, `seedance-2-5` @720p (the 8 s `-ref` price ÷ 8 a second) with a 4.1 s clip: reserved for 4.1 + 6 seconds = **1056**<!-- credits: seedance-2-5:8s:720p-ref@1.2625 -->; an edit that delivers 4.1 s settles to 4.1 + 4.1 seconds = **857**<!-- credits: seedance-2-5:8s:720p-ref@1.025 -->. With a second, longer clip wired (say 12 s), the output is reserved for that clip's 13 s and the input counts both clips: 16.1 + 13 seconds = **3042**<!-- credits: seedance-2-5:8s:720p-ref@3.6375 -->; an edit of the first clip still settles to the length it delivers. A request that declares the reference task type `reference` (**A reference** under [Use the reference video as](#seedance-25-use-the-reference-video-as) on the node, or `referenceTaskType` on the API / SDK / MCP, see below) with Duration Auto is not held as an edit: it is reserved at the longest output the model can make, and charged what it makes. A reference clip that cannot be measured is reserved at the worst case: the model's longest clip out and the per-clip cap in. On completion it is measured again: a clip that can be read then counts at its real length on the input side, and one that still cannot keeps the cap. Should a run deliver more than its reserved seconds, it is charged the reservation, never more. A delivered clip that cannot be measured settles at the reservation. Your balance must cover the reservation for the run to start. HappyWan offers Auto too, held at its longest clip (45 s) and charged for the length delivered (see [HappyWan pricing](#happywan-pricing)); Seedance 2.6 and Seedance 2.6 Flash refuse it before any credits are held (an edit on Seedance 2.6 Flash excepted, whose length is its clip's); every other model ignores Auto and renders its default duration. A Trim, Loop or Combine Videos after an Auto video is charged by the length it came out at; see [Steps after a video of automatic length](#steps-after-a-video-of-automatic-length).
+**Auto duration (Seedance 2 family).** Duration **Auto** (`duration: -1` on the API, SDK and MCP) lets the model pick the clip length: the source clip's own length when Seedance treats the run as a video edit, a length within the model's range otherwise. Because only the model knows the length, an Auto run is **reserved at the model's longest clip** — 30 s on `seedance-2-5`, 15 s on `seedance-2` / `seedance-2-fast` / `seedance-2-mini` — and **settled to what was delivered**, refunding the rest. With no reference video wired, the delivered clip is priced exactly as a fixed-duration request of that length: its seconds (rounded up, ignoring a container overhang under a quarter second) select the same `<id>:<N>s:<resolution>` tier. Example, `seedance-2-5` @480p: reserved at `seedance-2-5:30s:480p` = **1584**<!-- credits: seedance-2-5:30s:480p -->; a delivered 5 s clip settles at `seedance-2-5:5s:480p` = **264**<!-- credits: seedance-2-5:5s:480p -->. The same on the 2.0 family: a 6 s clip from `seedance-2` @720p settles at `seedance-2:6s:720p` = **682**<!-- credits: seedance-2:6s:720p -->, against a `seedance-2:15s:720p` = **1694**<!-- credits: seedance-2:15s:720p --> reservation. With a reference video wired, an Auto run is usually an **edit of the first clip** (`@video_1`), which renders that clip's own length, but the model may edit another clip — so once every reference clip is measured, the output is reserved for the **longest** clip's length **rounded up to a whole second, plus one second**, never above the model's longest clip; every wired clip still counts on the input side. With one clip, that clip is the longest. It then rides the reference-video settlement above. Example, `seedance-2-5` @720p (the 8 s `-ref` price ÷ 8 a second) with a 4.1 s clip: reserved for 4.1 + 6 seconds = **1056**<!-- credits: seedance-2-5:8s:720p-ref@1.2625 -->; an edit that delivers 4.1 s settles to 4.1 + 4.1 seconds = **857**<!-- credits: seedance-2-5:8s:720p-ref@1.025 -->. With a second, longer clip wired (say 12 s), the output is reserved for that clip's 13 s and the input counts both clips: 16.1 + 13 seconds = **3042**<!-- credits: seedance-2-5:8s:720p-ref@3.6375 -->; an edit of the first clip still settles to the length it delivers. A request that declares the reference task type `reference` (**A reference** under [Use the reference video as](#seedance-25-use-the-reference-video-as) on the node, or `referenceTaskType` on the API / SDK / MCP, see below) with Duration Auto is not held as an edit: it is reserved at the longest output the model can make, and charged what it makes. A reference clip that cannot be measured is reserved at the worst case: the model's longest clip out and the per-clip cap in. On completion it is measured again: a clip that can be read then counts at its real length on the input side, and one that still cannot keeps the cap. Should a run deliver more than its reserved seconds, it is charged the reservation, never more. A delivered clip that cannot be measured settles at the reservation. Your balance must cover the reservation for the run to start. HappyWan offers Auto too, held at its longest clip (45 s) and charged for the length delivered (see [HappyWan pricing](#happywan-pricing)); Seedance 2.6 and Seedance 2.6 Flash refuse it before any credits are held (an edit on Seedance 2.6 Flash excepted, whose length is its clip's); every other model ignores Auto and renders its default duration. A Trim, Loop or Combine Videos after an Auto video is charged by the length it came out at; see [Steps after a video of automatic length](#steps-after-a-video-of-automatic-length).
 
 **Wan 3.0** (`wan-3`) and **Wan 3.0 Prime** (`wan-3-prime`) are per-second priced via the composite identifier `<id>:<N>s:<resolution>` (N = 2–30, resolution = `480p` / `720p` / `1080p` — lowercase in the identifier even though the provider's own wire enum is uppercase; the platform normalizes it). Each length has its own price — about these many credits a second:
 
@@ -1207,7 +1382,7 @@ The optional `loopTrim` post-process (PSNR-based smart-loop-cut) adds:
 11 × (ceil(duration / 5) + ceil(framesToTest / 24))
 ```
 
-credits on top of the clip's price, at least 11 for each part, the duration counted to the millisecond (a hair past a 5-second mark through floating-point arithmetic is not a unit more) — the same unit as Trim Video's smart loop cut: 11 credits<!-- credits-rate: trim-video --> per started 5 seconds of output and 11 per started 24 frames searched. The clip and the add-on are priced as one run, so the add-on adds exactly this. If smart-loop-cut fails after generation succeeded, the un-trimmed clip is kept and only the add-on is refunded. The add-on applies to a single-node run, MCP and SDK calls; inside a workflow the trim runs without it.
+credits on top of the clip's price, at least 11 for each part, the duration counted to the millisecond (a hair past a 5-second mark through floating-point arithmetic is not a unit more) — the same unit as Trim Video's smart loop cut: 11 credits<!-- credits-rate: trim-video --> per started 5 seconds of output and 11 per started 24 frames searched. The clip and the add-on are priced as one run, so the add-on adds exactly this. If smart-loop-cut fails after generation succeeded, the un-trimmed clip is kept and the add-on is refunded: the run is charged as if no trim had been asked for. The add-on applies to a single-node run, MCP and SDK calls; inside a workflow the trim runs without it. A clip that speaks in a [character voice](#character-voice) is trimmed the same way, and its voice is cut with it.
 
 | Configuration | Add-on |
 |---|---|
@@ -1234,7 +1409,7 @@ A request is **voiced** only when a spec is present **and** the model can carry 
 | Audio mode | Models | Chain |
 |---|---|---|
 | `audio_driven` | `seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `seedance-2-5-flash`, `minimax-h3` (audio always on — no toggle) | Synthesize the dialogue (each line in its own voice) via ElevenLabs (direct API — any voice mix works: premade, Voice Library, and cloned voices, no premade-only restriction) → feed as reference audio → the model lip-syncs to it. A single voice renders on that voice's own `ttsProvider`; a multi-speaker cast renders in one dialogue call on **Dialogue v4** when every voice names a speech model with the same dialogue twin (today: every voice on `elevenlabs-v4`), otherwise on **Dialogue v3** (the default — a mixed cast, a voice with no model, or a model with no dialogue twin). |
-| `native_speech` | `veo3_lite` (always on); `kling`, `kling-3.0` (behind the `sound` toggle — enabling it on Kling raises the credit cost, see the `:audio` composites below); `kling-3-omni` (audio included in the flat rate) | Bake the line during generation, then revoice the baked audio to the primary character voice (ElevenLabs voice-changer, keeping the music/SFX bed). |
+| `native_speech` | `veo3_lite` (always on); `kling`, `kling-3.0`, `kling-3-omni` (behind their sound setting, which raises the credit cost except on Kling 3.0 at 4K, see [Credit pricing](#credit-pricing)) | Render the clip with its sound on, whatever `sound` or `generateAudio` says, so the model speaks the line; then revoice the baked audio to the primary character voice (ElevenLabs voice-changer, keeping the music/SFX bed). |
 
 **Wan 3.0** (`wan-3` / `wan-3-prime`) and **HappyWan** (`happywan` / `happywan-prime`) carry an ambient audio track (on by default, switchable off) but are not dialogue models in the audio-capability SSOT — neither is `native_speech` nor `audio_driven`, so a character-voice spec on them is ignored with the non-fatal `voice_unsupported_for_provider` warning and no audio add-on is charged. **Vidu Q4** (`vidu-q4`) is classified the same way: its `audio` lever (on by default) generates synchronized sound, but in-model dialogue has not been verified on the platform, so it is `ambient` and a character-voice spec is ignored with the same warning. **Kling 4.0** (`kling-4` / `kling-4-keyframes`) is classified the same way: its native audio is always on, but in-model dialogue has not been verified on the platform yet, so it is `ambient` too. **MAGI-2** (`magi-2`) is classified the same way: its sound speaks quoted dialogue by the provider's description, but in-model dialogue has not been verified on the platform yet, so it is `ambient` and a character-voice spec is ignored with the same warning. **Muse Video 2.0** (`muse-video-2`) is classified the same way: its sound is always on and speaks quoted dialogue by the provider's description, but in-model dialogue has not been verified on the platform yet, so it is `ambient` and a character-voice spec is ignored with the same warning.
 
@@ -1242,26 +1417,37 @@ Kling models speak scripted dialogue natively: quote the line in the prompt (opt
 
 **Speaker mapping.** Each `dialogue[].speaker` is matched (case-insensitive) to a `characterVoices[].speaker` to pick that line's `voiceId`. An unmatched speaker falls back to the default (first) voice, mirroring the pipeline's non-fatal missing-voice behavior. Total dialogue text is capped at the chosen dialogue model's limit (5,000 characters on Dialogue v3, 10,000 on Dialogue v4); lines over the budget are dropped with a log entry.
 
-**References ride along.** Images, videos and audio wired to the node reach the model on the voiced path exactly as on an unvoiced run, with one substitution: on an `audio_driven` model the synthesised dialogue track takes the audio-reference slot. A Seedance reference-video run is reserved and settled like an unvoiced one (see *Reference videos bill input + output duration* under pricing), with the audio add-on on top.
+**Frames and references ride along.** The start frame, the end frame, the **Frame fit** setting, and the images, videos and audio wired to the node reach the model on the voiced path as on an unvoiced run. The steps after the generation are made too: VEO's 4K and a [loop trim](#loop-trim-add-on). What differs:
+
+- **On an `audio_driven` model** the synthesised dialogue track takes the audio-reference slot, in place of wired audio. The track is itself a reference, so the start and end frame travel beside it as reference images, after your own, named in the prompt as the opening and closing frame: they guide the clip rather than pin it (see [Start and end frame handling](#start-and-end-frame-handling)).
+- **An end frame the model cannot take is left out**: on Kling 2.6, which has no end frame, and on VEO and Kling 3 Omni when no start frame is sent. The clip is made, and priced, without it, and the answer (and the quote) carries a non-fatal warning `{ code: "end_frame_not_sent" }`.
+- **VEO's mode** (`generationType`) is read only on a run with no start frame. Beside one it changes nothing: your reference images are sent, then the start frame and the end frame after them, up to the three pictures VEO takes (past that, the last references are left out).
+- **Send frames as** (`frameDelivery`) is not read: the frames go as `Auto` sends them.
+
+A Seedance reference-video run is reserved and settled like an unvoiced one (see *Reference videos bill input + output duration* under pricing), with the audio add-on on top.
 
 ### Credit pricing (character voice)
 
-The audio step is reserved as an add-on **on top of** the clip's price — same `computeCredits` mechanism as Loop Trim (the base cost is never counted twice) — and committed only if the step actually runs:
+The audio step is reserved as an add-on **on top of** the clip's price — same `computeCredits` mechanism as Loop Trim (the base cost is never counted twice) — and charged only when the clip is delivered in the character's voice:
 
 | Mode | Add-on identifier | Add-on credits |
 |---|---|---|
 | `audio_driven` (Seedance 2 / MiniMax H3) | the model the track is synthesised on: `elevenlabs-dialogue-v4` for a multi-voice cast whose every voice is on `elevenlabs-v4`, `elevenlabs-dialogue` for any other multi-voice cast, else the voice's own text-to-speech model | By length — every started 100 characters of the voiced lines (a single voice's lines are counted joined by a space, as they are sent), at least 8 units; 4.4<!-- credits-rate: elevenlabs-v4:per-100-chars --> credits per unit on Dialogue v3, Dialogue v4, v3, v4 and Multilingual v2 (so 1–800 characters add 35.2<!-- credits-rate: elevenlabs-v4:per-100-chars@8 -->, 5,000 add 220<!-- credits-rate: elevenlabs-v4:per-100-chars@50 -->, and 10,000 on Dialogue v4 add 440<!-- credits-rate: elevenlabs-v4:per-100-chars@100 -->), 2.2<!-- credits-rate: elevenlabs-v4-turbo:per-100-chars --> on Turbo v2.5 and v4 Turbo (17.6<!-- credits-rate: elevenlabs-v4-turbo:per-100-chars@8 --> and 110<!-- credits-rate: elevenlabs-v4-turbo:per-100-chars@50 -->). Where a Cloud-edition install leaves `SPEECH_LENGTH_PRICING_ENABLED` off: a flat 27.5<!-- credits-rate: elevenlabs-dialogue -->, whichever dialogue model the cast renders on |
-| `native_speech` (VEO 3.x) | `elevenlabs-voice-changer` | +44<!-- credits-rate: elevenlabs-voice-changer --> |
+| `native_speech` (VEO 3.x, Kling 2.6 / 3.0 / 3 Omni) | `elevenlabs-voice-changer` | +44<!-- credits-rate: elevenlabs-voice-changer --> |
 
 The dialogue add-on is reserved under the identifier of the model the cast actually renders on, chosen once when the request is accepted and forwarded to the worker.
 
 The clip and its add-on are priced as one run, so the add-on adds exactly the amount above. Example: `veo3_lite` 8s / 1080p i2v voiced = 99<!-- credits: veo3_lite:1080p --> (the clip) + 44<!-- credits-rate: elevenlabs-voice-changer --> (revoice) = **143 credits**<!-- credits: (veo3_lite:1080p + elevenlabs-voice-changer) -->.
 
+A Kling 2.6, 3.0 or 3 Omni clip with a character voice is always rendered with sound, so it is priced on its with-sound row even when the request turns the sound off. A request with `dialogue` but no `characterVoices` has no voice to speak in: the plain clip is rendered and priced on the request's own sound setting, and the add-on is refunded.
+
+A clip delivered without its character voice is charged for the clip alone, whatever the reason. Two examples on `kling` 5s: a request without sound, with `dialogue` and no `characterVoices`, reserves 220 credits<!-- credits: (kling:5s + elevenlabs-voice-changer) --> and is charged **176 credits**<!-- credits: kling:5s -->; a clip whose change of voice fails reserves 396 credits<!-- credits: (kling:5s:audio + elevenlabs-voice-changer) --> and is charged **352 credits**<!-- credits: kling:5s:audio -->.
+
 ### Fallback behavior
 
-- **Provider can't voice dialogue** (`none` / `ambient` models — minimax, kling, hailuo, Gemini Omni, Wan 3.0, HappyWan, Vidu Q4, Kling 4.0, Kling 4.0 Flash, PixVerse V6 Max, LTX 2.5, MAGI-2, …): the spec is **ignored**, the clip still generates (never failed), and the response carries a non-fatal warning `{ code: "voice_unsupported_for_provider" }`. No audio add-on is charged. Clients should gate the voice UI on `videoModelCanSpeakDialogue` and confirm with the user before sending.
-- **No voice resolves** (dialogue / voices empty or unparseable): the clip generates silently and the reserved audio add-on is refunded automatically (committed at the video provider cost only).
-- **A chain step fails** (TTS / revoice / generation): the whole job fails and credits are fully refunded.
+- **Provider can't voice dialogue** (`none` / `ambient` models — minimax, Kling 2.5 Turbo, hailuo, Gemini Omni, Wan 3.0, HappyWan, Vidu Q4, Kling 4.0, Kling 4.0 Flash, PixVerse V6 Max, LTX 2.5, MAGI-2, …): the spec is **ignored**, the clip still generates (never failed), and the response carries a non-fatal warning `{ code: "voice_unsupported_for_provider" }`. No audio add-on is charged. Clients should gate the voice UI on `videoModelCanSpeakDialogue` and confirm with the user before sending.
+- **No voice resolves** (dialogue / voices empty or unparseable): the plain clip generates, with sound or without as the request asks, and the audio add-on is refunded: the run is charged for the clip alone.
+- **The voice step fails**: the job still completes. If the speech track cannot be made, the plain clip is generated (`voiceWarning: "voice_chain_failed"`); if only the change to the character's voice fails, the clip keeps the model's own voice (`voiceWarning: "revoice_failed"`). The audio add-on is refunded either way. If the video itself fails, the job fails and all its credits are refunded.
 
 > **Phase 1 scope.** Single-speaker clips are fully supported in both modes. A multi-speaker prompt produces a correct multi-voice **audio** track (the cast's dialogue model voices each line separately) for a single-subject `audio_driven` clip; true per-face lip-sync across multiple on-screen speakers is not yet supported. The silent / ambient-only chain (separate-stems → voice-change → re-merge → lip-sync) for `none` / `ambient` models is deferred to Phase 2.
 
@@ -1277,7 +1463,7 @@ Common fields:
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| Provider | Select | `kling` | Drives all other field visibility |
+| Provider | Select | `seedance-2-fast` | Drives all other field visibility |
 | Duration | Select / Number | 4 s on a new node (the API default) | See per-provider durations above |
 | Resolution | Select | Provider-specific | 480p / 720p / 1080p depending on provider |
 | Aspect Ratio | Select | Provider-specific | 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 / Auto |
@@ -1630,7 +1816,7 @@ The DAG execution path is unchanged — the orchestrator dispatches the same `im
 
 ## Common use cases
 
-- Animate generated images for social-media reels (Kling Turbo / Minimax — cheap, fast).
+- Animate generated images for social-media reels (Kling Turbo / Minimax).
 - Cinematic establishing shots with sound (VEO 3.1 Lite).
 - Multi-shot reference-driven generation (Seedance 2 with multi-image + audio refs).
 - Text-only B-roll generation when no source image is needed (Wan 2.7 T2V / Kling 3.0).

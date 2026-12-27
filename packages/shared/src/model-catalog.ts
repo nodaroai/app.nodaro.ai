@@ -3923,10 +3923,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan-i2v", credits: 175, note: "5s 720p default" },
-      { identifier: "wan-i2v:5s", credits: 180 },
-      { identifier: "wan-i2v:10s", credits: 350 },
-      { identifier: "wan-i2v:15s", credits: 530 },
+      { identifier: "wan-i2v", credits: 180, note: "5s 720p default" },
+      { identifier: "wan-i2v:5s:720p", credits: 180, note: "5s 720p" },
+      { identifier: "wan-i2v:10s:720p", credits: 350, note: "10s 720p" },
+      { identifier: "wan-i2v:15s:720p", credits: 530, note: "15s 720p" },
+      { identifier: "wan-i2v:5s:1080p", credits: 270, note: "5s 1080p" },
+      { identifier: "wan-i2v:10s:1080p", credits: 530, note: "10s 1080p" },
+      { identifier: "wan-i2v:15s:1080p", credits: 790, note: "15s 1080p" },
     ],
   },
   "wan-turbo": {
@@ -3948,6 +3951,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     pricing: [
       { identifier: "wan-turbo", credits: 100, note: "i2v 5s 480p" },
       { identifier: "wan-turbo-t2v", credits: 200, note: "t2v 5s 720p" },
+      { identifier: "wan-turbo:5s:480p", credits: 100, note: "i2v 5s 480p" },
+      { identifier: "wan-turbo:5s:720p", credits: 200, note: "i2v 5s 720p" },
+      { identifier: "wan-turbo-t2v:5s:480p", credits: 100, note: "t2v 5s 480p" },
+      { identifier: "wan-turbo-t2v:5s:720p", credits: 200, note: "t2v 5s 720p" },
     ],
   },
   "wan": {
@@ -3966,12 +3973,23 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Wan",
     description: "Wan 2.6 — text-to-video and video-to-video under a single id. Its video-to-video makes a new clip featuring the subject of the input video, in the scene the prompt describes; it does not edit or restyle the clip.",
     useCases: ["v2v", "t2v", "reference"],
-    durations: [5],
+    // Text-to-video lengths; its video-to-video makes 5 or 10 seconds (`wanRun`).
+    durations: [5, 10, 15],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan", credits: 175, note: "v2v 5s 720p" },
+      { identifier: "wan", credits: 270, note: "v2v 5s 1080p" },
       { identifier: "wan-t2v", credits: 270, note: "t2v 5s 1080p" },
+      { identifier: "wan:5s:720p", credits: 180, note: "v2v 5s 720p" },
+      { identifier: "wan:10s:720p", credits: 350, note: "v2v 10s 720p" },
+      { identifier: "wan:5s:1080p", credits: 270, note: "v2v 5s 1080p" },
+      { identifier: "wan:10s:1080p", credits: 530, note: "v2v 10s 1080p" },
+      { identifier: "wan-t2v:5s:720p", credits: 180, note: "t2v 5s 720p" },
+      { identifier: "wan-t2v:10s:720p", credits: 350, note: "t2v 10s 720p" },
+      { identifier: "wan-t2v:15s:720p", credits: 530, note: "t2v 15s 720p" },
+      { identifier: "wan-t2v:5s:1080p", credits: 270, note: "t2v 5s 1080p" },
+      { identifier: "wan-t2v:10s:1080p", credits: 530, note: "t2v 10s 1080p" },
+      { identifier: "wan-t2v:15s:1080p", credits: 790, note: "t2v 15s 1080p" },
     ],
   },
   "wan-flash": {
@@ -3987,7 +4005,17 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Wan",
     description: "Faster Wan 2.6 video-to-video: a new clip featuring the subject of the input video, in the scene the prompt describes (not an edit or restyle of the clip); optional audio and multi-shot.",
     useCases: ["v2v", "fast"],
-    pricing: [{ identifier: "wan-flash", credits: 100 }],
+    pricing: [
+      { identifier: "wan-flash", credits: 80, note: "5s 1080p, no audio" },
+      { identifier: "wan-flash:5s:720p", credits: 50, note: "5s 720p" },
+      { identifier: "wan-flash:10s:720p", credits: 100, note: "10s 720p" },
+      { identifier: "wan-flash:5s:1080p", credits: 80, note: "5s 1080p" },
+      { identifier: "wan-flash:10s:1080p", credits: 150, note: "10s 1080p" },
+      { identifier: "wan-flash:5s:720p:audio", credits: 100, note: "5s 720p, with audio" },
+      { identifier: "wan-flash:10s:720p:audio", credits: 200, note: "10s 720p, with audio" },
+      { identifier: "wan-flash:5s:1080p:audio", credits: 150, note: "5s 1080p, with audio" },
+      { identifier: "wan-flash:10s:1080p:audio", credits: 300, note: "10s 1080p, with audio" },
+    ],
   },
   "wan-videoedit": {
     id: "wan-videoedit",
@@ -7712,7 +7740,7 @@ const RESOLUTION_BAND_PIXELS: Record<string, number> = {
   "8k": 4320,
 }
 
-function bandPixels(token: string): number | undefined {
+export function bandPixels(token: string): number | undefined {
   const t = token.trim().toLowerCase()
   if (RESOLUTION_BAND_PIXELS[t] !== undefined) return RESOLUTION_BAND_PIXELS[t]
   const m = /^(\d+)p$/.exec(t)
@@ -7725,7 +7753,7 @@ function bandPixels(token: string): number | undefined {
  *  the pixel counts, not from the array position: most video catalogs list
  *  ascending but not all do (minimax-h3 is `["2K", "768P"]`), and an ordering
  *  convention is not something a money path should depend on. */
-function nearestResolutionBand(token: string, allowed: readonly string[]): string {
+export function nearestResolutionBand<T extends string>(token: string, allowed: readonly T[]): T {
   let highest = allowed[allowed.length - 1]!
   let highestPx = -Infinity
   for (const a of allowed) {

@@ -547,6 +547,18 @@ describe("getModelIdentifier", () => {
     },
   )
 
+  it("Wan 2.6 and Wan Turbo: the row of the run's length and size, from the frame wired in or from text", () => {
+    const quoted = (data: Record<string, unknown>, handle?: string) => {
+      const gen = makeNode({ id: "gen", type: "generate-video", data: { label: "Vid", ...data } })
+      return getModelIdentifier(gen, handle ? [makeEdge({ source: "img", target: "gen", targetHandle: handle })] : [], [gen])
+    }
+    expect(quoted({ provider: "wan-i2v", duration: 5 }, "startFrame")).toBe("wan-i2v:5s:720p")
+    expect(quoted({ provider: "wan-i2v", duration: 5 })).toBe("wan-t2v:5s:1080p")
+    expect(quoted({ provider: "wan-i2v", duration: 10, resolution: "1080p" }, "endFrame")).toBe("wan-i2v:10s:1080p")
+    expect(quoted({ provider: "wan-turbo" }, "startFrame")).toBe("wan-turbo:5s:480p")
+    expect(quoted({ provider: "wan-turbo" })).toBe("wan-turbo-t2v:5s:720p")
+  })
+
   it("an explicit video provider still wins over the default", () => {
     const node = makeNode({ type: "generate-video", data: { label: "Vid", provider: "kling", duration: 5 } })
     expect(getModelIdentifier(node)).toBe(

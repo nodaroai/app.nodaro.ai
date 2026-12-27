@@ -272,8 +272,8 @@ Only these two ids are taken. They are choices of the API route alone: the Video
 | **Seedance 2.6 Flash Edit** (`seedance-2-6-flash`) | dynamic — see below | Edits one 4–30 s clip by instruction; keeps its length and ratio; 720p / 1080p; 10 image references; native audio. Served only through the alternate route, so offered only where it serves it |
 | **HappyWan Edit** (`happywan`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | Edits one 2–45 s clip by instruction; keeps its shape, the model picks the length; 480p / 720p / 1080p; 50 image / 10 audio references; sound on by default |
 | **HappyWan Prime Edit** (`happywan-prime`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | The higher HappyWan tier, the same edit at a higher per-second rate (the clip's seconds at a lower input rate) |
-| **Wan 2.6** (`wan`) | 193 cr<!-- credits: wan --> | Makes a **new** clip featuring the subject of your video, in the scene your prompt describes — it does not edit or restyle the clip; 5 s or 10 s |
-| **Wan 2.6 Flash** (`wan-flash`) | 110 cr<!-- credits: wan-flash --> | The same as Wan 2.6, faster: a new clip featuring your video's subject, with optional audio & multi-shot — not an edit of the clip |
+| **Wan 2.6** (`wan`) | by length and resolution, 198 cr<!-- credits: wan:5s:720p --> to 583 cr<!-- credits: wan:10s:1080p --> — see [below](#wan-26-and-wan-26-flash--credits) | Makes a **new** clip featuring the subject of your video, in the scene your prompt describes — it does not edit or restyle the clip; 5 s or 10 s |
+| **Wan 2.6 Flash** (`wan-flash`) | by length, resolution and audio, 55 cr<!-- credits: wan-flash:5s:720p --> to 330 cr<!-- credits: wan-flash:10s:1080p:audio --> — see [below](#wan-26-and-wan-26-flash--credits) | The same as Wan 2.6, faster: a new clip featuring your video's subject, with optional audio & multi-shot — not an edit of the clip |
 | **Wan 2.7 VideoEdit** (`wan-videoedit`) | by the clip's length, at least 352 cr<!-- credits: wan-videoedit --> — see below | Guided editing with reference image, audio control, prompt extend; clip 2–10 s |
 | **Luma Modify** (`luma-modify`) | 352 cr<!-- credits: luma-modify --> | Strong at style transfer and artistic modifications |
 | **HappyHorse Edit** (`happyhorse-edit`) | by the clip's length — see below | Clip 3–60 s, 720p (default) or 1080p output |
@@ -281,6 +281,25 @@ Only these two ids are taken. They are choices of the API route alone: the Video
 > **Runway Aleph (`runway-aleph`) is not offered since 2026-12-04** — the provider it runs through no longer serves Runway. It is left out of the model menu, and a saved node, an app input or an API call that still names it is refused before any credits are held.
 
 On Seedance 2.5 Flash the clip you edit, and every reference video, is fitted to what the model takes before it is sent: its size is scaled, shape kept, to a 480p- or 720p-class picture (a picture at exactly 2.5:1 or 1:2.5 may lose up to 2 pixels of its long side to stay inside them) (a 1080p or 4K clip down, a small one up), and its frame rate is set to stay between 24 and 60 frames a second — a constant rate outside that range moved to 24 or 60, and a clip with a variable rate (as phones record) made constant at its nominal rate, held in that range — over the same seconds, so its length and price do not change. A clip wider than 2.5:1 or taller than 1:2.5 is refused before any credits are held (`video_aspect_unsupported`): crop it to a less extreme shape.
+
+### Wan 2.6 and Wan 2.6 Flash — credits
+
+Charged by the clip each run makes: its length, its resolution and, on Wan 2.6
+Flash, whether it is made with audio. The credit ids are
+`wan:<5|10>s:<720p|1080p>` and `wan-flash:<5|10>s:<720p|1080p>[:audio]`.
+
+| Model | Resolution | 5 s | 10 s |
+|-------|------------|-----|------|
+| Wan 2.6 | 720p | 198<!-- credits: wan:5s:720p --> | 385<!-- credits: wan:10s:720p --> |
+| Wan 2.6 | 1080p | 297<!-- credits: wan:5s:1080p --> | 583<!-- credits: wan:10s:1080p --> |
+| Wan 2.6 Flash, no audio | 720p | 55<!-- credits: wan-flash:5s:720p --> | 110<!-- credits: wan-flash:10s:720p --> |
+| Wan 2.6 Flash, no audio | 1080p | 88<!-- credits: wan-flash:5s:1080p --> | 165<!-- credits: wan-flash:10s:1080p --> |
+| Wan 2.6 Flash, with audio | 720p | 110<!-- credits: wan-flash:5s:720p:audio --> | 220<!-- credits: wan-flash:10s:720p:audio --> |
+| Wan 2.6 Flash, with audio | 1080p | 165<!-- credits: wan-flash:5s:1080p:audio --> | 330<!-- credits: wan-flash:10s:1080p:audio --> |
+
+A run that names no length makes 5 s, one that names no resolution renders
+1080p, and Wan 2.6 Flash makes audio only when `audio` is `true`. The run is
+charged at exactly what it is sent with.
 
 ### HappyHorse Edit and Wan 2.7 VideoEdit — credits
 

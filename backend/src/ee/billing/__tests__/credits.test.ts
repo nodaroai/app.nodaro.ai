@@ -1029,6 +1029,25 @@ describe("CreditsService", () => {
       ])).toBe(270) // base (wan-t2v)
     })
 
+    it("prices Wan 2.6 and Wan Turbo at the length, size and audio their run is sent, a Generate Video node by the frame wired into it", () => {
+      const priced = (type: string, data: Record<string, unknown>, handle?: string) => CreditsService.estimateWorkflowBaseCredits(
+        [{ id: "v", type, data }],
+        handle ? [{ source: "i", target: "v", targetHandle: handle }] : [],
+      )
+      expect(priced("image-to-video", { provider: "wan-i2v", duration: 10, resolution: "1080p" })).toBe(530)
+      expect(priced("image-to-video", { provider: "wan-turbo", resolution: "720p" })).toBe(200)
+      expect(priced("text-to-video", { provider: "wan", duration: 15, resolution: "720p" })).toBe(530)
+      // No size named: 720p from a frame and 1080p from text; Wan Turbo 480p and 720p.
+      expect(priced("generate-video", { provider: "wan-i2v", duration: 5 }, "startFrame")).toBe(180)
+      expect(priced("generate-video", { provider: "wan-i2v", duration: 5 })).toBe(270)
+      expect(priced("generate-video", { provider: "wan-turbo" }, "startFrame")).toBe(100)
+      expect(priced("generate-video", { provider: "wan-turbo" })).toBe(200)
+      expect(priced("video-to-video", { provider: "wan" })).toBe(270)
+      expect(priced("video-to-video", { provider: "wan", v2vDuration: "10", v2vResolution: "720p" })).toBe(350)
+      expect(priced("video-to-video", { provider: "wan-flash", v2vResolution: "720p" })).toBe(50)
+      expect(priced("video-to-video", { provider: "wan-flash", v2vDuration: "10", audio: true })).toBe(300)
+    })
+
     // Decided 2026-11-18: the node's own `videoDuration` is never read for the
     // price. With no driving video the graph knows, the estimate quotes the
     // most the run can be charged for its orientation (10 s keeping the image's,

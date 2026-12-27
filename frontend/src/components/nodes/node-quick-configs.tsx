@@ -94,6 +94,7 @@ import {
   SEED_AUDIO_DUBBING_LANGUAGES,
   SEED_AUDIO_SEPARATION_ID,
   defaultVideoAspectRatio,
+  wanRun,
 } from "@nodaro/shared/models"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf, nodeReferenceRun } from "@nodaro/render-rules"
 import { countFrameEdges, countRefModalityEdges } from "@nodaro/shared/workflow"
@@ -970,6 +971,8 @@ const v2vResolutionControl = (): QuickConfigControl => ({
     if (isSeedanceVideoEditProvider(provider)) return draftLockedResolutions(provider, data.draft, getVideoEditResolutionOptions(provider) ?? [])
     return toOptions(V2V_RESOLUTION_OPTIONS)
   },
+  // Unset, Wan 2.6 and Wan 2.6 Flash render and charge 1080p, as the panel shows it, not the first option.
+  shown: (value, data) => value || (wanRun(videoToVideoProviderOf(data.provider), "video-to-video", {})?.resolution ?? ""),
 })
 /** A Seedance draft renders at 480p only: while Draft is on, the resolution
  *  lever offers just that (and the strip's snap moves a stale value onto it). */
