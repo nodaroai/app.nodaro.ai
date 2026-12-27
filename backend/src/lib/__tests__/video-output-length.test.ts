@@ -550,6 +550,24 @@ describe("a generation sent as a reference run reads the length it delivers", ()
     expect(run("generate-video", [], { ...veo, veoMode: "reference" })).toEqual(fixed(4))
   })
 
+  // Delivery = Reference: a wired frame is moved into the reference pictures
+  // before the run, so the run is a reference run with no picture wired.
+  it("Delivery = Reference makes a wired frame a reference picture", () => {
+    const delivered = { ...veo, frameDelivery: "reference" }
+    expect(run("generate-video", [picture("startFrame")], delivered)).toEqual(fixed(8))
+    expect(run("generate-video", [picture("startFrame"), picture("endFrame")], delivered)).toEqual(fixed(8))
+    expect(run("generate-video", [picture("endFrame")], delivered)).toEqual(fixed(8))
+    // No frame wired: the node runs from its prompt, and there is nothing to deliver.
+    expect(run("generate-video", [], delivered)).toEqual(fixed(4))
+    // An Image to Video node always runs from a frame.
+    expect(run("image-to-video", [picture("startFrame")], delivered)).toEqual(fixed(8))
+    expect(run("image-to-video", [], delivered)).toEqual(fixed(8))
+    // Another delivery, and a Text to Video node, read as before.
+    expect(run("generate-video", [picture("startFrame")], { ...veo, frameDelivery: "frame" })).toEqual(fixed(4))
+    expect(run("generate-video", [picture("startFrame")], { ...veo, frameDelivery: "auto" })).toEqual(fixed(4))
+    expect(run("text-to-video", [], delivered)).toEqual(fixed(4))
+  })
+
   it("references kept on the node count as wired ones do", () => {
     expect(run("generate-video", [], { ...veo, extraRefs: [{ id: "x" }] })).toEqual(fixed(8))
     expect(run("generate-video", [], { ...veo, extraRefs: [] })).toEqual(fixed(4))

@@ -180,6 +180,15 @@ export function referenceModalityForHandle(targetHandle: string | null | undefin
  */
 export const FRAME_TARGET_HANDLES: ReadonlySet<string> = new Set(["startFrame", "endFrame"])
 
+/** Count the start- and end-frame edges ({@link FRAME_TARGET_HANDLES}) wired into a node. */
+export function countFrameEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: string): number {
+  let n = 0
+  for (const e of edges) {
+    if (e.target === nodeId && FRAME_TARGET_HANDLES.has(e.targetHandle ?? "")) n += 1
+  }
+  return n
+}
+
 /**
  * Minimal structural edge shape {@link countRefModalityEdges} reads — only the
  * two fields the count needs. Both the FE `WorkflowEdge` (xyflow `Edge`, whose

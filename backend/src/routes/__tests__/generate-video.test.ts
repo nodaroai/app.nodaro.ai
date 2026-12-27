@@ -90,6 +90,7 @@ import { generateVideoRoutes, assembleVideoConnectedReferences } from "../genera
 import { VIDEO_GEN_PROVIDERS, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame } from "@nodaro/shared/models"
 import type { ConnectedReference } from "@nodaro/shared/types"
 import { VIDEO_REFERENCE_GENERATION_TYPE, videoRunDurationSec, videoRunReferenceInputsOf, videoRunSendsAsReferences } from "@nodaro/shared/models"
+import { imageLaneGenerationType } from "../../lib/veo-generation-type.js"
 import { supabase } from "../../lib/supabase.js"
 import { videoQueue } from "../../lib/queue.js"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
@@ -1363,6 +1364,64 @@ describe("POST /v1/generate-video — references-only (catalog-driven imageUrl e
     expect(res.statusCode).toBe(200)
     const [, payload] = vi.mocked(videoQueue.add).mock.calls[0] as [string, Record<string, unknown>]
     expect(payload.generationType).toBeUndefined()
+  })
+
+  // The mode the route queues a VEO request with, shape by shape, read off the
+  // queued job. providers/kie/__tests__/veo-frame-beside-references.test.ts
+  // sends each of these shapes on from `imageLaneGenerationType`; this table
+  // holds the route itself to that reader, so the two cannot part.
+  it.each([
+    // start frame, end frame, pictures, mode the request names, Delivery → mode queued
+    [true, false, 0, undefined, undefined, undefined],
+    [true, true, 0, undefined, undefined, undefined],
+    [false, false, 1, undefined, undefined, "REFERENCE_2_VIDEO"],
+    [false, true, 2, undefined, undefined, "REFERENCE_2_VIDEO"],
+    [true, false, 1, undefined, undefined, undefined],
+    [true, false, 2, undefined, undefined, undefined],
+    [true, true, 1, undefined, undefined, undefined],
+    [true, false, 2, "REFERENCE_2_VIDEO", undefined, "REFERENCE_2_VIDEO"],
+    [true, false, 0, "REFERENCE_2_VIDEO", undefined, "REFERENCE_2_VIDEO"],
+    [true, false, 1, undefined, "reference", undefined],
+    [true, false, 0, undefined, "reference", undefined],
+    [true, true, 0, undefined, "reference", undefined],
+    // Another mode named over pictures with no start frame is queued as named;
+    // the runner sends the pictures in reference mode, and it is counted so.
+    [false, false, 1, "TEXT_2_VIDEO", undefined, "TEXT_2_VIDEO"],
+    [false, false, 1, "FIRST_AND_LAST_FRAMES_2_VIDEO", undefined, "FIRST_AND_LAST_FRAMES_2_VIDEO"],
+  ] as const)("VEO: start frame %s, end frame %s, %i picture(s), named mode %s, delivery %s is queued with mode %s", async (start, end, pictures, named, delivery, queuedMode) => {
+    mockJobInsert({ data: { id: "job-veo-shape" }, error: null })
+    const body = {
+      provider: "veo3_lite",
+      prompt: "a slow push-in",
+      ...(start ? { imageUrl: "https://cdn.example/start.png" } : {}),
+      ...(end ? { endFrameUrl: "https://cdn.example/end.png" } : {}),
+      ...(pictures > 0 ? { referenceImageUrls: ["https://cdn.example/ref-1.png", "https://cdn.example/ref-2.png"].slice(0, pictures) } : {}),
+      ...(named ? { generationType: named } : {}),
+      ...(delivery ? { frameDelivery: delivery } : {}),
+    }
+    const res = await app.inject({ method: "POST", url: "/v1/generate-video", payload: { userId: USER, ...body } })
+    expect(res.statusCode).toBe(200)
+    const [jobName, payload] = vi.mocked(videoQueue.add).mock.calls[0] as [string, Record<string, unknown>]
+    expect(jobName).toBe("image-to-video")
+    expect(payload.generationType).toBe(queuedMode)
+    expect(payload.generationType).toBe(imageLaneGenerationType("veo3_lite", body))
+    // The frames and pictures are queued as sent: seating them is the runner's.
+    expect(payload.imageUrl).toBe(body.imageUrl)
+    expect(payload.endFrameUrl).toBe(body.endFrameUrl)
+    expect(payload.referenceImageUrls).toEqual(body.referenceImageUrls)
+    expect(payload.frameDelivery).toBe(delivery)
+  })
+
+  // An end frame alone on VEO, with or without Delivery = Reference, is not a
+  // request this route takes: it asks for the start frame before anything is held.
+  it.each([[undefined], ["reference"]] as const)("VEO: an end frame alone (delivery %s) is refused for its missing start frame", async (delivery) => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/generate-video",
+      payload: { userId: USER, provider: "veo3_lite", prompt: "a slow push-in", endFrameUrl: "https://cdn.example/end.png", ...(delivery ? { frameDelivery: delivery } : {}) },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(vi.mocked(videoQueue.add)).not.toHaveBeenCalled()
   })
 
   it("still rejects references-only for a provider with no ref caps (refs would be silently dropped)", async () => {

@@ -8,10 +8,13 @@ import {
   videoRunDurationSec,
   videoRunReferenceInputsOf,
   videoRunSendsAsReferences,
+  videoRunDeclaresReferenceMode,
+  VIDEO_REFERENCE_GENERATION_TYPE,
   videoReferenceRunLengthSec,
   videoProviderFoldsLoneEndFrame,
   videoProviderTakesLoneEndFrame,
   videoProviderRefsReplaceStartFrame,
+  videoProviderTakesReferenceDelivery,
 } from "../model-constants"
 import { buildVideoCreditModelIdentifier } from "../credit-identifiers"
 import { FREE_VIDEO_LIMITS_DEFAULTS, freeVideoDurationLock, freeVideoLock } from "../free-video-limits"
@@ -102,7 +105,10 @@ describe("whether a request is sent as a reference run (the runner's rule)", () 
     ["image-to-video", REF, false, 2, true],
     ["image-to-video", undefined, true, 0, false],   // a plain start frame
     ["image-to-video", "FIRST_AND_LAST_FRAMES_2_VIDEO", true, 0, false],
-    ["image-to-video", "TEXT_2_VIDEO", false, 1, false],
+    // Pictures and no start frame under another named mode: there is no frame to send, the pictures are the run.
+    ["image-to-video", "TEXT_2_VIDEO", false, 1, true],
+    ["image-to-video", "FIRST_AND_LAST_FRAMES_2_VIDEO", false, 1, true],
+    ["image-to-video", "TEXT_2_VIDEO", false, 0, false],
     ["text-to-video", undefined, false, 1, true],
     ["text-to-video", undefined, false, 0, false],
     ["text-to-video", REF, false, 0, false],         // the text lane reads its pictures alone
@@ -115,12 +121,72 @@ describe("whether a request is sent as a reference run (the runner's rule)", () 
     expect(videoReferenceRunLengthSec("seedance-2-5", run)).toBeUndefined()
   })
 
+  // Delivery = Reference moves the frames into the reference pictures before the run.
+  it.each([
+    // lane, start frame, end frame, delivery → sent as references
+    ["image-to-video", true, false, "reference", true],
+    ["image-to-video", true, true, "reference", true],
+    ["image-to-video", false, true, "reference", true],
+    ["image-to-video", false, false, "reference", false],  // no frame to deliver
+    ["image-to-video", true, false, "frame", false],
+    ["image-to-video", true, true, "auto", false],
+    ["image-to-video", true, false, undefined, false],
+    ["text-to-video", true, false, "reference", false],    // the text lane reads its pictures alone
+  ] as const)("%s, start frame %s, end frame %s, delivery %s, no pictures → %s", (lane, hasStartFrame, hasEndFrame, frameDelivery, expected) => {
+    const run = { lane, hasStartFrame, hasEndFrame, frameDelivery, referenceImageCount: 0 }
+    expect(videoRunSendsAsReferences(run)).toBe(expected)
+    expect(videoRunDurationSec("veo3_lite", 4, run)).toBe(expected ? 8 : 4)
+    expect(freeVideoDurationLock("veo3_lite", 4, FREE_VIDEO_LIMITS_DEFAULTS, run) !== null).toBe(expected)
+  })
+
+  // The delivery rule names no model. It is exact wherever it moves a length:
+  // every model that renders a reference run at one length takes that delivery.
+  it("every model with a reference-run length takes a reference delivery", () => {
+    for (const m of DECLARING) expect(videoProviderTakesReferenceDelivery(m.id), m.id).toBe(true)
+  })
+
   it("reads a request body, node payload or job data", () => {
     expect(videoRunReferenceInputsOf({ referenceImageUrls: ["https://a/1.png", "", "  "], imageUrl: "https://a/s.png", generationType: REF })).toEqual({
       lane: "image-to-video", referenceImageCount: 1, generationType: REF, hasStartFrame: true,
     })
     expect(videoRunReferenceInputsOf({ duration: 4 }, "text-to-video")).toEqual({ lane: "text-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: false })
     expect(videoRunReferenceInputsOf(undefined).referenceImageCount).toBe(0)
+    expect(videoRunReferenceInputsOf({ imageUrl: "https://a/s.png", endFrameUrl: "https://a/e.png", frameDelivery: "reference" })).toEqual({
+      lane: "image-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: true, hasEndFrame: true, frameDelivery: "reference",
+    })
+    // Another delivery is not named: only the one that moves a length is read.
+    expect(videoRunReferenceInputsOf({ imageUrl: "https://a/s.png", endFrameUrl: " ", frameDelivery: "auto" })).toEqual({
+      lane: "image-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: true,
+    })
+  })
+})
+
+describe("whether a run's request declares reference mode (the one rule every builder takes)", () => {
+  it.each([
+    // start frame, pictures, reference video, asks for the mode → declares it
+    [false, 0, false, false, false],  // nothing wired
+    [true, 0, false, false, false],   // a plain start frame
+    [false, 1, false, false, true],   // pictures alone
+    [false, 3, false, false, true],
+    [true, 1, false, false, false],   // a start frame beside pictures: the runner seats the frame
+    [true, 3, false, false, false],
+    [true, 2, true, false, false],
+    [false, 0, true, false, true],    // a reference video alone
+    [true, 0, true, false, true],
+    [true, 0, false, true, true],     // the run's own choice of reference mode
+    [true, 2, false, true, true],
+    [false, 0, false, true, true],
+  ] as const)("start frame %s, %i picture(s), reference video %s, asks for the mode %s → %s", (hasStartFrame, referenceImageCount, hasReferenceVideo, asksForReferenceMode, expected) => {
+    expect(videoRunDeclaresReferenceMode({ hasStartFrame, referenceImageCount, hasReferenceVideo, asksForReferenceMode })).toBe(expected)
+  })
+
+  // The answer never moves the length: with pictures the run is a reference
+  // run either way, so what is counted before the run is what is sent.
+  it.each([[false, 1], [true, 1], [true, 3]] as const)("start frame %s with %i picture(s) is a reference run whichever way it is declared", (hasStartFrame, referenceImageCount) => {
+    const declared = videoRunDeclaresReferenceMode({ hasStartFrame, referenceImageCount })
+    const run = { lane: "image-to-video" as const, hasStartFrame, referenceImageCount, generationType: declared ? VIDEO_REFERENCE_GENERATION_TYPE : undefined }
+    expect(videoRunSendsAsReferences(run)).toBe(true)
+    expect(videoRunDurationSec("veo3_lite", 4, run)).toBe(8)
   })
 })
 

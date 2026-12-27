@@ -717,7 +717,7 @@ const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx
   if (loopTrim?.enabled) {
     // Same sizing as the route's reservation — Auto is priced at the model's ceiling.
     // A reference run on a model that renders it at one length is sized on that length (the route's own reading).
-    const addonCredits = loopTrimAddonCreditsFor(loopTrim, resolvedI2vProvider, duration, videoRunReferenceInputsOf({ referenceImageUrls, generationType, imageUrl }, "image-to-video"))
+    const addonCredits = loopTrimAddonCreditsFor(loopTrim, resolvedI2vProvider, duration, videoRunReferenceInputsOf({ referenceImageUrls, generationType, imageUrl, endFrameUrl, frameDelivery }, "image-to-video"))
     try {
       console.log(
         `[worker] image-to-video ${ctx.jobId} smart-loop-cut ` +

@@ -92,6 +92,25 @@ describe("payload-builder video paths: @-mention resolution", () => {
       expect(prompt).toContain("Image 1 (Kira)")
     })
 
+    // A mentioned picture that fills the empty start slot is not a start frame
+    // the person wired. On VEO, beside a wired reference picture, the payload
+    // still declares reference mode, so the run sends its reference pictures
+    // alone and the mentioned picture is not named the opening frame.
+    it("veo: a mention that fills the empty start slot beside a wired reference still declares reference mode", () => {
+      const character = charNode("char-1")
+      const i2v = node("i2v-1", "image-to-video", { prompt: "@kira:1:smile dances in a forest", provider: "veo3_lite" })
+      const result = buildPayload(
+        i2v,
+        jobId,
+        { referenceImageUrls: ["https://r2/ref-1.png"] },
+        undefined,
+        { nodes: [character, i2v], edges: [edge("char-1", "i2v-1")], nodeStates: {} },
+      )
+      expect(result.payload.imageUrl).toBe("https://r2/kira-smile.png")
+      expect(result.payload.referenceImageUrls).toEqual(["https://r2/ref-1.png"])
+      expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
+    })
+
     it("preserves upstream imageUrl and routes the mention URL into referenceImageUrls", () => {
       const character = charNode("char-1")
       const i2v = node("i2v-1", "image-to-video", {

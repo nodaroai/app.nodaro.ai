@@ -1373,11 +1373,13 @@ A request is sent as a reference run when, on `POST /v1/text-to-video`, it
 sends at least one reference picture; on `POST /v1/generate-video`, when it
 declares `generationType: "REFERENCE_2_VIDEO"` (its frames are then sent as
 references even with no picture), or sends at least one reference picture
-beside a start frame, or alone with no other `generationType`. The exported
+(whatever `generationType` it names), or sends a start or end frame with
+`frameDelivery: "reference"` (the frames are then its reference pictures). The exported
 readers in [`@nodaro/shared/models`](https://www.npmjs.com/package/@nodaro/shared)
 answer the same from the bundled catalog: `videoReferenceRunDurationSec(provider)`
 (the model's length), `videoRunReferenceInputsOf(body, lane)` (what a request
-body sends: its `referenceImageUrls`, `generationType` and `imageUrl`; pictures
+body sends: its `referenceImageUrls`, `generationType`, `imageUrl`,
+`endFrameUrl` and `frameDelivery`; pictures
 attached through `connectedReferences` count once they are in
 `referenceImageUrls`, where the server puts them),
 `videoReferenceRunLengthSec(provider, inputs)` (the fixed length, or
@@ -4475,7 +4477,24 @@ orchestrator already use):
   supported by the selected provider (per the caps above) — e.g. Kling 3 Omni
   with `referenceImageUrls` alone. VEO 3.1 Lite references-only runs
   are auto-normalized to `REFERENCE_2_VIDEO`, so passing `generationType` is
-  not required. Reference kinds the provider can't carry don't lift the
+  not required. A VEO 3.1 Lite request that sends `imageUrl` beside
+  `referenceImageUrls` and names no `generationType` keeps the start frame: the
+  references are sent first and the frame (and an `endFrameUrl`) after them,
+  named in the prompt as the opening (closing) frame; the model takes three
+  pictures in all, so the frames are kept and the references past that are
+  not used. With `imageUrl` and three references the third reference is not
+  used, so change a prompt that addresses the third picture: an `@image_3`
+  there now names the start frame's seat. The exception is a request that
+  names `generationType: "REFERENCE_2_VIDEO"` itself: it is sent as its
+  references alone and `imageUrl` is not used. A workflow run and the editor's
+  Run of the same wiring send what the request with no `generationType` sends,
+  unless the node's Generation Mode is set to Reference mode (see the
+  [Generate Video page](nodes/ai-video/generate-video.md#providers)). With
+  `frameDelivery: "reference"` the start frame is moved into the references
+  before the run and named the opening frame, with the same three-picture
+  limit; with no references the frames are the run's reference pictures. Either
+  way the run is a reference run (8 s), and it is counted as one before it
+  starts: the Loop Trim add-on and the free-credit length limit read the 8 s. Reference kinds the provider can't carry don't lift the
   requirement: a provider with no reference support still needs `imageUrl`,
   and e.g. audio-only references on an images-only model are rejected with a
   400 rather than silently dropped. An **end frame alone** is accepted the same

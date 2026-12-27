@@ -181,7 +181,7 @@ import {
   resolveVideoProviderForMode,
   resolveVideoModeForInputs,
   videoProviderRequiresImage,
-  isVeoProvider,
+  videoRunDeclaresReferenceMode,
   isSeedance2Provider,
   isSeedanceVideoEditProvider,
   videoToVideoProviderOf,
@@ -273,6 +273,7 @@ import { normalizeCollageLabels } from "../../providers/image/collage-badges.js"
 
 // Shared logic from packages/shared — single source of truth
 import { resolveVideoRequestNorm, videoRequestSendsPicture } from "../../lib/video-request-norm.js"
+import { imageLaneGenerationType } from "../../lib/veo-generation-type.js"
 import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm, videoGenerationRunNormLog } from "../../lib/video-run-levers.js"
 import { videoCreditIdOf, type VideoCreditIdArgs } from "../../lib/video-credit-id.js"
 import { LEGACY_VIDEO_NODE_DEFAULT_PROVIDER } from "../../lib/generated-video-length.js"
@@ -4289,18 +4290,24 @@ function buildPayloadOf(
           // priced on that clip's measured length — node-executor measures it and re-prices the run before the hold.
           ...(isDrivingAudioRun(provider, resolvedInputs.referenceAudioUrls?.length ?? 0) ? { drivingAudioPending: true } : {}),
           audioSoundtrack: data.audioSoundtrack,
-          // VEO uses its REFERENCE_2_VIDEO endpoint when the user picked
-          // reference mode OR when reference images are wired (without this
-          // refs-present arm, refs attached to a VEO i2v node were silently
-          // dropped). Non-VEO providers ignore generationType. Mirrors the
-          // canvas-run path in execute-node.ts.
-          // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
-          // reads pictures with no mode as a reference run BECAUSE of this
-          // arm: the lengths counted for the run depend on it. Change the two together.
-          generationType:
-            isVeoProvider(provider) && (data.veoMode === "reference" || (i2vReferenceImageUrls?.length ?? 0) > 0)
-              ? "REFERENCE_2_VIDEO"
-              : undefined,
+          // VEO's reference mode, declared by the rule every builder of a video
+          // request takes (`videoRunDeclaresReferenceMode` in
+          // `@nodaro/shared/models`, through the image lane's reader): the node's
+          // own reference mode, or reference pictures with no start frame. A
+          // start frame beside pictures declares nothing, so the runner seats
+          // the pictures first and the frame after them, named in the prompt as
+          // the opening frame, as a direct request's is (decided 2026-12-27).
+          // Other models read no such mode. The editor's Run takes the same rule
+          // (execute-node.ts). `videoRunSendsAsReferences` reads every shape
+          // with pictures as a reference run either way: the lengths counted
+          // for the run depend on it. Change the two together.
+          // The start frame read is the wired one: a mentioned picture that
+          // filled an empty start slot is not a frame the person gave.
+          generationType: imageLaneGenerationType(provider, {
+            imageUrl: i2vBaseImage,
+            referenceImageUrls: i2vReferenceImageUrls,
+            asksForReferenceMode: data.veoMode === "reference",
+          }),
           // Generic smart-loop-cut post-process. Worker reads loopTrim.enabled.
           // Legacy autoLoopTrim is normalized at the route level; orchestrator
           // path sees it migrated by the frontend already (use-workflow-store).
@@ -4738,13 +4745,27 @@ function buildPayloadOf(
       // VEO-specific generationType hint — derived from the wiring shape so
       // the worker doesn't have to inspect the resolved inputs itself.
       // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
-      // reads pictures with no start frame as a reference run BECAUSE of the
-      // references arm below: the lengths counted for the run depend on it.
-      // Change the two together.
+      // reads every shape with pictures as a reference run, declared below or
+      // not: the lengths counted for the run depend on it. Change the two together.
+      // Reference mode is declared by the rule every builder of a video request
+      // takes (`videoRunDeclaresReferenceMode`): a start frame the user wired
+      // beside reference pictures declares nothing, so the runner seats the
+      // pictures first and the frame after them, named in the prompt as the
+      // opening frame, as a direct request's is (decided 2026-12-27). An end
+      // frame standing in for a missing start frame is not a start frame here:
+      // beside pictures it is still not used. The node's own reference mode
+      // (`veoMode`) is read here beside wired reference pictures only, where it
+      // keeps the run its pictures alone as before; a workflow run of this node
+      // has never read it for any other wiring.
       let generationType: "TEXT_2_VIDEO" | "FIRST_AND_LAST_FRAMES_2_VIDEO" | "REFERENCE_2_VIDEO" | undefined
       if (!hasStart && !hasImageRef && !hasVideoRef) generationType = "TEXT_2_VIDEO"
       else if (hasStart && !!endFrameUrl) generationType = "FIRST_AND_LAST_FRAMES_2_VIDEO"
-      else if (hasImageRef || hasVideoRef) generationType = "REFERENCE_2_VIDEO"
+      else if (videoRunDeclaresReferenceMode({
+        hasStartFrame: !!(resolvedInputs.startFrameUrl ?? resolvedInputs.imageUrl),
+        referenceImageCount: wiredImageRefs?.length ?? 0,
+        hasReferenceVideo: hasVideoRef,
+        asksForReferenceMode: data.veoMode === "reference" && hasImageRef,
+      })) generationType = "REFERENCE_2_VIDEO"
 
       // Vidu Q4's reference endpoint needs a prompt and an image: refused here,
       // before any jobs row or reservation (same rule as /v1/generate-video).

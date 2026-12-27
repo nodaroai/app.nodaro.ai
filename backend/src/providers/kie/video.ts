@@ -3083,11 +3083,23 @@ export class KieVideoProvider
         // carrying frame URLs is the 422 this guard exists to prevent.
         if (veoGenerationType === "REFERENCE_2_VIDEO") veoGenerationType = undefined
       }
-      if (veoRefSlots > 0 && options?.generationType === "REFERENCE_2_VIDEO" && options?.referenceImageUrls?.length) {
-        // Caller-driven reference mode (the t2v-style explicit path): the
-        // list is the caller's own — no anchor prepend, no binding.
-        imageUrls = options.referenceImageUrls.slice(0, veoRefSlots)
-      } else if (veoRefSlots > 0 && imageUrl && options?.referenceImageUrls?.length) {
+      // A picture is an entry with something in it: an entry that is only
+      // whitespace takes no seat, the same reading as the counting rule
+      // (`videoRunReferenceInputsOf`, `@nodaro/shared/models`).
+      const veoRefUrls = (options?.referenceImageUrls ?? []).filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+      if (veoRefSlots > 0 && veoRefUrls.length > 0 && (options?.generationType === "REFERENCE_2_VIDEO" || !imageUrl)) {
+        // Reference mode with the pictures alone: no anchor prepend, no
+        // binding. Either the caller declared it (the t2v-style explicit
+        // path), or the call carries pictures and NO start frame, whatever
+        // mode it names: a start frame the dispatch step delivered as a
+        // reference (`frameDelivery: "reference"`, lib/video-frame-dispatch.ts)
+        // arrives this way, already among the pictures and named in the
+        // prompt. There is no frame to send, so frame mode would send a list
+        // holding an empty seat; and the length below must be the reference
+        // run's, the one counted for a run with pictures.
+        imageUrls = veoRefUrls.slice(0, veoRefSlots)
+        veoGenerationType = "REFERENCE_2_VIDEO"
+      } else if (veoRefSlots > 0 && imageUrl && veoRefUrls.length > 0) {
         // ANCHORED CALL WITH IDENTITY REFS: VEO's single ≤3 imageUrls array
         // makes frames and reference ingredients mutually exclusive, so the
         // resolver flips the call to REFERENCE_2_VIDEO under the platform
@@ -3100,7 +3112,7 @@ export class KieVideoProvider
           prompt: effectivePrompt,
           firstFrameUrl: imageUrl,
           ...(endFrameUrl ? { endFrameUrl } : {}),
-          refImageUrls: options.referenceImageUrls,
+          refImageUrls: veoRefUrls,
         })
         imageUrls = resolved.imageUrls
         veoGenerationType = resolved.generationType
@@ -3109,9 +3121,14 @@ export class KieVideoProvider
           console.log(`[KIE.ai] VEO ${provider}: dropped ${resolved.droppedRefImages} trailing reference image(s) to keep the frames within the 3-ingredient cap`)
         }
       } else {
-        imageUrls = endFrameUrl
-          ? [imageUrl!, endFrameUrl]
-          : [imageUrl!]
+        // Frames only. Never a list with an empty seat: a call with no start
+        // frame sends the frames it has.
+        imageUrls = [imageUrl, endFrameUrl].filter((u): u is string => typeof u === "string" && u.length > 0)
+        // Nothing to send at all is refused here, as a failed run: this lane
+        // has no picture, and it must not turn into a text-to-video run.
+        if (imageUrls.length === 0) {
+          throw createSanitizedError(`VEO ${provider}: the image-to-video lane was given no start frame, end frame or reference image`, "Video generation")
+        }
       }
       // AFTER the resolver above, deliberately: `resolveVeoI2vInputs` can FLIP
       // an anchored call to REFERENCE_2_VIDEO, and it is the wire mode actually

@@ -763,6 +763,11 @@ describe("veo3_lite reference runs — the request sent is unchanged by reading 
   it.each([
     // generationType, start frame, pictures
     [undefined, true, 0], [undefined, true, 1], [undefined, true, 3],
+    // Pictures and no start frame, no mode named: a start frame delivered as a
+    // reference arrives this way. Sent in reference mode, never as an empty frame.
+    [undefined, false, 1], [undefined, false, 3],
+    // Another mode named over pictures with no start frame: the pictures are the run.
+    ["FIRST_AND_LAST_FRAMES_2_VIDEO", false, 1], ["TEXT_2_VIDEO", false, 1],
     ["REFERENCE_2_VIDEO", false, 1], ["REFERENCE_2_VIDEO", true, 1], ["REFERENCE_2_VIDEO", true, 0],
     ["FIRST_AND_LAST_FRAMES_2_VIDEO", true, 0], ["FIRST_AND_LAST_FRAMES_2_VIDEO", true, 2],
   ] as const)("image lane: generationType %s, start frame %s, %i picture(s) is read as it is sent", async (generationType, hasStartFrame, pictures) => {
@@ -777,6 +782,43 @@ describe("veo3_lite reference runs — the request sent is unchanged by reading 
     const inputs = videoRunReferenceInputsOf(request, "image-to-video")
     expect(videoRunSendsAsReferences(inputs)).toBe(sentAsReferences)
     expect((opts as { duration?: number }).duration).toBe(videoRunDurationSec("veo3_lite", 4, inputs))
+  })
+
+  // A reference entry that is only whitespace is no picture, for the runner as
+  // for the counting rule: it takes no seat and does not turn a frame run into
+  // a reference run.
+  it.each([
+    // start frame, reference entries, pictures sent, sent as references
+    [true, ["   "], ["https://img/start.png"], false],
+    [true, ["  ", "https://r2/r1.png"], ["https://r2/r1.png", "https://img/start.png"], true],
+    [false, [" ", "https://r2/r1.png"], ["https://r2/r1.png"], true],
+  ] as const)("image lane: start frame %s with reference entries %j sends %j", async (hasStartFrame, referenceImageUrls, sentPictures, asReferences) => {
+    const request = { imageUrl: hasStartFrame ? "https://img/start.png" : undefined, referenceImageUrls: [...referenceImageUrls] }
+    await provider.imageToVideo(request.imageUrl, "cinematic", "veo3_lite", 4, undefined, { referenceImageUrls: request.referenceImageUrls })
+    const [, , imageUrls, opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    expect(imageUrls).toEqual(sentPictures)
+    expect((opts as { generationType?: string }).generationType === "REFERENCE_2_VIDEO").toBe(asReferences)
+    const inputs = videoRunReferenceInputsOf(request, "image-to-video")
+    expect(videoRunSendsAsReferences(inputs)).toBe(asReferences)
+    expect((opts as { duration?: number }).duration).toBe(videoRunDurationSec("veo3_lite", 4, inputs))
+  })
+
+  // The image lane with no picture of any kind stays a failed run: it is never
+  // sent as a text-to-video run, nor with an empty seat in its picture list.
+  it("image lane: no start frame, end frame or picture is refused before anything is sent", async () => {
+    await expect(provider.imageToVideo(undefined, "cinematic", "veo3_lite", 4, undefined, {})).rejects.toThrow()
+    expect(mocks.mockRunVeoTask).not.toHaveBeenCalled()
+  })
+
+  // An end frame alone (no start frame, no pictures) is the one picture the
+  // call has: it is sent as the frame the clip starts from, at the asked length.
+  it("image lane: an end frame alone is sent as the one frame", async () => {
+    await provider.imageToVideo(undefined, "cinematic", "veo3_lite", 4, "https://img/end.png", {})
+    const [, , imageUrls, opts] = mocks.mockRunVeoTask.mock.calls[0]!
+    expect(imageUrls).toEqual(["https://img/end.png"])
+    expect((opts as { generationType?: string; duration?: number })).toMatchObject({ duration: 4 })
+    expect((opts as { generationType?: string }).generationType).toBeUndefined()
+    expect(videoRunDurationSec("veo3_lite", 4, videoRunReferenceInputsOf({ endFrameUrl: "https://img/end.png" }, "image-to-video"))).toBe(4)
   })
 
   it.each([[0], [1], [3]])("text lane: %i picture(s) is read as it is sent", async (pictures) => {
