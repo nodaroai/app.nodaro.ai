@@ -19,9 +19,10 @@ vi.mock("@/ee/billing/credits.js", () => ({
   })),
 }))
 
-import { getMaxTtsChars, getDialogueCapabilities, VIDEO_AUDIO_CAPABILITY } from "@nodaro/shared/models"
+import { getMaxTtsChars, getDialogueCapabilities, videoModelCanSpeakDialogue, VIDEO_AUDIO_CAPABILITY, VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
+import { hasFeature } from "@nodaro/shared/model-catalog"
 import { stripAudioTags } from "../../providers/elevenlabs/audio-tags.js"
-import { planVoicedDialogue, voicedAddonBaseCredits, voicedAddonCreditId, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../voiced-dialogue-lines.js"
+import { planVoicedDialogue, voicedAddonBaseCredits, voicedAddonCreditId, voicedEndFrameLeftOut, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../voiced-dialogue-lines.js"
 
 const ANNA = { voiceId: "anna-id", ttsProvider: "elevenlabs-v4" as const, speaker: "Anna" }
 const BOB = { voiceId: "bob-id", speaker: "Bob" }
@@ -253,5 +254,67 @@ describe("voicedRequestAsRun", () => {
     }
     const voiced = { ...OFF, characterVoices: [ANNA] }
     for (const provider of ["seedance-2", "minimax-h3", "minimax", "kling-turbo"]) expect(voicedRequestAsRun(voiced, provider), provider).toBe(voiced)
+  })
+
+  it("an end frame its run cannot send is left out, on its own or beside the sound; nothing else changes", () => {
+    const frames = { imageUrl: "https://x/a.png", endFrameUrl: "https://x/z.png" }
+    const { endFrameUrl: _end, ...noEnd } = frames
+    // No voice to speak in: only the frame goes.
+    const plain = voicedRequestAsRun({ provider: "kling", ...OFF, ...frames }, "kling")
+    expect(plain).toEqual({ provider: "kling", ...OFF, ...noEnd })
+    expect(plain).not.toHaveProperty("endFrameUrl")
+    // A voice to speak in: the frame goes and the sound comes on.
+    expect(voicedRequestAsRun({ provider: "kling", ...OFF, ...frames, characterVoices: [ANNA] }, "kling"))
+      .toEqual({ provider: "kling", ...OFF, ...noEnd, characterVoices: [ANNA], sound: true, generateAudio: true })
+    // Where it is sent, the request keeps it.
+    expect(voicedRequestAsRun({ ...OFF, ...frames, characterVoices: [ANNA] }, "kling-3.0")).toEqual({ ...OFF, ...frames, characterVoices: [ANNA], sound: true, generateAudio: true })
+    const drivenByTrack = { ...OFF, ...frames, characterVoices: [ANNA] }
+    expect(voicedRequestAsRun(drivenByTrack, "seedance-2")).toBe(drivenByTrack)
+  })
+
+  it("never changes the request it is given", () => {
+    const request = Object.freeze({ endFrameUrl: "https://x/z.png", characterVoices: [ANNA], sound: false })
+    voicedRequestAsRun(request, "kling")
+    expect(request).toEqual({ endFrameUrl: "https://x/z.png", characterVoices: [ANNA], sound: false })
+  })
+})
+
+/** Which end frames a voiced run sends, per model: the route tells the caller of the others, and the worker leaves them out. */
+describe("voicedEndFrameLeftOut", () => {
+  const START = { imageUrl: "https://x/a.png" }
+  const END = { endFrameUrl: "https://x/z.png" }
+  /** Every model of the lane: what becomes of an end frame beside a start frame, and of one with no start frame. */
+  const LANE: Record<string, { beside: string | undefined; alone: string | undefined }> = {
+    veo3_lite: { beside: undefined, alone: "needs-start-frame" },
+    kling: { beside: "no-end-frame", alone: "no-end-frame" },
+    "kling-3.0": { beside: undefined, alone: "needs-start-frame" },
+    "kling-3-omni": { beside: undefined, alone: "needs-start-frame" },
+    "seedance-2": { beside: undefined, alone: undefined },
+    "seedance-2-fast": { beside: undefined, alone: undefined },
+    "seedance-2-mini": { beside: undefined, alone: undefined },
+    "seedance-2-5": { beside: undefined, alone: undefined },
+    "seedance-2-5-flash": { beside: undefined, alone: undefined },
+    "seedance-2-6": { beside: undefined, alone: undefined },
+    "seedance-2-6-flash": { beside: undefined, alone: undefined },
+    "minimax-h3": { beside: undefined, alone: undefined },
+  }
+
+  it("names every model a voiced run can be sent to", () => {
+    expect(Object.keys(LANE).sort()).toEqual(VIDEO_GEN_PROVIDERS.filter((id) => videoModelCanSpeakDialogue(id)).sort())
+  })
+
+  it.each(Object.entries(LANE))("%s", (provider, { beside, alone }) => {
+    expect(voicedEndFrameLeftOut({ ...START, ...END }, provider), "beside a start frame").toBe(beside)
+    expect(voicedEndFrameLeftOut(END, provider), "alone").toBe(alone)
+    // Reference pictures are no start frame.
+    expect(voicedEndFrameLeftOut({ ...END, imageUrl: " ", referenceImageUrls: ["https://x/r.png"] } as never, provider), "beside a reference picture").toBe(alone)
+    // It stays out for good only on a model the catalog lists with no end frame.
+    expect(beside === "no-end-frame").toBe(!hasFeature(provider, "end-frame"))
+  })
+
+  it("nothing is left out of a request with no end frame", () => {
+    for (const endFrameUrl of [undefined, null, "", "  ", 5]) {
+      for (const provider of Object.keys(LANE)) expect(voicedEndFrameLeftOut({ ...START, endFrameUrl }, provider), `${provider} ${String(endFrameUrl)}`).toBeUndefined()
+    }
   })
 })

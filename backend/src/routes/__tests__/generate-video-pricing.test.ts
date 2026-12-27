@@ -68,6 +68,8 @@ vi.mock("../../lib/queue.js", () => ({
   videoQueue: { add: vi.fn(() => Promise.resolve({ id: "queue-1" })) },
 }))
 
+import { loopTrimAddonForReconcile } from "../../lib/reconcile/loop-trim-refund.js"
+
 beforeEach(() => { vi.clearAllMocks() })
 
 async function buildApp(): Promise<FastifyInstance> {
@@ -140,6 +142,10 @@ describe("/v1/generate-video pricing with loopTrim", () => {
       "u-1", "job-1", expect.any(String), 0, 0,
       expect.objectContaining({ creditOverride: 49 }),
     )
+    // A run recovered after its worker died is delivered untrimmed: its recovery
+    // reads the trim it takes off the charge from the job's own record.
+    const { input_data } = (fakeJobInsert.mock.calls[0] as unknown as [{ input_data: Record<string, unknown> }])[0]
+    expect(loopTrimAddonForReconcile("image-to-video", input_data)).toBe(30)
     await app.close()
   })
 

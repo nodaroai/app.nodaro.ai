@@ -145,6 +145,19 @@ describe("approveHeldJob", () => {
     expect(shared.commitJobCredits).not.toHaveBeenCalled()
   })
 
+  it("settles a voiced job delivered without its voice without the voice's add-on, by the same move", async () => {
+    db.heldRow.value!.held_completion_fields = {
+      provider: "kie", provider_cost: 0.4, display_cost: 12,
+      metered: false, extraNonProviderCredits: 0, meteredCost: 0.4,
+      loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40,
+    }
+    expect(await approveHeldJob("job-1", REVIEWER)).toEqual({ ok: true })
+    expect(shared.refundLoopTrimAddon).toHaveBeenCalledWith("job-1", "log-1", 0, 40)
+    expect(shared.commitJobCredits).not.toHaveBeenCalled()
+    // A settlement input, never a jobs column: written there it would fail the approval.
+    expect(db.updateArgs[0]!).not.toHaveProperty("voicedAudioAddonRefundCredits")
+  })
+
   it("leaves the metered true-up path alone when no add-on was deferred", async () => {
     expect(await approveHeldJob("job-1", REVIEWER)).toEqual({ ok: true })
     expect(shared.refundLoopTrimAddon).not.toHaveBeenCalled()

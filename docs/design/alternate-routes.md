@@ -1054,9 +1054,9 @@ a key no rule knows fails the run at the send instead of being sent unjudged.
 A model whose route takes no reference audio alone (`audioNeedsVisual` on its
 reference limits: Seedance 2.6 and 2.6 Flash) has a run that would send audio
 with nothing to see refused the same way before the hold: reference audio with
-no frame, reference image or clip, or a voiced run with no picture, whose
-dialogue track would be its only reference (the voiced send carries no end
-frame). The workflow estimate reads the node's wiring for it.
+no frame, reference image or clip, or a voiced run with none of them, whose
+dialogue track would be its only reference. The workflow estimate reads the
+node's wiring for it.
 
 **Its price.** A run is held exactly as any model's default run, at the
 model's own platform price; then the platform-priced admission above asks the

@@ -44,6 +44,26 @@ vi.mock("../../ee/billing/seedance2-ref-video-credits.js", () => ({
   editBilledOnSourceClip: () => false,
 }))
 
+// The job's open hold (its reserved usage log), read only for a job that names no size.
+const hold = vi.hoisted(() => ({ action: undefined as string | undefined, reads: [] as string[][], broken: false }))
+vi.mock("../supabase.js", () => ({
+  supabase: {
+    from: (table: string) => {
+      const read = [table]
+      hold.reads.push(read)
+      const query = {
+        select: (columns: string) => (read.push(columns), query),
+        eq: (column: string, value: string) => (read.push(`${column}=${value}`), query),
+        limit: async () => {
+          if (hold.broken) throw new Error("connection reset")
+          return { data: hold.action === undefined ? [] : [{ action: hold.action }], error: null }
+        },
+      }
+      return query
+    },
+  },
+}))
+
 import { measureSeedance2RefVideoBaseCredits, measureSeedance2Settle } from "../seedance2-ref-video-settle.js"
 
 const args = {
@@ -68,6 +88,9 @@ beforeEach(() => {
   settle.auto.mockResolvedValue(311)
   settle.autoMeasured = {}
   edition.hasCredits.value = true
+  hold.action = undefined
+  hold.reads = []
+  hold.broken = false
 })
 
 describe("measureSeedance2RefVideoBaseCredits", () => {
@@ -213,6 +236,34 @@ describe("measureSeedance2RefVideoBaseCredits", () => {
       settle.autoSeconds.mockRejectedValue(new Error("ffprobe failed"))
       await expect(measureSeedance2RefVideoBaseCredits(auto)).resolves.toBeUndefined()
       expect(settle.auto).not.toHaveBeenCalled()
+    })
+
+    // A job queued before its size was recorded on it was held at another size
+    // than the model's default is priced at now: it is charged what it was held at.
+    it("a job that names no size is priced at the size of its own hold", async () => {
+      hold.action = "seedance-2:15s:480p"
+      await expect(measureSeedance2RefVideoBaseCredits({ ...auto, provider: "seedance-2", resolution: undefined, jobId: "job-1" })).resolves.toBe(311)
+      expect(settle.auto).toHaveBeenCalledWith({ provider: "seedance-2", resolution: "480p", outputUrl: args.outputUrl }, 9)
+      expect(hold.reads).toEqual([["usage_logs", "action", "job_id=job-1", "status=reserved"]])
+    })
+
+    it("a size on the job is the one priced, and its hold is not read", async () => {
+      hold.action = "seedance-2:15s:480p"
+      await measureSeedance2RefVideoBaseCredits({ ...auto, provider: "seedance-2", resolution: "720p", jobId: "job-1" })
+      expect(settle.auto).toHaveBeenCalledWith({ provider: "seedance-2", resolution: "720p", outputUrl: args.outputUrl }, 9)
+      expect(hold.reads).toEqual([])
+    })
+
+    it("with no size anywhere, or a hold that cannot be read, the model's own default is priced", async () => {
+      const run = { ...auto, provider: "seedance-2", resolution: undefined }
+      const plain = { provider: "seedance-2", resolution: undefined, outputUrl: args.outputUrl }
+      await expect(measureSeedance2RefVideoBaseCredits(run)).resolves.toBe(311)
+      await expect(measureSeedance2RefVideoBaseCredits({ ...run, jobId: "job-1" })).resolves.toBe(311)
+      hold.action = "seedance-2:15s"
+      await expect(measureSeedance2RefVideoBaseCredits({ ...run, jobId: "job-1" })).resolves.toBe(311)
+      hold.broken = true
+      await expect(measureSeedance2RefVideoBaseCredits({ ...run, jobId: "job-1" })).resolves.toBe(311)
+      expect(settle.auto.mock.calls.map((c) => c[0])).toEqual([plain, plain, plain, plain])
     })
 
     it("another provider, or an edition without credits, is never measured", async () => {

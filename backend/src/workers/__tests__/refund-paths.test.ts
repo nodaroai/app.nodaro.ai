@@ -13,10 +13,11 @@
  *      `processing` for the cron; this skip path now covers sync kinds and
  *      rows without a provider_task_id.
  *
- *   2. `refundLoopTrimAddon` — fires when the smart-loop-cut post-process
- *      failed but the underlying i2v generation succeeded. Refunds ONLY
- *      the addon (not the base i2v cost) so the user keeps the un-trimmed
- *      clip without paying for the trim attempt.
+ *   2. `refundLoopTrimAddon` — fires when an add-on the hold was sized for
+ *      was not delivered but the underlying generation succeeded: a
+ *      smart-loop-cut that failed, a voiced run's clip without its voice.
+ *      Refunds ONLY the addon (not the base i2v cost), and all of it: what it
+ *      added to the marked-up hold.
  *
  * Both functions are non-fatal: a refund failure must NOT propagate up
  * and fail the worker job — better to have a credit accounting hiccup
@@ -26,8 +27,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 // vi.hoisted: mocks need to live before imports
-const { hasCreditsState, supabaseMock, refundCreditsSpy, commitCreditsSpy } = vi.hoisted(() => ({
+const { hasCreditsState, supabaseMock, refundCreditsSpy, commitCreditsSpy, markup } = vi.hoisted(() => ({
   hasCreditsState: { enabled: true },
+  /** The markup in force: the global percent, and any service's own (none unless a test sets one). */
+  markup: { settings: { cost_markup_percent: 0, service_margin_percent: {} as Record<string, number> } },
   supabaseMock: { from: vi.fn() },
   refundCreditsSpy: vi.fn(),
   commitCreditsSpy: vi.fn(),
@@ -45,6 +48,10 @@ vi.mock("@/lib/config.js", async () => {
     hasCredits: () => hasCreditsState.enabled,
   }
 })
+vi.mock("@/lib/app-settings.js", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/app-settings.js")>("@/lib/app-settings.js")),
+  getAppSettings: async () => markup.settings,
+}))
 // CreditsService is dynamic-imported by both refund functions
 vi.mock("../../ee/services/credits.js", () => ({
   CreditsService: { trySettleManagedCredits: vi.fn(async () => false), trySettleManagedCreditsOrReadLog: vi.fn(async () => ({ managed: false, log: null })),
@@ -55,6 +62,7 @@ vi.mock("../../ee/services/credits.js", () => ({
 
 import { refundJobCredits, refundLoopTrimAddon, refundSurroundRefineAddon, isFinalJobAttempt, LLM_PRODUCT_JOB_TYPES } from "../shared.js"
 import { PostProcessingError, isPostProcessingError, runPostProcessing } from "../../lib/post-processing-error.js"
+import { applyServiceMarkup } from "../../ee/billing/service-margin.js"
 import { LlmContentRefusalError } from "../../lib/llm-errors.js"
 
 // Minimal BullMQ Job shape for isFinalJobAttempt.
@@ -64,6 +72,7 @@ function fakeJob(attemptsMade: number, attempts?: number) {
 
 beforeEach(() => {
   hasCreditsState.enabled = true
+  markup.settings = { cost_markup_percent: 0, service_margin_percent: {} }
   supabaseMock.from.mockReset()
   refundCreditsSpy.mockReset()
   commitCreditsSpy.mockReset()
@@ -237,10 +246,10 @@ describe("runPostProcessing", () => {
 /**
  * Build a usage_logs row for the supabase mock to return on .single().
  */
-function mockUsageLog(reservedCredits: number, metadata: Record<string, unknown> = {}) {
+function mockUsageLog(reservedCredits: number, metadata: Record<string, unknown> = {}, action?: string) {
   // Build the chained `.from().select().eq().single()` mock for the read.
   const singleMock = vi.fn().mockResolvedValue({
-    data: { credits_used: reservedCredits, metadata },
+    data: { credits_used: reservedCredits, metadata, ...(action !== undefined && { action }) },
     error: null,
   })
   const eqMock = vi.fn().mockReturnValue({ single: singleMock })
@@ -353,6 +362,87 @@ describe("refundLoopTrimAddon", () => {
     mockUsageLog(25)
     commitCreditsSpy.mockRejectedValueOnce(new Error("commit failed"))
     await expect(refundLoopTrimAddon("job-1", "usage-1", 5)).resolves.not.toThrow()
+  })
+})
+
+/** The metadata the last refund wrote on the usage log. */
+function stampedMetadata(): Record<string, unknown> {
+  const calls = supabaseMock.from.mock.results
+    .flatMap((r) => ((r.value as { update: ReturnType<typeof vi.fn> }).update.mock.calls as Array<[Record<string, unknown>]>))
+  return calls.find(([patch]) => patch.metadata !== undefined)![0].metadata as Record<string, unknown>
+}
+
+/**
+ * A hold is marked up ONCE, over the clip and its add-ons together
+ * (credit-guard). So the clip delivered without an add-on is charged what it
+ * would have been held at alone, to the credit.
+ */
+describe("refundLoopTrimAddon — what comes off is what the add-on added to the hold", () => {
+  const heldAt = (base: number, action = "kling:5s") => applyServiceMarkup(base, markup.settings, action)
+
+  it.each([
+    // [clip, add-on, markup %, held, charged] — base credits, then what the user's balance sees.
+    [200, 30, 10, 253, 220],
+    [205, 25, 10, 253, 226], // the clip alone rounds up: 27 come off for an add-on of 25
+    [160, 40, 10, 220, 176],
+    [200, 30, 0, 230, 200],
+    [7, 3, 25, 13, 9],
+  ])("a clip of %i with an add-on of %i, marked up %i %%: held %i, charged %i", async (clip, addon, percent, held, charged) => {
+    markup.settings = { cost_markup_percent: percent, service_margin_percent: {} }
+    expect([heldAt(clip + addon), heldAt(clip)]).toEqual([held, charged])
+    mockUsageLog(held, {}, "kling:5s")
+    await refundLoopTrimAddon("job-1", "usage-1", addon)
+    expect(commitCreditsSpy.mock.calls).toEqual([["usage-1", charged]])
+  })
+
+  it("reads the markup of the run's own price id, a service's own margin included", async () => {
+    markup.settings = { cost_markup_percent: 10, service_margin_percent: { kling: 30 } }
+    mockUsageLog(heldAt(200), {}, "kling:5s") // 260
+    await refundLoopTrimAddon("job-1", "usage-1", 40)
+    expect(commitCreditsSpy).toHaveBeenLastCalledWith("usage-1", 208)
+    mockUsageLog(heldAt(200, "minimax-h3:6s"), {}, "minimax-h3:6s") // 220, on the global markup
+    await refundLoopTrimAddon("job-1", "usage-1", 40)
+    expect(commitCreditsSpy).toHaveBeenLastCalledWith("usage-1", 176)
+  })
+
+  it("never takes more than the hold, and a covered step's hold of 0 stays 0", async () => {
+    markup.settings = { cost_markup_percent: 10, service_margin_percent: {} }
+    mockUsageLog(33, {}, "kling:5s")
+    await refundLoopTrimAddon("job-1", "usage-1", 40)
+    mockUsageLog(0, {}, "kling:5s")
+    await refundLoopTrimAddon("job-1", "usage-1", 40)
+    expect(commitCreditsSpy.mock.calls).toEqual([["usage-1", 0], ["usage-1", 0]])
+  })
+})
+
+describe("refundLoopTrimAddon — the voice of a voiced run", () => {
+  beforeEach(() => {
+    markup.settings = { cost_markup_percent: 10, service_margin_percent: {} }
+  })
+
+  it("comes off the same way, and is recorded under a name of its own, never as a loop trim", async () => {
+    mockUsageLog(220, { from_sub: 220 }, "kling:5s")
+    await refundLoopTrimAddon("job-1", "usage-1", 0, 40)
+    expect(commitCreditsSpy.mock.calls).toEqual([["usage-1", 176]])
+    expect(stampedMetadata()).toEqual({ from_sub: 220, voiced_audio_refunded: true })
+  })
+
+  it("with a loop trim that failed too, both come off in ONE commit and both are recorded", async () => {
+    mockUsageLog(253, {}, "kling:5s") // 160 + 40 + 30
+    await refundLoopTrimAddon("job-1", "usage-1", 30, 40)
+    expect(commitCreditsSpy.mock.calls).toEqual([["usage-1", 176]])
+    expect(stampedMetadata()).toEqual({ loop_trim_refunded: true, voiced_audio_refunded: true })
+  })
+
+  it("a loop trim alone is recorded as before", async () => {
+    mockUsageLog(253, {}, "kling:5s")
+    await refundLoopTrimAddon("job-1", "usage-1", 30)
+    expect(stampedMetadata()).toEqual({ loop_trim_refunded: true })
+  })
+
+  it("nothing to take off: no commit", async () => {
+    await refundLoopTrimAddon("job-1", "usage-1", 0, 0)
+    expect(commitCreditsSpy).not.toHaveBeenCalled()
   })
 })
 

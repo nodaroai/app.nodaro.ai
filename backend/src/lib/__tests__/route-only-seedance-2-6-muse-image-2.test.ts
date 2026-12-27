@@ -140,10 +140,9 @@ describe("what is refused before the hold", () => {
     for (const priceId of ["seedance-2-6:8s:720p", "seedance-2-6-flash:8s:1080p"]) {
       expect(routeOnlyHoldRefusal({ priceId, jobType: "voiced-video", input: VOICED }), priceId)
         .toMatchObject({ reason: "setting_not_offered", status: 422, priceId, setting: "Dialogue with no picture" })
-      // The voiced send carries no end frame (workers/handlers/video-ai.ts): one alone is still no picture.
-      expect(routeOnlyHoldRefusal({ priceId, jobType: "voiced-video", input: { ...VOICED, endFrameUrl: END } })?.setting).toBe("Dialogue with no picture")
-      // A start frame, a reference image or a clip goes with the track: held.
-      for (const media of [{ imageUrl: FRAME }, { referenceImageUrls: [REF] }, { referenceVideoUrls: [CLIP] }]) {
+      expect(routeOnlyHoldRefusal({ priceId, jobType: "voiced-video", input: { ...VOICED, endFrameUrl: "" } })?.setting).toBe("Dialogue with no picture")
+      // A start or an end frame, a reference image or a clip goes with the track: held.
+      for (const media of [{ imageUrl: FRAME }, { endFrameUrl: END }, { referenceImageUrls: [REF] }, { referenceVideoUrls: [CLIP] }]) {
         expect(routeOnlyHoldRefusal({ priceId, jobType: "voiced-video", input: { ...VOICED, ...media } }), JSON.stringify(media)).toBeNull()
       }
     }

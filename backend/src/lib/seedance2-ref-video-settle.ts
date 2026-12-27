@@ -48,20 +48,38 @@ export function autoDurationRunSettles(provider: string | undefined): boolean {
 }
 
 /**
+ * The size an Auto run is charged at: the job's own, else the one its open hold
+ * names. Every job queued now records its size; one queued before that names
+ * none, and its hold is the only word on the size it was priced at. Undefined
+ * (nothing held, no size on the hold, a read that failed): the model's default.
+ */
+async function heldSizeOf(args: Seedance2SettleArgs): Promise<string | undefined> {
+  if (args.resolution !== undefined || !args.jobId) return args.resolution
+  try {
+    const { supabase } = await import("./supabase.js")
+    const { data } = await supabase.from("usage_logs").select("action").eq("job_id", args.jobId).eq("status", "reserved").limit(1)
+    return /:(\d+p|4k)$/.exec(String(data?.[0]?.action ?? ""))?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * An Auto run settled on its delivered whole seconds alone (no reference
  * seconds): Seedance and HappyWan with nothing wired, and a model whose clips
  * are not billed (Muse Video 2.0) with or without them.
  */
 async function settleAutoDuration(args: Seedance2SettleArgs, provider: string): Promise<Seedance2Settle> {
   try {
+    const resolution = await heldSizeOf(args)
     const { seedance2AutoDurationMeasure, seedance2AutoDurationActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
     const { outputSec, measuredSec } = await seedance2AutoDurationMeasure({ outputUrl: args.outputUrl })
     return await priceMeasured(
       { outputSec, inputSec: 0 },
       // The HDR add-on (HappyWan Prime at 4K) on the seconds delivered, as the clip's own row:
       // the hold was the longest clip's, so the settle would otherwise drop the add-on.
-      async () => (await seedance2AutoDurationActualBaseCredits({ provider, resolution: args.resolution, outputUrl: args.outputUrl }, outputSec))
-        + (await videoHdrAddonBaseCredits({ provider, duration: outputSec, resolution: args.resolution, dynamicRange: args.dynamicRange })),
+      async () => (await seedance2AutoDurationActualBaseCredits({ provider, resolution, outputUrl: args.outputUrl }, outputSec))
+        + (await videoHdrAddonBaseCredits({ provider, duration: outputSec, resolution, dynamicRange: args.dynamicRange })),
       "auto-duration run",
       measuredSec,
     )

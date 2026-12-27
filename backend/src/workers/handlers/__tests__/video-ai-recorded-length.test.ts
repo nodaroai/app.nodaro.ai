@@ -176,12 +176,34 @@ describe("the text-to-video lane (and the Video to Video node's Seedance edit)",
 
 describe("the voiced lane (Generate Video with a voice)", () => {
   const handler = videoAIHandlers["voiced-video"]!
+  const request = { imageUrl: "https://x.png", prompt: "hi", provider: S25, duration: VIDEO_DURATION_AUTO }
 
   it("no voice muxed onto the take: the settlement's measurement", async () => {
     measuredAt(9.87)
-    await handler(job("voiced-video", "voiced-video", { imageUrl: "https://x.png", prompt: "hi", provider: S25, duration: VIDEO_DURATION_AUTO }), ctx as never)
+    await handler(job("voiced-video", "voiced-video", request), ctx as never)
     expect(recorded().durationSec).toBe(9.87)
     expect(m.probe).not.toHaveBeenCalled()
+  })
+
+  it("a loop cut changed the stored file, and no voice was laid on it: its own length is probed and recorded", async () => {
+    measuredAt(17.52)
+    m.loopCut.mockResolvedValue({ path: "/tmp/slc/looped.mp4", dir: "/tmp/slc" })
+    m.probe.mockResolvedValue(14.6)
+    await handler(job("voiced-video", "voiced-video", { ...request, loopTrim: { enabled: true, framesToTest: 16 } }), ctx as never)
+    expect(recorded()).toMatchObject({ durationSec: 14.6, voiceApplied: false })
+    expect(m.probe).toHaveBeenCalledTimes(1)
+    expect(m.probe).toHaveBeenCalledWith("https://r2.example.com/videos/job-1-merged.mp4", { timeoutMs: 5_000 })
+  })
+
+  it("a voice laid on the take: the stored file is probed and recorded", async () => {
+    measuredAt(9.87)
+    m.probe.mockResolvedValue(9.92)
+    const queued = job("voiced-video", "voiced-video", { ...request, characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }], dialogue: [{ speaker: "Anna", line: "good morning" }] })
+    // Its track is on the row already, as a job picked up again finds it: no speech is made here.
+    db.row.output_data = { voicedTrackUrl: "https://r2.example.com/audios/job-1.mp3" }
+    await handler(queued, ctx as never)
+    expect(recorded()).toMatchObject({ durationSec: 9.92, voiceApplied: true })
+    expect(m.probe).toHaveBeenCalledTimes(1)
   })
 })
 

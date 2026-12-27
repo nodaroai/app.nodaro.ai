@@ -1,4 +1,4 @@
-import { loopTrimAddonCreditsFor } from "../loop-trim-addon.js"
+import { loopTrimAddonCreditsFor, loopTrimOf } from "../loop-trim-addon.js"
 import { videoRunReferenceInputsOf } from "@nodaro/shared/models"
 
 /**
@@ -26,9 +26,8 @@ export function loopTrimAddonForReconcile(
   inputData: Record<string, unknown> | null,
 ): number {
   if (jobType !== "image-to-video" || !inputData) return 0
-  const loopTrim = inputData.loopTrim as
-    | { enabled?: boolean; framesToTest?: number }
-    | undefined
+  // The row keeps the request as sent, so a trim may be on it as the older switch.
+  const loopTrim = loopTrimOf(inputData as { loopTrim?: { enabled?: boolean; framesToTest?: number }; autoLoopTrim?: boolean })
   if (!loopTrim?.enabled) return 0
   // The one sizing funnel the route's reservation and the worker's refund
   // read: the seconds the model renders (its default when unset, the nearest

@@ -108,6 +108,7 @@ vi.mock("../../../lib/job-scratch.js", async (importOriginal) => ({
 // ---------------------------------------------------------------------------
 
 import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId } from "@nodaro/shared/credits"
+import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { videoRefBilledDurations } from "../../../lib/gemini-omni-12-source.js"
 import { KieVideoProvider } from "../video.js"
 
@@ -611,6 +612,39 @@ describe("KieVideoProvider — gemini-omni-video listed cost", () => {
     })
     const r = await provider.textToVideo("p", "gemini-omni-video", 8, "16:9", { resolution: "720p" })
     expect(r).toMatchObject({ cost: 0.2, costBasis: "provider_bill" })
+  })
+})
+
+// The seconds a run is sent are the seconds its credit id names, whatever length
+// the request holds: one it leaves out, Auto (which neither model offers) and a
+// length of no seconds are the 8 s default, on both sides.
+describe.each(["gemini-omni-video", "gemini-omni-flash"])("KieVideoProvider — %s renders the length it is priced at", (model) => {
+  const lengthSent = () => (mocks.mockRunKieTask.mock.calls.at(-1)![1] as { duration: string }).duration
+  const lanes = {
+    "image-to-video": (duration: number | undefined) => provider.imageToVideo("https://x/start.png", "p", model, duration, undefined, { resolution: "720p" }),
+    "text-to-video": (duration: number | undefined) => provider.textToVideo("p", model, duration, "16:9", { resolution: "720p" }),
+  }
+
+  it.each(["image-to-video", "text-to-video"] as const)("%s", async (lane) => {
+    const lengths = [undefined, VIDEO_DURATION_AUTO, 0, ...Array.from({ length: 60 }, (_, i) => i + 1)]
+    for (const duration of lengths) {
+      await lanes[lane](duration)
+      expect(buildVideoCreditModelIdentifier(model, duration, undefined, lane, undefined, "720p"), `${duration}`).toBe(`${model}:${lengthSent()}`)
+    }
+  })
+
+  it("every length a request can state is sent as before: the nearest of 4, 6, 8 and 10 s", async () => {
+    const sent: Record<string, string> = {}
+    for (const duration of [undefined, VIDEO_DURATION_AUTO, 1, 4, 5, 6, 7, 8, 9, 10, 11, 60]) {
+      await lanes["image-to-video"](duration)
+      sent[`${duration}`] = lengthSent()
+    }
+    expect(sent).toEqual({ undefined: "8", "-1": "8", 1: "4", 4: "4", 5: "4", 6: "6", 7: "6", 8: "8", 9: "8", 10: "10", 11: "10", 60: "10" })
+  })
+
+  it("a length of no seconds is no length: the 8 s it is priced at, not the shortest clip", async () => {
+    await lanes["image-to-video"](0)
+    expect(lengthSent()).toBe("8")
   })
 })
 

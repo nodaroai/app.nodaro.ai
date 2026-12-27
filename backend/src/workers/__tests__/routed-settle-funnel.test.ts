@@ -6,7 +6,7 @@
  *    default-provider measure of a reference-video or Auto run (`meteredBaseCredits`,
  *    handed down as a count-based base) never reaches it — the double charge;
  *  - a log no route can price is decided with no read beyond the managed check;
- *  - a failed loop trim on a routed job goes through the same entry;
+ *  - a failed loop trim, or an undelivered voice, on a routed job goes through the same entry;
  *  - a routed run whose post-processing failed after the route delivered is
  *    released in full (nothing was delivered to its owner).
  */
@@ -106,6 +106,18 @@ describe("the other exits that end a routed hold", () => {
     await refundLoopTrimAddon("job-1", "log-1", 30)
     expect(h.settleCalls).toEqual([{ usageLogId: "log-1", jobId: "job-1", log: { action: "seedance-2-5:15s:720p-ref", credits_used: 490, job_id: "job-1", routed: false } }])
     expect(h.commits).toEqual([])
+  })
+
+  it("a voice that was not delivered on a routed job does too: nothing is taken off its hold here", async () => {
+    await refundLoopTrimAddon("job-1", "log-1", 0, 40)
+    expect(h.settleCalls).toEqual([{ usageLogId: "log-1", jobId: "job-1", log: { action: "seedance-2-5:15s:720p-ref", credits_used: 490, job_id: "job-1", routed: false } }])
+    expect(h.commits).toEqual([])
+  })
+
+  it("on a Seedance job the route did not run, the voice comes off the hold", async () => {
+    h.routed = false
+    await refundLoopTrimAddon("job-1", "log-1", 0, 40)
+    expect(h.commits).toEqual([["log-1", 450]])
   })
 
   it("a routed run whose post-processing failed after the route delivered is released in full", async () => {
