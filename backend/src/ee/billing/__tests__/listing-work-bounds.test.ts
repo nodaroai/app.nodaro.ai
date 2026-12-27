@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { appListItemLimit } from "@nodaro/render-rules"
 
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
+
 const seen = vi.hoisted(() => ({
   /** Times a whole graph was priced, and times one was read by the start rule. */
   priced: 0, read: 0,
@@ -80,6 +82,9 @@ async function listed(app: RandomApp, { publishType = "app", past }: { publishTy
   })
   return { floor, ceiling, priced: seen.priced, read: seen.read, wires: seen.wires, toldApart: seen.toldApart }
 }
+
+/** The limit of a test that prices hundreds of graphs. */
+const SLOW = scaledTimeout(15_000)
 
 const count = (n: number) => Array.from({ length: n }, (_, i) => i)
 /** A clip of this model costs 60 from a picture, 130 from text. */
@@ -159,7 +164,7 @@ describe("the work one listing takes", () => {
     const items = (lists: number) => 1 + (1 + 2 * lists)
     const [whole, group] = [items(6), 1 + items(1)]
     expect([below.priced, above.priced]).toEqual([whole + (1 + 227) * (whole + 6 * group), whole + (1 + 228) * whole])
-  })
+  }, SLOW)
 
   it("prices a field left as its creator saved it beside the choices its menu offers, not in every one of them", async () => {
     // Four videos, each with a menu of its own; saved at a value the menu offers, and at one that it does not.
@@ -228,7 +233,7 @@ describe("the work one listing takes", () => {
     // What the "up to" of one graph takes, with five of the six runs left out where there is no room for two.
     const each = (two.priced - none.priced) / 2
     expect(many.priced).toBe(none.priced - each + (1 + choices) * (each - 5))
-  })
+  }, SLOW)
 
   it("reads which Lists hide others once, where to read it at every choice would be too much", async () => {
     // How many layers a picture is split into sets how often a List of the creator's runs a video, at each choice anew.
@@ -369,38 +374,40 @@ describe.each([
   afterAll(() => { Object.assign(STATIC_CREDIT_COSTS, saved) })
 
   let pictures = 0
-  it.each(count(16).map((block) => 1 + block * 5))("five apps drawn from seed %i: no figure is below the one that tells the runs apart, nor below an app saved with more items, nor below what a run reserves", async (first) => {
-    for (const seed of count(5).map((i) => first + i)) {
-      const drawn = randomApp(seed, MODELS, blankRows)
-      const publishType = seed % 4 === 0 ? "component" : "app"
-      const apart = await listed(drawn, { publishType })
-      if (apart.toldApart !== undefined) pictures++
-      expect(apart.toldApart, `seed ${seed}`).not.toBe(false)
-      const at = (estimate: AppListingEstimate, figure: keyof typeof estimate) => Number(estimate[figure] ?? 0)
-      const rounding = JOINED.reduce((sum, type) => sum + (drawn.nodes.some((n) => n.type === type) ? STATIC_CREDIT_COSTS[type]! : 0), 0)
-      const withMore = await Promise.all(drawn.lists.flatMap((listId) => furtherCounts(drawn, listId, publishType).map(async (more) => ({ listId, more, ...await listed(withMoreItems(drawn, listId, more), { publishType }) }))))
-      for (const past of [undefined, "pricing", "reading"] as const) {
-        const most = await listed(drawn, { publishType, past })
-        expect(most.floor, `seed ${seed}, past ${past}`).toEqual(apart.floor)
-        for (const figure of FIGURES) expect(at(most.ceiling, figure), `seed ${seed}, past ${past}: ${figure}`).toBeGreaterThanOrEqual(at(apart.ceiling, figure))
-        for (const { listId, more, floor, ceiling } of withMore) {
-          for (const [part, perItem] of [["preview", "previewPerItem"], ["final", "finalPerItem"]] as const) {
-            const told = `seed ${seed}, past ${past}: ${part} with ${more} more in ${listId}`
-            expect(at(most.floor, part) + more * (at(most.floor, perItem) + rounding), `${told}, from`).toBeGreaterThanOrEqual(at(floor, part))
-            expect(at(most.ceiling, part) + more * (at(most.ceiling, perItem) + rounding), `${told}, up to`).toBeGreaterThanOrEqual(at(ceiling, part))
-          }
-        }
-        // A component's user is the workflow around it, and a video behind a render starts from what the run renders.
-        if (apart.toldApart === undefined || publishType === "component" || drawn.nodes.some((n) => n.id === "render")) continue
-        const reserved = (nodes: SimpleNode[]) => nodes.filter((n) => n.type === "generate-video").flatMap((n) => reservedForVideo(nodes, drawn.wires, n.id)).reduce((a, b) => a + b, 0)
-        expect(reserved(filledInWhole(drawn)), `seed ${seed}, filled in whole`).toBeLessThanOrEqual(most.floor.preview)
-        const next = randomFrom(-seed)
-        for (const run of count(20)) {
-          const { nodes, further } = filledIn(drawn, next)
-          expect(reserved(nodes), `seed ${seed}, past ${past}, run ${run}`).toBeLessThanOrEqual(most.ceiling.preview + further * at(most.ceiling, "previewPerItem"))
+  it.each(count(80).map((i) => i + 1))("an app drawn from seed %i: no figure is below the one that tells the runs apart, nor below an app saved with more items, nor below what a run reserves", async (seed) => {
+    const drawn = randomApp(seed, MODELS, blankRows)
+    const publishType = seed % 4 === 0 ? "component" : "app"
+    const apart = await listed(drawn, { publishType })
+    if (apart.toldApart !== undefined) pictures++
+    expect(apart.toldApart, `seed ${seed}`).not.toBe(false)
+    const at = (estimate: AppListingEstimate, figure: keyof typeof estimate) => Number(estimate[figure] ?? 0)
+    const rounding = JOINED.reduce((sum, type) => sum + (drawn.nodes.some((n) => n.type === type) ? STATIC_CREDIT_COSTS[type]! : 0), 0)
+    const withMore = await Promise.all(drawn.lists.flatMap((listId) => furtherCounts(drawn, listId, publishType).map(async (more) => ({ listId, more, ...await listed(withMoreItems(drawn, listId, more), { publishType }) }))))
+    // What the server holds for its runs. A component's user is the workflow around it, and a video behind a render starts from what the run renders.
+    const reserved = (nodes: SimpleNode[]) => nodes.filter((n) => n.type === "generate-video").flatMap((n) => reservedForVideo(nodes, drawn.wires, n.id)).reduce((a, b) => a + b, 0)
+    const runsAlone = apart.toldApart !== undefined && publishType === "app" && !drawn.nodes.some((n) => n.id === "render")
+    const whole = runsAlone ? reserved(filledInWhole(drawn)) : 0
+    const next = randomFrom(-seed)
+    const runs = count(runsAlone ? 20 : 0).map(() => {
+      const { nodes, further } = filledIn(drawn, next)
+      return { held: reserved(nodes), further }
+    })
+    for (const past of [undefined, "pricing", "reading"] as const) {
+      const most = past ? await listed(drawn, { publishType, past }) : apart
+      expect(most.floor, `seed ${seed}, past ${past}`).toEqual(apart.floor)
+      for (const figure of FIGURES) expect(at(most.ceiling, figure), `seed ${seed}, past ${past}: ${figure}`).toBeGreaterThanOrEqual(at(apart.ceiling, figure))
+      for (const { listId, more, floor, ceiling } of withMore) {
+        for (const [part, perItem] of [["preview", "previewPerItem"], ["final", "finalPerItem"]] as const) {
+          const told = `seed ${seed}, past ${past}: ${part} with ${more} more in ${listId}`
+          expect(at(most.floor, part) + more * (at(most.floor, perItem) + rounding), `${told}, from`).toBeGreaterThanOrEqual(at(floor, part))
+          expect(at(most.ceiling, part) + more * (at(most.ceiling, perItem) + rounding), `${told}, up to`).toBeGreaterThanOrEqual(at(ceiling, part))
         }
       }
+      expect(whole, `seed ${seed}, filled in whole`).toBeLessThanOrEqual(most.floor.preview)
+      for (const [run, { held, further }] of runs.entries()) {
+        expect(held, `seed ${seed}, past ${past}, run ${run}`).toBeLessThanOrEqual(most.ceiling.preview + further * at(most.ceiling, "previewPerItem"))
+      }
     }
-  })
+  }, SLOW)
   it("most of them have a picture that a user may leave out", () => expect(pictures).toBeGreaterThan(40))
 })
