@@ -47,12 +47,12 @@ export function namedMentionsToRefIdTokens(
   const bySlug = addressableBySlug(refs)
   if (bySlug.size === 0) return prompt
   const tokens = findImageMentionTokens(prompt, [...bySlug.keys()])
-  let out = prompt
-  // Last first, so an earlier token's offset still holds.
-  for (const t of [...tokens].sort((a, b) => b.offset - a.offset)) {
+  const parts: string[] = []
+  let end = 0
+  for (const t of [...tokens].sort((a, b) => a.offset - b.offset)) {
     const id = bySlug.get(t.imageSlug) as string
-    const token = `{ref:${id}${t.role ? `:${t.role}` : ""}}`
-    out = out.slice(0, t.offset) + token + out.slice(t.offset + t.token.length)
+    parts.push(prompt.slice(end, t.offset), `{ref:${id}${t.role ? `:${t.role}` : ""}}`)
+    end = t.offset + t.token.length
   }
-  return out
+  return parts.join("") + prompt.slice(end)
 }

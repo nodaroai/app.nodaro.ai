@@ -308,7 +308,7 @@ import {
   type ExtraRefCharacterContext,
 } from "@nodaro/shared/entities"
 import { resolveVideoAnalysisModel, buildLlmCreditIdentifier, motionGraphicsFeature, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
-import { extractReferencedLabels, combineSameLabelRefs, refHandleCategory, canonicalVarName, resolveNodeRefs, referenceModalityForHandle, countRefModalityEdges as countRefModalityEdgesCore, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, NODE_REF_PATTERN } from "@nodaro/shared/workflow"
+import { extractReferencedLabels, combineSameLabelRefs, refHandleCategory, canonicalVarName, resolveNodeRefs, referenceModalityForHandle, countRefModalityEdges as countRefModalityEdgesCore, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, replaceNodeRefTokens } from "@nodaro/shared/workflow"
 import { PARAMETER_NODE_TYPES, VIDEO_ONLY_PARAMETER_NODE_TYPES, EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES } from "@nodaro/shared/catalogs"
 import { captionRoutesToRemotion, normalizeCaptionNumericLevers, styleCaptionPlan } from "@nodaro/shared/captions"
 import { composeNegative, computeNodePrompt, appendPromptHints, joinSentences, computeScriptTopic, applyPromptAffixes, NODE_PROMPT_CANDIDATE_FIELDS, speechTextBeforeCap, dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
@@ -935,8 +935,8 @@ function finalizeRefTokens(
   assertNoUnresolvedRefs(text, refMap, buildCtx, nodeLabel)
   const resolvable = new Set(refMap.keys())
   let dropped = false
-  const out = text.replace(NODE_REF_PATTERN, (match, raw: string) => {
-    const { name, fallback } = parseNodeRef(typeof raw === "string" ? raw : "")
+  const out = replaceNodeRefTokens(text, (match, raw) => {
+    const { name, fallback } = parseNodeRef(raw)
     // Only genuinely-unresolved NODE refs are touched: `skip` (the reference /
     // recast grammars), `reserved` (applyTemplate's vars) and `wired` (already
     // substituted upstream) all pass through untouched.

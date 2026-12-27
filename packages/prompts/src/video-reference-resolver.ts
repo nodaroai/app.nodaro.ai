@@ -51,6 +51,7 @@ import { resolveRefIdTokens } from "./ref-id-tokens.js"
 import { insertBeforeStyleSection } from "./prompt-style-section.js"
 import { tidyReferenceTokenGaps, unboundReferenceTokenText } from "./unbound-reference-tokens.js"
 import { resolveSeatlessAssets } from "./seatless-assets.js"
+import { spliceText } from "./splice-text.js"
 
 // The binding surface string and the id-addressed token resolver live in their
 // own modules (see them for the contracts); re-exported here so every existing
@@ -396,13 +397,7 @@ function resolveVideoCharacterMentionsHybrid(
     return slot !== undefined ? REF_BINDING.ordinal(slot) : REF_BINDING.ordinal(offset + 1)
   }
 
-  // Replace mention tokens right-to-left so earlier offsets stay valid.
-  let resolvedPrompt = prompt
-  for (const m of [...matched].sort((a, b) => b.offset - a.offset)) {
-    const phrase = roleToPhrase(m.role, bindingFor(m.url))
-    resolvedPrompt =
-      resolvedPrompt.slice(0, m.offset) + phrase + resolvedPrompt.slice(m.offset + m.token.length)
-  }
+  const resolvedPrompt = spliceText(prompt, matched.map((m) => ({ offset: m.offset, length: m.token.length, words: roleToPhrase(m.role, bindingFor(m.url)) })))
 
   // One opt-in lock + one element directive per UNIQUE attached URL.
   const lockLines: string[] = []

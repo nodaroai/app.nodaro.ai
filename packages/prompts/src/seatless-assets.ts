@@ -17,6 +17,7 @@
 
 import { DEFAULT_USAGE_MODE, findCharacterMentionTokens, type UsageMode } from "@nodaro/shared/entities"
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
+import { spliceText } from "./splice-text.js"
 
 /** The fields of a video extra this walk reads (structural: `VideoExtraRef` fits). */
 export interface SeatlessExtraRef {
@@ -90,15 +91,13 @@ export function resolveSeatlessAssets(args: {
     return r?.defaultName || r?.characterSlug || slug
   }
 
-  // Mentions read as the character's name (right to left, so offsets hold).
+  // Mentions read as the character's name.
   let prompt = args.prompt
   const mentioned = new Set<string>()
   if (prompt && bySlug.size > 0) {
     const tokens = findCharacterMentionTokens(prompt, [...bySlug.keys()])
-    for (const t of [...tokens].sort((a, b) => b.offset - a.offset)) {
-      mentioned.add(t.characterSlug)
-      prompt = prompt.slice(0, t.offset) + nameOf(t.characterSlug) + prompt.slice(t.offset + t.token.length)
-    }
+    for (const t of tokens) mentioned.add(t.characterSlug)
+    prompt = spliceText(prompt, tokens.map((t) => ({ offset: t.offset, length: t.token.length, words: nameOf(t.characterSlug) })))
   }
 
   const identities: DescribedReference[] = []

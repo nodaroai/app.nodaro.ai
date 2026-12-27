@@ -1,5 +1,5 @@
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
-import { NODE_REF_PATTERN, parseNodeRef, canonicalVarName } from "@nodaro/shared/workflow"
+import { nodeRefTokens, parseNodeRef, canonicalVarName } from "@nodaro/shared/workflow"
 import { NODE_MAPPABLE_FIELDS } from "@nodaro/shared/nodes"
 import { getUpstreamNodes } from "@/lib/node-refs"
 import { classifyPromptToken } from "@/lib/prompt-ref-scan"
@@ -18,13 +18,11 @@ export interface MissingRef {
 /**
  * Returns the `{Label}` references in `nodeId`'s mappable text fields that have
  * NO upstream ancestor whose label matches — exactly the tokens resolveNodeRefs
- * would leave unresolved. Reuses NODE_REF_PATTERN / RESERVED_TEMPLATE_VARS /
+ * would leave unresolved. Reuses nodeRefTokens / RESERVED_TEMPLATE_VARS /
  * getUpstreamNodes / NODE_MAPPABLE_FIELDS so it can't drift from execution.
  *
  * `getUpstreamNodes` labels carry the same "(2)"/"(3)" suffixing the {-typeahead
  * shows, so the resolvable set matches what the user can actually reference.
- * `String.matchAll` clones the regex internally, so sharing the global
- * NODE_REF_PATTERN object here is safe (no lastIndex corruption).
  */
 export function computeMissingPromptRefs(
   nodes: ReadonlyArray<WorkflowNode>,
@@ -44,7 +42,7 @@ export function computeMissingPromptRefs(
   for (const field of fields) {
     const value = data[field]
     if (typeof value !== "string" || value.length === 0) continue
-    for (const match of value.matchAll(NODE_REF_PATTERN)) {
+    for (const match of nodeRefTokens(value)) {
       const { name } = parseNodeRef(match[1] ?? "")
       const canon = canonicalVarName(name)
       if (classifyPromptToken(name, resolvable) !== "missing" || seen.has(canon)) continue

@@ -1,4 +1,4 @@
-import { NODE_REF_PATTERN, parseNodeRef, canonicalVarName, classifyRefToken, type RefTokenKind } from "@nodaro/shared/workflow"
+import { nodeRefTokens, parseNodeRef, canonicalVarName, classifyRefToken, type RefTokenKind } from "@nodaro/shared/workflow"
 
 /** How a `{...}` token (parsed name) renders/behaves. Single source of truth for
  *  the editor decoration AND the missing-refs chip — predicate-level identity.
@@ -38,7 +38,7 @@ export function referencedRefs(data: Record<string, unknown>, fields: readonly s
   for (const field of fields) {
     const value = data[field]
     if (typeof value !== "string" || value.length === 0) continue
-    for (const match of value.matchAll(NODE_REF_PATTERN)) {
+    for (const match of nodeRefTokens(value)) {
       const { name } = parseNodeRef(match[1] ?? "")
       if (!isExcludedToken(name)) refs.add(canonicalVarName(name))
     }

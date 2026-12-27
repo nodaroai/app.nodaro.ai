@@ -18,7 +18,7 @@ import type { ConnectedReference } from "@nodaro/shared/types"
  * the doubled space landed in the model's prompt exactly where the reference is
  * being described.
  *
- * `spliceMentionPhrase` now collapses the horizontal whitespace on either side
+ * `spliceMentionPhrases` now collapses the horizontal whitespace on either side
  * of each splice seam — scoped to the seam, so prose the author double-spaced
  * elsewhere is left alone and an already-single-spaced prompt is byte-identical.
  */
@@ -181,7 +181,7 @@ describe("mention splice — line-initial indentation survives", () => {
 
 // Wired CREATURE / OBJECT mentions (`@<name-slug>:<index>[:<role>]`) are chips
 // too — `buildRefPillNodes` gives them the same trailing space every other pill
-// gets — so their resolver splices through `spliceMentionPhrase` alongside the
+// gets — so their resolver splices through `spliceMentionPhrases` alongside the
 // character, location and named-image ones. Without that, the seam bug would
 // have been fixed for three mention kinds and reintroduced by the fourth.
 describe("mention splice — wired creature / object mentions", () => {

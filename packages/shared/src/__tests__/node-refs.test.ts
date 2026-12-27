@@ -1,7 +1,12 @@
 import {
   NODE_REF_PATTERN,
+  RESOLVED_AT_MOST,
+  extractReferencedLabels,
+  nodeRefTokens,
+  replaceNodeRefTokens,
   resolveNodeRefs,
   parseNodeRef,
+  unresolvedRefTokens,
   REFERENCE_HANDLE_MAP,
   referenceModalityForHandle,
 } from "../node-refs.js"
@@ -29,10 +34,47 @@ describe("NODE_REF_PATTERN", () => {
   })
 })
 
+describe("nodeRefTokens and replaceNodeRefTokens", () => {
+  const PARTS = ["{", "}", "{}", "a", " ", "||", "{A}", "{b || c}", "\n", "@kira:1", "{image:1}"]
+  const TEXTS = Array.from({ length: 2_000 }, (_, seed) => Array.from({ length: 1 + (seed % 9) }, (_, i) => PARTS[(seed * 7 + i * i * 13 + Math.floor(seed / 11) * i) % PARTS.length]).join(""))
+
+  it("find and replace what the pattern does", () => {
+    const replacer = (token: string, body: string) => `<${body.length}:${token}>`
+    for (const text of TEXTS) {
+      expect([...nodeRefTokens(text)].map((m) => [m.index, m[0], m[1]]), text).toEqual([...text.matchAll(NODE_REF_PATTERN)].map((m) => [m.index, m[0], m[1]]))
+      expect(replaceNodeRefTokens(text, replacer), text).toBe(text.replace(NODE_REF_PATTERN, replacer))
+    }
+  })
+
+  it("take a text of a million open brackets in a moment", () => {
+    const open = "{".repeat(1_000_000)
+    const names = { resolvable: new Set<string>(), known: new Set<string>() }
+    expect([...nodeRefTokens(open)]).toEqual([])
+    expect([...extractReferencedLabels(`{A} ${open}`)]).toEqual(["a"])
+    expect(unresolvedRefTokens(`{A} ${open}`, names)).toEqual(["A"])
+    expect(resolveNodeRefs(`{A} ${open}`, new Map([["a", "dog"]]))).toBe(`dog ${open}`)
+  })
+})
+
 // ---------------------------------------------------------------------------
 // resolveNodeRefs
 // ---------------------------------------------------------------------------
 describe("resolveNodeRefs", () => {
+  it("stops a text whose names lead back to itself, or on to ever more names, at the most a text may be", () => {
+    const itself = new Map([["a", "{a} and {a} and {a} and {a} and {a} and {a} and {a}"]])
+    const onward = new Map(Array.from({ length: 11 }, (_, i): [string, string] => [`n${i}`, i === 10 ? "word" : `{n${i + 1}} `.repeat(8)]))
+    for (const [text, map] of [["{a}", itself], ["{n0}", onward]] as const) {
+      const resolved = resolveNodeRefs(text, map)
+      expect(resolved.length).toBeGreaterThan(1_000_000)
+      expect(resolved.length).toBeLessThanOrEqual(RESOLVED_AT_MOST)
+    }
+  })
+
+  it("still replaces every name of a long text", () => {
+    const words = "word ".repeat(200_000)
+    expect(resolveNodeRefs("{Story}, {Story} and {End}", new Map([["story", words], ["end", "{Last}"], ["last", "done"]]))).toBe(`${words}, ${words} and done`)
+  })
+
   it("resolves a simple ref", () => {
     const map = new Map([["My Node", "hello"]])
     expect(resolveNodeRefs("{My Node}", map)).toBe("hello")

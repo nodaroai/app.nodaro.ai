@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import type { Node as PMNode } from "@tiptap/pm/model"
-import { NODE_REF_PATTERN, parseNodeRef, canonicalVarName } from "@nodaro/shared/workflow"
+import { nodeRefTokens, parseNodeRef, canonicalVarName } from "@nodaro/shared/workflow"
 import { classifyPromptToken, type PromptTokenKind } from "./lib/prompt-ref-scan"
 
 /** A `{...}` span (brace-inclusive offsets, relative to the scanned text).
@@ -22,8 +22,7 @@ export interface VariableRange {
  * Scan a text fragment for `{...}` variable tokens and classify each against
  * the resolvable upstream label set. Pure — this is the only branching logic
  * the decoration plugin has; the plugin itself just maps ranges to
- * Decoration.inline. `String.matchAll` clones the regex, so sharing the
- * global NODE_REF_PATTERN object is safe (no lastIndex corruption).
+ * Decoration.inline.
  *
  * `valueLabels` (labels whose upstream currently produces a NON-EMPTY value —
  * refMap keys) drives the `{Label || default}` sub-ranges; `null` suppresses
@@ -35,7 +34,7 @@ export function collectVariableRanges(
   valueLabels: ReadonlySet<string> | null = null,
 ): VariableRange[] {
   const ranges: VariableRange[] = []
-  for (const match of text.matchAll(NODE_REF_PATTERN)) {
+  for (const match of nodeRefTokens(text)) {
     const inner = match[1] ?? ""
     const { name, fallback } = parseNodeRef(inner)
     const kind = classifyPromptToken(name, resolvable)

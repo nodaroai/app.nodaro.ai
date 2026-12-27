@@ -297,7 +297,7 @@ import {
   classifyRefToken,
   canonicalVarName,
   parseNodeRef,
-  NODE_REF_PATTERN
+  replaceNodeRefTokens
 } from "@nodaro/shared/workflow";
 import {
   clampContentIdeasCount,
@@ -1327,8 +1327,8 @@ function finalizeRefTokens(
   assertNoUnresolvedRefs(text, refMap, nodes, nodeLabel);
   const resolvable = new Set(refMap.keys());
   let dropped = false;
-  const out = text.replace(NODE_REF_PATTERN, (match, raw: string) => {
-    const { name, fallback } = parseNodeRef(typeof raw === "string" ? raw : "");
+  const out = replaceNodeRefTokens(text, (match, raw) => {
+    const { name, fallback } = parseNodeRef(raw);
     // Only genuinely-unresolved NODE refs are touched: `skip` (the reference /
     // recast grammars), `reserved` (applyTemplate's vars) and `wired` (already
     // substituted upstream) all pass through untouched.
