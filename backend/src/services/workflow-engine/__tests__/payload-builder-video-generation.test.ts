@@ -407,9 +407,9 @@ describe("payload-builder-image-required.test.ts", () => {
         expect(result.payload.provider).toBe("grok-i2v")
         expect(result.payload.imageUrl).toBeUndefined()
         expect(result.payload.referenceImageUrls).toEqual(["https://cdn.example/ref-1.png", "https://cdn.example/ref-2.png"])
-        // Billing-neutral: the t2v id already priced off the i2v table
-        // (T2V_CREDIT_OVERRIDES), so the re-route changes no charge.
-        expect(result.modelIdentifier).toMatch(/^grok-i2v/)
+        // Priced as the image run it is: at the 480p such a run renders when the
+        // node names no size, never at a text run's 720p.
+        expect(result.modelIdentifier).toBe("grok-i2v:6s:480p")
       }
     })
 

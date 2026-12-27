@@ -1336,7 +1336,9 @@ Three video-specific rules:
   platform declares a model's default band, that band is what you are billed for
   *and* what the provider is asked for — the request no longer leaves the field
   unset for the provider to fill with something else. The value is echoed in the
-  job's `input_data`, so you can always see what was actually sent.
+  job's `input_data`, so you can always see what was actually sent. On Grok
+  Imagine the band follows the mode: 720p on `grok` (from text), 480p on
+  `grok-i2v` (from an image).
 - **Spelling is canonicalised before pricing.** `4K` is read as `4k`, so it
   prices and renders the 4K band rather than silently falling back.
 
@@ -7314,7 +7316,7 @@ An Apply EDL job recorded before `output_data.quality` was written reads back wi
 
 A completed Video Remake job whose clip was made in parts and delivered only up to a part carries `output_data.partial` (`{ deliveredSec, sourceSec, parts: { delivered, planned }, reason, message }`), and its `durationSec` is the delivered length: the video is not the whole clip (see [A clip delivered in part](#13f-video-remake-cloud-edition)).
 
-A completed Grok Imagine video job (`grok` or `grok-i2v`) whose request named a resolution also carries it in `output_data.recordedResolution`, exactly as the request recorded it, beside its `providerTaskId`; a Grok Extend of that video is priced by that resolution.
+A completed Grok Imagine video job (`grok` or `grok-i2v`) also carries the resolution its request recorded in `output_data.recordedResolution`, beside its `providerTaskId`: the one the request named, else the default it ran at (720p from text, 480p from an image). An older job whose request named none has no such field. A Grok Extend of that video is priced by that resolution.
 
 All three require `jobs:read` scope when using an OAuth token; admin tokens may
 see cross-user jobs. These endpoints are public API — they are used by the

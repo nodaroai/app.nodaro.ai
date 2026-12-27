@@ -387,3 +387,33 @@ describe("GenerateVideoNode — the cost pill's price id", () => {
     expect(pillIdFor({ ...STORED, referenceTaskType: "edit" }, 3)).toBe(idAt(5))
   })
 })
+
+describe("GenerateVideoNode — Grok Imagine's price id follows what is wired", () => {
+  // A run that names no size renders 720p from text and 480p from an image, and the two are priced apart.
+  function pillIdWith(targetHandle: string | undefined, data: Partial<GenerateVideoNodeData> = {}): unknown {
+    const stored: Partial<GenerateVideoNodeData> = { provider: "grok-i2v", duration: 6, ...data }
+    const still = workflowNode("still", "upload-image", { label: "still", url: "https://cdn.example/still.png" })
+    graph.nodes.push(still, workflowNode("gv-1", "generate-video", { label: "Generate Video", ...stored }))
+    if (targetHandle) graph.edges.push(workflowEdge("still", "gv-1", { id: "e1", sourceHandle: "image", targetHandle }))
+    graph.creditIds.length = 0
+    try {
+      renderNode(stored)
+      return graph.creditIds.at(-1)
+    } finally {
+      graph.nodes.length = 0
+      graph.edges.length = 0
+    }
+  }
+
+  it("names 720p from text, and 480p with a frame or a reference image", () => {
+    expect(pillIdWith(undefined)).toBe("grok-i2v:6s:720p")
+    for (const handle of ["startFrame", "endFrame", "imageReferences"]) {
+      expect(pillIdWith(handle), handle).toBe("grok-i2v:6s:480p")
+    }
+  })
+
+  it("names the size the node sets, whatever is wired", () => {
+    expect(pillIdWith(undefined, { resolution: "480p" })).toBe("grok-i2v:6s:480p")
+    expect(pillIdWith("startFrame", { resolution: "720p", duration: 10 })).toBe("grok-i2v:10s:720p")
+  })
+})

@@ -9,7 +9,7 @@ import {
   unresolvedRefTokens,
   REFERENCE_HANDLE_MAP,
   referenceModalityForHandle,
-  videoFrameWired,
+  wiredVideoStart,
 } from "../node-refs.js"
 
 // ---------------------------------------------------------------------------
@@ -232,20 +232,29 @@ describe("referenceModalityForHandle", () => {
   })
 })
 
-describe("videoFrameWired", () => {
+describe("wiredVideoStart: what a Generate Video node's run starts from", () => {
   const into = (targetHandle: string | null, target = "video") => [{ target, targetHandle }]
+  const startOf = (...handles: Array<string | null>) => wiredVideoStart(handles.flatMap((h) => into(h)), "video")
 
-  it.each(["startFrame", "endFrame", "image"])("counts a wire into %s", (handle) => {
-    expect(videoFrameWired(into(handle), "video")).toBe(true)
+  it("a wire into a frame input, or into its older id, is a frame, whatever else is wired", () => {
+    for (const handle of ["startFrame", "endFrame", "image"]) {
+      expect(startOf(handle), handle).toBe("frame")
+      expect(startOf("imageReferences", "prompt", handle), handle).toBe("frame")
+    }
   })
 
-  it("counts nothing else: no wire, no edges given, a prompt or a reference, another node's frame", () => {
-    expect(videoFrameWired([], "video")).toBe(false)
-    expect(videoFrameWired(undefined, "video")).toBe(false)
-    for (const handle of ["prompt", "imageReferences", "references", null]) {
-      expect(videoFrameWired(into(handle), "video"), String(handle)).toBe(false)
-    }
-    expect(videoFrameWired(into("startFrame", "other"), "video")).toBe(false)
-    expect(videoFrameWired(into("startFrame"), undefined)).toBe(false)
+  it("a reference image or an asset alone is images", () => {
+    for (const handle of ["imageReferences", "references", "assets"]) expect(startOf(handle, "prompt"), handle).toBe("images")
+  })
+
+  it("anything else is text: no wire, a prompt, a clip or sound reference, another node's frame", () => {
+    expect(startOf()).toBe("text")
+    for (const handle of ["prompt", "videoReferences", "audioReferences", null]) expect(startOf(handle), String(handle)).toBe("text")
+    expect(wiredVideoStart(into("startFrame", "other"), "video")).toBe("text")
+  })
+
+  it("is not known with no edges given, or no node named", () => {
+    expect(wiredVideoStart(undefined, "video")).toBeUndefined()
+    expect(wiredVideoStart(into("startFrame"), undefined)).toBeUndefined()
   })
 })

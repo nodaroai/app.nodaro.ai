@@ -3017,7 +3017,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       // delivers the same clip. The source's resolution is named to the
       // egress seam: the body carries none (Grok bills at the source's).
       gen = await runGrokExtend(
-        { taskId: source.taskId, prompt: d.prompt, extendAtSec: source.sourceSec, extendSec: extSeconds },
+        { taskId: source.taskId, prompt: d.prompt, extendAtSec: source.sourceSec, extendSec: extSeconds, sourceResolution: source.resolution },
         { onTaskCreated: makeOnTaskCreated(ctx.jobId, providerKindForVideoModel(provider)), dimensions: { resolution: source.resolution } },
       )
     } finally {
@@ -3056,7 +3056,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       // Grok Imagine source, so it is never taken as one to extend again (KIE
       // extends only a text- or image-to-video task). No task on its output
       // for a node after it to extend.
-      result: { url: gen.url, cost: null, providerUsed: provider, kieTaskId: gen.kieTaskId, ...(gen.providerMs !== undefined ? { providerMs: gen.providerMs } : {}) },
+      result: { url: gen.url, cost: gen.cost, costBasis: gen.costBasis, providerUsed: provider, kieTaskId: gen.kieTaskId, ...(gen.providerMs !== undefined ? { providerMs: gen.providerMs } : {}) },
       video: storedVideo,
       extraOutputData: { thumbnailUrl: grokThumbUrl },
     })

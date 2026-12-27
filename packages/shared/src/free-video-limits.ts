@@ -27,7 +27,7 @@
  * (`FreeVideoLock`), so each side words it in its own language.
  */
 import { MODEL_CATALOG, type ModelCatalogEntry } from "./model-catalog.js"
-import { PRICING_DEFAULT_RESOLUTION, VIDEO_MODE_ALIASES, videoDefaultDurationSec, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "./model-constants.js"
+import { videoDefaultResolution, VIDEO_MODE_ALIASES, videoDefaultDurationSec, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "./model-constants.js"
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 
 /** The video parameters of one request, as a route body or a node payload carries them. */
@@ -234,7 +234,7 @@ export function freeVideoResolutionLock(provider: string, resolution: string | n
   const lowest = lowestResolution(entry)
   if (!lowest) return null
   const ladder = entry.resolutions ?? []
-  const effective = resolution ?? PRICING_DEFAULT_RESOLUTION[entry.id] ?? (ladder.length === 1 ? lowest : null)
+  const effective = resolution ?? videoDefaultResolution(provider) ?? videoDefaultResolution(entry.id) ?? (ladder.length === 1 ? lowest : null)
   if (effective === null) return { kind: "resolution", label: entry.label, lowest }
   const h = resolutionHeight(effective)
   if (entry.id === "kling-4-5-preview" && effective !== lowest) return { kind: "resolution", label: entry.label, lowest }

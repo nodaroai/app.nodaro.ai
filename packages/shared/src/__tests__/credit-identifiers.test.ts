@@ -8,7 +8,9 @@ import {
   pricedVideoSelection,
   videoGenerationCreditId,
 } from "../credit-identifiers.js"
-import { generateVideoQuoteNodeType, SEEDANCE_V1_PROVIDERS, seedanceV1RenderResolution, VIDEO_VARIABLE_PRICING } from "../model-constants.js"
+import { SEEDANCE_V1_PROVIDERS, seedanceV1RenderResolution, VIDEO_VARIABLE_PRICING } from "../model-constants.js"
+import type { WiredVideoStart } from "../node-refs.js"
+import { generateVideoQuoteLane } from "../video-quote-lane.js"
 
 // ---------------------------------------------------------------------------
 // buildCreditModelIdentifier
@@ -471,12 +473,11 @@ describe("buildVideoCreditModelIdentifier", () => {
     it("a Generate Video node is quoted by its wiring; wiring not known is the dearer text run", () => {
       for (const provider of SEEDANCE_V1_PROVIDERS) {
         expect(VIDEO_VARIABLE_PRICING[provider]).toBe("duration+resolution")
-        expect(generateVideoQuoteNodeType(provider, true)).toBe("image-to-video")
-        expect(generateVideoQuoteNodeType(provider, false)).toBe("text-to-video")
-        expect(generateVideoQuoteNodeType(provider, undefined)).toBe("text-to-video")
+        expect(generateVideoQuoteLane(provider, "frame")).toBe("image-to-video")
+        expect(generateVideoQuoteLane(provider, "images")).toBe("text-to-video")
+        expect(generateVideoQuoteLane(provider, "text")).toBe("text-to-video")
+        expect(generateVideoQuoteLane(provider, undefined)).toBe("text-to-video")
       }
-      // Every other model keeps the image-to-video quote, whatever is wired.
-      for (const wired of [true, false, undefined]) expect(generateVideoQuoteNodeType("kling", wired)).toBe("image-to-video")
     })
   })
 
@@ -556,15 +557,15 @@ describe("buildVideoCreditModelIdentifier", () => {
 
   // --- T2V credit overrides ---
   describe("T2V credit overrides", () => {
-    it('grok + text-to-video returns "grok-i2v" (override target has duration pricing)', () => {
+    it('grok + text-to-video prices on the "grok-i2v" rows, at the 720p a text run renders when it names no size', () => {
       expect(buildVideoCreditModelIdentifier("grok", 6, false, "text-to-video")).toBe(
-        "grok-i2v:6s",
+        "grok-i2v:6s:720p",
       )
     })
 
     it("grok + text-to-video respects duration tiers of grok-i2v", () => {
       expect(buildVideoCreditModelIdentifier("grok", 10, false, "text-to-video")).toBe(
-        "grok-i2v:10s",
+        "grok-i2v:10s:720p",
       )
     })
 
@@ -691,24 +692,23 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
 
     it("a Generate Video node with no frame wired is quoted at the 768P it renders from text", () => {
-      const quoted = (frameWired: boolean | undefined) => videoGenerationCreditId({
-        provider: "hailuo-standard", resolution: "512P", duration: 6, nodeType: generateVideoQuoteNodeType("hailuo-standard", frameWired),
+      const quoted = (start: WiredVideoStart | undefined) => videoGenerationCreditId({
+        provider: "hailuo-standard", resolution: "512P", duration: 6, nodeType: generateVideoQuoteLane("hailuo-standard", start),
       })
-      expect(quoted(false)).toBe("hailuo-standard:6s")
-      expect(quoted(undefined)).toBe("hailuo-standard:6s")
-      expect(quoted(true)).toBe("hailuo-standard:6s:512p")
+      expect([quoted("text"), quoted("images"), quoted(undefined)]).toEqual(["hailuo-standard:6s", "hailuo-standard:6s", "hailuo-standard:6s"])
+      expect(quoted("frame")).toBe("hailuo-standard:6s:512p")
     })
 
     it("wan-i2v 15s", () => {
       expect(buildVideoCreditModelIdentifier("wan-i2v", 15)).toBe("wan-i2v:15s:720p")
     })
 
-    it("grok-i2v 6s", () => {
-      expect(buildVideoCreditModelIdentifier("grok-i2v", 6)).toBe("grok-i2v:6s")
+    it("grok-i2v 6s, at the 480p an image run renders when it names no size", () => {
+      expect(buildVideoCreditModelIdentifier("grok-i2v", 6)).toBe("grok-i2v:6s:480p")
     })
 
     it("grok-i2v 15s is charged as the 10s clip it renders (it offers 6s and 10s only)", () => {
-      expect(buildVideoCreditModelIdentifier("grok-i2v", 15)).toBe("grok-i2v:10s")
+      expect(buildVideoCreditModelIdentifier("grok-i2v", 15)).toBe("grok-i2v:10s:480p")
     })
   })
 

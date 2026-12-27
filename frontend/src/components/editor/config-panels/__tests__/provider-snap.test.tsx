@@ -1412,6 +1412,16 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
     expect(() => render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)).not.toThrow()
   })
 
+  it("Grok Imagine: an unset size shows the one its wiring renders, and is not written to the node", () => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const props = commonProps(onUpdate, baseGenerateVideoData({ provider: "grok-i2v", duration: 6, resolution: undefined }))
+    const shown = (edges: WorkflowEdge[]) =>
+      render(<GenerateVideoConfig {...props} edges={edges} />).container.querySelector('option[value="480p"]')?.closest("[data-value]")?.getAttribute("data-value")
+    expect(shown([])).toBe("720p")
+    expect(shown([{ id: "e", source: "pic", target: "n1", targetHandle: "startFrame" }])).toBe("480p")
+    expect(mergedUpdates(onUpdate)).not.toHaveProperty("resolution")
+  })
+
   it("renders without crashing for i2v-only providers (kling-master)", () => {
     const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "kling-master", duration: 5 })

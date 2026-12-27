@@ -65,6 +65,8 @@ import {
   isPixverseExtendProvider,
   PIXVERSE_V6_EXTEND_PROVIDER,
   isGrokExtendProvider,
+  grokImagineResolution,
+  resolveVideoProviderForMode,
   isGrokExtendSourceModel,
   GROK_EXTEND_SOURCE_NODE_TYPES,
   GROK_EXTEND_PROVIDER,
@@ -731,6 +733,11 @@ export function buildVideoCreditModelIdentifier(
     return `${effectiveProvider}:${clip.durationSec}s${size}`
   }
 
+  // Grok Imagine prices the size its runner sends, whose default follows the mode.
+  if (effectiveProvider === "grok-i2v") {
+    resolution = grokImagineResolution(nodeType ?? "image-to-video", resolution)
+  }
+
   // A named-provider request with NO duration renders the model's own default
   // (kie/models.ts extraParams), so price that default — not the global 5s —
   // for providers whose per-second tiers wouldn't snap 5 up to it
@@ -888,13 +895,13 @@ export function referenceVideoInputPartCreditId(provider: string, seconds: numbe
  * writes `referenceVideoUrls` into a video node, so reading it there always
  * quoted the plain ladder for a run that reserves on the `-ref` one.
  */
-export function videoGenerationCreditId(args: {
+export function videoGenerationCreditId(input: {
   provider: string
   duration?: number | string
   sound?: boolean
   /** The request's `generateAudio`, read after `sound` where the model reads it (`videoAudioIntent`). */
   generateAudio?: boolean
-  /** The way of running; a Generate Video node's comes from its wiring ({@link generateVideoQuoteNodeType}). */
+  /** The way of running; a Generate Video node's comes from its wiring ({@link generateVideoQuoteLane}). */
   nodeType?: "image-to-video" | "text-to-video"
   mode?: string
   resolution?: string
@@ -904,6 +911,9 @@ export function videoGenerationCreditId(args: {
    *  render only at some frame rates (catalog `longClipLimit`, LTX 2.5 Fast). */
   fps?: unknown
 }): string {
+  // A model offered as one with an id per lane is priced under the id its lane
+  // runs, whichever of the two the node names.
+  const args = input.nodeType ? { ...input, provider: resolveVideoProviderForMode(input.provider, input.nodeType) } : input
   const { resolution } = normalizeVideoRequestParams(args.provider, {
     resolution: args.resolution ?? uiResolutionFill(args.provider),
     draft: args.draft === true,

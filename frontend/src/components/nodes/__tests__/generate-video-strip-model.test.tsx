@@ -242,6 +242,16 @@ describe("useGenerateVideoStripModel — unset duration/resolution defaults", ()
     expect([shown("wan-turbo", "startFrame"), shown("wan-turbo")]).toEqual(["480p", "720p"])
   })
 
+  it("Grok Imagine: an unset size shows the one its wiring renders, 720p from text and 480p from an image", () => {
+    expect(strip({ provider: "grok-i2v" }).currentResolution).toBe("720p")
+    store.edges = [{ id: "e", source: "pic", target: "n1", targetHandle: "startFrame" }]
+    const image = strip({ provider: "grok-i2v" }).currentResolution
+    const named = strip({ provider: "grok-i2v", resolution: "720p" }).currentResolution
+    store.edges = []
+    expect(image).toBe("480p")
+    expect(named).toBe("720p")
+  })
+
   it("a provider with no resolution lever still reports an empty resolution", () => {
     const s = strip({ provider: "minimax" })
     expect(s.resolutionOptions).toBeUndefined()

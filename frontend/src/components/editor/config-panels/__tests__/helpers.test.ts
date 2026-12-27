@@ -12,6 +12,7 @@ import {
 import { sunoCreditType, SUNO_SELECT_OPERATIONS, buildVideoCreditModelIdentifier, tailExtendCreditId } from "@nodaro/shared/credits"
 import { SUNO_MODELS, applyDefaultVideoSelection, DEFAULT_TRANSCRIBE_NODE_PROVIDER } from "@nodaro/shared/models"
 import { mergeNodeInputOverrides } from "@nodaro/shared/apps"
+import { uiResolutionFill } from "@nodaro/shared/video"
 import type { SourceNodeInfo } from "../types"
 import { getAspectRatiosForModel } from "../model-options"
 import type { SceneNodeType, WorkflowNode, WorkflowEdge } from "@/types/nodes"
@@ -531,16 +532,17 @@ describe("getModelIdentifier", () => {
       const id = getModelIdentifier(makeNode({ type, data: { label: "Vid" } }))
       expect(id).not.toBe(type)
       expect(id.length).toBeGreaterThan(0)
-      // Identical to what the route/orchestrator will select for the same data.
+      // Identical to what a run of the same node selects: the default model at its
+      // own length, at the size a node that names none is filled with.
       const sel = applyDefaultVideoSelection({ provider: undefined, duration: undefined })
       expect(id).toBe(
         buildVideoCreditModelIdentifier(
           sel.provider,
           sel.duration,
           undefined,
-          type === "text-to-video" ? "text-to-video" : "image-to-video",
+          type === "image-to-video" ? "image-to-video" : "text-to-video",
           undefined,
-          undefined,
+          uiResolutionFill(sel.provider),
           false,
         ),
       )
@@ -579,6 +581,20 @@ describe("getModelIdentifier", () => {
     // The older single-mode nodes state their way of running themselves.
     expect(getModelIdentifier(makeNode({ type: "image-to-video", data: { label: "Vid", provider: "bytedance-pro" } }))).toBe("bytedance-pro:5s:480p")
     expect(getModelIdentifier(makeNode({ type: "text-to-video", data: { label: "Vid", provider: "bytedance-pro" } }))).toBe("bytedance-pro:5s:720p")
+  })
+
+  // Grok Imagine renders 720p from text and 480p from an image when the node
+  // names no size, and the two are priced apart.
+  it("a Grok Imagine node is quoted at the size its wiring renders, or at the one it names", () => {
+    const grok = (data: Record<string, unknown> = {}) => makeNode({ id: "gv", type: "generate-video", data: { label: "Grok", provider: "grok-i2v", ...data } })
+    const wire = (targetHandle: string) => [makeEdge({ id: "w", source: "src", target: "gv", targetHandle })]
+    expect(getModelIdentifier(grok())).toBe("grok-i2v:6s:720p")
+    expect(getModelIdentifier(grok({ duration: 10 }), wire("prompt"))).toBe("grok-i2v:10s:720p")
+    for (const handle of ["startFrame", "endFrame", "imageReferences"]) {
+      expect(getModelIdentifier(grok(), wire(handle)), handle).toBe("grok-i2v:6s:480p")
+    }
+    expect(getModelIdentifier(grok({ resolution: "480p" }))).toBe("grok-i2v:6s:480p")
+    expect(getModelIdentifier(grok({ resolution: "720p" }), wire("startFrame"))).toBe("grok-i2v:6s:720p")
   })
 
   // Flux 2 is priced per megapixel and its identifier INTERPOLATES the

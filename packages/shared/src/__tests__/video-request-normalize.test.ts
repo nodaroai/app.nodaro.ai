@@ -3,6 +3,7 @@ import {
   normalizeVideoRequestParams,
   pricedVideoSelection,
   buildVideoCreditModelIdentifier,
+  resolveVideoProviderForMode,
   MODEL_CATALOG,
   VIDEO_GEN_PROVIDERS,
 } from "../index.js"
@@ -221,7 +222,10 @@ describe("pricedVideoSelection cannot move the credit identifier", () => {
   for (const nodeType of ["text-to-video", "image-to-video"] as const) {
     it(`${nodeType}: id(priced) === id(raw) for every provider × resolution × duration`, () => {
       const drift: string[] = []
-      for (const provider of VIDEO_GEN_PROVIDERS) {
+      for (const picked of VIDEO_GEN_PROVIDERS) {
+        // The mode's own id, as every run resolves it before it reads a size:
+        // Grok Imagine's two ids fill different ones (text 720p, image 480p).
+        const provider = resolveVideoProviderForMode(picked, nodeType)
         for (const rawRes of RESOLUTIONS) {
           for (const rawDur of DURATIONS) {
             for (const hasVideoRef of [false, true]) {
@@ -252,7 +256,10 @@ describe("pricedVideoSelection cannot move the credit identifier", () => {
     for (const provider of VIDEO_GEN_PROVIDERS) {
       const filled = pricedVideoSelection({ provider }).resolution
       if (filled === undefined) continue
-      const declared = MODEL_CATALOG[provider]?.resolutions as readonly string[] | undefined
+      // `grok` is Grok Imagine's text-to-video id, but its catalog entry is the
+      // image model's: its video sizes are on the twin's entry.
+      const sheet = MODEL_CATALOG[provider]?.kind === "video" ? provider : resolveVideoProviderForMode(provider, "image-to-video")
+      const declared = MODEL_CATALOG[sheet]?.resolutions as readonly string[] | undefined
       expect(declared, `${provider} fills "${filled}" but declares no resolutions`).toBeDefined()
       expect(declared, `${provider} fills "${filled}", which is not in its catalog list`).toContain(filled)
     }

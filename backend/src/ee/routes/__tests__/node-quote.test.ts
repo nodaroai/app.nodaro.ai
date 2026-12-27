@@ -494,6 +494,25 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(identifier).toMatch(/^grok-i2v(:|$)/)
   })
 
+  // Grok Imagine is priced by its length and size: a run that names no size is
+  // quoted, held and sent at the one its mode renders (text 720p, an image 480p).
+  it.each([
+    ["text-to-video", { provider: "grok", duration: 6 }, "grok-i2v:6s:720p"],
+    ["text-to-video", { provider: "grok", duration: 10, resolution: "480p" }, "grok-i2v:10s:480p"],
+    ["text-to-video", { provider: "grok", duration: 6, resolution: "1080p" }, "grok-i2v:6s:1080p"],
+    ["generate-video", { provider: "grok-i2v", duration: 6, imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:6s:480p"],
+    ["generate-video", { provider: "grok", duration: 10, resolution: "720p", imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:10s:720p"],
+    ["generate-video", { provider: "grok-i2v", duration: 6, resolution: "1080p", imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:6s:720p"],
+  ] as const)("%s %o is quoted, held and queued at %s", async (type, extra, id) => {
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const { quote, identifier, reserved } = await quoteThenRun(type, { prompt: "the waves roll in", ...extra })
+    expect(identifier).toBe(id)
+    expect(quote.identifier).toBe(id)
+    expect(quote.reserve).toBe(reserved)
+    const [, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(queued.resolution).toBe(id.split(":")[2])
+  })
+
   it("video-to-video (a flat per-model price)", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("video-to-video", {
       videoUrl: CLIP, prompt: "make it noir", provider: "luma-modify",

@@ -105,8 +105,10 @@ describe("the generic-forwarder SKUs, audited against docs.kie.ai", () => {
   })
 
   // `acceptsResolution` is a SCHEMA FACT and nothing more. It must never grow a
-  // pinned value in extraParams by accident. (Wan 2.7's runner sends the size
-  // it is priced at itself: wan-2-7-video.ts.)
+  // pinned value in extraParams by accident: a request that carried no
+  // `resolution` key before the lever guard existed must still carry none here.
+  // (The runner names the size it is priced at itself: `grokImagineResolution`,
+  // and wan-2-7-video.ts.)
   it.each([
     ["grok-i2v", KIE_VIDEO_MODELS],
     ["wan-2.7-i2v", KIE_VIDEO_MODELS],

@@ -415,10 +415,11 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, {})
       expect(result.jobName).toBe("text-to-video")
       expect(result.payload.provider).toBe("grok") // worker → grok-imagine/text-to-video
-      // Billing: T2V_CREDIT_OVERRIDES maps t2v 'grok' → the grok-i2v rate
-      // (20 KIE cr), NOT the 4cr image grok. The remap (→'grok') and the override
-      // compose correctly.
-      expect(result.modelIdentifier.startsWith("grok-i2v")).toBe(true)
+      // Billing: T2V_CREDIT_OVERRIDES prices t2v 'grok' on the grok-i2v rows, NOT
+      // as the image model of the same id. The remap (→'grok') and the override
+      // compose correctly. No size named: a text run sends, and pays for, 720p.
+      expect(result.modelIdentifier).toBe("grok-i2v:6s:720p")
+      expect(result.payload.resolution).toBe("720p")
     })
 
     it("Grok base (grok-i2v) + start frame → i2v id 'grok-i2v'", () => {
@@ -426,7 +427,23 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, { startFrameUrl: "https://cdn/f.png" })
       expect(result.jobName).toBe("image-to-video")
       expect(result.payload.provider).toBe("grok-i2v")
-      expect(result.modelIdentifier.startsWith("grok-i2v")).toBe(true)
+      // No size named: an image run sends, and pays for, 480p.
+      expect(result.modelIdentifier).toBe("grok-i2v:6s:480p")
+      expect(result.payload.resolution).toBe("480p")
+    })
+
+    it("Grok: the length and size the node names are the ones priced and sent", () => {
+      const run = (inputs: ResolvedInputs, duration: number, resolution: string) => {
+        const { modelIdentifier, payload } = buildPayload(node("n1", "generate-video", { provider: "grok-i2v", prompt: "a fox", duration, resolution }), jobId, inputs)
+        return [modelIdentifier, payload.resolution]
+      }
+      const image: ResolvedInputs = { startFrameUrl: "https://cdn/f.png" }
+      expect(run({}, 10, "480p")).toEqual(["grok-i2v:10s:480p", "480p"])
+      expect(run({}, 6, "720p")).toEqual(["grok-i2v:6s:720p", "720p"])
+      expect(run(image, 10, "720p")).toEqual(["grok-i2v:10s:720p", "720p"])
+      // 1080p renders from text only: an image run gets the highest size it has.
+      expect(run({}, 6, "1080p")).toEqual(["grok-i2v:6s:1080p", "1080p"])
+      expect(run(image, 6, "1080p")).toEqual(["grok-i2v:6s:720p", "720p"])
     })
 
     it("legacy t2v twin 'grok' + start frame → remaps to i2v 'grok-i2v' (footgun fix)", () => {

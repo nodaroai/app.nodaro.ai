@@ -1644,13 +1644,13 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Grok - VERIFIED: docs.kie.ai/market/grok-imagine/image-to-video
   // That page lists `resolution` among the accepted input params (and
   // MODEL_CATALOG["grok-i2v"].resolutions exposes it as a user lever), hence
-  // acceptsResolution. No value is pinned: with no user choice the request
-  // carries no `resolution` key, exactly as before the lever guard existed.
+  // acceptsResolution. The runner always names the size it is priced at
+  // (grokImagineResolution): 480p, KIE's own default, when the run names none.
   "grok-i2v": {
     model: "grok-imagine/image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 20,
-    cost: 0.10,  // (6s, 720p default)
+    credits: 14.4,
+    cost: 0.072,  // the default render: 6s 480p (grok-imagine-cost.ts has the rates)
     imageParam: "image_urls",  // array format
     maxRefImages: 7,           // up to 7 images total (primary + refs)
     acceptsResolution: true,
@@ -2391,8 +2391,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "grok": {
     model: "grok-imagine/text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 20,
-    cost: 0.10,  // (6s, 720p default)
+    credits: 27,
+    cost: 0.135,  // the default render: 6s 720p (grok-imagine-cost.ts has the rates)
     extraParams: { aspect_ratio: "16:9", mode: "normal", duration: "6", resolution: "720p" },
     allowedDurations: [6, 10],  // Grok supports 6 or 10 second videos
   },

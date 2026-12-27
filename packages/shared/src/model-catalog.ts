@@ -3427,16 +3427,19 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "xai",
     label: "Grok Imagine (I2V)",
     series: "Grok",
-    description: "Grok image-to-video — stylized motion. Up to 15s.",
+    description: "Grok image-to-video — stylized motion. 6s or 10s.",
     useCases: ["stylized", "motion"],
     durations: [6, 10],
     defaultDuration: 6,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "grok-i2v", credits: 150, note: "6s default" },
-      { identifier: "grok-i2v:6s", credits: 50 },
-      { identifier: "grok-i2v:10s", credits: 80 },
-      { identifier: "grok-i2v:15s", credits: 100 },
+      { identifier: "grok-i2v", credits: 40, note: "default 6s 480p from an image — a run is priced by its length and size" },
+      { identifier: "grok-i2v:6s:480p", credits: 40, note: "6s 480p (an image run's default size)" },
+      { identifier: "grok-i2v:6s:720p", credits: 70, note: "6s 720p (a text run's default size)" },
+      { identifier: "grok-i2v:6s:1080p", credits: 120, note: "6s 1080p (from text only)" },
+      { identifier: "grok-i2v:10s:480p", credits: 60, note: "10s 480p" },
+      { identifier: "grok-i2v:10s:720p", credits: 120, note: "10s 720p" },
+      { identifier: "grok-i2v:10s:1080p", credits: 200, note: "10s 1080p (from text only)" },
     ],
   },
   // xAI Grok Imagine Video 1.5 — KIE image-to-video
@@ -7852,6 +7855,9 @@ function readOptionToken(value: unknown): string | undefined {
   return s === "" ? undefined : s
 }
 
+/** The sizes Grok Imagine renders a text- or image-to-video clip at, each at a per-second rate of its own. */
+export const GROK_IMAGINE_RESOLUTIONS = ["480p", "720p", "1080p"] as const
+
 export interface NormalizedVideoRequest {
   aspectRatio?: string
   resolution?: string
@@ -7938,8 +7944,11 @@ export function normalizeVideoRequestParams(
     out.aspectRatio = next
   }
 
-  if (m.resolutions?.length && res) {
-    const allowed = m.resolutions
+  // `grok` is Grok Imagine's text-to-video id here, but the catalog's `grok` is
+  // the image model, which lists no video sizes: they are the video model's own.
+  const resolutions: readonly string[] | undefined = modelId === "grok" ? GROK_IMAGINE_RESOLUTIONS : m.resolutions
+  if (resolutions?.length && res) {
+    const allowed = resolutions
     const exact = allowed.find((a) => a === res) ?? allowed.find((a) => a.toLowerCase() === res.toLowerCase())
     // Seedance 2.5: a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
     const fourK = exact === undefined ? explicitFourKOf(modelId, res) : undefined

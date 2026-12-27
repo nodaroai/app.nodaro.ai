@@ -151,6 +151,7 @@ export {
   modelIdsByKindMode,
   buildModelMenu,
   normalizeModelInput,
+  GROK_IMAGINE_RESOLUTIONS,
   normalizeVideoRequestParams,
   videoFrameRateFor,
   videoDurationsAt,

@@ -14,12 +14,14 @@ vi.mock("../client.js", async (importOriginal) => {
 })
 
 import { createKieTask, createUpstreamFailureError, pollKieTask } from "../client.js"
+import { kieCreditsUsd } from "../billed-cost.js"
 import { runGrokExtend, GROK_EXTEND_FIELDS } from "../grok-extend.js"
+import { grokImagineCostUsd } from "../grok-imagine-cost.js"
 
 const create = vi.mocked(createKieTask)
 const poll = vi.mocked(pollKieTask)
 
-const BASE = { taskId: "task-grok-src", prompt: "the fox turns and runs into the snow", extendAtSec: 6.041667, extendSec: 6 as const }
+const BASE = { taskId: "task-grok-src", prompt: "the fox turns and runs into the snow", extendAtSec: 6.041667, extendSec: 6 as const, sourceResolution: "480p" as const }
 
 /** The `input` of the one createTask call. */
 function sentInput(): Record<string, unknown> {
@@ -43,7 +45,8 @@ describe("runGrokExtend — the request", () => {
     expect(input.task_id).toBe("task-grok-src")
     expect(input).not.toHaveProperty("video_url")
     expect(input).not.toHaveProperty("taskId")
-    // An explicit allow-list: exactly the schema's four input fields.
+    // An explicit allow-list: exactly the schema's four input fields. The source's
+    // resolution is what the run is billed at, and the schema has no field for it.
     expect(Object.keys(input).sort()).toEqual([...GROK_EXTEND_FIELDS].sort())
     // The source's exact picture length, to the hundredth: extend from where it ends.
     expect(input.extend_at).toBe(6.04)
@@ -115,12 +118,33 @@ describe("runGrokExtend — the task", () => {
     expect(poll).toHaveBeenCalledWith("task-grok-ext-1", 120, onProgress)
   })
 
-  it("returns the output URL, KIE's task id and the provider time", async () => {
+  it("returns the output URL, KIE's task id, the provider time and the run's cost", async () => {
     await expect(runGrokExtend(BASE)).resolves.toEqual({
       url: "https://tempfile.example/joined.mp4",
       kieTaskId: "task-grok-ext-1",
       providerMs: 52_000,
+      cost: grokImagineCostUsd("480p", 6),
+      costBasis: "formula",
     })
+  })
+
+  it("records what the task's record says it billed, whatever the listed rate is", async () => {
+    poll.mockResolvedValueOnce({
+      resultJson: { resultUrls: ["https://tempfile.example/joined.mp4"] },
+      taskId: "task-grok-ext-1",
+      rawRecordInfo: { data: { state: "success", creditsConsumed: 19 } },
+    })
+    await expect(runGrokExtend(BASE)).resolves.toMatchObject({ cost: kieCreditsUsd(19), costBasis: "provider_bill" })
+  })
+
+  it("with no bill on the record, records the listed rate for the seconds added at the source's resolution", async () => {
+    for (const sourceResolution of ["480p", "720p"] as const) {
+      for (const extendSec of [6, 10] as const) {
+        const { cost, costBasis } = await runGrokExtend({ ...BASE, sourceResolution, extendSec })
+        expect(cost, `${extendSec}s ${sourceResolution}`).toBe(grokImagineCostUsd(sourceResolution, extendSec))
+        expect(costBasis).toBe("formula")
+      }
+    }
   })
 
   it("reads a videoUrl result too, and fails — never an empty success — when the task returns no URL", async () => {

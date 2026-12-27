@@ -1029,7 +1029,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     })
     expect(p.mode).toBe("single")
     expect(p.segmentDurations).toEqual([6])
-    expect(p.segmentCosts).toEqual([STATIC_CREDIT_COSTS["grok-i2v:6s"]!])
+    expect(p.segmentCosts).toEqual([STATIC_CREDIT_COSTS["grok-i2v:6s:720p"]!])
   })
 
   it("snaps a single-segment duration the provider cannot render", async () => {

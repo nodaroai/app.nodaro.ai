@@ -1017,10 +1017,10 @@ describe("CreditsService", () => {
       ])).toBe(190)
     })
 
-    it("resolves T2V grok (override to grok-i2v)", () => {
+    it("resolves T2V grok (override to grok-i2v), at the 6 s 720p it renders when it names neither", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "text-to-video", data: { provider: "grok" } },
-      ])).toBe(50)
+      ])).toBe(70)
     })
 
     it("resolves T2V wan (override to wan-t2v)", () => {

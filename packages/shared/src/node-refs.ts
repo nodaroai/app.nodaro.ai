@@ -190,15 +190,23 @@ export function countFrameEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: s
 }
 
 /**
- * Whether a start or end frame is wired into a Generate Video node: a wire into
- * one of its frame inputs, or into `image`, the start frame's older id, which a
- * run still reads as one. With none it runs from text (a lone end frame is sent
- * as the start frame, so it counts). Only a wire counts: a source named in the
- * node's older `selectedStartFrameNodeId` field reaches some runs and not
- * others. No edges given = no frame known.
+ * What a Generate Video node's run starts from, as far as its wires tell:
+ * `frame`, a wire into one of its frame inputs, or into `image`, the start
+ * frame's older id, which a run still reads as one (a lone end frame is sent as
+ * the start frame, so it counts); else `images`, a wired reference image or
+ * asset; else `text`. Only a wire counts: a source named in the node's older
+ * `selectedStartFrameNodeId` field reaches some runs and not others. Undefined
+ * when the wires are not known. A primitive, so an editor store selector may
+ * return it.
  */
-export function videoFrameWired(edges: ReadonlyArray<RefModalityEdge> | undefined, nodeId: string | undefined): boolean {
-  return (edges ?? []).some((e) => e.target === nodeId && (FRAME_TARGET_HANDLES.has(e.targetHandle ?? "") || e.targetHandle === "image"))
+export type WiredVideoStart = "frame" | "images" | "text"
+
+/** Read by {@link WiredVideoStart}'s rule. */
+export function wiredVideoStart(edges: ReadonlyArray<RefModalityEdge> | undefined, nodeId: string | undefined): WiredVideoStart | undefined {
+  if (!edges || !nodeId) return undefined
+  const handles = edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle ?? "")
+  if (handles.some((h) => FRAME_TARGET_HANDLES.has(h) || h === "image")) return "frame"
+  return handles.some((h) => h === "assets" || referenceModalityForHandle(h) === "image") ? "images" : "text"
 }
 
 /**

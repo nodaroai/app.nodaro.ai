@@ -1336,6 +1336,7 @@
         "backend/src/providers/kie/gemini-omni-12.ts",
         "backend/src/providers/kie/gemini-tts-models.ts",
         "backend/src/providers/kie/gemini-tts.ts",
+        "backend/src/providers/kie/grok-imagine-cost.ts",
         "backend/src/providers/kie/grok-video-15.ts",
         "backend/src/providers/kie/hailuo-cost.ts",
         "backend/src/providers/kie/image-cost.ts",

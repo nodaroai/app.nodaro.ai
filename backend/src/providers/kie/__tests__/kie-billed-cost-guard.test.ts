@@ -1,4 +1,4 @@
-// @test-watches backend/src/providers/kie/video.ts backend/src/providers/kie/seedance-draft.ts backend/src/providers/kie/audio.ts
+// @test-watches backend/src/providers/kie/video.ts backend/src/providers/kie/seedance-draft.ts backend/src/providers/kie/grok-extend.ts backend/src/providers/kie/audio.ts
 /**
  * A video lane of this provider records what it billed for its task (`jobs.provider_cost`)
  * through ONE rule, `kieRecordedCost` (billed-cost.ts): the task record's
@@ -6,7 +6,7 @@
  * marked `list_price` (the catalog figure) or `formula` (a figure the code
  * computes). The basis rides to `jobs.provider_cost_basis`.
  *
- * Video files (video.ts, seedance-draft.ts), read as syntax:
+ * Video files (video.ts, seedance-draft.ts, grok-extend.ts), read as syntax:
  *  1. Every object that sets a `cost` (other than `null`) also states its
  *     `costBasis`. A cost with no basis fails, whatever produces it: the
  *     catalog figure, a variable, or a function's figure (`cost: tierCostUsd`,
@@ -36,6 +36,7 @@ const STATED_ESTIMATE_SITES: Readonly<Record<string, Readonly<Record<string, { c
     videoToVideo: { count: 1, why: "Runway Aleph: its record-info poll returns only the video's URL (runway-client.ts pollAlephRecordInfo)" },
   },
   "seedance-draft.ts": {},
+  "grok-extend.ts": {},
 }
 
 /** Video methods that read the task's record: each calls `kieRecordedCost` once per branch it holds. */
@@ -70,6 +71,8 @@ const RECORDED_COST_SITES: Readonly<Record<string, Readonly<Record<string, numbe
   },
   // The Draft finalize: its seconds formula as the estimate.
   "seedance-draft.ts": { runSeedanceDraftFinalize: 1 },
+  // Grok Extend: its rate for the seconds added, at the source's size, as the estimate.
+  "grok-extend.ts": { runGrokExtend: 1 },
 }
 
 interface CostObject { owner: string; line: number; basis: "none" | "literal" | "value" }
