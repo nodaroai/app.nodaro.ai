@@ -1589,6 +1589,7 @@
         "backend/src/services/social/providers/youtube.ts",
         "backend/src/services/social/refresh-lock.ts",
         "backend/src/services/social/state-store.ts",
+        "backend/src/services/social/tiktok-plan.ts",
         "backend/src/services/social/tiktok-settings.ts",
         "backend/src/services/video-proxy-encode.ts",
         "backend/src/services/workflow-engine/adopted-jobs.ts",

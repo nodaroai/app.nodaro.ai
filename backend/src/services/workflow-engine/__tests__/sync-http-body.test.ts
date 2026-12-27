@@ -290,6 +290,11 @@ describe("buildSyncHttpBody — field shape matches route Zod schemas", () => {
       )
       expect(body.caption).toBe("item-2")
     })
+
+    it("hands on what the person declared about a YouTube video", () => {
+      const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+      expect(buildSyncHttpBody(node("youtube-upload", said), {}, CTX)).toMatchObject(said)
+    })
   })
 
   describe("video-composer", () => {

@@ -6,6 +6,22 @@
 /** Matches {Node Label} references in text. */
 export const NODE_REF_PATTERN = /\{([^}]+)\}/g
 
+/**
+ * The part of a text that can hold a `{...}` token: none ends after the last
+ * closing bracket. Looking for one there, from every open bracket to the end of
+ * the text, would take the square of the text's length.
+ */
+const tokenPart = (text: string): string => text.slice(0, text.lastIndexOf("}") + 1)
+
+/** Every `{...}` token of a text, as {@link NODE_REF_PATTERN} finds them. */
+export const nodeRefTokens = (text: string): IterableIterator<RegExpExecArray> => tokenPart(text).matchAll(NODE_REF_PATTERN)
+
+/** `text` with what `replacer` makes of each of its `{...}` tokens. `body` is what stands between the brackets. */
+export function replaceNodeRefTokens(text: string, replacer: (token: string, body: string) => string): string {
+  const part = tokenPart(text)
+  return part.replace(NODE_REF_PATTERN, (token: string, body: string) => replacer(token, body)) + text.slice(part.length)
+}
+
 /** Reserved template variable names that should NOT be resolved as node refs */
 export const RESERVED_TEMPLATE_VARS = new Set([
   "name",
@@ -61,7 +77,7 @@ export function extractReferencedLabels(
   const refs = new Set<string>()
   for (const text of texts) {
     if (typeof text !== "string" || text.length === 0) continue
-    for (const m of text.matchAll(NODE_REF_PATTERN)) {
+    for (const m of nodeRefTokens(text)) {
       const { name } = parseNodeRef(m[1] ?? "")
       if (name === "" || name.startsWith("image:") || RESERVED_TEMPLATE_VARS.has(name)) continue
       refs.add(canonicalVarName(name)) // case-insensitive: {Foo} suppresses a `foo` node
@@ -164,6 +180,15 @@ export function referenceModalityForHandle(targetHandle: string | null | undefin
  */
 export const FRAME_TARGET_HANDLES: ReadonlySet<string> = new Set(["startFrame", "endFrame"])
 
+/** Count the start- and end-frame edges ({@link FRAME_TARGET_HANDLES}) wired into a node. */
+export function countFrameEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: string): number {
+  let n = 0
+  for (const e of edges) {
+    if (e.target === nodeId && FRAME_TARGET_HANDLES.has(e.targetHandle ?? "")) n += 1
+  }
+  return n
+}
+
 /**
  * Minimal structural edge shape {@link countRefModalityEdges} reads — only the
  * two fields the count needs. Both the FE `WorkflowEdge` (xyflow `Edge`, whose
@@ -249,10 +274,15 @@ export function combineSameLabelRefs(candidates: ReadonlyArray<RefCandidate>): M
   return combined
 }
 
+/** The most characters a text may grow to as its references are replaced: more than any model reads. */
+export const RESOLVED_AT_MOST = 10_000_000
+
 /**
  * Resolve {Node Label} references in text by replacing them with actual node outputs.
  * Skips reserved template variables used by applyTemplate().
  * Iterates until stable to handle nested refs (e.g. {List} → {Animal1} → "dog").
+ * An output that names itself grows with every pass: past {@link RESOLVED_AT_MOST}
+ * the references that are left stay as they are written.
  */
 export function resolveNodeRefs(
   text: string,
@@ -261,19 +291,23 @@ export function resolveNodeRefs(
   const MAX_PASSES = 10
   let result = text
   for (let i = 0; i < MAX_PASSES; i++) {
-    const next = result.replace(NODE_REF_PATTERN, (match, raw: string) => {
-      const { name, fallback } = parseNodeRef(raw)
-      if (RESERVED_TEMPLATE_VARS.has(name)) return match
+    let length = result.length
+    const next = replaceNodeRefTokens(result, (token, body) => {
+      const { name, fallback } = parseNodeRef(body)
+      if (RESERVED_TEMPLATE_VARS.has(name)) return token
       // Node-name vars are case-insensitive: try the literal key first (keeps
       // original-cased maps like condition-variables working), then the
       // lowercase-canonical key (node-ref maps are canonical-keyed).
       const output = labelToOutput.get(name) ?? labelToOutput.get(canonicalVarName(name))
-      if (output !== undefined) return output            // connected, non-empty output → its value
-      if (fallback !== null) return fallback             // absent/empty + fallback → default ("" for {name || })
-      return match                                       // absent + no || → literal {name}
+      // connected, non-empty output → its value; absent/empty + fallback → default ("" for {name || })
+      const value = output === undefined ? fallback : output
+      if (value === null) return token                   // absent + no || → literal {name}
+      length += String(value).length - token.length
+      return length > RESOLVED_AT_MOST ? token : value
     })
     if (next === result) break
     result = next
+    if (length > RESOLVED_AT_MOST) break
   }
   return result
 }
@@ -344,7 +378,7 @@ export function unresolvedRefTokens(
   if (typeof text !== "string" || text.length === 0) return []
   const seen = new Set<string>()
   const out: string[] = []
-  for (const m of text.matchAll(NODE_REF_PATTERN)) {
+  for (const m of nodeRefTokens(text)) {
     const { name, fallback } = parseNodeRef(m[1] ?? "")
     if (fallback !== null) continue
     if (classifyRefToken(name, opts.resolvable) !== "missing") continue

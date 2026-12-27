@@ -5742,29 +5742,43 @@ export const VIDEO_REFERENCE_GENERATION_TYPE = "REFERENCE_2_VIDEO"
  *   list, which is where the server puts them before the run.
  * - `generationType`: the request's own, when it sends one.
  * - `hasStartFrame`: it sends a start frame (`imageUrl`).
+ * - `hasEndFrame`: it sends an end frame (`endFrameUrl`).
+ * - `frameDelivery`: how it asks for its frames to be delivered, when it says
+ *   (`"reference"`: its frames are moved into the reference pictures before
+ *   the run).
  * - `lane`: the endpoint it runs on; the image lane when not said.
  */
 export interface VideoRunReferenceInputs {
   readonly referenceImageCount: number
   readonly generationType?: string | null
   readonly hasStartFrame?: boolean
+  readonly hasEndFrame?: boolean
+  readonly frameDelivery?: string | null
   readonly lane?: "image-to-video" | "text-to-video"
 }
 
+/** The `frameDelivery` of a request that asks for its frames to be sent as reference pictures. */
+export const VIDEO_REFERENCE_FRAME_DELIVERY = "reference"
+
 /**
  * {@link VideoRunReferenceInputs} of a request body, node payload or job data
- * (`referenceImageUrls`, `generationType`, `imageUrl`), on `lane`.
+ * (`referenceImageUrls`, `generationType`, `imageUrl`, `endFrameUrl`,
+ * `frameDelivery`), on `lane`. An end frame and a reference delivery are named
+ * only where the request has them.
  */
 export function videoRunReferenceInputsOf(
   request: Readonly<Record<string, unknown>> | null | undefined,
   lane: "image-to-video" | "text-to-video" = "image-to-video",
 ): VideoRunReferenceInputs {
   const urls = Array.isArray(request?.referenceImageUrls) ? request.referenceImageUrls : []
+  const sent = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0
   return {
     lane,
-    referenceImageCount: urls.filter((u) => typeof u === "string" && u.trim().length > 0).length,
+    referenceImageCount: urls.filter(sent).length,
     generationType: typeof request?.generationType === "string" ? request.generationType : undefined,
-    hasStartFrame: typeof request?.imageUrl === "string" && request.imageUrl.trim().length > 0,
+    hasStartFrame: sent(request?.imageUrl),
+    ...(sent(request?.endFrameUrl) ? { hasEndFrame: true } : {}),
+    ...(request?.frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY ? { frameDelivery: VIDEO_REFERENCE_FRAME_DELIVERY } : {}),
   }
 }
 
@@ -5774,16 +5788,71 @@ export function videoRunReferenceInputsOf(
  * by the runner's tests:
  *
  * - on the text lane, when it sends at least one reference picture;
+ * - on the image lane, when it sends at least one reference picture, whatever
+ *   mode it names (beside a start frame the frame is seated after them; with
+ *   none there is no frame to send, so the pictures are the run);
  * - on the image lane, when it declares it (`generationType`
  *   {@link VIDEO_REFERENCE_GENERATION_TYPE}: its frames are then sent as
- *   references even with no picture), or when it sends at least one reference
- *   picture beside a start frame, or alone with no other `generationType`.
+ *   references even with no picture);
+ * - on the image lane, when it sends a frame and asks for its frames to be
+ *   delivered as references ({@link VIDEO_REFERENCE_FRAME_DELIVERY}): the
+ *   frames become its reference pictures before the run. (Every model that
+ *   renders a reference run at one length takes that delivery, so the answer
+ *   is exact wherever a length depends on it: `video-reference-run-length.test.ts`.)
  */
 export function videoRunSendsAsReferences(run: VideoRunReferenceInputs): boolean {
   const pictures = run.referenceImageCount > 0
   if (run.lane === "text-to-video") return pictures
-  if (run.generationType === VIDEO_REFERENCE_GENERATION_TYPE) return true
-  return pictures && (run.hasStartFrame === true || !run.generationType)
+  if (pictures || run.generationType === VIDEO_REFERENCE_GENERATION_TYPE) return true
+  return run.frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY && (run.hasStartFrame === true || run.hasEndFrame === true)
+}
+
+/**
+ * What a run wires, as the place that builds its request reads it (a route
+ * body, a workflow node's payload, the editor's own Run) before it decides
+ * whether to DECLARE reference mode ({@link videoRunDeclaresReferenceMode}):
+ *
+ * - `hasStartFrame`: a start frame the user gave (never an end frame standing
+ *   in for one, nor a picture that filled the empty slot from a prompt mention).
+ * - `referenceImageCount`: the reference pictures it sends.
+ * - `hasReferenceVideo`: it sends a reference video (a builder that has none
+ *   to send leaves it out).
+ * - `asksForReferenceMode`: the run's own choice of reference mode: a node's
+ *   `veoMode: "reference"`, or the mode a request names itself.
+ */
+export interface VideoRunWiring {
+  readonly hasStartFrame: boolean
+  readonly referenceImageCount: number
+  readonly hasReferenceVideo?: boolean
+  readonly asksForReferenceMode?: boolean
+}
+
+/**
+ * Whether the request a run sends DECLARES reference mode (`generationType`
+ * {@link VIDEO_REFERENCE_GENERATION_TYPE}). The one rule every builder of a
+ * video request takes (the direct route, both workflow node cases, the
+ * editor's Run), so the same wiring is sent the same way on each (decided
+ * 2026-12-27):
+ *
+ * - a run that asks for reference mode itself declares it, whatever is wired;
+ * - a start frame beside reference pictures does NOT: the runner then seats
+ *   the pictures first and the frame (and an end frame) after them, named in
+ *   the prompt as the opening (closing) frame, and sends reference mode
+ *   itself. Declared, the same request would be sent as its pictures alone
+ *   and the frame would be left out;
+ * - pictures with no start frame, or a reference video with no pictures,
+ *   declare it.
+ *
+ * An end frame changes nothing here. {@link videoRunSendsAsReferences} reads
+ * every one of these shapes with pictures as a reference run, declared or not,
+ * so the length, the Loop Trim add-on, the free-credit limit and the price do
+ * not depend on the answer. Change the two together.
+ */
+export function videoRunDeclaresReferenceMode(wiring: VideoRunWiring): boolean {
+  if (wiring.asksForReferenceMode === true) return true
+  const pictures = wiring.referenceImageCount > 0
+  if (wiring.hasStartFrame && pictures) return false
+  return pictures || wiring.hasReferenceVideo === true
 }
 
 /**

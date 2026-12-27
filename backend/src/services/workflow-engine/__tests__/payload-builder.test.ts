@@ -168,38 +168,79 @@ describe("buildPayload", () => {
       expect(refs[1]).toBe("https://b.png")
     })
 
-    // VEO routes references through its REFERENCE_2_VIDEO endpoint. Attaching
-    // reference images must select that endpoint even when the user never
-    // flipped `veoMode` to "reference" — without the refs-present arm the refs
-    // were silently dropped (the provider used only the start frame). Mirrors
-    // the canvas-run path in execute-node.ts (isVeoRefMode).
-    it("veo i2v with wired references → REFERENCE_2_VIDEO even without veoMode", () => {
+    // VEO sends reference pictures in its reference mode. With no start frame
+    // the payload declares that mode itself, even when the node never set
+    // `veoMode` to "reference": the runner given the bare shape has no picture
+    // to send as a frame.
+    it("veo i2v with wired references and no start frame → REFERENCE_2_VIDEO even without veoMode", () => {
       const n = node("n1", "image-to-video", { provider: "veo3" })
-      const inputs: ResolvedInputs = {
-        startFrameUrl: "https://start.png",
-        referenceImageUrls: ["https://ref.png"],
-      }
-      const result = buildPayload(n, jobId, inputs)
+      const result = buildPayload(n, jobId, { referenceImageUrls: ["https://ref.png"] })
       expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
       expect(result.payload.referenceImageUrls).toEqual(["https://ref.png"])
     })
 
-    // The shared rule every length-counting reader takes (`videoRunSendsAsReferences`)
-    // reads pictures with no mode as a reference run. That holds because the
-    // builder declares the mode on every VEO payload with references: the runner
-    // given the bare shape would send the asked length. Pinned here, where it holds.
+    // A start frame beside reference pictures declares no mode (decided
+    // 2026-12-27): the runner then seats the pictures first and the frame after
+    // them, named in the prompt as the opening frame, exactly as it does for a
+    // direct request. Declared, the frame would be left out of the run. The
+    // send itself is held in providers/kie/__tests__/veo-frame-beside-references.test.ts.
     it.each([
-      ["image-to-video", { referenceImageUrls: ["https://ref.png"] }],
-      ["image-to-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }],
-      ["generate-video", { referenceImageUrls: ["https://ref.png"] }],
-      ["generate-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }],
-    ] as Array<[string, ResolvedInputs]>)("veo %s payload with references is the reference run the shared rule reads (%j)", (type, inputs) => {
-      const result = buildPayload(node("n1", type, { provider: "veo3_lite", duration: 4 }), jobId, inputs)
+      ["image-to-video", 1], ["image-to-video", 2], ["image-to-video", 3],
+      ["generate-video", 1], ["generate-video", 2], ["generate-video", 3],
+    ] as const)("veo %s with a start frame beside %i reference picture(s) keeps both and declares no mode", (type, count) => {
+      const refs = ["https://a.png", "https://b.png", "https://c.png"].slice(0, count)
+      const result = buildPayload(node("n1", type, { provider: "veo3_lite", duration: 4 }), jobId, { startFrameUrl: "https://start.png", referenceImageUrls: refs })
+      expect(result.jobName).toBe("image-to-video")
+      expect(result.payload.generationType).toBeUndefined()
+      expect(result.payload.imageUrl).toBe("https://start.png")
+      expect(result.payload.referenceImageUrls).toEqual(refs)
+    })
+
+    it.each(["image-to-video", "generate-video"] as const)("veo %s with a start and an end frame beside reference pictures keeps all three kinds", (type) => {
+      const result = buildPayload(node("n1", type, { provider: "veo3_lite" }), jobId, {
+        startFrameUrl: "https://start.png", endFrameUrl: "https://end.png", referenceImageUrls: ["https://a.png"],
+      })
+      // Generate Video names its two frames; neither payload declares reference mode.
+      expect(result.payload.generationType).toBe(type === "generate-video" ? "FIRST_AND_LAST_FRAMES_2_VIDEO" : undefined)
+      expect(result.payload.imageUrl).toBe("https://start.png")
+      expect(result.payload.endFrameUrl).toBe("https://end.png")
+      expect(result.payload.referenceImageUrls).toEqual(["https://a.png"])
+    })
+
+    // On Generate Video an end frame with no start frame stands in the start
+    // frame's slot. Beside reference pictures it is still not a start frame:
+    // the payload declares reference mode and the pictures alone are sent.
+    it("veo generate-video with an end frame alone beside reference pictures still declares reference mode", () => {
+      const result = buildPayload(node("n1", "generate-video", { provider: "veo3_lite" }), jobId, {
+        endFrameUrl: "https://end.png", referenceImageUrls: ["https://a.png"],
+      })
       expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
+    })
+
+    // The shared rule every length-counting reader takes (`videoRunSendsAsReferences`)
+    // reads every VEO payload with pictures as a reference run, whether the
+    // payload declares the mode (no start frame) or leaves it to the runner (a
+    // start frame beside the pictures). Pinned here, where it holds.
+    it.each([
+      ["image-to-video", { referenceImageUrls: ["https://ref.png"] }, "REFERENCE_2_VIDEO"],
+      ["image-to-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }, undefined],
+      ["generate-video", { referenceImageUrls: ["https://ref.png"] }, "REFERENCE_2_VIDEO"],
+      ["generate-video", { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] }, undefined],
+    ] as Array<[string, ResolvedInputs, string | undefined]>)("veo %s payload with references is the reference run the shared rule reads (%j)", (type, inputs, declared) => {
+      const result = buildPayload(node("n1", type, { provider: "veo3_lite", duration: 4 }), jobId, inputs)
+      expect(result.payload.generationType).toBe(declared)
       const lane = result.jobName === "text-to-video" ? "text-to-video" : "image-to-video"
       const run = videoRunReferenceInputsOf(result.payload as Record<string, unknown>, lane)
       expect(videoRunSendsAsReferences(run)).toBe(true)
       expect(videoRunDurationSec("veo3_lite", 4, run)).toBe(8)
+    })
+
+    // A node set to reference mode itself keeps declaring it with pictures
+    // wired beside its start frame: its pictures alone are sent, as before.
+    it("veo i2v with veoMode=reference, a start frame and wired references → REFERENCE_2_VIDEO preserved", () => {
+      const n = node("n1", "image-to-video", { provider: "veo3_lite", veoMode: "reference" })
+      const result = buildPayload(n, jobId, { startFrameUrl: "https://start.png", referenceImageUrls: ["https://ref.png"] })
+      expect(result.payload.generationType).toBe("REFERENCE_2_VIDEO")
     })
 
     // Regression guard: the explicit veoMode="reference" path must keep

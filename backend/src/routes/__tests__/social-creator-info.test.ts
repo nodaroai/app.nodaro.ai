@@ -24,12 +24,18 @@ vi.mock("../../services/social/connection-token.js", () => ({
 
 vi.mock("../../services/social/refresh-lock.js", () => ({ withRefreshLock: (_id: string, run: () => unknown) => run() }))
 
+const payerOf = vi.fn()
+vi.mock("../../lib/billing-context.js", () => ({ requestBillingContext: (...args: unknown[]) => payerOf(...args) }))
+const planProblem = vi.fn()
+vi.mock("../../services/social/tiktok-plan.js", () => ({ tiktokPlanProblem: (...args: unknown[]) => planProblem(...args) }))
+
 import { getProvider } from "../../services/social/providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../../services/social/providers/types.js"
 import { socialCreatorInfoRoutes } from "../social-creator-info.js"
 
 let app: FastifyInstance
 let userId: string | undefined
+let workspaceId: string | undefined
 const creatorInfo = vi.spyOn(getProvider("tiktok")!, "creatorInfo")
 
 beforeEach(async () => {
@@ -39,9 +45,13 @@ beforeEach(async () => {
   tokenMock.mockReset().mockResolvedValue("tok")
   creatorInfo.mockReset()
   markMock.mockReset()
+  planProblem.mockReset().mockResolvedValue(null)
+  payerOf.mockReset().mockResolvedValue(undefined)
+  workspaceId = undefined
   app = Fastify({ logger: false })
   app.addHook("onRequest", async (req) => {
     ;(req as { userId?: string }).userId = userId
+    ;(req as { workspaceId?: string }).workspaceId = workspaceId
   })
   await app.register(socialCreatorInfoRoutes)
 })
@@ -69,6 +79,27 @@ describe("GET /v1/social/connections/:id/creator-info", () => {
     row = null
     expect((await get()).statusCode).toBe(404)
     expect((await get("nope")).statusCode).toBe(404)
+  })
+
+  it("says a free plan cannot post, without asking TikTok", async () => {
+    planProblem.mockResolvedValue("needs a paid plan")
+    const res = await get()
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toEqual({ code: "cannot_post", message: "needs a paid plan" })
+    expect(tokenMock).not.toHaveBeenCalled()
+    expect(creatorInfo).not.toHaveBeenCalled()
+  })
+
+  it("judges a workspace member by the workspace that pays", async () => {
+    workspaceId = "ws-1"
+    payerOf.mockResolvedValue({ payer: "workspace" })
+    creatorInfo.mockResolvedValue({
+      nickname: "The Maker", username: "maker", privacyOptions: ["private"],
+      commentDisabled: false, duetDisabled: false, stitchDisabled: false,
+    })
+    expect((await get()).statusCode).toBe(200)
+    expect(payerOf).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", workspaceId: "ws-1" }))
+    expect(planProblem).toHaveBeenCalledWith({ userId: "user-1", billingContext: { payer: "workspace" } })
   })
 
   it("400s for a network without posting limits", async () => {

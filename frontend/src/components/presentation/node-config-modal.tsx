@@ -50,6 +50,8 @@ const NOOP_MAP_FIELD = () => {}
 
 export function NodeConfigModal({ node, open, onOpenChange }: NodeConfigModalProps) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
+  // `node` is the node as it was when the window opened; a change made here shows only on the live one.
+  const liveData = useWorkflowStore((s) => s.nodes.find((n) => n.id === node?.id)?.data)
 
   if (!node || !node.type) return null
 
@@ -65,7 +67,7 @@ export function NodeConfigModal({ node, open, onOpenChange }: NodeConfigModalPro
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
         <ConfigComponent
-          data={node.data}
+          data={liveData ?? node.data}
           onUpdate={(patch: Record<string, unknown>) => updateNodeData(node.id, patch)}
           sources={EMPTY_SOURCES}
           fieldMappings={EMPTY_FIELD_MAPPINGS}

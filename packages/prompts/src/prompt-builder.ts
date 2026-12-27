@@ -7,6 +7,7 @@
 import { joinSentences } from "./hint-join.js"
 import { IMAGE_TOKEN_PATTERN } from "./image-token-pattern.js"
 import { resolveTemplate, applyTemplate } from "./prompt-templates.js"
+import { spliceMentionPhrases, spliceText, type Splice } from "./splice-text.js"
 import { NATIVE_NEGATIVE_PROMPT_MODELS, MODELS_WITH_REFERENCE_IMAGE_SUPPORT, imageReferenceLimit, refusesImagesOverLimitOn, getMaxImagePromptChars, getMaxNegativePromptChars, type ImageRunKind } from "@nodaro/shared/models"
 import { getStylePromptHint, isDeniedStyleId } from "./style.js"
 import {
@@ -252,13 +253,7 @@ export function resolveCharacterMentions(
     }
   }
 
-  // Apply replacements right-to-left so offsets remain valid.
-  let resolvedPrompt = prompt
-  for (const r of [...replacements].sort((a, b) => b.offset - a.offset)) {
-    resolvedPrompt = resolvedPrompt.slice(0, r.offset)
-      + r.replacement
-      + resolvedPrompt.slice(r.offset + r.token.length)
-  }
+  let resolvedPrompt = spliceText(prompt, replacements.map((r) => ({ offset: r.offset, length: r.token.length, words: r.replacement })))
 
   if (directiveLines.length > 0) {
     resolvedPrompt = `Use these characters:\n${directiveLines.join("\n")}\n\n${resolvedPrompt}`
@@ -267,54 +262,16 @@ export function resolveCharacterMentions(
   return { prompt: resolvedPrompt, additionalUrls, mentionedCharacterSlugs }
 }
 
-/**
- * Splice one resolved mention phrase in for its token, collapsing the horizontal
- * whitespace ON EITHER SIDE OF THE SEAM to a single space. The single splice
- * primitive for every HYBRID image mention splice — the four `@`-mention
- * resolvers (character, location, named image, wired entity) and the
- * `{image:N:label}` positional-pill expansion (`expandImageRefTokensHybrid`).
- *
- * WHY: an editor serializes a mention chip as its token plus its own trailing
- * space, and the prose that follows the chip carries the space the author typed
- * — so a perfectly ordinary sentence arrives as `@panda:1  and @panda2:2 …` and
- * assembles to "the person from reference image A  and reference image C …",
- * with the doubled space sitting exactly where the model is being told what the
- * reference IS. The VIDEO core never shows this because `resolveReferenceTokens`
- * runs a `[^\S\r\n]{2,}` collapse over its fully-assembled prompt on every
- * return; the image path has no such tidy. This is that collapse, SCOPED to the
- * seam: a doubled space the author put elsewhere in their prose is theirs to
- * keep, and a prompt whose seams are already single-spaced is byte-identical
- * (the run must be 2+ to match).
- *
- * The class is `[^\S\r\n]` (NOT `\s`) for the same reason the video tidy uses
- * it: `\n` / `\n\n` separate the assembled blocks, and a `\s`-based collapse
- * would silently merge paragraphs.
- *
- * INDENTATION is structure, not a seam. The leading collapse is anchored with a
- * `(?<=\S)` lookbehind so it only fires on a run that FOLLOWS prose on the same
- * line. A mention that opens an indented line (`"Scene:\n    @panda:1 stands"` —
- * a shot list, a numbered beat sheet) keeps its indent verbatim; without the
- * anchor that run IS the left seam and a 4-space indent flattened to one space,
- * which is the same class of damage as merging paragraphs and would have made
- * the "already-single-spaced prompts are byte-identical" claim false for every
- * multi-line prompt. The trailing collapse stays unconditional: a run AFTER a
- * chip is the reported bug itself and can never be indentation.
- *
- * OFFSET SAFETY: callers splice right-to-left over offsets taken against the
- * pre-splice string. The left-hand collapse only ever removes characters from
- * the whitespace run immediately preceding THIS token — positions at or after
- * the end of any earlier token (tokens are non-whitespace and never overlap) —
- * so every not-yet-applied (smaller) offset stays valid.
- */
-function spliceMentionPhrase(
-  prompt: string,
-  offset: number,
-  tokenLength: number,
-  phrase: string,
-): string {
-  const before = prompt.slice(0, offset).replace(/(?<=\S)[^\S\r\n]{2,}$/, " ")
-  const after = prompt.slice(offset + tokenLength).replace(/^[^\S\r\n]{2,}/, " ")
-  return before + phrase + after
+interface MentionedReference {
+  readonly token: string
+  readonly offset: number
+  readonly url: string
+  readonly role: string
+}
+
+/** The prompt with each mention read as its role phrase ("the {role} from reference image {LETTER}"). */
+function withRolePhrases(prompt: string, mentions: readonly MentionedReference[], bindingFor: (url: string) => string): string {
+  return spliceMentionPhrases(prompt, mentions.map((m) => ({ offset: m.offset, length: m.token.length, words: roleToPhrase(m.role, bindingFor(m.url)) })))
 }
 
 interface ResolveCharacterMentionsHybridResult {
@@ -387,7 +344,7 @@ function resolveCharacterMentionsHybrid(
   // carried a sentinel write here (last sentinel wins); a sentinel-less mention
   // never overwrites, so a `~lock` upstream survives a later plain mention.
   const lockOverrideByUrl = new Map<string, boolean>()
-  const matched: Array<{ token: string; offset: number; url: string; role: string }> = []
+  const matched: MentionedReference[] = []
 
   for (const t of tokens) {
     // Variant-first, canonical-fallback. `variantMatch` (a REAL matched variant
@@ -439,13 +396,7 @@ function resolveCharacterMentionsHybrid(
     return slot ? `reference image ${slotToLetter(slot)}` : "the reference image"
   }
 
-  // Replace mention tokens right-to-left so earlier offsets stay valid;
-  // `spliceMentionPhrase` also tidies the horizontal whitespace at each seam.
-  let resolvedPrompt = prompt
-  for (const m of [...matched].sort((a, b) => b.offset - a.offset)) {
-    const phrase = roleToPhrase(m.role, bindingFor(m.url))
-    resolvedPrompt = spliceMentionPhrase(resolvedPrompt, m.offset, m.token.length, phrase)
-  }
+  const resolvedPrompt = withRolePhrases(prompt, matched, bindingFor)
 
   // One identity-lock + one element directive per UNIQUE attached URL (a
   // character mentioned N times attaches one URL → one lock / element line).
@@ -747,13 +698,7 @@ export function resolveLocationMentions(
     }
   }
 
-  // Apply replacements right-to-left so offsets stay valid.
-  let resolvedPrompt = prompt
-  for (const r of [...replacements].sort((a, b) => b.offset - a.offset)) {
-    resolvedPrompt = resolvedPrompt.slice(0, r.offset)
-      + r.replacement
-      + resolvedPrompt.slice(r.offset + r.token.length)
-  }
+  let resolvedPrompt = spliceText(prompt, replacements.map((r) => ({ offset: r.offset, length: r.token.length, words: r.replacement })))
 
   if (directiveLines.length > 0) {
     resolvedPrompt = `Use these locations:\n${directiveLines.join("\n")}\n\n${resolvedPrompt}`
@@ -835,7 +780,7 @@ function resolveLocationMentionsHybrid(
   // ref-level enabled lock) / absent (inherit). Fed to `withForcedIdentityLock`
   // below. Only sentinel-bearing mentions write here (last sentinel wins).
   const lockOverrideByUrl = new Map<string, boolean>()
-  const matched: Array<{ token: string; offset: number; url: string; role: string }> = []
+  const matched: MentionedReference[] = []
 
   for (const t of tokens) {
     // Variant-first, canonical-fallback-FREE (ternary, NOT `??`) — identical to
@@ -868,13 +813,7 @@ function resolveLocationMentionsHybrid(
     return slot ? `reference image ${slotToLetter(slot)}` : "the reference image"
   }
 
-  // Replace mention tokens right-to-left so earlier offsets stay valid;
-  // `spliceMentionPhrase` also tidies the horizontal whitespace at each seam.
-  let resolvedPrompt = prompt
-  for (const m of [...matched].sort((a, b) => b.offset - a.offset)) {
-    const phrase = roleToPhrase(m.role, bindingFor(m.url))
-    resolvedPrompt = spliceMentionPhrase(resolvedPrompt, m.offset, m.token.length, phrase)
-  }
+  const resolvedPrompt = withRolePhrases(prompt, matched, bindingFor)
 
   // One opt-in lock + one element directive per UNIQUE attached URL.
   const lockLines: string[] = []
@@ -980,7 +919,7 @@ function resolveImageMentionsHybrid(
   // URL, fed to `withForcedIdentityLock` below. Only sentinel-bearing mentions
   // write here (last sentinel wins), mirroring the location resolver.
   const lockOverrideByUrl = new Map<string, boolean>()
-  const matched: Array<{ token: string; offset: number; url: string; role: string }> = []
+  const matched: MentionedReference[] = []
 
   for (const t of tokens) {
     const match = bySlug.get(t.imageSlug)
@@ -1004,13 +943,7 @@ function resolveImageMentionsHybrid(
     return slot ? `reference image ${slotToLetter(slot)}` : "the reference image"
   }
 
-  // Replace mention tokens right-to-left so earlier offsets stay valid;
-  // `spliceMentionPhrase` also tidies the horizontal whitespace at each seam.
-  let resolvedPrompt = prompt
-  for (const m of [...matched].sort((a, b) => b.offset - a.offset)) {
-    const phrase = roleToPhrase(m.role, bindingFor(m.url))
-    resolvedPrompt = spliceMentionPhrase(resolvedPrompt, m.offset, m.token.length, phrase)
-  }
+  const resolvedPrompt = withRolePhrases(prompt, matched, bindingFor)
 
   // One lock + one element directive per UNIQUE attached URL.
   const lockLines: string[] = []
@@ -1158,7 +1091,7 @@ function resolveEntityMentionsHybrid(
   // URL, fed to `withForcedIdentityLock` below. Only sentinel-bearing mentions
   // write here (last sentinel wins), mirroring the image/location resolvers.
   const lockOverrideByUrl = new Map<string, boolean>()
-  const matched: Array<{ token: string; offset: number; url: string; role: string }> = []
+  const matched: MentionedReference[] = []
 
   for (const t of tokens) {
     const match = bySlug.get(t.entitySlug)
@@ -1183,16 +1116,10 @@ function resolveEntityMentionsHybrid(
     return slot ? `reference image ${slotToLetter(slot)}` : "the reference image"
   }
 
-  // Replace mention tokens right-to-left so earlier offsets stay valid;
-  // `spliceMentionPhrase` also tidies the horizontal whitespace at each seam —
-  // an entity chip serializes with its own trailing space exactly like every
+  // An entity chip serializes with its own trailing space exactly like every
   // other mention chip, so its seams get the same collapse as the character,
   // location and named-image ones.
-  let resolvedPrompt = prompt
-  for (const m of [...matched].sort((a, b) => b.offset - a.offset)) {
-    const phrase = roleToPhrase(m.role, bindingFor(m.url))
-    resolvedPrompt = spliceMentionPhrase(resolvedPrompt, m.offset, m.token.length, phrase)
-  }
+  const resolvedPrompt = withRolePhrases(prompt, matched, bindingFor)
 
   // One lock + one element directive per UNIQUE attached URL. These are the
   // SAME lines `renderObjectCreatureCanonicalHybrid` would have emitted for the
@@ -3715,36 +3642,26 @@ function hybridRolePhrase(label: string, letter: string): string {
  * appends its own trailing space to EVERY pill it builds, the positional
  * `imageRef` node included, so `a man wearing {image:1:hat}  in the park` is the
  * ordinary shape and it expanded to "…the hat from reference image A  in the
- * park". Splice through `spliceMentionPhrase` for the same seam tidy the three
- * `@`-mention resolvers use, right-to-left over offsets taken against the
- * pre-splice string (its OFFSET SAFETY note covers exactly this loop). The
- * legacy `expandImageRefTokensForRefs` keeps its raw `.replace` — legacy output
- * is pinned byte-identical.
+ * park". Splice through `spliceMentionPhrases` for the same seam tidy the
+ * `@`-mention resolvers use. The legacy `expandImageRefTokensForRefs` keeps its
+ * raw `.replace` — legacy output is pinned byte-identical.
  */
 function expandImageRefTokensHybrid(
   prompt: string,
   refs: readonly ConnectedReference[],
   finalIndexByUrl: ReadonlyMap<string, number>,
 ): string {
-  const splices: Array<{ offset: number; length: number; phrase: string }> = []
+  const splices: Splice[] = []
   for (const m of prompt.matchAll(IMAGE_TOKEN_PATTERN)) {
     const finalIdx = tokenFinalSlot(parseInt(m[1], 10), refs, finalIndexByUrl)
     if (!finalIdx) continue
     splices.push({
       offset: m.index ?? 0,
       length: m[0].length,
-      phrase: hybridRolePhrase((m[2] ?? "").trim(), slotToLetter(finalIdx)),
+      words: hybridRolePhrase((m[2] ?? "").trim(), slotToLetter(finalIdx)),
     })
   }
-
-  // `matchAll` yields ascending offsets; splice back-to-front so the
-  // not-yet-applied (smaller) offsets stay valid.
-  let resolved = prompt
-  for (let i = splices.length - 1; i >= 0; i--) {
-    const s = splices[i]
-    resolved = spliceMentionPhrase(resolved, s.offset, s.length, s.phrase)
-  }
-  return resolved
+  return spliceMentionPhrases(prompt, splices)
 }
 
 /** Capitalize the first alphabetic character of a string (line-initial). */

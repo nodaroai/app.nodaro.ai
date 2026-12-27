@@ -33,6 +33,7 @@ import { voicedAddonBaseCredits, voicesTheVoicedVideoSends } from "../lib/voiced
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
+import { imageLaneGenerationType } from "../lib/veo-generation-type.js"
 import { insertJobIdempotent } from "../lib/insert-job.js"
 import { voicedDialogueProvider } from "../lib/voiced-dialogue-model.js"
 import { judgeVoicesUnderLock } from "../lib/voice-lock.js"
@@ -40,7 +41,7 @@ import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -1670,20 +1671,18 @@ export async function generateVideoRoutes(app: FastifyInstance) {
 
     // VEO picks its REFERENCE_2_VIDEO wire mode from an explicit generationType
     // (the kie/video.ts i2v branch otherwise falls back to `[imageUrl!]`, which
-    // is [undefined] on a ref-only run). The orchestrator already normalizes
-    // this for ref-only workflow runs (payload-builder's refs-present arm);
-    // mirror it here so direct API/SDK callers get the same behavior without
-    // knowing the VEO-specific flag.
-    // The shared rule `videoRunSendsAsReferences` (`@nodaro/shared/models`)
-    // reads a body with pictures, no start frame and no mode as a reference
-    // run BECAUSE of this line: the lengths counted before the run (the Loop
+    // is [undefined] on a ref-only run), so a request with reference pictures
+    // and no start frame is given it here: direct API/SDK callers need not know
+    // the VEO-specific flag. A start frame beside pictures is given none, and
+    // the runner seats the frame after the pictures. The rule is the one the
+    // workflow's payloads and the editor's Run take
+    // (`videoRunDeclaresReferenceMode` in `@nodaro/shared/models`).
+    // `videoRunSendsAsReferences` reads a body with pictures and no mode as a
+    // reference run BECAUSE of it: the lengths counted before the run (the Loop
     // Trim add-on, the free-credit limit) depend on it. Change the two together.
-    let generationType = rawGenerationType
-    if (!generationType && !imageUrl && isVeoProvider(provider) && (referenceImageUrls?.length ?? 0) > 0) {
-      generationType = "REFERENCE_2_VIDEO"
-      // Mirror into parsed.data so buildJobInputData records what the worker receives.
-      parsed.data.generationType = generationType
-    }
+    const generationType = imageLaneGenerationType(provider, { generationType: rawGenerationType, imageUrl, referenceImageUrls })
+    // Mirror into parsed.data so buildJobInputData records what the worker receives.
+    if (generationType !== rawGenerationType) parsed.data.generationType = generationType as typeof rawGenerationType
 
     if (!imageUrl && generationType !== "REFERENCE_2_VIDEO" && !hasMultimodalRef) {
       // Two very different situations behind one old message. A model with NO

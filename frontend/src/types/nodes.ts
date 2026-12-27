@@ -4753,6 +4753,9 @@ export type SocialPostData = {
   tags?: string[]
   privacy?: string
   tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean } // TikTok only
+  aiGenerated?: boolean  // YouTube and X; on unless false
+  madeForKids?: boolean  // YouTube only
+  categoryId?: string    // YouTube only
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
   fieldMappings: FieldMappings

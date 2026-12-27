@@ -9,7 +9,7 @@ import {
 } from "@/components/editor/config-panels/model-options"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { isDrivingAudioRun } from "@nodaro/shared/credits"
-import { countRefModalityEdges } from "@nodaro/shared/workflow"
+import { countFrameEdges, countRefModalityEdges } from "@nodaro/shared/workflow"
 import { nodeReferenceRun } from "@nodaro/render-rules"
 import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
 import { generateVideoProviderSnap, staleVideoHdrPatch } from "@/lib/generate-video-provider-snap"
@@ -88,7 +88,9 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // Pictures wired as references (a primitive): a model that renders a reference run at one length is
   // locked on that length for an account on free credits, as the config panel and the server judge it.
   const imageRefCount = useWorkflowStore((s) => countRefModalityEdges(s.edges ?? [], nodeId, "image"))
-  const referenceRun = useMemo(() => nodeReferenceRun("generate-video", data as Record<string, unknown>, imageRefCount, "image-to-video"), [data, imageRefCount])
+  // Frames wired in (a primitive): with Delivery set to Reference they are sent as reference pictures.
+  const frameCount = useWorkflowStore((s) => countFrameEdges(s.edges ?? [], nodeId))
+  const referenceRun = useMemo(() => nodeReferenceRun("generate-video", data as Record<string, unknown>, imageRefCount, "image-to-video", frameCount), [data, imageRefCount, frameCount])
   // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of each
   // lever, except the value the node holds: kept (shown as unavailable), never moved — only where the
   // run is judged on that setting (a declared edit or a voiced run is judged by its mode alone).

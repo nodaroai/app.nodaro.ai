@@ -364,8 +364,10 @@ export {
   videoReferenceRunDurationSec,
   videoRunDurationSec,
   VIDEO_REFERENCE_GENERATION_TYPE,
+  VIDEO_REFERENCE_FRAME_DELIVERY,
   videoRunReferenceInputsOf,
   videoRunSendsAsReferences,
+  videoRunDeclaresReferenceMode,
   videoReferenceRunLengthSec,
   videoReferenceRunIgnoresLoneEndFrame,
   videoDefaultDurationSec,
@@ -398,7 +400,7 @@ export type { RetiredChoiceField, RetiredModelNotice } from "../retired-model-no
 export type { VideoDynamicRange, VideoHdrResolutionProblem, VideoNamedFrameProblem } from "../model-constants.js"
 export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
-export type { VideoRunReferenceInputs } from "../model-constants.js"
+export type { VideoRunReferenceInputs, VideoRunWiring } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"
 export type { Kling3Mode } from "../model-constants.js"
 export type { VeoExtendTier, VeoExtendRequestTier } from "../model-constants.js"

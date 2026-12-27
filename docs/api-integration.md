@@ -307,7 +307,8 @@ Webhook Output, the social publishers, and the fetchers (Web Scrape, Meta Ads,
 Instagram Scrape, RSS Feed, Telegram Channel Feed, and the Video URL node). On
 those nodes an override may not touch any `*Url` field, `target` / `targets` /
 `query` / `channel` / `chatId` / `connectionId` / `credentialId` / `platform` /
-`webhook` / `endpoint` / `host` / `privacy`, or the `actor` / `mode` selectors
+`webhook` / `endpoint` / `host` / `privacy`, a post's declarations (`tiktok`,
+`aiGenerated`, `madeForKids`), or the `actor` / `mode` selectors
 that decide which destination field a fetcher reads — nested inside an object
 or a `fieldMappings` entry included, and whether the value is a new address or
 an empty one (blanking a destination makes the node read its upstream text
@@ -1373,11 +1374,13 @@ A request is sent as a reference run when, on `POST /v1/text-to-video`, it
 sends at least one reference picture; on `POST /v1/generate-video`, when it
 declares `generationType: "REFERENCE_2_VIDEO"` (its frames are then sent as
 references even with no picture), or sends at least one reference picture
-beside a start frame, or alone with no other `generationType`. The exported
+(whatever `generationType` it names), or sends a start or end frame with
+`frameDelivery: "reference"` (the frames are then its reference pictures). The exported
 readers in [`@nodaro/shared/models`](https://www.npmjs.com/package/@nodaro/shared)
 answer the same from the bundled catalog: `videoReferenceRunDurationSec(provider)`
 (the model's length), `videoRunReferenceInputsOf(body, lane)` (what a request
-body sends: its `referenceImageUrls`, `generationType` and `imageUrl`; pictures
+body sends: its `referenceImageUrls`, `generationType`, `imageUrl`,
+`endFrameUrl` and `frameDelivery`; pictures
 attached through `connectedReferences` count once they are in
 `referenceImageUrls`, where the server puts them),
 `videoReferenceRunLengthSec(provider, inputs)` (the fixed length, or
@@ -4475,7 +4478,24 @@ orchestrator already use):
   supported by the selected provider (per the caps above) — e.g. Kling 3 Omni
   with `referenceImageUrls` alone. VEO 3.1 Lite references-only runs
   are auto-normalized to `REFERENCE_2_VIDEO`, so passing `generationType` is
-  not required. Reference kinds the provider can't carry don't lift the
+  not required. A VEO 3.1 Lite request that sends `imageUrl` beside
+  `referenceImageUrls` and names no `generationType` keeps the start frame: the
+  references are sent first and the frame (and an `endFrameUrl`) after them,
+  named in the prompt as the opening (closing) frame; the model takes three
+  pictures in all, so the frames are kept and the references past that are
+  not used. With `imageUrl` and three references the third reference is not
+  used, so change a prompt that addresses the third picture: an `@image_3`
+  there now names the start frame's seat. The exception is a request that
+  names `generationType: "REFERENCE_2_VIDEO"` itself: it is sent as its
+  references alone and `imageUrl` is not used. A workflow run and the editor's
+  Run of the same wiring send what the request with no `generationType` sends,
+  unless the node's Generation Mode is set to Reference mode (see the
+  [Generate Video page](nodes/ai-video/generate-video.md#providers)). With
+  `frameDelivery: "reference"` the start frame is moved into the references
+  before the run and named the opening frame, with the same three-picture
+  limit; with no references the frames are the run's reference pictures. Either
+  way the run is a reference run (8 s), and it is counted as one before it
+  starts: the Loop Trim add-on and the free-credit length limit read the 8 s. Reference kinds the provider can't carry don't lift the
   requirement: a provider with no reference support still needs `imageUrl`,
   and e.g. audio-only references on an images-only model are rejected with a
   400 rather than silently dropped. An **end frame alone** is accepted the same
@@ -13358,7 +13378,7 @@ Connect flows are popup-based and meant for the web app; publishing is available
 | `GET` | `/v1/social/connections/:id/creator-info` | What a connected TikTok account may post right now: `{ creatorInfo: { nickname, username, avatarUrl?, privacyOptions[], commentDisabled, duetDisabled, stitchDisabled, maxVideoDurationSec? } }`. `400 cannot_post` or `400 reconnect_needed` says why it cannot post, `503 network_busy` is safe to retry, and `400 not_supported` answers for other networks. |
 | `POST` | `/v1/social/telegram/connect` | Connect Telegram by pasting a bot token (`{ botToken }`). |
 | `POST` | `/v1/social/connect/custom` | Connect a `custom_fields` network (`{ platform, fields }`) — Bluesky, Dev.to, Hashnode, Medium, WordPress, Lemmy. Field specs come from `GET /v1/social/providers` (`customFields`); the credential is validated against the network before saving. |
-| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
+| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. On Nodaro Cloud a TikTok post needs a paid plan, and a video made on the free plan (it carries a Nodaro mark) is refused with `400 publish_failed`. A YouTube or X post takes `aiGenerated` (on unless `false`; on X only with a picture or a video), and a YouTube one also `madeForKids` (off unless `true`) and `categoryId` (YouTube's number, `22` unless sent). `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
 | `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. |
 | `GET` | `/v1/social/scheduled-posts?from=&to=&status=` | List the caller's scheduled posts (calendar range). |
 | `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). |

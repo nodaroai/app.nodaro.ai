@@ -30,6 +30,9 @@ export const tiktokProvider: SocialProvider = {
     decorateAuthParams: (params, cfg) => {
       params.delete("client_id")
       params.set("client_key", cfg.clientId)
+      // Always show TikTok's consent page. By default it is skipped for a user
+      // who approved the app before, so reconnecting would show nothing.
+      params.set("disable_auto_auth", "1")
     },
     decorateTokenBody: (body, cfg) => {
       body.client_key = cfg.clientId

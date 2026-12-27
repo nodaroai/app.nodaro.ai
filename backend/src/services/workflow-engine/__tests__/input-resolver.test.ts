@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { resolveNodeInputs, getListInputForNode } from "../input-resolver.js"
+import { resolveNodeInputs, getListFanOutForNode, getListInputForNode } from "../input-resolver.js"
 import { seededFromSavedData } from "../saved-data.js"
 import type { SimpleNode, SimpleEdge, NodeExecutionState } from "../types.js"
 import { selectListItems } from "@nodaro/shared/workflow"
@@ -1440,5 +1440,23 @@ describe("resolveNodeInputs — video-to-video reference handles", () => {
         expect(result.imageUrl).toBe(real)
       }
     })
+  })
+})
+
+describe("a text that a List behind it fills, one item a run", () => {
+  const runs = (text: string, rows: readonly string[]) => {
+    const list = node("Names", "list", { columns: [{ handleId: "c", name: "Name", type: "text" }], rows: rows.map((row) => [row]) })
+    const words = node("w", "text-prompt", { text })
+    const target = node("t", "generate-image")
+    return getListFanOutForNode(target, [edge("Names", "w", "c", "in"), edge("w", "t", "text", "prompt")], {}, [list, words, target])?.items
+  }
+
+  it("is made once for each", () => {
+    expect(runs("a photo of {Names}", ["Noa", "Dan"])).toEqual(["a photo of Noa", "a photo of Dan"])
+  })
+
+  it("is refused when the rows name the List again and again, before the memory runs out", () => {
+    const again = "{Names} ".repeat(9)
+    expect(() => runs("{Names}", Array.from({ length: 200 }, () => again))).toThrow(/too long together/)
   })
 })

@@ -8,7 +8,7 @@ import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
 import { extractNodeOutputAsList } from "@/components/editor/workflow-editor/node-input-resolver"
-import { resolveIndex, resolveNodeRefs, parseNodeRef, canonicalVarName, extractReferencedLabels, NODE_REF_PATTERN, RESERVED_TEMPLATE_VARS, combineSameLabelRefs, refHandleCategory } from "@nodaro/shared/workflow"
+import { resolveIndex, resolveNodeRefs, parseNodeRef, canonicalVarName, extractReferencedLabels, nodeRefTokens, RESERVED_TEMPLATE_VARS, combineSameLabelRefs, refHandleCategory } from "@nodaro/shared/workflow"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import type { PromptSegment } from "@nodaro/prompts/prompt-builder"
 export interface NodeRefItem {
@@ -328,7 +328,7 @@ export function resolveTextRefs(
  * INVARIANT (guarded by node-refs-segments.test.ts):
  *   segments.map(s => s.text).join("") === resolveTextRefs(text, refMap)
  *
- * Built on the SAME primitives as `resolveNodeRefs` ({@link NODE_REF_PATTERN},
+ * Built on the SAME primitives as `resolveNodeRefs` ({@link nodeRefTokens},
  * {@link parseNodeRef}, {@link RESERVED_TEMPLATE_VARS}) so it can never drift
  * from the source of truth. `resolveNodeRefs` iterates to a fixed point for
  * nested refs (`{List}` → `{Animal1}` → "dog"); we mirror that by fully
@@ -350,9 +350,8 @@ export function resolveTextRefsSegments(
   // Mutable map view so nested resolution behaves identically to resolveNodeRefs
   // (which takes a ReadonlyMap and never mutates). resolveNodeRefs accepts a
   // ReadonlyMap, so this is just a typed reuse of the same instance.
-  const re = new RegExp(NODE_REF_PATTERN.source, "g")
   let last = 0
-  for (const m of text.matchAll(re)) {
+  for (const m of nodeRefTokens(text)) {
     const idx = m.index ?? 0
     const { name, fallback } = parseNodeRef(m[1])
     if (RESERVED_TEMPLATE_VARS.has(name)) {

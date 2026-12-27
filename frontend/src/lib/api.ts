@@ -10431,6 +10431,9 @@ export async function socialPublishApi(params: {
   tags?: string[]
   privacy?: string
   tiktok?: import("@/lib/tiktok-post").TiktokPostSettings
+  aiGenerated?: boolean
+  madeForKids?: boolean
+  categoryId?: string
   chatId?: string
   parseMode?: string
 }): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string }> {
@@ -10444,6 +10447,9 @@ export async function socialPublishApi(params: {
   if (params.tags && params.tags.length > 0) body.tags = params.tags
   if (params.privacy) body.privacy = params.privacy
   if (params.tiktok) body.tiktok = params.tiktok
+  if (params.aiGenerated !== undefined) body.aiGenerated = params.aiGenerated
+  if (params.madeForKids !== undefined) body.madeForKids = params.madeForKids
+  if (params.categoryId) body.categoryId = params.categoryId
   if (params.chatId) body.chatId = params.chatId
   if (params.parseMode) body.parseMode = params.parseMode
 

@@ -1,3 +1,4 @@
+import type { BillingContext } from "../../lib/billing-context.js"
 import { supabase } from "../../lib/supabase.js"
 import { markReconnectNeeded, usableAccessToken } from "./connection-token.js"
 import { decryptToken } from "./encryption.js"
@@ -5,6 +6,7 @@ import { discardPhotoCopies, fitRequestPhotos } from "./photo-fit.js"
 import type { PublishRequest } from "./platforms/index.js"
 import { getProvider } from "./providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "./providers/types.js"
+import { tiktokPlanProblem } from "./tiktok-plan.js"
 
 /**
  * The ONE publish executor — shared by the synchronous
@@ -65,6 +67,10 @@ export interface ExecutePublishInput {
    * byte limit is stored in its scratch folder (`photo-fit.ts`).
    */
   jobId: string
+  /** Who pays for this publish; absent = the user. Decides whether the plan allows a TikTok post. */
+  billingContext?: BillingContext
+  /** A scheduled post: its account was judged when it was scheduled. */
+  accountChecked?: boolean
 }
 
 /** The deadline a caller that must answer an open request set (`publishDeadlineMs`), if any. */
@@ -128,6 +134,17 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
     throw new NotConnectedError(
       `No ${input.platform} account connected. Please connect in Settings > Integrations.`,
     )
+  }
+
+  // Not for a post an earlier attempt already sent: that one is only followed.
+  if (input.platform === "tiktok" && !input.extraMetadata?.submittedPostId) {
+    const problem = await tiktokPlanProblem({
+      userId: input.userId,
+      billingContext: input.billingContext,
+      mediaUrl: input.request.mediaUrl,
+      accountChecked: input.accountChecked,
+    })
+    if (problem) throw new BadBodyError(problem)
   }
 
   // Refreshed first when it has expired (connection-token.ts).

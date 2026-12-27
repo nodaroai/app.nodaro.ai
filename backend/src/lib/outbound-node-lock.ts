@@ -113,6 +113,9 @@ export const NAMED_DESTINATION_FIELDS: ReadonlySet<string> = new Set([
   // TikTok's per-post declarations (a paid partnership, AI-generated content,
   // who may duet): the account owner makes them, never a caller for them.
   "tiktok",
+  // What a YouTube upload or an X post declares about itself: the same.
+  "aiGenerated",
+  "madeForKids",
 ])
 
 /**

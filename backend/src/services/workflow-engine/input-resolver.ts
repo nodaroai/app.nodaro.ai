@@ -23,6 +23,7 @@ import {
   extractGeneratedJsonAsList,
   splitGeneratedItems,
   resolveNodeRefs,
+  RESOLVED_AT_MOST,
   resolveIndex,
   selectListItems,
   type SelectorFields,
@@ -1417,10 +1418,14 @@ export function getListFanOutForNode(
       const sourceText = (sourceNode.data.text as string) || ""
 
       const resolvedItems: string[] = []
+      let length = 0
       for (const item of filtered) {
         const itemMap = new Map(refMap)
         itemMap.set(listLabel, item)
-        resolvedItems.push(resolveNodeRefs(sourceText, itemMap))
+        const resolved = resolveNodeRefs(sourceText, itemMap)
+        length += resolved.length
+        if (length > 10 * RESOLVED_AT_MOST) throw new Error("The texts this list makes are too long together. Use fewer rows, or a shorter text.")
+        resolvedItems.push(resolved)
       }
       // A per-item TEMPLATE, not a column: it has no holes and no siblings to
       // stay aligned with, so its rows are simply 0..n-1. It drives through the

@@ -27,15 +27,20 @@ vi.mock("../../lib/supabase.js", () => ({
 vi.mock("../../services/social/media-refs.js", () => ({
   MediaRefError: class extends Error {},
   normalizeMediaInput: (media: unknown) => media,
+  resolveMediaRefs: (refs: Array<{ r2Key: string }>) => refs.map((r) => ({ url: `https://media.test/${r.r2Key}` })),
 }))
+const planProblem = vi.fn()
+vi.mock("../../services/social/tiktok-plan.js", () => ({ tiktokPlanProblem: (...args: unknown[]) => planProblem(...args) }))
 vi.mock("../../services/social/providers/registry.js", () => ({ getProvider: () => ({}) }))
 
+import { NotPublishedError } from "../../services/social/providers/types.js"
 import { scheduledPostsRoutes } from "../scheduled-posts.js"
 
 let app: FastifyInstance
 beforeEach(async () => {
   platform = "tiktok"
   saved = undefined
+  planProblem.mockReset().mockResolvedValue(null)
   app = Fastify({ logger: false })
   app.addHook("onRequest", async (req) => { (req as { userId?: string }).userId = "u1" })
   await app.register(scheduledPostsRoutes)
@@ -67,9 +72,27 @@ describe("scheduling a TikTok post", () => {
     expect(saved?.payload).toEqual({ tiktok: { privacy: "friends" } })
   })
 
+  it("refuses a plan or a video TikTok does not allow", async () => {
+    planProblem.mockResolvedValue("needs a paid plan")
+    const res = await create({ tiktok: { privacy: "friends" } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toBe("needs a paid plan")
+    expect(planProblem).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", mediaUrl: "https://media.test/videos/a.mp4" }),
+    )
+    expect(saved).toBeUndefined()
+  })
+
+  it("saves nothing and asks to try again when the plan cannot be read", async () => {
+    planProblem.mockRejectedValue(new NotPublishedError("try again"))
+    expect((await create({ tiktok: { privacy: "friends" } })).statusCode).toBe(503)
+    expect(saved).toBeUndefined()
+  })
+
   it("asks nothing of another network", async () => {
     platform = "youtube"
     expect((await create({ privacy: "public" })).statusCode).toBe(201)
+    expect(planProblem).not.toHaveBeenCalled()
   })
 
   it("keeps a saved disclosure when an edit changes one choice", async () => {
@@ -80,5 +103,19 @@ describe("scheduling a TikTok post", () => {
   it("refuses an edit that contradicts a saved choice", async () => {
     expect((await patch({ privacy: "private" })).statusCode).toBe(400)
     expect(saved).toBeUndefined()
+  })
+})
+
+describe("scheduling a YouTube or an X post", () => {
+  it("saves what the person said about the video", async () => {
+    platform = "youtube"
+    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    expect((await create({ action: "upload-video", ...said })).statusCode).toBe(201)
+    expect(saved?.payload).toEqual(said)
+  })
+
+  it("refuses a category YouTube does not have, now and not when the post is due", async () => {
+    platform = "youtube"
+    expect((await create({ action: "upload-video", categoryId: "999" })).statusCode).toBe(400)
   })
 })

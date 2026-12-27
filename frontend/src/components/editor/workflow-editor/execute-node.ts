@@ -67,6 +67,8 @@ import {
   supportsExtendRender,
   isMinimaxH3Provider,
   isVeoProvider,
+  videoRunDeclaresReferenceMode,
+  VIDEO_REFERENCE_GENERATION_TYPE,
   isGeminiOmniProvider,
   resolveVideoProviderForMode,
   resolveVideoModeForInputs,
@@ -297,7 +299,7 @@ import {
   classifyRefToken,
   canonicalVarName,
   parseNodeRef,
-  NODE_REF_PATTERN
+  replaceNodeRefTokens
 } from "@nodaro/shared/workflow";
 import {
   clampContentIdeasCount,
@@ -1327,8 +1329,8 @@ function finalizeRefTokens(
   assertNoUnresolvedRefs(text, refMap, nodes, nodeLabel);
   const resolvable = new Set(refMap.keys());
   let dropped = false;
-  const out = text.replace(NODE_REF_PATTERN, (match, raw: string) => {
-    const { name, fallback } = parseNodeRef(typeof raw === "string" ? raw : "");
+  const out = replaceNodeRefTokens(text, (match, raw) => {
+    const { name, fallback } = parseNodeRef(raw);
     // Only genuinely-unresolved NODE refs are touched: `skip` (the reference /
     // recast grammars), `reserved` (applyTemplate's vars) and `wired` (already
     // substituted upstream) all pass through untouched.
@@ -2962,6 +2964,9 @@ function executeNodeCore(
     const i2vMention = resolveI2vMentions(prompt);
     prompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D);
     let i2vMergedRefs: string[] | undefined = referenceImageUrls?.length ? [...referenceImageUrls] : undefined;
+    // The start frame the person wired, read before a mentioned picture may
+    // fill an empty start slot below: that picture is not a frame they gave.
+    const i2vWiredStartFrame = !!startFrameUrl;
     // A keyframes model's Image References are its in-between FRAMES: a wired
     // asset's image must not join them. A `character-subjects` model (Kling 4.0)
     // has no frame for a character to fill — its image stays a reference seat
@@ -2990,12 +2995,21 @@ function executeNodeCore(
     // Run this check AFTER mention resolution — a `@kira:1:smile dancing` prompt with a
     // wired Character but no `startFrameUrl` source must let the resolved mention URL
     // fill the slot (matches backend's i2v handling in payload-builder.ts).
-    // A VEO run uses its REFERENCE_2_VIDEO endpoint when the user explicitly
-    // picked reference mode OR when reference images are wired — either way VEO
-    // takes refs (and no start frame). Without the refs-present arm, attaching
-    // references to a VEO i2v node without flipping veoMode silently dropped
-    // them. Mirrored on the orchestrator path in payload-builder.ts.
+    // A VEO run needs no start frame when the node is set to reference mode or
+    // reference images are wired: VEO then runs from them.
     const isVeoRefMode = isVeoProvider(nodeProvider ?? "") && (i2vData.veoMode === "reference" || (i2vMergedRefs?.length ?? 0) > 0)
+    // Whether the request DECLARES reference mode is the rule the server's
+    // builders take (`videoRunDeclaresReferenceMode`, payload-builder.ts and the
+    // route): the node's own reference mode, or references with no wired start
+    // frame.
+    // A start frame beside references declares nothing, so the server seats
+    // the references first and the frame after them, named in the prompt as the
+    // opening frame (decided 2026-12-27); declared, the frame would be left out.
+    const declaresVeoReferenceMode = isVeoProvider(nodeProvider ?? "") && videoRunDeclaresReferenceMode({
+      hasStartFrame: i2vWiredStartFrame,
+      referenceImageCount: i2vMergedRefs?.length ?? 0,
+      asksForReferenceMode: i2vData.veoMode === "reference",
+    })
     // Seedance 2 (unified inputs): the backend resolver picks the mode from
     // whatever is connected; a prompt-only run is a valid t2v fallback, so never
     // hard-fail on a missing start frame.
@@ -3122,7 +3136,7 @@ function executeNodeCore(
       i2vData.seed,
       i2vData.cameraFixed,
       i2vSent.images?.length ? i2vSent.images : undefined,
-      isVeoRefMode ? "REFERENCE_2_VIDEO" : undefined,
+      declaresVeoReferenceMode ? VIDEO_REFERENCE_GENERATION_TYPE : undefined,
       {
         referenceVideoUrls: i2vSent.videos?.length ? i2vSent.videos : undefined,
         // The rail-caption seat the route reads — the SAME field an API caller
@@ -11063,6 +11077,9 @@ function executeNodeCore(
         tags: d.tags,
         privacy: d.privacy,
         tiktok: isTiktokPost(runType, d.platform) ? d.tiktok : undefined,
+        aiGenerated: d.aiGenerated,
+        madeForKids: d.madeForKids,
+        categoryId: d.categoryId,
         chatId: d.chatId,
       }).then(
         (result) => {

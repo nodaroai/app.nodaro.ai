@@ -16,6 +16,12 @@ export interface PublishRequest {
   privacy?: string
   /** TikTok only: the choices its rules ask a person to make for each post. */
   tiktok?: TiktokSettings
+  /** YouTube and X: say that the media was made with AI. On unless `false`, as on TikTok. */
+  aiGenerated?: boolean
+  /** YouTube only: the video is directed at children. */
+  madeForKids?: boolean
+  /** YouTube only: the video's category. */
+  categoryId?: string
 }
 
 export interface PublishResult {

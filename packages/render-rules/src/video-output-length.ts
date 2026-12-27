@@ -35,7 +35,7 @@ import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { canonicalVideoProvider, videoToVideoProviderOf, isGrokExtendProvider, isPixverseExtendProvider, isSeedanceVideoEditProvider, pricedOutputDurationSec, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE } from "@nodaro/shared/models"
 import { PRO3D_RENDER_LIMITS } from "@nodaro/shared/scene3d"
 import { maskCompositeLeadHandle } from "@nodaro/shared/media"
-import { referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { referenceModalityForHandle, FRAME_TARGET_HANDLES } from "@nodaro/shared/workflow"
 import {
   GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC,
   generatedVideoRenderedSec,
@@ -291,11 +291,13 @@ function generatedLength(node: OutputLengthNode, inputs: readonly OutputWireInpu
   const open = ctx?.openFields
   // The pictures wired as references, known to both readings: a model that renders a reference run at one length renders it.
   const referenceImageCount = inputs.filter((i) => referenceModalityForHandle(i.handle) === "image").length
+  // The frames wired in: with Delivery set to Reference they are sent as reference pictures.
+  const frameCount = inputs.filter((i) => FRAME_TARGET_HANDLES.has(i.handle ?? "")).length
   const sec = generatedVideoRenderedSec(
     node,
     ctx?.measured
-      ? { runDefaultDuration: true, referenceClipSecs: clips, openDuration: open?.has("duration"), openProvider: open?.has("provider"), referenceImageCount }
-      : { referenceImageCount },
+      ? { runDefaultDuration: true, referenceClipSecs: clips, openDuration: open?.has("duration"), openProvider: open?.has("provider"), referenceImageCount, frameCount }
+      : { referenceImageCount, frameCount },
   )
   return sec === undefined ? "unknown" : fixed(sec)
 }

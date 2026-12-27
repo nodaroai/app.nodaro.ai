@@ -3584,7 +3584,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     }))
   }, [sources])
   // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
-  const referenceRun = nodeReferenceRun("generate-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video")
+  const referenceRun = nodeReferenceRun("generate-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video", sources.filter((s) => FRAME_TARGET_HANDLES.has(s.targetHandle ?? "")).length)
 
   // Sources wired specifically into the `imageReferences` handle. Pre-filtered
   // here so `<ConnectedMediaList>` only sees (and reorders) the reference-image

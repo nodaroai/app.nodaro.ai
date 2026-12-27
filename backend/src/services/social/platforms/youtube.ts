@@ -12,7 +12,8 @@ const PART_BYTES = 8 * 1024 * 1024
 const MORE_EXPECTED = 308
 const TITLE_MAX = 100
 const DESCRIPTION_MAX_BYTES = 5000
-const SHORTS_PREFIX = "#Shorts "
+/** People & Blogs, the category YouTube itself falls back to. */
+const DEFAULT_CATEGORY = "22"
 
 /** YouTube refuses the whole upload when a title or a description holds an angle bracket. */
 function withoutAngleBrackets(text: string): string {
@@ -34,9 +35,7 @@ function cutBytes(text: string, max: number): string {
 }
 
 export function youtubeTitle(request: PublishRequest): string {
-  const text = withoutAngleBrackets(request.title || request.caption || "").trim() || "Untitled"
-  const prefix = request.action === "upload-short" ? SHORTS_PREFIX : ""
-  return prefix + cut(text, TITLE_MAX - prefix.length)
+  return cut(withoutAngleBrackets(request.title || request.caption || "").trim() || "Untitled", TITLE_MAX)
 }
 
 /** How many bytes YouTube says it holds: "bytes=0-N", or no header when it holds none. */
@@ -86,11 +85,12 @@ export const youtubePublisher: PlatformPublisher = {
           title: youtubeTitle(request),
           description: cutBytes(withoutAngleBrackets(request.description || request.caption || ""), DESCRIPTION_MAX_BYTES),
           tags: request.tags ?? [],
-          categoryId: "22", // People & Blogs
+          categoryId: request.categoryId ?? DEFAULT_CATEGORY,
         },
         status: {
           privacyStatus: request.privacy || "private",
-          selfDeclaredMadeForKids: false,
+          selfDeclaredMadeForKids: request.madeForKids === true,
+          containsSyntheticMedia: request.aiGenerated !== false,
         },
       }),
     })

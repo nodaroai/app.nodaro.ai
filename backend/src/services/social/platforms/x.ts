@@ -114,7 +114,7 @@ export const xPublisher: PlatformPublisher = {
       headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(text ? { text } : {}),
-        ...(mediaId ? { media: { media_ids: [mediaId] } } : {}),
+        ...(mediaId ? { media: { media_ids: [mediaId] }, made_with_ai: request.aiGenerated !== false } : {}),
       }),
     })
     // Created: an unreadable answer must not look like a post that failed.

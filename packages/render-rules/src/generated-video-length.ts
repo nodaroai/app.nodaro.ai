@@ -50,6 +50,7 @@ import {
   refVideoRunRendersRequestedLength,
   videoReferenceRunLengthSec,
   VIDEO_REFERENCE_GENERATION_TYPE,
+  VIDEO_REFERENCE_FRAME_DELIVERY,
   type VideoRunReferenceInputs,
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   type TailExtendProvider,
@@ -114,27 +115,44 @@ export interface GeneratedVideoLengthOptions {
    * the wires are not known, and the node is read on its settings alone.
    */
   readonly referenceImageCount?: number
+  /**
+   * How many start and end frames are wired into it. With one, a node whose
+   * Delivery is set to Reference sends its frames as reference pictures, so
+   * the same one-length rule applies. Absent: the wires are not known.
+   */
+  readonly frameCount?: number
 }
 
 /**
  * What a generation node sends as references, as its workflow run decides it
  * (backend payload-builder.ts, the three video cases): the pictures wired into
  * its reference-image handles, the references kept on the node itself
- * (`extraRefs`), and, on an Image to Video node, its own reference mode
- * (`veoMode: "reference"`: its frames are then sent as references). Generate
- * Video and Text to Video have no such mode: only their pictures count.
+ * (`extraRefs`), on an Image to Video node its own reference mode
+ * (`veoMode: "reference"`: its frames are then sent as references), and its
+ * Delivery setting (`frameDelivery: "reference"`: a wired frame is moved into
+ * the reference pictures before the run). Generate Video and Text to Video
+ * have no reference mode of their own: only their pictures and frames count.
+ *
+ * `wiredFrames` is how many start and end frames are wired into the node, for
+ * the Delivery setting: an Image to Video node always runs from a frame (or
+ * from pictures, which count anyway); a Generate Video node only with one
+ * wired; `undefined` (the wires are not known) reads none.
  */
 export function nodeReferenceRun(
   type: string,
   data: Readonly<Record<string, unknown>>,
   wiredReferenceImages: number,
   lane: "image-to-video" | "text-to-video",
+  wiredFrames?: number,
 ): VideoRunReferenceInputs {
   const kept = Array.isArray(data.extraRefs) ? data.extraRefs.length : 0
+  const deliversFrame = lane === "image-to-video" && data.frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY
+    && (type === "image-to-video" || (wiredFrames ?? 0) > 0)
   return {
     lane,
     referenceImageCount: wiredReferenceImages + kept,
     ...(type === "image-to-video" && data.veoMode === "reference" ? { generationType: VIDEO_REFERENCE_GENERATION_TYPE } : {}),
+    ...(deliversFrame ? { hasStartFrame: true, frameDelivery: VIDEO_REFERENCE_FRAME_DELIVERY } : {}),
   }
 }
 
@@ -176,7 +194,7 @@ export function generatedVideoRenderedSec(
       : named
   if (providers.length === 0) return undefined
   // A reference run on a model that renders it at one length: that length, whatever is set or left open.
-  const referenceRun = nodeReferenceRun(type, data, options.referenceImageCount ?? 0, type === "text-to-video" ? "text-to-video" : "image-to-video")
+  const referenceRun = nodeReferenceRun(type, data, options.referenceImageCount ?? 0, type === "text-to-video" ? "text-to-video" : "image-to-video", options.frameCount)
   const clips = options.referenceClipSecs ?? []
   /** One provider's clip, with the reference clips `wired` (their lengths; `undefined` where not known): its task type as the run resolves it. */
   const lengthOf = (p: string, wired: ReadonlyArray<number | undefined>): number | undefined => {

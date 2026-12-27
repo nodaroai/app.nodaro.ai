@@ -1,12 +1,14 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
+import { requestBillingContext } from "../lib/billing-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { sendNotFound } from "../lib/scoped-delete.js"
 import { supabase } from "../lib/supabase.js"
 import { markReconnectNeeded, usableAccessToken, type TokenBearingConnection } from "../services/social/connection-token.js"
 import { getProvider } from "../services/social/providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../services/social/providers/types.js"
+import { tiktokPlanProblem } from "../services/social/tiktok-plan.js"
 
 const paramsSchema = z.object({ id: z.string().uuid() })
 
@@ -43,6 +45,17 @@ export async function socialCreatorInfoRoutes(app: FastifyInstance) {
     }
 
     try {
+      const planProblem = connection.platform === "tiktok"
+        // A read is not stamped with its payer, so it is resolved here: a
+        // member of a paying workspace is not judged by the personal plan.
+        ? await tiktokPlanProblem({
+            userId,
+            billingContext: await requestBillingContext({
+              userId, workspaceId: req.workspaceId, isAppRun: false, internal: req.authKind === "internal",
+            }),
+          })
+        : null
+      if (planProblem) throw new BadBodyError(planProblem)
       const accessToken = await usableAccessToken(connection, provider)
       return { creatorInfo: await provider.creatorInfo(accessToken) }
     } catch (err) {

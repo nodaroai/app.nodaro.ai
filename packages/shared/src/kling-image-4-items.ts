@@ -11,7 +11,7 @@ import {
   GPT_IMAGE_2_6_MOODBOARD_MAX_IMAGES,
 } from "./gpt-image-2-6.js"
 import { KLING_IMAGE_4_SUBJECT_MAX_VIEWS, KLING_IMAGE_4_SUBJECT_MIN_VIEWS, isKlingImage4I2i } from "./kling-image-4.js"
-import { referenceModalityForHandle } from "./node-refs.js"
+import { nodeRefTokens, referenceModalityForHandle } from "./node-refs.js"
 import { wiredCharacterNamesOf, wiredCharacterSlug } from "./wired-character-names.js"
 import { resolveEffectiveSourceType } from "./entity-image-handle.js"
 import { entityImageUrl } from "./entity-image-url.js"
@@ -62,7 +62,7 @@ function knownPrompt(data: Record<string, unknown>, nodeId: string, edges: reado
   if (typeof data.prompt !== "string") return undefined
   // The text the run reads: the prompt with its pre and post text.
   const text = [data.promptPrefix, data.prompt, data.promptSuffix].filter((t): t is string => typeof t === "string").join("\n")
-  if (/\{[^}]+\}/.test(text)) return undefined
+  if (!nodeRefTokens(text).next().done) return undefined
   // A prompt wired in, or settings that may set it (field mappings), is read only at run time.
   const wired = edges.some((e) => e.target === nodeId && (e.targetHandle === "prompt" || e.targetHandle === "text" || e.targetHandle === "settings"))
   return wired ? undefined : text

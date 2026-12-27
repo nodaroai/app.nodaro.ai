@@ -100,6 +100,21 @@ describe("POST /v1/social/publish settles its credit hold", () => {
   })
 })
 
+describe("POST /v1/social/publish hands on what the person declared", () => {
+  it("for a YouTube upload", async () => {
+    executePublish.mockResolvedValue({ platformPostId: "p1", platformPostUrl: "https://youtu.be/p1" })
+    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+
+    await app.inject({
+      method: "POST",
+      url: "/v1/social/publish",
+      payload: { platform: "youtube", action: "upload-video", mediaUrl: "https://media.example.com/a.mp4", ...said },
+    })
+
+    expect(executePublish).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining(said) }))
+  })
+})
+
 describe("POST /v1/social/publish names its job to the executor", () => {
   it("passes the job's id, so a resized photo is stored in that job's scratch folder", async () => {
     executePublish.mockResolvedValue({ platformPostId: "p1", platformPostUrl: "https://t.me/p1" })

@@ -3,8 +3,11 @@ import { z } from "zod"
 import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
 import { supabase } from "../lib/supabase.js"
 import { MEDIA_REQUIRED_ACTIONS, VALID_ACTIONS } from "../services/social/actions.js"
-import { MediaRefError, normalizeMediaInput } from "../services/social/media-refs.js"
+import { MediaRefError, normalizeMediaInput, resolveMediaRefs } from "../services/social/media-refs.js"
 import { getProvider } from "../services/social/providers/registry.js"
+import { NotPublishedError } from "../services/social/providers/types.js"
+import { tiktokPlanProblem } from "../services/social/tiktok-plan.js"
+import { postSettingsFields } from "../services/social/post-settings.js"
 import { tiktokChoiceProblem, tiktokSettingsSchema, type TiktokSettings } from "../services/social/tiktok-settings.js"
 
 const SOCIAL_NO_OAUTH_MSG = "Social account management is not available to OAuth apps."
@@ -22,6 +25,7 @@ const payloadFields = {
   tags: z.array(z.string()).optional(),
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
   tiktok: tiktokSettingsSchema.optional(),
+  ...postSettingsFields,
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 }
@@ -43,7 +47,7 @@ const patchSchema = z.object({
 
 function buildPayload(data: Record<string, unknown>): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
-  for (const key of ["caption", "title", "description", "tags", "privacy", "tiktok", "chatId", "parseMode"]) {
+  for (const key of ["caption", "title", "description", "tags", "privacy", "tiktok", ...Object.keys(postSettingsFields), "chatId", "parseMode"]) {
     if (data[key] !== undefined) payload[key] = data[key]
   }
   return payload
@@ -103,6 +107,20 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: { code: "validation_error", message: err.message } })
       }
       throw err
+    }
+
+    if (connection.platform === "tiktok") {
+      try {
+        const problem = await tiktokPlanProblem({
+          userId,
+          billingContext: req.billingContext,
+          mediaUrl: resolveMediaRefs(mediaRefs)[0]?.url,
+        })
+        if (problem) return reply.status(400).send({ error: { code: "publish_failed", message: problem } })
+      } catch (err) {
+        if (!(err instanceof NotPublishedError)) throw err
+        return reply.status(503).send({ error: { code: "publish_retryable", message: err.message } })
+      }
     }
 
     const { data: row, error } = await supabase
