@@ -9,6 +9,7 @@ import {
   unresolvedRefTokens,
   REFERENCE_HANDLE_MAP,
   referenceModalityForHandle,
+  videoFrameWired,
 } from "../node-refs.js"
 
 // ---------------------------------------------------------------------------
@@ -228,5 +229,23 @@ describe("referenceModalityForHandle", () => {
   it("returns null for null / undefined", () => {
     expect(referenceModalityForHandle(null)).toBeNull()
     expect(referenceModalityForHandle(undefined)).toBeNull()
+  })
+})
+
+describe("videoFrameWired", () => {
+  const into = (targetHandle: string | null, target = "video") => [{ target, targetHandle }]
+
+  it.each(["startFrame", "endFrame", "image"])("counts a wire into %s", (handle) => {
+    expect(videoFrameWired(into(handle), "video")).toBe(true)
+  })
+
+  it("counts nothing else: no wire, no edges given, a prompt or a reference, another node's frame", () => {
+    expect(videoFrameWired([], "video")).toBe(false)
+    expect(videoFrameWired(undefined, "video")).toBe(false)
+    for (const handle of ["prompt", "imageReferences", "references", null]) {
+      expect(videoFrameWired(into(handle), "video"), String(handle)).toBe(false)
+    }
+    expect(videoFrameWired(into("startFrame", "other"), "video")).toBe(false)
+    expect(videoFrameWired(into("startFrame"), undefined)).toBe(false)
   })
 })

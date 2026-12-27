@@ -1584,7 +1584,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.285,  // (6s, 1080p)
     imageParam: "image_url",  // single URL (NOT array!)
     extraParams: { prompt_optimizer: false },
-    allowedDurations: [5],  // Hailuo produces ~5 second videos
+    allowedDurations: [5],  // the length its request names; the clip it renders is 6 s
     supportsEndFrame: true,
     endFrameParam: "end_image_url",  // Optional end frame parameter
   },
@@ -1926,8 +1926,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "hailuo-2.3-pro": {
     model: "hailuo/2-3-image-to-video-pro",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 80,
-    cost: 0.40,  // (10s actual from audit)
+    credits: 45,
+    cost: 0.225,  // (6s, 768p default)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "768P" },
     allowedDurations: [6, 10],
@@ -2359,7 +2359,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 57,
     cost: 0.285,  // (6s, 1080p)
     extraParams: { prompt_optimizer: false },
-    allowedDurations: [5],  // Hailuo produces ~5 second videos
+    allowedDurations: [5],  // the length its request names; the clip it renders is 6 s
   },
 
   // VEO 3.1 Lite T2V - Uses SPECIAL API endpoint: /api/v1/veo/generate

@@ -1,7 +1,5 @@
 import { pricedOutputDurationSec, seedanceV1RenderResolution, type SeedanceV1Provider, type SeedanceV1Resolution } from "@nodaro/shared/models"
 
-import { kieCreditsUsd } from "./billed-cost.js"
-
 /**
  * What KIE bills per second of a Seedance v1 render, in KIE credits, by
  * resolution, the same from text and from an image (kie.ai/bytedance/seedance-v1,
@@ -36,9 +34,4 @@ export function seedanceV1KieCredits(provider: SeedanceV1Provider, levers: { dur
   const rate = KIE_CREDITS_PER_SEC[provider][levers.resolution as SeedanceV1Resolution]
   if (rate === undefined) throw new Error(`${provider} has no listed rate at ${String(levers.resolution)}`)
   return rate * Number(levers.duration)
-}
-
-/** The USD listed for that request: what the job records as its provider cost when the task's own record states no bill. */
-export function seedanceV1CostUsd(provider: SeedanceV1Provider, levers: { duration?: unknown; resolution?: unknown }): number {
-  return kieCreditsUsd(seedanceV1KieCredits(provider, levers))
 }

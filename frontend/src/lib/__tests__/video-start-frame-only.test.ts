@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { videoStartFrameOnlyMessage, videoStartFrameOnlyProblem } from "@nodaro/shared/models"
-import { nodeStartFrameOnlyProblem, offersVideoResolution, startFrameOnlyText, wiredVideoFrame, wiredVideoFrames } from "../video-start-frame-only"
+import { nodeStartFrameOnlyProblem, offersVideoResolution, startFrameOnlyText, wiredVideoFrames } from "../video-start-frame-only"
 import { estimateRunCreditLines } from "@/components/editor/workflow-editor/estimate-run-credits"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -12,16 +12,6 @@ describe("wiredVideoFrames", () => {
     const edges = [edge("startFrame"), edge("endFrame", 1), edge("imageReferences", 2), edge("references", 3), { ...edge("endFrame", 4), target: "other" }]
     expect(wiredVideoFrames("v", edges)).toEqual({ hasEndFrame: true, inBetweenFrameCount: 2 })
     expect(wiredVideoFrames("v", [edge("startFrame"), edge("assets", 1)])).toEqual({ hasEndFrame: false, inBetweenFrameCount: 0 })
-  })
-})
-
-describe("wiredVideoFrame", () => {
-  it("is true for a start or an end frame wired into that node, and for nothing else", () => {
-    expect(wiredVideoFrame("v", [edge("startFrame")])).toBe(true)
-    expect(wiredVideoFrame("v", [edge("endFrame")])).toBe(true)
-    expect(wiredVideoFrame("v", [edge("imageReferences"), edge("prompt", 1), { target: "v" }])).toBe(false)
-    expect(wiredVideoFrame("v", [{ ...edge("startFrame"), target: "other" }])).toBe(false)
-    expect(wiredVideoFrame("v", [])).toBe(false)
   })
 })
 

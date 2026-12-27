@@ -190,6 +190,18 @@ export function countFrameEdges(edges: ReadonlyArray<RefModalityEdge>, nodeId: s
 }
 
 /**
+ * Whether a start or end frame is wired into a Generate Video node: a wire into
+ * one of its frame inputs, or into `image`, the start frame's older id, which a
+ * run still reads as one. With none it runs from text (a lone end frame is sent
+ * as the start frame, so it counts). Only a wire counts: a source named in the
+ * node's older `selectedStartFrameNodeId` field reaches some runs and not
+ * others. No edges given = no frame known.
+ */
+export function videoFrameWired(edges: ReadonlyArray<RefModalityEdge> | undefined, nodeId: string | undefined): boolean {
+  return (edges ?? []).some((e) => e.target === nodeId && (FRAME_TARGET_HANDLES.has(e.targetHandle ?? "") || e.targetHandle === "image"))
+}
+
+/**
  * Minimal structural edge shape {@link countRefModalityEdges} reads — only the
  * two fields the count needs. Both the FE `WorkflowEdge` (xyflow `Edge`, whose
  * `target` is a non-null string) and the BE `SimpleEdge` satisfy it.

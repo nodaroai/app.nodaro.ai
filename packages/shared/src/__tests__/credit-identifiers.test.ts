@@ -5,6 +5,7 @@ import {
   buildVideoCreditModelIdentifier,
   buildMotionCreditModelIdentifier,
   motionTransferResolution,
+  pricedVideoSelection,
   videoGenerationCreditId,
 } from "../credit-identifiers.js"
 import { generateVideoQuoteNodeType, SEEDANCE_V1_PROVIDERS, seedanceV1RenderResolution, VIDEO_VARIABLE_PRICING } from "../model-constants.js"
@@ -615,6 +616,48 @@ describe("buildVideoCreditModelIdentifier", () => {
 
     it("hailuo-standard 10s", () => {
       expect(buildVideoCreditModelIdentifier("hailuo-standard", 10)).toBe("hailuo-standard:10s")
+    })
+
+    it.each([
+      // provider, resolution, duration, mode, id
+      ["hailuo-2.3", "768P", 6, "image-to-video", "hailuo-2.3:6s"],
+      ["hailuo-2.3", "768P", 10, "image-to-video", "hailuo-2.3:10s"],
+      ["hailuo-2.3", "1080P", 6, "image-to-video", "hailuo-2.3:6s:1080p"],
+      ["hailuo-2.3", "1080P", 10, "image-to-video", "hailuo-2.3:6s:1080p"], // 1080P renders 6s only
+      ["hailuo-2.3-pro", "768P", 6, "image-to-video", "hailuo-2.3-pro:6s"],
+      ["hailuo-2.3-pro", "768P", 10, "image-to-video", "hailuo-2.3-pro:10s"],
+      ["hailuo-2.3-pro", "1080p", 6, "image-to-video", "hailuo-2.3-pro:6s:1080p"],
+      ["hailuo-standard", "512P", 6, "image-to-video", "hailuo-standard:6s:512p"],
+      ["hailuo-standard", "512P", 10, "image-to-video", "hailuo-standard:10s:512p"],
+      ["hailuo-standard", "768P", 6, "image-to-video", "hailuo-standard:6s"],
+      ["hailuo-standard", "768P", 10, "image-to-video", "hailuo-standard:10s"],
+      ["hailuo-standard", "512P", 6, "text-to-video", "hailuo-standard:6s"], // text renders 768P
+      ["hailuo-standard", "512P", 10, "text-to-video", "hailuo-standard:10s"],
+    ] as const)("%s %s %ss (%s) is priced at the clip it renders", (provider, resolution, duration, mode, id) => {
+      expect(buildVideoCreditModelIdentifier(provider, duration, undefined, mode, undefined, resolution)).toBe(id)
+    })
+
+    it.each(["hailuo-2.3", "hailuo-2.3-pro", "hailuo-standard"])("%s with no resolution, no length or neither is the 768P, 6s render", (provider) => {
+      expect(buildVideoCreditModelIdentifier(provider)).toBe(`${provider}:6s`)
+      expect(buildVideoCreditModelIdentifier(provider, 10)).toBe(`${provider}:10s`)
+      expect(buildVideoCreditModelIdentifier(provider, undefined, undefined, undefined, undefined, "4k")).toBe(`${provider}:6s`)
+      expect(videoGenerationCreditId({ provider })).toBe(`${provider}:6s`)
+      expect(pricedVideoSelection({ provider })).toMatchObject({ resolution: "768P", duration: 6 })
+    })
+
+    it("a 1080P run asked for 10s sends and is told 6s", () => {
+      const priced = pricedVideoSelection({ provider: "hailuo-2.3", resolution: "1080P", duration: 10 })
+      expect(priced.duration).toBe(6)
+      expect(priced.adjustments).toEqual([expect.objectContaining({ field: "duration", from: 10, to: 6 })])
+    })
+
+    it("a Generate Video node with no frame wired is quoted at the 768P it renders from text", () => {
+      const quoted = (frameWired: boolean | undefined) => videoGenerationCreditId({
+        provider: "hailuo-standard", resolution: "512P", duration: 6, nodeType: generateVideoQuoteNodeType("hailuo-standard", frameWired),
+      })
+      expect(quoted(false)).toBe("hailuo-standard:6s")
+      expect(quoted(undefined)).toBe("hailuo-standard:6s")
+      expect(quoted(true)).toBe("hailuo-standard:6s:512p")
     })
 
     it("wan-i2v 15s", () => {

@@ -34,14 +34,6 @@ export function wiredVideoFrames(
   return { hasEndFrame, inBetweenFrameCount }
 }
 
-/** Whether a start or end frame is wired into node `nodeId`: its run then goes from an image, else from text. */
-export function wiredVideoFrame(
-  nodeId: string,
-  edges: ReadonlyArray<{ readonly target: string; readonly targetHandle?: string | null }>,
-): boolean {
-  return edges.some((e) => e.target === nodeId && e.targetHandle != null && FRAME_TARGET_HANDLES.has(e.targetHandle))
-}
-
 /**
  * Whether node `nodeId`'s run sends a picture (`videoRunSendsPicture`), read
  * off the edges: a start or end frame, or a reference image, is wired.

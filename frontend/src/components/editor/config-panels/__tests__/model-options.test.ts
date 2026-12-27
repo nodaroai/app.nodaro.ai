@@ -123,8 +123,8 @@ describe("KLING3_DURATIONS", () => {
 })
 
 describe("KIE_VIDEO_DURATIONS", () => {
-  it("minimax supports only 5s", () => {
-    expect(KIE_VIDEO_DURATIONS["minimax"]).toEqual([5])
+  it("minimax supports only 6s, the length it renders", () => {
+    expect(KIE_VIDEO_DURATIONS["minimax"]).toEqual([6])
   })
 
   it("veo3_lite supports 4/6/8s", () => {

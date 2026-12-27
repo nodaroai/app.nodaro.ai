@@ -38,6 +38,8 @@ import {
   kling3PricedResolution,
   isSeedanceV1Provider,
   seedanceV1RenderResolution,
+  isHailuoSizedProvider,
+  hailuoRender,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
   isMuseVideo2Provider,
@@ -717,6 +719,15 @@ export function buildVideoCreditModelIdentifier(
     return effectiveProvider
   }
 
+  // Hailuo 2.3, 2.3 Pro and 02 Standard: priced per clip at the length and
+  // resolution the runner sends (one function, hailuoRender). `:6s` / `:10s`
+  // alone is 768P, the default; another size is named (`hailuo-2.3:6s:1080p`).
+  if (isHailuoSizedProvider(effectiveProvider)) {
+    const clip = hailuoRender(effectiveProvider, { resolution, duration, textOnly: nodeType === "text-to-video" })
+    const size = clip.resolution === "768P" ? "" : `:${clip.resolution.toLowerCase()}`
+    return `${effectiveProvider}:${clip.durationSec}s${size}`
+  }
+
   // A named-provider request with NO duration renders the model's own default
   // (kie/models.ts extraParams), so price that default — not the global 5s —
   // for providers whose per-second tiers wouldn't snap 5 up to it
@@ -880,6 +891,7 @@ export function videoGenerationCreditId(args: {
   sound?: boolean
   /** The request's `generateAudio`, read after `sound` where the model reads it (`videoAudioIntent`). */
   generateAudio?: boolean
+  /** The way of running; a Generate Video node's comes from its wiring ({@link generateVideoQuoteNodeType}). */
   nodeType?: "image-to-video" | "text-to-video"
   mode?: string
   resolution?: string

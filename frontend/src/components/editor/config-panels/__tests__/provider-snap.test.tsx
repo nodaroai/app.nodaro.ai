@@ -812,13 +812,13 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
   // buildVideoCreditModelIdentifier (overcharge) and into the provider API
   // (provider rejection or silent fallback).
   it("snaps duration when invalid for new provider", () => {
-    // kling supports [5, 10]; minimax supports [5] only. Stale duration=10 on
-    // minimax is invalid — must be snapped to 5.
+    // kling supports [5, 10]; minimax supports [6] only. Stale duration=10 on
+    // minimax is invalid — must be snapped to 6.
     const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax", duration: 10 })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     const merged: Record<string, unknown> = mergedUpdates(onUpdate)
-    expect(merged.duration).toBe(5)
+    expect(merged.duration).toBe(6)
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
@@ -1215,7 +1215,7 @@ describe("TextToVideoConfig — provider-snap useEffect", () => {
     const data = baseTextToVideoData({ provider: "minimax", duration: 10 })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     const merged: Record<string, unknown> = mergedUpdates(onUpdate)
-    expect(merged.duration).toBe(5)
+    expect(merged.duration).toBe(6)
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
@@ -1360,13 +1360,13 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
 // =============================================================================
 
 describe("GenerateVideoConfig — provider-snap useEffect", () => {
-  it("snaps duration when invalid for current provider (minimax → 5)", () => {
-    // minimax supports [5] only — stale duration=10 must snap to 5.
+  it("snaps duration when invalid for current provider (minimax → 6)", () => {
+    // minimax supports [6] only — stale duration=10 must snap to 6.
     const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "minimax", duration: 10 })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     const merged: Record<string, unknown> = mergedUpdates(onUpdate)
-    expect(merged.duration).toBe(5)
+    expect(merged.duration).toBe(6)
   })
 
   it("snaps invalid resolution to first valid for the current provider (veo3_lite 480p → 720p)", () => {

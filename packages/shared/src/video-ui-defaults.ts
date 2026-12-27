@@ -42,6 +42,7 @@ import {
   isMagi2Provider,
   isMuseVideo2Provider,
   isWan27VideoProvider,
+  isHailuoSizedProvider,
 } from "./model-constants.js"
 import { MODEL_CATALOG } from "./model-catalog.js"
 
@@ -59,7 +60,7 @@ export function uiAspectRatioFill(provider: string): string | undefined {
 /** See the file docstring — per-family on purpose; never a generic
  *  PRICING_DEFAULT_RESOLUTION read (that would reprice seedance-2-5). */
 export function uiResolutionFill(provider: string): string | undefined {
-  if (provider === "kling-4-5-preview" || isWan27VideoProvider(provider) || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider) || isMuseVideo2Provider(provider)) return PRICING_DEFAULT_RESOLUTION[provider]
+  if (provider === "kling-4-5-preview" || isWan27VideoProvider(provider) || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider) || isMuseVideo2Provider(provider) || isHailuoSizedProvider(provider)) return PRICING_DEFAULT_RESOLUTION[provider]
   if (isSeedance2Provider(provider)) return MODEL_CATALOG[provider]?.resolutions?.[0]
   return undefined
 }

@@ -2914,12 +2914,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "minimax",
     label: "Hailuo 02 I2V Pro",
     series: "Hailuo",
-    description: "Hailuo 02 Pro — strong photoreal motion, fixed 5-second clips. Supports end frame.",
+    description: "Hailuo 02 Pro — strong photoreal motion, fixed 6-second clips. Supports end frame.",
     useCases: ["realistic", "motion", "narrative"],
     features: ["end-frame"],
-    durations: [5],
-    defaultDuration: 5,
-    pricing: [{ identifier: "minimax", credits: 143, note: "5s, 1080p" }],
+    durations: [6],
+    defaultDuration: 6,
+    pricing: [{ identifier: "minimax", credits: 150, note: "6s, 1080p" }],
   },
   // MiniMax H3 (KIE "minimax-h3") — t2v / i2v (first and/or last frame) /
   // reference-to-video (9 images / 3 videos ≤15s total / 3 audios ≤15s total;
@@ -2974,10 +2974,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [6, 10],
     defaultDuration: 6,
     resolutions: ["768P", "1080P"],
+    longClipLimit: { maxSeconds: 6, resolutions: ["1080P"] },
     pricing: [
-      { identifier: "hailuo-2.3-pro", credits: 200, note: "10s default" },
-      { identifier: "hailuo-2.3-pro:6s", credits: 130, note: "6s" },
-      { identifier: "hailuo-2.3-pro:10s", credits: 200, note: "10s" },
+      { identifier: "hailuo-2.3-pro", credits: 120, note: "6s @768P (default)" },
+      { identifier: "hailuo-2.3-pro:6s", credits: 120, note: "6s @768P" },
+      { identifier: "hailuo-2.3-pro:10s", credits: 230, note: "10s @768P" },
+      { identifier: "hailuo-2.3-pro:6s:1080p", credits: 200, note: "6s @1080P" },
     ],
   },
   "hailuo-2.3": {
@@ -2994,10 +2996,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["realistic", "cheap"],
     durations: [6, 10],
     defaultDuration: 6,
+    longClipLimit: { maxSeconds: 6, resolutions: ["1080P"] },
     pricing: [
-      { identifier: "hailuo-2.3", credits: 75, note: "6s default" },
-      { identifier: "hailuo-2.3:6s", credits: 80, note: "6s" },
-      { identifier: "hailuo-2.3:10s", credits: 130, note: "10s" },
+      { identifier: "hailuo-2.3", credits: 80, note: "6s @768P (default)" },
+      { identifier: "hailuo-2.3:6s", credits: 80, note: "6s @768P" },
+      { identifier: "hailuo-2.3:10s", credits: 130, note: "10s @768P" },
+      { identifier: "hailuo-2.3:6s:1080p", credits: 130, note: "6s @1080P" },
     ],
   },
   "hailuo-standard": {
@@ -3015,9 +3019,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 6,
     resolutions: ["512P", "768P"],
     pricing: [
-      { identifier: "hailuo-standard", credits: 75, note: "6s default" },
-      { identifier: "hailuo-standard:6s", credits: 80, note: "6s" },
-      { identifier: "hailuo-standard:10s", credits: 130, note: "10s" },
+      { identifier: "hailuo-standard", credits: 80, note: "6s @768P (default)" },
+      { identifier: "hailuo-standard:6s", credits: 80, note: "6s @768P" },
+      { identifier: "hailuo-standard:10s", credits: 130, note: "10s @768P" },
+      { identifier: "hailuo-standard:6s:512p", credits: 30, note: "6s @512P, image-to-video only" },
+      { identifier: "hailuo-standard:10s:512p", credits: 50, note: "10s @512P, image-to-video only" },
     ],
   },
 
