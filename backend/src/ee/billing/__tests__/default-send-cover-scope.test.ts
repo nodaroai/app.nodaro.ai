@@ -209,7 +209,7 @@ describe("the default send's cost check against Wan 3.0 sends with reference cli
  * free five are held to their cost.
  */
 describe("the default send's cost check against MiniMax H3 sends with references", () => {
-  const clipSets: ReadonlyArray<ReadonlyArray<number | null>> = [[], [2], [3.2], [7.5, 7.5], [5, 5, 5], [null], [4, null]]
+  const clipSets: ReadonlyArray<ReadonlyArray<number | null>> = [[], [2], [3.2], [7.5, 7.5], [5, 5, 5], [null], [4, null], [null, null, null]]
   const SENDS_WITH_REFS = range(4, 15).flatMap((duration) => ["2K", "768P"].flatMap((resolution) =>
     clipSets.flatMap((clips) => [1, 5, 6, 9].map((images) => ({
       body: {
@@ -237,11 +237,22 @@ describe("the default send's cost check against MiniMax H3 sends with references
 
   it("a send with clips or images past the free five is held at the run's own rule; a plain one at its row", () => {
     const body = { prompt: "p", duration: 6, resolution: "2K", reference_image_urls: ["https://cdn.example/i.png"], reference_video_urls: ["https://cdn.example/r.mp4"] }
-    // 6 s + an unmeasured clip (15 s) at 2K's 91.25 base a second.
-    expect(minimaxH3ReferenceBase("minimax-h3", body, {})).toBe(Math.ceil(91.25 * 21))
-    expect(minimaxH3ReferenceBase("minimax-h3", body, { referenceVideoSec: [4] })).toBe(Math.ceil(91.25 * 10))
+    // 6 s + an unmeasured clip (15 s) at 2K's 32.5 base a second.
+    expect(minimaxH3ReferenceBase("minimax-h3", body, {})).toBe(Math.ceil(32.5 * 21))
+    expect(minimaxH3ReferenceBase("minimax-h3", body, { referenceVideoSec: [4] })).toBe(Math.ceil(32.5 * 10))
     expect(minimaxH3ReferenceBase("minimax-h3", { prompt: "p", duration: 6, resolution: "2K", reference_image_urls: ["https://cdn.example/i.png"] })).toBeUndefined()
     expect(minimaxH3ReferenceBase("wan-3", body)).toBeUndefined()
+  })
+
+  it("clips not measured are charged for the seconds they are costed at: 15 s together, however many there are", () => {
+    const send = (clips: ReadonlyArray<number | null>) => [
+      { prompt: "p", duration: 6, resolution: "2K", reference_video_urls: clips.map((_, i) => `https://cdn.example/r${i}.mp4`) },
+      { referenceVideoSec: clips },
+    ] as const
+    for (const clips of [[null], [4, null], [null, null], [null, null, null]]) {
+      expect(minimaxH3ReferenceBase("minimax-h3", ...send(clips)), JSON.stringify(clips)).toBe(Math.ceil(32.5 * 21))
+      expect(defaultSendCostUsd("minimax-h3", ...send(clips)), JSON.stringify(clips)).toBe(defaultSendCostUsd("minimax-h3", ...send([15])))
+    }
   })
 })
 

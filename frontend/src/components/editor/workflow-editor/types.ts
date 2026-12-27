@@ -377,11 +377,11 @@ const GVP_REF_FALLBACK = 500
 const GVP_FEE_FALLBACK = 100
 
 /** Static fallbacks for the minimax-h3 8s composites (STATIC_CREDIT_COSTS
- *  `minimax-h3:8s` = 730, `minimax-h3:8s:768p` = 450) — the r2v rate equals
+ *  `minimax-h3:8s` = 260, `minimax-h3:8s:768p` = 160) — the r2v rate equals
  *  the base rate of the selected tier, so ONE composite per tier backs both
  *  rates. */
-const GVP_MINIMAX_H3_FALLBACK = 730
-const GVP_MINIMAX_H3_768P_FALLBACK = 450
+const GVP_MINIMAX_H3_FALLBACK = 260
+const GVP_MINIMAX_H3_768P_FALLBACK = 160
 
 /** Per-second BASE rate for a (provider, resolution, ref) combination, read from the
  *  live cached composite when available (mirrors the backend's perSecRate identifier

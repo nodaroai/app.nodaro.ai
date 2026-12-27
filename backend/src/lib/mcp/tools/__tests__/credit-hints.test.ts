@@ -35,6 +35,12 @@ describe("_credit-hint — derived credit figures", () => {
     expect(lipSyncPriceSuffix("wav2lip")).toBe(` (${statedPrices().credits("wav2lip")} cr)`)
   })
 
+  it("prices MiniMax H3 at the 8 s clip its lip sync is charged for, never its bare 6 s row", () => {
+    const clip = statedPrices().credits("minimax-h3:8s")
+    expect(clip).not.toBe(statedPrices().credits("minimax-h3"))
+    expect(lipSyncPriceSuffix("minimax-h3")).toBe(` (8s clip: ${clip} cr)`)
+  })
+
   it("shows LongCat's one-second charges in resolution order and its duration precision", () => {
     const prices = statedPrices()
     const low = prices.credits("longcat-avatar-1-6:480p:per-second", 1)

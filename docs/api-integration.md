@@ -268,7 +268,10 @@ node offers, a Suno model) is held to that list: a value outside it returns
 [Model and quick-setting fields](./embed-app-guide.md#model-and-quick-setting-fields)). A `null` in
 `inputOverrides` CLEARS that field of the node for the run, so the node's own
 default applies; a `null` flat input is dropped, so the saved value applies
-(see [Clearing a field](./embed-app-guide.md#clearing-a-field)).
+(see [Clearing a field](./embed-app-guide.md#clearing-a-field)). A `resolution`
+set on a Kling 3.0 node is the size that runs: it replaces the quality the node
+was saved with (`mode`), which the run would otherwise read first. Send `mode`
+to name the quality yourself.
 
 <a id="an-app-with-a-creators-fee"></a>**An app with a creator's fee.** (Cloud edition only.) A run of a
 monetized app is checked against the runner's balance before anything is
@@ -1253,7 +1256,7 @@ changed:
 shape. `/v1/generate-video` reports each correction **twice** — once in
 `adjustments` (structured: `field`, `from`, `to`, `reason`) and once in its
 existing `warnings` array (the `reason` prose only, alongside any non-parameter
-warning such as `voice_unsupported_for_provider`). Read `adjustments` when you
+warning such as `voice_unsupported_for_provider` or `end_frame_not_sent`). Read `adjustments` when you
 need to know *which* lever moved; the two never disagree.
 
 **A retired model is reported too.** A request whose `provider` names a video
@@ -1358,7 +1361,10 @@ Kling 5 s, LTX 6 s), never a flat 5 s; that length is sent to the provider, so
 what you are charged for is what is rendered. A `duration` the model does not
 offer is moved to the nearest length it does (a tie goes to the shorter one) and
 reported in `adjustments`: a 7 s request on Kling renders and bills 5 s, a 7 s
-request on an LTX 2.3 model renders and bills 6 s.
+request on an LTX 2.3 model renders and bills 6 s. A Kling 3.0 request with
+`multiShot: true` and `shots` renders and bills its shots' lengths added up, with
+sound, whatever its own `duration` and `sound` say; shots that do not add up to 3
+to 15 seconds are a `400` (`validation_error`), before any credits are held.
 
 **A run with reference pictures can render at one fixed length.** A model that
 serves such a run at one length only lists it as `referenceRunDurationSec` in
@@ -3675,6 +3681,15 @@ frame-rate-priced length, the rule its run is charged by
 Loop Video, which keep the rate, and after a Combine Videos whose clips all
 declare the same one.
 
+A video generation is estimated as its run reads it: a length, a model or an
+aspect ratio wired or mapped from another node counts over the node's own, a
+node that names no model is priced on its default one, and a reference clip
+adds its seconds on the models that charge for them. A clip that is not made
+yet, or that cannot be read, counts at the model's worst case.
+[Generate Video Pro](./nodes/ai-video/generate-video-pro.md#credit-pricing) and
+[Edit Video Pro](./nodes/ai-video/edit-video-pro.md#credit-pricing) are priced
+by the whole formula their run reserves with.
+
 A Voice Changer Pro convert (`POST /v1/voice-changer-pro`) is priced the
 same way: each recast voice is priced in base units and the convert is
 charged the sum, rounded once, so per-voice prices do not add up to it.
@@ -3920,7 +3935,9 @@ so a value the model doesn't support is ignored, never a 400:
   `seedance-2-mini` are **480p / 720p only** (no 1080p, no 4K);
   `seedance-2-5` is **480p / 720p / 1080p / 4K** (1080p added 2026-08-17, native 4K
   2026-11-25; only an explicit 4K renders 4K: `"4k"`, `"2160p"` or `"UHD"` in any case, read as `"4k"`; any other size it does not list keeps landing below 4K — until 2026-11-25 such a
-  request rendered and was charged at 1080p).
+  request rendered and was charged at 1080p). A request to any of them that names no
+  `resolution` renders **and is charged** at 720p: send `"480p"` to render and pay for
+  480p.
 - **`seedance-2-5`** (Seedance 2.5) generates up to **30s in one call** — every
   other Seedance 2 SKU stops at 15s — and raises the reference caps to
   **30 images / 10 videos / 10 audio** (audio ≤ 30s per clip). With a start
@@ -3971,7 +3988,9 @@ so a value the model doesn't support is ignored, never a 400:
   as 2K. `aspectRatio: "adaptive"` is the default; a pure text-to-video call
   needs a concrete ratio (adaptive coerces to 16:9 there). Reference audio
   must ride with an image or video reference; input images beyond the first 5
-  add a per-image surcharge.
+  add a per-image surcharge. `referenceImageUrls` is sent as given, so an image
+  listed twice counts twice; beside `connectedReferences` each image is sent and
+  counted once.
 - **`wan-3` / `wan-3-prime`** (Wan 3.0 / Wan 3.0 Prime) take
   `referenceImageUrls` (≤ 10), `referenceVideoUrls` (≤ 5) and
   `referenceAudioUrls` (≤ 5); every reference video and audio clip is 1–15 s
@@ -4288,7 +4307,15 @@ so a value the model doesn't support is ignored, never a 400:
   `gemini-omni-video` on the same 720p / 1080p / 4K tiers, the same 4 / 6 / 8 /
   10 `duration` menu (an omitted duration renders and bills as 8 s), the same
   16:9 / 9:16-only `aspectRatio`, and the same 7-unit input quota (each image
-  1 unit, a source video 2). It is the cheaper, faster SKU of the pair.
+  1 unit, a source video 2). More images than that, or a second source video, is
+  a `400 too_many_references` before anything is held; images beside a start
+  frame, and `connectedReferences` without a source video, are cut to fit
+  instead. It is the faster SKU of the pair. Both edit up to
+  10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick the stretch,
+  otherwise its first 10 s). On `gemini-omni-video` the edit is charged for the
+  seconds of that stretch, rounded up; on `gemini-omni-flash` it is one price.
+  On every Gemini Omni model a trim that starts where the clip has already ended
+  is a `400 validation_error` before anything is held.
 - **`gemini-omni-flash-1-2`** is the newest Omni Flash, priced per second: any
   whole-second `duration` from 3 to 15, `360p` / `720p` / `1080p` / `4k`,
   `aspectRatio` `16:9` / `9:16` / `auto`, and up to 6 reference images (5 beside
@@ -6761,8 +6788,10 @@ don't have to look up the transaction to know what a given job cost.
 `metadata` is an object carrying the run's billing mechanics, projected to a
 fixed set of keys. Present when the ledger recorded them: `model`, `from_sub`
 and `from_topup` (which of your credit pools funded the run), `is_app_run`,
-`allowance_delta`, `web_free_mode`, `status`, `loop_trim_refunded`,
-`surround_refine_refunded`. Any other key is omitted, and `metadata` is always
+`allowance_delta`, `web_free_mode`, `status`, and an add-on the run was held
+for but not charged, because it was not delivered: `loop_trim_refunded`,
+`voiced_audio_refunded` (a character voice), `surround_refine_refunded`. Any
+other key is omitted, and `metadata` is always
 an object — `{}` when nothing applies — so it is safe to read without a null
 check. Credits, not currency, are the billing unit the API exposes.
 
@@ -7481,6 +7510,28 @@ The same fields are on every job read above, on `GET /v1/jobs/:id` and
 `GET /v1/jobs/:id/status`; the MCP job envelope (`get_job`, `wait_for_job`,
 `get_asset`) carries `width` / `height` beside `outputUrl`.
 
+### What a component run costs
+
+`POST /v1/component/estimate-credits` prices a published component before you run
+it. It reads prices only: no job is created and nothing is held.
+
+| Body field | |
+|---|---|
+| `appSlug` | The component's slug (required). |
+| `pinnedVersion` | The version to price; the latest without it. |
+| `exposedSettings` | Your values for its settings, keyed `"<nodeId>:<field>"`; the creator's saved values without them. |
+| `emptyInputs` | The picture inputs your run leaves empty, by `id` (the component's `componentMetadata.inputs`); all of them without it. |
+
+`estimatedCredits` is the price of a run that is given every picture the component
+asks for. Some video models charge more for a video made from text: when a run
+without the pictures named in `emptyInputs` costs more, the answer also carries
+that price as `estimatedCreditsWithoutPictures`. An input the creator saved a sample
+picture in keeps that picture when your run leaves it out, so it changes nothing.
+`estimatedCreditsIsEstimate: true` marks a price that holds a text model charged by
+its use. The creator's fee is in neither price. When your run pays one, the answer
+carries it as `creatorFee: { flatFee, percent }`: `flatFee` credits plus `percent` %
+of the run's credits, rounded up, on top of the price.
+
 ### How long a component run may take
 
 `POST /v1/component/execute` answers `202 { jobId }` and runs the component in the
@@ -7502,7 +7553,9 @@ has started a long render it waits `waitLimitMs`; when a long render is still to
 
 ### Video Pro segment estimates
 
-`POST /v1/credits/video-pro-estimate` accepts `provider`, `resolution`, `duration`, `aspectRatio`, `renderMethod`, `anchorMode`, `contextTailSec`, `planOnly`, and the Video Pro segment controls. It reads prices without creating a job or reserving credits.
+`POST /v1/credits/video-pro-estimate` accepts `provider`, `resolution`, `duration`, `aspectRatio`, `renderMethod`, `anchorMode`, `contextTailSec`, `planOnly`, `workflowRun`, and the Video Pro segment controls. It reads prices without creating a job or reserving credits.
+
+Send `workflowRun: true` for the price of the node inside a workflow's run (Execute, a published app, a workflow started through the API); leave it out for the node run on its own. The two differ only for a keyframes video with no `segmentMode` ([why](nodes/ai-video/generate-video-pro.md#credit-pricing)).
 
 ```json
 {"provider":"gemini-omni-flash","resolution":"720p","duration":12,"renderMethod":"keyframes","segmentMode":"short"}
@@ -7569,7 +7622,7 @@ Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, retu
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0, Wan 3.0 or HappyWan generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`, `happywan`, `happywan-prime`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30; on `happywan` and `happywan-prime`, the output's row plus a row of the clips' seconds rounded up, at most 45), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0, Wan 3.0, HappyWan or MiniMax H3 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`, `happywan`, `happywan-prime`, `minimax-h3`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30; on `happywan` and `happywan-prime`, the output's row plus a row of the clips' seconds rounded up, at most 45; on `minimax-h3`, the output plus the clips, at most 15 seconds of them, at its size's price of a second — the request names no images, so MiniMax H3's charge for each input image past the fifth is not in the answer, and [a run quote](#run-quotes) counts it), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. A video edit on `gemini-omni-video` or `gemini-omni-flash-1-2` is priced on the seconds of its source clip alone, after any trim. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}
@@ -7577,13 +7630,14 @@ Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, retu
 
 | Field | Type | Meaning |
 |---|---|---|
-| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-flash-1-2`, `magi-2` or `muse-video-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
-| `resolution` | string? | As the run sends it; omitted = the model's default. |
+| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-video`, `gemini-omni-flash-1-2`, `minimax-h3`, `magi-2` or `muse-video-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
+| `resolution` | string? | As the run sends it; omitted = the model's default, the one a run request that names none renders and is charged at (720p on every Seedance 2 model). |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |
 | `referenceTaskType` | string? | Seedance 2.5: the [reference task type](#seedance-25-reference-task-type) the run will send — `auto` (the default), `reference`, `edit` or `extend` — decided as the run decides it. `reference` with an Auto `duration` is priced at the model's longest output; `edit` and `extend` at the length they run at: an `edit` whose clips are all 4–30 s runs at Auto, and an `extend` at Auto runs at the model's default length. HappyWan and Prime take `edit` for ONE clip (2–45 s), priced as their edit is held; with two or more clips (counting `unknownReferenceVideos`) the estimate refuses it as the run and `POST /v1/quote` do (`400 too_many_references`). A clip not produced yet counts as the model's longest clip. A draft is quoted as the same request at 480p without `draft`. Ignored by other models; an unknown value is ignored, not refused. |
 | `referenceVideoUrls` | string[] | The reference clips the run will send, in order. |
 | `unknownReferenceVideos` | number? | Wired clips whose file does not exist yet (their upstream node has not produced them). |
+| `videoTrimStart`, `videoTrimEnd` | number? | `gemini-omni-video` and `gemini-omni-flash-1-2`: the stretch of the source clip to edit, in whole seconds. Its length is what is priced. A stretch that starts where the clip has already ended is refused, as the run is (`400 validation_error`). |
 
 The response is `{ "data": { "credits": …, "min": …, "exact": true } }`. With every clip named, `credits` is exactly what the run reserves — the same measurement, the same billable seconds (see [Generate Video → Reference videos bill input + output duration](nodes/ai-video/generate-video.md)), the same rounding — and `min` equals it. A clip that cannot be measured counts as the model's longest accepted clip, as the run counts it. With `unknownReferenceVideos`, `exact` is `false`: `credits` prices each unknown clip at the longest clip the model accepts (never below what the run can reserve), and `min` is the least the run can reserve, whatever length the unknown clips turn out to be (with a `referenceTaskType`, a longer clip can make a cheaper run, and `min` accounts for it). Both figures are reservations: a run whose length the model decides (Duration Auto, an `edit`, or `reference` with an Auto `duration`) is charged what it makes, which can be below `min`. A clip the run would refuse is refused here with the run's own `400 video_too_long`, and nothing is charged.
 
@@ -7606,7 +7660,7 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 | `reserve` | Credits the run holds when it starts. |
 | `expected` | Credits the run should actually cost, when that can be worked out from the measured inputs. A Seedance reference-video run is reserved at its worst case (input seconds plus the longer of the requested length and the longest clip, since Seedance can treat the run as an edit; for an Auto-duration run with every clip measured, input seconds plus the longest clip's length rounded up to a whole second plus one second, unless it declares `referenceTaskType: "reference"`, which is reserved at the model's longest output); `expected` is input plus the length it will most likely render — the source clip's length (`{video:1}`, the first clip) for an Auto-duration run, the requested seconds otherwise. A HappyWan edit, whose length follows its clip, prices its output and its clip on their own rows: `expected` is the charge of a result as long as the clip, its seconds rounded up as the run's charge rounds them (an overhang under a quarter second ignored), plus the clip's seconds rounded up. `expected` is priced from the same prices as `reserve`. Never above `reserve`. |
 | `adjustments` | `{ code, message, credits? }` — why the price is what it is: `model_retired` (the body names a retired video model, or on `extend-video` a retired VEO Extend tier, quoted as what it runs as; listed first, its `message` naming both, e.g. "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." or "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." — see [4d](#on-the-video-routes)), `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
-| `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run). |
+| `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run), `end_frame_not_sent` (a `generate-video` run with dialogue, on a model that cannot take the end frame it was given: the clip is made and priced without it). |
 
 Without a `settles_to_actual` warning, `reserve` is what the run is charged when it completes. An invalid body gets the run route's own `400`, a clip the run would refuse gets its `400 video_too_long`, a model this deployment does not offer gets the run's `403 model_not_available`, and a node it does not offer you gets the run's `403 node_not_available`. A video request this deployment cannot run on the chosen model right now (for example a draft that is also an edit) gets the run's `422 route_cannot_take_request`, with a `reason` and a sentence that says why, or `503 route_cannot_take_request` when the model cannot run at all right now (see [Error envelope](#8-error-envelope)). A clip stored on Nodaro (an upload or a generated result) is remembered for 15 minutes once measured, so quoting and then running the same body measures it once. A quote checks the body and the price, not your balance or plan: the run can still answer `402`, and a few checks only the run makes (for example a model that needs a start frame) can still refuse a body that was quoted.
 

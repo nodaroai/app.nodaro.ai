@@ -76,6 +76,14 @@ describe("useNodeVideoPrice", () => {
     expect(result.current).toEqual({ credits: undefined, creditsRange: { min: 950, max: 5700 }, runCredits: 5700, quoted: true })
   })
 
+  it("a clip not produced yet that cannot change the price: one figure, not a range from it to itself", () => {
+    setGraph(true)
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    answer(lastKey(), { quote: { credits: 823, min: 823, exact: false }, failure: undefined })
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(result.current).toEqual({ credits: 823, creditsRange: undefined, runCredits: 823, quoted: true })
+  })
+
   it("an empty prompt still shows a price: the quote is asked with a stand-in prompt", () => {
     setGraph(false, { ...gv.data, prompt: "" })
     const { result } = renderHook(() => useNodeVideoPrice("gv", 760))

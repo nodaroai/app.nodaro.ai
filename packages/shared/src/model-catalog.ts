@@ -2924,12 +2924,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // MiniMax H3 (KIE "minimax-h3") — t2v / i2v (first and/or last frame) /
   // reference-to-video (9 images / 3 videos ≤15s total / 3 audios ≤15s total;
   // audio refs require an image or video ref alongside). Two-rate resolution
-  // lever (768P added 2026-08-03): 2K (KIE default) at 36.5 KIE cr/s, 768P at
-  // 22.5 KIE cr/s — billed on output + input-video seconds at the SELECTED
-  // resolution's rate; input images beyond the first 5 add 11 KIE cr each,
-  // reference audio free. Bare duration composites stay the 2K rate (identical
-  // to the pre-lever seeded rows); 768P appends ":768p". Mirrors the Seedance 2
-  // multimodal surface.
+  // lever (768P added 2026-08-03): 2K (KIE default) and 768P — billed on
+  // output + input-video seconds at the SELECTED resolution's rate; input
+  // images beyond the first 5 are charged too, reference audio free. Bare
+  // duration composites are the 2K rate; 768P appends ":768p". Mirrors the
+  // Seedance 2 multimodal surface.
   // docs.kie.ai/market/minimax-h3/{text,image,reference}-to-video.
   "minimax-h3": {
     id: "minimax-h3",
@@ -2951,13 +2950,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["2K", "768P"],
     valueLabels: { "2K": "2K (default)" },
     pricing: [
-      { identifier: "minimax-h3", credits: 550, note: "default 6s @2K — see :Ns variants" },
-      { identifier: "minimax-h3:4s", credits: 370, note: "4s @2K (min)" },
-      { identifier: "minimax-h3:8s", credits: 730, note: "8s @2K" },
-      { identifier: "minimax-h3:15s", credits: 1370, note: "15s @2K (max)" },
-      { identifier: "minimax-h3:4s:768p", credits: 230, note: "4s @768P (min)" },
-      { identifier: "minimax-h3:8s:768p", credits: 450, note: "8s @768P" },
-      { identifier: "minimax-h3:15s:768p", credits: 850, note: "15s @768P (max)" },
+      { identifier: "minimax-h3", credits: 200, note: "default 6s @2K — see :Ns variants" },
+      { identifier: "minimax-h3:4s", credits: 130, note: "4s @2K (min)" },
+      { identifier: "minimax-h3:8s", credits: 260, note: "8s @2K" },
+      { identifier: "minimax-h3:15s", credits: 490, note: "15s @2K (max)" },
+      { identifier: "minimax-h3:4s:768p", credits: 80, note: "4s @768P (min)" },
+      { identifier: "minimax-h3:8s:768p", credits: 160, note: "8s @768P" },
+      { identifier: "minimax-h3:15s:768p", credits: 300, note: "15s @768P (max)" },
     ],
   },
   "hailuo-2.3-pro": {

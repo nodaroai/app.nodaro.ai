@@ -191,6 +191,45 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect((await post({ provider: "seedance-2-5", referenceVideoUrls: [] })).statusCode).toBe(400)
   })
 
+  // MiniMax H3: its default provider bills its clips' seconds at its size's own
+  // rate, so the estimate is what its run holds (`computeCredits` on the routes),
+  // never the plain row of the output's length.
+  it.each([
+    ["8 s at 2K", { duration: 8, resolution: "2K" }, 429],
+    ["8 s at 768P", { duration: 8, resolution: "768P" }, 264],
+    ["nothing set: 6 s at 2K", {}, 358],
+    ["a size it does not list: 2K", { duration: 8, resolution: "1080p" }, 429],
+  ])("MiniMax H3 with a 4 s clip, %s: the output plus the clip, exact", async (_name, levers, credits) => {
+    settings.value = { cost_markup_percent: 10 }
+    const res = await post({ provider: "minimax-h3", ...levers, referenceVideoUrls: [CLIP_4], routeService: "text-to-video" })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(res.json().data).toEqual({ credits, min: credits, exact: true })
+  })
+
+  it("MiniMax H3 with a clip not produced yet: its longest clip as credits, its shortest as min", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    const h3 = { provider: "minimax-h3", duration: 8, resolution: "2K" }
+    // 8 + 15 seconds, and 8 + 2.
+    expect((await post({ ...h3, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: 823, min: 358, exact: false })
+    // A clip the probe cannot read is held at the longest one.
+    expect((await post({ ...h3, referenceVideoUrls: ["https://cdn.example/broken.mp4"] })).json().data).toEqual({ credits: 823, min: 823, exact: true })
+  })
+
+  // The model takes 15 s of clips in all, so no set of them can hold more than one 15 s clip does:
+  // a figure above that refuses a run the balance covers (the toolbar Run, a published app).
+  it.each([
+    ["a measured 4 s clip and one not made", { referenceVideoUrls: [CLIP_4], unknownReferenceVideos: 1 }, 501], // 8 + 4 + 2
+    ["two not made", { referenceVideoUrls: [], unknownReferenceVideos: 2 }, 429], // 8 + 2 + 2
+    ["three not made", { referenceVideoUrls: [], unknownReferenceVideos: 3 }, 501], // 8 + 2 + 2 + 2
+    ["one that cannot be read and one not made", { referenceVideoUrls: ["https://cdn.example/broken.mp4"], unknownReferenceVideos: 1 }, 823],
+  ])("MiniMax H3's clips count for 15 s together at most: %s", async (_name, clips, min) => {
+    settings.value = { cost_markup_percent: 10 }
+    const h3 = { provider: "minimax-h3", duration: 8 }
+    // 8 + 15 seconds, at 2K and at 768P.
+    expect((await post({ ...h3, resolution: "2K", ...clips })).json().data).toEqual({ credits: 823, min, exact: false })
+    expect((await post({ ...h3, resolution: "768P", ...clips })).json().data).toMatchObject({ credits: 506, exact: false })
+  })
+
   // MAGI-2: its default route bills no reference clip, its alternate route does
   // (output plus reference-video seconds). With nothing routed here, the
   // estimate is its plain row whatever the clips' lengths, exact — and a seed

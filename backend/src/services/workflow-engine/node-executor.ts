@@ -2157,7 +2157,7 @@ async function computeVideoHdrCreditOverride(
  * reference videos AND ≤5 input images — the seeded duration composite
  * already prices those). Sibling of computeSeedance2RefVideoCreditOverride
  * above with the same markup mechanics, but two billable dimensions instead
- * of one: KIE bills `unit × (input_video + output)` seconds AND 11 KIE cr per
+ * of one: the run is billed `unit × (input_video + output)` seconds AND each
  * input image beyond the first 5. The billable image count is derived through
  * the SAME shared input resolver the KIE provider layer uses (frames fold
  * into the reference pool in reference mode), so reserve == what ships.

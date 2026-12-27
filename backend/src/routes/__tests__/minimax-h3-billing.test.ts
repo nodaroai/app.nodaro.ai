@@ -5,18 +5,18 @@ import { z } from "zod"
 // ---------------------------------------------------------------------------
 // MiniMax Hailuo 3 dynamic billing (sibling of seedance2-ref-video-billing).
 //
-// KIE bills an H3 run by `unit × (input_video + output)` seconds AND 11 KIE cr
-// per input image beyond the first 5, but the seeded composites only encode
+// An H3 run is billed by `unit × (input_video + output)` seconds AND per input
+// image beyond the first 5, but the seeded composites only encode
 // the per-duration OUTPUT rate. `commit_credits` can only refund (never
 // up-charge), so the route's `computeCredits` hook must ffprobe the reference
 // videos / count the assembled reference images and reserve the FULL base up
 // front.
 //
-// Pins: perSecBase = STATIC["minimax-h3:8s"]/8 = 730/8 = 91.25.
-//   - ref video (probe→5s) @ 8s out → ceil(91.25 × 13) = 1187 (not the 730 output-only)
+// Pins: perSecBase = STATIC["minimax-h3:8s"]/8 = 260/8 = 32.5.
+//   - ref video (probe→5s) @ 8s out → ceil(32.5 × 13) = 423 (not the 260 output-only)
 //   - 7 user refs + start frame (8 pool images, 3 chargeable) @ 6s, no videos →
-//     ceil(91.25×6 + 3×27.5) = ceil(630.0) = 630, WITHOUT any ffprobe call
-//   - control (≤5 images, no videos) → the plain seeded composite 730, hook
+//     ceil(32.5×6 + 3×10) = 225, WITHOUT any ffprobe call
+//   - control (≤5 images, no videos) → the plain seeded composite 260, hook
 //     branch never taken.
 //
 // Markup is mocked to 0% so `creditOverride` == the BASE credits; model_pricing
@@ -146,7 +146,7 @@ async function buildTextToVideoApp(): Promise<FastifyInstance> {
 }
 
 describe("/v1/generate-video minimax-h3 dynamic billing", () => {
-  it("reserves unit×(input+output) BASE = 1187 for a 5s ref video @ 8s out", async () => {
+  it("reserves unit×(input+output) BASE = 423 for a 5s ref video @ 8s out", async () => {
     const app = await buildGenerateVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -158,10 +158,10 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
       },
     })
     expect(res.statusCode).toBe(200)
-    // perSecBase = 730/8 = 91.25 → ceil(91.25 × (5 + 8)) = 1187 (not output-only 730)
+    // perSecBase = 260/8 = 32.5 → ceil(32.5 × (5 + 8)) = 423 (not output-only 260)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 1187 }),
+      expect.objectContaining({ creditOverride: 423 }),
     )
     // R15: ONE ffprobe for the clip — the pre-check's, reused by the pricer.
     expect(probeSpy).toHaveBeenCalledTimes(1)
@@ -176,7 +176,7 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
     await app.close()
   })
 
-  it("reserves the extra-image surcharge for >5 pool images (7 refs + start frame @ 6s) = 630, without ffprobe", async () => {
+  it("reserves the extra-image surcharge for >5 pool images (7 refs + start frame @ 6s) = 225, without ffprobe", async () => {
     const app = await buildGenerateVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -198,10 +198,10 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
     })
     expect(res.statusCode).toBe(200)
     // Reference mode: 7 user refs + folded frame = 8 pool images → 3 chargeable.
-    // ceil(91.25×6 + 3×27.5) = ceil(547.5 + 82.5) = 630.
+    // ceil(32.5×6 + 3×10) = 195 + 30 = 225.
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 630 }),
+      expect.objectContaining({ creditOverride: 225 }),
     )
     expect(h3CreditsSpy).toHaveBeenCalledWith(
       expect.objectContaining({ outputDurationSec: 6, referenceImageCount: 8 }),
@@ -210,7 +210,7 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
     await app.close()
   })
 
-  it("falls back to the seeded duration composite (730) when ≤5 images and no ref videos", async () => {
+  it("falls back to the seeded duration composite (260) when ≤5 images and no ref videos", async () => {
     const app = await buildGenerateVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -222,18 +222,18 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
       },
     })
     expect(res.statusCode).toBe(200)
-    // Strict i2v mode → identifier "minimax-h3:8s" → STATIC 730; the dynamic
+    // Strict i2v mode → identifier "minimax-h3:8s" → STATIC 260; the dynamic
     // branch must NOT reserve and ffprobe must NOT run.
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 730 }),
+      expect.objectContaining({ creditOverride: 260 }),
     )
     expect(h3CreditsSpy).not.toHaveBeenCalled()
     expect(probeSpy).not.toHaveBeenCalled()
     await app.close()
   })
 
-  it("768P prices the :768p composite (450) on the plain path — no dynamic branch", async () => {
+  it("768P prices the :768p composite (160) on the plain path — no dynamic branch", async () => {
     const app = await buildGenerateVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -246,16 +246,16 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
       },
     })
     expect(res.statusCode).toBe(200)
-    // Strict i2v mode → identifier "minimax-h3:8s:768p" → STATIC 450.
+    // Strict i2v mode → identifier "minimax-h3:8s:768p" → STATIC 160.
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 450 }),
+      expect.objectContaining({ creditOverride: 160 }),
     )
     expect(h3CreditsSpy).not.toHaveBeenCalled()
     await app.close()
   })
 
-  it("768P bills ref-video input seconds at the 768P rate: 5s ref @ 8s out → ceil(56.25 × 13) = 732", async () => {
+  it("768P bills ref-video input seconds at the 768P rate: 5s ref @ 8s out → ceil(20 × 13) = 260", async () => {
     const app = await buildGenerateVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -268,10 +268,10 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
       },
     })
     expect(res.statusCode).toBe(200)
-    // perSecBase = 450/8 = 56.25 → ceil(56.25 × (5 + 8)) = 732 (vs 1187 @2K)
+    // perSecBase = 160/8 = 20 → ceil(20 × (5 + 8)) = 260 (vs 423 @2K)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 732 }),
+      expect.objectContaining({ creditOverride: 260 }),
     )
     expect(h3DurationsSpy).toHaveBeenCalledWith(
       expect.objectContaining({ outputDurationSec: 8, durationsSec: [5], resolution: "768P" }),
@@ -294,14 +294,14 @@ describe("/v1/generate-video minimax-h3 dynamic billing", () => {
     expect(res.statusCode).toBe(200)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 1187 }),
+      expect.objectContaining({ creditOverride: 423 }),
     )
     await app.close()
   })
 })
 
 describe("/v1/text-to-video minimax-h3 dynamic billing", () => {
-  it("reserves unit×(input+output) BASE = 1187 for a 5s ref video @ 8s out", async () => {
+  it("reserves unit×(input+output) BASE = 423 for a 5s ref video @ 8s out", async () => {
     const app = await buildTextToVideoApp()
     const res = await app.inject({
       method: "POST",
@@ -316,7 +316,7 @@ describe("/v1/text-to-video minimax-h3 dynamic billing", () => {
     expect(res.statusCode).toBe(200)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 1187 }),
+      expect.objectContaining({ creditOverride: 423 }),
     )
     expect(probeSpy).toHaveBeenCalledTimes(1)
     expect(h3DurationsSpy).toHaveBeenCalledWith(
@@ -343,10 +343,74 @@ describe("/v1/text-to-video minimax-h3 dynamic billing", () => {
     expect(res.statusCode).toBe(200)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
-      expect.objectContaining({ creditOverride: 730 }),
+      expect.objectContaining({ creditOverride: 260 }),
     )
     expect(h3CreditsSpy).not.toHaveBeenCalled()
     expect(probeSpy).not.toHaveBeenCalled()
     await app.close()
+  })
+})
+
+// A request may name one picture twice, and its prompt names pictures by their
+// place in the list (`@image_3`), so the list goes out as it is given. The
+// provider bills every picture it is sent, and so does the price.
+describe("minimax-h3: every picture that is sent is priced, one named twice included", () => {
+  const [A, B, C, D] = ["a", "b", "c", "d"].map((n) => `https://r2.example.com/${n}.png`) as [string, string, string, string]
+  const LANES = [["generate-video", buildGenerateVideoApp], ["text-to-video", buildTextToVideoApp]] as const
+
+  /** Run the request; what was reserved, queued and written on the job. */
+  const run = async (which: string, build: () => Promise<FastifyInstance>, body: Record<string, unknown>) => {
+    const app = await build()
+    const res = await app.inject({ method: "POST", url: `/v1/${which}`, payload: { prompt: "a cat", provider: "minimax-h3", duration: 6, ...body } })
+    await app.close()
+    expect(res.statusCode, res.body).toBe(200)
+    const { videoQueue } = await import("../../lib/queue.js")
+    return {
+      base: (reserveSpy.mock.calls[0] as unknown[])[5] as { creditOverride?: number },
+      queued: vi.mocked(videoQueue.add).mock.calls[0]![1] as Record<string, unknown>,
+      recorded: ((fakeJobInsert.mock.calls[0] as unknown[])[0] as { input_data: Record<string, unknown> }).input_data,
+    }
+  }
+
+  it.each(LANES)("/v1/%s: the names in the prompt keep their pictures behind a repeat", async (which, build) => {
+    const prompt = "the woman of @image_1 wears the coat of @image_3"
+    const { base, queued, recorded } = await run(which, build, { prompt, referenceImageUrls: [A, A, B] })
+    expect(base).toMatchObject({ creditOverride: 200 })
+    expect(queued).toMatchObject({ prompt, referenceImageUrls: [A, A, B] })
+    expect(recorded).toMatchObject({ prompt, referenceImageUrls: [A, A, B] })
+  })
+
+  it.each(LANES)("/v1/%s: six pictures with a repeat among them are six, one past the five a run includes", async (which, build) => {
+    const { base, queued } = await run(which, build, { referenceImageUrls: [A, B, C, D, A, B] })
+    // ceil(32.5×6 + 1×10), as a workflow run of the same six wires holds.
+    expect(base).toMatchObject({ creditOverride: 205 })
+    expect(queued.referenceImageUrls).toEqual([A, B, C, D, A, B])
+  })
+
+  it("beside a start and an end frame the six pictures are eight", async () => {
+    const { base } = await run("generate-video", buildGenerateVideoApp, {
+      referenceImageUrls: [A, B, C, D, A, B],
+      imageUrl: "https://r2.example.com/start.png",
+      endFrameUrl: "https://r2.example.com/end.png",
+    })
+    // ceil(32.5×6 + 3×10).
+    expect(base).toMatchObject({ creditOverride: 225 })
+  })
+
+  it.each(LANES)("/v1/%s: with structured references each picture is sent, and priced, once", async (which, build) => {
+    const { base, queued } = await run(which, build, {
+      referenceImageUrls: [A, B, C, D, A, B],
+      connectedReferences: [{ id: "e", defaultName: "Lamp", source: "wired-image", url: "https://r2.example.com/e.png" }],
+    })
+    expect(base).toMatchObject({ creditOverride: 200 })
+    expect(queued.referenceImageUrls).toEqual([A, B, C, D, "https://r2.example.com/e.png"])
+  })
+
+  it.each(LANES)("/v1/%s: an editor token in the prompt: what is priced is what is sent", async (which, build) => {
+    const { base, queued } = await run(which, build, { prompt: "a cat like {image:1}", referenceImageUrls: [A, B, C, D, A, B] })
+    const sent = (queued.referenceImageUrls as string[]).length
+    // Generate Video assembles such a request (each picture once), Text to Video only names the picture.
+    expect(sent).toBe(which === "generate-video" ? 4 : 6)
+    expect(base).toMatchObject({ creditOverride: sent > 5 ? 205 : 200 })
   })
 })

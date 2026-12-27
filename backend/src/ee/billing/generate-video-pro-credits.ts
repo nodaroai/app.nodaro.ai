@@ -546,7 +546,7 @@ const clampResolution = gvpRenderResolution
  * (`minimax-h3:8s` or `minimax-h3:8s:768p`), and the multi-segment reserve
  * formula's `refPerSec × (n−1) × tailSec` term prices each continuation's
  * context-tail input seconds exactly. The per-image surcharge (inputs beyond
- * 5, 27.5 base each) deliberately rides the provider margin, NOT user
+ * 5, 10 base each) deliberately rides the provider margin, NOT user
  * credits — the same treatment as tailUpscale/identityPlate (a pro segment
  * sends anchor + plate + a few cast refs, typically within the free tier).
  *

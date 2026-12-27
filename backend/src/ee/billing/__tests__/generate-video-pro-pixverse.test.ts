@@ -128,8 +128,9 @@ describe("generate-video-pro × models whose price does not depend on audio: tod
     { provider: "seedance-2", resolution: "1080p", renderMethod: "keyframes", reserveBase: 6575 },
     { provider: "seedance-2-mini", resolution: "720p", renderMethod: "extend", reserveBase: 1244 },
     { provider: "seedance-2-mini", resolution: "480p", renderMethod: "keyframes", reserveBase: 794 },
-    { provider: "minimax-h3", resolution: "768P", renderMethod: "extend", reserveBase: 1619 },
-    { provider: "minimax-h3", resolution: "2K", renderMethod: "keyframes", reserveBase: 2482 },
+    // MiniMax H3 at the prices of 2026-12-25.
+    { provider: "minimax-h3", resolution: "768P", renderMethod: "extend", reserveBase: 640 },
+    { provider: "minimax-h3", resolution: "2K", renderMethod: "keyframes", reserveBase: 1013 },
     { provider: "kling-4", resolution: "1080p", renderMethod: "keyframes", reserveBase: 2700, segmentCosts: [2550] },
     { provider: "kling-4", resolution: "720p", renderMethod: "keyframes", reserveBase: 1860, segmentCosts: [1710] },
   ] as const

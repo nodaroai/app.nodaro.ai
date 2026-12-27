@@ -457,10 +457,10 @@ describe("reference-video duration pre-check — community edition (no credits)"
 // price the run and then threw the number away — the same shape Task 12 fixed
 // for seedance. Now it rides the SAME preHandler, SAME checker, SAME stash.
 //
-// perSecBase for minimax-h3 @2K = STATIC["minimax-h3:8s"]/8 = 730/8 = 91.25.
+// perSecBase for minimax-h3 @2K = STATIC["minimax-h3:8s"]/8 = 260/8 = 32.5.
 // ---------------------------------------------------------------------------
 
-const H3_2K_PER_SEC = 91.25
+const H3_2K_PER_SEC = 32.5
 
 describe("reference-video duration pre-check — minimax-h3", () => {
   it("400s `video_too_long` for the exact 52.838s clip from the two P4 rows", async () => {
@@ -499,7 +499,7 @@ describe("reference-video duration pre-check — minimax-h3", () => {
     await app.close()
   })
 
-  it("R15: a legal clip reserves 1187 and ffprobe runs exactly ONCE", async () => {
+  it("R15: a legal clip reserves 423 and ffprobe runs exactly ONCE", async () => {
     const app = await buildApp("generate-video")
     durationByUrl.set(refUrl(1), 5)
     const res = await app.inject({
@@ -510,7 +510,7 @@ describe("reference-video duration pre-check — minimax-h3", () => {
     expect(res.statusCode).toBe(200)
     // One probe, not two: computeCredits priced from the pre-check's stash.
     expect(probeSpy).toHaveBeenCalledTimes(1)
-    // ceil(91.25 × (5 + 8)) = 1187 — unchanged by this task.
+    // ceil(32.5 × (5 + 8)) = 423.
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
       expect.objectContaining({ creditOverride: Math.ceil(H3_2K_PER_SEC * 13) }),
@@ -533,7 +533,7 @@ describe("reference-video duration pre-check — minimax-h3", () => {
     })
     expect(res.statusCode).toBe(200)
     expect(probeSpy).toHaveBeenCalledTimes(3)
-    // 3 × 5s = 15s in + 8s out → ceil(91.25 × 23) = 2099.
+    // 3 × 5s = 15s in + 8s out → ceil(32.5 × 23) = 748.
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
       expect.objectContaining({ creditOverride: Math.ceil(H3_2K_PER_SEC * 23) }),
@@ -555,7 +555,27 @@ describe("reference-video duration pre-check — minimax-h3", () => {
     expect(res.statusCode).toBe(200)
     expect(probeSpy).toHaveBeenCalledTimes(1)
     // NaN → ignored by the CHECK, still the 15s worst case for the DEBIT:
-    // ceil(91.25 × (15 + 8)) = 2099. h3's worst case IS its documented maxSec.
+    // ceil(32.5 × (15 + 8)) = 748. h3's worst case IS its documented maxSec.
+    expect(reserveSpy).toHaveBeenCalledWith(
+      "u-1", "job-1", expect.any(String), 0, 0,
+      expect.objectContaining({ creditOverride: Math.ceil(H3_2K_PER_SEC * 23) }),
+    )
+    await app.close()
+  })
+
+  it("two FAILED probes hold 15s together, the most the model takes, never 15s each", async () => {
+    const app = await buildApp("generate-video")
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/generate-video",
+      payload: {
+        provider: "minimax-h3",
+        duration: 8,
+        referenceVideoUrls: ["https://r2.example.com/fail.mp4", "https://r2.example.com/fail.mp4?clip=2"],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(probeSpy).toHaveBeenCalledTimes(2)
     expect(reserveSpy).toHaveBeenCalledWith(
       "u-1", "job-1", expect.any(String), 0, 0,
       expect.objectContaining({ creditOverride: Math.ceil(H3_2K_PER_SEC * 23) }),
