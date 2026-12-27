@@ -173,6 +173,7 @@
  "get_node_skill suno-lyrics": "tools: list_models suno_lyrics | models: -",
  "get_node_skill suno-mashup": "tools: list_models suno_mashup | models: -",
  "get_node_skill suno-music-video": "tools: list_models suno_music_video | models: -",
+ "get_node_skill suno-remove-fx": "tools: list_models | models: -",
  "get_node_skill suno-replace-section": "tools: list_models suno_replace_section | models: -",
  "get_node_skill suno-separate": "tools: list_models suno_separate_stems | models: suno",
  "get_node_skill suno-speech": "tools: list_models suno_speech | models: -",

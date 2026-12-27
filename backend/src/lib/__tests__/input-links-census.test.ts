@@ -452,6 +452,7 @@ const NODE_DATA_INPUTS = [
   "site-capture url",
   "split-into-layers imageUrl",
   "suno-generate midiUrl",
+  "suno-remove-fx audioUrl",
   "switchx maskUrl",
   "switchx referenceImageUrl",
   "ugc-creator photoUrl",

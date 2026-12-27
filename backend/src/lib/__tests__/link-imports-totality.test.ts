@@ -285,6 +285,9 @@ const LANES: Readonly<Record<string, Lane>> = {
   "routes/suno-add-track.ts": asks("add-vocals and add-instrumental refuse a link to outside content here directly (lib/link-imports.ts), and a social page outright: the song goes to the provider as a file link", {
     readsElsewhere: "the provider fetches the link, from the job this route queues only after the ask has refused nothing (the suno-add-vocals / suno-add-instrumental jobs)",
   }),
+  "nodes/suno-remove-fx/quote.ts": asks("the body and prechecks of POST /v1/suno-remove-fx (nodes/suno-remove-fx/route.ts) and of its quote: a link to outside content is refused here directly (lib/link-imports.ts), and a social page outright: the audio goes to the provider as a file link", {
+    readsElsewhere: "the provider fetches the link, from the job the route queues only after these prechecks have refused nothing; a workflow run's link is asked again in the unit's worker before it is sent",
+  }),
   "routes/suno.ts": asks("cover and upload-extend ask the switch for any link and the gate for a social one; mashup and voice-sample audio are the processing-input question", {
     readsElsewhere: "the link is fetched by the worker, from the job this route queues only after the ask has refused nothing (the suno-* jobs)",
   }),

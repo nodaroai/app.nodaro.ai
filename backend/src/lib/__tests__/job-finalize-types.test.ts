@@ -116,9 +116,11 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // know to do for it) to 78, and Segment Objects (a worker unit declaring
   // finalize:own-writer: the generic media finalize would keep only the first
   // cutout and settle the hold, losing the other cutouts and the per-cutout
-  // charge) to 79.
-  it("has exactly 79 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(79)
+  // charge) to 79, and Remove FX (a worker unit declaring finalize:own-writer:
+  // it stores both dry files, which the generic media finalize would cut to
+  // one) to 80.
+  it("has exactly 80 members", () => {
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(80)
   })
 
   it("denies generate-script and no other entity handler key", () => {

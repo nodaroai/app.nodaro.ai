@@ -16,6 +16,7 @@ export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "au
   ["gif-to-video", "video"], // unit:gif-to-video
   ["split-into-layers", "image"], // unit:split-into-layers
   ["segment-objects", "image"], // unit:segment-objects
+  ["suno-remove-fx", "audio"], // unit:suno-remove-fx
   ["suno-speech", "audio"], // unit:suno-speech
 ]
 

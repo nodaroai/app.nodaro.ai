@@ -1,0 +1,55 @@
+{
+  "$schema": "../../../../tools/units/unit.schema.json",
+  "schemaVersion": 1,
+  "type": "suno-remove-fx",
+  "label": "Remove FX",
+  "category": "ai",
+  "position": {
+    "after": "suno-separate"
+  },
+  "picker": {
+    "family": "audio-clean-separate",
+    "after": "suno-separate",
+    "pickerCategory": "AI",
+    "keywords": ["remove fx", "dry", "reverb", "dereverb", "de-reverb", "delay", "echo", "effects", "clean vocal", "dry vocal", "stem", "suno"]
+  },
+  "handles": {
+    "inputs": [
+      { "id": "audio", "label": "Audio", "accepts": ["audio"], "field": "audioUrl" }
+    ],
+    "outputs": [
+      { "id": "audio", "label": "Audio", "kind": "audio", "from": "generatedAudioUrl" }
+    ]
+  },
+  "defaultData": {
+    "label": "Remove FX",
+    "fieldMappings": {}
+  },
+  "execution": {
+    "kind": "worker",
+    "queue": "video",
+    "requires": {
+      "anyOf": ["audioUrl"],
+      "kind": "audio",
+      "noun": "an audio track"
+    }
+  },
+  "capabilities": [
+    "panel:generate-button",
+    "finalize:own-writer",
+    "lane:provider",
+    "provider:kie"
+  ],
+  "registry": {
+    "description": "Remove reverb, delay and other effects from one audio track (a vocal or an instrument) and get it back dry. Each run returns two dry files.",
+    "outputType": "audio",
+    "category": "ai-audio"
+  },
+  "contract": {
+    "producer": "audio"
+  },
+  "docs": {
+    "page": "docs/nodes/suno-music/suno-remove-fx.md",
+    "useCase": "Clean a vocal or an instrument track of its reverb, delay and other effects before mixing, re-processing or layering it"
+  }
+}

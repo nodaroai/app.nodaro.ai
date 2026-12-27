@@ -8,6 +8,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 const m = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   taskFilter: undefined as unknown,
+  /** The `user_id` a lookup filtered by, when it did. */
+  userFilter: undefined as unknown,
   /** The last track-id lookup (`contains` on output_data) and the rows it answers. */
   contained: undefined as unknown,
   speechTakeRows: [] as Array<Record<string, unknown>>,
@@ -22,6 +24,7 @@ vi.mock("@/lib/supabase.js", () => ({
         select: () => q,
         eq: (col: string, v: unknown) => {
           if (col === "provider_task_id") m.taskFilter = v
+          if (col === "user_id" && !byTrack) m.userFilter = v
           return q
         },
         gte: () => q,
@@ -32,7 +35,7 @@ vi.mock("@/lib/supabase.js", () => ({
         },
         limit: async () => m.failLookups
           ? { data: null, error: { message: "connection reset" } }
-          : { data: byTrack ? m.speechTakeRows : m.rows.filter((r) => r.provider_task_id === m.taskFilter), error: null },
+          : { data: byTrack ? m.speechTakeRows : m.rows.filter((r) => r.provider_task_id === m.taskFilter && (m.userFilter === undefined || r.user_id === m.userFilter)), error: null },
       }
       return q
     },
@@ -43,7 +46,9 @@ import {
   SUNO_COVERABLE_BY_ID_JOB_TYPES,
   SUNO_COVER_BY_ID_MAX_AGE_MS,
   SUNO_COVER_BY_ID_WHEN_FILE_PRESENT,
+  SUNO_TRACK_NOT_OWN_MESSAGE,
   resolveSunoCoverSource,
+  resolveSunoOwnTrackSource,
   resolveSunoWavSource,
   stampSunoIdSource,
   sunoSpeechTakeRefusal,
@@ -60,6 +65,7 @@ const SPEECH = { sunoTrackKind: "speech", sunoTaskId: "sp", sunoTracks: [{ id: "
 beforeEach(() => {
   m.rows = []
   m.taskFilter = undefined
+  m.userFilter = undefined
   m.contained = undefined
   m.speechTakeRows = []
   m.failLookups = false
@@ -234,5 +240,77 @@ describe("a Suno Speech take is not a song — refused by its ids before any hol
     expect(await sunoSpeechTakeRefusal({ userId: ME })).toBeUndefined()
     expect(await stampSunoIdSource("suno-extend", { audioId: "track-9" }, ME)).toStrictEqual({ ok: true, patch: {} })
     expect(await stampSunoIdSource("suno-separate", { audioUrl: "https://cdn/x.mp3" }, ME)).toStrictEqual({ ok: true, patch: {} })
+  })
+})
+
+describe("a track or stem named by its ids must be the caller's own (resolveSunoOwnTrackSource, decided 2026-12-27)", () => {
+  const STEMS = { sunoTaskId: "s1", engineUsed: "suno", sunoStemIds: { vocals: "stem-v", instrumental: "stem-i" } }
+  const own = (taskId: string, audioId: string) => resolveSunoOwnTrackSource({ taskId, audioId, userId: ME })
+
+  it("the caller's own finished song, by one of the tracks it saved: passes", async () => {
+    m.rows = [row("t1", ME, "suno-generate", SONG)]
+    expect(await own("t1", "a1")).toStrictEqual({ ok: true })
+    expect(await own("t1", "a2")).toStrictEqual({ ok: true })
+  })
+
+  it("the caller's own finished separation, by one of the stems it kept: passes", async () => {
+    m.rows = [row("s1", ME, "suno-separate", STEMS)]
+    expect(await own("s1", "stem-v")).toStrictEqual({ ok: true })
+  })
+
+  it("another account's task: 403, not yours — even when the audio id is one of its tracks", async () => {
+    m.rows = [row("t1", OTHER, "suno-generate", SONG)]
+    expect(await own("t1", "a1")).toMatchObject({ ok: false, status: 403, code: "suno_task_not_yours" })
+  })
+
+  it("a task no job here carries cannot be shown to be the caller's: refused", async () => {
+    expect(await own("nowhere", "a1")).toMatchObject({ ok: false, status: 403, code: "suno_task_not_yours" })
+  })
+
+  it("another account's task and an unknown task hear the very same answer, which claims nothing about whose the task is", async () => {
+    m.rows = [row("t1", OTHER, "suno-generate", SONG)]
+    const another = await own("t1", "a1")
+    const unknown = await own("nowhere", "a1")
+    expect(another).toStrictEqual(unknown)
+    expect(another).toStrictEqual({ ok: false, status: 403, code: "suno_task_not_yours", message: SUNO_TRACK_NOT_OWN_MESSAGE })
+    expect(SUNO_TRACK_NOT_OWN_MESSAGE).not.toMatch(/another account/i)
+  })
+
+  it("reads only the caller's rows: many other accounts' rows for the task never cut the caller's own", async () => {
+    m.rows = [row("t1", ME, "suno-generate", SONG)]
+    await own("t1", "a1")
+    expect(m.taskFilter).toBe("t1")
+    expect(m.userFilter).toBe(ME)
+  })
+
+  it.each(["a", "a1x", "A1", " a1", "a1 ", "1", ""])("an audio id that only resembles a saved one (%j) is refused", async (audioId) => {
+    m.rows = [row("t1", ME, "suno-generate", SONG), row("s1", ME, "suno-separate", STEMS)]
+    expect(await own("t1", audioId)).toMatchObject({ ok: false, status: 400, code: "suno_track_source" })
+    expect(await own("s1", `stem-${audioId}`)).toMatchObject({ ok: false, status: 400, code: "suno_track_source" })
+  })
+
+  it("the caller's own task, but an audio id it never saved: refused (400)", async () => {
+    m.rows = [row("t1", ME, "suno-generate", SONG)]
+    expect(await own("t1", "someone-elses-track")).toMatchObject({ ok: false, status: 400, code: "suno_track_source" })
+  })
+
+  it("the caller's own task that has not finished: refused (400)", async () => {
+    m.rows = [{ ...row("t1", ME, "suno-generate", SONG), status: "processing" }]
+    expect(await own("t1", "a1")).toMatchObject({ ok: false, status: 400, code: "suno_track_source" })
+  })
+
+  it("a Suno Speech take is not a song: refused as not a track", async () => {
+    m.rows = [row("sp", ME, "suno-speech", SPEECH)]
+    expect(await own("sp", "take-1")).toMatchObject({ ok: false, status: 400, code: "suno_not_a_track" })
+  })
+
+  it("the caller's row wins when another account's row carries the same task", async () => {
+    m.rows = [row("t1", OTHER, "suno-generate", SONG), row("t1", ME, "suno-generate", SONG)]
+    expect(await own("t1", "a1")).toStrictEqual({ ok: true })
+  })
+
+  it("a lookup that fails refuses nothing by guessing: it throws, and nothing runs", async () => {
+    m.failLookups = true
+    await expect(own("t1", "a1")).rejects.toThrow(/lookup failed/)
   })
 })
