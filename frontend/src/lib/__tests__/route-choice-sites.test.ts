@@ -72,14 +72,17 @@ describe("every editor site that offers a routable video model's choices reads t
     // Panels whose run is not a generation lane's (Pro runs, an extend), where the server reads no sound choice.
     const NOT_A_GENERATION_LANE = new Set(["gvp-generateAudio", "evp-generateAudio", "extendGenerateAudio"])
     const unswitched: string[] = []
+    let boxes = 0
     lines.forEach((line, i) => {
-      if (!line.includes("onUpdate({ generateAudio: e.target.checked })")) return
+      if (!/onUpdate\((videoSoundPatch\(e\.target\.checked\)|\{ generateAudio: e\.target\.checked \})\)/.test(line)) return
       const id = lines.slice(Math.max(0, i - 3), i).join(" ").match(/id="([^"]+)"/)?.[1] ?? `line ${i + 1}`
       if (NOT_A_GENERATION_LANE.has(id)) return
+      boxes++
       const inline = line.includes("<input ") && line.includes("{...soundSwitch}") && line.includes("/>")
       if (!inline && !lines[i + 1]?.includes("{...soundSwitch}")) unswitched.push(id)
     })
     expect(unswitched).toEqual([])
+    expect(boxes).toBeGreaterThanOrEqual(10)
   })
 
   it("the reference-mode menu leaves a hidden mode out, for the node it belongs to", () => {
@@ -109,7 +112,8 @@ describe("every editor site that offers a routable video model's choices reads t
     const text = source("components/editor/config-panels/video-configs.tsx")
     const snaps = [...text.matchAll(/generateVideoProviderSnap\(([^\n]*)\)/g)].map((m) => m[1]!)
     expect(snaps.length).toBeGreaterThanOrEqual(3)
-    expect(snaps.filter((s) => !s.endsWith("{ switched }"))).toEqual([])
+    // Generate Video's names what its run starts from as well: the size a run renders may depend on it.
+    expect(snaps.filter((s) => !/\{ switched(, start: runStart)? \}$/.test(s))).toEqual([])
   })
 
   it("each video panel's notice reads what is wired into the node", () => {

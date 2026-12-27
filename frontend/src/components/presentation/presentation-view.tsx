@@ -52,13 +52,13 @@ import {
   getOutputType,
   getNodeResult,
 } from "@/lib/presentation-utils"
-import { useLiveRunFigure } from "@/hooks/use-live-run-estimate"
+import { runGraphOf, useLiveRunFigure } from "@/hooks/use-live-run-estimate"
 import { useChosenRecordingLengths } from "@/hooks/use-chosen-recording-lengths"
 import { recordingLengthPending, runCostLabel } from "@/lib/run-price"
 import { useVideoLinkRightsVersion } from "@/lib/video-link-rights"
 import { getCachedCredits, prefetchModelCredits, isModelUnpriced } from "@/ee/hooks/use-model-credits"
 import { calculateMonetizedCost } from "@nodaro/shared/credits"
-import { getItemSortId } from "@nodaro/shared/apps"
+import { getItemSortId, mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import type { PresentationItem, ExposableField } from "@nodaro/shared/types"
 import { shareWorkflow } from "@/lib/api"
 import { createClient } from "@/lib/supabase"
@@ -408,6 +408,8 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
     { getCachedCredits, prefetchModelCredits, isModelUnpriced },
   )
   const dynamicEstimatedCost = liveFigure.total
+  // The run's graph, for the cards whose choices follow what the run starts from.
+  const runGraph = useMemo(() => runGraphOf({ nodes, edges, inputValues }), [nodes, edges, inputValues])
   // The live figure holds a metered LLM call's estimate: the Run label reads
   // `≈N` (spec §8.5). Until the live figure is in, the seeded server figure
   // says itself whether it is one (`estimatedCostIsEstimate`, Task 12).
@@ -1122,7 +1124,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           if (fieldDef && fieldNode) {
             const inputVals = isFullscreen ? presInputValues[item.nodeId] : undefined
             const value = exposedFieldValue(fieldNode, item.field, inputVals, fieldDef)
-            const nodeData = { ...((fieldNode.data ?? {}) as Record<string, unknown>), ...inputVals }
+            const nodeData = mergeNodeInputOverrides(fieldNode.type, (fieldNode.data ?? {}) as Record<string, unknown>, inputVals ?? {})
             const existing = map.get(item.nodeId)
             if (existing) {
               existing.push({ id: item.id, fieldDef, value, nodeData })
@@ -1396,7 +1398,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           if (!fieldDef) return null
           const nodeData = (node.data ?? {}) as Record<string, unknown>
           const inputVals = isFullscreen ? presInputValues[item.nodeId] : undefined
-          const mergedNodeData = inputVals ? { ...nodeData, ...inputVals } : nodeData
+          const mergedNodeData = inputVals ? mergeNodeInputOverrides(node.type, nodeData, inputVals) : nodeData
           const dataKey = exposedFieldDataKey(node, item.field)
           const currentValue = exposedFieldValue(node, item.field, inputVals, fieldDef)
           const customTitle = settings.cardMeta?.[item.id]?.title
@@ -1406,6 +1408,8 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
               field={dataKey}
               value={currentValue}
               nodeData={mergedNodeData}
+              nodeId={item.nodeId}
+              runGraph={runGraph}
               onChange={(v) => {
                 if (isFullscreen) {
                   presUpdateInput(item.nodeId, dataKey, v)
@@ -1486,7 +1490,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           return null
       }
     },
-    [nodeMap, appClones.cloneNodeMap, renderInputCard, findFieldDef, isFullscreen, presInputValues, presUpdateInput, updateNodeData, inputsReadOnly, isShareReadOnly, isRunning, isTerminal, isEditing, inputItems, settings, updatePresentationSettings, t, leftOutChoices, nodes],
+    [nodeMap, appClones.cloneNodeMap, renderInputCard, findFieldDef, isFullscreen, presInputValues, runGraph, presUpdateInput, updateNodeData, inputsReadOnly, isShareReadOnly, isRunning, isTerminal, isEditing, inputItems, settings, updatePresentationSettings, t, leftOutChoices, nodes],
   )
 
   // Render a single PresentationItem — dispatches by type for output side

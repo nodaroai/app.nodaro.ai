@@ -3802,6 +3802,102 @@
           }
         }
       }
+    },
+    {
+      "name": "75. Speech to Video at its defaults (80 frames at 16 a second) with a 30 s audio wired: the 5 s clip it renders plus the slack, never the audio's length",
+      "nodes": [
+        {
+          "id": "a",
+          "type": "upload-audio",
+          "data": {
+            "url": "https://cdn.example/a.mp3",
+            "metadata": {
+              "durationSeconds": 30
+            }
+          }
+        },
+        {
+          "id": "s",
+          "type": "speech-to-video",
+          "data": {}
+        }
+      ],
+      "edges": [
+        {
+          "source": "a",
+          "target": "s",
+          "targetHandle": "audio"
+        },
+        {
+          "source": "s",
+          "targetHandle": "@input"
+        }
+      ],
+      "expected": {
+        "whole": {
+          "videoSfx": 8,
+          "videoMask": 10,
+          "videoDepth": 6,
+          "pitchTempo": 1,
+          "dubbing": 1,
+          "topaz": 4,
+          "nodaroUpscale": 6
+        },
+        "alone": {
+          "videoSfx": 8,
+          "videoMask": 10,
+          "videoDepth": 6,
+          "pitchTempo": 1,
+          "dubbing": 1,
+          "topaz": 4,
+          "nodaroUpscale": 6
+        }
+      }
+    },
+    {
+      "name": "75b. Speech to Video at 80 frames and 8 a second on a 2 s audio: the 10 s clip it renders plus the slack, never shorter",
+      "steps": [
+        "videoDepth"
+      ],
+      "nodes": [
+        {
+          "id": "a",
+          "type": "upload-audio",
+          "data": {
+            "url": "https://cdn.example/a.mp3",
+            "metadata": {
+              "durationSeconds": 2
+            }
+          }
+        },
+        {
+          "id": "s",
+          "type": "speech-to-video",
+          "data": {
+            "numFrames": 80,
+            "fps": 8
+          }
+        }
+      ],
+      "edges": [
+        {
+          "source": "a",
+          "target": "s",
+          "targetHandle": "audio"
+        },
+        {
+          "source": "s",
+          "targetHandle": "@input"
+        }
+      ],
+      "expected": {
+        "whole": {
+          "videoDepth": 11
+        },
+        "alone": {
+          "videoDepth": 11
+        }
+      }
     }
   ]
 }

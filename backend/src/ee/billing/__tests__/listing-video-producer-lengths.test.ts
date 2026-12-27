@@ -13,7 +13,7 @@
 import { afterEach, describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { AI_AVATAR_MAX_AUDIO_SEC, VIDEO_SFX_PRICING, VIDEO_UTIL_PRICING, getLipSyncMaxAudioSeconds, videoSfxCreditId } from "@nodaro/shared/credits"
+import { AI_AVATAR_MAX_AUDIO_SEC, VIDEO_SFX_PRICING, VIDEO_UTIL_PRICING, getLipSyncMaxAudioSeconds, speechToVideoRun, videoSfxCreditId } from "@nodaro/shared/credits"
 import { CreditsService, STATIC_CREDIT_COSTS } from "../credits.js"
 import { videoUtilityUnits } from "../../../lib/video-utility-credits.js"
 
@@ -94,6 +94,13 @@ describe("steps with a length of their own", () => {
       expect(d.at(m), `${m} min`).toBeGreaterThanOrEqual(combineCharge([(m * 60) / 4]))
       expect(d.at(m), `${m} min`).toBeLessThanOrEqual(combineCharge([m * 60]))
     }
+  })
+
+  it("Speech to Video: the clip its frames and frame rate make, fixed, whatever the length of its audio", () => {
+    const after = (data: Record<string, unknown>) => chain({ id: "step", type: "speech-to-video", data }, [recTo("audio")], combine)
+    expect(after({}).perMinute).toBe(0)
+    expect(after({}).fixed).toBe(combineCharge([5 + SLACK]))
+    expect(after({ numFrames: 80, fps: 8 }).fixed).toBe(combineCharge([10 + SLACK]))
   })
 
   it("Extend Video (Seedance) on the recording: the recording plus its duration, per minute", () => {
@@ -318,9 +325,11 @@ describe("every video producer with a rule lists a step after it", () => {
     const wires: E[] = [{ source: "rec", target: "step", targetHandle: firstInput(type) }]
     const d = stepDelta([rec, step], wires, combine, "step")
     expect(Number.isFinite(d.fixed), type).toBe(true)
-    // A generation is listed at the clip its run renders and the step measures (Generate Video's default model renders
-    // 4 s); every other producer at no less than the 8-second stand-in.
-    const floor = generatedVideoRenderedSec(step, { runDefaultDuration: true })
+    // A clip the run makes at a length of its own is listed at that length, as the step measures it (Generate Video's
+    // default model renders 4 s, Speech to Video its frames divided by its frame rate, 5 s); every other producer at no
+    // less than the 8-second stand-in.
+    const speech = speechToVideoRun({})
+    const floor = type === "speech-to-video" ? speech.numFrames / speech.fps : generatedVideoRenderedSec(step, { runDefaultDuration: true })
     const atLeast = floor === undefined ? combineCharge([VIDEO_UTIL_PRICING.FALLBACK_DURATION_SECONDS]) : combineCharge([floor + SLACK])
     for (const m of [1, 60]) expect(d.at(m), `${type} @ ${m} min`).toBeGreaterThanOrEqual(atLeast)
   })

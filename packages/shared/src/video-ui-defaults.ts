@@ -34,7 +34,6 @@ import {
   speaksWan3Request,
   isViduQ4Provider,
   isKling4RunnerProvider,
-  isGeminiOmniProvider,
   isGeminiOmniPerSecondProvider,
   isPixverseV6MaxProvider,
   isLtx25Provider,
@@ -66,20 +65,13 @@ export function uiResolutionFill(provider: string): string | undefined {
 }
 
 /**
- * Duration the node RENDERS and BILLS when `data.duration` is unset, for the
- * families whose credit identifier declares a duration fallback that is NOT
- * `durations[0]`. Wan 3.0's and HappyWan's bare identifier is the 5s tier while
- * their ladder starts at 2s, and so is Wan 2.7's; Vidu Q4's is the 5s tier while its ladder starts at 3s;
- * PixVerse V6 Max's is the 5s tier while its ladder starts at 1s; MAGI-2's is the 5s tier while its ladder starts at 4s; LTX 2.5's
- * is the 10s tier (the schemas' default) while its ladder starts at 6s; Muse
- * Video 2.0's is the 10s tier while its ladder starts at 4s; the
- * Gemini Omni family's is the 8s tier while its ladder starts at 4s. Everyone else falls back to the first listed duration, so this returns
- * undefined and the caller keeps `durations[0]`.
+ * The length a node that names a model but no length RENDERS and is CHARGED
+ * at: the model's own default (catalog `defaultDuration`), the one the credit
+ * identifier and the request read (`videoDefaultDurationSec`). Every menu shows
+ * it for such a node, never the first length of the model's list: a MiniMax H3
+ * list starts at 4 s while an unset H3 clip is 6 s. Undefined for a model that
+ * declares none, whose caller keeps its own first length.
  */
 export function uiDurationFill(provider: string): number | undefined {
-  if (provider === "pixverse-v7") return 10
-  if (provider === "kling-4-5-preview" || isWan27VideoProvider(provider) || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isPixverseV6MaxProvider(provider) || isMagi2Provider(provider)) return 5
-  if (isGeminiOmniProvider(provider)) return 8
-  if (isLtx25Provider(provider) || isMuseVideo2Provider(provider)) return MODEL_CATALOG[provider]?.defaultDuration
-  return undefined
+  return MODEL_CATALOG[provider]?.defaultDuration
 }

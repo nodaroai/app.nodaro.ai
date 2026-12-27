@@ -4,6 +4,8 @@ import {
   HANDLE_PORT_SEPARATOR,
   applyHandleInputOverride,
   isHandleInputWired,
+  mergeExposedSettings,
+  type ExposedSetting,
 } from "../component-types.js"
 
 describe("parseHandleId", () => {
@@ -83,5 +85,38 @@ describe("isHandleInputWired", () => {
       { in1: { __injectedPortValues: { pB: "v" } } },
       { id: "in1::pA", fieldKey: "pA" },
     )).toBe(false)
+  })
+})
+
+describe("mergeExposedSettings — what a component's run is sent of its settings", () => {
+  const setting = (field: string, defaultValue: unknown, provider = "kling-3.0"): ExposedSetting => ({
+    nodeId: "gv", field, label: field, type: "select", defaultValue, quick: { nodeType: "generate-video", context: { provider } },
+  })
+  const sent = (stored: Record<string, unknown>, settings: ExposedSetting[], wired: Record<string, Record<string, unknown>> = {}) =>
+    mergeExposedSettings(wired, stored, { inputs: [], outputs: [], exposedSettings: settings })
+
+  it("a stored value of each published setting, unless a wired input gave that field", () => {
+    const settings = [setting("duration", 5), setting("aspectRatio", "16:9")]
+    expect(sent({ "gv:duration": 10, "gv:aspectRatio": "9:16", "gv:other": 1 }, settings, { gv: { aspectRatio: "1:1" } }))
+      .toEqual({ gv: { duration: 10, aspectRatio: "1:1" } })
+    expect(sent({}, settings)).toEqual({})
+  })
+
+  // A Kling 3.0 node renders the size of its own quality, which a size sent with the run replaces. An older
+  // component published the size its node stored, whatever its quality.
+  it("a Kling 3.0 size equal to the published one is nobody's choice: the node keeps its own", () => {
+    expect(sent({ "gv:resolution": "1080P" }, [setting("resolution", "1080P")])).toEqual({})
+    expect(sent({ "gv:resolution": "720P" }, [setting("resolution", "1080P")])).toEqual({ gv: { resolution: "720P" } })
+    const withModel = [setting("resolution", "1080P"), setting("provider", "kling-3.0")]
+    expect(sent({ "gv:resolution": "1080P", "gv:provider": "kling-3.0" }, withModel)).toEqual({ gv: { provider: "kling-3.0" } })
+  })
+
+  it("a size is sent for a model picked in the workflow, and for every other model", () => {
+    const withModel = [setting("resolution", "1080P"), setting("provider", "kling-3.0")]
+    expect(sent({ "gv:resolution": "1080P", "gv:provider": "seedance-2" }, withModel)).toEqual({ gv: { resolution: "1080P", provider: "seedance-2" } })
+    expect(sent({ "gv:resolution": "720p" }, [setting("resolution", "720p", "seedance-2")])).toEqual({ gv: { resolution: "720p" } })
+    // The published model is another one: a size stored for Kling 3.0, picked here, is a choice.
+    const other = [setting("resolution", "1080P", "seedance-2"), setting("provider", "seedance-2", "seedance-2")]
+    expect(sent({ "gv:resolution": "1080P", "gv:provider": "kling-3.0" }, other)).toEqual({ gv: { resolution: "1080P", provider: "kling-3.0" } })
   })
 })

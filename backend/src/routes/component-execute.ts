@@ -13,7 +13,7 @@ import { markJobFailedDetailed } from "../lib/job-failure.js"
 import { walletCreditsHint, walletRefusalOfFailedStates, type WalletCreditsHint } from "../lib/reserve-errors.js"
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
-import type { ComponentMetadata } from "@nodaro/shared/apps"
+import { mergeNodeInputOverrides, type ComponentMetadata } from "@nodaro/shared/apps"
 import { collectComponentOutputs } from "./_collect-component-outputs.js"
 import { JOB_POLL_INTERVAL_MS, POLL_ABSOLUTE_TIMEOUT_MS } from "../services/workflow-engine/types.js"
 import { BudgetedDeadline, executionBudgetExcessMs, executionMayDispatchBudgetedJob } from "../lib/execution-budget.js"
@@ -546,18 +546,17 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     const overrides = exposedSettings ?? {}
 
     // Each exposed-setting override ("<nodeId>:<field>") lands on its node's
-    // data; the workflow estimate then prices the result. The same estimate a
-    // published app quotes, at the prices a run is charged — this route used
-    // to keep its own sum of base prices, which quoted below the charge.
+    // data by the merge its run applies; the workflow estimate then prices the
+    // result. The same estimate a published app quotes, at the prices a run is
+    // charged — this route used to keep its own sum of base prices, which
+    // quoted below the charge.
     const priced: EstimateNode[] = nodes.map((node) => {
       const nodeId = node.id ?? ""
-      const data = { ...(node.data ?? {}) } as Record<string, unknown>
-      for (const [key, value] of Object.entries(overrides)) {
+      const own = Object.fromEntries(Object.entries(overrides).flatMap(([key, value]) => {
         const sep = key.indexOf(":")
-        if (sep < 0) continue
-        if (key.slice(0, sep) === nodeId) data[key.slice(sep + 1)] = value
-      }
-      return { id: nodeId, type: node.type ?? "", data, parentId: node.parentId }
+        return sep >= 0 && key.slice(0, sep) === nodeId ? [[key.slice(sep + 1), value]] : []
+      }))
+      return { id: nodeId, type: node.type ?? "", data: mergeNodeInputOverrides(node.type, node.data ?? {}, own), parentId: node.parentId }
     })
 
     // A use-case node is priced on the recordings and framing source the caller's run reads (decided 2026-10-19/20),

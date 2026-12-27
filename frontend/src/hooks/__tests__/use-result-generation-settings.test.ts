@@ -11,6 +11,7 @@ import {
   type ResultGenerationSettings,
 } from "@/hooks/use-result-generation-settings"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
+import { applyVideoAudioToggle } from "@nodaro/shared/models"
 import type { Job } from "@/lib/api"
 import { workflowNode } from "@/test-utils/typed-mocks"
 
@@ -206,6 +207,30 @@ describe("Apply settings — a Kling result's size, sound and length", () => {
   })
 })
 
+describe("Apply settings — the sound of a model that has it unless it is turned off", () => {
+  type Sound = { sound?: boolean; kling3Sound?: boolean; generateAudio?: boolean }
+  /** The switch the model is sent: undefined leaves its own default, on. */
+  const runsWithSound = (provider: string, { sound, kling3Sound, generateAudio }: Sound) => {
+    const body: Record<string, unknown> = {}
+    applyVideoAudioToggle(body, provider, { sound: sound ?? kling3Sound, generateAudio })
+    return Object.values(body)[0] !== false
+  }
+  const RECORDED: Sound[] = [{ generateAudio: true }, { generateAudio: false }, { sound: true }, { sound: false }, { generateAudio: true, sound: false }, { generateAudio: false, sound: true }, {}]
+  const LEFT: Sound[] = [{}, { sound: true }, { sound: false }, { kling3Sound: true }, { kling3Sound: false }, { generateAudio: true }, { generateAudio: false }]
+
+  it.each(["seedance-2-fast", "seedance-2-5", "wan-3", "happywan-prime", "vidu-q4", "magi-2", "pixverse-v7", "kling-4-5-preview", "kling-3-omni", "pixverse-v6-max"])("%s: the node makes the sound the result was made with, whatever it was set to", (provider) => {
+    const wrong: string[] = []
+    for (const recorded of RECORDED) for (const left of LEFT) {
+      const settings = selectSettings({ input_data: { provider, ...recorded } } as unknown as Job)
+      const node: Sound = { ...left, ...buildAppliedConfigPatch(settings, { includePrompt: false }) }
+      const ran = runsWithSound(provider, recorded)
+      if (runsWithSound(provider, node) !== ran) wrong.push(`${JSON.stringify(recorded)} onto ${JSON.stringify(left)}`)
+      if (settings.generateAudio !== undefined && settings.generateAudio !== ran) wrong.push(`${JSON.stringify(recorded)} is shown as ${settings.generateAudio}`)
+    }
+    expect(wrong).toEqual([])
+  })
+})
+
 describe("Apply settings — Seedance 2.5 reference task type", () => {
   // Applying a past video result reproduces that run: the task type it
   // declared comes back with the ratio and length it ran at, and a run of a
@@ -214,19 +239,22 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
   const applied = (input: Record<string, unknown>) =>
     buildAppliedConfigPatch(selectSettings({ input_data: input } as unknown as Job), { includePrompt: false })
 
+  /** These runs asked for no sound and had the model's own: the node is left asking for none, under any name. */
+  const ASKED_NO_SOUND = { providers: undefined, generateAudio: undefined, sound: undefined, kling3Sound: undefined }
+
   it("a declared Edit comes back with the ratio and length it ran at", () => {
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit",
     })
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend",
     })
   })
 
   it("a run of a model that takes it and declared none sets the node back to Auto (the key removed)", () => {
     for (const recorded of [undefined, "auto", "Edit"]) {
       const patch = applied({ provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: recorded })
-      expect(patch, String(recorded)).toStrictEqual({ providers: undefined, provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined })
+      expect(patch, String(recorded)).toStrictEqual({ ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined })
       expect(patch).toHaveProperty("referenceTaskType")
     }
   })
@@ -256,14 +284,14 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
     // ran at, and none sets the node back to Auto (the key removed). The
     // draft flag itself is never re-applied.
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, draft: true, referenceTaskType: "edit" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, referenceTaskType: "edit",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, referenceTaskType: "edit",
     })
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, draft: true, referenceTaskType: "extend" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, referenceTaskType: "extend",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, referenceTaskType: "extend",
     })
     for (const recorded of [undefined, "auto"]) {
       const patch = applied({ provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, draft: true, referenceTaskType: recorded })
-      expect(patch, String(recorded)).toStrictEqual({ providers: undefined, provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, referenceTaskType: undefined })
+      expect(patch, String(recorded)).toStrictEqual({ ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, referenceTaskType: undefined })
       expect(patch).toHaveProperty("referenceTaskType")
     }
   })

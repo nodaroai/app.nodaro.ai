@@ -147,7 +147,6 @@ describe("what the listing cannot bound is named, and only that", () => {
         "reduce",
         "render-video",
         "slideshow",
-        "speech-to-video",
         "still-to-video",
         "sub-workflow",
         "suno-music-video",
@@ -232,6 +231,23 @@ describe("Cinematic Avatar", () => {
   })
   it("lists the 15-second ceiling on auto duration, as its run reserves it", () => {
     expect(run("cinematic-avatar", [], { duration: 5, autoDuration: true })).toEqual(fixed(CINEMATIC_MAX_DURATION_SEC))
+  })
+})
+
+describe("Speech to Video: its frames divided by its frame rate, never the audio's length", () => {
+  it("reads the clip its run asks for", () => {
+    expect(run("speech-to-video", [], { numFrames: 80, fps: 8 })).toEqual(fixed(10))
+    expect(run("speech-to-video", [], { numFrames: 72, fps: 8 })).toEqual(fixed(9))
+    // A count or a rate outside the model's range is the nearest it renders.
+    expect(run("speech-to-video", [], { numFrames: 120, fps: 3 })).toEqual(fixed(10))
+    // Its default clip is 5 s, and a step after any clip that short lists at the estimators' 8 s (`floorLength`).
+    expect(run("speech-to-video", [], {})).toEqual(fixed(VIDEO_UTIL_PRICING.FALLBACK_DURATION_SECONDS))
+  })
+
+  it("a longer, a shorter or an unknown audio changes nothing", () => {
+    for (const length of [fixed(2), fixed(30), fixed(120), episode, "unknown" as const, undefined]) {
+      expect(run("speech-to-video", [audio(length)], { numFrames: 80, fps: 8 }), JSON.stringify(length)).toEqual(fixed(10))
+    }
   })
 })
 

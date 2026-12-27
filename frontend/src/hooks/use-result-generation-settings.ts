@@ -4,6 +4,7 @@ import { getJobStatus, type Job } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { nonEmptyString } from "@/lib/utils"
 import { isValidUuid } from "@/lib/uuid"
+import { hasVideoSoundSwitch, videoSoundAsked, videoSoundPatch } from "@/lib/video-sound"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 import { kling26SoundOn, kling3NodeRun, kling3SizePatch, klingSoundPatch } from "@/components/editor/config-panels/kling-settings"
 import { KLING_3_PROVIDER, listedSeedanceTaskType, supportsReferenceTaskType, type Kling3Mode, type SeedanceReferenceTaskType } from "@nodaro/shared/models"
@@ -33,6 +34,7 @@ export interface ResultGenerationSettings {
   // stay undefined there and the shared patch-builder simply skips them.
   readonly duration?: number
   readonly videoSize?: string
+  /** The sound the run asked its model for; undefined when it asked for none and had the model's own. */
   readonly generateAudio?: boolean
   /** The size a Kling 3.0 run rendered, and whether its clip was made of
    *  shots; the sound of a Kling 2.6 or Kling 3.0 run. Set for every such run:
@@ -74,6 +76,13 @@ function recordedTaskType(provider: string | undefined, recorded: unknown): Seed
   return listedSeedanceTaskType(provider, recorded) ?? "auto"
 }
 
+/** The sound a job asked its model for, by the run's own reading of the names it recorded. */
+function recordedSound(provider: string | undefined, input: Readonly<Record<string, unknown>>): boolean | undefined {
+  if (hasVideoSoundSwitch(provider)) return videoSoundAsked(provider, input)
+  // boolean — `false` is a real value (audio explicitly off), so guard on type.
+  return typeof input.generateAudio === "boolean" ? input.generateAudio : undefined
+}
+
 export function selectSettings(job: Job): ResultGenerationSettings {
   const d = (job.input_data ?? {}) as Record<string, unknown>
   // What a Kling 3.0 run rendered, by the run's own reading of its job: its size, and its clip's length and sound.
@@ -93,8 +102,7 @@ export function selectSettings(job: Job): ResultGenerationSettings {
     expandPrompt: typeof d.expandPrompt === "boolean" ? d.expandPrompt : undefined,
     duration: kling3 ? kling3.clip.durationSec : typeof d.duration === "number" ? d.duration : undefined,
     videoSize: str(d.videoSize),
-    // boolean — `false` is a real value (audio explicitly off), so guard on type.
-    generateAudio: typeof d.generateAudio === "boolean" ? d.generateAudio : undefined,
+    generateAudio: recordedSound(str(d.provider), d),
     kling3Size: kling3?.mode,
     kling3FromShots: kling3?.clip.fromShots,
     klingSound: d.provider === "kling" ? kling26SoundOn(d) : kling3?.clip.sound,
@@ -204,7 +212,10 @@ export function buildAppliedConfigPatch(
   if (s.expandPrompt !== undefined) patch.expandPrompt = s.expandPrompt
   if (s.duration !== undefined) patch.duration = s.duration
   if (s.videoSize !== undefined) patch.videoSize = s.videoSize
-  if (s.generateAudio !== undefined) patch.generateAudio = s.generateAudio
+  // Written as a choice, so a sound another model left on the node is not read in its place. A run that asked for
+  // none had the model's own: the node asks for none either.
+  if (hasVideoSoundSwitch(s.provider)) Object.assign(patch, videoSoundPatch(s.generateAudio))
+  else if (s.generateAudio !== undefined) patch.generateAudio = s.generateAudio
   // In the settings a Kling run reads first, so they win over the ones the node has.
   if (s.kling3Size !== undefined) Object.assign(patch, kling3SizePatch(s.kling3Size))
   if (s.klingSound !== undefined) Object.assign(patch, klingSoundPatch(s.klingSound))

@@ -140,7 +140,8 @@ describe("GenerateVideoResultInfo", () => {
   it.each([
     ["Kling 2.6 is silent unless its own sound is on", { provider: "kling", generateAudio: true }, "Audio off"],
     ["Kling 3.0 has sound unless its own sound is off", { provider: "kling-3.0", generateAudio: false }, "Audio on"],
-    ["another model's audio setting is its own", { provider: "seedance-2-fast", sound: false, generateAudio: true }, "Audio on"],
+    ["another model reads `sound` first", { provider: "seedance-2-fast", sound: false, generateAudio: true }, "Audio off"],
+    ["and `generateAudio` when it has no other", { provider: "seedance-2-fast", generateAudio: true }, "Audio on"],
   ])("says whether the clip has sound by the setting its run reads: %s", (_name, input, label) => {
     mockSettings = ranWith(input)
     renderPill()

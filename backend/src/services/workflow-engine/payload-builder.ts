@@ -4822,9 +4822,12 @@ function buildPayloadOf(
       // `data.*` — normalizing raw data would erase the fill (R5).
       // The pictures it sends: a ratio its model renders only from one
       // (Seedance 2.6's "adaptive", decided 2026-12-21) is judged on them.
+      // A node naming no model runs the default one at its paired length (`gvSel`), as
+      // the routes run it and the node's card shows it.
+      const gvData = { ...data, duration: gvSel.duration }
       // Its clip's length and sound (a Kling 3.0 multi-shot run's shots): see the i2v note above.
-      const gvClip = kling3NodeSettingsAsRun(resolvedProvider, data)
-      const gvNorm = videoGenerationRunNorm(resolvedProvider, data, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }))
+      const gvClip = kling3NodeSettingsAsRun(resolvedProvider, gvData)
+      const gvNorm = videoGenerationRunNorm(resolvedProvider, gvData, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }))
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +
@@ -4850,7 +4853,7 @@ function buildPayloadOf(
       assertVideoStartFrameOnly({
         provider: resolvedProvider,
         resolution: gvNorm.resolution,
-        durationSec: gvNorm.duration ?? (data.duration as number | string | undefined),
+        durationSec: gvNorm.duration ?? gvSel.duration,
         startFrameUrl: imageUrl,
         endFrameUrl,
         inBetweenFrameUrls: referenceImageUrls,
@@ -4914,7 +4917,7 @@ function buildPayloadOf(
           // price this run (lib/video-run-levers.ts). Seedance 2 config pickers
           // render defaults in the UI without persisting them to data until the
           // user explicitly picks; its fills make the request match the UI.
-          ...videoGenerationRunLevers(resolvedProvider, data, gvNorm),
+          ...videoGenerationRunLevers(resolvedProvider, gvData, gvNorm),
           cameraFixed: data.cameraFixed,
           multiShot: data.multiShot,
           shots: data.shots,

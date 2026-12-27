@@ -1,5 +1,5 @@
 // @test-watches packages/shared/src/__tests__/fixtures/measured-input-quote-parity.json
-// @test-units-by-name prices the node types its fixture names (video-sfx, video-mask, video-depth, pitch-tempo, dubbing, video-upscale, upload-video, upload-audio, generate-video, generate-video-pro, extend-video, resize-video, loop-video, text-to-speech, audio-isolation, voice-changer)
+// @test-units-by-name prices the node types its fixture names (video-sfx, video-mask, video-depth, pitch-tempo, dubbing, video-upscale, upload-video, upload-audio, generate-video, generate-video-pro, extend-video, resize-video, loop-video, text-to-speech, audio-isolation, voice-changer, speech-to-video)
 /**
  * When what reaches a Video SFX, a Video Mask, a Video Depth, a Pitch & Tempo,
  * a Dubbing or a Video Upscale (Topaz, Nodaro) is made by another node — a generation,

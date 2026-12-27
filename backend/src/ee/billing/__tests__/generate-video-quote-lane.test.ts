@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { VideoRunStart, VideoStartGraphNode } from "@nodaro/render-rules"
+import { mergeExposedSettings, type ComponentMetadata } from "@nodaro/shared/apps"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
 import { IMAGE_PRODUCER_TYPES } from "@nodaro/shared/nodes"
@@ -13,6 +14,7 @@ import { buildPayload } from "../../../services/workflow-engine/payload-builder.
 import { seededFromSavedData } from "../../../services/workflow-engine/saved-data.js"
 import type { NodeExecutionState, ResolvedInputs, SimpleEdge, SimpleNode } from "../../../services/workflow-engine/types.js"
 import { videoRunStartsOf } from "../../../services/workflow-engine/video-run-start.js"
+import { applyInputOverridesToNodes } from "../../../workers/apply-input-overrides.js"
 import { CreditsService, estimateWorkflowListingRange, getNodeModelIdentifier, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../credits.js"
 
 /** What each kind of wiring gives the run. */
@@ -65,6 +67,78 @@ describe("a Generate Video node is quoted at the row its run reserves", () => {
       if (unknown === undefined || !(unknown >= dearest)) below.push(`${provider} ${JSON.stringify(settings)}: ${unknown} < ${dearest}`)
     }
     expect(below).toEqual([])
+  })
+})
+
+describe("a Generate Video node that names no model", () => {
+  /** What its card shows and its own Run sends: the default model at its paired length, 480p. */
+  const CLIP = "seedance-2-fast:4s:480p"
+  const UNNAMED: ReadonlyArray<Record<string, unknown>> = [{}, { provider: "" }, { provider: null }]
+
+  it("a workflow runs that clip, from a frame, from images and from text", () => {
+    for (const start of STARTS) for (const model of UNNAMED) {
+      const { modelIdentifier, payload } = buildPayload({ id: "v", type: "generate-video", data: { prompt: "a fox in the snow", ...model } }, "job", WIRED[start])
+      expect({ id: modelIdentifier, provider: payload.provider, duration: payload.duration, resolution: payload.resolution }, `${start} ${JSON.stringify(model)}`)
+        .toEqual({ id: CLIP, provider: "seedance-2-fast", duration: 4, resolution: "480p" })
+    }
+  })
+
+  it("a length and a size it stores are kept", () => {
+    const data = { prompt: "a fox in the snow", duration: 6, resolution: "720p" }
+    expect(reservedId(data, "text")).toBe("seedance-2-fast:6s:720p")
+    expect(getNodeModelIdentifier({ id: "v", type: "generate-video", data }, { videoStart: "text" })).toBe("seedance-2-fast:6s:720p")
+  })
+
+  it("an estimate prices that clip", () => {
+    for (const model of UNNAMED) {
+      const node = { id: "v", type: "generate-video", data: { prompt: "a fox in the snow", ...model } }
+      expect(CreditsService.estimateWorkflowBaseCredits([node], []), JSON.stringify(model)).toBe(STATIC_CREDIT_COSTS[CLIP])
+    }
+  })
+})
+
+/**
+ * A component's run sends the settings its node stores, and the server sets
+ * them on the component's own nodes. A Kling 3.0 node renders the size of its
+ * quality, whatever size it was left with: that size, published and stored
+ * without anyone choosing it, must not become the one that runs.
+ */
+describe("a Kling 3.0 node run with a size from outside", () => {
+  /** What the run reserves under with `sent` set on the node. */
+  const runId = (held: Record<string, unknown>, sent: Record<string, Record<string, unknown>>) => {
+    const node = { id: "v", type: "generate-video", data: { provider: "kling-3.0", prompt: "a fox in the snow", duration: 5, ...held } as Record<string, unknown> }
+    applyInputOverridesToNodes([node], sent)
+    return buildPayload(node, "job", WIRED.text).modelIdentifier
+  }
+  /** The settings a component stores, as its run sends them. `published` is the size the component was published with. */
+  const component = (stored: Record<string, unknown>, published: unknown) =>
+    mergeExposedSettings({}, stored, {
+      inputs: [], outputs: [],
+      exposedSettings: [{ nodeId: "v", field: "resolution", label: "Resolution", type: "select", defaultValue: published, quick: { nodeType: "generate-video", context: { provider: "kling-3.0", duration: 5 } } }],
+    } satisfies ComponentMetadata)
+
+  const NODES: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
+    ["Standard, left with 1080P", { mode: "std", resolution: "1080P" }, "720p"],
+    ["Pro, left with 720P", { mode: "pro", resolution: "720P" }, "1080p"],
+    ["Pro under the older name, left with 720P", { kling3Mode: "pro", resolution: "720P" }, "1080p"],
+    ["4K, left with 1080P", { mode: "4K", resolution: "1080P" }, "4k"],
+    ["4K, with no size", { mode: "4K" }, "4k"],
+  ]
+
+  it.each(NODES)("%s: a component that stores the published size, or none, runs the node's own", (_name, held, own) => {
+    const id = `kling-3.0:5s:${own}:audio`
+    expect(runId(held, {})).toBe(id)
+    // Published with the size its run makes, and, before, with the one the node was left with.
+    for (const published of [own === "4k" ? "4K" : own.toUpperCase(), held.resolution]) for (const stored of [{}, { "v:resolution": published }]) {
+      expect(runId(held, component(stored, published)), JSON.stringify({ published, stored })).toBe(id)
+    }
+  })
+
+  it.each(NODES)("%s: a size asked for is the one that runs and is priced", (_name, held, own) => {
+    for (const [size, named] of [["720P", "720p"], ["1080P", "1080p"], ["4K", "4k"]] as const) {
+      expect(runId(held, { v: { resolution: size } }), `an override, ${size}`).toBe(`kling-3.0:5s:${named}:audio`)
+      if (named !== own) expect(runId(held, component({ "v:resolution": size }, own === "4k" ? "4K" : own.toUpperCase())), `a component, ${size}`).toBe(`kling-3.0:5s:${named}:audio`)
+    }
   })
 })
 

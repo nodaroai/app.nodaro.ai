@@ -52,6 +52,12 @@ it("normalizes draft size identically on direct and workflow runs", () => {
   expect(videoGenerationRunLevers(provider, { duration: 3, resolution: "480p" })).not.toHaveProperty("draft")
 })
 
+it.each([{ generateAudio: false }, { sound: false }, { kling3Sound: false }])("a workflow refuses a silent clip of 3 s, or at 480p, before a hold: %j", silent => {
+  expect(() => videoGenerationRunLevers(provider, { duration: 4, resolution: "1080p", ...silent })).not.toThrow()
+  expect(() => videoGenerationRunLevers(provider, { duration: 3, resolution: "1080p", ...silent })).toThrow("from 4 to 45 seconds")
+  expect(() => videoGenerationRunLevers(provider, { duration: 4, resolution: "480p", ...silent })).toThrow("choose Draft or 1080p")
+})
+
 it.each([-1, 2, 4.5, 46])("rejects duration %s before a hold", duration => {
   expect(kling45Problem(provider, { duration })).toBeTruthy()
   expect(() => videoGenerationRunLevers(provider, { duration })).toThrow()

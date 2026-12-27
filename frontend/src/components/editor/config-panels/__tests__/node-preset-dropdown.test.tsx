@@ -52,6 +52,8 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { PresetDropdown, buildPresetApplyPatch, buildPresetMatchPatch, leftoverPresetPromptClear, nodeMatchesPreset } from "../node-preset-dropdown"
 import { PRESET_APPLY_CLEAR_KEYS } from "@nodaro/shared/nodes"
+import { applyVideoAudioToggle } from "@nodaro/shared/models"
+import { getFactoryPresets } from "@nodaro/prompts/presets"
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient()
@@ -301,6 +303,36 @@ describe("buildPresetApplyPatch", () => {
       expect(buildPresetApplyPatch({ provider: "kling-3.0", resolution: "1080P" }, "u", type), type).toMatchObject({ mode: "pro", resolution: "1080P" })
       expect("mode" in buildPresetApplyPatch({ provider: "seedance-2", resolution: "720p" }, "u", type), type).toBe(false)
     }
+  })
+
+  it("a preset's sound is the one that runs, whatever sound another model left on the node", () => {
+    const ran = (presetData: Record<string, unknown>, nodeData: Record<string, unknown>) => {
+      const node: Record<string, unknown> = { ...nodeData, ...buildPresetApplyPatch(presetData, "u", "generate-video", { nodeData }) }
+      const body: Record<string, unknown> = {}
+      applyVideoAudioToggle(body, node.provider as string, { sound: (node.sound ?? node.kling3Sound) as boolean | undefined, generateAudio: node.generateAudio as boolean | undefined })
+      return Object.values(body)[0]
+    }
+    const LEFT = [{}, { sound: true }, { sound: false }, { kling3Sound: true }, { kling3Sound: false }, { generateAudio: true }, { generateAudio: false }]
+    // The built-in presets that turn sound on, and one saved with each name.
+    const factory = getFactoryPresets("generate-video").map((p) => p.data as Record<string, unknown>).filter((d) => d.generateAudio === true)
+    expect(factory.length).toBeGreaterThan(5)
+    for (const left of LEFT) {
+      for (const preset of factory) expect(ran(preset, { provider: "kling-3.0", ...left }), JSON.stringify(left)).toBe(true)
+      for (const on of [true, false]) for (const provider of ["seedance-2-5", "wan-3", "vidu-q4", "kling-3-omni", "pixverse-v6-max"]) {
+        for (const saved of [{ generateAudio: on }, { sound: on }, { kling3Sound: on }]) {
+          expect(ran({ provider, ...saved }, { provider: "kling-3.0", ...left }), `${provider} ${JSON.stringify([saved, left])}`).toBe(on)
+          // A preset that names no model keeps the node's.
+          expect(ran(saved, { provider, ...left }), `${provider} ${JSON.stringify([saved, left])}`).toBe(on)
+        }
+      }
+    }
+  })
+
+  it("a preset that says no sound the model reads leaves the node's as it is", () => {
+    const patch = (presetData: Record<string, unknown>, nodeData: Record<string, unknown>) => buildPresetApplyPatch(presetData, "u", "generate-video", { nodeData })
+    for (const key of ["sound", "kling3Sound", "generateAudio"]) expect(patch({ provider: "seedance-2-5" }, { sound: false }), key).not.toHaveProperty(key)
+    // Kling 3.0 reads `sound` alone: a preset's `generateAudio` says nothing there.
+    expect(patch({ provider: "kling-3.0", generateAudio: true }, { sound: false })).not.toHaveProperty("sound")
   })
 
   it("a node matches a Kling preset by the size and sound it runs with, whichever names say them", () => {

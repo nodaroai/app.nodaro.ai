@@ -1070,6 +1070,8 @@ export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUn
 // What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
 export { bringsVideoPicture, videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
 export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
+// The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
+export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
 export {
   NODARO_IMAGE_UPSCALE_HOLD_CREDIT_ID,

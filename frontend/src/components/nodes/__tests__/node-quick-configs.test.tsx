@@ -38,8 +38,11 @@ vi.mock("@/components/ui/popover", () => ({
   PopoverContent: ({ children }: ComponentProps<typeof PopoverUi.PopoverContent>) => <div data-testid="popover-content">{children}</div>,
 }))
 
-import { QuickConfigSelect, getQuickConfigs, type NodeQuickConfigControl, type QuickConfigControl } from "../node-quick-configs"
-import { VIDEO_V2V_MODELS } from "@/components/editor/config-panels/model-options"
+import { QuickConfigSelect, getQuickConfigs, quickConfigSnapPatch, type NodeQuickConfigControl, type QuickConfigContext, type QuickConfigControl } from "../node-quick-configs"
+import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
+import { VIDEO_GEN_MODELS, VIDEO_V2V_MODELS } from "@/components/editor/config-panels/model-options"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { videoEditRunSize } from "@nodaro/render-rules"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { VIDEO_DEPTH_COLORMAPS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_RESOLUTIONS } from "@nodaro/shared/media"
 
@@ -842,15 +845,74 @@ describe("video-to-video NODE_QUICK_CONFIGS registration", () => {
     // A route provider must NEVER be offered 480p — the /v1/video-to-video Zod
     // enum rejects it (the recurring provider-sync trap).
     expect(resolve(resolutionControl, { provider: "wan" }).map((o) => o.value)).toEqual(["720p", "1080p"])
-    // runway-aleph has no resolution lever at all → hidden + cleared.
-    expect(resolve(resolutionControl, { provider: "runway-aleph" })).toEqual([])
+    // runway-aleph and luma-modify have no resolution lever at all → hidden + cleared.
+    for (const provider of ["runway-aleph", "luma-modify"]) expect(resolve(resolutionControl, { provider }), provider).toEqual([])
   })
 
-  it("an unset resolution shows the 1080p Wan 2.6 renders, a named one itself", () => {
+  it("shows the size the run renders: unset, the model's default; one of another model, what it runs as", () => {
     const [, resolutionControl] = getQuickConfigs("video-to-video")
     const shown = (value: string, provider: string) => resolutionControl.shown?.(value, { provider })
-    expect([shown("", "wan"), shown("", "wan-flash"), shown("720p", "wan")]).toEqual(["1080p", "1080p", "720p"])
-    expect(shown("", "seedance-2-5")).toBe("")
+    expect([shown("", "wan"), shown("", "wan-flash"), shown("", "wan-videoedit"), shown("720p", "wan")]).toEqual(["1080p", "1080p", "1080p", "720p"])
+    expect([shown("", "seedance-2-5"), shown("", "happywan"), shown("", "happyhorse-edit")]).toEqual(["480p", "720p", "720p"])
+    expect([shown("480p", "wan"), shown("4k", "wan"), shown("480p", "wan-videoedit"), shown("1080p", "seedance-2-5-flash")]).toEqual(["720p", "1080p", "1080p", "720p"])
+  })
+
+  it("every model shows the size its run renders, whatever the node stores", () => {
+    const [, resolutionControl] = getQuickConfigs("video-to-video")
+    const wrong: string[] = []
+    for (const { value: provider } of VIDEO_V2V_MODELS) for (const v2vResolution of [undefined, "", "480p", "720p", "720P", "1080p", "1440p", "4k", "8k"]) for (const draft of [undefined, true]) {
+      const data = { provider, v2vResolution, draft }
+      const runs = videoEditRunSize(provider, data)
+      const shown = resolutionControl.shown?.(readQuickConfigValue(resolutionControl, data), data)
+      if (runs !== undefined && shown !== runs) wrong.push(`${JSON.stringify(data)}: shows ${shown}, runs ${runs}`)
+    }
+    expect(wrong).toEqual([])
+    // An empty text is a size the model does not list, not an unset one.
+    expect([undefined, ""].map((v2vResolution) => resolutionControl.shown?.("", { provider: "seedance-2-5", v2vResolution }))).toEqual(["480p", "720p"])
+  })
+
+  it("a stale size moves to the one its run renders, and an unset one stays unset", () => {
+    const [, resolutionControl] = getQuickConfigs("video-to-video")
+    const snap = (value: string, provider: string) => quickConfigSnapPatch(resolutionControl, value, resolve(resolutionControl, { provider }), { provider, v2vResolution: value || undefined })
+    expect([snap("4k", "wan"), snap("480p", "wan"), snap("480p", "wan-videoedit"), snap("1080p", "seedance-2-5-flash")])
+      .toEqual([{ v2vResolution: "1080p" }, { v2vResolution: "720p" }, { v2vResolution: "1080p" }, { v2vResolution: "720p" }])
+    expect(snap("", "wan")).toBeUndefined()
+    expect(snap("720p", "luma-modify")).toEqual({ v2vResolution: undefined })
+  })
+})
+
+describe("generate-video: the size and the length an app's card shows are the ones its run is priced at", () => {
+  /** What a card shows for a node (QuickFieldCard): the control's reading of the value it stores, then what the run makes of it. */
+  const shownFor = (field: string, data: Record<string, unknown>, ctx: QuickConfigContext) => {
+    const c = getQuickConfigs("generate-video").find((q) => q.field === field)!
+    return c.shown!(readQuickConfigValue(c, data), data, ctx)
+  }
+  /** Nothing; a size of another model, or an empty text; a length no model lists, one past every list and one stored as text; both; Kling 3.0's quality beside another size. */
+  const STORED: ReadonlyArray<Record<string, unknown>> = [
+    {},
+    ...["", "480p", "512P", "720p", "1080p", "1080P", "2K", "4k", "8k"].map((resolution) => ({ resolution })),
+    ...["", 0, 1, 5.5, 7, 11, 90, "10", "7"].map((duration) => ({ duration })),
+    { resolution: "4k", duration: 16 },
+    { resolution: "720P", mode: "pro" },
+    { resolution: "1080P", kling3Mode: "std" },
+    { mode: "4K" },
+  ]
+
+  it.each(["text", "frame"] as const)("every model, from a %s, whatever the node stores", (start) => {
+    const picture = workflowNode("pic", "upload-image", { url: "https://cdn.example/a.png" })
+    const edges = start === "frame" ? [workflowEdge("pic", "v", { targetHandle: "startFrame" })] : []
+    const wrong: string[] = []
+    for (const { value: provider } of VIDEO_GEN_MODELS) for (const stored of STORED) {
+      const data = { provider, prompt: "a fox", ...stored }
+      const nodes = [picture, workflowNode("v", "generate-video", data)]
+      const id = getModelIdentifier(nodes[1]!, edges, nodes) ?? ""
+      const [size, seconds] = ["resolution", "duration"].map((field) => shownFor(field, data, { nodeId: "v", nodes, edges }))
+      const named = { size: /:(\d+p|\dk)(?=[:-]|$)/i.exec(id)?.[1]?.toLowerCase(), seconds: /:(\d+)s(?=:|$)/.exec(id)?.[1] }
+      if ((named.size !== undefined && size !== "" && size!.toLowerCase() !== named.size) || (named.seconds !== undefined && seconds !== named.seconds)) {
+        wrong.push(`${provider} ${JSON.stringify(stored)}: shows ${size} ${seconds}s, priced ${id}`)
+      }
+    }
+    expect(wrong).toEqual([])
   })
 })
 

@@ -1,6 +1,7 @@
-import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
+import { canonicalExposedFieldKey, flattenItems, mergeNodeInputOverrides } from "@nodaro/shared/apps"
+import { runningAllowedValues } from "@nodaro/shared/models"
 import { NODE_MAPPABLE_FIELDS, normalizeNodeModelParams } from "@nodaro/shared/nodes"
-import { ROUTE_HIDDEN_CHOICE_REASON, unitListCountOpens, unitListCountSettings, unitListOpenModels, withOpenListCount, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
+import { appInputItems, leftOutValueKey, nodeProviders, ROUTE_HIDDEN_CHOICE_REASON, unitListCountOpens, unitListCountSettings, unitListOpenModels, withOpenListCount, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
 import { extractAppInputSchema } from "../../lib/mcp/extract-app-inputs.js"
 import { ListingTooManyChoicesError } from "../../lib/listing-too-many-choices.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
@@ -14,20 +15,29 @@ import type { AppListingEstimate, EstimateEdge, EstimateNode } from "./credits.j
  * types it by; a toggle both ways; a numeric range at its ends). A media input
  * the user supplies is already priced at its worst case by the listing itself
  * (a Seedance reference clip, a recording's length per minute), and a picture
- * the user may leave out at the dearer of its video's two runs, from the
- * picture and from text (credits.ts :: listingPricer).
+ * the user may leave out, however it reaches its video, at the dearer of the
+ * runs that are given it and those that are not (listing-left-out-pictures.ts).
+ * A field the user leaves as the creator saved it is priced so beside its
+ * values, where those do not say what that runs (`savedRunsOtherwise`).
  *
  * Each combination is normalized per model the way the run normalizes it
  * (`normalizeNodeModelParams`), so a value one model does not take is priced
  * as what that model would run — "evaluate per allowed model".
  *
- * Bounded: up to {@link LISTING_RANGE_MAX_COMBINATIONS} combinations are priced
- * exhaustively. Past that, for each combination of the MODEL fields (a model
- * picks the others' lists) every other field is taken, one at a time, at the
- * value that prices highest given the picks so far. A price rises with each
- * lever on its own (a longer clip, a higher resolution, a dearer model), so this
- * finds the top of independent fields exactly; two levers whose effect depends
- * on each other beyond the model may be under-explored there (documented).
+ * Bounded: up to {@link LISTING_RANGE_MAX_COMBINATIONS} combinations of the
+ * offered values are priced exhaustively. Past that, for each combination of the
+ * MODEL fields (a model picks the others' lists) every other field is taken, one
+ * at a time, at the value that prices highest given the picks so far. A price
+ * rises with each lever on its own (a longer clip, a higher resolution, a dearer
+ * model), so this finds the top of independent fields exactly; two levers whose
+ * effect depends on each other beyond the model may be under-explored there
+ * (documented). The runs that leave a field as saved are no part of that count:
+ * they are priced beside those combinations, with a bound and a limit of their
+ * own on what they find ({@link asSavedSearches}).
+ *
+ * Each combination counts the runs given fewer pictures or items too, within a
+ * bound of their own over all of them (`LEFT_OUT_NODES_PRICED_AT_MOST`). Between two
+ * pricings the server's other requests get a turn ({@link listingTurns}).
  *
  * Every part of the listing is maximized on its own (fixed, per minute, per
  * item), over every combination priced, and never below the saved settings:
@@ -64,11 +74,25 @@ export const LISTING_RANGE_MAX_COMBINATIONS = 256
  * is priced. With more of them, or with the offered fields alone past the bound above (the
  * one-field-at-a-time pass is not exact, so it is never combined with a typed model), the listing
  * is refused (`ListingTooManyChoicesError`) before anything is priced (decided 2026-12-25). Twice,
- * so that an app at the bound above can still take one typed model of two. Its pricing runs are at
- * most this many and one: the saved settings at their open list count are priced once besides, and
- * are no part of the count a creator is held to. A listing with no such domain is not held by it.
+ * so that an app at the bound above can still take one typed model of two. The saved settings at
+ * their open list count are priced once besides, and so are the runs that leave a field as saved
+ * ({@link asSavedSearches}): neither is part of the count a creator is held to. A listing with no
+ * such domain is not held by it.
  */
 export const LISTING_RANGE_MAX_TYPED_COMBINATIONS = 2 * LISTING_RANGE_MAX_COMBINATIONS
+
+/** How long a listing computes at a stretch: too short for another request to notice, and longer than a small listing takes. */
+const LISTING_STRETCH_MS = 25
+
+/** One listing's pauses: asked between two pricings, it lets the server answer others once the listing has computed for {@link LISTING_STRETCH_MS}. */
+export function listingTurns(): () => Promise<void> {
+  let since = Date.now()
+  return async () => {
+    if (Date.now() - since < LISTING_STRETCH_MS) return
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    since = Date.now()
+  }
+}
 
 /** Fields that name the node's model: they decide the others' lists, so they are explored first and together. */
 const MODEL_FIELD_KEYS = new Set(["provider", "providers", "llmModel", "model", "engine", "ttsModel"])
@@ -79,6 +103,8 @@ export interface ListingFieldDomain {
   readonly field: string
   readonly values: ReadonlyArray<unknown>
   readonly model: boolean
+  /** Left as the creator saved it, the field runs something none of `values` says (`savedRunsOtherwise`): priced beside them (`asSavedSearches`). */
+  readonly orAsSaved?: true
   /**
    * A domain the range explores for the "up to" alone (`listingOpenModelDomains`): the app offers no
    * list of its values, a run may leave the field unset or send any text, and no route's refusal
@@ -87,6 +113,13 @@ export interface ListingFieldDomain {
    */
   readonly pricingOnly?: true
 }
+
+/** A choice that leaves the field as the creator saved it: it writes nothing there. */
+const AS_SAVED = Symbol("as saved")
+
+/** The domains with every way a run can hold them: at a value the app offers, or as saved where that is a way of its own. */
+const inEveryWay = (domains: ReadonlyArray<ListingFieldDomain>): ReadonlyArray<ListingFieldDomain> =>
+  domains.map((d) => (d.orAsSaved ? { ...d, values: [...d.values, AS_SAVED] } : d))
 
 /** An exposed field as the input classifier types it. */
 type ExposedField = ReturnType<typeof extractAppInputSchema>["fields"][number]
@@ -232,6 +265,29 @@ function withOpenListCounts(nodes: ReadonlyArray<EstimateNode>, openListKeys: Li
   })
 }
 
+/**
+ * Whether a run that leaves the field as the creator saved it runs something
+ * the offered `values` do not say: a value outside them; the model's own
+ * default, for a field left unset that the app restricts; or a value among them
+ * that a run told to use it reads otherwise (`mergeNodeInputOverrides`: one of
+ * the several models a node was saved with runs alone, and a size asked of a
+ * Kling 3.0 node replaces the quality it was saved at). A toggle's two values
+ * are both offered, and a number within its bounds costs no more than the
+ * dearer of its ends.
+ */
+function savedRunsOtherwise(node: EstimateNode | undefined, field: string, exposed: ExposedField, values: ReadonlyArray<unknown>, restricted: boolean): boolean {
+  const data = (node?.data ?? {}) as Record<string, unknown>
+  if (field === "provider" && nodeProviders(node?.type, data)) return true
+  // A retired video model is offered as the model it runs as.
+  const [saved] = runningAllowedValues(field, [data[field]])
+  if (leftOutValueKey(saved) === "") return restricted
+  if (exposed.type === "boolean") return false
+  if (exposed.type === "number") return !(Number(saved) >= exposed.min! && Number(saved) <= exposed.max!)
+  if (!values.some((value) => leftOutValueKey(value) === leftOutValueKey(saved))) return true
+  const chosen = mergeNodeInputOverrides(node?.type, data, { [field]: saved })
+  return Object.keys(data).some((key) => key !== field && key !== "providers" && chosen[key] !== data[key])
+}
+
 /** The exposed fields whose choice can move a price, each with every value it can take. */
 export function listingFieldDomains(
   snapshotSettings: Record<string, unknown> | null | undefined,
@@ -239,6 +295,12 @@ export function listingFieldDomains(
 ): ListingFieldDomain[] {
   if (!snapshotSettings) return []
   const { fields, keyMap, typeById } = exposedFields(snapshotSettings, nodes)
+  const nodeById = new Map(nodes.map((n) => [n.id, n] as const))
+  const idOf = (nodeId: string, field: string) => `${nodeId}\u0000${canonicalExposedFieldKey(typeById.get(nodeId) ?? "", field)}`
+  const restricted = new Set(
+    flattenItems(appInputItems(snapshotSettings.presentationSettings as Parameters<typeof appInputItems>[0], []))
+      .flatMap((item) => (item.type === "field" && item.allowedValues ? [idOf(item.nodeId, item.field)] : [])),
+  )
   const out: ListingFieldDomain[] = []
   const seen = new Set<string>()
   for (const f of fields) {
@@ -247,10 +309,11 @@ export function listingFieldDomains(
     const values = enumerableValues(f)
     if (!values || values.length < 1) continue
     const field = canonicalExposedFieldKey(typeById.get(target.nodeId) ?? "", target.fieldKey)
-    const id = `${target.nodeId}\u0000${field}`
+    const id = idOf(target.nodeId, field)
     if (seen.has(id)) continue
     seen.add(id)
-    out.push({ nodeId: target.nodeId, field, values, model: MODEL_FIELD_KEYS.has(field) })
+    const orAsSaved = savedRunsOtherwise(nodeById.get(target.nodeId), field, f, values, restricted.has(id))
+    out.push({ nodeId: target.nodeId, field, values, model: MODEL_FIELD_KEYS.has(field), ...(orAsSaved ? { orAsSaved } : {}) })
   }
   // Model fields first: they decide what the others can take.
   return [...out.filter((d) => d.model), ...out.filter((d) => !d.model)]
@@ -258,20 +321,17 @@ export function listingFieldDomains(
 
 type Choice = ReadonlyMap<number, unknown>
 
-/** The nodes with `choice` written into them, normalized per model as the run normalizes them. */
+/** The nodes with `choice` written into them by the run's own merge, normalized per model as the run normalizes them. */
 function applyChoice(nodes: ReadonlyArray<EstimateNode>, domains: ReadonlyArray<ListingFieldDomain>, choice: Choice): EstimateNode[] {
   const patches = new Map<string, Record<string, unknown>>()
   for (const [i, value] of choice) {
+    if (value === AS_SAVED) continue
     const d = domains[i]!
     patches.set(d.nodeId, { ...(patches.get(d.nodeId) ?? {}), [d.field]: value })
   }
   const applied = nodes.map((n) => {
     const patch = n.id ? patches.get(n.id) : undefined
-    if (!patch) return n
-    // A single model chosen for a node that saved several runs that one model.
-    const data = { ...(n.data ?? {}), ...patch }
-    if ("provider" in patch && Array.isArray(data.providers)) delete data.providers
-    return { ...n, data }
+    return patch ? { ...n, data: mergeNodeInputOverrides(n.type, n.data ?? {}, patch) } : n
   })
   return normalizeNodeModelParams(applied).nodes as EstimateNode[]
 }
@@ -282,6 +342,16 @@ const PARTS = ["preview", "final", "previewPerMinute", "finalPerMinute", "previe
 function weight(e: AppListingEstimate): number {
   return e.preview + e.final + 60 * (e.previewPerMinute + e.finalPerMinute) + (e.previewPerItem ?? 0) + (e.finalPerItem ?? 0)
 }
+
+/** A choice and what it costs. */
+interface PricedChoice {
+  readonly choice: Choice
+  readonly priced: AppListingEstimate
+}
+
+/** The dearest of some choices, the first of several alike. */
+const dearestIn = (choices: ReadonlyArray<PricedChoice>, by: (e: AppListingEstimate) => number = weight): PricedChoice | undefined =>
+  choices.reduce<PricedChoice | undefined>((most, one) => (most && by(most.priced) >= by(one.priced) ? most : one), undefined)
 
 /** Each part's largest value over the given estimates. */
 export function partwiseMax(all: ReadonlyArray<AppListingEstimate>): AppListingEstimate {
@@ -309,6 +379,119 @@ function combinations(domains: ReadonlyArray<ListingFieldDomain>, indices: Reado
   return out
 }
 
+/** The domains the app offers, which a left-out choice is said over; and those explored for the price alone. */
+const offeredIn = (domains: ReadonlyArray<ListingFieldDomain>) => domains.flatMap((d, i) => (d.pricingOnly ? [] : [i]))
+const pricingOnlyIn = (domains: ReadonlyArray<ListingFieldDomain>) => domains.flatMap((d, i) => (d.pricingOnly ? [i] : []))
+
+/** How many combinations the domains at `indices` make. */
+const combinationCount = (domains: ReadonlyArray<ListingFieldDomain>, indices: ReadonlyArray<number>) => product(indices.map((i) => domains[i]!.values.length))
+
+/** A choice of some fields, then those of `steps` one at a time, each at the priciest of its ways given the picks so far. */
+interface Path {
+  readonly start: Choice
+  readonly steps: ReadonlyArray<readonly [index: number, ways: ReadonlyArray<unknown>]>
+}
+
+/** How many graphs these price, at most. */
+const pricingsAlong = (paths: ReadonlyArray<Path>) =>
+  paths.reduce((sum, { steps }) => steps.reduce((count, [, ways]) => count + ways.length, sum + 1), 0)
+
+/**
+ * How the offered values are gone through: every combination while they are few,
+ * else from each model combination (all of them while they fit, else the model
+ * fields greedily too) every other field at its priciest value given the picks so far.
+ */
+function offeredPaths(domains: ReadonlyArray<ListingFieldDomain>): ReadonlyArray<Path> {
+  const offered = offeredIn(domains)
+  const fits = (indices: ReadonlyArray<number>) => combinationCount(domains, indices) <= LISTING_RANGE_MAX_COMBINATIONS
+  const paths = (starts: ReadonlyArray<Choice>, greedyIdx: ReadonlyArray<number>) =>
+    starts.map((start): Path => ({ start, steps: greedyIdx.map((i) => [i, domains[i]!.values]) }))
+  if (fits(offered)) return paths(combinations(domains, offered), [])
+  const modelIdx = offered.filter((i) => domains[i]!.model)
+  return fits(modelIdx) ? paths(combinations(domains, modelIdx), offered.filter((i) => !domains[i]!.model)) : paths([new Map()], offered)
+}
+
+/** What ties the prices of two nodes together. */
+export interface ListingReach {
+  /** These nodes and every other whose price may turn on them. */
+  readonly reachedFrom: (ids: Iterable<string>) => ReadonlySet<string>
+  /** The inputs of the app's user: the runs that go without one, or with fewer items in one, are priced too, for every node it reaches at once. */
+  readonly inputs: Iterable<string>
+}
+
+/** Fields gone through by themselves, the others at the dearest values the app offers. */
+interface AsSavedSearch {
+  readonly fields: ReadonlyArray<number>
+  readonly paths: ReadonlyArray<Path>
+}
+
+/** The offered fields in the sets that one node's price, or one input, ties together: no price turns on two of the sets. */
+function fieldsTogether(domains: ReadonlyArray<ListingFieldDomain>, reach: ListingReach | undefined): ReadonlyArray<ReadonlyArray<number>> {
+  if (!reach) return [offeredIn(domains)]
+  let sets: Array<{ readonly fields: ReadonlyArray<number>; readonly reached: ReadonlySet<string> }> = []
+  const tied = [...[...reach.inputs].map((id) => ({ fields: [], id })), ...offeredIn(domains).map((i) => ({ fields: [i], id: domains[i]!.nodeId }))]
+  for (const { fields, id } of tied) {
+    const reached = reach.reachedFrom([id])
+    const meets = (set: (typeof sets)[number]) => [...reached].some((node) => set.reached.has(node))
+    const met = sets.filter(meets)
+    sets = [...sets.filter((set) => !meets(set)), { fields: [...met.flatMap((set) => set.fields), ...fields], reached: new Set([...met.flatMap((set) => [...set.reached]), ...reached]) }]
+  }
+  return sets.map(({ fields }) => [...fields].sort((a, b) => a - b))
+}
+
+/**
+ * How the runs that leave a field as the creator saved it are gone through: beside the offered combinations, never
+ * multiplied into them. There is room for as many again as those, or for {@link LISTING_RANGE_MAX_COMBINATIONS} pricings
+ * in all.
+ *
+ * Fields that share no node and no input ({@link fieldsTogether}) add up, whatever the others hold: each set of the rest
+ * is taken in every way that leaves one of its fields as saved. A set with too many of those is taken node by node, and a
+ * node with too many model by model: from the dearest offered choice with that model, its other fields are left as saved
+ * one at a time (where there is no room for that either, from the dearest choice alone). Those two may miss a run in which
+ * a field as saved costs more only beside a value of another field that is not the dearest of its own.
+ */
+function asSavedSearches(domains: ReadonlyArray<ListingFieldDomain>, reach: ListingReach | undefined): ReadonlyArray<AsSavedSearch> {
+  const asSavedIn = (fields: ReadonlyArray<number>) => fields.filter((i) => domains[i]!.orAsSaved)
+  if (asSavedIn(offeredIn(domains)).length === 0) return []
+  const every = inEveryWay(domains)
+  const offered = pricingsAlong(offeredPaths(domains))
+  // Each is priced under every model its user may type.
+  let room = Math.max(Math.floor(LISTING_RANGE_MAX_COMBINATIONS / combinationCount(domains, pricingOnlyIn(domains))) - offered, offered)
+  const taken = (fields: ReadonlyArray<number>, paths: ReadonlyArray<Path>): AsSavedSearch => {
+    room -= pricingsAlong(paths)
+    return { fields, paths }
+  }
+  const everyWay = (fields: ReadonlyArray<number>): AsSavedSearch | undefined => {
+    // Each once: under the first field it leaves as saved.
+    const ways = asSavedIn(fields).map((first) => every.map((d, i) => (i === first ? { ...d, values: [AS_SAVED] } : i < first ? domains[i]! : d)))
+    if (ways.reduce((sum, each) => sum + combinationCount(each, fields), 0) > room) return undefined
+    return taken(fields, ways.flatMap((each) => combinations(each, fields)).map((start) => ({ start, steps: [] })))
+  }
+  const byModel = (fields: ReadonlyArray<number>): AsSavedSearch | undefined => {
+    const [models, others] = [fields.filter((i) => domains[i]!.model), fields.filter((i) => !domains[i]!.model)]
+    if (combinationCount(every, models) > room) return undefined
+    const paths = combinations(every, models).map((start): Path => ({
+      start,
+      steps: [...start.values()].includes(AS_SAVED) ? others.map((i) => [i, every[i]!.values]) : asSavedIn(others).map((i) => [i, [AS_SAVED]]),
+    }))
+    return pricingsAlong(paths) <= room ? taken(fields, paths) : undefined
+  }
+  const oneByOne = (fields: ReadonlyArray<number>) => taken(fields, [{ start: new Map(), steps: asSavedIn(fields).map((i) => [i, [AS_SAVED]]) }])
+  const byNode = (fields: ReadonlyArray<number>) =>
+    [...new Set(asSavedIn(fields).map((i) => domains[i]!.nodeId))].map((nodeId) => fields.filter((i) => domains[i]!.nodeId === nodeId))
+  return fieldsTogether(domains, reach).filter((fields) => asSavedIn(fields).length > 0).flatMap((fields) =>
+    everyWay(fields) ?? byNode(fields).map((ofNode) => everyWay(ofNode) ?? byModel(ofNode) ?? oneByOne(ofNode)))
+}
+
+/** How many graphs {@link listingCeiling} prices for these domains, at most (more only where a route refuses a choice: see there). */
+export function listingChoiceCount(domains: ReadonlyArray<ListingFieldDomain>, openListKeys?: ListingOpenListKeys, reach?: ListingReach): number {
+  const savedOpen = openListKeys?.size ? 1 : 0
+  if (domains.length === 0) return savedOpen
+  const asSaved = asSavedSearches(domains, reach)
+  const choices = pricingsAlong([...offeredPaths(domains), ...asSaved.flatMap(({ paths }) => paths)]) + (asSaved.length > 1 ? PARTS.length : 0)
+  return savedOpen + choices * combinationCount(domains, pricingOnlyIn(domains))
+}
+
 /**
  * The listing's "up to": each part's largest value over the combinations of
  * `domains`, never below `floor` (a run at the saved settings). `price` prices a graph.
@@ -334,19 +517,19 @@ export async function listingCeiling(
      * included (priced once more, whatever the domains).
      */
     readonly openListKeys?: ListingOpenListKeys
+    /** What ties the fields' prices together. Absent: anything may ({@link asSavedSearches}). */
+    readonly reach?: ListingReach
   } = {},
 ): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null; /** How many graphs were priced. */ readonly pricingRuns: number }> {
   const openLists = options.openListKeys?.size ? options.openListKeys : undefined
   if (domains.length === 0 && !openLists) return { ceiling: floor, leftOut: null, pricingRuns: 0 }
-  // The domains a left-out choice is said over: every one but those explored for pricing alone.
-  const offered = domains.flatMap((d, i) => (d.pricingOnly ? [] : [i]))
-  const pricingOnly = domains.flatMap((d, i) => (d.pricingOnly ? [i] : []))
-  const exhaustive = product(offered.map((i) => domains[i]!.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS
+  const offered = offeredIn(domains)
+  const pricingOnly = pricingOnlyIn(domains)
   // With a domain priced for the price alone: every offered combination under every one of its
   // combinations, or no listing (see `LISTING_RANGE_MAX_TYPED_COMBINATIONS`). Counted before any run.
   if (pricingOnly.length > 0) {
-    if (!exhaustive) throw new ListingTooManyChoicesError("offered", LISTING_RANGE_MAX_COMBINATIONS)
-    if (product(domains.map((d) => d.values.length)) > LISTING_RANGE_MAX_TYPED_COMBINATIONS) throw new ListingTooManyChoicesError("all", LISTING_RANGE_MAX_TYPED_COMBINATIONS)
+    if (combinationCount(domains, offered) > LISTING_RANGE_MAX_COMBINATIONS) throw new ListingTooManyChoicesError("offered", LISTING_RANGE_MAX_COMBINATIONS)
+    if (combinationCount(domains, domains.map((_, i) => i)) > LISTING_RANGE_MAX_TYPED_COMBINATIONS) throw new ListingTooManyChoicesError("all", LISTING_RANGE_MAX_TYPED_COMBINATIONS)
   }
   // Every pricing run of this listing goes through here: counted once, and folded into a running
   // part-wise maximum (never a list of every priced result).
@@ -366,6 +549,11 @@ export async function listingCeiling(
     const data = nodes.find((n) => n.id === d.nodeId)?.data as Record<string, unknown> | undefined
     return data?.[d.field]
   }
+  /** Whether a choice left out may name the value a field was saved with: where every way of every field can be gone through. */
+  const namesSaved = combinationCount(inEveryWay(domains), offered) <= LISTING_RANGE_MAX_COMBINATIONS
+  /** Every value a stored choice may hold in the field: those the app offers, and the saved one where a run may leave it there. */
+  const heldValues = (d: ListingFieldDomain): ReadonlyArray<unknown> =>
+    namesSaved && d.orAsSaved && !d.values.some((value) => leftOutValueKey(value) === leftOutValueKey(savedValue(d))) ? [...d.values, savedValue(d) ?? null] : d.values
   type Outcome = { readonly priced: AppListingEstimate } | { readonly refusal: LeftOutChoice } | { readonly hidden: true }
   /** One graph's price, the route's refusal of it (when the caller leaves such choices out), or that it is hidden right now. */
   const evaluateOne = async (choice: Choice, offeredChoice: Choice): Promise<Outcome> => {
@@ -375,15 +563,24 @@ export async function listingCeiling(
     try {
       return { priced: await priceGraph(graph) }
     } catch (err) {
-      if (!options.leaveOutRefused || !isRouteCannotTakeRequestError(err)) throw err
+      const asSaved = offered.flatMap((i) => (domains[i]!.orAsSaved && (choice.get(i) ?? AS_SAVED) === AS_SAVED ? [domains[i]!] : []))
+      if (!isRouteCannotTakeRequestError(err) || (!options.leaveOutRefused && asSaved.length === 0)) throw err
+      // With a field left as saved it is no choice the app offers: that run is refused when it is made. It is stored for an app
+      // only where a stored choice can name the saved value: not where it is one the app offers too, which it could not be told from.
+      if (!options.leaveOutRefused || asSaved.some((d) => heldValues(d) === d.values)) return { hidden: true }
       // Hidden right now: live, never stored (a choice the route refused for any other reason still is).
       if (options.liveHidden?.(graph) || err.reason === ROUTE_HIDDEN_CHOICE_REASON) return { hidden: true }
       // Said over the fields the app offers (`offered`): a pricing-only domain's value is no part of it.
-      const values = offered.map((i) => (offeredChoice.has(i) ? offeredChoice.get(i) : savedValue(domains[i]!)))
+      const values = offered.map((i) => {
+        const value = offeredChoice.has(i) ? offeredChoice.get(i) : AS_SAVED
+        return value === AS_SAVED ? savedValue(domains[i]!) : value
+      })
       return { refusal: { values, reason: err.reason, identifier: err.priceId } }
     }
   }
 
+  const known = new Map<string, AppListingEstimate | null>()
+  const keyOf = (choice: Choice): string => offered.map((i) => domains[i]!.values.indexOf(choice.get(i))).join()
   // The pricing-only values each offered choice is priced under: every combination of them.
   const pricingChoices: ReadonlyArray<Choice> = pricingOnly.length === 0 ? [new Map<number, unknown>()] : combinations(domains, pricingOnly)
   /**
@@ -405,43 +602,67 @@ export async function listingCeiling(
       if ("priced" in o && (!best || weight(o.priced) > weight(best))) best = o.priced
     }
     if (refusal && everyRefused) refused.set(JSON.stringify(refusal.values), refusal)
+    known.set(keyOf(offeredChoice), best)
     return best
+  }
+  /** The price of a choice that may have been evaluated already: a field left as saved and one not written are the same run. */
+  const evaluateOnce = async (choice: Choice): Promise<AppListingEstimate | null> => {
+    const before = known.get(keyOf(choice))
+    return before === undefined ? evaluate(choice) : before
   }
   const result = () => ({
     ceiling: top,
     // A left-out choice names at least one field the app offers: with none, there is no choice to
     // leave out (a record with no fields would read as every run), and the run's own admission holds.
     leftOut: refused.size > 0 && offered.length > 0
-      ? { fields: offered.map((i) => domains[i]!).map((d) => ({ nodeId: d.nodeId, field: d.field, values: d.values, model: d.model })), choices: [...refused.values()] }
+      ? { fields: offered.map((i) => domains[i]!).map((d) => ({ nodeId: d.nodeId, field: d.field, values: heldValues(d), model: d.model })), choices: [...refused.values()] }
       : null,
     pricingRuns,
   })
-  if (exhaustive) {
-    for (const choice of combinations(domains, offered)) await evaluate(choice)
-    return result()
-  }
-  // Per model combination (all of them while they fit, else the model fields
-  // greedily too), every other field at its priciest value given the picks so far.
-  const modelIdx = offered.filter((i) => domains[i]!.model)
-  const otherIdx = offered.filter((i) => !domains[i]!.model)
-  const modelChoices = product(modelIdx.map((i) => domains[i]!.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS
-    ? combinations(domains, modelIdx)
-    : [new Map<number, unknown>()]
-  const greedyIdx = modelChoices.length === 1 && modelIdx.length > 0 && !modelChoices[0]!.size ? offered : otherIdx
-  for (const start of modelChoices) {
-    const picks = new Map(start)
-    for (const i of greedyIdx) {
-      let best: { value: unknown; w: number } | undefined
-      for (const value of domains[i]!.values) {
-        const e = await evaluate(new Map(picks).set(i, value))
+  /** Goes along `path` beside `others`: the choice it ends at, or null when a route refuses that. */
+  const walk = async ({ start, steps }: Path, others: Choice, price: (choice: Choice) => Promise<AppListingEstimate | null>): Promise<PricedChoice | null> => {
+    let picks: Choice = new Map([...others, ...start])
+    for (const [i, ways] of steps) {
+      // A field that holds a way already takes another only where that costs more.
+      let most = picks.has(i) ? await price(picks) : null
+      for (const choice of ways.map((way) => new Map(picks).set(i, way))) {
+        const e = await price(choice)
         // A refused value is left out: never the pick the next fields are priced beside.
-        if (!e) continue
-        const w = weight(e)
-        if (!best || w > best.w) best = { value, w }
+        if (e && (!most || weight(e) > weight(most))) [most, picks] = [e, choice]
       }
-      if (best) picks.set(i, best.value)
     }
-    await evaluate(picks)
+    const priced = await price(picks)
+    return priced && { choice: picks, priced }
   }
+  const ends: PricedChoice[] = []
+  for (const path of offeredPaths(domains)) {
+    const end = await walk(path, new Map(), evaluate)
+    if (end) ends.push(end)
+  }
+  const dearestOffered = dearestIn(ends) ?? { choice: new Map(), priced: floor }
+  const asSaved: Array<{ readonly fields: ReadonlyArray<number>; readonly tried: ReadonlyArray<PricedChoice> }> = []
+  for (const { fields, paths } of asSavedSearches(domains, options.reach)) {
+    const tried: PricedChoice[] = []
+    for (const path of paths) {
+      const withIt = ends.filter(({ choice }) => [...path.start].every(([i, way]) => choice.get(i) === way))
+      await walk(path, (dearestIn(withIt) ?? dearestOffered).choice, async (choice) => {
+        const priced = await evaluateOnce(choice)
+        if (priced) tried.push({ choice, priced })
+        return priced
+      })
+    }
+    asSaved.push({ fields, tried })
+  }
+  // Each set of fields at its dearest way for a part of the listing: together, the run that costs the most there.
+  if (asSaved.length > 1) for (const part of PARTS.filter((each) => top[each])) {
+    const together = new Map(dearestOffered.choice)
+    for (const { fields, tried } of asSaved) {
+      const most = dearestIn(tried, (e) => e[part] ?? 0)
+      if (most && (most.priced[part] ?? 0) >= (dearestOffered.priced[part] ?? 0)) for (const i of fields) together.set(i, most.choice.get(i))
+    }
+    await evaluateOnce(together)
+  }
+  // What is left out is said over every value a run can hold: once a route refuses one choice, each of them is asked about.
+  if (namesSaved && refused.size > 0) for (const choice of combinations(inEveryWay(domains), offered)) await evaluateOnce(choice)
   return result()
 }

@@ -63,6 +63,8 @@ import {
   isPixverseExtendProvider,
   isGrokExtendProvider,
   getVideoAudioCapability,
+  videoAudioIntent,
+  type VideoAudioRequest,
   type VideoUpscaleProvider
 } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncResolution, grokExtendSeconds, ltxExtendDurationSec, ltxRetakeDurationSec, pixverseExtendCreditId, pixverseExtendQuality, tailExtendResolution, usdToCredits } from "@nodaro/shared/credits"
@@ -129,7 +131,7 @@ import {
 } from "../../providers/video/ffmpeg-utils.js"
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
-import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
+import type { DeclaredSeedanceTaskType, TopazVideoResolution, VideoRunReferenceInputs } from "@nodaro/shared/models"
 import { videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
@@ -489,18 +491,53 @@ async function chainVeoBaseTo4k(
   result: { url: string; kieTaskId?: string },
   job: { updateProgress: (p: number) => Promise<void> },
   jobId: string,
+  /** False on the voiced lane, which registers no provider call for reconcile: it would complete the job without its voice. */
+  registerTask = true,
 ): Promise<string> {
   if (!result.kieTaskId) {
     throw new Error("VEO 4K requested but the base generation returned no KIE task id")
   }
   console.log(`[worker] VEO 4K — upscaling base task ${result.kieTaskId} for job ${jobId}`)
   await setJobProgress(job, jobId, 50)
-  const { resultJson } = await runVeo4kTask(result.kieTaskId, 0, {
+  const { resultJson } = await runVeo4kTask(result.kieTaskId, 0, registerTask ? {
     onTaskCreated: makeOnTaskCreated(jobId, "kie-veo"),
-  })
+  } : undefined)
   const url = resultJson.resultUrls?.[0]
   if (!url) throw new Error("VEO 4K succeeded but no URL found")
   return url
+}
+
+/**
+ * Whether a VEO clip is asked for without sound, under either name a request
+ * carries it. The model takes no sound setting and always makes the sound, so
+ * the delivered clip has it taken off.
+ */
+const isVeoAskedSilent = (provider: string | undefined, asked: VideoAudioRequest): boolean =>
+  isVeoProvider(provider) && videoAudioIntent(provider, asked) === false
+
+/**
+ * Cuts a delivered take at its closest loop point, as both image-to-video lanes
+ * do. Non-fatal: a cut that fails keeps the take as it came, and its add-on
+ * comes off the commit. Exactly one of the two add-on amounts is ever non-zero,
+ * and neither is settled here (review finding F7, see `handleImageToVideo`).
+ */
+async function cutTakeToLoop(
+  takeUrl: string,
+  loopTrim: { enabled: boolean; framesToTest?: number; quality?: "lossless" | "precise" },
+  run: { jobId: string; provider: string; duration: number | undefined; outputSilent: boolean; referenceRun: VideoRunReferenceInputs },
+): Promise<{ trimmed?: LocalVideo; addonToCharge: number; addonToRefund: number }> {
+  // Same sizing as the route's reservation — Auto is priced at the model's ceiling, and a reference run on a model that renders it at one length on that length.
+  const addonCredits = loopTrimAddonCreditsFor(loopTrim, run.provider, run.duration, run.referenceRun)
+  const lookbackFrames = loopTrim.framesToTest ?? 16
+  const quality = loopTrim.quality ?? "precise"
+  try {
+    console.log(`[worker] Job ${run.jobId} smart-loop-cut (quality=${quality}, framesToTest=${lookbackFrames})`)
+    const trimmed = await applySmartLoopCutLocal(takeUrl, { lookbackFrames, quality, outputSilent: run.outputSilent ? true : undefined })
+    return { trimmed, addonToCharge: addonCredits, addonToRefund: 0 }
+  } catch (err) {
+    console.warn(`[worker] smart-loop-cut failed for job ${run.jobId}; keeping un-trimmed output:`, err)
+    return { addonToCharge: 0, addonToRefund: addonCredits }
+  }
 }
 
 /**
@@ -703,7 +740,7 @@ const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx
   // refund the addon — so we forward it as extraNonProviderCredits below.
   //
   // On FAILURE the addon is NOT settled here (review finding F7). Committing
-  // at (reserved − addon) before finalize flips `usage_logs.status` out of
+  // the hold without it before finalize flips `usage_logs.status` out of
   // `reserved`, and EVERY result-gate rejection — a block, a reviewer reject,
   // the hold-TTL expiry, the owner's cancel — refunds through
   // `refundReservedCreditsForJob`, which only iterates `reserved` logs. The
@@ -724,42 +761,16 @@ const handleImageToVideo: HandlerFn = async function handleImageToVideo(job, ctx
   let finalVideo: StoredVideo
   try {
   if (loopTrim?.enabled) {
-    // Same sizing as the route's reservation — Auto is priced at the model's ceiling.
-    // A reference run on a model that renders it at one length is sized on that length (the route's own reading).
-    const addonCredits = loopTrimAddonCreditsFor(loopTrim, resolvedI2vProvider, duration, videoRunReferenceInputsOf({ referenceImageUrls, generationType, imageUrl, endFrameUrl, frameDelivery }, "image-to-video"))
-    try {
-      console.log(
-        `[worker] image-to-video ${ctx.jobId} smart-loop-cut ` +
-        `(quality=${loopTrim.quality ?? "precise"}, framesToTest=${loopTrim.framesToTest ?? 16})`,
-      )
-      localOutput = await applySmartLoopCutLocal(providerOutputUrl, {
-        lookbackFrames: loopTrim.framesToTest ?? 16,
-        quality: loopTrim.quality ?? "precise",
-        outputSilent: sound === false ? true : undefined,
-      })
-      loopTrimAddonToCharge = addonCredits
-    } catch (err) {
-      console.warn(
-        `[worker] smart-loop-cut failed for job ${ctx.jobId}; keeping un-trimmed output:`,
-        err,
-      )
-      // Charge nothing for the trim; finalize settles at (reserved − addon).
-      loopTrimAddonToRefund = addonCredits
-    }
+    const cut = await cutTakeToLoop(providerOutputUrl, loopTrim, { jobId: ctx.jobId, provider: resolvedI2vProvider, duration, outputSilent: sound === false, referenceRun: videoRunReferenceInputsOf({ referenceImageUrls, generationType, imageUrl, endFrameUrl, frameDelivery }, "image-to-video") })
+    localOutput = cut.trimmed
+    loopTrimAddonToCharge = cut.addonToCharge
+    loopTrimAddonToRefund = cut.addonToRefund
   }
 
-  // VEO3 / VEO3.1 ignore the `sound: false` request (KIE has no audio
-  // toggle for VEO). Honour user intent post-hoc: strip the audio track
-  // from the result before R2 upload. Skipped when an explicit audioUrl
-  // was provided (the merge step downstream handles that case).
-  if (
-    sound === false &&
-    !audioUrl &&
-    isVeoProvider(provider)
-  ) {
-    console.log(
-      `[worker] VEO sound=false — stripping audio from output for job ${ctx.jobId}`,
-    )
+  // Skipped with an audio of its own to lay on: the merge below decides what
+  // becomes of the clip's sound.
+  if (!audioUrl && isVeoAskedSilent(provider, { sound, generateAudio })) {
+    console.log(`[worker] VEO without sound — stripping audio from output for job ${ctx.jobId}`)
     localOutput = await stripAudioLocal(localOutput ?? providerOutputUrl, ctx.jobId)
   }
 
@@ -1070,10 +1081,8 @@ const handleTextToVideo: HandlerFn = async function handleTextToVideo(job, ctx) 
   if (wantsVeo4k) providerOutputUrl = await chainVeoBaseTo4k(result, job, ctx.jobId)
 
   let stripped: LocalVideo | undefined
-  if (sound === false && isVeoProvider(provider)) {
-    console.log(
-      `[worker] VEO sound=false — stripping audio from t2v output for job ${ctx.jobId}`,
-    )
+  if (isVeoAskedSilent(provider, { sound, generateAudio })) {
+    console.log(`[worker] VEO without sound — stripping audio from t2v output for job ${ctx.jobId}`)
     // Kept on local disk and stored from there (decided 2026-11-22).
     stripped = await stripAudioLocal(providerOutputUrl, ctx.jobId)
   }
@@ -3289,10 +3298,11 @@ const handleGenerateMask: HandlerFn = async function handleGenerateMask(job, ctx
 //     multi-speaker, any voice mix), feed it as reference audio, model lip-syncs.
 //   native_speech (VEO)       -> bake the line during generation, then revoice the
 //     baked audio to the primary character voice (keeps the music/SFX bed).
-// The voice chain NEVER hard-fails the clip: a synth / revoice failure degrades to
-// a plain silent clip + a `voiceWarning`, and the audio addon auto-refunds. If no
-// voice resolves for the mode the clip still generates and the audio addon
-// auto-refunds (finalize commits at the video provider cost only). No provider
+// The voice chain NEVER hard-fails the clip: a synth failure degrades to a plain
+// clip and a revoice failure to the clip's own speech, each with a `voiceWarning`;
+// if no voice resolves for the mode the plain clip generates. A clip delivered
+// without its character voice is not charged for one: finalize takes the audio
+// addon off the commit (`voicedAudioAddonRefundCredits`). No provider
 // call is registered for reconcile: a worker crash re-runs the whole chain on
 // BullMQ retry (credits reserve-once / commit-once; only the provider spend
 // repeats), with the 30-min pre-task sync-sweep as the fail+refund backstop. A
@@ -3308,14 +3318,44 @@ const handleGenerateMask: HandlerFn = async function handleGenerateMask(job, ctx
 // forwarded (`dialogueProvider`), passed back in as given; an unset or unknown
 // one reads as v3 dialogue.
 
-/** Revoice a generated clip to `voiceId` (extract -> speech-to-speech -> remux), keeping the bed. */
+/** Whether the Nodaro Cloud connection is what runs `model` here (a community install with no key of its own for it). */
+async function isRelayedImageToVideo(model: string): Promise<boolean> {
+  const { defaultProviderOf } = await import("../../providers/serving-provider.js")
+  return (await defaultProviderOf("image-to-video", model))?.id === "nodaro"
+}
+
+/**
+ * The clip a voiced run delivers, made as the unvoiced lane makes it: a VEO 4K
+ * run's base taken up to 4K, then the loop trim the run asked for.
+ */
+interface VoicedTake {
+  /** Where the clip was delivered (a VEO 4K run's: its 4K file). */
+  readonly url: string
+  /** The clip on local disk once a step of ours changed it (the loop cut, a sound strip): read in place of `url`; its folder is the handler's to remove. */
+  readonly local?: LocalVideo
+  /** The loop trim's add-on: charged when the cut ran, off the commit when it failed. */
+  readonly loopTrimToCharge: number
+  readonly loopTrimToRefund: number
+}
+
+/** What a voice laid on a take is merged with: a changed take's local file, the voice cut (or padded) to its picture, so a loop stays one. */
+function localTakeMergeArgs(take: VoicedTake): { videoPath?: string; fitAudioToVideo?: true } {
+  return take.local ? { videoPath: take.local.path, fitAudioToVideo: true } : {}
+}
+
+/**
+ * Revoice a generated clip to `voiceId` (extract -> speech-to-speech -> remux), keeping the bed.
+ * The sound is read from the clip as the provider delivered it (`spokenUrl`) and laid on `take`'s
+ * picture: a 4K copy runs as long, and a loop cut only shortens the end.
+ */
 async function revoiceClipToR2(
   job: Parameters<HandlerFn>[0],
   ctx: Parameters<HandlerFn>[1],
-  videoUrl: string,
+  spokenUrl: string,
+  take: VoicedTake,
   voiceId: string,
 ): Promise<StoredVideo> {
-  const { audioPath, workDir } = await extractAudioTrack(videoUrl)
+  const { audioPath, workDir } = await extractAudioTrack(spokenUrl)
   let revoicedR2: string
   try {
     const src = await readFile(audioPath)
@@ -3327,7 +3367,8 @@ async function revoiceClipToR2(
     await cleanupWorkDir(workDir)
   }
   const mergedPath = await mergeVideoAudio({
-    videoUrl,
+    videoUrl: take.url,
+    ...localTakeMergeArgs(take),
     audioTracks: [{ url: revoicedR2, startTime: 0, volume: 100, sourceType: "audio" }],
     keepOriginalAudio: false,
     // The provider's picture as it is: kept as the original beside its preview.
@@ -3347,11 +3388,11 @@ async function revoiceClipToR2(
  */
 async function mergeVoiceTrackToR2(
   ctx: Parameters<HandlerFn>[1],
-  videoUrl: string,
+  take: VoicedTake,
   audioUrl: string,
 ): Promise<StoredVideo> {
   // The provider's picture as it is: kept as the original beside its preview.
-  const mergedPath = await mergeVideoAudio({ ...draftAudioMuxMergeArgs(videoUrl, voiceTrackMuxRecipe(audioUrl)), keepPicture: true })
+  const mergedPath = await mergeVideoAudio({ ...draftAudioMuxMergeArgs(take.url, voiceTrackMuxRecipe(audioUrl)), keepPicture: true, ...localTakeMergeArgs(take) })
   const out = await watermarkLocalVideoAndUpload(mergedPath, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)
   await cleanupWorkDir(dirname(mergedPath))
   return out
@@ -3437,6 +3478,7 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   const d = withRunningVideoProvider({ data: job.data }).data as {
     jobId: string
     imageUrl?: string
+    endFrameUrl?: string
     prompt?: string
     provider?: string
     duration?: number
@@ -3462,17 +3504,38 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     /** See the image-to-video payload above: Seedance 2.5 is audio_driven, so
      *  a voiced run can carry reference videos and a declared task type. */
     referenceTaskType?: DeclaredSeedanceTaskType
+    /** VEO's mode, as the route resolved it; sent only on a run with no start frame (`carriedOptions` below). */
+    generationType?: string
+    /** Start/end frame handling; absent = the platform default. */
+    frameFit?: FrameFit
+    loopTrim?: { enabled: boolean; framesToTest?: number; quality?: "lossless" | "precise" }
     languageCode?: string
     characterVoices?: CharacterVoiceSpec[]
     dialogue?: DialogueLine[]
     voicedAudioAddon?: number
+    /** The voice's part of the hold, as the guard priced it: what comes off when the clip is delivered without its voice. Absent on jobs enqueued before it travelled → `voicedAudioAddon`. */
+    voicedAudioAddonHeld?: number
     /** The dialogue model the route reserved for a multi-speaker track (`DIALOGUE_PROVIDERS`); absent on jobs enqueued before it travelled → v3 dialogue. */
     dialogueProvider?: string
   }
   const provider = d.provider ?? VOICED_VIDEO_DEFAULT_PROVIDER
   const audioAddon = d.voicedAudioAddon ?? 0
-  // Every provider call below carries it, like `draft`; absent = no key.
-  const taskTypeOption = d.referenceTaskType ? { referenceTaskType: d.referenceTaskType } : {}
+  // The run as it renders (the route settled it with the same rule before it was priced): a spoken
+  // clip's sound is on, and an end frame the model cannot take on this run is left out.
+  const asRun = voicedRequestAsRun(d, provider)
+  const endFrameUrl = asRun.endFrameUrl
+  // Every provider call below carries these, like `draft`; absent = no key. VEO's mode is named only
+  // with no start frame: beside one, the runner seats the frames after the references and names the
+  // mode they need itself, where a references-only mode would leave them out.
+  const carriedOptions = {
+    ...(d.referenceTaskType ? { referenceTaskType: d.referenceTaskType } : {}),
+    ...(d.generationType && !d.imageUrl ? { generationType: d.generationType } : {}),
+    ...(d.frameFit ? { frameFit: d.frameFit } : {}),
+  }
+  // VEO direct-4K, as on the unvoiced lane: a 1080p base, taken up to 4K below (chainVeoBaseTo4k).
+  // The Nodaro Cloud connection is asked for 4K itself: it makes both steps, and answers no KIE task to go on from.
+  const wantsVeo4k = d.resolution === "4k" && isVeoProvider(provider) && !(await isRelayedImageToVideo(provider))
+  const baseResolution = wantsVeo4k ? VEO_4K_BASE_RESOLUTION : d.resolution
   const mode = getVideoAudioCapability(provider).mode
 
   const dialogueModel = dialogueProviderOf(d.dialogueProvider)
@@ -3501,6 +3564,16 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   // The voice track muxed onto an audio-driven clip — a draft records it so
   // its 1080p finalize re-applies the same mux.
   let voiceTrackMux: DraftAudioMux | undefined
+  // The clip the run delivers, and what a loop trim made of it.
+  let take: VoicedTake | undefined
+  const takeOf = async (delivered: { url: string; kieTaskId?: string }, outputSilent: boolean): Promise<VoicedTake> => {
+    const url = wantsVeo4k ? await chainVeoBaseTo4k(delivered, job, ctx.jobId, false) : delivered.url
+    const cut = d.loopTrim?.enabled ? await cutTakeToLoop(url, d.loopTrim, { jobId: ctx.jobId, provider, duration: d.duration, outputSilent, referenceRun: videoRunReferenceInputsOf(d, "image-to-video") }) : undefined
+    return { url, local: cut?.trimmed, loopTrimToCharge: cut?.addonToCharge ?? 0, loopTrimToRefund: cut?.addonToRefund ?? 0 }
+  }
+  const storeTake = (made: VoicedTake): Promise<StoredVideo> => made.local
+    ? watermarkLocalVideoAndUpload(made.local.path, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)
+    : uploadVideoMaybeWatermark(made.url, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)
 
   // `routeJob`: this job may run on the route the admin chose (lib/alternate-route.ts).
   const voicedRoute = { routeJob: { jobId: ctx.jobId, jobType: "voiced-video" as const } }
@@ -3518,17 +3591,17 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
           return made
         })
       result = await withProgressRamp(job, ctx.jobId, { start: 30, cap: 85 },
-        () => imageToVideo(d.imageUrl, provider, d.prompt, d.duration, undefined,
-          { referenceAudioUrls: [trackUrl], generateAudio: false, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls },
+        () => imageToVideo(d.imageUrl, provider, d.prompt, d.duration, endFrameUrl,
+          { referenceAudioUrls: [trackUrl], generateAudio: false, draft: d.draft, ...carriedOptions, resolution: baseResolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls },
           voicedRoute))
       // Seedance 2 ran with generate_audio:false → the clip is SILENT; the
       // reference audio only drove lip motion. Mux the SAME synthesised track in
       // so the delivered video actually carries the voice (a bare upload of
       // result.url shipped a silent clip with voiceApplied:true). Inside the try
       // so a mux failure still degrades to the plain-clip fallback below.
-      const genUrl = result.url
+      const made = take = await takeOf(result, false)
       finalVideo = await withProgressRamp(job, ctx.jobId, { start: 85, cap: 95 },
-        () => mergeVoiceTrackToR2(ctx, genUrl, trackUrl))
+        () => mergeVoiceTrackToR2(ctx, made, trackUrl))
       voiceApplied = true
       voiceTrackMux = voiceTrackMuxRecipe(trackUrl)
     } catch (err) {
@@ -3540,6 +3613,8 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
       voiceWarning = "voice_chain_failed"
       result = undefined
       finalVideo = undefined
+    } finally {
+      if (take?.local) await cleanupWorkDir(take.local.dir)
     }
   } else if (mode === "native_speech" && primaryVoiceId) {
     // Bake the line during generation (VEO speaks + lip-syncs), then revoice it.
@@ -3548,34 +3623,43 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     const spoken = resolved.map((r) => r.text).join(" ").trim()
     const veoPrompt = spoken ? `${(d.prompt ?? "").trim()}\n\nSpoken dialogue: "${spoken}"`.trim() : (d.prompt ?? "")
     // With its sound on, as the route priced the run (`voicedRequestAsRun`).
-    const { sound, generateAudio } = voicedRequestAsRun(d, provider)
+    const { sound, generateAudio } = asRun
     result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 55 },
-      () => imageToVideo(d.imageUrl, provider, veoPrompt, d.duration, undefined,
-        { generateAudio, sound, mode: d.mode, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
+      () => imageToVideo(d.imageUrl, provider, veoPrompt, d.duration, endFrameUrl,
+        { generateAudio, sound, mode: d.mode, draft: d.draft, ...carriedOptions, resolution: baseResolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
         voicedRoute))
+    take = await takeOf(result, false)
     try {
-      finalVideo = await revoiceClipToR2(job, ctx, result.url, primaryVoiceId)
+      finalVideo = await revoiceClipToR2(job, ctx, result.url, take, primaryVoiceId)
       voiceApplied = true
     } catch (err) {
       console.warn(`[worker] voiced-video ${ctx.jobId}: revoice failed — keeping the model's baked audio: ${err instanceof Error ? err.message : String(err)}`)
       voiceWarning = "revoice_failed"
-      finalVideo = await uploadVideoMaybeWatermark(result.url, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)
+      finalVideo = await storeTake(take)
+    } finally {
+      if (take.local) await cleanupWorkDir(take.local.dir)
     }
   }
 
-  if (!result || !finalVideo) {
+  if (!result || !finalVideo || !take) {
     // No voice resolvable for this mode, OR the audio_driven voice chain failed
-    // above -> plain silent clip. The reserved audio addon auto-refunds (finalize
-    // commits at the video provider cost only, voiceApplied=false).
+    // above -> plain clip, its sound as the request asks. The reserved audio
+    // addon comes off the commit below (voiceApplied=false).
     if (!voiceWarning) {
       console.warn(`[worker] voiced-video ${ctx.jobId}: no voice resolved (mode=${mode}); generating without voice`)
     }
     result = await withProgressRamp(job, ctx.jobId, { start: 30, cap: 90 },
-      () => imageToVideo(d.imageUrl, provider, d.prompt, d.duration, undefined,
-        { generateAudio: d.generateAudio, sound: d.sound, mode: d.mode, draft: d.draft, ...taskTypeOption, resolution: d.resolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
+      () => imageToVideo(d.imageUrl, provider, d.prompt, d.duration, endFrameUrl,
+        { generateAudio: d.generateAudio, sound: d.sound, mode: d.mode, draft: d.draft, ...carriedOptions, resolution: baseResolution, aspectRatio: d.aspectRatio, seed: d.seed, negativePrompt: d.negativePrompt, referenceImageUrls: d.referenceImageUrls, referenceVideoUrls: d.referenceVideoUrls, referenceAudioUrls: d.referenceAudioUrls },
         // A second send of this job (the plain clip): on a routed job, the same route, freshly quoted.
         { routeJob: { ...voicedRoute.routeJob, send: 2 } }))
-    finalVideo = await uploadVideoMaybeWatermark(result.url, ctx.jobId, ctx.jobUserId, ctx.shouldWatermark)
+    take = await takeOf(result, d.sound === false)
+    try {
+      if (isVeoAskedSilent(provider, d)) take = { ...take, local: await stripAudioLocal(take.local ?? take.url, ctx.jobId) }
+      finalVideo = await storeTake(take)
+    } finally {
+      if (take.local) await cleanupWorkDir(take.local.dir)
+    }
     voiceApplied = false
   }
 
@@ -3600,9 +3684,10 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   })
   const meteredBaseCredits = settle.baseCredits
   // That measurement is the stored video's length (the upload and its
-  // watermark keep it) only when no voice was muxed onto it; otherwise
-  // finalize measures the stored file, if the run records a length.
-  const deliveredVideoSec = voiceApplied ? undefined : settle.deliveredSec
+  // watermark keep it) only when no voice was muxed onto it and no step of ours
+  // changed the clip; otherwise finalize measures the stored file, if the run
+  // records a length.
+  const deliveredVideoSec = voiceApplied || take.local || take.url !== result.url ? undefined : settle.deliveredSec
   // Seedance DRAFT: the raw take length (before the voice mux) the finalize bills.
   const draftRenderSec = await measureSeedanceDraftRenderSec({ draft: d.draft, provider, outputUrl: result.url })
 
@@ -3617,9 +3702,12 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
       ? withMeasuredRenderCost(result, { provider, resolution: d.resolution, draft: d.draft, referenceVideoUrls: d.referenceVideoUrls, duration: d.duration, dynamicRange: undefined, settle })
       : result,
     video: finalVideo,
-    // Charge the audio step only when it ran; otherwise finalize commits at the
-    // video provider cost and the reserved addon is refunded automatically.
-    extraNonProviderCredits: voiceApplied ? audioAddon : 0,
+    // The run pays for the steps it delivered: an addon that ran is charged on
+    // top of the clip, one that did not comes OFF the commit, which would
+    // otherwise keep the whole hold (settled by finalize, never here: F7).
+    extraNonProviderCredits: (voiceApplied ? audioAddon : 0) + take.loopTrimToCharge,
+    loopTrimAddonRefundCredits: take.loopTrimToRefund,
+    voicedAudioAddonRefundCredits: voiceApplied ? 0 : d.voicedAudioAddonHeld ?? audioAddon,
     meteredBaseCredits,
     ...(deliveredVideoSec !== undefined && { deliveredVideoSec }),
     extraOutputData: {

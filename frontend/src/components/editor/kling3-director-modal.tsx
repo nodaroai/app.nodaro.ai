@@ -23,6 +23,7 @@ import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count
 import { isUploadCancelled, useUploadTracker } from "@/lib/upload-tracker"
 import { UploadStatus } from "@/components/upload/upload-status"
 import { formatCreditUnits } from "@/lib/credit-units"
+import { hasCredits } from "@/lib/edition"
 import { optimizedImageUrl } from "@/lib/image"
 import type { Kling3Mode } from "@nodaro/shared/models"
 import type { GeneratedResult, NodeDataByType, WorkflowNode } from "@/types/nodes"
@@ -197,7 +198,8 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
   const node = nodes.find((n) => n.id === nodeId)
   const data = directorData(node)
 
-  // The price on the node's own Run button: the run's credit id, times the runs one press makes.
+  // The price on the node's own Run button: the run's credit id, times the runs one press makes. Like that button,
+  // this one names none on an install without credits, or while no price is known.
   const rowCredits = useModelCredits(node && data ? getModelIdentifier(node, edges, nodes) : undefined, 25)
   const credits = useNodeVideoPrice(nodeId, rowCredits).runCredits * (node ? nodeRunCount(node, nodes, edges) : 1)
 
@@ -1054,7 +1056,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                 {status === "running" ? (
                   <><Loader2 className="w-4 h-4 animate-spin" /> {t("cfgext.entGenerating")}</>
                 ) : (
-                  <><Play className="w-4 h-4" /> {t("kling3.runThisNode", { credits: formatCreditUnits(credits) })}</>
+                  <><Play className="w-4 h-4" /> {hasCredits() && credits > 0 ? t("kling3.runThisNode", { credits: formatCreditUnits(credits) }) : t("configPanel.runThisNode")}</>
                 )}
               </button>
               <button

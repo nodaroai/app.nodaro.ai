@@ -33,12 +33,14 @@ import {
   audioSoundtrackActive,
   billsReferenceVideoSeconds,
   geminiOmniBillsSourceClip,
+  isMinimaxH3Provider,
   isSeedanceVideoEditProvider,
   isSeedance2Provider,
   isSeedanceExtendProvider,
   videoToVideoProviderOf,
   listedSeedanceTaskType,
   SEEDANCE_VIDEO_EDIT_TASK_TYPE,
+  VIDEO_REF_LIMITS_BY_PROVIDER,
   videoRunsHdr,
 } from "@nodaro/shared/models"
 import {
@@ -61,20 +63,24 @@ import {
 } from "@nodaro/shared/video"
 import { wiredCharacterVideoUrls } from "@nodaro/shared/entities"
 import { hasFeature } from "@nodaro/shared/model-catalog"
-import { bypassTeleports, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, wiredReferenceVideoSec } from "@nodaro/render-rules"
+import { bypassTeleports, drivingPictureOf, EXTEND_VIDEO_DEFAULT_PROVIDER, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, videoEditRunSize, wiredReferenceVideoSec } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
+import { editVideoProSpan } from "@/lib/edit-video-pro-span"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
-import { resolveNodeInputs } from "@/components/editor/workflow-editor/node-input-resolver"
+import { framesOfOwnRun, getListFanOutForNode, referencePicturesInHandOrder, referencePicturesInServerOrder, resolveNodeInputs, wiredReferencePictures } from "@/components/editor/workflow-editor/node-input-resolver"
+import { pricedGraph } from "@/lib/priced-graph"
+import { NO_RERUNS, runsInBrowser } from "@/lib/run-engine"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
 import { sendsReferenceVideo } from "@/lib/audio-reference-handles"
+import { picturesSentAtMost, withPicturesToCome } from "@/lib/video-pictures-sent"
+import { videoSelectionSent } from "@/lib/video-selection-sent"
+import { videoSoundAsked } from "@/lib/video-sound"
 
 export { SEEDANCE_REF_QUOTE_PREFIX, seedanceRefQuoteKey, isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 
 const VIDEO_GENERATION_TYPES = new Set(["generate-video", "image-to-video", "text-to-video"])
-
-const NO_RERUNS: ReadonlySet<string> = new Set()
 
 /**
  * The prompt a run quote is asked with. A video run's price never follows its
@@ -114,7 +120,7 @@ function editOnDefaultProvider(stored: unknown): string | undefined {
 }
 
 /**
- * The resolution a node's Run sends: its own, else the one an untouched node
+ * The resolution a generation's Run sends: its own, else the one an untouched node
  * shows (`uiResolutionFill`). Named in the quote too, because a request that
  * names none is priced at what the model renders by default, which can be
  * dearer (Seedance 2: 720p, where the node shows and sends 480p).
@@ -140,9 +146,9 @@ export function seedanceRefQuoteRequest(
   const type = storedNode.type ?? ""
   const isGeneration = VIDEO_GENERATION_TYPES.has(type)
   if (!isGeneration && type !== "video-to-video") return undefined
-  const node = withWiredSettings(storedNode, nodes as WorkflowNode[], rawEdges as WorkflowEdge[]) as WorkflowNode
-  const data = node.data as Record<string, unknown>
   const edges = bypassTeleports(nodes as WorkflowNode[], rawEdges as WorkflowEdge[]) as WorkflowEdge[]
+  const node = withWiredSettings(storedNode, nodes as WorkflowNode[], edges) as WorkflowNode
+  const data = node.data as Record<string, unknown>
 
   // The clip wires the run reads: a reference-video handle on a generation
   // node; the source `video` handle on Video to Video.
@@ -180,7 +186,7 @@ export function seedanceRefQuoteRequest(
   if (editOnDefault) {
     return {
       provider: editOnDefault,
-      ...sentResolution(editOnDefault, data.v2vResolution),
+      resolution: videoEditRunSize(editOnDefault, data),
       duration: VIDEO_DURATION_AUTO,
       ...(data.draft === true ? { draft: true } : {}),
       referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE,
@@ -190,24 +196,34 @@ export function seedanceRefQuoteRequest(
   }
   if (clipEdges.length === 0 && !soundtrack && subjectClips.length === 0 && !(forRun && asksServerWithoutClips(soundtrackProvider))) return undefined
 
-  let provider: string
-  let resolution: string | undefined
-  let duration: number | string | undefined
-  if (isGeneration) {
-    const sel = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined })
-    provider = sel.provider
-    resolution = sentResolution(provider, data.resolution).resolution
-    duration = sel.duration
-  } else {
-    // A node that stores no model runs the default (Seedance 2.5 edit).
-    provider = videoToVideoProviderOf(data.provider)
-    if (!isSeedanceVideoEditProvider(provider)) return undefined
-    resolution = sentResolution(provider, data.v2vResolution).resolution
-    duration = VIDEO_DURATION_AUTO
-  }
+  // A Video to Video node that stores no model runs the default (Seedance 2.5 edit).
+  const provider = soundtrackProvider ?? videoToVideoProviderOf(data.provider)
+  if (!isGeneration && !isSeedanceVideoEditProvider(provider)) return undefined
   // Whether the price follows the clips: on the default route, or on the
   // alternate route (`routedRunBillsReferenceVideoSeconds`, the shared list).
   const billsClips = billsReferenceVideoSeconds(provider) || routedRunBillsReferenceVideoSeconds(provider)
+  if (!billsClips && !(forRun && isRoutableVideoModel(provider))) return undefined
+
+  // Resolve only the wires whose clip is already what the run will send.
+  const stale = new Set(clipEdges.filter((e) => rerunIds.has(e.source)).map((e) => e.id))
+  const readable = edges.filter((e) => !stale.has(e.id))
+  const isOwnRun = runsInBrowser(rerunIds)
+  const isBare = (wire: WorkflowEdge) => {
+    const { startFrameUrl, endFrameUrl, imageUrl, referenceImageUrls } = resolveNodeInputs(node, nodes as WorkflowNode[], [wire])
+    return !startFrameUrl && !endFrameUrl && !imageUrl && !referenceImageUrls?.length
+  }
+  const found = withPicturesToCome(node.id, nodes, readable, rerunIds, isBare) as { nodes: WorkflowNode[]; edges: WorkflowEdge[] }
+  const inputs = resolveNodeInputs(node, found.nodes, found.edges)
+  // A picture of the list that runs the node is a run's start frame, whatever input the list is wired to.
+  const driving = isGeneration ? getListFanOutForNode(node, found.nodes, found.edges)?.items.find((item) => drivingPictureOf(item)) : undefined
+  const imageMode = type === "image-to-video" || (type === "generate-video" && Boolean(driving || inputs.startFrameUrl || inputs.imageUrl || inputs.endFrameUrl))
+  const frames = isOwnRun
+    ? framesOfOwnRun(node, found.nodes, found.edges, inputs, driving)
+    // An older Image to Video node may hold its start picture itself: a workflow run sends it.
+    : { startFrameUrl: driving ?? (inputs.startFrameUrl || inputs.imageUrl || (type === "image-to-video" ? (data.imageUrl as string | undefined) : undefined)), endFrameUrl: inputs.endFrameUrl }
+  // The size and length of the clip the Run makes of what the node stores.
+  const resolution = isGeneration ? sentResolution(provider, data.resolution).resolution : videoEditRunSize(provider, data)
+  const duration = isGeneration ? videoSelectionSent(imageMode ? "image-to-video" : "text-to-video", data).duration : VIDEO_DURATION_AUTO
   // Seedance 2.5's reference task type: the server resolves it by the run's
   // own rule (it measures the clips, an unknown one at the worst case), so the
   // request carries only the node's value — and only one the model takes.
@@ -231,10 +247,6 @@ export function seedanceRefQuoteRequest(
   const routable = isRoutableVideoModel(provider) && routeTakesReferenceTaskType(provider, runTaskType, routeTaskTypeSwitchesNow())
   if (!billsClips && !(forRun && routable)) return undefined
 
-  // Resolve only the wires whose clip is already what the run will send.
-  const stale = new Set(clipEdges.filter((e) => rerunIds.has(e.source)).map((e) => e.id))
-  const readable = edges.filter((e) => !stale.has(e.id))
-  const inputs = resolveNodeInputs(node, nodes as WorkflowNode[], readable)
   const wiredUrls = isGeneration
     ? (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
     : inputs.videoUrl ? [inputs.videoUrl] : []
@@ -247,20 +259,32 @@ export function seedanceRefQuoteRequest(
     ? (inputs.referenceAudioUrls ?? []).find((u): u is string => typeof u === "string" && u.length > 0)
     : undefined
 
+  // HDR (its add-on is held beside the clip) and the sound, as the Run sends them: `kling3Sound` is the older name of its `sound`.
+  const dynamicRange = isGeneration && videoRunsHdr(provider, data.dynamicRange) ? "hdr" as const : undefined
+  const sound = data.sound ?? (isGeneration ? data.kling3Sound : undefined)
+  // The one switch the prompt-free estimate reads: the sound the run asks its model for. An edit sends its `generateAudio` alone.
+  const soundAsked = videoSoundAsked(provider, isGeneration ? data : { generateAudio: data.generateAudio })
+  const settings: Record<string, unknown> = { ...data, dynamicRange, sound }
   let runQuote: SeedanceRefEstimateRequest["runQuote"]
-  const start = inputs.startFrameUrl ?? inputs.imageUrl
-  const imageMode = type === "image-to-video" || (type === "generate-video" && Boolean(start || inputs.endFrameUrl))
   if (forRun && routable && unknown === 0) {
     const runType = !isGeneration ? "video-to-video" : imageMode ? "generate-video" : "text-to-video"
+    const wired = {
+      startFrame: imageMode ? frames.startFrameUrl : undefined,
+      references: (isOwnRun
+        ? referencePicturesInHandOrder(node, found.nodes, found.edges, imageMode ? "image-to-video" : "text-to-video", provider)
+        : referencePicturesInServerOrder(node, found.nodes, found.edges, provider)) ?? wiredReferencePictures(inputs, provider),
+    }
+    const pictures = isMinimaxH3Provider(provider) ? picturesSentAtMost(storedNode, pricedGraph(nodes, rawEdges), wired, imageMode && isOwnRun) : wired
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN,
       ...(resolution ? { resolution } : {}), ...(isGeneration && duration !== undefined ? { duration } : {}),
-      ...(start && imageMode ? { imageUrl: start } : {}), ...(inputs.endFrameUrl ? { endFrameUrl: inputs.endFrameUrl } : {}),
+      ...(pictures.startFrame ? { imageUrl: pictures.startFrame } : {}), ...(imageMode && frames.endFrameUrl ? { endFrameUrl: frames.endFrameUrl } : {}),
       ...(isGeneration ? { referenceVideoUrls: urls } : { videoUrl: urls[0] }),
-      referenceImageUrls: inputs.referenceImageUrls, referenceAudioUrls: inputs.referenceAudioUrls,
+      // As many as the model takes: more change no price, and a list past the request's own limit is refused one.
+      referenceImageUrls: pictures.references?.slice(0, VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.images), referenceAudioUrls: inputs.referenceAudioUrls,
     }
-    for (const field of ["aspectRatio", "generateAudio", "sound", "seed", "draft", "nsfwChecker", "webSearch", "outputFormat", "dialogue", "characterVoices", "dialogueProvider"]) {
-      if (data[field] !== undefined) params[field] = data[field]
+    for (const field of ["aspectRatio", "generateAudio", "sound", "dynamicRange", "seed", "draft", "nsfwChecker", "webSearch", "outputFormat", "dialogue", "characterVoices", "dialogueProvider"]) {
+      if (settings[field] !== undefined) params[field] = settings[field]
     }
     if (taskType) params.referenceTaskType = taskType
     runQuote = { type: runType, params }
@@ -281,15 +305,14 @@ export function seedanceRefQuoteRequest(
       routeService: imageMode && Array.isArray(data.dialogue) && data.dialogue.length > 0 && data.characterVoices ? "voiced-video" as const : imageMode ? "image-to-video" as const : "text-to-video" as const,
       ...(typeof data.seed === "number" ? { seed: data.seed } : {}),
       ...(data.webSearch === true || data.nsfwChecker === true ? { unsupportedSettings: true } : {}),
-      ...(typeof data.generateAudio === "boolean" ? { generateAudio: data.generateAudio } : typeof data.sound === "boolean" ? { generateAudio: data.sound } : {}),
+      ...(soundAsked === undefined ? {} : { generateAudio: soundAsked }),
     } : {}),
     ...(unknown > 0 ? { unknownReferenceVideos: unknown } : {}),
     ...(soundtrack ? (soundtrackAudioUrl ? { soundtrackAudioUrl } : { unknownSoundtrack: true }) : {}),
     // Gemini Omni Video and Flash 1.2 bill the stretch of the clip the node's trim keeps.
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimStart === "number" ? { videoTrimStart: data.videoTrimStart } : {}),
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimEnd === "number" ? { videoTrimEnd: data.videoTrimEnd } : {}),
-    // Kling 4.0 HDR: its add-on rides on the quote, as the run holds it.
-    ...(isGeneration && videoRunsHdr(provider, data.dynamicRange) ? { dynamicRange: "hdr" as const } : {}),
+    ...(dynamicRange ? { dynamicRange } : {}),
   }
 }
 
@@ -367,13 +390,14 @@ export function seedanceRefQuoteKeyFor(
     const graphEdges = bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[]
     const inputs = resolveNodeInputs(node, nodes as WorkflowNode[], graphEdges)
     const prompt = computeNodePrompt("edit-video-pro", data, { refMap: buildNodeRefMap(node.id, nodes, graphEdges), wired: inputs.prompt, appendWired: true })
-    const params = { provider, prompt: prompt || inputs.prompt, videoUrl: inputs.videoUrl, spanStart: data.spanStart, spanEnd: data.spanEnd, referenceImageUrls: inputs.referenceImageUrls, generateAudio: data.generateAudio }
+    const params = { provider, prompt: prompt || inputs.prompt, videoUrl: inputs.videoUrl, ...editVideoProSpan(data), referenceImageUrls: inputs.referenceImageUrls, generateAudio: data.generateAudio }
     return seedanceRefQuoteKey({ provider, referenceVideoUrls: [], runQuote: { type: "edit-video-pro", params } })
   }
   if (node.type === "lip-sync" || node.type === "extend-video") {
     const effective = withWiredSettings(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
     const data = effective.data as Record<string, unknown>
-    const provider = data.provider
+    // An Extend Video naming no model runs the node's default.
+    const provider = data.provider ?? (node.type === "extend-video" ? EXTEND_VIDEO_DEFAULT_PROVIDER : undefined)
     // Every extend whose seconds sent are charged (`seedanceExtendSentSecondWeight`
     // above 0: HappyWan's two and, since 2026-12-20, Muse Video 2.0's) waits on
     // the source's length like Seedance's; a weight of 0 would price without it.

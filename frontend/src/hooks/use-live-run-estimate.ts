@@ -33,16 +33,17 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { EDIT_PLAN_MAX_MINUTES } from "@nodaro/shared/edl"
-import { getInputNodes, mergeNodeInputOverrides } from "@nodaro/shared/apps"
+import { getInputNodes, mergeExposedSettings, mergeNodeInputOverrides, parseHandleId } from "@nodaro/shared/apps"
 import { resolveVideoLinkOutput } from "@nodaro/shared/video"
-import { estimateWholeRun } from "@/components/editor/workflow-editor/estimate-run-credits"
+import { estimateWholeRun, wholeRunExecutable } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { areAllInputsFilled } from "@/components/presentation/helpers"
+import { emptyPictureInputs } from "@/lib/component-credits"
 import { chosenRecordingUrl } from "@/lib/run-price"
 import { RUN_WAITS_FOR_INPUT } from "@/components/editor/workflow-editor/video-run-start"
 import { withoutMediaLength } from "@nodaro/render-rules"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
-import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import type { ComponentNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { withNodeData } from "@/lib/workflow-node"
 
 export interface LiveRunEstimateDeps {
@@ -125,9 +126,54 @@ export function applyRunInputValues(
  */
 function withAwaitedInputs(nodes: WorkflowNode[], { nodes: appNodes, edges, inputValues }: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues">): WorkflowNode[] {
   if (!inputValues) return nodes
-  const awaited = new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id))
-  if (awaited.size === 0) return nodes
-  return nodes.map((n) => (awaited.has(n.id) ? withNodeData(n, { ...n.data, [RUN_WAITS_FOR_INPUT]: true } as WorkflowNode["data"]) : n))
+  return markedAsFilled(nodes, new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id)))
+}
+
+/** `nodes` with these ones marked (`RUN_WAITS_FOR_INPUT`): what they hand on comes with the run, not from the graph. */
+function markedAsFilled(nodes: WorkflowNode[], filled: ReadonlySet<string>): WorkflowNode[] {
+  if (filled.size === 0) return nodes
+  return nodes.map((n) => (filled.has(n.id) ? withNodeData(n, { ...n.data, [RUN_WAITS_FOR_INPUT]: true } as WorkflowNode["data"]) : n))
+}
+
+/**
+ * The graph of the run an app's inputs start, as the estimate prices it: the
+ * nodes with the user's values and the inputs still to fill, and every node the
+ * run makes. What the page's cards read a setting's options from (a video size
+ * its model renders only from a picture).
+ */
+export function runGraphOf(args: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues">): RunGraph {
+  return wholeRunGraph(withAwaitedInputs(applyRunInputValues(args.nodes, args.inputValues), args), args.edges)
+}
+
+/** A graph, and every node a whole run of it makes. */
+interface RunGraph {
+  readonly nodes: WorkflowNode[]
+  readonly edges: WorkflowEdge[]
+  readonly rerunIds: ReadonlySet<string>
+}
+const wholeRunGraph = (nodes: WorkflowNode[], edges: WorkflowEdge[]): RunGraph =>
+  ({ nodes, edges, rerunIds: new Set(wholeRunExecutable(nodes).map((n) => n.id)) })
+
+/**
+ * The graph of the run a Component node starts, for the cards of its settings:
+ * the version it runs (`published`) with the settings chosen on the node. A
+ * picture input the workflow gives (`wires`: the workflow's own) is marked as
+ * filled; one it leaves empty is as the version has it, by the rule its price
+ * is asked by (`emptyPictureInputs`): an Upload Image keeps its creator's
+ * sample, a Sub-workflow Input brings a picture only while another of its
+ * picture ports is given.
+ */
+export function componentRunGraphOf(
+  published: Pick<RunGraph, "nodes" | "edges">,
+  component: { readonly id: string; readonly data: ComponentNodeData },
+  wires: ReadonlyArray<WorkflowEdge>,
+): RunGraph {
+  const { id, data } = component
+  const metadata = data.componentMetadata
+  const empty = new Set(emptyPictureInputs(id, data, wires))
+  const given = (metadata?.inputs ?? []).filter((input) => input.type === "image" && !empty.has(input.id)).map((input) => parseHandleId(input.id).nodeId)
+  const nodes = applyRunInputValues(published.nodes, metadata ? mergeExposedSettings({}, data.exposedSettings ?? {}, metadata) : undefined)
+  return wholeRunGraph(markedAsFilled(nodes, new Set(given)), published.edges)
 }
 
 /**

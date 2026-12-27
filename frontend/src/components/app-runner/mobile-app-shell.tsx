@@ -15,7 +15,7 @@ import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { appFieldValueOf, appOfferedValues } from "@/lib/app-left-out-choices"
 import { useUserCredits, getCachedCredits, prefetchModelCredits, isModelUnpriced } from "@/ee/hooks/queries/use-credits-queries"
-import { useLiveRunFigure } from "@/hooks/use-live-run-estimate"
+import { runGraphOf, useLiveRunFigure } from "@/hooks/use-live-run-estimate"
 import { useChosenRecordingLengths } from "@/hooks/use-chosen-recording-lengths"
 import { recordingLengthPending, runCostLabel } from "@/lib/run-price"
 import { hasCredits } from "@/lib/edition"
@@ -58,6 +58,7 @@ import { ConfigFieldRenderer } from "@/components/presentation/config-field-rend
 import { RichtextBlock } from "@/components/presentation/richtext-block"
 import { GroupCard } from "@/components/presentation/group-card"
 import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, exposedFieldValue, exposedFieldDataKey } from "@/components/presentation/helpers"
+import { mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import { calculateMonetizedCost } from "@nodaro/shared/credits"
 import type { PresentationItem } from "@nodaro/shared/types"
 import { patchAsRunValues } from "@/components/presentation/helpers"
@@ -205,6 +206,8 @@ export function MobileAppShell({
     { getCachedCredits, prefetchModelCredits, isModelUnpriced },
   )
   const liveBaseEstimate = liveFigure.total
+  // The run's graph, for the cards whose choices follow what the run starts from.
+  const runGraph = useMemo(() => runGraphOf({ nodes: presNodes, edges: presEdges, inputValues: presInputValues }), [presNodes, presEdges, presInputValues])
   // The live figure holds a metered LLM call's estimate: the Run label reads
   // `≈N` (spec §8.5), marked up or not. Until the live figure is in, the
   // seeded server figure says itself whether it is one (`estimatedCostIsEstimate`, Task 12).
@@ -522,7 +525,7 @@ export function MobileAppShell({
           if (!fieldDef) return null
           const nodeData = (node.data ?? {}) as Record<string, unknown>
           const inputVals = presInputValues[item.nodeId]
-          const mergedNodeData = inputVals ? { ...nodeData, ...inputVals } : nodeData
+          const mergedNodeData = inputVals ? mergeNodeInputOverrides(node.type, nodeData, inputVals) : nodeData
           const dataKey = exposedFieldDataKey(node, item.field)
           const currentValue = exposedFieldValue(node, item.field, inputVals, fieldDef)
           const customTitle = settings.cardMeta?.[item.id]?.title
@@ -532,6 +535,8 @@ export function MobileAppShell({
               field={dataKey}
               value={currentValue}
               nodeData={mergedNodeData}
+              nodeId={item.nodeId}
+              runGraph={runGraph}
               onChange={(v) => presUpdateInput(item.nodeId, dataKey, v)}
               onPatch={(patch) => {
                 for (const [k, v] of Object.entries(patchAsRunValues(patch))) presUpdateInput(item.nodeId, k, v)
@@ -564,7 +569,7 @@ export function MobileAppShell({
           return null
       }
     },
-    [nodeMap, appClones.cloneNodeMap, presNodes, presEdges, presInputValues, presUpdateInput, inputsReadOnly, isRunning, handleOpenMedia, setConfigNode, findFieldDef, settings.cardMeta, getInputSliceMap, getMergedDisplay, leftOutChoices],
+    [nodeMap, appClones.cloneNodeMap, presNodes, presEdges, presInputValues, runGraph, presUpdateInput, inputsReadOnly, isRunning, handleOpenMedia, setConfigNode, findFieldDef, settings.cardMeta, getInputSliceMap, getMergedDisplay, leftOutChoices],
   )
 
   // ---- Media lightbox ----
@@ -715,7 +720,7 @@ export function MobileAppShell({
           const fieldNode = nodeMap.get(item.nodeId)
           if (fieldDef && fieldNode) {
             const value = exposedFieldValue(fieldNode, item.field, presInputValues[item.nodeId], fieldDef)
-            const nodeData = { ...((fieldNode.data ?? {}) as Record<string, unknown>), ...presInputValues[item.nodeId] }
+            const nodeData = mergeNodeInputOverrides(fieldNode.type, (fieldNode.data ?? {}) as Record<string, unknown>, presInputValues[item.nodeId] ?? {})
             const existing = map.get(item.nodeId)
             if (existing) {
               existing.push({ id: item.id, fieldDef, value, nodeData })

@@ -31,7 +31,7 @@ import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeResolutionOf, VIDEO_UPSCALE_RESOLUTIONS, videoEditResolutions } from "@nodaro/shared/model-catalog"
 import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES, videoNamedFrameProblem } from "@nodaro/shared/models"
-import { getVideoAudioCapability, videoReferenceRunDurationSec, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isModelWithdrawn, modelWithdrawnMessage, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { getVideoAudioCapability, isVeoProvider, videoReferenceRunDurationSec, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isModelWithdrawn, modelWithdrawnMessage, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -76,16 +76,18 @@ const I2V_MODEL_IDS = modelIdsByKindMode("video", ["i2v"], { includeHidden: true
 
 /**
  * The listed models of a lane, by how `sound` reaches them (`VIDEO_AUDIO_CAPABILITY`):
- * a sound switch (the tools map `sound` onto both route levers); sound always on
- * with no switch (e.g. Kling 4.0, VEO 3.x), where `sound: false` changes nothing;
- * or no sound at all, where `sound: true` changes nothing.
+ * a sound switch (the tools map `sound` onto both route levers; VEO has none, and
+ * its run takes the sound off the clip); sound always on with no switch (e.g. Kling
+ * 4.0), where `sound: false` changes nothing; or no sound at all, where
+ * `sound: true` changes nothing.
  */
 const soundModels = (ids: readonly string[], kind: "switch" | "always"): string =>
   ids
     .filter((id) => !MODEL_CATALOG[id]?.docsHidden)
     .filter((id) => {
-      const cap = getVideoAudioCapability(id)
-      return kind === "switch" ? cap.field !== undefined : cap.mode !== "none" && !cap.field
+      const { mode, field } = getVideoAudioCapability(id)
+      const switched = field !== undefined || isVeoProvider(id)
+      return kind === "switch" ? switched : mode !== "none" && !switched
     })
     .join(", ")
 
@@ -620,9 +622,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         // Map the single `sound` toggle onto BOTH route levers: Kling 2.6 / 3.0
         // read `sound`, but Seedance (the default) reads `generateAudio` (which
         // defaults ON). Without forwarding both, a `sound: false` was silently
-        // ignored on the default model. VEO 3.x, Kling 4.0 and the other
-        // always-on models have no switch (VIDEO_AUDIO_CAPABILITY): either
-        // lever changes nothing there.
+        // ignored on the default model. Kling 4.0 and the other always-on models
+        // have no switch (VIDEO_AUDIO_CAPABILITY): either lever changes nothing there.
         sound: effective.sound as boolean | undefined,
         generateAudio: effective.sound as boolean | undefined,
         negativePrompt: effective.negative_prompt as string | undefined,
@@ -933,8 +934,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         ...(args.draft === true && isSeedanceDraftCapable(model) ? { draft: true } : {}),
         // Map the single `sound` toggle onto BOTH route levers — Kling 2.6 / 3.0
         // read `sound`, Seedance (default) reads `generateAudio` (default ON);
-        // forwarding only `sound` silently ignored `sound:false` there. VEO 3.x,
-        // Kling 4.0 and the other always-on models have no switch.
+        // forwarding only `sound` silently ignored `sound:false` there. Kling 4.0
+        // and the other always-on models have no switch.
         sound: args.sound,
         generateAudio: args.sound,
         ...(refImageUrls.length ? { referenceImageUrls: refImageUrls } : {}),

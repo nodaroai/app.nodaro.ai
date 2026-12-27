@@ -19,7 +19,8 @@ vi.mock("@/hooks/use-model-credit-cost", () => ({
   fetchModelCredits: vi.fn(),
 }))
 
-import { computeLiveRunEstimate } from "../use-live-run-estimate"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
+import { computeLiveRunEstimate, runGraphOf } from "../use-live-run-estimate"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const AT_512P = "hailuo-standard:6s:512p"
@@ -50,6 +51,26 @@ describe("an app's live price, before its user adds the start frame", () => {
 
   it("an empty upload the user is not asked for is priced as the run from text it is", () => {
     expect(rowsOf(appOf({ url: "" }), {})).toEqual([FROM_TEXT])
+  })
+
+  it("the page's cards read the same run: 512P is offered while the photo is awaited, and not on a run from text", () => {
+    const startOf = (photo: Record<string, unknown>, inputValues?: Record<string, Record<string, unknown>>) => {
+      const { nodes, edges, rerunIds } = runGraphOf({ ...appOf(photo), inputValues })
+      return videoRunStart("v", nodes, edges, rerunIds)
+    }
+    expect(startOf({ url: "", presentationInput: true }, {})).toBe("frame")
+    expect(startOf({ url: "", presentationInput: true }, { u: { url: "https://cdn.example/mine.png" } })).toBe("frame")
+    expect(startOf({ url: "" }, {})).toBe("text")
+  })
+
+  it("a start frame the app makes itself is there when the video runs: the cards read a run from a picture, priced as one", () => {
+    const { nodes, edges } = appOf({})
+    const app = { nodes: [{ ...nodes[0]!, type: "generate-image", data: { label: "Photo", prompt: "a beach", provider: "nano-banana-2" } } as WorkflowNode, nodes[1]!], edges }
+    const run = runGraphOf({ ...app, inputValues: {} })
+    expect(run.rerunIds).toEqual(new Set(["u", "v"]))
+    expect(videoRunStart("v", run.nodes, run.edges, run.rerunIds)).toBe("frame")
+    expect(rowsOf(app, {})).toContain(AT_512P)
+    expect(rowsOf(app, {})).not.toContain(FROM_TEXT)
   })
 
   it("in the editor, where Run waits for no input, it is priced as the editor prices it", () => {

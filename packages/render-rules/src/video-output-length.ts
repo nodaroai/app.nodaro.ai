@@ -29,6 +29,7 @@ import {
   grokExtendSeconds,
   lipSyncAudioRateOf,
   ltxExtendDurationSec,
+  speechToVideoRun,
 } from "@nodaro/shared/credits"
 import { AUDIO_PRODUCER_TYPES, DYNAMIC_PRODUCER_TYPES, RENDER_NODE_TYPE_IDS, VIDEO_PRODUCER_TYPES, settingsProviderModels } from "@nodaro/shared/nodes"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -321,6 +322,12 @@ function extendLength(node: OutputLengthNode, inputs: readonly OutputWireInput[]
   if (isPixverseExtendProvider(provider)) return addSec(input, pixverseExtendSeconds(data.duration))
   if (isGrokExtendProvider(provider)) return addSec(input, grokExtendSeconds(data.duration))
   return "unknown"
+}
+
+/** Speech to Video: the clip its run asks for, its frames divided by its frame rate (`speechToVideoRun`), whatever the length of its audio. */
+function speechToVideoLength(node: OutputLengthNode): OutputWireLength {
+  const { numFrames, fps } = speechToVideoRun(dataOf(node))
+  return fixed(numFrames / fps)
 }
 
 /**
@@ -670,6 +677,7 @@ export const VIDEO_LENGTH_RULES: Readonly<Record<string, OutputLengthRule>> = co
   "motion-transfer": { via: "rule", run: motionTransferLength },
   "extend-video": { via: "rule", run: extendLength, plannedOvershootSec: extendOvershootSec },
   "lip-sync": { via: "rule", run: lipSyncLength },
+  "speech-to-video": { via: "rule", run: speechToVideoLength },
   "ai-avatar": { via: "rule", run: aiAvatarLength },
   "speed-ramp": { via: "rule", run: speedRampLength },
   "merge-video-audio": { via: "rule", carries: true, run: mergeVideoAudioLength },
@@ -682,7 +690,6 @@ export const VIDEO_LENGTH_RULES: Readonly<Record<string, OutputLengthRule>> = co
   "split-media": { via: "rule", carries: true, run: splitMediaLength },
 
   // Audio-driven steps whose audio has no length before the run (VIDEO_LENGTH_UNBOUNDED_REASONS).
-  "speech-to-video": { via: "rule", run: (_n, inputs) => knownOutputLength(audioIn(inputs)) ?? "unknown" },
   "still-to-video": { via: "rule", run: (_n, inputs) => knownOutputLength(audioIn(inputs)) ?? "unknown" },
   "suno-music-video": { via: "rule", run: () => "unknown" },
 
@@ -749,7 +756,6 @@ export const VIDEO_LENGTH_UNBOUNDED_REASONS: Readonly<Record<string, string>> = 
   "youtube-video": "a pasted link the user cannot replace and that carries no length: its length is the video's, which a run reads at download (a link the user replaces is the episode, per minute)",
   "extend-video": "VEO and Runway extend add a length the catalog does not declare",
   "suno-music-video": "the song's length: a Suno task id carries none",
-  "speech-to-video": "its length is the audio's, and a wired-in audio, or a generated voice whose script comes from a source with no known length, has no length before the run",
   "slideshow": "with an audio wired its length is the audio's, which a wired-in audio, or a generated voice whose script comes from a source with no known length, has no length for before the run",
   "still-to-video": "its length is the audio's, and a wired-in audio, or a generated voice whose script comes from a source with no known length, has no length before the run",
   "render-video": "its length is the upstream composition plan's, which the node does not carry",

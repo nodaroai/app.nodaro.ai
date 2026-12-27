@@ -23,7 +23,7 @@ After adding a Component node from the toolbar, a picker dialog opens for you to
 | Section | Description |
 |---------|-------------|
 | **Inputs** | Input handles exposed by the component. Wired connections show "Connected from upstream"; unwired text inputs are editable inline. |
-| **Settings** | Exposed settings the component author made configurable (text, number, select, toggle, aspect-ratio). Values are stored per `nodeId:field` key. |
+| **Settings** | Exposed settings the component author made configurable (text, number, select, toggle, aspect-ratio). Each shows the value the component runs with until you choose another; the sizes listed for a video or a Lip Sync are the ones its model renders. Values are stored per `nodeId:field` key. |
 | **Outputs** | Read-only list of output handles and their types. |
 
 The credit estimate updates as you change settings (debounced 400 ms).

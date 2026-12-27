@@ -16,17 +16,19 @@
  * assert `onUpdate` was called with the expected snap or clear.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest"
-import { fireEvent, render } from "@testing-library/react"
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { GenerateImageConfig, ModifyImageConfig, UpscaleImageConfig } from "../image-configs"
-import { ImageToVideoConfig, TextToVideoConfig, GenerateVideoConfig, VideoDepthConfig, VideoToVideoConfig } from "../video-configs"
+import { ImageToVideoConfig, SpeechToVideoConfig, TextToVideoConfig, GenerateVideoConfig, GenerateVideoProConfig, VideoDepthConfig, VideoToVideoConfig } from "../video-configs"
 import { LipSyncConfig } from "../audio-configs"
-import { getAspectRatiosForVideoModel, getVideoResolutionOptions } from "../model-options"
+import { GVP_PROVIDERS, VIDEO_DURATION_OPTIONS, VIDEO_GEN_MODELS, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, getAspectRatiosForVideoModel, getVideoResolutionOptions, gvpVideoResolutionOptions } from "../model-options"
 import { getModelIdentifier } from "../helpers"
 import { WiredSettingsScope } from "../wired-settings-context"
+import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, isAutoVideoDuration } from "@nodaro/shared/model-catalog"
-import { SEEDANCE_EDIT_REF_VIDEO_SEC, refVideoRunRendersRequestedLength, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { SEEDANCE_EDIT_REF_VIDEO_SEC, applyVideoAudioToggle, getVideoAudioCapability, isVeoProvider, refVideoRunRendersRequestedLength, supportsAutoVideoDuration, videoAudioIntent } from "@nodaro/shared/models"
+import { generateVideoQuoteLane, gvpRenderResolution, videoEditRunSize, videoRunLength, videoRunSize } from "@nodaro/render-rules"
 import type { ComponentProps, ReactElement } from "react"
 import type * as LabelUi from "@/components/ui/label"
 import type * as TextareaUi from "@/components/ui/textarea"
@@ -42,9 +44,11 @@ import type * as ModelSelectOptionModule from "@/components/editor/config-panels
 import type {
   GenerateImageData,
   GenerateVideoNodeData,
+  GenerateVideoProNodeData,
   ImageToVideoData,
   LipSyncData,
   ModifyImageData,
+  SpeechToVideoData,
   TextToVideoData,
   UpscaleImageData,
   VideoDepthData,
@@ -80,10 +84,23 @@ vi.mock("@/components/ui/separator", () => ({
 }))
 vi.mock("@/components/ui/select", () => ({
   // `disabled` and `value` ride along as attributes so a test can find a
-  // locked control and what it shows; no other case reads them.
-  Select: ({ children, disabled, value }: ComponentProps<typeof SelectUi.Select>) => <div data-select-disabled={disabled ? "true" : "false"} data-value={value}>{children}</div>,
+  // locked control and what it shows; a click on an option chooses it.
+  Select: ({ children, disabled, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => (
+    <div
+      role="presentation"
+      data-select-disabled={disabled ? "true" : "false"}
+      data-value={value}
+      onClick={(e) => {
+        const chosen = (e.target as HTMLElement).getAttribute("value")
+        if (!disabled && chosen !== null) onValueChange?.(chosen)
+      }}
+    >
+      {children}
+    </div>
+  ),
   SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
   SelectItem: ({ children, value, disabled }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value} disabled={disabled}>{children}</option>,
+  SelectItemWithMeta: ({ children, value, disabled }: ComponentProps<typeof SelectUi.SelectItemWithMeta>) => <option value={value} disabled={disabled}>{children}</option>,
   SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
@@ -208,6 +225,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 }))
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   prefetchModelCredits: vi.fn(),
+  getCachedCredits: () => undefined,
   useModelCredits: () => ({ data: null, isLoading: false }),
 }))
 vi.mock("@/lib/cinematography-hints", () => ({
@@ -1433,6 +1451,161 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
   })
 })
 
+/** The selects whose every option is one of `values`: a model's size control, or its length control. */
+const selectsOf = (container: HTMLElement, values: readonly string[]) =>
+  [...container.querySelectorAll<HTMLElement>("[data-value]")].filter((select) => {
+    const options = [...select.querySelectorAll("option")].map((o) => o.getAttribute("value") ?? "")
+    return options.length > 0 && options.every((v) => values.includes(v))
+  })
+const optionsOf = (select: HTMLElement | undefined) => [...(select?.querySelectorAll("option") ?? [])].map((o) => o.getAttribute("value"))
+const choose = (select: HTMLElement | undefined, value: string) => fireEvent.click(select!.querySelector(`option[value="${value}"]`)!)
+
+/**
+ * Every model: the panel has one size control when the model has several sizes,
+ * and its size and length controls show the clip the run renders and is charged
+ * for, from text and from a picture, whatever the node stores. What the panel
+ * writes as it opens leaves that clip as it was. A new model whose sizes no
+ * block of the panel shows fails here.
+ */
+describe("GenerateVideoConfig — the size and the length shown are the ones that run", () => {
+  const PHOTO = [workflowNode("pic", "upload-image", { label: "Photo", url: "https://cdn.example/a.png" })]
+  const FRAME: WorkflowEdge[] = [{ id: "e", source: "pic", target: "n1", targetHandle: "startFrame" }]
+  const STORED: ReadonlyArray<Record<string, unknown>> = [{}, { resolution: "1080p", duration: 7 }, { resolution: "480p", duration: "10" }, { resolution: "4k", duration: 90 }, { resolution: "512P", duration: 6 }, { resolution: "", duration: 0 }]
+  const panel = (data: Record<string, unknown>, start: "text" | "frame", onUpdate = vi.fn<OnUpdate>()) =>
+    render(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ duration: undefined, ...data } as Partial<GenerateVideoNodeData>))} nodes={start === "frame" ? PHOTO : []} edges={start === "frame" ? FRAME : []} />)
+
+  // Kling 3.0 opens its own studio panel.
+  it.each(VIDEO_GEN_MODELS.map((m) => m.value).filter((p) => p !== "kling-3.0"))("%s", (provider) => {
+    const sizes = (getVideoResolutionOptions(provider) ?? []).map((o) => o.value)
+    const lengths = (VIDEO_DURATION_OPTIONS[provider] ?? []).map((o) => String(o.value))
+    for (const start of ["text", "frame"] as const) for (const stored of STORED) {
+      const lane = generateVideoQuoteLane(provider, start)
+      const clipOf = (node: Record<string, unknown>) => [videoRunSize(provider, lane, node), videoRunLength(provider, lane, node)] as const
+      const [size, seconds] = clipOf(stored)
+      const onUpdate = vi.fn<OnUpdate>()
+      const { container, unmount } = panel({ provider, ...stored }, start, onUpdate)
+      const at = `${start} ${JSON.stringify(stored)}`
+      expect(clipOf({ ...stored, ...mergedUpdates(onUpdate) }), `${at}: once opened`).toEqual([size, seconds])
+      const shown = selectsOf(container, [...sizes, size ?? ""]).map((s) => s.dataset.value)
+      // A model with one size may show it or not.
+      if (sizes.length > 1 || shown.length > 0) expect(shown, `${at}: size`).toEqual([size])
+      if (lengths.length > 1) expect(selectsOf(container, [...lengths, String(seconds)]).map((s) => s.dataset.value), `${at}: length`).toEqual([String(seconds)])
+      unmount()
+    }
+  })
+
+  it("a node that names no model shows the clip its strip and its price name: 4 s at 480p, or what it stores", () => {
+    const shown = (data: Record<string, unknown>) => {
+      const onUpdate = vi.fn<OnUpdate>()
+      const { container, unmount } = panel(data, "text", onUpdate)
+      const values = [selectsOf(container, ["480p", "720p"]), selectsOf(container, VIDEO_DURATION_OPTIONS["seedance-2-fast"]!.map((o) => String(o.value)))].map(([select]) => select?.dataset.value)
+      unmount()
+      return { values, written: mergedUpdates(onUpdate) }
+    }
+    for (const provider of [undefined, ""]) {
+      expect(shown({ provider }), JSON.stringify(provider)).toEqual({ values: ["480p", "4"], written: {} })
+      expect(shown({ provider, resolution: "720p", duration: 10 }).values, JSON.stringify(provider)).toEqual(["720p", "10"])
+    }
+    expect(shown({ provider: "seedance-2-fast" }).values).toEqual(["480p", String(videoRunLength("seedance-2-fast", "text-to-video", {}))])
+  })
+
+  it("a stored Auto length on a model that has none is its default, 10 s on LTX 2.5 Fast, before and after it is opened", () => {
+    const moved: string[] = []
+    for (const { value: provider } of VIDEO_GEN_MODELS) for (const start of ["text", "frame"] as const) {
+      if (supportsAutoVideoDuration(provider) || provider === "kling-3.0") continue
+      const stored = { provider, duration: -1 }
+      const onUpdate = vi.fn<OnUpdate>()
+      panel(stored, start, onUpdate).unmount()
+      const [before, after] = [stored, { ...stored, ...mergedUpdates(onUpdate) }].map((node) => videoRunLength(provider, generateVideoQuoteLane(provider, start), node))
+      if (after !== before) moved.push(`${provider} from ${start}: ran ${before} s, runs ${after} s once opened`)
+    }
+    expect(moved).toEqual([])
+    expect(videoRunLength("ltx-2.5-fast", "text-to-video", { duration: -1 })).toBe(10)
+  })
+
+  it("Wan 2.7 has its size control, 720p and 1080p, as the run strip", () => {
+    const [size] = selectsOf(panel({ provider: "wan-2.7-i2v" }, "text").container, ["720p", "1080p"])
+    expect([size?.dataset.value, optionsOf(size)]).toEqual(["1080p", ["720p", "1080p"]])
+  })
+
+  it("Hailuo 02 Standard offers 512P from a picture only, and shows the 768P a stored one renders from text", () => {
+    const sizeControl = (start: "text" | "frame") => {
+      const { container, unmount } = panel({ provider: "hailuo-standard", resolution: "512P" }, start)
+      const [size] = selectsOf(container, ["512P", "768P"])
+      const shown = [size?.dataset.value, optionsOf(size)]
+      unmount()
+      return shown
+    }
+    expect(sizeControl("text")).toEqual(["768P", ["768P"]])
+    expect(sizeControl("frame")).toEqual(["512P", ["512P", "768P"]])
+  })
+
+  it("opening keeps a size only one start renders: 1080p on Grok Imagine from text, 512P on Hailuo 02 Standard from a picture", () => {
+    const opened = (stored: Record<string, unknown>, start: "text" | "frame") => {
+      const onUpdate = vi.fn<OnUpdate>()
+      panel(stored, start, onUpdate).unmount()
+      return { ...stored, ...mergedUpdates(onUpdate) }.resolution
+    }
+    expect(opened({ provider: "grok-i2v", resolution: "1080p", duration: 6 }, "text")).toBe("1080p")
+    expect(opened({ provider: "hailuo-standard", resolution: "512P", duration: 6 }, "frame")).toBe("512P")
+  })
+
+  it("LTX 2.3 Fast: 14 s, then a size that makes 10 s at most, then 14 s again is 14 s at 1080p", () => {
+    const LENGTHS = ["6", "8", "10", "12", "14", "16", "18", "20"]
+    const onUpdate = vi.fn<OnUpdate>()
+    const view = panel({ provider: "ltx-2.3-fast", resolution: "1080p", duration: 14 }, "text", onUpdate)
+    choose(selectsOf(view.container, ["1080p", "2k", "4k"])[0], "4k")
+    expect(onUpdate).toHaveBeenLastCalledWith({ resolution: "4k" })
+    view.rerender(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "ltx-2.3-fast", resolution: "4k", duration: 14, fps: 50 } as Partial<GenerateVideoNodeData>))} nodes={[]} edges={[]} />)
+    const [length] = selectsOf(view.container, LENGTHS)
+    expect(length?.dataset.value).toBe("10")
+    choose(length, "14")
+    expect(onUpdate).toHaveBeenLastCalledWith({ duration: 14, resolution: "1080p", fps: 25 })
+    // A length the size makes leaves the size as it is.
+    choose(length, "8")
+    expect(onUpdate).toHaveBeenLastCalledWith({ duration: 8 })
+  })
+
+  it("LTX 2.3 Fast: opening the panel on a saved 16 s at 4k keeps the size, and a longer length picked there moves it to 1080p", () => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const view = panel({ provider: "ltx-2.3-fast", resolution: "4k", duration: 16 }, "text", onUpdate)
+    expect(mergedUpdates(onUpdate)).toEqual({ duration: 10 })
+    const repaint = (duration: number) => view.rerender(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "ltx-2.3-fast", resolution: "4k", duration } as Partial<GenerateVideoNodeData>))} nodes={[]} edges={[]} />)
+    repaint(10)
+    onUpdate.mockClear()
+    repaint(14)
+    expect(mergedUpdates(onUpdate)).toMatchObject({ resolution: "1080p" })
+  })
+})
+
+describe("GenerateVideoProConfig — the size shown is the one that runs", () => {
+  const SIZES = [...new Set(GVP_PROVIDERS.flatMap((m) => (getVideoResolutionOptions(m.value) ?? []).map((o) => o.value)))]
+  const opened = (provider: string, resolution: string | undefined) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const { container, unmount } = render(<GenerateVideoProConfig {...commonProps(onUpdate, { label: "Generate Video Pro", prompt: "", duration: 8, fieldMappings: {}, provider, resolution } as unknown as GenerateVideoProNodeData)} />)
+    const [size] = selectsOf(container, (gvpVideoResolutionOptions(provider) ?? []).map((o) => o.value))
+    const seen = { shown: size?.dataset.value, stored: { resolution, ...mergedUpdates(onUpdate) }.resolution }
+    unmount()
+    return seen
+  }
+
+  it.each(GVP_PROVIDERS.map((m) => m.value))("%s: opening it leaves the size its run renders as it was", (provider) => {
+    const listed = (getVideoResolutionOptions(provider) ?? []).map((o) => o.value)
+    for (const resolution of [undefined, ...SIZES]) {
+      const runs = gvpRenderResolution(provider, resolution ?? "720p")
+      const { shown, stored } = opened(provider, resolution)
+      if (shown !== undefined) expect(shown, `${resolution}: shown`).toBe(runs)
+      expect(gvpRenderResolution(provider, stored ?? "720p"), `${resolution}: once opened`).toBe(runs)
+      // A size the model lists is never rewritten, whatever tier it runs as.
+      if (resolution === undefined || listed.includes(resolution)) expect(stored, `${resolution}: stored`).toBe(resolution)
+    }
+  })
+
+  it("Seedance 2 Fast with a stored 1080p runs, shows and stores 720p", () => {
+    expect(opened("seedance-2-fast", "1080p")).toEqual({ shown: "720p", stored: "720p" })
+  })
+})
+
 // Seedance v1 (Lite, Pro) renders 480p from an image and 720p from text when no
 // resolution is set, and is priced at the one it renders: the panel shows that one.
 describe("GenerateVideoConfig — Seedance v1's unset resolution follows the pictures wired in", () => {
@@ -1633,6 +1806,70 @@ describe("video configs — aspectRatio snap on provider switch", () => {
       }
     })
   }
+})
+
+describe("ImageToVideoConfig / TextToVideoConfig — the size and the length shown are the ones that run", () => {
+  const STORED: ReadonlyArray<Record<string, unknown>> = [{}, { duration: undefined }, { resolution: "1080p", duration: 7 }, { resolution: "4k", duration: 16 }, { resolution: "2K", duration: 10 }]
+  it.each([
+    ["ImageToVideoConfig", "image-to-video", VIDEO_I2V_MODELS, (data: Record<string, unknown>, onUpdate: OnUpdate) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data as Partial<ImageToVideoData>))} />],
+    ["TextToVideoConfig", "text-to-video", VIDEO_T2V_MODELS, (data: Record<string, unknown>, onUpdate: OnUpdate) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data as Partial<TextToVideoData>))} />],
+  ] as const)("%s, every model and none, once opened", (_name, lane, models, panel) => {
+    const wrong: string[] = []
+    for (const provider of [undefined, ...models.map((m) => m.value)]) {
+      const model = provider ?? "seedance-2-fast"
+      const sizes = (getVideoResolutionOptions(model) ?? []).map((o) => o.value)
+      const lengths = (VIDEO_DURATION_OPTIONS[model] ?? []).map((o) => String(o.value))
+      for (const stored of STORED) {
+        const node = { duration: 5, ...stored, provider }
+        const onUpdate = vi.fn<OnUpdate>()
+        render(panel(node, onUpdate)).unmount()
+        const { container, unmount } = render(panel({ ...node, ...mergedUpdates(onUpdate) }, vi.fn()))
+        const [size, seconds] = [videoRunSize(provider, lane, node), videoRunLength(provider, lane, node)]
+        // A lever the older panel has no control for shows nothing.
+        for (const [name, values, runs] of [["size", sizes, size], ["length", lengths, String(seconds)]] as const) {
+          for (const select of values.length > 1 ? selectsOf(container, [...values, runs ?? ""]) : []) {
+            if (select.dataset.value !== runs) wrong.push(`${provider} ${JSON.stringify(stored)}: ${name} ${runs}, shown ${select.dataset.value}`)
+          }
+        }
+        unmount()
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it("a node that names no model and stores no length: 4 s", () => {
+    for (const panel of [
+      <ImageToVideoConfig key="i" {...commonProps(vi.fn(), baseImageToVideoData({ provider: undefined, duration: undefined }))} />,
+      <TextToVideoConfig key="t" {...commonProps(vi.fn(), baseTextToVideoData({ provider: undefined, duration: undefined }))} />,
+    ]) {
+      const { container, unmount } = render(panel)
+      expect(selectsOf(container, VIDEO_DURATION_OPTIONS["seedance-2-fast"]!.map((o) => String(o.value))).map((select) => select.dataset.value)).toEqual(["4"])
+      unmount()
+    }
+  })
+})
+
+/**
+ * Opened on a node, the older panels change neither its clip nor its price: a
+ * size or a length the model does not list moves to the one its run makes. The
+ * videos a story's scenes are laid out as are such nodes: VEO 3.1 Lite, each as
+ * many seconds as its scene, of which it makes 4, 6 or 8.
+ */
+describe("ImageToVideoConfig / TextToVideoConfig — opening a node keeps the clip its run makes", () => {
+  const STORED: ReadonlyArray<Record<string, unknown>> = [{ duration: 7 }, { resolution: "1080p", duration: 7 }, { resolution: "4k", duration: 90 }, { resolution: "2K", duration: 11 }, { resolution: "512P", duration: 1 }]
+  it.each([
+    ["ImageToVideoConfig", "image-to-video", VIDEO_I2V_MODELS, (onUpdate: OnUpdate, data: Record<string, unknown>) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data as Partial<ImageToVideoData>))} />],
+    ["TextToVideoConfig", "text-to-video", VIDEO_T2V_MODELS, (onUpdate: OnUpdate, data: Record<string, unknown>) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data as Partial<TextToVideoData>))} />],
+  ] as const)("%s, every model", (_name, lane, models, panel) => {
+    const moved: string[] = []
+    for (const { value: provider } of models) for (const stored of STORED) {
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider, ...stored })).unmount()
+      const [before, after] = [stored, { ...stored, ...mergedUpdates(onUpdate) }].map((node) => `${videoRunSize(provider, lane, node)} ${videoRunLength(provider, lane, node)} s`)
+      if (after !== before) moved.push(`${provider} ${JSON.stringify(stored)}: ran ${before}, runs ${after} once opened`)
+    }
+    expect(moved).toEqual([])
+  })
 })
 
 describe("ImageToVideoConfig / TextToVideoConfig — Wan 3.0 parity with the unified panel", () => {
@@ -1843,6 +2080,83 @@ describe("ImageToVideoConfig / TextToVideoConfig / GenerateVideoConfig — the K
 })
 
 // =============================================================================
+// The other models with a sound switch: on unless turned off, and the run reads
+// a name another model left on the node before the one the box used to write.
+// =============================================================================
+
+describe("ImageToVideoConfig / TextToVideoConfig / GenerateVideoConfig — a sound box shows and sets the sound that runs", () => {
+  type SoundLevers = { generateAudio?: boolean; sound?: boolean; kling3Sound?: boolean }
+  const STORED: SoundLevers[] = [
+    {}, { generateAudio: true }, { generateAudio: false }, { sound: true }, { sound: false }, { kling3Sound: true }, { kling3Sound: false },
+    { generateAudio: true, sound: false }, { generateAudio: false, sound: true }, { generateAudio: true, kling3Sound: false }, { generateAudio: false, kling3Sound: true },
+  ]
+  const PANELS = {
+    "image-to-video": (data: VideoPanelData, onUpdate: OnUpdate) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data))} />,
+    "text-to-video": (data: VideoPanelData, onUpdate: OnUpdate) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data))} />,
+    "generate-video": (data: VideoPanelData, onUpdate: OnUpdate) => <GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData(data))} />,
+  }
+  /** The models whose sound is on unless it is turned off, per panel. Kling 2.6 and 3.0 read `sound` alone, and have boxes of their own. */
+  const switched = (models: ReadonlyArray<{ readonly value: string }>) =>
+    models.map((m) => m.value).filter((m) => isVeoProvider(m) || ![undefined, "sound"].includes(getVideoAudioCapability(m).field))
+  const CASES = [
+    ...switched(VIDEO_I2V_MODELS).map((m) => ["image-to-video", m] as const),
+    // Vidu Q4 needs a picture: this panel offers none of its settings. It has no sound box for VEO.
+    ...switched(VIDEO_T2V_MODELS).filter((m) => m !== "vidu-q4" && !isVeoProvider(m)).map((m) => ["text-to-video", m] as const),
+    ...switched(VIDEO_GEN_MODELS).map((m) => ["generate-video", m] as const),
+  ]
+  /** Whether the clip has sound: the switch its request carries, else its own default. VEO takes no switch: its run takes the sound off. */
+  const runsWithSound = (provider: string, { sound, kling3Sound, generateAudio }: SoundLevers) => {
+    const asked = { sound: sound ?? kling3Sound, generateAudio }
+    if (isVeoProvider(provider)) return videoAudioIntent(provider, asked) !== false
+    const body: Record<string, unknown> = {}
+    applyVideoAudioToggle(body, provider, asked)
+    return Object.values(body)[0] !== false
+  }
+  const soundBoxes = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((box) => [...(box.labels ?? [])].some((l) => /^generate audio/i.test(l.textContent ?? "")))
+  const opened = (type: keyof typeof PANELS, data: Record<string, unknown>) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const { container, unmount } = render(PANELS[type](data as VideoPanelData, onUpdate))
+    onUpdate.mockClear()
+    return { container, onUpdate, unmount }
+  }
+
+  // Kling 4.5 Preview shows its box only where a silent clip is offered.
+  beforeEach(() => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], klingPreview: { draft: true, silent: true } }))
+  afterEach(() => __resetSurfaceAvailabilityForTests(null))
+
+  it.each(CASES)("%s, %s", (type, provider) => {
+    const wrong: string[] = []
+    for (const stored of STORED) {
+      const { container, onUpdate, unmount } = opened(type, { provider, ...stored })
+      const boxes = soundBoxes(container)
+      expect(boxes, JSON.stringify(stored)).toHaveLength(1)
+      const runs = runsWithSound(provider, stored)
+      if (boxes[0]!.checked !== runs) wrong.push(`${JSON.stringify(stored)}: sound ${runs}, box ${boxes[0]!.checked}`)
+      fireEvent.click(boxes[0]!)
+      if (runsWithSound(provider, { ...stored, ...mergedUpdates(onUpdate) }) === runs) wrong.push(`${JSON.stringify(stored)}: a click changes nothing`)
+      unmount()
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it.each(["image-to-video", "text-to-video", "generate-video"] as const)("%s: a silent Kling 4.5 Preview keeps its box at 480p and 3 s, and offers neither, whichever name holds the sound", (type) => {
+    for (const silent of [{ generateAudio: false }, { sound: false }, { kling3Sound: false }] as SoundLevers[]) {
+      for (const held of [{ resolution: "480p" }, { duration: 3 }]) {
+        const { container, unmount } = opened(type, { provider: "kling-4-5-preview", duration: 5, resolution: "1080p", ...silent, ...held })
+        expect(soundBoxes(container).map((box) => box.checked), JSON.stringify({ ...silent, ...held })).toEqual([false])
+        unmount()
+      }
+      const { container, unmount } = opened(type, { provider: "kling-4-5-preview", duration: 5, resolution: "1080p", ...silent })
+      expect(optionsOf(selectsOf(container, ["480p", "1080p"])[0]), JSON.stringify(silent)).toEqual(["1080p"])
+      const lengths = VIDEO_DURATION_OPTIONS["kling-4-5-preview"]!.map((o) => String(o.value))
+      expect(optionsOf(selectsOf(container, lengths)[0]), JSON.stringify(silent)).toEqual(lengths.filter((n) => n !== "3"))
+      unmount()
+    }
+  })
+})
+
+// =============================================================================
 // VideoDepthConfig — colormap is per provider (fal: five; Replicate: grayscale
 // + inferno); resolution / side-by-side / output fps are fal-only.
 // =============================================================================
@@ -1904,6 +2218,128 @@ const baseVideoToVideoData = dataFactory<VideoToVideoData>({
   provider: "seedance-2-5",
   duration: 5,
   fieldMappings: {},
+})
+
+// What Video to Video sends, and is priced at, for a size another model left or a length stored as a number.
+describe("VideoToVideoConfig — the size and the length shown are the ones that run", () => {
+  const panel = (data: Record<string, unknown>) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const { container } = render(<VideoToVideoConfig {...commonProps(onUpdate, baseVideoToVideoData(data as Partial<VideoToVideoData>))} />)
+    return { container, written: mergedUpdates(onUpdate) }
+  }
+
+  it("moves a size the model does not offer to the one its run renders", () => {
+    expect(panel({ provider: "wan", v2vResolution: "4k" }).written.v2vResolution).toBe("1080p")
+    expect(panel({ provider: "wan", v2vResolution: "480p" }).written.v2vResolution).toBe("720p")
+    expect(panel({ provider: "seedance-2-5-flash", v2vResolution: "1080p" }).written.v2vResolution).toBe("720p")
+    expect(panel({ provider: "happyhorse-edit", v2vResolution: "480p" }).written.v2vResolution).toBe("720p")
+    expect(panel({ provider: "wan", v2vResolution: "720p" }).written).not.toHaveProperty("v2vResolution")
+  })
+
+  it("opening it leaves the size every model runs at as it was, whatever the node stores", () => {
+    const moved: string[] = []
+    for (const { value: provider } of VIDEO_V2V_MODELS) for (const v2vResolution of [undefined, "", "480p", "720p", "720P", " 720p ", "1080p", "1080P", "4k", "8k"]) {
+      const stored = { provider, v2vResolution }
+      // HappyWan Prime makes 4K on a new clip only: its edit at 4K is refused, so nothing runs to keep.
+      if (v2vResolution === "4k" && provider === "happywan-prime") continue
+      const [before, after] = [stored, { ...stored, ...panel(stored).written }].map((node) => videoEditRunSize(provider, node))
+      if (after !== before) moved.push(`${provider} ${JSON.stringify(v2vResolution)}: ran ${before}, runs ${after} once opened`)
+    }
+    expect(moved).toEqual([])
+    // Written as the menu names it.
+    for (const v2vResolution of ["720P", " 720p "]) expect(panel({ provider: "wan-videoedit", v2vResolution }).written.v2vResolution).toBe("720p")
+  })
+
+  it("Wan shows the length that runs, stored as a number or one it does not list, and its size", () => {
+    const shown = (data: Record<string, unknown>) => {
+      const { container } = panel({ provider: "wan", ...data })
+      return [selectsOf(container, ["5", "10", "15"])[0]?.dataset.value, selectsOf(container, ["720p", "1080p"])[0]?.dataset.value]
+    }
+    expect(shown({})).toEqual(["5", "1080p"])
+    expect(shown({ v2vDuration: 10 })).toEqual(["10", "1080p"])
+    expect(shown({ v2vDuration: "15", v2vResolution: "480p" })).toEqual(["10", "720p"])
+  })
+
+  it("Wan 2.7 VideoEdit keeps a length stored as a number, as its text", () => {
+    expect(panel({ provider: "wan-videoedit", v2vResolution: "1080p", videoEditDuration: 10 }).written.videoEditDuration).toBe("10")
+    expect(panel({ provider: "wan-videoedit", v2vResolution: "1080p", videoEditDuration: "7" }).written.videoEditDuration).toBe("0")
+    expect(panel({ provider: "wan-videoedit", v2vResolution: "1080p", videoEditDuration: "5" }).written).not.toHaveProperty("videoEditDuration")
+  })
+})
+
+/**
+ * Speech to Video's number fields keep to what the server takes and the model
+ * renders: a number typed outside the range becomes its nearest on leaving the
+ * field, where the button used to show a price and the run was refused.
+ */
+describe("SpeechToVideoConfig — the number fields keep to the model's range", () => {
+  const baseSpeechToVideoData = dataFactory<SpeechToVideoData>({ label: "Speech to Video", prompt: "she talks", resolution: "480p", fieldMappings: {} } as SpeechToVideoData)
+  const FRAMES = "Num Frames (40-80)"
+  const RATE = "FPS (8-24)"
+  const STEPS = "Inference Steps (2-40)"
+  /** Types `typed` in the field and leaves it: what was written (null: nothing). */
+  const typeIn = (name: string, typed: string, data: Partial<SpeechToVideoData> = {}) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const { unmount } = render(<SpeechToVideoConfig {...commonProps(onUpdate, baseSpeechToVideoData(data))} />)
+    openAdvanced()
+    const input = screen.getByRole("spinbutton", { name })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: typed } })
+    fireEvent.blur(input)
+    const written = onUpdate.mock.calls.at(-1)?.[0] ?? null
+    unmount()
+    return written
+  }
+  const shown = (name: string, data: Partial<SpeechToVideoData>) => {
+    const { unmount } = render(<SpeechToVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseSpeechToVideoData(data))} />)
+    openAdvanced()
+    const { value } = screen.getByRole("spinbutton", { name }) as HTMLInputElement
+    unmount()
+    return value
+  }
+  /** The number fields sit under the panel's own "Advanced" switch. */
+  const openAdvanced = () => {
+    if (screen.queryByRole("spinbutton", { name: FRAMES })) return
+    fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
+  }
+
+  it("frames and frame rate move to the nearest the model renders, frames 4 at a time", () => {
+    expect(typeIn(FRAMES, "120")).toEqual({ numFrames: 80 })
+    expect(typeIn(FRAMES, "50")).toEqual({ numFrames: 52 })
+    expect(typeIn(FRAMES, "8")).toEqual({ numFrames: 40 })
+    expect(typeIn(RATE, "3")).toEqual({ fps: 8 })
+    expect(typeIn(RATE, "30")).toEqual({ fps: 24 })
+  })
+
+  it("so do steps, guidance and shift", () => {
+    expect(typeIn(STEPS, "80")).toEqual({ inferenceSteps: 40 })
+    expect(typeIn("Guidance Scale (0-20)", "30")).toEqual({ guidanceScale: 20 })
+    expect(typeIn("Guidance Scale (0-20)", "3.5")).toEqual({ guidanceScale: 3.5 })
+    expect(typeIn("Shift (0-20)", "-1")).toEqual({ shift: 0 })
+  })
+
+  it("a cleared field is unset, and a number in range is kept", () => {
+    expect(typeIn(FRAMES, "", { numFrames: 60 })).toEqual({ numFrames: undefined })
+    expect(typeIn(RATE, "12")).toEqual({ fps: 12 })
+  })
+
+  it("a saved number outside the range shows as the one that runs", () => {
+    expect(shown(FRAMES, { numFrames: 120 })).toBe("80")
+    expect(shown(RATE, { fps: 3 })).toBe("8")
+    expect([shown(FRAMES, { numFrames: 0 }), shown(RATE, { fps: 0 })]).toEqual(["40", "8"])
+    expect([50, 1, 27].map((inferenceSteps) => shown(STEPS, { inferenceSteps }))).toEqual(["40", "2", "27"])
+    expect([shown(FRAMES, {}), shown(STEPS, {})]).toEqual(["", ""])
+  })
+
+  it("so does a saved size the model does not render", () => {
+    const sizeShown = (resolution: unknown) => {
+      const { container, unmount } = render(<SpeechToVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseSpeechToVideoData({ resolution } as Partial<SpeechToVideoData>))} />)
+      const [size] = selectsOf(container, ["480p", "580p", "720p"])
+      unmount()
+      return size?.dataset.value
+    }
+    expect([sizeShown("720p"), sizeShown("1080p"), sizeShown("")]).toEqual(["720p", "480p", "480p"])
+  })
 })
 
 describe("VideoToVideoConfig — seed on a model that takes none", () => {

@@ -450,12 +450,14 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     // ImageToVideoConfig dispatches the kling-3.0 provider to the
     // (lazy-loaded) Kling3StudioConfig internally — no separate branch needed
     // here, which keeps the studio panel in a single on-demand chunk.
-    case "image-to-video": return <ImageToVideoConfig {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
+    // This panel and the two below are keyed by their node: each remembers the model it last saw, and a node on
+    // another one selected right after it is opened, not switched to that model.
+    case "image-to-video": return <ImageToVideoConfig key={displayedNodeId} {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
     case "video-to-video": return <VideoToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "switchx": return <SwitchXConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "text-to-video": return (
       <>
-        <TextToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+        <TextToVideoConfig key={displayedNodeId} {...base} data={node.data} nodeId={selectedNodeId} />
         {node.data.provider === "kling-3.0" && (
           <Button variant="outline" className="w-full mt-2" onClick={onExpandDirector}>
             <Maximize2 className="w-4 h-4 me-2" />
@@ -470,7 +472,7 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     // when targeting kling-3.0 from the unified node.
     case "generate-video": return (
       <>
-        <GenerateVideoConfig {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
+        <GenerateVideoConfig key={displayedNodeId} {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
         {node.data.provider === "kling-3.0" && (
           <Button variant="outline" className="w-full mt-2" onClick={onExpandDirector}>
             <Maximize2 className="w-4 h-4 me-2" />

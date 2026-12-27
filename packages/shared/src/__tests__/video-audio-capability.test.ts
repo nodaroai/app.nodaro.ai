@@ -321,14 +321,13 @@ describe("applyVideoAudioToggle — neutral audio intent → per-model KIE field
 })
 
 describe("readsGenerateAudio", () => {
-  it("is declared only by a cost-affecting model with a switch (today Kling 3 Omni and PixVerse V6 Max)", () => {
-    const declaring = Object.entries(VIDEO_AUDIO_CAPABILITY).filter(([, cap]) => cap.readsGenerateAudio).map(([m]) => m)
-    expect(declaring).toEqual(["kling-3-omni", "pixverse-v6-max"])
-    for (const m of declaring) {
-      const cap = getVideoAudioCapability(m)
-      expect(cap.affectsCost, m).toBe(true)
+  it("is declared by a cost-affecting model that reads it too, or by one whose own switch it is", () => {
+    const declaring = Object.entries(VIDEO_AUDIO_CAPABILITY).filter(([, cap]) => cap.readsGenerateAudio)
+    expect(declaring.map(([m, cap]) => [m, cap.readsGenerateAudio])).toEqual([["kling-3-omni", "first"], ["kling-4-5-preview", "first"], ["pixverse-v6-max", true]])
+    for (const [m, cap] of declaring) {
       expect(cap.field, m).toBeDefined()
-      expect(AUDIO_ADDON_PROVIDERS.has(m), m).toBe(true)
+      if (cap.readsGenerateAudio === "first") expect(cap.field, m).toBe("generateAudio")
+      else expect([cap.affectsCost, AUDIO_ADDON_PROVIDERS.has(m)], m).toEqual([true, true])
     }
   })
 
@@ -344,5 +343,14 @@ describe("readsGenerateAudio", () => {
     }
     expect(videoAudioIntent(omni, {})).toBeUndefined()
     expect(videoAudioPricedOn(omni, {})).toBe(true)
+  })
+
+  it("Kling 4.5 Preview reads its own switch first, with no price of its own for sound", () => {
+    const provider = "kling-4-5-preview"
+    for (const on of [true, false]) {
+      expect(videoAudioIntent(provider, { generateAudio: on, sound: !on })).toBe(on)
+      expect(videoAudioIntent(provider, { sound: on })).toBe(on)
+    }
+    expect(AUDIO_ADDON_PROVIDERS.has(provider)).toBe(false)
   })
 })

@@ -31,7 +31,8 @@ import {
 import { NodePresetNameTakenError, type FactoryNodePreset, type NodePreset, type NodePresetGroup } from "@/lib/api"
 import { buildPresetTree, factoryPresetIdMatchesQuery, presetMatchesQuery, buildResetToDefaultData } from "@/lib/preset-tree"
 import { NodePresetManageDialog } from "./node-preset-manage-dialog"
-import { withKlingRunNames } from "./kling-settings"
+import { withVideoSoundChoice } from "@/lib/video-sound"
+import { KLING_VIDEO_NODE_TYPES, withKlingRunNames } from "./kling-settings"
 import { noteNewNodesFromDefaults, withOfferedResetModels } from "./new-node-models"
 import { mergeNodeData } from "@/lib/node-data-merge"
 import { NODE_DEF_MAP } from "@/types/nodes"
@@ -88,7 +89,7 @@ export function buildPresetApplyPatch(
 ): Record<string, unknown> {
   // A preset saved on a retired video model (RETIRED_VIDEO_PROVIDERS) applies the model it runs as,
   // so the node's provider snap keeps the preset's settings where that model offers them.
-  const presetData = withKlingRunNames(withRunningPresetProvider(rawPresetData), nodeType)
+  const presetData = asRunSettings(withRunningPresetProvider(rawPresetData), nodeType, from?.nodeData.provider)
   return {
     ...Object.fromEntries(presetApplyClearKeys(presetData, nodeType).map((k) => [k, undefined])),
     ...(from ? leftoverPresetPromptClear(presetData, from) : {}),
@@ -97,9 +98,15 @@ export function buildPresetApplyPatch(
   }
 }
 
-/** Whether the node holds what the preset sets, a video node's Kling size and sound compared as its run reads them. */
+/** Whether the node holds what the preset sets, a video node's size and sound compared as its run reads them. */
 export function nodeMatchesPreset(nodeData: Record<string, unknown>, presetData: Record<string, unknown>, nodeType: string): boolean {
-  return presetDataMatches(withKlingRunNames(nodeData, nodeType), withKlingRunNames(presetData, nodeType))
+  return presetDataMatches(asRunSettings(nodeData, nodeType), asRunSettings(presetData, nodeType, nodeData.provider))
+}
+
+/** Settings with a video node's size and sound under the names its run reads first. Settings that name no model run on `nodeProvider`. */
+function asRunSettings(settings: Readonly<Record<string, unknown>>, nodeType: string | undefined, nodeProvider?: unknown): Readonly<Record<string, unknown>> {
+  if (nodeType === undefined || !KLING_VIDEO_NODE_TYPES.has(nodeType)) return settings
+  return withVideoSoundChoice((settings.provider ?? nodeProvider) as string | undefined, withKlingRunNames(settings, nodeType))
 }
 
 function withRunningPresetProvider(presetData: Record<string, unknown>): Record<string, unknown> {

@@ -27,7 +27,8 @@ vi.mock("@/ee/hooks/use-model-credits", async (importOriginal) => ({
   prefetchModelCredits: () => {},
   useModelCredits: (...[id, fallback]: Parameters<typeof ModelCreditsModule.useModelCredits>) => (id?.startsWith("kling-3.0:") ? priceOf(id) : fallback ?? 0),
 }))
-vi.mock("@/lib/edition", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/edition")>()), hasCredits: () => true }))
+const edition = vi.hoisted(() => ({ credits: true }))
+vi.mock("@/lib/edition", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/edition")>()), hasCredits: () => edition.credits }))
 vi.mock("@/hooks/use-auth", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-auth")>()), useAuth: () => ({ user: { id: "u" } }) }))
 // A native select: what it shows and what it writes, without the menu's pointer handling.
 vi.mock("@/components/ui/select", async (importOriginal) => ({
@@ -222,5 +223,17 @@ describe("the director window's Run button", () => {
     expect(screen.getByRole("button", { name: `Run This Node (${formatCreditUnits(credits)})` })).toBeInTheDocument()
     // The window is drawn on the page itself; the node's own button is what stays in the container.
     expect(container.textContent).toContain(`(${creditUnits(credits)} `)
+  })
+
+  it("names no price on an install without credits, as the node's own button", () => {
+    edition.credits = false
+    try {
+      put(klingNode({ duration: 3 }))
+      const { container } = show(<><Kling3DirectorModal isOpen onClose={() => {}} nodeId="v" /><NodeRun /></>)
+      expect(screen.getByRole("button", { name: "Run This Node" })).toBeInTheDocument()
+      expect(container.textContent).not.toMatch(/\d/)
+    } finally {
+      edition.credits = true
+    }
   })
 })

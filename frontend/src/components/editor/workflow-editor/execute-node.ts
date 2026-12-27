@@ -103,6 +103,7 @@ import {
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_V2A_ID,
   veoExtendTier,
+  wanRun,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
 import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
@@ -143,7 +144,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoRunLength, type VideoQuoteLane, type VideoRunSettings } from "@nodaro/render-rules";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
 import { videoOverlayIssueText } from "@/lib/video-overlay-i18n";
@@ -308,7 +309,8 @@ import {
   resolveUpscaleFactor,
   ltxExtendDurationSec,
   catalogExtendResolution,
-  grokExtendSeconds
+  grokExtendSeconds,
+  speechToVideoRun
 } from "@nodaro/shared/credits";
 import {
   ttsSupportsStitching,
@@ -585,6 +587,20 @@ function resolvePersona(
   const personaModel = (inputs.personaModel ?? (d.personaModel as string | undefined)) as
     | "voice_persona" | "style_persona" | undefined;
   return { personaId, personaModel: personaModel ?? "voice_persona" };
+}
+
+/** The model and length a video node's own run sends: the ones the node shows
+ *  and is priced at. The default model's pair for a node that stores no model;
+ *  a stored length as the seconds the run renders (`videoRunLength`), as a
+ *  workflow run makes of it, so one stored as text ("10") or longer than any
+ *  model renders starts too. With none stored, none is sent: the server takes
+ *  the model's own default. */
+function videoSelectionSent(
+  lane: VideoQuoteLane,
+  data: VideoRunSettings & { readonly provider?: string | null },
+): { provider: string; duration: number | undefined } {
+  const { provider, duration } = applyDefaultVideoSelection({ provider: data.provider, duration: data.duration });
+  return { provider, duration: duration == null ? undefined : videoRunLength(provider, lane, { ...data, duration }) };
 }
 
 function runProcessingNode(
@@ -3090,7 +3106,7 @@ function executeNodeCore(
     // paired length: left out of the request, the server renders and charges
     // the size (and, once a model is named, the length) it takes for itself.
     // The prompt and the refusals above read the STORED model, as the preview does.
-    const { provider: i2vProvider, duration: i2vDuration } = applyDefaultVideoSelection({ provider: nodeProvider, duration: i2vData.duration })
+    const { provider: i2vProvider, duration: i2vDuration } = videoSelectionSent("image-to-video", { ...i2vData, provider: nodeProvider })
     // Seedance 2 accepts aspect_ratio + resolution in every request. Pickers
     // render a default ("16:9" / "720p") even when `data.aspectRatio` is
     // undefined — which meant submissions from an untouched node dropped
@@ -3331,6 +3347,11 @@ function executeNodeCore(
     const v2vReferenceImageUrl = v2vUpstreamRef ?? v2vMention.additionalUrls[0];
     const v2vManualPrompt = typeof v2vData.prompt === "string" ? v2vData.prompt.trim() : undefined;
     setUserPromptTemplate(v2vManualPrompt || undefined);
+    // The length, size and sound sent are the ones the run is priced at: a
+    // length stored as a number or that Wan does not list, or a size another
+    // model left, goes out as the one that renders instead, as in a workflow
+    // run, and is not refused. Only Wan takes a length here.
+    const v2vWan = wanRun(provider, "video-to-video", { duration: v2vData.v2vDuration, resolution: v2vData.v2vResolution, audio: v2vData.audio });
     return runVideoToVideoGeneration(
       node.id,
       sourceVideoUrl,
@@ -3338,16 +3359,16 @@ function executeNodeCore(
       prompt,
       provider,
       {
-        duration: v2vData.v2vDuration,
-        resolution: v2vData.v2vResolution,
-        audio: v2vData.audio,
+        duration: v2vWan ? String(v2vWan.durationSec) : undefined,
+        resolution: videoEditRunSize(provider, v2vData),
+        audio: v2vWan?.audio ?? v2vData.audio,
         multiShots: v2vData.multiShots,
         aspectRatio: v2vData.aspectRatio,
         seed: v2vData.seed,
         referenceImageUrl: v2vReferenceImageUrl,
         // Wan video edit (wan-videoedit) params
         negativePrompt: v2vNegativePrompt,
-        videoEditDuration: v2vData.videoEditDuration,
+        videoEditDuration: v2vData.videoEditDuration == null ? undefined : String(v2vData.videoEditDuration),
         audioSetting: v2vData.audioSetting,
         promptExtend: v2vData.promptExtend,
       },
@@ -3450,7 +3471,7 @@ function executeNodeCore(
         ? composeNegative(resolveTextRefs(t2vTypedNeg, refMap) ?? t2vTypedNeg, inputs.negativePrompt) || undefined
         : inputs.negativePrompt ?? t2vTypedNeg;
     // The model and length SENT are the ones the node shows — see the i2v branch.
-    const { provider: t2vProvider, duration: t2vDuration } = applyDefaultVideoSelection({ provider: t2vData.provider, duration: t2vData.duration });
+    const { provider: t2vProvider, duration: t2vDuration } = videoSelectionSent("text-to-video", t2vData);
     // The one video fold the orchestrator runs too — see the i2v branch.
     const t2vCap = videoPromptCeilingFor(t2vProvider, t2vNegativePrompt);
     const resolveT2vFinal = (body: string | undefined) =>
@@ -6556,6 +6577,10 @@ function executeNodeCore(
       if (identityClause) prompt = `${prompt} ${identityClause}`;
     }
 
+    // The clip the node shows and is priced on: a saved size, frame count, frame
+    // rate or step count the model does not take goes out as the one it renders,
+    // as in a workflow run, never as a value the request is refused for.
+    const clip = speechToVideoRun({ resolution: s2vData.resolution, numFrames: s2vData.numFrames, fps: s2vData.fps, inferenceSteps: s2vData.inferenceSteps });
     setUserPromptTemplate(s2vData.prompt?.trim() || undefined);
     return runProcessingNode(
       node.id,
@@ -6564,14 +6589,16 @@ function executeNodeCore(
           imageUrl: imageUrl!,
           audioUrl: audioUrl!,
           prompt,
-          resolution: s2vData.resolution || "480p",
+          resolution: clip.resolution,
           negativePrompt: s2vData.negativePrompt || undefined,
-          seed: s2vData.seed || undefined,
-          numFrames: s2vData.numFrames || undefined,
-          fps: s2vData.fps || undefined,
-          inferenceSteps: s2vData.inferenceSteps || undefined,
-          guidanceScale: s2vData.guidanceScale || undefined,
-          shift: s2vData.shift || undefined,
+          // A stored 0 counts as a value: guidance and shift start there, a
+          // frame count, frame rate or step count goes out as the lowest the model takes.
+          seed: s2vData.seed ?? undefined,
+          numFrames: s2vData.numFrames == null ? undefined : clip.numFrames,
+          fps: s2vData.fps == null ? undefined : clip.fps,
+          inferenceSteps: clip.inferenceSteps,
+          guidanceScale: s2vData.guidanceScale ?? undefined,
+          shift: s2vData.shift ?? undefined,
           userId: ctx.userId,
         }),
       "generatedVideoUrl",

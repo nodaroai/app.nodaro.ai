@@ -299,6 +299,9 @@ import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } f
 import type * as Graph from "../execution-graph"
 import { nodeOf, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
+import { VIDEO_GEN_MODELS } from "@/components/editor/config-panels/model-options"
+import { videoRunLength } from "@nodaro/render-rules"
+import { VIDEO_PROVIDERS_REQUIRING_IMAGE } from "@nodaro/shared/models"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1630,16 +1633,31 @@ describe("video-to-video", () => {
       expect.anything(),
       "",
       "wan",
+      // The clip Wan renders for a node that names none: 5 s at 1080p.
       expect.objectContaining({
         aspectRatio: undefined,
         audio: undefined,
-        duration: undefined,
+        duration: "5",
         multiShots: undefined,
         referenceImageUrl: undefined,
-        resolution: undefined,
+        resolution: "1080p",
         seed: undefined,
       }),
     )
+  })
+
+  it.each([
+    ["Wan 2.6: a length stored as a number, a size it does not render", { provider: "wan", v2vDuration: 10, v2vResolution: "480p" }, { duration: "10", resolution: "720p" }],
+    ["Wan 2.6: a length it does not list", { provider: "wan", v2vDuration: "15", v2vResolution: "4k" }, { duration: "10", resolution: "1080p" }],
+    ["Wan 2.6 Flash with sound", { provider: "wan-flash", v2vDuration: 5, audio: true }, { duration: "5", resolution: "1080p", audio: true }],
+    ["Wan 2.7 VideoEdit", { provider: "wan-videoedit", v2vDuration: 10, v2vResolution: "480p", videoEditDuration: 5 }, { duration: undefined, resolution: "1080p", videoEditDuration: "5" }],
+    ["HappyHorse Edit", { provider: "happyhorse-edit", v2vDuration: "15", v2vResolution: "480p" }, { duration: undefined, resolution: "720p" }],
+    ["Runway Aleph, which takes neither", { provider: "runway-aleph", v2vDuration: 10, v2vResolution: "480p" }, { duration: undefined, resolution: undefined }],
+  ] as const)("sends what the run is priced at — %s", async (_name, data, sent) => {
+    mockResolveNodeInputs.mockReturnValue({ videoUrl: "http://vid.mp4" })
+    mockRunVideoToVideoGeneration.mockResolvedValue(undefined)
+    await executeNode(makeNode("video-to-video", data as never), makeCtx())
+    expect(mockRunVideoToVideoGeneration.mock.calls.at(-1)?.[5]).toMatchObject(sent)
   })
 
   it("resolves @character:N:variant mentions when a Character is wired upstream", async () => {
@@ -2184,6 +2202,57 @@ describe("generate-video — Settings input", () => {
     expect(mockRunTextToVideoGeneration).not.toHaveBeenCalled()
     expect(mockRunVideoGeneration).not.toHaveBeenCalled()
     expect(mockToastError).toHaveBeenCalled()
+  })
+})
+
+// The server takes a length as a whole number of seconds up to its limit. An import or an API may store "10", 5.5 or
+// 90: the node shows, and is priced at, the seconds the run makes of it, and a workflow runs them.
+describe("generate-video — the length sent is the one the node shows", () => {
+  const sentLength = async (from: "text" | "frame", data: Record<string, unknown>) => {
+    mockResolveNodeInputs.mockReturnValue(from === "frame" ? { imageUrl: "http://frame.png", prompt: "a sunset" } : { prompt: "a sunset" })
+    mockRunVideoGeneration.mockClear().mockResolvedValue(undefined)
+    mockRunTextToVideoGeneration.mockClear().mockResolvedValue(undefined)
+    await executeNode(makeNode("generate-video", data), makeCtx())
+    // runVideoGeneration's length is its positional argument 7.
+    return from === "frame" ? mockRunVideoGeneration.mock.calls[0]?.[7] : (mockRunTextToVideoGeneration.mock.calls[0]?.[4] as { duration?: unknown }).duration
+  }
+
+  it.each(["text", "frame"] as const)("from a %s: one stored as text is the number it says", async (from) => {
+    expect(await sentLength(from, { provider: "kling", duration: "10" })).toBe(10)
+    expect(await sentLength(from, { provider: "minimax-h3", duration: "10s" })).toBe(10)
+    expect(await sentLength(from, { provider: "kling", duration: 5 })).toBe(5)
+    // Text that names no length is no length: the model's default runs, and is priced.
+    expect(await sentLength(from, { provider: "kling", duration: "long" })).toBe(5)
+    // None stored: none sent, the server takes that default itself.
+    expect(await sentLength(from, { provider: "kling" })).toBeUndefined()
+    // No model stored: the default one at its paired length.
+    expect(await sentLength(from, {})).toBe(4)
+  })
+
+  it.each(["text", "frame"] as const)("from a %s: one no model renders is the nearest it does, and Auto stays Auto", async (from) => {
+    expect(await sentLength(from, { provider: "bytedance-lite", duration: 90 })).toBe(10)
+    expect(await sentLength(from, { provider: "kling", duration: 90 })).toBe(10)
+    expect(await sentLength(from, { provider: "kling", duration: 5.5 })).toBe(5)
+    expect(await sentLength(from, { provider: "kling", duration: 0 })).toBe(5)
+    // At the node's size: LTX 2.3 Fast makes 10 s at most at 4k.
+    expect(await sentLength(from, { provider: "ltx-2.3-fast", duration: 16, resolution: "4k" })).toBe(10)
+    expect(await sentLength(from, { provider: "ltx-2.3-fast", duration: 16, resolution: "1080p" })).toBe(16)
+    expect(await sentLength(from, { provider: "seedance-2-5", duration: -1 })).toBe(-1)
+  })
+
+  it.each(["text", "frame"] as const)("from a %s, every model: a length the server takes, the one shown", async (from) => {
+    const lane = from === "frame" ? "image-to-video" : "text-to-video"
+    const wrong: string[] = []
+    for (const { value: provider } of VIDEO_GEN_MODELS) {
+      // The run asks for its picture first.
+      if (from === "text" && VIDEO_PROVIDERS_REQUIRING_IMAGE.has(provider)) continue
+      for (const duration of [0, 1, 5.5, 90, "90"]) {
+        const sent = await sentLength(from, { provider, duration })
+        const taken = Number.isInteger(sent) && Number(sent) >= 1 && Number(sent) <= 60
+        if (!taken || sent !== videoRunLength(provider, lane, { duration })) wrong.push(`${provider} ${JSON.stringify(duration)}: sent ${sent}`)
+      }
+    }
+    expect(wrong).toEqual([])
   })
 })
 

@@ -34,6 +34,7 @@ export {
   INPUT_FIELD_MAP,
   OUTPUT_FIELD_MAP,
   HANDLE_PORT_SEPARATOR,
+  chosenComponentSettings,
   mergeExposedSettings,
   parseHandleId,
   applyHandleInputOverride,

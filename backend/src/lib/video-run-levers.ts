@@ -50,7 +50,8 @@ export function seedanceDraftField(provider: string | undefined, draft: unknown)
  * not known, which keeps a ratio its model renders only from one.
  */
 export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>, pictured?: boolean): VideoRequestNorm {
-  const problem = kling45Problem(provider, data)
+  // `kling3Sound` is the older name of `sound`, under which the run sends it.
+  const problem = kling45Problem(provider, { ...data, sound: data.sound ?? data.kling3Sound })
   if (problem) throw new Error(problem)
   return resolveVideoRequestNorm({
     provider,
@@ -219,13 +220,14 @@ export interface VideoNodeRun {
 export function videoNodeRunOf(nodeType: string, data: Readonly<Record<string, unknown>>, frames: VideoRunFrames): VideoNodeRun | undefined {
   switch (nodeType) {
     case "generate-video": {
-      const selected = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined }).provider
+      // A node naming no model runs the default one at its paired length.
+      const { provider: selected, duration } = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined })
       if (selected === "ltx-2.3-pro" || selected === "ltx-2.3-fast") return undefined
       // A lone end frame moves to the start, except on a model that takes one alone (payload-builder's swap).
       const keepsLoneEnd = videoProviderTakesLoneEndFrame(selected)
       const startFrame = frames.hasStartFrame || (!keepsLoneEnd && frames.hasEndFrame)
       const mode = resolveVideoModeForInputs(selected, { hasStartFrame: startFrame || (keepsLoneEnd && frames.hasEndFrame), hasImageRefs: frames.hasImageRefs })
-      return generationRun(mode, resolveVideoProviderForMode(selected, mode), data, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd), frames.sendsPicture)
+      return generationRun(mode, resolveVideoProviderForMode(selected, mode), { ...data, duration }, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd), frames.sendsPicture)
     }
     case "image-to-video":
       return generationRun("image-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, frames.hasStartFrame, frames.hasEndFrame, frames.sendsPicture)

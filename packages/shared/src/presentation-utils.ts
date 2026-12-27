@@ -9,6 +9,8 @@ import { AUDIO_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES } from "./producer-types.js"
 import { canonicalizeOverrideKeys } from "./exposed-field-keys.js"
 import { RENDER_NODE_TYPE_IDS } from "./render-nodes.js"
 import { dropStaleVideoLinkFields } from "./video-link.js"
+import { normalizeVideoRequestParams } from "./model-catalog.js"
+import { isKling3Provider, KLING_3_PROVIDER, type Kling3Mode, kling3RenderMode, videoReadsSoundAlone } from "./model-constants.js"
 import { composeUnitSet, unitsPresenting } from "./unit-contract-compose.js"
 
 // ---------------------------------------------------------------------------
@@ -438,6 +440,12 @@ const MEDIA_INPUT_FIELD_TYPES: ReadonlySet<InputFieldSchema["type"]> = new Set([
   "audio-url",
 ])
 
+/** The quality a size asked of Kling 3.0 means: 4K under any of its names, else the quality of the size the model renders for it. */
+function kling3ModeOfSize(size: unknown): Kling3Mode {
+  const named = kling3RenderMode(undefined, size)
+  return named === "4K" ? named : kling3RenderMode(undefined, normalizeVideoRequestParams(KLING_3_PROVIDER, { resolution: size as string }).resolution)
+}
+
 /**
  * Shallow-merge run-time input overrides (a published app's inputs, an API-token
  * run, MCP `run_app` / `run_workflow` inputs, a wired component handle) over a
@@ -459,6 +467,19 @@ const MEDIA_INPUT_FIELD_TYPES: ReadonlySet<InputFieldSchema["type"]> = new Set([
  * the rename) lands on the node's current field — `canonicalizeOverrideKeys`.
  *
  * An override of `null` clears the field: the merged node has no such key.
+ *
+ * A size asked of a Kling 3.0 node takes effect: its run reads the node's saved
+ * quality (`mode`, once `kling3Mode`) before the size (`kling3RenderMode`), so
+ * an override that names a `resolution` and no quality sets the quality that
+ * renders that size in place of the saved one.
+ *
+ * A model chosen for the run (`provider`) is the one it runs: the several models
+ * a node was saved with (`providers`) are left out, unless the override lists
+ * several itself.
+ *
+ * So is the sound asked of a video's run (`generateAudio`): most models read the
+ * node's own `sound` before it, so a saved one is left out, unless the override
+ * names it or the model reads no other.
  */
 export function mergeNodeInputOverrides(
   nodeType: string | undefined,
@@ -473,6 +494,16 @@ export function mergeNodeInputOverrides(
   // carry `undefined`, so this is how a run says "unset" (an app card clearing a lever the chosen model lacks).
   for (const [key, value] of Object.entries(incoming)) {
     if (value === null) delete merged[key]
+  }
+  const asksSize = String(incoming.resolution ?? "").trim() !== ""
+  if (asksSize && isKling3Provider(merged.provider as string | undefined) && incoming.mode == null && incoming.kling3Mode == null) {
+    merged.mode = kling3ModeOfSize(incoming.resolution)
+    delete merged.kling3Mode
+  }
+  if (incoming.provider != null && incoming.provider !== "" && incoming.providers == null) delete merged.providers
+  if (incoming.generateAudio != null && incoming.sound == null && incoming.kling3Sound == null && !videoReadsSoundAlone(merged.provider as string | undefined)) {
+    delete merged.sound
+    delete merged.kling3Sound
   }
   const schema = nodeType ? INPUT_FIELD_MAP[nodeType] : undefined
   if (

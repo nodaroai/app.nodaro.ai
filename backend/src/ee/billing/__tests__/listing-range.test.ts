@@ -46,6 +46,25 @@ describe("estimateWorkflowListingRange", () => {
     expect(r.ceiling.preview).toBe((await listing([gv({ resolution: "1080p" })])).preview)
   })
 
+  it("a Generate Video node that names no model lists the clip its run makes: an app's, a component's and a template's", async () => {
+    const clip = [gv({ provider: "seedance-2-fast", duration: 4, resolution: "480p" })]
+    for (const provider of [undefined, null, ""]) for (const publishType of ["app", "component", "template"] as const) {
+      const options = { publishType, replaceableMediaNodeIds: new Set<string>() }
+      const r = await estimateWorkflowListingRange([gv({ provider, duration: undefined, resolution: undefined })], [], options)
+      expect(r, `${publishType} ${provider}`).toEqual(await estimateWorkflowListingRange(clip, [], options))
+      expect(r.floor.preview).toBeGreaterThan(0)
+    }
+  })
+
+  it("a size of Kling 3.0 is priced as the size the app's user gets, whatever quality the publisher saved", async () => {
+    const kling = (data: Record<string, unknown>) => gv({ provider: "kling-3.0", duration: 5, ...data })
+    const saved = [kling({ resolution: "720P", mode: "std" })]
+    const r = await range(saved, [field("gv", "resolution", ["720P", "1080P"])])
+    expect(r.floor).toEqual(await listing(saved))
+    expect(r.ceiling.preview).toBe((await listing([kling({ resolution: "1080P", mode: "pro" })])).preview)
+    expect(r.ceiling.preview).toBeGreaterThan(r.floor.preview)
+  })
+
   it("per allowed model: the model field and a model-dependent field are priced together", async () => {
     const r = await range([gv({})], [field("gv", "provider", ["seedance-2-5", "seedance-2-mini"]), field("gv", "resolution", ["480p", "1080p"])])
     const best = Math.max(

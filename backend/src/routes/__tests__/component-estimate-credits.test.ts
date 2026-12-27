@@ -17,6 +17,7 @@ const { mockEstimate, mockEstimateFlag, appRow } = vi.hoisted(() => ({
     snapshot_nodes: [
       { id: "img-1", type: "generate-image", data: { provider: "nano-banana-2", resolution: "1K" } },
       { id: "text-1", type: "text-prompt", data: { text: "hello" } },
+      { id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "1080P", mode: "pro" } },
     ],
     snapshot_edges: [{ source: "text-1", target: "img-1", targetHandle: "prompt" }],
   },
@@ -65,10 +66,25 @@ describe("POST /v1/component/estimate-credits", () => {
     expect(nodes).toEqual([
       { id: "img-1", type: "generate-image", data: { provider: "nano-banana-2", resolution: "4K" } },
       { id: "text-1", type: "text-prompt", data: { text: "hello" } },
+      { id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "1080P", mode: "pro" } },
     ])
     expect(edges).toEqual(appRow.snapshot_edges)
     // The author's snapshot is read, never written.
     expect(appRow.snapshot_nodes[0]!.data.resolution).toBe("1K")
+  })
+
+  it("merges the settings as the component's run does: a Kling 3.0 size set alone is the size quoted", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/component/estimate-credits",
+      payload: { appSlug: "deliver", exposedSettings: { "vid-1:resolution": "720P", "img-1:resolution": null } },
+    })
+    expect(res.statusCode).toBe(200)
+    const [nodes] = mockEstimate.mock.calls[0]!
+    // Its saved quality would have kept the run at 1080P: the one that renders the size takes its place.
+    expect(nodes[2]).toEqual({ id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "720P", mode: "std" } })
+    // A cleared setting is no value, as in the run.
+    expect(nodes[0]).toEqual({ id: "img-1", type: "generate-image", data: { provider: "nano-banana-2" } })
   })
 
   it("R49: a metered LLM model with no price is refused 400 llm_model_unpriced", async () => {

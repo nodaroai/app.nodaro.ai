@@ -69,6 +69,13 @@ describe("speechToVideoRun", () => {
     expect(speechToVideoRun({ resolution: "1080p" }).resolution).toBe("480p")
   })
 
+  it("holds the inference steps to the 2 to 40 the model takes, and names none for a run that does not: they move no price", () => {
+    const { creditId } = speechToVideoRun({})
+    for (const [asked, sent] of [[50, 40], [41, 40], [40, 40], [27, 27], ["27", 27], [2, 2], [1, 2], [0, 2], [undefined, undefined], [null, undefined], ["many", undefined]] as const) {
+      expect(speechToVideoRun({ inferenceSteps: asked }), String(asked)).toMatchObject({ inferenceSteps: sent, creditId })
+    }
+  })
+
   it("reads a number written as text, and an unreadable one as left out", () => {
     expect(speechToVideoRun({ numFrames: "64", fps: "8" })).toMatchObject({ numFrames: 64, fps: 8, seconds: 8 })
     for (const numFrames of ["", "  ", "many", null, NaN, {}, []]) {

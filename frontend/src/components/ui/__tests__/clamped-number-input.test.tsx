@@ -182,6 +182,24 @@ describe("ClampedNumberInput", () => {
     expect(el.value).toBe("0.5")
   })
 
+  it("snaps to a whole step when asked, and only rounds to a whole number otherwise", async () => {
+    const onCommit = vi.fn()
+    const { rerender } = render(<ClampedNumberInput aria-label="Frames" value={52} min={40} max={80} step={4} snapToStep onCommit={onCommit} />)
+    const el = screen.getByRole("spinbutton", { name: "Frames" }) as HTMLInputElement
+    // 50 is the 52 the field already holds: nothing to write, and the field shows 52.
+    await userEvent.clear(el)
+    await userEvent.type(el, "50{Enter}")
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(el.value).toBe("52")
+    await userEvent.clear(el)
+    await userEvent.type(el, "61{Enter}")
+    expect(onCommit).toHaveBeenLastCalledWith(60)
+    rerender(<ClampedNumberInput aria-label="Frames" value={52} min={40} max={80} step={4} onCommit={onCommit} />)
+    await userEvent.clear(el)
+    await userEvent.type(el, "61{Enter}")
+    expect(onCommit).toHaveBeenLastCalledWith(61)
+  })
+
   it("leaves a fractional step unsnapped by default", async () => {
     const onCommit = vi.fn()
     render(<ClampedNumberInput aria-label="Gain" value={1} min={0} max={10} step={0.5} onCommit={onCommit} />)
