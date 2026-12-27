@@ -7,6 +7,7 @@ import { MediaRefError, normalizeMediaInput, resolveMediaRefs } from "../service
 import { getProvider } from "../services/social/providers/registry.js"
 import { NotPublishedError } from "../services/social/providers/types.js"
 import { tiktokPlanProblem } from "../services/social/tiktok-plan.js"
+import { postSettingsFields } from "../services/social/post-settings.js"
 import { tiktokChoiceProblem, tiktokSettingsSchema, type TiktokSettings } from "../services/social/tiktok-settings.js"
 
 const SOCIAL_NO_OAUTH_MSG = "Social account management is not available to OAuth apps."
@@ -24,6 +25,7 @@ const payloadFields = {
   tags: z.array(z.string()).optional(),
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
   tiktok: tiktokSettingsSchema.optional(),
+  ...postSettingsFields,
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 }
@@ -45,7 +47,7 @@ const patchSchema = z.object({
 
 function buildPayload(data: Record<string, unknown>): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
-  for (const key of ["caption", "title", "description", "tags", "privacy", "tiktok", "chatId", "parseMode"]) {
+  for (const key of ["caption", "title", "description", "tags", "privacy", "tiktok", ...Object.keys(postSettingsFields), "chatId", "parseMode"]) {
     if (data[key] !== undefined) payload[key] = data[key]
   }
   return payload

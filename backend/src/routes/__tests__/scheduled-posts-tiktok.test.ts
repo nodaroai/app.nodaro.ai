@@ -105,3 +105,17 @@ describe("scheduling a TikTok post", () => {
     expect(saved).toBeUndefined()
   })
 })
+
+describe("scheduling a YouTube or an X post", () => {
+  it("saves what the person said about the video", async () => {
+    platform = "youtube"
+    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    expect((await create({ action: "upload-video", ...said })).statusCode).toBe(201)
+    expect(saved?.payload).toEqual(said)
+  })
+
+  it("refuses a category YouTube does not have, now and not when the post is due", async () => {
+    platform = "youtube"
+    expect((await create({ action: "upload-video", categoryId: "999" })).statusCode).toBe(400)
+  })
+})

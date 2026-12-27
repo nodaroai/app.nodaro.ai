@@ -11077,6 +11077,9 @@ function executeNodeCore(
         tags: d.tags,
         privacy: d.privacy,
         tiktok: isTiktokPost(runType, d.platform) ? d.tiktok : undefined,
+        aiGenerated: d.aiGenerated,
+        madeForKids: d.madeForKids,
+        categoryId: d.categoryId,
         chatId: d.chatId,
       }).then(
         (result) => {

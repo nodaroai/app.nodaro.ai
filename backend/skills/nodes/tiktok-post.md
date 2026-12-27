@@ -1,7 +1,7 @@
 ---
 node_type: tiktok-post
-generated_at: 2026-12-24T14:11:28.737Z
-generated_from: e4f0984367
+generated_at: 2026-12-27T12:09:38.816Z
+generated_from: 383009b3e0
 ---
 
 # TikTok Post
@@ -27,6 +27,9 @@ generated_from: e4f0984367
 - `tags?: string[]`
 - `privacy?: string`
 - `tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean }`
+- `aiGenerated?: boolean`
+- `madeForKids?: boolean`
+- `categoryId?: string`
 - `chatId?: string`
 - `parseMode?: string`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`

@@ -27,8 +27,7 @@ class AccountBlockedError extends Error {}
 /**
  * Scheduled social publish worker.
  *
- * Retry semantics (the Rev 2 hardening — verified missing in Postiz, where a
- * mid-publish crash double-posts):
+ * Retry semantics (a crash in the middle of a publish must never post twice):
  * - lock busy                → delay + re-schedule (no attempt consumed)
  * - NotConnected/Refresh/BadBody → definitive: row error (+refund), NO retry
  * - UnknownOutcome           → the provider call already started: row error
@@ -154,6 +153,9 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       tags: payload.tags as string[] | undefined,
       privacy: payload.privacy as string | undefined,
       tiktok: payload.tiktok as PublishRequest["tiktok"],
+      aiGenerated: payload.aiGenerated as boolean | undefined,
+      madeForKids: payload.madeForKids as boolean | undefined,
+      categoryId: payload.categoryId as string | undefined,
     }
     const media = resolveMediaRefs(row.media ?? [])
     if (media.length === 1) request.mediaUrl = media[0]!.url

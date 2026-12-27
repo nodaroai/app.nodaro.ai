@@ -19,6 +19,7 @@ const GRAPH = [
   { id: "img-1", type: "upload-image" },
   { id: "gen-1", type: "generate-image" },
   { id: "untyped" },
+  { id: "yt-1", type: "youtube-upload" },
 ]
 
 describe("findLockedOverrides — what a run request may not re-point", () => {
@@ -43,6 +44,12 @@ describe("findLockedOverrides — what a run request may not re-point", () => {
     expect(isLockedField("credentialId")).toBe(true)
     expect(findLockedOverrides(GRAPH, { "hook-1": { credentialId: "11111111-1111-4111-8111-111111111111" } })).toEqual([
       { nodeId: "hook-1", nodeType: "webhook-output", field: "credentialId", kind: "outbound" },
+    ])
+  })
+
+  it.each(["aiGenerated", "madeForKids"])("refuses %s, which only the account's owner declares", (field) => {
+    expect(findLockedOverrides(GRAPH, { "yt-1": { [field]: false } })).toEqual([
+      { nodeId: "yt-1", nodeType: "youtube-upload", field, kind: "outbound" },
     ])
   })
 

@@ -71,6 +71,10 @@ describe("what the copilot still may not write on a publisher", () => {
     expect(changedLockedUrlFields(before, { privacy: "public" })).toContain("privacy")
   })
 
+  it.each(["aiGenerated", "madeForKids"])("%s — what the owner declares about the post", (field) => {
+    expect(changedLockedUrlFields(before, { [field]: false })).toContain(field)
+  })
+
   it("but the content IS the copilot's to write", () => {
     // The whole point: it builds the post, the user owns where it goes.
     expect(changedLockedUrlFields(before, { caption: "a new drop", title: "Ep 4", tags: ["x"] })).toEqual([])

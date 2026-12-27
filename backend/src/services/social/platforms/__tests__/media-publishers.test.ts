@@ -79,7 +79,13 @@ describe("X", () => {
     const form = calls[0].init.body as FormData
     expect(calls[0].url).toBe("https://api.x.com/2/media/upload")
     expect(form.get("media_category")).toBe("tweet_image")
-    expect(jsonBody(calls[1])).toEqual({ text: "hi", media: { media_ids: ["m1"] } })
+    expect(jsonBody(calls[1])).toEqual({ text: "hi", media: { media_ids: ["m1"] }, made_with_ai: true })
+  })
+
+  it("does not label a picture the person says was not made with AI", async () => {
+    answers = [{ match: "/2/media/upload", json: { data: { id: "m1" } } }, tweet]
+    await post({ mediaUrl: "https://cdn.test/a.png", aiGenerated: false })
+    expect(jsonBody(calls[1])).toMatchObject({ made_with_ai: false })
   })
 
   it("uploads a video in parts and posts only once X has processed it", async () => {
@@ -101,7 +107,7 @@ describe("X", () => {
     })
     expect(callsTo("/append").map((c) => (c.init.body as FormData).get("segment_index"))).toEqual(["0", "1"])
     expect(callsTo("command=STATUS")).toHaveLength(2)
-    expect(jsonBody(calls.at(-1)!)).toEqual({ media: { media_ids: ["v1"] } })
+    expect(jsonBody(calls.at(-1)!)).toEqual({ media: { media_ids: ["v1"] }, made_with_ai: true })
   })
 
   it("stops before posting when X cannot process the video, or has not by the deadline", async () => {
@@ -278,8 +284,22 @@ describe("YouTube", () => {
     expect(youtubeTitle({ action: "upload-video", title: "a <b> c" })).toBe("a b c")
     expect(youtubeTitle({ action: "upload-video" })).toBe("Untitled")
     const short = youtubeTitle({ action: "upload-short", title: "x".repeat(100) })
-    expect(short).toHaveLength(100)
-    expect(short.startsWith("#Shorts ")).toBe(true)
+    expect(short).toBe("x".repeat(100))
+  })
+
+  it.each([
+    ["the defaults", {}, "22", false, true],
+    ["the person's choices", { categoryId: "27", madeForKids: true, aiGenerated: false }, "27", true, false],
+  ])("tells YouTube %s", async (_what, choices, categoryId, kids, ai) => {
+    answers = [
+      { match: "uploadType=resumable", headers: { location: "https://up.test/yt" } },
+      { match: "up.test/yt", json: { id: "vid" } },
+    ]
+    await post({ title: "T", ...choices })
+    expect(jsonBody(calls[0])).toMatchObject({
+      snippet: { categoryId },
+      status: { selfDeclaredMadeForKids: kids, containsSyntheticMedia: ai },
+    })
   })
 
   it("opens an upload, private unless told otherwise, and sends the video", async () => {

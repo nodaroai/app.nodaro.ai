@@ -39,6 +39,12 @@ describe.each(["tiktok-post", "publish-social"] as const)("a TikTok post on %s",
   })
 })
 
+it("sends what was declared about a YouTube video", async () => {
+  const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+  await run("publish-social", { platform: "youtube", action: "upload-video", ...said })
+  expect(publish).toHaveBeenCalledWith(expect.objectContaining({ platform: "youtube", ...said }))
+})
+
 it("sends no TikTok choices to another network", async () => {
   await run("publish-social", { platform: "x", action: "post-text", tiktok: { allowComment: true } })
   expect(publish.mock.calls[0]![0].tiktok).toBeUndefined()

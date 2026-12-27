@@ -159,6 +159,16 @@ describe("processScheduledPost", () => {
     expect(releaseMock).toHaveBeenCalledWith("c1", "lock-token")
   })
 
+  it("hands on what the person declared about the video", async () => {
+    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    scheduledRow = baseRow({ payload: { caption: "hi", ...said } })
+    executeMock.mockResolvedValue({ connectionId: "c1", platformPostId: "pp", platformPostUrl: "https://x/pp" })
+
+    await processScheduledPost(fakeJob())
+
+    expect(executeMock).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining(said) }))
+  })
+
   it("names its job to the executor, so a resized photo is stored in that job's scratch folder", async () => {
     scheduledRow = baseRow()
     executeMock.mockResolvedValue({ connectionId: "c1", platformPostId: "pp", platformPostUrl: "https://x/pp" })

@@ -26,7 +26,7 @@ interface Props {
   readonly onUpdate: (patch: Partial<SocialPostData>) => void
 }
 
-function CheckRow({ id, label, hint, checked, disabled, onChange }: {
+export function CheckRow({ id, label, hint, checked, disabled, onChange }: {
   readonly id: string
   readonly label: string
   readonly hint?: string

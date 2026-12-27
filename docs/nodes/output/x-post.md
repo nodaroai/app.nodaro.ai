@@ -10,6 +10,7 @@ The X Post node publishes content from your workflow directly to a connected X (
 |-------|------|---------|-------------|
 | Action | enum | `"post-tweet"` | Publishing action. Default: `post-tweet`. |
 | Caption | string | `""` | Post text content. Maximum 280 characters. |
+| Label as AI-generated | toggle | on | Tells X that the picture or video was made with AI. A post with text only carries no label. |
 | Connection | selector | none | Connected X account (configured in Integrations). |
 
 ### Content Specifications
