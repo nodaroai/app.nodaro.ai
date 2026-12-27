@@ -80,6 +80,7 @@ import {
   videoRunsHdr,
   selectLoraRoutingForMentions,
   resolveGvpAnchorWire,
+  applyDefaultVideoSelection,
   DEFAULT_TRANSCRIBE_NODE_PROVIDER,
   DEFAULT_TEXT_TO_AUDIO_PROVIDER,
   transcribeLaneSupportsWordTimestamps,
@@ -318,7 +319,6 @@ import {
   isSeedanceDraftCapable,
   SEEDANCE_DRAFT_RESOLUTION,
   isDraftFinalizeProvider,
-  MODEL_CATALOG,
   hasFeature,
   IMAGE_MODEL_ROLE_DEFAULTS,
   defaultImageModel
@@ -3085,27 +3085,34 @@ function executeNodeCore(
       | undefined;
     const referenceVideoUrls = inputs.referenceVideoUrls as string[] | undefined
     const referenceAudioUrls = inputs.referenceAudioUrls as string[] | undefined
+    // The model and length SENT are the ones the node shows and is quoted at.
+    // A node that stores no model shows the platform's default one at its
+    // paired length: left out of the request, the server renders and charges
+    // the size (and, once a model is named, the length) it takes for itself.
+    // The prompt and the refusals above read the STORED model, as the preview does.
+    const { provider: i2vProvider, duration: i2vDuration } = applyDefaultVideoSelection({ provider: nodeProvider, duration: i2vData.duration })
     // Seedance 2 accepts aspect_ratio + resolution in every request. Pickers
     // render a default ("16:9" / "720p") even when `data.aspectRatio` is
     // undefined — which meant submissions from an untouched node dropped
     // both fields silently. Send explicit defaults so the value the user
     // SEES in the picker always matches what KIE receives.
-    const isSeedance2I2V = isSeedance2Provider(nodeProvider ?? "")
-    const isMinimaxH3I2V = isMinimaxH3Provider(nodeProvider ?? "")
+    const isSeedance2I2V = isSeedance2Provider(i2vProvider)
+    const isMinimaxH3I2V = isMinimaxH3Provider(i2vProvider)
     const effectiveAspectRatio = i2vData.aspectRatio ?? (isSeedance2I2V || isMinimaxH3I2V ? "adaptive" : undefined)
     // Seedance Draft renders at 480p only (the server coerces too).
-    const i2vDraft = i2vData.draft === true && isSeedanceDraftCapable(nodeProvider)
+    const i2vDraft = i2vData.draft === true && isSeedanceDraftCapable(i2vProvider)
+    // The fill the node's price reads (`uiResolutionFill`), never one of its own.
     const effectiveResolution = i2vDraft
       ? SEEDANCE_DRAFT_RESOLUTION
-      : i2vData.resolution ?? (isSeedance2I2V ? MODEL_CATALOG[nodeProvider ?? ""]?.resolutions?.[0] : undefined)
+      : i2vData.resolution ?? (isSeedance2I2V ? uiResolutionFill(i2vProvider) : undefined)
     // Seedance 2.5 reference task type: sent only when the model takes the
     // node's value, with the stored ratio and length as they are — the server
     // resolves the declaration and coerces both (payload-builder sends the same).
-    const i2vTaskType = listedSeedanceTaskType(nodeProvider, i2vData.referenceTaskType)
+    const i2vTaskType = listedSeedanceTaskType(i2vProvider, i2vData.referenceTaskType)
     // A model that refuses an over-limit request (Seedance 2.5 Flash) is sent
     // the first references up to its caps, so a node run is never refused for
     // wires a model switch left (decided 2026-11-16); other models' lists go as they are.
-    const i2vSent = trimVideoReferencesToLimits(nodeProvider || undefined, {
+    const i2vSent = trimVideoReferencesToLimits(i2vProvider, {
       images: i2vMergedRefs,
       videos: referenceVideoUrls,
       audio: referenceAudioUrls,
@@ -3118,9 +3125,9 @@ function executeNodeCore(
       ctx,
       endFrameUrl,
       audioUrl,
-      nodeProvider || undefined,
+      i2vProvider,
       i2vData.generateAudio,
-      i2vData.duration,
+      i2vDuration,
       prompt,
       kling3Mode,
       kling3Sound,
@@ -3157,12 +3164,12 @@ function executeNodeCore(
         // grouping payload-builder sends) and the keep-original-sound lever.
         // A Character node's own clip makes it a video subject on a model that
         // takes one; the route seats the clip among the reference videos.
-        ...(nodeProvider && hasFeature(nodeProvider, "character-subjects")
-          ? { characterReferences: wiredSubjectReferences(node, nodes, edges, nodeProvider) }
+        ...(hasFeature(i2vProvider, "character-subjects")
+          ? { characterReferences: wiredSubjectReferences(node, nodes, edges, i2vProvider) }
           : {}),
         keepOriginalSound: (i2vData as Record<string, unknown>).keepOriginalSound as boolean | undefined,
         // Kling 4.0 HDR, only on an HDR run (the route drops it on any other model).
-        ...(videoRunsHdr(nodeProvider, (i2vData as Record<string, unknown>).dynamicRange) ? { dynamicRange: "hdr" as const } : {}),
+        ...(videoRunsHdr(i2vProvider, (i2vData as Record<string, unknown>).dynamicRange) ? { dynamicRange: "hdr" as const } : {}),
         audioSoundtrack: (i2vData as Record<string, unknown>).audioSoundtrack as boolean | undefined,
         // The frame rate as stored, as the orchestrator sends it (payload-builder);
         // the server reads it once through `videoFrameRateFor` (a numeric string
@@ -3442,7 +3449,8 @@ function executeNodeCore(
       (node.data as Record<string, unknown>).__appendWired === true
         ? composeNegative(resolveTextRefs(t2vTypedNeg, refMap) ?? t2vTypedNeg, inputs.negativePrompt) || undefined
         : inputs.negativePrompt ?? t2vTypedNeg;
-    const t2vProvider = t2vData.provider || "seedance-2-fast";
+    // The model and length SENT are the ones the node shows — see the i2v branch.
+    const { provider: t2vProvider, duration: t2vDuration } = applyDefaultVideoSelection({ provider: t2vData.provider, duration: t2vData.duration });
     // The one video fold the orchestrator runs too — see the i2v branch.
     const t2vCap = videoPromptCeilingFor(t2vProvider, t2vNegativePrompt);
     const resolveT2vFinal = (body: string | undefined) =>
@@ -3552,7 +3560,7 @@ function executeNodeCore(
     // `referenceImageUrls` (and `resolution`/`generateAudio`) for
     // gemini-omni-video and every other non-Kling/non-Seedance-2 model.
     const t2vOptions = {
-      duration: t2vData.duration,
+      duration: t2vDuration,
       // Canonical `mode`/`sound` first, legacy `kling3Mode`/`kling3Sound`
       // as fallback. Mirrors the i2v synthetic path above so the unified
       // generate-video widget's legacy field names route correctly when
@@ -3582,7 +3590,7 @@ function executeNodeCore(
       // Seedance Draft renders at 480p only (the server coerces too).
       ...(t2vRaw.draft === true && isSeedanceDraftCapable(t2vProvider)
         ? { resolution: SEEDANCE_DRAFT_RESOLUTION, draft: true }
-        : { resolution: (t2vRaw.resolution as string | undefined) ?? (isSeedance2T2V ? MODEL_CATALOG[t2vProvider]?.resolutions?.[0] : undefined) }),
+        : { resolution: (t2vRaw.resolution as string | undefined) ?? (isSeedance2T2V ? uiResolutionFill(t2vProvider) : undefined) }),
       generateAudio: (t2vRaw.generateAudio as boolean | undefined) ?? (isSeedance2T2V ? true : undefined),
       // Trimmed to the caps of a model that refuses an over-limit request (see the image path above).
       referenceImageUrls: t2vSent.images?.length ? t2vSent.images : undefined,

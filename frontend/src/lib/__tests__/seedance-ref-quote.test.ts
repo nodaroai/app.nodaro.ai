@@ -53,8 +53,19 @@ describe("seedanceRefQuoteRequest — Generate Video", () => {
   it("counts a wired clip with no output yet as unknown", () => {
     const g = gv({})
     expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toEqual({
-      provider: "seedance-2-5", duration: 8, referenceVideoUrls: [], unknownReferenceVideos: 1,
+      provider: "seedance-2-5", resolution: "480p", duration: 8, referenceVideoUrls: [], unknownReferenceVideos: 1,
     })
+  })
+
+  it("an untouched node is quoted at the 480p it shows and its Run sends, never at the 720p a request that names no resolution is priced at", () => {
+    const wires = [edge("clip", "gv", "videoReferences")]
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]) {
+      const g = gv({ provider })
+      expect(seedanceRefQuoteRequest(g, [upload, g], wires)?.resolution, provider).toBe("480p")
+      const asked = parseSeedanceRefQuoteKey(seedanceRefQuoteKeyFor(g, [upload, g], wires)!)
+      expect(asked?.resolution, provider).toBe("480p")
+      expect(asked?.runQuote?.params, provider).toMatchObject({ provider, resolution: "480p", referenceVideoUrls: [CLIP] })
+    }
   })
 
   it("counts a clip whose source re-runs in this run as unknown", () => {
@@ -158,7 +169,7 @@ describe("seedanceRefQuoteRequest — Kling 4.0 audio soundtrack", () => {
   it("quotes the first audio clip as the soundtrack (a reference video) by default", () => {
     const g = gv()
     expect(seedanceRefQuoteRequest(g, [song, g], [audioWire("song")])).toEqual({
-      provider: "kling-4", duration: 5, referenceVideoUrls: [], soundtrackAudioUrl: SONG,
+      provider: "kling-4", resolution: "720p", duration: 5, referenceVideoUrls: [], soundtrackAudioUrl: SONG,
     })
   })
 
@@ -204,7 +215,7 @@ describe("seedanceRefQuoteRequest — Kling 4.0 video subjects", () => {
   it("a plain reference video on Kling 4.0 is quoted as before", () => {
     const g = gv("kling-4")
     expect(seedanceRefQuoteRequest(g, [upload, maya(), g], [edge("clip", "gv", "videoReferences"), charWire])).toEqual({
-      provider: "kling-4", duration: 5, referenceVideoUrls: [CLIP],
+      provider: "kling-4", resolution: "720p", duration: 5, referenceVideoUrls: [CLIP],
     })
   })
 

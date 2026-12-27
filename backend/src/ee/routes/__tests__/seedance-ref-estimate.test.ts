@@ -109,12 +109,23 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect(res.json().data.credits).toBe(applyServiceMarkup(base, settings.value as never, "seedance-2-5:8s:1080p-ref"))
   })
 
-  it("prices an omitted resolution at the model's UI fill and a draft at 480p, as the run sends", async () => {
-    const unset = await post({ provider: "seedance-2-5", duration: 8, referenceVideoUrls: [CLIP_4] })
-    const draft = await post({ provider: "seedance-2-5", resolution: "1080p", draft: true, duration: 8, referenceVideoUrls: [CLIP_4] })
+  it("prices an omitted resolution at the 720p a run that names none renders and reserves", async () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]) {
+      const body = { provider, duration: 8, referenceVideoUrls: [CLIP_4] }
+      const unset = await post(body)
+      expect(unset.statusCode, provider).toBe(200)
+      expect(unset.json(), provider).toStrictEqual((await post({ ...body, resolution: "720p" })).json())
+      expect(unset.json().data.credits, provider).toBeGreaterThan((await post({ ...body, resolution: "480p" })).json().data.credits)
+    }
+    expect((await post({ provider: "seedance-2-5", duration: 8, referenceVideoUrls: [CLIP_4] })).json().data.credits).toBe(Math.ceil(perSec("720p") * (4 + 8)))
+  })
+
+  it("prices a draft at 480p whatever resolution it names, or names none", async () => {
     const at480 = Math.ceil(perSec("480p") * (4 + 8))
-    expect(unset.json().data.credits).toBe(at480)
-    expect(draft.json().data.credits).toBe(at480)
+    for (const resolution of ["1080p", undefined]) {
+      const draft = await post({ provider: "seedance-2-5", ...(resolution ? { resolution } : {}), draft: true, duration: 8, referenceVideoUrls: [CLIP_4] })
+      expect(draft.json().data.credits, String(resolution)).toBe(at480)
+    }
   })
 
   it("a clip the probe cannot read counts as the provider's worst case — what the reservation holds", async () => {

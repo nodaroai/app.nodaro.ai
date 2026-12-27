@@ -1388,19 +1388,21 @@ describe("image-to-video", () => {
       expect.anything(),
       undefined, // endFrameUrl
       undefined, // audioUrl
-      undefined, // provider
+      // The node stores no model: the request names the one it shows, at its
+      // own length, ratio and size (video-node-no-model-run.test.ts).
+      "seedance-2-fast", // provider
       undefined, // generateAudio
-      undefined, // duration
+      4, // duration
       "", // prompt — computeNodePrompt returns "" (not undefined) when nothing is set
       undefined,
       undefined,
+      "adaptive", // aspectRatio
       undefined,
       undefined,
       undefined,
       undefined,
       undefined,
-      undefined,
-      undefined,
+      "480p", // resolution
       undefined,
       undefined,
       undefined,
@@ -1909,7 +1911,8 @@ describe("text-to-video", () => {
       expect.anything(),
       "seedance-2-fast",
       expect.objectContaining({
-        duration: undefined,
+        // The length the default model is paired with: the one the node shows.
+        duration: 4,
         // Seedance 2 defaults to "adaptive" when data.aspectRatio is unset
         // (output matches the wired input) — was 16:9.
         aspectRatio: "adaptive",

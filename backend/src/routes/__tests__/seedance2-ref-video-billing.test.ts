@@ -472,6 +472,56 @@ describe("/v1/text-to-video Seedance 2 reference-video billing", () => {
   })
 })
 
+// A request that names no model runs Seedance 2 Fast for 4 s at 720p, and pays
+// for its reference videos as the same request naming all three.
+describe("a request that names no model, with a reference video (both video routes)", () => {
+  const routes = [
+    { url: "/v1/generate-video", build: buildGenerateVideoApp, queued: "image-to-video" },
+    { url: "/v1/text-to-video", build: buildTextToVideoApp, queued: "text-to-video" },
+  ] as const
+  const unnamed = { prompt: "a cat", referenceVideoUrls: ["https://r2.example.com/ref.mp4"] }
+  const named = { ...unnamed, provider: "seedance-2-fast", duration: 4, resolution: "720p" }
+
+  async function run(route: (typeof routes)[number], payload: Record<string, unknown>) {
+    vi.clearAllMocks()
+    const app = await route.build()
+    const res = await app.inject({ method: "POST", url: route.url, payload })
+    expect(res.statusCode, res.body).toBe(200)
+    const [, , identifier, , , options] = reserveSpy.mock.calls[0] as unknown as [string, string, string, number, number, { creditOverride?: number }]
+    const { videoQueue } = await import("../../lib/queue.js")
+    const [name, queued] = vi.mocked(videoQueue.add).mock.calls[0] as unknown as [string, Record<string, unknown>]
+    await app.close()
+    return { identifier, held: options?.creditOverride, name, queued }
+  }
+
+  /** What one 5 s clip is held at: the per-second rate of the 8 s `-ref` row, times
+   *  the clip and the longest the run can come back (the clip's 5 s, over its own 4). */
+  async function heldWithOneClip(): Promise<number> {
+    const { STATIC_CREDIT_COSTS } = await import("../../ee/billing/credits.js")
+    const held = Math.ceil((STATIC_CREDIT_COSTS["seedance-2-fast:8s:720p-ref"]! / 8) * (5 + 5))
+    // More than the row alone, which prices the run's own 4 s and no clip.
+    expect(held).toBeGreaterThan(STATIC_CREDIT_COSTS["seedance-2-fast:4s:720p-ref"]!)
+    return held
+  }
+
+  it.each(routes)("$url: one 5 s clip is held for its own seconds too, not for the row of a 4 s run", async (route) => {
+    const run4s = await run(route, unnamed)
+    expect(run4s).toMatchObject({ identifier: "seedance-2-fast:4s:720p-ref", held: await heldWithOneClip(), name: route.queued })
+    expect(refCreditsSpy).toHaveBeenCalledWith(expect.objectContaining({ provider: "seedance-2-fast", resolution: "720p", outputDurationSec: 4, requestedDuration: 4, durationsSec: [5] }))
+    // What is sent is the run that was priced, with the probe the settlement reads.
+    expect(run4s.queued).toMatchObject({ provider: "seedance-2-fast", duration: 4, resolution: "720p", refVideoDurationsSec: [5] })
+    expect(await run(route, named)).toMatchObject({ identifier: run4s.identifier, held: run4s.held })
+  })
+
+  it("a loop trim is held for the 4 s the run renders, as the worker settles it", async () => {
+    const loopTrim = { enabled: true, framesToTest: 16, quality: "precise" }
+    // 10 × (ceil(4/5) + ceil(16/24)) = 20: sized on the model's own 8 s it would be 30.
+    const held = await heldWithOneClip() + 20
+    expect((await run(routes[0], { ...unnamed, loopTrim })).held).toBe(held)
+    expect((await run(routes[0], { ...named, loopTrim })).held).toBe(held)
+  })
+})
+
 // A request that DECLARES `reference` with an automatic length: Seedance runs a
 // reference at a length it picks (4 to 30 s on 2.5), not its clip's, so the run
 // is reserved at the worst case — the model's longest output — rather than the

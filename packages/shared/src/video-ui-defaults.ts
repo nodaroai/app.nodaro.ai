@@ -21,11 +21,10 @@
  * is ascending, so an index-0 fill would write 480p — a tier both `runWan3`
  * (which renders 720P) and the credit identifier (which bills the 720p row)
  * disagree with. The Seedance family keeps its historical first-catalog-tier
- * fill, deliberately: switching it to PRICING_DEFAULT_RESOLUTION would reprice
- * live seedance-2-5 runs, whose declared default (720p) differs from the 480p
- * this has always filled. That 480p-fill vs 720p-billing-default divergence on
- * seedance-2-5 is a KNOWN pre-existing gap, out of scope here — do not "align"
- * the branches without repricing it deliberately.
+ * fill, deliberately: an untouched Seedance node shows, sends and pays 480p,
+ * while a request that names no resolution renders and pays the declared 720p
+ * default. Switching this fill to PRICING_DEFAULT_RESOLUTION would change what
+ * live nodes render and cost: do not "align" the two without deciding that.
  */
 
 import {
@@ -58,7 +57,8 @@ export function uiAspectRatioFill(provider: string): string | undefined {
 }
 
 /** See the file docstring — per-family on purpose; never a generic
- *  PRICING_DEFAULT_RESOLUTION read (that would reprice seedance-2-5). */
+ *  PRICING_DEFAULT_RESOLUTION read (that would move live Seedance nodes from
+ *  480p to 720p, in what they render and what they cost). */
 export function uiResolutionFill(provider: string): string | undefined {
   if (provider === "kling-4-5-preview" || isWan27VideoProvider(provider) || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider) || isMuseVideo2Provider(provider) || isHailuoSizedProvider(provider)) return PRICING_DEFAULT_RESOLUTION[provider]
   if (isSeedance2Provider(provider)) return MODEL_CATALOG[provider]?.resolutions?.[0]

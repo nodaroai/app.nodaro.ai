@@ -5,6 +5,7 @@ import {
   MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER,
   NATIVE_ADAPTIVE_ASPECT,
   PRICING_DEFAULT_RESOLUTION,
+  videoDefaultResolution,
   PROMPT_HARD_CEILING,
   SEEDANCE_2_5_REF_LIMITS,
   SEEDANCE_2_PROVIDERS,
@@ -104,14 +105,19 @@ describe("seedance-2-5 pricing identifiers", () => {
     expect(build(8)).toBe("seedance-2-5:8s:720p")
   })
 
-  it("leaves the 2.0 family's omitted-resolution behaviour untouched", () => {
-    // Adding PRICING_DEFAULT_RESOLUTION must not silently reprice live models.
+  it("prices the 2.0 family's omitted resolution at the 720p it renders (decided 2026-12-25)", () => {
     for (const p of ["seedance-2", "seedance-2-fast", "seedance-2-mini"]) {
-      expect(PRICING_DEFAULT_RESOLUTION[p]).toBeUndefined()
-      expect(
-        buildVideoCreditModelIdentifier(p, 8, undefined, undefined, undefined, undefined, false),
-      ).toBe(`${p}:8s:480p`)
+      expect(videoDefaultResolution(p), p).toBe("720p")
+      const id = (resolution?: string, hasVideoRef = false) =>
+        buildVideoCreditModelIdentifier(p, 8, undefined, undefined, undefined, resolution, hasVideoRef)
+      expect(id()).toBe(`${p}:8s:720p`)
+      expect(id(undefined, true)).toBe(`${p}:8s:720p-ref`)
+      // A request that names 480p still renders and pays 480p.
+      expect(id("480p")).toBe(`${p}:8s:480p`)
     }
+    // The retired id runs as Mini, so it reads Mini's default.
+    expect(videoDefaultResolution("seedance")).toBe("720p")
+    expect(videoDefaultResolution("kling-turbo")).toBeUndefined()
   })
 
   it("prices 1080p at its own tier — a supported resolution must never clamp away", () => {

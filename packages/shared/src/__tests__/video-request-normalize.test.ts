@@ -146,17 +146,15 @@ describe("pricedVideoSelection", () => {
   })
 
   it("fills the declared default band for the providers that declare one", () => {
+    expect(pricedVideoSelection({ provider: "seedance-2" }).resolution).toBe("720p")
+    expect(pricedVideoSelection({ provider: "seedance-2-fast" }).resolution).toBe("720p")
+    expect(pricedVideoSelection({ provider: "seedance-2-mini" }).resolution).toBe("720p")
     expect(pricedVideoSelection({ provider: "seedance-2-5" }).resolution).toBe("720p")
     expect(pricedVideoSelection({ provider: "wan-3" }).resolution).toBe("720p")
     expect(pricedVideoSelection({ provider: "wan-3-prime" }).resolution).toBe("720p")
   })
 
   it("fills NOTHING for a provider with no declared default — its identifier fallback is a hedge, not a verified provider default", () => {
-    // seedance-2 / -fast / -mini pin resolution 720p KIE-side but have no
-    // PRICING_DEFAULT_RESOLUTION row, so the identifier prices 480p. Filling
-    // 480p on the wire would DOWNGRADE the render to match a known-wrong price.
-    expect(pricedVideoSelection({ provider: "seedance-2" }).resolution).toBeUndefined()
-    expect(pricedVideoSelection({ provider: "seedance-2-mini" }).resolution).toBeUndefined()
     expect(pricedVideoSelection({ provider: "kling-turbo" }).resolution).toBeUndefined()
     expect(pricedVideoSelection({ provider: "veo3" }).resolution).toBeUndefined()
   })

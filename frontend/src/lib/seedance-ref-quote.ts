@@ -54,6 +54,7 @@ import {
 import {
   characterReferencesFromWired,
   characterVideoUrls,
+  uiResolutionFill,
   videoCharacterRefCap,
   videoCharacterClipsBilledAsReferenceVideo,
   videoCharacterVideoCap,
@@ -113,6 +114,17 @@ function editOnDefaultProvider(stored: unknown): string | undefined {
 }
 
 /**
+ * The resolution a node's Run sends: its own, else the one an untouched node
+ * shows (`uiResolutionFill`). Named in the quote too, because a request that
+ * names none is priced at what the model renders by default, which can be
+ * dearer (Seedance 2: 720p, where the node shows and sends 480p).
+ */
+function sentResolution(provider: string, stored: unknown): { resolution?: string } {
+  const resolution = (stored as string | undefined) ?? uiResolutionFill(provider)
+  return resolution !== undefined ? { resolution } : {}
+}
+
+/**
  * The quote request for `storedNode`, or undefined when its price does not
  * follow reference clips (not a Seedance 2 model, no reference video wired).
  * `rerunIds`: the nodes a run re-executes — a clip whose source re-runs is not
@@ -168,7 +180,7 @@ export function seedanceRefQuoteRequest(
   if (editOnDefault) {
     return {
       provider: editOnDefault,
-      ...(data.v2vResolution !== undefined ? { resolution: data.v2vResolution as string } : {}),
+      ...sentResolution(editOnDefault, data.v2vResolution),
       duration: VIDEO_DURATION_AUTO,
       ...(data.draft === true ? { draft: true } : {}),
       referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE,
@@ -184,13 +196,13 @@ export function seedanceRefQuoteRequest(
   if (isGeneration) {
     const sel = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined })
     provider = sel.provider
-    resolution = data.resolution as string | undefined
+    resolution = sentResolution(provider, data.resolution).resolution
     duration = sel.duration
   } else {
     // A node that stores no model runs the default (Seedance 2.5 edit).
     provider = videoToVideoProviderOf(data.provider)
     if (!isSeedanceVideoEditProvider(provider)) return undefined
-    resolution = data.v2vResolution as string | undefined
+    resolution = sentResolution(provider, data.v2vResolution).resolution
     duration = VIDEO_DURATION_AUTO
   }
   // Whether the price follows the clips: on the default route, or on the

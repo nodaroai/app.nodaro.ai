@@ -2885,7 +2885,9 @@ export interface PluginHttpToolkit {
    * reservation's own rule, `seedance2RefVideoHeldOutputSec`: an Auto run's
    * output held at the longest clip rounded up plus a second);
    * `expected` is what it should settle at once delivered, null when a clip
-   * is unmeasurable. `duration` is the requested duration (-1 = Auto);
+   * is unmeasurable. `resolution` is the one the run's body will carry
+   * (absent = the model's own default, which such a run renders and is held
+   * at). `duration` is the requested duration (-1 = Auto);
    * `durationsSec` the measured clip lengths in seconds, in request order
    * (null or NaN = unmeasurable, priced at the worst case). `referenceTaskType`
    * is the one the run's body will carry (absent = none), resolved as the run

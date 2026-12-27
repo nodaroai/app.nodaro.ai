@@ -601,9 +601,9 @@ describe("payload-builder.wan3.test.ts", () => {
       })
     }
 
-    it("providers with no declared default keep their historical fill", () => {
-      // seedance-2 has no PRICING_DEFAULT_RESOLUTION row, so it must still get
-      // its first catalog tier — the wan branch cannot reprice anything live.
+    it("a Seedance 2 node keeps its own fill, the 480p it shows and sends", () => {
+      // The declared 720p default is a request's that names no resolution; an
+      // untouched node names its first catalog tier, and is priced on it.
       const r = build(n("generate-video", "seedance-2"))
       expect(r.payload.aspectRatio).toBe("adaptive")
       expect(r.payload.resolution).toBe(MODEL_CATALOG["seedance-2"]?.resolutions?.[0])

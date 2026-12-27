@@ -749,7 +749,7 @@ describe("reference-video duration pre-check — provider omitted (gate parity w
       expect(reserveSpy).not.toHaveBeenCalled()
     } else {
       expect(res.statusCode).toBe(200)
-      expect(probeSpy).not.toHaveBeenCalled()
+      expect(probeSpy).toHaveBeenCalledTimes(1) // for the price alone: no bound to check
     }
     await app.close()
   })
@@ -772,7 +772,47 @@ describe("reference-video duration pre-check — provider omitted (gate parity w
       expect(reserveSpy).not.toHaveBeenCalled()
     } else {
       expect(res.statusCode).toBe(200)
-      expect(probeSpy).not.toHaveBeenCalled()
+      expect(probeSpy).toHaveBeenCalledTimes(1) // for the price alone: no bound to check
+    }
+    await app.close()
+  })
+
+  it.each(["generate-video", "text-to-video"] as const)("/v1/%s: a request that names no model holds what the same request naming the default one holds", async (which) => {
+    const { DEFAULT_VIDEO_DURATION_SEC, DEFAULT_VIDEO_PROVIDER } = await import("@nodaro/shared/models")
+    const app = await buildApp(which)
+    durationByUrl.set(refUrl(1), 6)
+    // This lane's own start: /v1/generate-video runs from a picture or a reference, never from text alone.
+    const start = which === "generate-video" ? { referenceImageUrls: ["https://r2.example.com/a.png"] } : {}
+    /** What one request was checked and held on. */
+    const held = async (payload: Record<string, unknown>) => {
+      reserveSpy.mockClear()
+      checkSpy.mockClear()
+      const res = await app.inject({ method: "POST", url: `/v1/${which}`, payload: { prompt: "a cat", ...start, ...payload } })
+      expect(res.statusCode, res.body).toBe(200)
+      expect(reserveSpy).toHaveBeenCalledTimes(1)
+      return { reserved: reserveSpy.mock.calls[0], checked: checkSpy.mock.calls[0] }
+    }
+    const requests: Array<Record<string, unknown>> = [
+      { referenceVideoUrls: [refUrl(1)] },
+      { referenceVideoUrls: [refUrl(1), "https://r2.example.com/fail.mp4"], resolution: "480p" },
+      { referenceVideoUrls: [refUrl(1)], duration: 12, resolution: "720p" },
+      { referenceVideoUrls: [refUrl(1)], referenceTaskType: "edit" },
+      { duration: 8 },
+      {},
+    ]
+    for (const request of requests) {
+      const named = { provider: DEFAULT_VIDEO_PROVIDER, duration: DEFAULT_VIDEO_DURATION_SEC, ...request }
+      expect(await held(request), JSON.stringify(request)).toEqual(await held(named))
+    }
+    await app.close()
+  })
+
+  it("a model that is named but not valid is still refused, never replaced by the default", async () => {
+    const app = await buildApp("generate-video")
+    for (const provider of ["", null, "no-such-model"]) {
+      const res = await app.inject({ method: "POST", url: "/v1/generate-video", payload: { prompt: "a cat", imageUrl: "https://r2.example.com/a.png", provider } })
+      expect(res.statusCode, String(provider)).toBeGreaterThanOrEqual(400)
+      expect(reserveSpy, String(provider)).not.toHaveBeenCalled()
     }
     await app.close()
   })

@@ -137,7 +137,9 @@ export function seedance2RefVideoQuote(
 
 /**
  * The request levers read the way the run reads them: an omitted resolution
- * is the model's UI fill (what the run sends), a draft is 480p, and the
+ * is the model's UI fill (what an untouched node's run sends; a caller pricing
+ * a request body that names none passes `videoDefaultResolution`, which such a
+ * request renders), a draft is 480p, and the
  * requested reference task type is decided on the clips the figure being
  * priced assumes — all by `resolveVideoRequestNorm`, the routes' and the
  * workflow run's own rule, fed `clips`: every reference clip's length in

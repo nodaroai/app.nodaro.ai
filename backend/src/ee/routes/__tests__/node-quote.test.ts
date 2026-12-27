@@ -849,13 +849,13 @@ describe("POST /v1/quote refusals", () => {
     const { DEFAULT_VIDEO_PROVIDER } = await import("@nodaro/shared/models")
     const { __resetSurfaceProfileCacheForTests } = await import("../../../lib/surface-profile.js")
     const params = { prompt: "a fox runs through snow" }
+    // No restriction configured: nothing withholds the default, which is named on the request before the guard asks.
+    const open = await buildApp()
+    expect((await open.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params } })).statusCode).toBe(200)
+    await open.close()
+
     deniedModels.add(DEFAULT_VIDEO_PROVIDER)
     try {
-      // No restriction configured: the run model is never asked, so nothing changes.
-      const open = await buildApp()
-      expect((await open.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params } })).statusCode).toBe(200)
-      await open.close()
-
       process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ models: { deny: ["runway-aleph"] } })
       __resetSurfaceProfileCacheForTests()
       const app = await buildApp()

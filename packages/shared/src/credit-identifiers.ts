@@ -19,7 +19,7 @@ import {
   pricedOutputDurationSec,
   videoHdrResolution,
   snapToNearestDuration,
-  PRICING_DEFAULT_RESOLUTION,
+  videoDefaultResolution,
   MOTION_DURATION_TIERS,
   T2I_TO_I2I_VARIANT,
   isVeoProvider,
@@ -788,10 +788,9 @@ export function buildVideoCreditModelIdentifier(
     // An OMITTED resolution renders the model's KIE-side default, so price that
     // default rather than the cheapest tier — otherwise an intent-less request
     // reserves 480p against a 720p render and commit_credits (refund-only) can
-    // never collect the delta. Providers without an entry keep the historical
-    // 480p fallback, so this cannot reprice anything already live.
+    // never collect the delta. Every member of the family declares one.
     // On Seedance 2.5 a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
-    const requested = explicitFourKOf(effectiveProvider, resolution) ?? resolution ?? PRICING_DEFAULT_RESOLUTION[effectiveProvider]
+    const requested = explicitFourKOf(effectiveProvider, resolution) ?? resolution ?? videoDefaultResolution(effectiveProvider)
     const want = requested === "4k" ? "4k" : requested === "1080p" ? "1080p" : requested === "720p" ? "720p" : "480p"
     // Unsupported (e.g. a stale 1080p on seedance-2-mini) clamps to the model's
     // top priced tier so the emitted composite is always seeded.
@@ -814,7 +813,7 @@ export function buildVideoCreditModelIdentifier(
     // on the cheapest row (commit_credits refunds a surplus but can never
     // collect a shortfall). Behaviour-neutral for every member without a
     // declared default.
-    const declaredDefault = PRICING_DEFAULT_RESOLUTION[effectiveProvider]
+    const declaredDefault = videoDefaultResolution(effectiveProvider)
     const fallback = declaredDefault && resTiers.includes(declaredDefault) ? declaredDefault : resTiers[0]!
     // Wan 3.0 renders through `normalizeWan3Resolution`, which is CASE-INSENSITIVE
     // ("1080P" — KIE's own OpenAPI enum spelling, and the natural value for an
@@ -905,8 +904,9 @@ export function geminiOmniEditCreditId(provider: string, clipSec: number, resolu
  * when the node names none (`uiResolutionFill` — what the run sends), then the
  * catalog normalizer `normalizeVideoRequestParams`, which also owns the Seedance
  * Draft rule (a draft is priced AND sent at 480p whatever resolution came with
- * it). Without that, a node with no resolution was quoted at the identifier's
- * own default band (720p on Seedance 2.5) while the run sent and reserved 480p.
+ * it). Without that, a node with no resolution is quoted at the identifier's
+ * own default band (720p on every Seedance 2 model) while its run sends and
+ * reserves 480p.
  *
  * `hasVideoRef` must come from the GRAPH (a wired reference-video edge, e.g.
  * `countRefModalityEdges(edges, id, "video") > 0`), never node data: nothing
@@ -1380,13 +1380,11 @@ export interface PricedVideoSelection {
  *     Replicate. Sending the band we priced makes the two agree by construction.
  *
  *     The fill is deliberately limited to providers with a DECLARED default.
- *     `buildVideoCreditModelIdentifier` also has un-declared fallbacks — the
- *     cheapest tier for a resolution-priced provider with no
- *     `PRICING_DEFAULT_RESOLUTION` row — and those are a HEDGE, not a verified
- *     provider default: seedance-2 / -fast / -mini pin `resolution: "720p"`
- *     KIE-side while the identifier prices 480p, so filling 480p would downgrade
- *     the render to match a price we already know is wrong. That mismatch is a
- *     pre-existing identifier bug and is fixed by seeding the row, not here.
+ *     `buildVideoCreditModelIdentifier` also has an un-declared fallback — the
+ *     first listed tier of a resolution-priced provider with no
+ *     `PRICING_DEFAULT_RESOLUTION` row — and that is a HEDGE, not a verified
+ *     provider default, so it is never filled in. A gap between it and what the
+ *     provider renders is fixed by declaring the row, not here.
  *
  *  2. **Duration.** Every provider whose price follows the clip length is
  *     charged at the length it RENDERS: its own default when the request named
@@ -1416,7 +1414,7 @@ export function pricedVideoSelection(opts: {
   // The band the request will be priced AND rendered at. An explicit value
   // always wins — this only ever fills an omission.
   const resolution = opts.resolution
-    ?? (ltx ? ltx.band : PRICING_DEFAULT_RESOLUTION[opts.provider])
+    ?? (ltx ? ltx.band : videoDefaultResolution(opts.provider))
 
   const requested = typeof opts.duration === "string" ? parseInt(opts.duration, 10) : opts.duration
   const asked = requested !== undefined && !Number.isNaN(requested)

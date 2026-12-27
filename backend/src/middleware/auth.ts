@@ -47,8 +47,9 @@ declare module "fastify" {
      *  guard against the free-credit video limits. Other routes fall back to
      *  their body's own `provider`/`duration`/`resolution`. `extend`: the run
      *  extends a video (Extend Video), refused as an extension whatever model
-     *  its provider names. */
-    freeVideoRequest?: { provider: string; duration?: number | string | null; resolution?: string | null; videoSize?: string | null; extend?: boolean; audioDriven?: boolean; referenceRun?: import("@nodaro/shared/models").VideoRunReferenceInputs }
+     *  its provider names. `resolutionFixed`: the route has no resolution
+     *  setting (an entity motion clip), so its refusal does not ask for one. */
+    freeVideoRequest?: { provider: string; duration?: number | string | null; resolution?: string | null; videoSize?: string | null; extend?: boolean; audioDriven?: boolean; resolutionFixed?: boolean; referenceRun?: import("@nodaro/shared/models").VideoRunReferenceInputs }
     /** RAW per-reference-video ffprobe durations (seconds), in request order,
      *  set by the video routes' `validateRefVideoDurationPreHandler` BEFORE
      *  creditGuard runs. A FAILED probe is carried as `NaN`, never dropped:
@@ -63,6 +64,15 @@ declare module "fastify" {
      *  `drivingAudioPreHandler` BEFORE creditGuard: the identifier, the
      *  reservation and the queued length all read it, never a length the body states. */
     drivingAudio?: import("../lib/driving-audio-measure.js").DrivingAudioMeasure & { readonly ok: true }
+    /** What Generate Video's voiced run leaves out of its request (an end frame
+     *  its model cannot take), set by the route's `voicedRunPreHandler` for the
+     *  answer's `warnings`; absent when nothing is left out. */
+    voicedRunWarnings?: readonly { readonly code: string; readonly message: string }[]
+    /** The voice add-on (BASE credits) in the price of a voiced Generate Video
+     *  run, set by the route's `computeCredits` as it prices the hold: the job
+     *  carries it, and it is what comes off when the clip is delivered without
+     *  its voice. Absent when no price was computed (credits off). */
+    voicedAudioAddonHeld?: number
     /** The validated Seedance draft a `seedance-2-5-hd` finalize names, set by
      *  `/v1/video-upscale`'s preHandler BEFORE creditGuard, so the credit id and
      *  the reserved amount are priced from the SOURCE job, never the body. */

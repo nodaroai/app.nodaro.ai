@@ -14,7 +14,7 @@
  * the migration is complete.
  */
 
-import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_EXTEND_PROVIDER, requestImageLimit } from "@nodaro/shared/models"
+import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_EXTEND_PROVIDER, requestImageLimit, videoDefaultResolution } from "@nodaro/shared/models"
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEEDREAM_5_5_DEFAULT_RESOLUTION, type Flux3KleinResolution, type KlingImage4Resolution, type Seedream55Resolution } from "@nodaro/shared/model-catalog"
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
@@ -1694,7 +1694,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1715,7 +1715,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-fast"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1737,7 +1737,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-mini"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1781,7 +1781,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     imageParam: "first_frame_url",
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1813,7 +1813,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     imageParam: "first_frame_url",
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5-flash"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2415,7 +2415,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 82,
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2432,7 +2432,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 66,
     cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-fast"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2449,7 +2449,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 41,
     cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-mini"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2472,7 +2472,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.63,  // a FLOOR, not 8 s: 2 s @720p with no reference video (63 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2492,7 +2492,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5-flash"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,

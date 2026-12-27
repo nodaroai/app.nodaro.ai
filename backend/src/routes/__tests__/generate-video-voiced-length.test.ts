@@ -161,6 +161,12 @@ describe("flag ON — the audio_driven add-on is by length on the model actually
     expect(videoQueue.add).not.toHaveBeenCalled()
   })
 
+  it("a request that names no model speaks on the default one: the guard holds the audio step the queue carries", async () => {
+    const { provider: _provider, duration: _duration, ...body } = voicedBody([ANNA, BOB], TEN_LINES)
+    expect(await computeCredits(body, {})).toBe(VIDEO_BASE + 200)
+    expect((await post(body)).voicedAudioAddon).toBe(200)
+  })
+
   it("native_speech (VEO) is unchanged: the flat voice-changer row", async () => {
     const body = { ...voicedBody([ANNA], [line("Anna", 400)]), provider: "veo3_lite" }
     expect(await computeCredits(body, {})).toBe(VIDEO_BASE + 40)

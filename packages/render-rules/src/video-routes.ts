@@ -14,7 +14,7 @@
  * drives every model listed here through its runner and fails one that never
  * reaches the route).
  */
-import { canonicalVideoProvider } from "@nodaro/shared/models"
+import { canonicalVideoProvider, videoDefaultResolution } from "@nodaro/shared/models"
 import { ROUTE_ONLY_VIDEO_ENTRIES } from "./route-only"
 import { routeOnlyVideoRouteOf } from "./route-only-video-routes"
 
@@ -129,7 +129,8 @@ export interface RouteRequestDefaults {
   readonly sound: boolean
 }
 
-const SEEDANCE_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 8, aspectRatio: "adaptive", sound: true }
+/** A Seedance model asks the resolution its price and its default-route request read too (`videoDefaultResolution`). */
+const seedanceAsks = (model: string): RouteRequestDefaults => ({ resolution: videoDefaultResolution(model), durationSec: 8, aspectRatio: "adaptive", sound: true })
 const WAN_3_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 5, aspectRatio: "adaptive", sound: true }
 /** HappyWan asks what Wan 3.0 asks (its runner is Wan 3.0's): 720p, 5 s, adaptive, sound on. */
 const HAPPYWAN_ASKS: RouteRequestDefaults = WAN_3_ASKS
@@ -148,11 +149,11 @@ const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>>
   // Seedance 2.0: its generations route; its Extend Video run
   // (`seedance-2-0-extend`, decided 2026-12-24) has no price head, so it runs
   // on the default provider whatever the routing says (`routeTakesExtend`).
-  "seedance-2": { priceHeads: { "seedance-2": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
-  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
-  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
-  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
-  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "seedance-2": { priceHeads: { "seedance-2": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: seedanceAsks("seedance-2") },
+  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: seedanceAsks("seedance-2-fast") },
+  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: seedanceAsks("seedance-2-mini") },
+  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: seedanceAsks("seedance-2-5") },
+  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: seedanceAsks("seedance-2-5-flash") },
   "magi-2": { priceHeads: { "magi-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: { sound: true } },
   // Wan 3.0 and Wan 3.0 Prime: generation runs only (no extend, add-on or
   // keyframe-model heads), so every other run of these two stays on the default

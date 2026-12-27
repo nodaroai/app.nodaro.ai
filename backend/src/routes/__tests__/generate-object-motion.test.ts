@@ -228,6 +228,24 @@ describe("POST /v1/generate-object-motion", () => {
     )
   })
 
+  it.each([
+    ["no length: the 8 s clip the model renders", {}, "seedance-2-mini:8s:720p"],
+    ["a length", { duration: 12 }, "seedance-2-mini:12s:720p"],
+  ])("a Seedance 2 Mini clip is reserved at the 720p it renders, and queued on the plain model (%s)", async (_case, extra, creditId) => {
+    setupSupabaseMock({ objectRow: { id: TEST_OBJECT_ID } })
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/generate-object-motion",
+      headers: { "x-user-id": TEST_USER_ID },
+      payload: basePayload({ provider: "seedance-2-mini", ...extra }),
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls[0][3]).toBe(creditId)
+    expect((vi.mocked(videoQueue.add).mock.calls[0][1] as Record<string, unknown>).provider).toBe("seedance-2-mini")
+  })
+
   it("returns 400 validation_error for a duration the chosen model does not allow", async () => {
     setupSupabaseMock({ objectRow: { id: TEST_OBJECT_ID } })
 

@@ -337,6 +337,20 @@ describe("POST /v1/generate-location-motion — Task 4 behavior", () => {
     expect(videoQueue.add).not.toHaveBeenCalled()
   })
 
+  it("a Seedance 2 clip is reserved at the 8 s, 720p clip it renders, and queued on the plain model", async () => {
+    setupSupabaseMock({ locationRow: { id: TEST_LOCATION_ID } })
+
+    await app.inject({
+      method: "POST",
+      url: "/v1/generate-location-motion",
+      headers: { "x-user-id": TEST_USER_ID },
+      payload: basePayload({ provider: "seedance-2" }),
+    })
+
+    expect(vi.mocked(reserveCreditsForJob).mock.calls[0][3]).toBe("seedance-2:8s:720p")
+    expect((vi.mocked(videoQueue.add).mock.calls[0][1] as Record<string, unknown>).provider).toBe("seedance-2")
+  })
+
   it("creditGuard reserves credits and usageLogId is forwarded into the queue payload", async () => {
     setupSupabaseMock({ locationRow: { id: TEST_LOCATION_ID } })
 

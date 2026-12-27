@@ -145,8 +145,8 @@ describe("the full table over the whole catalog", () => {
     expect(split).toBeGreaterThan(0)
   })
 
-  it("never states a Seedance 2.5 or 2.5 Flash request that names no setting below what the API charges it (720p, not the editor's 480p)", () => {
-    for (const id of ["seedance-2-5", "seedance-2-5-flash"]) {
+  it("never states a Seedance 2 or 2.5 request that names no setting below what the API charges it (720p, not the editor's 480p)", () => {
+    for (const id of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash"]) {
       const route = routeVideoId(id, "text-to-video")
       expect(route, id).toBe(`${id}:8s:720p`)
       const bare = requestsOf(MODEL_CATALOG[id]!, ctx).find((request) => request.priceId === id)

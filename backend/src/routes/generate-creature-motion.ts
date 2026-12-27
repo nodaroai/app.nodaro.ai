@@ -27,13 +27,11 @@ import {
 import {
   getDurationsForModel
 } from "@nodaro/shared/model-catalog"
-import {
-  buildVideoCreditModelIdentifier
-} from "@nodaro/shared/credits"
 import { buildObjectMotionPrompt } from "@nodaro/prompts/doctrine"
 import { sendInternalError } from "../lib/http-errors.js"
 import { jobRunModel } from "../lib/run-model.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
+import { entityMotionCreditId, entityMotionFreeVideoRequest } from "../lib/entity-motion-credit-id.js"
 /**
  * Body schema for `POST /v1/generate-creature-motion`.
  *
@@ -108,16 +106,15 @@ export async function generateCreatureMotionRoutes(app: FastifyInstance) {
         const b = req.body as Record<string, unknown>
         const provider = extractProvider(req.body, "kling-turbo")
         const duration = typeof b.duration === "number" ? b.duration : undefined
+        req.freeVideoRequest = entityMotionFreeVideoRequest(provider, duration)
         // Duration-aware pre-gate estimate — but only for a duration the model
         // actually supports, so an invalid value falls back to the bare
         // provider and yields a clean 400 from Zod rather than a 503 from an
         // unseeded composite price id.
-        if (duration === undefined || !getDurationsForModel(provider)?.includes(duration)) {
+        if (duration !== undefined && !getDurationsForModel(provider)?.includes(duration)) {
           return provider
         }
-        return buildVideoCreditModelIdentifier(
-          provider, duration, undefined, "image-to-video",
-        )
+        return entityMotionCreditId(provider, duration)
       }, { runModel: jobRunModel("generate-creature-motion") }),
     },
     async (req, reply) => {
@@ -171,16 +168,10 @@ export async function generateCreatureMotionRoutes(app: FastifyInstance) {
       }
 
       const provider = parsed.data.provider
-      // Credit identifier: duration-aware composite ONLY when a duration is set
-      // (so longer clips on duration-priced models — kling, kling-3.0, wan-i2v,
-      // seedance, … — reserve the correct amount). Omitted → bare provider =
-      // exact current behavior. The worker always receives the BARE provider.
-      const creditModelIdentifier =
-        parsed.data.duration === undefined
-          ? provider
-          : buildVideoCreditModelIdentifier(
-              provider, parsed.data.duration, undefined, "image-to-video",
-            )
+      // Credit identifier: the clip's length and the resolution it renders
+      // (entityMotionCreditId, the pre-gate's own rule). The worker always
+      // receives the BARE provider.
+      const creditModelIdentifier = entityMotionCreditId(provider, parsed.data.duration)
 
       const builtPrompt = buildObjectMotionPrompt({
         name: parsed.data.name,

@@ -14,7 +14,7 @@ import {
   freeVideoModelLock,
   type FreeVideoLimits,
   type FreeVideoLock,
-  type FreeVideoRequest,
+  type FreeVideoRequest as SharedFreeVideoRequest,
 } from "@nodaro/render-rules"
 
 export {
@@ -26,23 +26,32 @@ export {
   resolutionHeight,
   type FreeVideoLimits,
   type FreeVideoLock,
-  type FreeVideoRequest,
 } from "@nodaro/render-rules"
+
+/** A run's video parameters as the server judges them: the shared rule's, and what only the lane that runs it knows. */
+export interface FreeVideoRequest extends SharedFreeVideoRequest {
+  /**
+   * The caller has no resolution setting for this run (an entity motion clip,
+   * a film's shot): a refusal on its resolution names the limit and does not
+   * ask them to set one.
+   */
+  resolutionFixed?: boolean
+}
 
 export interface FreeVideoRefusal {
   readonly reason: "free_video"
   readonly error: string
 }
 
-/** The English refusal for a lock. */
-export function freeVideoLockMessage(lock: FreeVideoLock): string {
-  return freeVideoLimitMessage(lock)
+/** The English refusal for a lock, on the run it was asked of. */
+export function freeVideoLockMessage(lock: FreeVideoLock, run?: Pick<FreeVideoRequest, "resolutionFixed">): string {
+  return freeVideoLimitMessage(lock, run)
 }
 
 /** Why this request cannot run on free credits, or null when it can (or is not video at all). */
 export function freeVideoRefusal(req: FreeVideoRequest, limits: FreeVideoLimits): FreeVideoRefusal | null {
   const lock = freeVideoLock(req, limits)
-  return lock ? { reason: "free_video", error: freeVideoLockMessage(lock) } : null
+  return lock ? { reason: "free_video", error: freeVideoLockMessage(lock, req) } : null
 }
 
 /**

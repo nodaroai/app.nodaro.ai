@@ -227,7 +227,9 @@ async function assertModelAdmitted(
   creditOverride: number | undefined,
 ): Promise<void> {
   const base = modelIdentifier.split(":")[0] || modelIdentifier
-  const video = freeVideoRequestForJob(jobName, modelIdentifier, inputData)
+  const judged = freeVideoRequestForJob(jobName, modelIdentifier, inputData)
+  // No film step offers a resolution, so a refusal on one does not ask for it.
+  const video = judged && { ...judged, resolutionFixed: true }
   for (const id of new Set([base, modelIdentifier])) {
     if (isModelSwitchedOff(id)) throw new Error("This model is currently disabled")
     if (isModelDenied(id)) throw new Error(deniedModelRejectionMessage([base]))
