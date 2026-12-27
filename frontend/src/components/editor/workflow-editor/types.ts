@@ -583,9 +583,9 @@ function estimateEditVideoProCredits(data: EditVideoProNodeData, priceOf: PriceO
  * has no price of the whole run from the server. Undefined for any other node.
  */
 export function countVideoPro(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, edges: ReadonlyArray<WorkflowEdge>, priceOf: PriceOf): number | undefined {
-  if (node.type === "edit-video-pro") return estimateEditVideoProCredits(node.data as EditVideoProNodeData, priceOf)
+  if (node.type === "edit-video-pro") return estimateEditVideoProCredits(node.data, priceOf)
   if (node.type !== "generate-video-pro") return undefined
-  return countGenerateVideoPro(withWiredSettings(node, nodes, edges).data as GenerateVideoProNodeData, priceOf)
+  return countGenerateVideoPro(withWiredSettings(node, nodes, edges).data, priceOf)
 }
 
 /**

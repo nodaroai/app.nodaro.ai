@@ -20,7 +20,7 @@
  */
 import { usecaseMulticamOffered } from "@/lib/use-case-multicam-viewer"
 import { usecaseFramesWithheld } from "@/lib/use-case-frames-viewer"
-import type { GenerateVideoProNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { componentStoredEstimate, llmNodePriceIds, meteredModeProbeId, scrapeAnalysisPriceIds, scrapeAnalysisRunCredits } from "@/lib/llm-price-ids"
 import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/use-model-credit-cost"
@@ -365,7 +365,7 @@ export function estimateWholeRun(
 function wholeRunQuoteKeyOf(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): string | undefined {
   if (node.type !== "generate-video-pro") return seedanceRefQuoteKeyFor(node, allNodes, edges, rerunIds)
   const hasOpeningVideo = edges.some((e) => e.target === node.id && e.targetHandle === "videoReferences")
-  return videoProQuoteKey(withWiredSettings(node, allNodes, edges).data as GenerateVideoProNodeData, hasOpeningVideo, !runsInBrowser(rerunIds))
+  return videoProQuoteKey(withWiredSettings(node, allNodes, edges).data, hasOpeningVideo, !runsInBrowser(rerunIds))
 }
 
 /** A Pro video's run counted from its price rows (`countVideoPro`), and the rows among them that have no price here. */
