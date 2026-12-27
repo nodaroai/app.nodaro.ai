@@ -103,7 +103,7 @@ vi.mock("../client.js", async (importOriginal) => ({
   },
 }))
 
-import { LIP_SYNC_AUDIO_RATES } from "@nodaro/shared/credits"
+import { LIP_SYNC_AUDIO_RATES, infinitalkCreditId } from "@nodaro/shared/credits"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { LIP_SYNC_INPUT_RULES, audioReadStoppedMessage, lipSyncAudioPricingOf } from "../../../lib/lip-sync-inputs.js"
 import { AudioReadStoppedError } from "../../video/decoded-audio-length.js"
@@ -232,6 +232,26 @@ describe("LongCat prepared audio", () => {
     state.measures = [10.041]
     await expect(new KieVideoProvider().lipSync(FACE, URL_, undefined, "longcat-avatar-1-6", "480p", 10.031, undefined, { billedSeconds: 10.04 })).rejects.toThrow(/changed/)
     expect(state.kieInputs).toEqual([])
+  })
+})
+
+describe("InfiniTalk — sent and costed at the resolution its price row is read by", () => {
+  const VOICE = "https://cdn.test/scratch/lip-sync-prepared.mp3"
+  const run = (resolution?: string, seconds?: number) =>
+    new KieVideoProvider().lipSync(FACE, VOICE, "hi", "infinitalk", resolution, seconds, undefined, { audioPrepared: true })
+
+  it.each([["480p", "480p", 0.225], ["720p", "720p", 0.9], [undefined, "720p", 0.9], ["1080p", "720p", 0.9]] as const)(
+    "%s runs at %s, listed at the longest audio it takes when the length is unknown", async (asked, sent, cost) => {
+      const out = await run(asked)
+      expect(state.kieInputs).toEqual([{ image_url: FACE, audio_url: VOICE, prompt: "hi", resolution: sent }])
+      expect(infinitalkCreditId(asked)).toBe(`infinitalk:${sent}`)
+      expect(out.cost).toBeCloseTo(cost, 6)
+    },
+  )
+
+  it("a known length is listed by the second, 15 s at most", async () => {
+    expect((await run("720p", 10)).cost).toBeCloseTo(0.6, 6)
+    expect((await run("480p", 40)).cost).toBeCloseTo(0.225, 6)
   })
 })
 

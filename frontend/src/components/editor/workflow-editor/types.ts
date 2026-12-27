@@ -75,7 +75,7 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   "suno-convert-wav": 10,
   "suno-upload-extend": 30,
   "lip-sync": 130,
-  "speech-to-video": 30,
+  "speech-to-video": 150,
   "motion-transfer": 150,
   "video-upscale": 150,
   // Topaz video upscale: the RATE of one Topaz unit (decided 2026-10-25);

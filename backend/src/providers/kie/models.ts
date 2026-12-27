@@ -2025,8 +2025,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai (gemini-omni-video)
   "gemini-omni-video": {
     model: "gemini-omni-video",
-    credits: 90,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.45,                // USD display fallback only — real cost via STATIC composites
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
   },
 
@@ -2320,7 +2320,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
   },
 
-  // Gemini Omni Flash 1.1 — the faster/cheaper Omni tier. Same multimodal
+  // Gemini Omni Flash 1.1 — the faster Omni tier. Same multimodal
   // request shape as gemini-omni-video (runGeminiOmni builds `image_urls` +
   // `video_list` itself, so no imageParam), but note the KIE id carries the
   // `google/` prefix where the pro sibling's is the bare `gemini-omni-video`.
@@ -2577,8 +2577,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Gemini Omni Video T2V — multimodal text-to-video via standard market endpoint.
   "gemini-omni-video": {
     model: "gemini-omni-video",
-    credits: 90,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.45,                // USD display fallback only — real cost via STATIC composites
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
   },
 
@@ -2979,11 +2979,11 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
     extraParams: {},
   },
 
-  // Infinitalk (up to 15 sec audio, 3–/sec by resolution)
+  // Infinitalk (up to 15 sec audio, 3–12 cr/sec by resolution)
   "infinitalk": {
     model: "infinitalk/from-audio",
-    credits: 168,
-    cost: 0.84,  // 12 cr/sec * ~14s = (720p max)
+    credits: 180,
+    cost: 0.9,  // 12 cr/sec * 15s (720p max)
     imageParam: "image_url",
     extraParams: { resolution: "720p" },
   },
@@ -3199,9 +3199,8 @@ export const KIE_SPEECH_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan-s2v": {
     model: "wan/2-2-a14b-speech-to-video-turbo",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 12,
-    cost: 0.06,  // (480p default)
-    // NOTE: 580p, 720p
+    credits: 60,
+    cost: 0.3,  // the default run: 12 cr/sec * 5s at 480p (580p 18, 720p 24 cr/sec)
     imageParam: "image_url",
     extraParams: { resolution: "480p" },
   },

@@ -6,6 +6,8 @@ import {
   billsReferenceVideoInputPart,
   refVideoRunRendersRequestedLength,
   refVideoMinBilledSec,
+  geminiOmniBillsSourceClip,
+  geminiOmniEditSec,
   isGeminiOmniPerSecondProvider,
   isKling4Provider,
   normalizeKling4Resolution,
@@ -15,7 +17,7 @@ import {
   pricedOutputDurationSec,
   supportsAutoVideoDuration,
 } from "@nodaro/shared/models"
-import { buildVideoCreditModelIdentifier, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
 import { CONTAINER_OVERHANG_SEC } from "@nodaro/shared/video"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
@@ -144,6 +146,16 @@ export function seedance2RefVideoBaseCredits(args: {
     return row
   }
 
+  // A Gemini Omni Video edit is one row of its own: the clip's seconds at the
+  // resolution the run renders. The hold hands whole seconds; a delivered clip
+  // reads a hair over the length it is.
+  if (geminiOmniBillsSourceClip(provider)) {
+    const rowId = geminiOmniEditCreditId(provider, Math.ceil(outputDurationSec - CONTAINER_OVERHANG_SEC), resolution)
+    const row = (args.rowBase ?? staticRowBase)(rowId)
+    if (row === undefined) throw new PriceNotConfiguredError(rowId)
+    return row
+  }
+
   // HappyWan / Prime price their clips as a part of their own: the output's
   // own row plus the input head's row of the clips' seconds (rounded up, at
   // most the 45 s clip total), both at the resolution the run renders. Output
@@ -221,8 +233,9 @@ export function seedance2RefVideoBaseCredits(args: {
  *    input is shorter than the output, the input is counted as the output
  *    duration" (kie.ai/kling-4-0 billing: a 10s output with a 5s input bills
  *    20s, with a 15s input 25s).
- *  - per-second Gemini Omni: the output alone, which follows the source clip
- *    (kie.ai/gemini-omni-1-2-flash: "billed for the length of the input video").
+ *  - Gemini Omni Video and the per-second Gemini Omni SKUs: the output alone,
+ *    which follows the source clip (kie.ai/gemini-omni and
+ *    kie.ai/gemini-omni-1-2-flash: "billed for the length of the input video").
  *  - Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}): output +
  *    input, rounded UP to a whole second (a 5 s output with a 3.2 s clip bills
  *    9 s), never more than the provider's input + output cap
@@ -235,7 +248,7 @@ export function seedance2RefVideoBaseCredits(args: {
  *    own ({@link seedance2RefVideoBaseCredits}), not one row of this sum.
  */
 export function billedRefVideoSeconds(provider: string, outputDurationSec: number, inputVideoDurationSec: number): number {
-  if (isGeminiOmniPerSecondProvider(provider)) return outputDurationSec
+  if (geminiOmniBillsSourceClip(provider)) return outputDurationSec
   if (billsReferenceVideoInputPart(provider)) return outputDurationSec + refVideoInputPartBilledSec(provider, inputVideoDurationSec)
   if (billsReferenceVideoOnOutputLadder(provider)) return refVideoLadderBilledSec(provider, outputDurationSec, inputVideoDurationSec)
   return VIDEO_REF_RATE_PROVIDERS.has(provider)
@@ -317,11 +330,12 @@ export function seedance2RefVideoHeldOutputSec(args: {
   durationsSec: readonly unknown[]
 }): number {
   const { provider, outputDurationSec, requestedDuration, referenceTaskType, durationsSec } = args
-  // A per-second Gemini Omni edit renders its source clip, rounded up to a whole
-  // second so a clip a hair over a rung still holds the rung above it.
-  if (isGeminiOmniPerSecondProvider(provider)) {
+  // A Gemini Omni edit priced on its source clip renders that clip, rounded up to a
+  // whole second so a clip a hair over a rung still holds the rung above it
+  // (Gemini Omni Video: within the widest window it edits).
+  if (geminiOmniBillsSourceClip(provider)) {
     const clipSec = billedInputSeconds(provider, durationsSec).perClip[0] ?? refVideoWorstCaseSecFor(provider)
-    return Math.ceil(clipSec - 0.05)
+    return isGeminiOmniPerSecondProvider(provider) ? Math.ceil(clipSec - 0.05) : geminiOmniEditSec(provider, clipSec)
   }
   if (!outputFollowsReferenceClip(provider, referenceTaskType)) return outputDurationSec
   const autoEdit = autoEditHeldOutputSec(provider, requestedDuration, referenceTaskType, durationsSec)
@@ -420,7 +434,7 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
   /** The run's declared reference task type, resolved (`undefined`: none). Required for the same reason. */
   referenceTaskType: unknown
   durationsSec: readonly number[]
-  /** The node's trim of its source clip (per-second Gemini Omni: it decides what is billed). */
+  /** The node's trim of its source clip (Gemini Omni Video and Flash 1.2: it decides what is billed). */
   videoTrim?: VideoSourceTrim
   /** Where a ladder-priced model's rows are read ({@link seedance2RefVideoBaseCredits}). */
   rowBase?: RefVideoRowBase
@@ -470,8 +484,9 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   const { provider, resolution, outputDurationSec, autoDuration, durationsSec } = args
   if (durationsSec.length === 0 || !durationsSec.every(isUsableDuration)) return undefined
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
-  const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
-  const clipSec = perClip[0]!
+  const followsClip = geminiOmniBillsSourceClip(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
+  // A Gemini Omni Video edit is charged the whole seconds it holds.
+  const clipSec = geminiOmniBillsSourceClip(provider) && !isGeminiOmniPerSecondProvider(provider) ? geminiOmniEditSec(provider, perClip[0]!) : perClip[0]!
   // An edit billed on its source clip is charged that clip's seconds whatever
   // it renders: its expected charge is its hold. HappyWan / Prime are charged
   // the delivered clip's whole seconds, so a result as long as its source is
@@ -763,13 +778,13 @@ function chargedWithinWorstCaseHold(args: Seedance2RefVideoActualArgs, delivered
  * the reservation's own ({@link worstCaseHeldOutputSec}), and a delivery past
  * it by more than a container's overhang costs more than was reserved, a
  * shortfall `commit_credits` cannot collect. Log only: the charge stays what
- * was measured, exactly as without the alert. A per-second Gemini Omni edit is
- * left out (its hold reads the node's trim, which the settlement does not
- * carry).
+ * was measured, exactly as without the alert. A Gemini Omni edit priced on its
+ * source clip is left out (its hold reads the node's trim, which the settlement
+ * does not carry).
  */
 function alertOverrunPastHold(args: Seedance2RefVideoActualArgs, deliveredSec: number, durationsSec: readonly unknown[]): void {
   const { provider } = args
-  if (!outputFollowsReferenceClip(provider, args.referenceTaskType) || isGeminiOmniPerSecondProvider(provider)) return
+  if (!outputFollowsReferenceClip(provider, args.referenceTaskType) || geminiOmniBillsSourceClip(provider)) return
   const heldSec = worstCaseHeldOutputSec(args, durationsSec)
   if (deliveredSec <= heldSec + CONTAINER_OVERHANG_SEC) return
   console.error(

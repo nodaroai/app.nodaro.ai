@@ -566,7 +566,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(30)
+      expect(result.required).toBe(150)
     })
 
     it("falls back to static cost for speech-to-video:580p (base)", async () => {
@@ -574,7 +574,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video:580p")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(50)
+      expect(result.required).toBe(230)
     })
 
     it("falls back to static cost for speech-to-video:720p (base)", async () => {
@@ -582,7 +582,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video:720p")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(60)
+      expect(result.required).toBe(300)
     })
 
     it("uses subscription_tier when tier is missing", async () => {

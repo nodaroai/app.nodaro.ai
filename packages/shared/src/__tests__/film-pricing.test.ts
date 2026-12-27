@@ -1,25 +1,56 @@
 import { describe, it, expect } from "vitest"
 import {
+  DEFAULT_VIDEO_CLIP_COST,
   estimateFilmCredits,
   FILM_BASE_CREDITS,
+  FILM_KEYFRAME_CREDIT_ID,
+  filmClipCost,
+  KEYFRAME_CREDITS_PER_SHOT,
   VIDEO_CLIP_CREDITS,
+  VIDEO_CRITIC_CREDITS_PER_SHOT,
 } from "../film-pricing.js"
+import { MODEL_CATALOG } from "../model-catalog.js"
+
+/** A credit id's listed price, straight from its model's catalog rows. */
+const listed = (model: string, creditId: string) =>
+  MODEL_CATALOG[model]?.pricing.find((row) => row.identifier === creditId)?.credits
+/** One shot on a model: its clip, a keyframe and a critic pass. */
+const perShot = (model: string) => VIDEO_CLIP_CREDITS[model]!.credits + KEYFRAME_CREDITS_PER_SHOT + VIDEO_CRITIC_CREDITS_PER_SHOT
+
+describe("the clip and keyframe prices", () => {
+  it.each(Object.entries(VIDEO_CLIP_CREDITS))("%s: read from the model's own price row", (model, clip) => {
+    expect(listed(model, clip.creditId), `${clip.creditId} has no price row`).toBeGreaterThan(0)
+    expect(clip.credits).toBe(listed(model, clip.creditId))
+    expect(clip.clipSeconds).toBeGreaterThan(0)
+  })
+
+  it.each(Object.entries(VIDEO_CLIP_CREDITS))("%s: the row is the model's own, at the clip's length where the row names one", (model, clip) => {
+    expect(clip.creditId === model || clip.creditId.startsWith(`${model}:`), clip.creditId).toBe(true)
+    const named = /:(\d+)s\b/.exec(clip.creditId)?.[1]
+    if (named !== undefined) expect(Number(named)).toBe(clip.clipSeconds)
+  })
+
+  it("the keyframe is the general image model's own price", () => {
+    expect(KEYFRAME_CREDITS_PER_SHOT).toBeGreaterThan(0)
+    expect(KEYFRAME_CREDITS_PER_SHOT).toBe(listed(FILM_KEYFRAME_CREDIT_ID, FILM_KEYFRAME_CREDIT_ID))
+  })
+})
 
 describe("estimateFilmCredits", () => {
   it("includes the fixed base for the shortest film", () => {
     const est = estimateFilmCredits(5, "kling-turbo")
-    // 5s / 5s clip = 1 shot; perShot = 16 + 2 + 2 = 20; base 45 → 65.
+    // 5s / 5s clip = 1 shot.
     expect(est.baseCredits).toBe(FILM_BASE_CREDITS)
     expect(est.shotCount).toBe(1)
-    expect(est.totalCredits).toBe(65)
+    expect(est.totalCredits).toBe(FILM_BASE_CREDITS + perShot("kling-turbo"))
     expect(est.modelKnown).toBe(true)
   })
 
   it("scales shot count with duration / clipSeconds", () => {
-    // 60s / 5s = 12 shots; perShot 20 → 240 + 45 = 285.
+    // 60s / 5s = 12 shots.
     const est = estimateFilmCredits(60, "kling-turbo")
     expect(est.shotCount).toBe(12)
-    expect(est.totalCredits).toBe(285)
+    expect(est.totalCredits).toBe(FILM_BASE_CREDITS + 12 * perShot("kling-turbo"))
   })
 
   it("is model-driven — premium models cost far more per second", () => {
@@ -35,37 +66,32 @@ describe("estimateFilmCredits", () => {
     expect(estimateFilmCredits(60, "veo3")).toEqual(lite)
   })
 
-  it("seedance-2 (8s clips, ref) — 30s film", () => {
-    // 30 / 8 = ceil 4 shots; perShot = 50 + 2 + 2 = 54; 4*54 = 216 + 45 = 261.
-    const est = estimateFilmCredits(30, "seedance-2")
-    expect(est.shotCount).toBe(4)
-    expect(est.totalCredits).toBe(261)
-  })
-
-  it("long film (30 min) on a quality model is thousands of credits", () => {
-    const est = estimateFilmCredits(1800, "seedance-2")
-    // 1800 / 8 = 225 shots × 54 = 12150 + 45 = 12195.
-    expect(est.shotCount).toBe(225)
-    expect(est.totalCredits).toBe(12195)
+  it("seedance-2 (8s clips): 30 s is 4 shots, 30 min 225", () => {
+    const short = estimateFilmCredits(30, "seedance-2")
+    expect(short.shotCount).toBe(4)
+    expect(short.totalCredits).toBe(FILM_BASE_CREDITS + 4 * perShot("seedance-2"))
+    const long = estimateFilmCredits(1800, "seedance-2")
+    expect(long.shotCount).toBe(225)
+    expect(long.totalCredits).toBe(FILM_BASE_CREDITS + 225 * perShot("seedance-2"))
   })
 
   it("falls back to the default rate when no model is pinned (Auto)", () => {
     const auto = estimateFilmCredits(60)
-    const turbo = estimateFilmCredits(60, "kling-turbo")
     expect(auto.modelKnown).toBe(false)
-    expect(auto.totalCredits).toBe(turbo.totalCredits) // default = kling-turbo
+    expect(auto.totalCredits).toBe(estimateFilmCredits(60, "kling-turbo").totalCredits)
+    for (const unknown of ["no-such-model", "toString"]) {
+      expect(filmClipCost(unknown)).toEqual({ clip: DEFAULT_VIDEO_CLIP_COST, known: false })
+    }
+  })
+
+  it("prices an id at what the caller knows it is charged, and at its listed price where the caller does not", () => {
+    const clip = VIDEO_CLIP_CREDITS["kling-turbo"]!
+    const est = estimateFilmCredits(10, "kling-turbo", (id) => (id === clip.creditId ? 1000 : undefined))
+    expect(est.variableCredits).toBe(2 * (1000 + KEYFRAME_CREDITS_PER_SHOT + VIDEO_CRITIC_CREDITS_PER_SHOT))
   })
 
   it("reports a credits-per-second figure", () => {
     const est = estimateFilmCredits(60, "kling-turbo")
-    expect(est.creditsPerSecond).toBeGreaterThan(0)
-    expect(est.creditsPerSecond).toBeCloseTo(285 / 60, 1)
-  })
-
-  it("every pinnable model in the table has positive cost + clip length", () => {
-    for (const [model, c] of Object.entries(VIDEO_CLIP_CREDITS)) {
-      expect(c.credits, `${model} credits`).toBeGreaterThan(0)
-      expect(c.clipSeconds, `${model} clipSeconds`).toBeGreaterThan(0)
-    }
+    expect(est.creditsPerSecond).toBeCloseTo(est.totalCredits / 60, 1)
   })
 })

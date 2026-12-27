@@ -153,6 +153,8 @@ import {
   sunoMashupCreditId,
   sunoMaxCreditId,
   sunoMaxProblem,
+  infinitalkCreditId,
+  speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
   TELEGRAM_ACCOUNT_SEND_NODE_TYPE,
@@ -5770,12 +5772,11 @@ function buildPayloadOf(
       // ~14 s of Kling AI Avatar whatever the audio's length). The node's
       // length rides the payload as before, read for no price: the stamp
       // replaces it with the measured one for a bucketed model.
-      const lipSyncResolution = (data.resolution as string | undefined) ?? "720p"
       // The Seedance 2 family: its plain 8-second row at the resolution the run
       // sends (decided 2026-11-16; `seedanceLipSyncCreditId`, the route's own).
       // MiniMax Hailuo 3 holds `minimax-h3:8s`, the route's row (decided 2026-11-16).
       const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution)
-        ?? (provider === "infinitalk" ? `infinitalk:${lipSyncResolution}` : provider)
+        ?? (provider === "infinitalk" ? infinitalkCreditId(data.resolution) : provider)
       return {
         jobName: "lip-sync",
         queueName: "video-generation",
@@ -5821,16 +5822,12 @@ function buildPayloadOf(
     }
 
     case "speech-to-video": {
-      const s2vResolution = (data.resolution as string) ?? "480p"
-      const s2vModelId = s2vResolution === "720p"
-        ? "speech-to-video:720p"
-        : s2vResolution === "580p"
-          ? "speech-to-video:580p"
-          : "speech-to-video"
+      // What the run sends and its price, by the route's own rule.
+      const s2v = speechToVideoRun({ resolution: data.resolution, numFrames: data.numFrames, fps: data.fps })
       return {
         jobName: "speech-to-video",
         queueName: "video-generation",
-        modelIdentifier: s2vModelId,
+        modelIdentifier: s2v.creditId,
         payload: {
           jobId,
           imageUrl: resolvedInputs.imageUrl || data.imageUrl,
@@ -5847,11 +5844,11 @@ function buildPayloadOf(
             if (identityClause) p = p ? `${p} ${identityClause}` : identityClause
             return p
           })(),
-          resolution: s2vResolution,
+          resolution: s2v.resolution,
           negativePrompt: data.negativePrompt,
           seed: data.seed,
-          numFrames: data.numFrames,
-          fps: data.fps,
+          numFrames: s2v.numFrames,
+          fps: s2v.fps,
           inferenceSteps: data.inferenceSteps,
           guidanceScale: data.guidanceScale,
           shift: data.shift,

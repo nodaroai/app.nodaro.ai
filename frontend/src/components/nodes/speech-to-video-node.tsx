@@ -16,6 +16,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { speechToVideoRun } from "@nodaro/shared/credits"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
 import { videoNodeSizing } from "./video-node-defaults"
 import { CachedImage } from "@/components/ui/cached-image"
@@ -129,10 +130,8 @@ function SpeechToVideoNodeComponent({ id, data, selected }: NodeProps) {
     updateNodeData(id, { videoPlayState: state.playState, pausedAtTime: state.currentTime })
   }, [id, updateNodeData])
 
-  const resolution = nodeData.resolution ?? "480p"
-  const creditModelId = resolution === "720p" ? "speech-to-video:720p" : resolution === "580p" ? "speech-to-video:580p" : "speech-to-video"
-  const defaultCost = resolution === "720p" ? 8 : resolution === "580p" ? 6 : 4
-  const credits = useModelCredits(creditModelId, defaultCost)
+  // The row of the clip the run makes, the Run button's rule (`getModelIdentifier`).
+  const credits = useModelCredits(speechToVideoRun(nodeData).creditId, 150)
 
   // Reads live arrays from getState(); memoized on the connected-source
   // fingerprint so it only recomputes when an incoming connection or upstream

@@ -1,16 +1,15 @@
 /**
  * Film cost ESTIMATION for the studio preview.
  *
- * This is display guidance only — it produces an approximate "this film will
- * cost ≈ N credits" number so the user can see cost before committing to a
- * length + model. The ACTUAL charge is still computed at generation time from
- * `STATIC_CREDIT_COSTS` / the `model_pricing` table per job; this module never
- * bills.
+ * Display guidance only: an approximate "this film will cost ≈ N credits", so
+ * the user can see cost before committing to a length + model. The ACTUAL
+ * charge is computed per job at generation time; this module never bills.
  *
- * Numbers are grounded in the KIE-calibrated per-clip credit costs in
- * `backend/src/ee/billing/credits.ts` (each entry there is annotated with its
- * KIE-credit + USD source). A backend test cross-checks `VIDEO_CLIP_CREDITS`
- * against that source so the estimate can't silently drift from reality.
+ * Every price is READ from the model's own `MODEL_CATALOG` row, under the id a
+ * film's shot reserves (`buildVideoCreditModelIdentifier` with no resolution
+ * named, as `pipelineAnimateShot` calls it), so a reprice or a new id shape
+ * reaches the estimate by itself. The fixed parts are held to the pipeline's
+ * own reservation by backend/src/ee/pipelines/__tests__/film-estimate-parity.test.ts.
  *
  * Cost structure of a Story→Video film:
  *   total = BASE  (duration-independent planning + assembly)
@@ -19,52 +18,66 @@
  * and shotCount ≈ ceil(duration / clipSeconds) for the chosen model.
  */
 
+import { buildVideoCreditModelIdentifier } from "./credit-identifiers.js"
+import { IMAGE_MODEL_ROLE_DEFAULTS } from "./image-model-roles.js"
+import { MODEL_CATALOG } from "./model-catalog.js"
 import { canonicalVideoProvider } from "./model-constants.js"
+import { VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT } from "./pipeline-defaults.js"
 
 /**
- * Duration-independent overhead, in credits:
- *   script/showrunner LLM chain ~30 · music timeline 4 · editor LLM 3 ·
- *   final merge 3 · storyboard-cohesion critic 5  ≈ 45.
- * Mirrors the fixed line items in `estimateUpfrontCredits`
+ * Duration-independent overhead, in credits: the script/showrunner LLM chain,
+ * the music timeline, the editor, the final merge and the storyboard check.
+ * The fixed line items of `estimateUpfrontCredits`
  * (backend/src/ee/pipelines/credits.ts).
  */
-export const FILM_BASE_CREDITS = 45
+export const FILM_BASE_CREDITS = 450
 
-/** Per-shot keyframe image (nano-banana class) — see STATIC_CREDIT_COSTS. */
-export const KEYFRAME_CREDITS_PER_SHOT = 2
-/** Per-shot Video Critic pass (first_last frame mode) — see credits.ts. */
-export const VIDEO_CRITIC_CREDITS_PER_SHOT = 2
+/** The listed price of a catalog id, 0 when the catalog lists none (the tests fail on it). */
+function catalogCredits(model: string, creditId: string): number {
+  return MODEL_CATALOG[model]?.pricing.find((row) => row.identifier === creditId)?.credits ?? 0
+}
+
+/** The credit id of a shot's keyframe: the platform's general image model, as an unpinned film draws it. */
+export const FILM_KEYFRAME_CREDIT_ID: string = IMAGE_MODEL_ROLE_DEFAULTS.general
+
+/** Per-shot keyframe image. */
+export const KEYFRAME_CREDITS_PER_SHOT: number = catalogCredits(FILM_KEYFRAME_CREDIT_ID, FILM_KEYFRAME_CREDIT_ID)
+/** Per-shot Video Critic pass, in its default first_last frame mode. */
+export const VIDEO_CRITIC_CREDITS_PER_SHOT: number = VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT.first_last
 
 export interface VideoClipCost {
-  /** Representative per-clip credit cost at the studio's default config
-   *  (720p; for the Seedance 2 family this is the ref-image variant the
-   *  studio uses for identity). Sourced from STATIC_CREDIT_COSTS. */
+  /** The clip's listed price at the model's default settings. */
   readonly credits: number
   /** Representative clip length in seconds for shot-count estimation. */
   readonly clipSeconds: number
+  /** The id that price is listed under. */
+  readonly creditId: string
 }
 
-/**
- * Representative per-clip credit cost for each user-pinnable video model.
- * Values are the KIE-calibrated credits from STATIC_CREDIT_COSTS at the
- * studio's typical settings (720p; Seedance 2 = 8s 720p +ref). Keep in sync
- * with that table — the backend cross-check test guards drift.
- */
-export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
-  "kling-turbo": { credits: 16, clipSeconds: 5 }, // kling-turbo:5s
-  "kling": { credits: 16, clipSeconds: 5 }, // kling:5s
-  "kling-3.0": { credits: 29, clipSeconds: 5 }, // kling-3.0:5s:720p:audio
-  "seedance-2": { credits: 50, clipSeconds: 8 }, // seedance-2:8s:720p-ref
-  "seedance-2-fast": { credits: 40, clipSeconds: 8 }, // seedance-2-fast:8s:720p-ref
-  "seedance-2-mini": { credits: 25, clipSeconds: 8 }, // seedance-2-mini:8s:720p-ref
-  "seedance-2-5": { credits: 76, clipSeconds: 8 }, // seedance-2-5:8s:720p-ref
-  "veo3_lite": { credits: 10, clipSeconds: 6 }, // veo3_lite @ 720p
-  "minimax": { credits: 15, clipSeconds: 6 }, // fixed ~6s
-  "hailuo-standard": { credits: 8, clipSeconds: 6 }, // hailuo-standard:6s
-  "wan-turbo": { credits: 13, clipSeconds: 5 }, // 5s 480p
-  "bytedance-lite": { credits: 6, clipSeconds: 5 }, // bytedance-lite:5s:720p
-  "bytedance-pro": { credits: 13, clipSeconds: 5 }, // bytedance-pro:5s:720p
+/** The clip length each user-pinnable video model is estimated at. */
+const FILM_CLIP_SECONDS: Readonly<Record<string, number>> = {
+  "kling-turbo": 5,
+  "kling": 5,
+  "kling-3.0": 5,
+  "seedance-2": 8,
+  "seedance-2-fast": 8,
+  "seedance-2-mini": 8,
+  "seedance-2-5": 8,
+  "veo3_lite": 6,
+  "minimax": 6,
+  "hailuo-standard": 6,
+  "wan-turbo": 5,
+  "bytedance-lite": 5,
+  "bytedance-pro": 5,
 }
+
+/** The credit cost of one clip on each user-pinnable video model, read from its catalog row. */
+export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = Object.fromEntries(
+  Object.entries(FILM_CLIP_SECONDS).map(([model, clipSeconds]) => {
+    const creditId = buildVideoCreditModelIdentifier(model, clipSeconds, undefined, "image-to-video")
+    return [model, { credits: catalogCredits(model, creditId), clipSeconds, creditId }]
+  }),
+)
 
 /**
  * Fallback when no model is pinned (Auto — the Scene Director picks per scene)
@@ -72,6 +85,13 @@ export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
  * the engine gravitates to, so it's a reasonable "≈" anchor.
  */
 export const DEFAULT_VIDEO_CLIP_COST: VideoClipCost = VIDEO_CLIP_CREDITS["kling-turbo"]!
+
+/** The clip a film on `videoModel` is estimated at, and whether the model is one the table knows. A retired model reads as the model it runs as. */
+export function filmClipCost(videoModel?: string): { clip: VideoClipCost; known: boolean } {
+  const model = videoModel === undefined ? undefined : (canonicalVideoProvider(videoModel) as string)
+  const clip = model && Object.hasOwn(VIDEO_CLIP_CREDITS, model) ? VIDEO_CLIP_CREDITS[model] : undefined
+  return { clip: clip ?? DEFAULT_VIDEO_CLIP_COST, known: clip !== undefined }
+}
 
 export interface FilmCreditEstimate {
   /** Total estimated credits for the whole film. */
@@ -91,20 +111,21 @@ export interface FilmCreditEstimate {
 /**
  * Estimate the credit cost of a Story→Video film of `durationSeconds` rendered
  * with `videoModel`. Approximate, for the studio's cost preview only.
+ * `priceOf` gives the price an id is charged at where the caller knows it (the
+ * editor's price table); without it, or for an id it does not know, the listed
+ * price is used.
  */
 export function estimateFilmCredits(
   durationSeconds: number,
   videoModel?: string,
+  priceOf?: (creditId: string) => number | undefined,
 ): FilmCreditEstimate {
   const seconds = Math.max(1, Math.round(durationSeconds))
-  // A retired model (RETIRED_VIDEO_PROVIDERS) is estimated as the model it runs as.
-  const model = videoModel === undefined ? undefined : (canonicalVideoProvider(videoModel) as string)
-  const known = !!model && Object.hasOwn(VIDEO_CLIP_CREDITS, model)
-  const clip = known ? VIDEO_CLIP_CREDITS[model!]! : DEFAULT_VIDEO_CLIP_COST
+  const { clip, known } = filmClipCost(videoModel)
 
   const shotCount = Math.max(1, Math.ceil(seconds / clip.clipSeconds))
   const perShot =
-    clip.credits + KEYFRAME_CREDITS_PER_SHOT + VIDEO_CRITIC_CREDITS_PER_SHOT
+    (priceOf?.(clip.creditId) ?? clip.credits) + (priceOf?.(FILM_KEYFRAME_CREDIT_ID) ?? KEYFRAME_CREDITS_PER_SHOT) + VIDEO_CRITIC_CREDITS_PER_SHOT
   const variableCredits = shotCount * perShot
   const totalCredits = FILM_BASE_CREDITS + variableCredits
 

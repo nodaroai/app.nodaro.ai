@@ -1247,7 +1247,7 @@ builds an allow-listed body:
   editor's `FramesAndReferencesTip` and the docs say so.
 - **Video edit:** `video_list` is one plain URL, up to 15 s, and `duration` must
   not be sent; the output follows the clip. KIE has no trim fields, so
-  `prepareGeminiOmni12Source` cuts the clip (the node's trim, else its first 15 s)
+  `prepareGeminiOmniSource` cuts the clip (the node's trim, else its first 15 s)
   into the job's scratch folder.
 - **`auto`:** KIE reads it as 16:9 when no reference image is sent, so beside real
   frames the runner sends the ratio nearest the start frame
@@ -1407,8 +1407,15 @@ clip goes through it, plugin-prepared ones included (format-preserving, so a
 `referenceVideoUrls` must mock the module (pass-through), or it downloads.
 
 `gemini-omni-flash` shares the pro sibling's request shape through
-`runGeminiOmni`, with one difference: its schema marks `duration` **required**,
+`runGeminiOmni`, with two differences. Its schema marks `duration` **required**,
 so the emitted body always carries it (`requiresDuration` on the model config).
+And only the pro model's edit is billed by the second (`geminiOmniBillsSourceClip`,
+which it shares with Flash 1.2), so only its source is cut to the stretch before
+it is sent (`prepareGeminiOmniSource`): the file, the `ends` of its `video_list`
+window and the credit id (`gemini-omni-video[:1080p|:4k]:vref:<N>s`) all come
+from `geminiOmniEditSec`, 1-10 s. Never send the pro model a file longer than
+its window: KIE says it bills "the length of the input video". Flash's edit has
+one price and still goes out whole, with the window beside it.
 
 **Gemini Omni character references (`characterReferences` → `character_ids`).**
 `image_urls` is, per KIE, loose "reference images for characters, scenes, styles,

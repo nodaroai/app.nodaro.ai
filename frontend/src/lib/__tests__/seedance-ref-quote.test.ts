@@ -299,6 +299,36 @@ describe("seedanceRefQuoteRequest — Muse Video 2.0 (its clips never move its p
   })
 })
 
+// Gemini Omni Video and Flash 1.2 charge an edit for the seconds of its clip
+// the run sends, so the quote carries the clip and the node's trim. Flash 1.1
+// has one price per edit: its own row, whatever the clip.
+describe("seedanceRefQuoteRequest — a Gemini Omni edit", () => {
+  const gv = (provider: string, data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider, duration: 8, resolution: "1080p", ...data })
+  const wires = [edge("clip", "gv", "videoReferences")]
+
+  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: names the clip and the trim, and a new trim asks a new quote", (provider) => {
+    const whole = gv(provider)
+    const cut = gv(provider, { videoTrimStart: 2, videoTrimEnd: 5 })
+    const request = { provider, resolution: "1080p", duration: 8, referenceVideoUrls: [CLIP] }
+    expect(seedanceRefQuoteRequest(whole, [upload, whole], wires)).toEqual(request)
+    expect(seedanceRefQuoteRequest(cut, [upload, cut], wires)).toEqual({ ...request, videoTrimStart: 2, videoTrimEnd: 5 })
+    const key = seedanceRefQuoteKeyFor(cut, [upload, cut], wires)!
+    expect(parseSeedanceRefQuoteKey(key)).toMatchObject({ videoTrimStart: 2, videoTrimEnd: 5 })
+    expect(seedanceRefQuoteKeyFor(whole, [upload, whole], wires)).not.toBe(key)
+  })
+
+  it("a Gemini Omni Video clip not made yet is counted as unknown; with no clip there is nothing to quote", () => {
+    const g = gv("gemini-omni-video")
+    expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
+    expect(seedanceRefQuoteRequest(g, [upload, g], [])).toBeUndefined()
+  })
+
+  it("Flash 1.1 is not quoted on its clip", () => {
+    const g = gv("gemini-omni-flash", { videoTrimStart: 2, videoTrimEnd: 5 })
+    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toBeUndefined()
+  })
+})
+
 describe("the prompt in the other run quotes", () => {
   it("Seedance Lip Sync and Extend are asked with the stand-in prompt too", () => {
     const lip = node("ls", "lip-sync", { provider: "seedance-2", prompt: "say hi", resolution: "720p" })

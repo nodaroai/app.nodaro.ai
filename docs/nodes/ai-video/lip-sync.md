@@ -314,7 +314,7 @@ The other models differ from `omnihuman-2-0` in three ways:
 - long audio is trimmed, not refused;
 - the image is not checked.
 
-InfiniTalk and Hailuo Avatar use flat per-call pricing (see admin → Models).
+InfiniTalk costs one flat price a run, whatever the length of its audio (up to 15 seconds): 495 credits<!-- credits: infinitalk:720p --> at 720p, its default, and 132 credits<!-- credits: infinitalk:480p --> at 480p. Hailuo Avatar uses flat per-call pricing too (see admin → Models).
 
 ## Best Practices
 

@@ -120,6 +120,16 @@ export function pickLipSyncBucket(seconds: number): LipSyncDurationBucket {
   return 300
 }
 
+/** The resolution an InfiniTalk run is sent and priced at: 480p when asked, 720p otherwise (its default, and the most it renders). */
+export function infinitalkResolution(resolution: unknown): "480p" | "720p" {
+  return resolution === "480p" ? "480p" : "720p"
+}
+
+/** The credit id an InfiniTalk run is held on: its resolution's row, the price of the longest audio it takes. */
+export function infinitalkCreditId(resolution: unknown): string {
+  return `infinitalk:${infinitalkResolution(resolution)}`
+}
+
 /**
  * The bucketed models with one price row for every whole second of audio
  * (`kling-avatar:1s` … `kling-avatar:300s`): the provider bills them per second

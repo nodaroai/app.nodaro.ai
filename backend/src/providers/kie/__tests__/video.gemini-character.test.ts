@@ -35,7 +35,7 @@ vi.mock("../../../lib/safe-fetch.js", () => ({
   safeFetch: vi.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(16) })),
 }))
 vi.mock("../../../lib/image-metadata.js", () => ({ imageHasMetadata: () => false }))
-// Omni Flash 1.2 edits probe the source clip: a 5 s clip fits, so it is sent as it is.
+// Omni Video and Omni Flash 1.2 edits probe the source clip: a 5 s clip fits, so it is sent as it is.
 vi.mock("../../video/ffmpeg-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../video/ffmpeg-utils.js")>()),
   probeMediaDuration: vi.fn(async () => 5),
@@ -106,17 +106,16 @@ describe("gemini-omni — characterReferences → character_ids", () => {
   })
 
   it.each([
-    ["gemini-omni-video", false],
-    ["gemini-omni-flash", true], // its schema REQUIRES duration, even beside a video_list
-  ])("%s characters + source video (the face + real-voice probe shape): full body pinned", async (model, sendsDuration) => {
+    ["gemini-omni-video", false, {}, { start: 0, ends: 5 }], // the clip's own seconds
+    ["gemini-omni-flash", true, { videoTrimStart: 2, videoTrimEnd: 9 }, { start: 2, ends: 9 }], // its schema REQUIRES duration, even beside a video_list
+  ])("%s characters + source video (the face + real-voice probe shape): full body pinned", async (model, sendsDuration, trim, window) => {
     await provider.textToVideo("a prompt", model, 8, "16:9", {
       characterReferences: [A],
       referenceVideoUrls: ["https://x/black-with-voice.mp4"],
-      videoTrimStart: 2,
-      videoTrimEnd: 9,
+      ...trim,
     })
     const input = sentInput()
-    expect(input.video_list).toEqual([{ url: "https://x/black-with-voice.mp4", start: 2, ends: 9 }])
+    expect(input.video_list).toEqual([{ url: "https://x/black-with-voice.mp4", ...window }])
     expect(input.character_ids).toEqual(["char-1"])
     expect("duration" in input).toBe(sendsDuration)
     // Mutually exclusive with character_ids / video_list upstream — must never leak in.

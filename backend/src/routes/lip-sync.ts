@@ -14,7 +14,7 @@ import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
 import { LIP_SYNC_DEFAULT_PROVIDER } from "../workers/handlers/default-models.js"
 import { LIP_SYNC_PROVIDERS, lipSyncLeverClearPatch, lipSyncResolutionRefusal, retiredLipSyncProviderMessage } from "@nodaro/shared/models"
-import { drivingAudioCreditId, drivingAudioLipSyncResolution, drivingAudioOf, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, lipSyncAudioRateOf, referenceAudioLipSyncCreditId } from "@nodaro/shared/credits"
+import { drivingAudioCreditId, drivingAudioLipSyncResolution, drivingAudioOf, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, lipSyncAudioRateOf, referenceAudioLipSyncCreditId, infinitalkCreditId } from "@nodaro/shared/credits"
 import { drivingAudioFaceRefusal, drivingAudioFreeVideoRequest, drivingAudioRefusalStatus, measureDrivingAudio, type DrivingAudioMeasure } from "../lib/driving-audio-measure.js"
 import { checkLipSyncInputs, lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncModelLabel, lipSyncRateBaseCredits } from "../lib/lip-sync-inputs.js"
 import { PROBE_UNAVAILABLE, probeRefusalStatus } from "../providers/video/probe-guard.js"
@@ -100,7 +100,7 @@ export function resolveLipSyncIdentifier(body: Record<string, unknown> | undefin
   const rate = lipSyncAudioRateOf(provider, body?.resolution)
   if (rate) return rate.rateId
   if (provider === "infinitalk") {
-    return `infinitalk:${(body?.resolution as string) ?? "720p"}`
+    return infinitalkCreditId(body?.resolution)
   }
   // MiniMax Hailuo 3 — same audio-as-reference mechanism. The lip-sync
   // surface's resolution enum (480p-4k) never names H3's own 768P tier, so

@@ -35,6 +35,8 @@
 import {
   applyDefaultVideoSelection,
   billsReferenceVideoSeconds,
+  geminiOmniBillsSourceClip,
+  geminiOmniEditSec,
   hasContiguousSegmentDurations,
   isGeminiOmniPerSecondProvider,
   LEGACY_VIDEO_NODE_DEFAULT_PROVIDER,
@@ -234,7 +236,8 @@ export const AUTO_EDIT_MARGIN_SEC = 1
 /**
  * The length a generation with reference clips renders, at most, from the
  * clips' lengths (an unknown one at {@link referenceClipWorstCaseSec}):
- * - a per-second Gemini Omni edit renders its source clip (the first);
+ * - a Gemini Omni Video or Flash 1.2 edit renders its source clip (the first),
+ *   Gemini Omni Video at most the widest window it edits;
  * - a model that renders exactly the requested length (Kling 4.0,
  *   `VIDEO_REF_RATE_PROVIDERS`; Wan 3.0 and Prime, HappyWan and Prime unless
  *   the run declares an edit — `refVideoRunRendersRequestedLength`),
@@ -269,6 +272,7 @@ export function referenceClipOutputSec(
   const known = (s: number | undefined): s is number => typeof s === "number" && Number.isFinite(s) && s > 0
   const clips = clipSecs.map((s) => (known(s) ? s : worst))
   if (isGeminiOmniPerSecondProvider(provider)) return Math.ceil(clips[0]! - 0.05)
+  if (geminiOmniBillsSourceClip(provider)) return geminiOmniEditSec(provider, clips[0]!)
   if (refVideoRunRendersRequestedLength(provider, referenceTaskType)) return renderedSec
   const declaresEdit = listedSeedanceTaskType(provider, referenceTaskType) === SEEDANCE_VIDEO_EDIT_TASK_TYPE
   if (isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider) && clipSecs.every(known) && declaresEdit) {

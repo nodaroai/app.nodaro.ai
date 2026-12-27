@@ -230,6 +230,17 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect((await post({ ...h3, resolution: "768P", ...clips })).json().data).toMatchObject({ credits: 506, exact: false })
   })
 
+  // Gemini Omni Video: an edit costs the seconds of the clip it edits, after the
+  // node's trim, and nothing for the output (it follows the clip).
+  it("a Gemini Omni Video edit: the row of the clip's seconds, or of the trim's, and a range while the clip is not made yet", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    const row = (sec: number) => applyServiceMarkup(STATIC_CREDIT_COSTS[`gemini-omni-video:1080p:vref:${sec}s`]!, settings.value as never, "gemini-omni-video:1080p:vref")
+    const body = { provider: "gemini-omni-video", resolution: "1080p", duration: 8 }
+    expect((await post({ ...body, referenceVideoUrls: [CLIP_4] })).json().data).toEqual({ credits: 110, min: 110, exact: true })
+    expect((await post({ ...body, referenceVideoUrls: [CLIP_10], videoTrimStart: 2, videoTrimEnd: 5 })).json().data).toEqual({ credits: row(3), min: row(3), exact: true })
+    expect((await post({ ...body, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: row(10), min: row(1), exact: false })
+  })
+
   // MAGI-2: its default route bills no reference clip, its alternate route does
   // (output plus reference-video seconds). With nothing routed here, the
   // estimate is its plain row whatever the clips' lengths, exact — and a seed

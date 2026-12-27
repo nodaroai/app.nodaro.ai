@@ -1,4 +1,4 @@
-import { billsReferenceVideoInputPart, billsReferenceVideoSeconds, isGeminiOmniPerSecondProvider, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { billsReferenceVideoInputPart, billsReferenceVideoSeconds, geminiOmniBillsSourceClip, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
 import { hasCredits } from "./config.js"
 import { pricedRefVideoInput } from "./ref-video-probe.js"
@@ -182,10 +182,10 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   // Every model whose reference-video runs bill the clips' seconds (Seedance 2,
   // Kling 4.0, HappyWan) settles here; only Seedance and HappyWan have the
   // Auto-duration case below.
-  // A per-second Gemini Omni edit is billed for its source clip, and the hold is
-  // already that clip's price. Only a clip the hold could not read settles on
-  // the clip delivered.
-  if (isGeminiOmniPerSecondProvider(provider) && everyClipMeasured(refVideoDurationsSec)) return NOT_MEASURED
+  // A Gemini Omni Video or Flash 1.2 edit is billed for its source clip, and the
+  // hold is already that clip's price. Only a clip the hold could not read settles
+  // on the clip delivered.
+  if (geminiOmniBillsSourceClip(provider) && everyClipMeasured(refVideoDurationsSec)) return NOT_MEASURED
   const hasVideoRef = Array.isArray(referenceVideoUrls) && referenceVideoUrls.length > 0
   if (!hasVideoRef) {
     // AUTO duration, nothing wired: reserved at the model's longest clip, so

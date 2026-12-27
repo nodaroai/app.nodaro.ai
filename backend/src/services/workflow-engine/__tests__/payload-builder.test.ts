@@ -1377,13 +1377,23 @@ describe("buildPayload", () => {
       const n = node("n1", "speech-to-video", { resolution: "720p" })
       const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
       expect(result.jobName).toBe("speech-to-video")
-      expect(result.modelIdentifier).toBe("speech-to-video:720p")
+      expect(result.modelIdentifier).toBe("speech-to-video:720p:5s")
     })
 
-    it("speech-to-video default resolution", () => {
+    it("speech-to-video with nothing set: the default run, sent as it is priced", () => {
       const n = node("n1", "speech-to-video", {})
       const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
-      expect(result.modelIdentifier).toBe("speech-to-video")
+      expect(result.modelIdentifier).toBe("speech-to-video:480p:5s")
+      expect(result.payload).toMatchObject({ resolution: "480p", numFrames: 80, fps: 16 })
+    })
+
+    it("speech-to-video is priced on the frames and the frame rate it sends", () => {
+      const n = node("n1", "speech-to-video", { resolution: "580p", numFrames: 40, fps: 8 })
+      const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
+      expect(result.modelIdentifier).toBe("speech-to-video:580p:5s")
+      expect(result.payload).toMatchObject({ resolution: "580p", numFrames: 40, fps: 8 })
+      const longest = buildPayload(node("n1", "speech-to-video", { fps: 8 }), jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
+      expect(longest.modelIdentifier).toBe("speech-to-video:480p:10s")
     })
 
     it("video-upscale", () => {

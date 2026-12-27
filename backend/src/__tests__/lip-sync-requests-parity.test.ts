@@ -34,6 +34,9 @@
  * they send, and sent that resolution (decided 2026-11-16): their cases change
  * in exactly that way (`seedancePlainNow`). A MiniMax Hailuo 3 workflow run
  * then held the route's own `minimax-h3:8s` row (decided 2026-11-16).
+ *
+ * InfiniTalk renders 480p or 720p: a size above 720p is now held on the 720p
+ * row it renders at, never on an id with no row (`infinitalkAsRendered`).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
@@ -165,7 +168,7 @@ import { finalizeJobWithMedia } from "../lib/job-finalize.js"
 import { LIP_SYNC_REQUESTS_BEFORE_CATALOG_ENTRIES } from "./fixtures/lip-sync-requests.js"
 import { providerKindForVideoModel } from "../lib/reconcile/provider-kind.js"
 import { retiredLipSyncProviderMessage } from "@nodaro/shared/models"
-import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution, usdToCredits } from "@nodaro/shared/credits"
+import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, infinitalkCreditId, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution, usdToCredits } from "@nodaro/shared/credits"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const IMAGE = "https://cdn.example.com/face.png"
@@ -373,6 +376,13 @@ function seedancePlainNow(lane: "route" | "workflow", run: Json, provider: strin
   return { ...run, modelIdentifier: id, payload: { ...(run.payload as Json), resolution: res }, sent, ...withKind }
 }
 
+/** An InfiniTalk case as it runs now: held on the row of the size it renders at, on both lanes. Everything else as recorded. */
+function infinitalkAsRendered(lane: "route" | "workflow", run: Json): Json {
+  const asked = lane === "route" ? (run.queued as Json | undefined)?.resolution : (run.payload as Json | undefined)?.resolution
+  const id = infinitalkCreditId(asked)
+  return lane === "route" ? { ...run, check: id, debit: id } : { ...run, modelIdentifier: id }
+}
+
 async function record(): Promise<Recorded> {
   const route: Record<string, Json> = {}
   for (const c of CASES) route[c.name] = JSON.parse(JSON.stringify(await routeCase(c))) as Json
@@ -408,6 +418,8 @@ describe("Lip Sync's requests are what they were before the LatentSync, HeyGen a
           measured += 1
         } else if (isSeedanceLipSyncProvider(c.provider)) {
           expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual(seedancePlainNow(lane, before[lane][c.name]!, c.provider))
+        } else if (c.provider === "infinitalk") {
+          expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual(infinitalkAsRendered(lane, before[lane][c.name]!))
         } else if (c.provider === "minimax-h3" && lane === "workflow") {
           // MiniMax Hailuo 3: a workflow run holds the route's own `minimax-h3:8s` (decided 2026-11-16).
           expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual({ ...before[lane][c.name]!, modelIdentifier: MINIMAX_H3_LIP_SYNC_CREDIT_ID })
@@ -436,6 +448,12 @@ describe("Lip Sync's requests are what they were before the LatentSync, HeyGen a
       }
     }
     expect(before.route["kling-avatar @ 7s"]!.check).toBe("kling-avatar:15s")
+  })
+
+  it("InfiniTalk above 720p is checked and charged at the 720p it renders, 480p at its own row", () => {
+    for (const [name, id] of [["infinitalk", "720p"], ["infinitalk @ 480p", "480p"], ["infinitalk @ 1080p", "720p"], ["infinitalk @ 4k", "720p"]] as const) {
+      expect([now.route[name]!.check, now.route[name]!.debit, now.workflow[name]!.modelIdentifier], name).toEqual(Array(3).fill(`infinitalk:${id}`))
+    }
   })
 
   it("a retired model ran before, and is now refused with its sentence before anything is checked, reserved or queued", () => {

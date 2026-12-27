@@ -32,7 +32,7 @@ import {
   applyDefaultVideoSelection,
   audioSoundtrackActive,
   billsReferenceVideoSeconds,
-  isGeminiOmniPerSecondProvider,
+  geminiOmniBillsSourceClip,
   isSeedanceVideoEditProvider,
   isSeedance2Provider,
   isSeedanceExtendProvider,
@@ -273,9 +273,9 @@ export function seedanceRefQuoteRequest(
     } : {}),
     ...(unknown > 0 ? { unknownReferenceVideos: unknown } : {}),
     ...(soundtrack ? (soundtrackAudioUrl ? { soundtrackAudioUrl } : { unknownSoundtrack: true }) : {}),
-    // Flash 1.2 bills the stretch of the clip the node's trim keeps.
-    ...(isGeminiOmniPerSecondProvider(provider) && typeof data.videoTrimStart === "number" ? { videoTrimStart: data.videoTrimStart } : {}),
-    ...(isGeminiOmniPerSecondProvider(provider) && typeof data.videoTrimEnd === "number" ? { videoTrimEnd: data.videoTrimEnd } : {}),
+    // Gemini Omni Video and Flash 1.2 bill the stretch of the clip the node's trim keeps.
+    ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimStart === "number" ? { videoTrimStart: data.videoTrimStart } : {}),
+    ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimEnd === "number" ? { videoTrimEnd: data.videoTrimEnd } : {}),
     // Kling 4.0 HDR: its add-on rides on the quote, as the run holds it.
     ...(isGeneration && videoRunsHdr(provider, data.dynamicRange) ? { dynamicRange: "hdr" as const } : {}),
   }

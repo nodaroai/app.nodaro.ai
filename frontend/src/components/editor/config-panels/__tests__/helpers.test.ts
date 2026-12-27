@@ -968,6 +968,21 @@ describe("getModelIdentifier", () => {
   })
 })
 
+describe("getModelIdentifier: a price read from the run's own settings", () => {
+  const quoted = (type: SceneNodeType, data: Record<string, unknown>) => getModelIdentifier(makeNode({ type, data: { label: "n", ...data } }))
+
+  it("Speech to Video: the clip its resolution, frames and frame rate make, the default 5 s at 480p when none is set", () => {
+    expect(quoted("speech-to-video", {})).toBe("speech-to-video:480p:5s")
+    expect(quoted("speech-to-video", { resolution: "720p", numFrames: 64 })).toBe("speech-to-video:720p:4s")
+    expect(quoted("speech-to-video", { resolution: "580p", fps: 8 })).toBe("speech-to-video:580p:10s")
+  })
+
+  it("Lip Sync on InfiniTalk: the resolution it runs at, 720p when none is set", () => {
+    expect(quoted("lip-sync", { provider: "infinitalk" })).toBe("infinitalk:720p")
+    expect(quoted("lip-sync", { provider: "infinitalk", resolution: "480p", audioDurationSec: 42 })).toBe("infinitalk:480p")
+  })
+})
+
 describe("MiniMax H3 Image's estimate", () => {
   it("is priced by its size, and an edit by every image the run will send", () => {
     expect(buildCreditModelIdentifier("minimax-h3-image", {})).toBe("minimax-h3-image:2K")

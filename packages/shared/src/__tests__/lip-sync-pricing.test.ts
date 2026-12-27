@@ -9,6 +9,8 @@ import {
   buildLipSyncCreditId,
   LIP_SYNC_CHARGED_AT_RUN_COST,
   isLipSyncChargedAtRunCost,
+  infinitalkCreditId,
+  infinitalkResolution,
 } from "../lip-sync-pricing.js"
 
 describe("pickLipSyncBucket", () => {
@@ -180,6 +182,18 @@ describe("buildLipSyncCreditId", () => {
     expect(buildLipSyncCreditId("latentsync", 26.9)).toBe("latentsync:30s")
     expect(buildLipSyncCreditId("latentsync", 999)).toBe("latentsync:300s")
     expect(buildLipSyncCreditId("latentsync", undefined)).toBe("latentsync:300s")
+  })
+})
+
+describe("infinitalk (one price per resolution)", () => {
+  it("is sent and priced at 480p when asked, at 720p otherwise", () => {
+    expect(infinitalkResolution("480p")).toBe("480p")
+    expect(infinitalkCreditId("480p")).toBe("infinitalk:480p")
+    // Left out, unreadable, or a resolution it does not render: its default, never the cheaper row.
+    for (const resolution of ["720p", undefined, null, "", "1080p", "480P", 480]) {
+      expect(infinitalkResolution(resolution), String(resolution)).toBe("720p")
+      expect(infinitalkCreditId(resolution), String(resolution)).toBe("infinitalk:720p")
+    }
   })
 })
 

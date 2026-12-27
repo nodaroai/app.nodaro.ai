@@ -104,7 +104,7 @@ describe("parseGeminiOmniExtendQuoteCreditId", () => {
 // the server's and the editor's (@nodaro/render-rules, backend).
 describe("what @nodaro/shared exports for it", () => {
   it("is the builder and the reader, nothing else of the engine", () => {
-    const names = Object.keys(credits).filter((k) => /gemini/i.test(k))
+    const names = Object.keys(credits).filter((k) => /geminiOmniExtend/i.test(k))
     expect(names.sort()).toEqual(["geminiOmniExtendQuoteCreditId", "parseGeminiOmniExtendQuoteCreditId"])
   })
 })

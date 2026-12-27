@@ -2094,7 +2094,7 @@ async function computeSeedance2RefVideoCreditOverride(
     // carries a declared type or no key. A declared `reference` with an
     // automatic length holds the worst case, not the edit's.
     referenceTaskType: payload.referenceTaskType,
-    // Per-second Gemini Omni: the node's trim decides what is billed.
+    // Gemini Omni Video and Flash 1.2: the node's trim decides what is billed.
     videoTrim: { start: payload.videoTrimStart, end: payload.videoTrimEnd },
   }
   // Probe once, use twice (R15) — the duration gate above already ffprobed
