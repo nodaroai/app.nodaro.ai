@@ -3,7 +3,7 @@ import { PARAMETER_NODE_TYPES, getParameterValue } from "@nodaro/shared/catalogs
 import { settingsSourceForField } from "@nodaro/shared/nodes"
 export { NODE_MAPPABLE_FIELDS } from "@nodaro/shared/nodes"
 import { getPrimaryOutput } from "./output-extractor.js"
-import { wireReader } from "./wire-in-run.js"
+import { readsItsWire, wireReader } from "./wire-in-run.js"
 import type { NodeExecutionState, SimpleNode, SimpleEdge } from "./types.js"
 
 
@@ -19,7 +19,7 @@ export function resolveFieldMappings(
   row?: number,
   triggerData?: Record<string, unknown>,
 ): Record<string, unknown> {
-  const onWire = row === undefined ? undefined : wireReader([...allNodes], [...(edges ?? [])], nodeStates, row, triggerData)
+  const onWire = wireReader([...allNodes], [...(edges ?? [])], nodeStates, row, triggerData)
   // The wire that sets the field being read, if one does: its own mode and range count.
   let wire: SimpleEdge | undefined
   return sharedResolve(
@@ -35,7 +35,8 @@ export function resolveFieldMappings(
         return getParameterValue(sourceNode.data as Record<string, unknown>, sourceType)
       }
 
-      if (onWire) return onWire(wire ?? { id: "", source: sourceNodeId, target: nodeId ?? "", sourceHandle: sourceHandle ?? null })
+      const read = wire ?? { id: "", source: sourceNodeId, target: nodeId ?? "", sourceHandle: sourceHandle ?? null }
+      if (row !== undefined || readsItsWire(read, sourceNode)) return onWire(read)
 
       const state = nodeStates[sourceNodeId]
       if (!state?.output) return undefined

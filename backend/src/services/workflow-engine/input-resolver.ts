@@ -158,8 +158,9 @@ const isOnlyForAFile = (type: string, handle: string | null | undefined): boolea
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
 /** The ticket of a clip, which UGC Clips hands UGC Clip where another node takes a file. */
 const isJson = (value: string): boolean => value.trimStart().startsWith("{")
-/** Inputs whose text is a setting of the node, read where its settings are (`resolveFieldMappings`, the sound of a video), never its prompt. */
-const isSettingInput = (handle: string | null | undefined): boolean => handle === "audio-style" || handle?.startsWith("field-") === true
+/** Inputs whose words are a setting of the node, read where its settings are (`resolveFieldMappings`, the sound of a video), never its prompt. */
+const isFieldInput = (handle: string | null | undefined): boolean => handle?.startsWith("field-") === true
+const AUDIO_STYLE = "audio-style"
 /** Lists of words that are no text step to the connection rules. */
 const HOLDS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"])
 const VIDEO_GENERATION_TYPES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video", "text-to-video"])
@@ -242,7 +243,7 @@ export function resolveNodeInputs(
     placeOnInput(into, output, wire, targetNode, graph, index)
   // One value of a wire in a run with a row: an input for a file takes a file.
   const isRefused = (value: string, handle: string | null | undefined): boolean =>
-    hasRow && isOnlyForAFile(targetType, handle) && !fileAddress(value) && !(UGC_NODE_TYPES.has(targetType) && isJson(value))
+    hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(targetType) && isJson(value))
   const placedByWire = new Map<string, readonly PlacedValue[]>()
   let sceneWords: string | undefined
 
@@ -301,7 +302,7 @@ export function resolveNodeInputs(
       return
     }
 
-    if (hasRow && isSettingInput(handle)) return
+    if (hasRow && isFieldInput(handle)) return
     const aim = { type: targetType, handle }
     const read = pickOnWire(source, aim, pick)
     const reading = readWire(outputListOf(source, sourceHandle, graph), read, unset, row)
@@ -337,7 +338,7 @@ export function resolveNodeInputs(
       const isRead = holdsWords && !isItsOwn && isFanOutUrlItem(value) && (hasRow || isOnlyForAFile(targetType, handle))
       return { value, ...(isRead ? linkLandsAs(value, aim, isDriver) : { words: true }) }
     })
-    const told = isLeftOut && holdsWords ? [] : lands.filter(({ words, value }) => words && !isRefused(value, handle)).map(({ value }) => value)
+    const told = holdsWords && (isLeftOut || (hasRow && handle === AUDIO_STYLE)) ? [] : lands.filter(({ words, value }) => words && !isRefused(value, handle)).map(({ value }) => value)
     const isJoined = isBundle && holdsWords && told.length > 1
     // Video Analysis reads the address of a page as a Text's; a List counts as a source of clips there.
     const wordsAs: PlacedWire = targetType === "video-analysis" && as === "list" ? { ...wire, as: "text-prompt" } : wire

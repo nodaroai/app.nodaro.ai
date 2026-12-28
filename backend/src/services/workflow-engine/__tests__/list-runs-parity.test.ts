@@ -14,6 +14,8 @@ import { join } from "node:path"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
+import { isFanInEdge } from "@nodaro/shared/nodes"
+
 import { shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
 import { LIST_RUN_CASES } from "../../../../../packages/render-rules/fixtures/list-run-cases.js"
 import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
@@ -83,24 +85,47 @@ const sent = (canvas: GeneratedCanvas): string[] => serverRunsOf(untyped(canvas)
   JSON.stringify(run).replaceAll(/"(?:one(?: \d+)?|values|receive \d+)"/g, '"source"'))
 
 describe.skipIf(IS_WRITING)("on every input of every node type", () => {
-  const differing = (canvasOf: (of: InputCase) => GeneratedCanvas, expected: (of: InputCase) => GeneratedCanvas[]): string[] =>
-    inputCases(inputs).flatMap((of) => {
+  const differing = (canvasOf: (of: InputCase) => GeneratedCanvas, expected: (of: InputCase) => GeneratedCanvas[], also: (of: InputCase) => boolean = () => true): string[] =>
+    inputCases(inputs).filter(isComparable).filter(also).flatMap((of) => {
       const wanted = expected(of).flatMap((canvas) => sent(canvas))
       const runs = sent(canvasOf(of))
       return JSON.stringify(runs) === JSON.stringify(wanted) ? [] : [`${nameOf(of)}: ${runs.join(" | ").slice(0, 600)} NOT ${wanted.join(" | ").slice(0, 600)}`]
     })
+  /** The cases a rule of their own answers, each held by the case file or by the kept answers below. */
+  const isComparable = ({ type, input, kind }: InputCase): boolean =>
+    // They take the whole list in one run, whatever the wire is set to.
+    !isFanInEdge(type, input) && type !== "preview" && type !== "speaker-frames"
+    // A picker's voice of a character, never a file.
+    && !(input === "voice" && type.startsWith("suno-"))
+    // Words on an input for files: no run of a list sends them as an address.
+    && !(kind === "text" && (input === "references" || type === "replace-audio" || type === "image-collage"))
+    // A Text here says its words twice, a list's row once.
+    && !(kind === "text" && input === "look")
+    // The link of a file column is what these two store or read, of an upload it is nothing.
+    && !(kind !== "text" && input === "in" && (type === "json-process" || type === "collection-write"))
   const one = (of: InputCase, name: string): GeneratedCanvas => single(of, inputs, valueOf(of.kind, name))
 
+  // A mapped field takes the row and leaves the prompt alone; a run that no list makes gives a Text there to both.
   it("run i of a List is the single run with its value", () => {
-    expect(differing((of) => ofList(of, inputs, valuesFor(of)), (of) => [one(of, "a"), one(of, "c")])).toEqual([])
+    expect(differing((of) => ofList(of, inputs, valuesFor(of)), (of) => [one(of, "a"), one(of, "c")], ({ input }) => !input.startsWith("field-"))).toEqual([])
   }, scaledTimeout(120_000))
 
   it("Item 2 of a List is the single run with that value", () => {
     expect(differing((of) => ofList(of, inputs, valuesFor(of), { outputMode: "item", itemIndex: "2" }), (of) => [one(of, "c")])).toEqual([])
   }, scaledTimeout(120_000))
 
-  it("a Bundle of files is the single run with each on a wire of its own", () => {
-    expect(differing((of) => ofList(of, inputs, valuesFor(of), { outputMode: "all" }), (of) => [separate(of, inputs, [valueOf(of.kind, "a"), valueOf(of.kind, "c")])])).toEqual([])
+  it("a Bundle is every value on a wire of its own where the input takes several, else its first file or its words joined", () => {
+    const [first, last] = ["a", "c"]
+    expect(differing((of) => ofList(of, inputs, valuesFor(of), { outputMode: "all" }), (of) => {
+      const apart = separate(of, inputs, [valueOf(of.kind, first!), valueOf(of.kind, last!)])
+      const request = sent(apart).join("")
+      // Of several clips on one wire Merge Video & Audio takes the first; a field is one value.
+      const isForOne = of.type === "merge-video-audio" || of.input.startsWith("field-")
+      if (!isForOne && request.includes('"refused"')) return [apart]
+      if (!isForOne && request.includes(valueOf(of.kind, first!)) && request.includes(valueOf(of.kind, last!))) return [apart]
+      return [of.kind === "text" ? single(of, inputs, `${valueOf(of.kind, first!)}, ${valueOf(of.kind, last!)}`) : one(of, first!)]
+      // Audio Sync names each recording by the node it comes from: one a node.
+    }, ({ type }) => type !== "audio-sync")).toEqual([])
   }, scaledTimeout(120_000))
 
   it.each([true, false])("behind a pair of Teleports it is the same (frozen: %s)", (isFrozen) => {

@@ -33,6 +33,13 @@ export function behindTeleports(edge: SimpleEdge, { nodeById, wiresInto }: WireG
   return source && { source, sourceHandle }
 }
 
+/** Whether a wire brings something of its own in a run that no list makes: an item, a range or a Bundle set on it, a List's column, or what entered a Teleport pair. */
+export const readsItsWire = (edge: SimpleEdge, source: SimpleNode | undefined): boolean =>
+  source?.type === "list" || source?.type.startsWith("teleport-") === true || namesValues(pickOf(edge))
+
+const namesValues = (pick: WirePick | undefined): boolean =>
+  pick?.outputMode?.startsWith("item") === true || pick?.outputMode === "all" || pick?.selectorMode === "range" || pick?.selectorMode === "list"
+
 /** What is set on a wire. */
 export const pickOf = (edge: SimpleEdge): WirePick | undefined => (edge.data ?? undefined) as WirePick | undefined
 
@@ -54,8 +61,9 @@ export function valueOnWire(edge: SimpleEdge, graph: WireGraph, row: number | un
 }
 
 /**
- * The reader of a step's wires in one run: with a row, the value of that row; in a
- * run that no list makes, what the source shows, as such a run always has.
+ * The reader of a step's wires in one run: with a row, the value of that row. In a
+ * run that no list makes, a wire with an item, a Bundle or a range set on it brings
+ * that and a List the value of the wired column; any other wire what its source shows.
  */
 export function wireReader(
   nodes: SimpleNode[],
@@ -67,8 +75,8 @@ export function wireReader(
 ): (edge: SimpleEdge) => string | undefined {
   const graph = wireGraph(nodes, edges, nodeStates, triggerData)
   return (edge) => {
-    if (row !== undefined) return valueOnWire(edge, graph, row, unset)
     const source = graph.nodeById.get(edge.source)
+    if (row !== undefined || readsItsWire(edge, source)) return valueOnWire(edge, graph, row, row === undefined ? undefined : unset)
     return source && (shownOutput(source, edge.sourceHandle, graph) || undefined)
   }
 }

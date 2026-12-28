@@ -12,7 +12,7 @@ import { LEGACY_SOURCE_HANDLE_ALIASES } from "@nodaro/shared/nodes"
 export type { FilterListCondition }
 import type { SimpleNode, SimpleEdge, ResolvedInputs, NodeOutput, NodeExecutionState, OrchestratorContext } from "./types.js"
 import { isUnitLookPip, structuredJsonOf, unitListOf, unitLookPipJsonFor } from "./output-extractor.js"
-import { behindTeleports, gatheredOnWire, pickOf, valueOnWire, wireReader } from "./wire-in-run.js"
+import { behindTeleports, gatheredOnWire, pickOf, readsItsWire, valueOnWire, wireReader } from "./wire-in-run.js"
 import { getNodeOutput, shownOutput, wireGraph, type WireGraph } from "./wire-lists.js"
 import { savedDataAllowed } from "./saved-data.js"
 import { IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES, AUDIO_SOURCE_TYPES } from "./execution-graph.js"
@@ -255,11 +255,12 @@ export function executeJsonProcess(
   let input: unknown
 
   // The JSON of the pip the wire leaves from (a node unit's look pip: its own output).
-  const json = row === undefined ? structuredJsonOf(state?.output, src.type, incoming.sourceHandle) : undefined
+  const ownWire = row !== undefined || readsItsWire(rawIncoming, allNodes.find((n) => n.id === rawIncoming.source))
+  const json = !ownWire || pickOf(rawIncoming) === undefined && row === undefined ? structuredJsonOf(state?.output, src.type, incoming.sourceHandle) : undefined
   if (json !== undefined) {
     input = json
   } else {
-    const text = row === undefined
+    const text = !ownWire
       ? state?.output?.text ?? (savedDataAllowed(state) ? extractSavedTextFallback(src) : undefined)
       : wireReader(allNodes, edges, nodeStates, row)(rawIncoming)
     if (typeof text !== "string" || text.length === 0) {
