@@ -279,7 +279,7 @@ const WHAT_A_WIRE_PICKS: readonly ListRunCase[] = [
     [wire("made.image", `${RUN}.startFrame`, "each"), wire("L.W", `${RUN}.prompt`)],
     [{ prompt: "one owl", startFrame: A }, { prompt: "two owls" }, { prompt: "three owls", startFrame: C }]),
   about("a field the second of three records lacks, on Start Frame, beside three words", [node("photos", "extract-field", field(A, "", C)), words("L", "one owl", "two owls", "three owls"), video()],
-    [wire("photos.text", `${RUN}.startFrame`), wire("L.W", `${RUN}.prompt`)],
+    [wire("photos.text", `${RUN}.startFrame`, "each"), wire("L.W", `${RUN}.prompt`)],
     [{ prompt: "one owl", startFrame: A }, { prompt: "two owls" }, { prompt: "three owls", startFrame: C }]),
   about("a List of 1,500 rows whose only blank is row 1,200, beside a picture per row",
     [table("L", { W: ["text", Array.from({ length: 1500 }, (_, row) => `owl ${row + 1}`)], P: ["image-url", Array.from({ length: 1500 }, (_, row) => (row === 1199 ? "" : A))] }), video()],
@@ -506,7 +506,7 @@ const FURTHER: readonly ListRunCase[] = [
   about("a Group of two pictures into a List's column, on Selected", (() => { const group = holding("group", (p) => upload("m1", A, p), (p) => upload("m2", B, p)); return [...group.nodes, pictures("L"), video()] })(),
     [wire("all.out-image", "L.P_in", "last"), wire("L.P", `${RUN}.startFrame`)], [{ prompt: TYPED, startFrame: A }]),
   about("a clip of a List picked for a component's port, on Item 2", [L, portNode], [wire("L.V", `${RUN}.in_port`, item("2"))], [{ fields: { "inputOverrides.port.url": KB } }]),
-  about("ten pictures of a List on the References of a model that takes eight", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 8) }]),
+  about("ten pictures of a List on the References of a model that takes four", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 4) }]),
 ]
 
 export const LIST_RUN_CASES: readonly ListRunCase[] = [
