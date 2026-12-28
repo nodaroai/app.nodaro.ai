@@ -11,7 +11,7 @@ import { unitDefinitionOf } from "@/lib/unit-definitions"
 import { editPlanOutputOf, unitSourceJsonOf, unitSourceListOf, usecaseJsonOf } from "@/lib/edit-plan-saved-output"
 import { loopColInputHandle, type LoopNodeData, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
 import { columnRows, isUseCaseNodeType, namesOneValue, savedListRows, savedStringList, scriptSceneList, splitMediaParts, type ListRead, type OutputList, type WirePick } from "@nodaro/render-rules"
-import { FAN_OUT_EACH_HANDLES, FAN_OUT_EACH_TYPES, listResultsServeHandle, ownsItsList, rendersLatestBatch, savedRenderBatchUrls } from "@nodaro/shared/nodes"
+import { FAN_OUT_EACH_HANDLES, FAN_OUT_EACH_TYPES, isRenderDataHandle, listResultsServeHandle, ownsItsList, rendersLatestBatch, savedRenderBatchUrls } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
 import { ugcClipSavedList } from "@nodaro/shared/ugc"
 import { extractAllGeneratedResults, extractGeneratedJsonAsList, liveRowColumn, parseGroupHandle, resolveIndex, selectListItems, splitByLoopDelimiter, splitGeneratedItems, type SelectorFields } from "@nodaro/shared/workflow"
@@ -516,6 +516,8 @@ function readOutputList(source: WorkflowNode, pip: string | null | undefined, gr
     return lane ? listed(readMembers(source, graph)?.[lane], "shown", "first") : undefined
   }
   if (isOneSet(type, pip)) return undefined
+  // A render's transcript or edit is one value, and never the list of its cuts.
+  if (isRenderDataHandle(type, pip) && !Array.isArray(data.generatedJson)) return undefined
   if (type === "generate-script" && pip === "images") {
     if (gatheredBy && !JOINS_WHAT_IT_GATHERS.has(gatheredBy)) return undefined
     return scriptSceneList(scenesOf(source), wordsOfScene)

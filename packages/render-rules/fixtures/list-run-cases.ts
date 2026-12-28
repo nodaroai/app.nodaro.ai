@@ -517,6 +517,8 @@ const FURTHER: readonly ListRunCase[] = [
     [1, 2].map((scene) => ({ prompt: typedWith("a red owl"), startFrame: address(`scene-${scene}`) }))),
   about("the transcript of a render that ran once per row, on Each into Add Captions, beside a clip", [node("cut", "apply-edl", { ...batch(KA, KB), generatedVideoUrl: KA, generatedJson: CUT_WORDS }), clip("K", K), node(RUN, "add-captions", { mode: "auto" })],
     [wire("K.video", `${RUN}.in`), wire("cut.json", `${RUN}.transcript`, "each")], [{ clip: K, fields: { transcript: JSON.stringify(CUT_WORDS) } }]),
+  about("a render that cut two clips without a transcript, its transcript on Each into Add Captions", [node("cut", "apply-edl", { ...batch(KA, KB), generatedVideoUrl: KA }), clip("K", K), node(RUN, "add-captions", { mode: "auto" })],
+    [wire("K.video", `${RUN}.in`), wire("cut.json", `${RUN}.transcript`, "each")], [{ clip: K }]),
   about("ten pictures of a List on the References of a model that takes four", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 4) }]),
 ]
 
