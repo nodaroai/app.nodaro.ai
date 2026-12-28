@@ -2,11 +2,11 @@
  * The audio a server run of a Lip Sync plays is the audio its estimate prices
  * (decided 2026-11-13): `lipSyncAudioSourceId(…, "server")`, the rule the
  * server's estimate reads, names the node whose output the orchestrator's
- * input resolver hands the run as `audioUrl` — the last wired `audio`, else
- * the node picked in its settings.
+ * input resolver hands the run as `audioUrl` — of the wired nodes the one
+ * picked in its settings, else the last wired `audio`, else the picked node.
  */
 import { describe, it, expect } from "vitest"
-import { lipSyncAudioSourceId } from "@nodaro/render-rules"
+import { aiAvatarAudioSourceId, lipSyncAudioSourceId } from "@nodaro/render-rules"
 import { resolveNodeInputs } from "../input-resolver.js"
 import type { SimpleEdge, SimpleNode } from "../types.js"
 
@@ -25,6 +25,8 @@ describe("a server run's Lip Sync plays the audio its estimate prices", () => {
   const cases: Array<[string, Record<string, unknown>, SimpleEdge[]]> = [
     ["two wired, a then b", {}, [wire("a"), wire("b")]],
     ["two wired, b then a", {}, [wire("b"), wire("a")]],
+    ["two wired, the first of them picked", { selectedAudioNodeId: "a" }, [wire("a"), wire("b")]],
+    ["two wired, the last of them picked", { selectedAudioNodeId: "b" }, [wire("a"), wire("b")]],
     ["one wired and another picked", { selectedAudioNodeId: "b" }, [wire("a")]],
     ["none wired, one picked", { selectedAudioNodeId: "b" }, []],
     ["one wired", {}, [wire("a")]],
@@ -32,6 +34,18 @@ describe("a server run's Lip Sync plays the audio its estimate prices", () => {
   it.each(cases)("%s", (_name, data, edges) => {
     const target = lipSync(data)
     const source = lipSyncAudioSourceId(target, [...nodes, target], edges, "server")
+    expect(source).toBeDefined()
+    expect(played(target, edges)).toBe(source)
+  })
+
+  it("of two wired nodes both ways to run play the picked one", () => {
+    const target = lipSync({ selectedAudioNodeId: "a" })
+    expect(["server", "editor"].map((engine) => lipSyncAudioSourceId(target, [...nodes, target], [wire("a"), wire("b")], engine as "server" | "editor"))).toEqual(["a", "a"])
+  })
+
+  it.each(cases)("AI Avatar: %s", (_name, data, edges) => {
+    const target: SimpleNode = { ...lipSync(data), type: "ai-avatar" }
+    const source = aiAvatarAudioSourceId(target, [...nodes, target], edges, "server")
     expect(source).toBeDefined()
     expect(played(target, edges)).toBe(source)
   })

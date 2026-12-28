@@ -412,11 +412,8 @@ export function resolveNodeInputs(
   }
   for (const id of drivingWires) writePlaced(inputs, placedByWire.get(id) ?? [])
 
-  // --- Post-processing: selectedNodeId fallbacks (matches frontend) ---
-  // The frontend supports dropdown-selected node IDs as a fallback for finding
-  // inputs when no edge is wired. Replicate that here so backend execution
-  // produces the same results.
-  resolveSelectedNodeFallbacks(targetNode, inputs, allNodes, nodeStates, triggerData)
+  // --- Post-processing: the nodes picked in the panel (matches frontend) ---
+  takePickedNodes(targetNode, inputs, incomingEdges, placedByWire, graph, hasRow)
 
   // Entity voice → text-to-speech auto-fill. Read the upstream entity's stored
   // voice DIRECTLY (NOT output-gated — a voice has no rendered output, so
@@ -561,13 +558,25 @@ function placeOnInput(
 }
 
 // ---------------------------------------------------------------------------
-// Selected-node-ID fallback resolution (matches frontend execute-node.ts)
+// The nodes picked in a node's panel (matches frontend execute-node.ts)
 // ---------------------------------------------------------------------------
 
-/** Mapping from selectedNodeId data field → ResolvedInputs field, per node type. */
-const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputField: keyof ResolvedInputs; guard?: (inputs: ResolvedInputs) => boolean }>> = {
+interface PickedNode {
+  /** The setting that holds the picked node's id. */
+  readonly dataField: string
+  readonly inputField: "imageUrl" | "videoUrl" | "audioUrl" | "endFrameUrl"
+  /**
+   * What a pick decides. `wire`: of the wires into the node, the one that is read.
+   * `start`: the first frame, ahead of a picture on an input that names no place.
+   * Unset: what the input holds when no wire fills it.
+   */
+  readonly decides?: "wire" | "start"
+}
+
+/** The settings that name a node, by the input each fills, per node type. */
+const PICKED_NODES: Record<string, readonly PickedNode[]> = {
   "image-to-video": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
     { dataField: "selectedEndFrameNodeId", inputField: "endFrameUrl" },
     { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
   ],
@@ -577,7 +586,7 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // endFrame, audio) are handled by REFERENCE_HANDLE_MAP + the generic
   // targetHandle checks in routeOutput, so no extra entries here.
   "generate-video": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
     { dataField: "selectedEndFrameNodeId", inputField: "endFrameUrl" },
     { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
   ],
@@ -586,7 +595,7 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // the start-frame dropdown fallback applies. Mirrors the frontend's own
   // fallback in execute-node.ts (`gvpData.selectedStartFrameNodeId`).
   "generate-video-pro": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
   ],
   // edit-video-pro deliberately has NO entry here (unlike its gvp sibling
   // above): it has no legacy dropdown-selected fields at all — `video` is a
@@ -597,50 +606,55 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // `referenceImageUrls` via REFERENCE_HANDLE_MAP's "imageReferences" key
   // (keyed by targetHandle, not targetType). Nothing to add here.
   "lip-sync": [
-    { dataField: "selectedImageNodeId", inputField: "imageUrl" },
-    { dataField: "selectedVideoNodeId", inputField: "videoUrl" },
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedImageNodeId", inputField: "imageUrl", decides: "wire" },
+    { dataField: "selectedVideoNodeId", inputField: "videoUrl", decides: "wire" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
   "speech-to-video": [
-    { dataField: "selectedImageNodeId", inputField: "imageUrl" },
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedImageNodeId", inputField: "imageUrl", decides: "wire" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
   // ai-avatar: audio-mode can be driven by a selected upstream audio node.
   // No selectedImageNodeId — the avatar identity comes from the avatarId
   // catalog picker, not from a wired image.
   "ai-avatar": [
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
 }
 
 /**
- * For nodes with dropdown-selected source node IDs, resolve fallbacks when
- * no edge provides the input. Matches frontend execute-node.ts behavior.
+ * The nodes picked in the panel. A picked node that is wired in is read on its own
+ * wire: what that wire brings this run, the row of a list included. One that is not
+ * wired fills an input that no wire fills, by what the node shows.
  */
-function resolveSelectedNodeFallbacks(
-  targetNode: SimpleNode,
+function takePickedNodes(
+  target: SimpleNode,
   inputs: ResolvedInputs,
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  triggerData?: Record<string, unknown>,
+  wires: readonly SimpleEdge[],
+  placedByWire: ReadonlyMap<string, readonly PlacedValue[]>,
+  { nodeById, nodeStates, triggerData }: WireGraph,
+  hasRow: boolean,
 ): void {
-  const mappings = SELECTED_NODE_FALLBACKS[targetNode.type]
-  if (!mappings) return
-
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-
-  for (const { dataField, inputField, guard } of mappings) {
-    // Skip if the input is already resolved (custom guard or simple truthy check)
-    if (guard ? !guard(inputs) : inputs[inputField]) continue
-    const selectedId = targetNode.data[dataField] as string | undefined
-    if (!selectedId) continue
-    const node = nodeById.get(selectedId)
+  for (const { dataField, inputField, decides } of PICKED_NODES[target.type] ?? []) {
+    const pickedId = target.data[dataField] as string | undefined
+    if (!pickedId || (decides === "start" && inputs.startFrameUrl)) continue
+    const own = wires.filter((wire) => wire.source === pickedId || drawnSourceId(wire) === pickedId)
+    const brought = own
+      .flatMap(({ id }) => placedByWire.get(id) ?? [])
+      .filter(({ field, key, value }) => field === inputField && key === undefined && typeof value === "string" && value !== "")
+      .at(-1)?.value as string | undefined
+    if (decides && brought) inputs[inputField] = brought
+    // An input a wire fills keeps it, but for a first frame picked beside a picture that names no place.
+    if (inputs[inputField] && (decides !== "start" || own.length > 0)) continue
+    // A run of a list whose row is empty on that wire gets nothing in its place.
+    if (hasRow && own.length > 0) continue
+    const node = nodeById.get(pickedId)
     if (!node) continue
     // Reuse getNodeOutput, with saved-data fallback for a node this run did
     // not run or gate (saved-data.ts).
     const url = getNodeOutput(node, undefined, nodeStates, triggerData)
       ?? (savedDataAllowed(nodeStates[node.id]) ? getSavedNodeOutput(node) : undefined)
-    if (url) (inputs as Record<string, unknown>)[inputField] = url
+    if (url) inputs[inputField] = url
   }
 }
 
@@ -1181,9 +1195,11 @@ function routeOutput(
       // it what is known here — the source, its handle, its declared port medium
       // and a List column's type (which ranks below the file's extension).
       const videoSlots = (inputs.overlayVideoSlots ?? []).filter((s) => s !== slot)
-      const declaredMediaType = declaredOutputMediaType(srcType, src.data, sourceHandle)
-      const columnMediaType = listColumnMediaType(srcType, src.data, sourceHandle)
-      if (videoOverlayWiredLayerKind({ type: srcType, handle: sourceHandle, declaredMediaType, columnMediaType }, output) === "video") videoSlots.push(slot)
+      // So a List is asked about as the List it is, not as an upload of its column's kind.
+      const layerType = allNodes.find(({ id }) => id === src.id)?.type === "list" ? "list" : srcType
+      const declaredMediaType = declaredOutputMediaType(layerType, src.data, sourceHandle)
+      const columnMediaType = listColumnMediaType(layerType, src.data, sourceHandle)
+      if (videoOverlayWiredLayerKind({ type: layerType, handle: sourceHandle, declaredMediaType, columnMediaType }, output) === "video") videoSlots.push(slot)
       if (videoSlots.length > 0) inputs.overlayVideoSlots = videoSlots.sort((a, b) => a - b)
       else delete inputs.overlayVideoSlots
       return { field: "overlayImageUrls", key: slot - 1 }
