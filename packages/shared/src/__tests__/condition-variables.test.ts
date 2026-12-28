@@ -22,6 +22,13 @@ const extract = (n: N): string | undefined =>
   typeof n.data.text === "string" ? (n.data.text as string) : undefined
 
 describe("buildConditionVariables", () => {
+  it("reads each source by its own wire", () => {
+    const parts = node("p", "split-text", "Part")
+    const wires = [edge("p", "f", "variables", "first"), edge("p", "f", "variables", "second")]
+    const map = buildConditionVariables("f", wires, [parts, node("f", "filter-list", "Filter")], (n, wire) => `${n.id}: ${wire.sourceHandle}`)
+    expect([...map]).toEqual([["Part", "p: first"], ["Part (2)", "p: second"]])
+  })
+
   it("includes only nodes connected to the target's `variables` handle", () => {
     const tpVar = node("v", "text-prompt", "DateRef", { text: "2026-04-21" })
     const tpData = node("d", "text-prompt", "DataSource", { text: "listitem" })

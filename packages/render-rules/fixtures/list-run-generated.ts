@@ -154,11 +154,13 @@ const SET: ReadonlyArray<readonly [named: string, data: Record<string, unknown> 
   ["range-2-3", { outputMode: "each", selectorMode: "range", rangeFrom: "2", rangeTo: "3" }],
   ["rows-1,3", { outputMode: "each", selectorMode: "list", listExpression: "1,3" }],
 ]
-export const GATHERING_STEPS = ["combine-text", "split-text", "extract-field", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector"] as const
+const LIST_STEPS = ["filter-list", "sort-list", "merge-lists", "deduplicate", "selector"] as const
+/** Behind a list these run once and take what the wire names; what that is stands in the case file. Of one value they make what they always made. */
+const TEXT_STEPS = ["combine-text", "split-text", "extract-field"] as const
 
 /** Every kind of source into every step that takes a list together, by every way to set the wire. */
 export const gatheringCases = (): Array<GeneratedCanvas & { readonly line: string; readonly name: string }> =>
-  GATHERING_STEPS.flatMap((type) => GATHERED.flatMap(([named, nodes, from]) => SET.map(([set, data]) => ({
+  [...LIST_STEPS, ...TEXT_STEPS].flatMap((type) => GATHERED.filter(([named]) => named === "a Text" || LIST_STEPS.some((step) => step === type)).flatMap(([named, nodes, from]) => SET.map(([set, data]) => ({
     line: `${named} into ${type}`,
     name: set,
     nodes: [...nodes, node(RUN, type, type === "extract-field" ? { field: "", outputType: "list" } : { separator: "comma" })],

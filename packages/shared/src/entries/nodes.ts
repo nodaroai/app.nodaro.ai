@@ -26,6 +26,7 @@ export {
   applySettingsInput,
   resolveWiredSettings,
   withWiredSettings,
+  wiredSettingsOf,
   type SettingsInputProblem,
   type WiredSetting,
   type SettingsSourceType,

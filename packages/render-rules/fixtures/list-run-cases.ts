@@ -311,6 +311,9 @@ const STEPS_THAT_GATHER: readonly ListRunCase[] = [
   gathering("the words of a List into Extract Field, on Item 2", "extract-field", { field: "", outputType: "list" }, item("2"), [THREE]),
   about("the texts of a Group into Combine Text", (() => { const group = holding("group", (p) => text("t1", "owl 1", p), (p) => text("t2", "owl 2", p)); return [...group.nodes, node(RUN, "combine-text", { separator: "comma" })] })(),
     [wire("all.out-text", `${RUN}.text`, "all")], [{ list: ["owl 1, owl 2"] }]),
+  ...([["nothing set", undefined, ["owl 1"]], ["as a Bundle", "all", ["owl 1", "owl 2"]]] as const).map(([named, set, list]) =>
+    about(`the texts of a Group into Split Text, ${named}`, (() => { const group = holding("group", (p) => text("t1", "owl 1", p), (p) => text("t2", "owl 2", p)); return [...group.nodes, node(RUN, "split-text", { separator: "comma" })] })(),
+      [wire("all.out-text", `${RUN}.text`, set)], [{ list: [...list] }])),
 ]
 
 // ---------------------------------------------------------------------------
