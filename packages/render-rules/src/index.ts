@@ -15,6 +15,7 @@ export { deliveredVideoClips, videoRepairSource, savedVideoSources, repairedCanv
 // A Teleport pair passes on exactly what entered it: both engines and the canvas read the bypassed graph.
 export {
   bypassTeleports,
+  carriedFieldMappings,
   carriedNodeSettings,
   carriedWireAliases,
   drawnSourceId,
@@ -1064,7 +1065,7 @@ export { promptWiresLeftOut } from "./prompt-wires"
 export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
 // A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
 export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
-export { scenePicturesOnWire, scenesOnWire } from "./script-scenes"
+export { scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
 export type { ListRead } from "./video-start-outputs"
 // The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
 export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
@@ -1389,3 +1390,13 @@ export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+// What a wire hands one run of a node, by the run's row, and where it lands: both run engines and the prices read it here.
+export { columnRows, gatherWire, listFanOutOf, listWireDefault, namesOneValue, readWire, rowsThatRun } from "./wire-reading"
+export type { OutputList, WireDefault, WireIntoNode, WirePick, WireReading } from "./wire-reading"
+export { fileAddress, linkLandsAs, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
+export type { PlacedSlot, PlacedValue } from "./wire-landing"
+export { sceneOutput } from "./scene-output"
+export { framesOfVideoRun, type VideoRunFramesGiven } from "./video-run-frames"
+export { modifyImageSources, picturesInHandOrder, type WiredPicture } from "./wired-pictures"
+export { generateVideoProLevers, generateVideoProPricingArgs } from "./generate-video-pro-levers"
+export { addedPicturesStayReferences, type BesideAddedPictures } from "./video-run-pictures"

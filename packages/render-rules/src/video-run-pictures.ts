@@ -3,6 +3,7 @@
  * rules, and so does a price asked before the run: a model may charge for each
  * (MiniMax H3, past its fifth).
  */
+import { isMinimaxH3Provider, isSeedance2Provider } from "@nodaro/shared/models"
 
 /** The pictures of one video run: its start frame and its references. */
 export interface RunPictures {
@@ -25,6 +26,23 @@ export function withAddedPictures(wired: RunPictures, added: readonly string[], 
     startFrame: fills ? added[0] : wired.startFrame,
     references: joining.length > 0 ? [...new Set([...(wired.references ?? []), ...joining].filter(Boolean))] : wired.references,
   }
+}
+
+/** What a run sends beside the pictures its prompt adds. */
+export interface BesideAddedPictures {
+  readonly remainingMentionCount: number
+  readonly baseRefCount: number
+  readonly refVideoCount: number
+  readonly refAudioCount: number
+}
+
+/**
+ * Whether the pictures a prompt adds stay references with no start frame: on a
+ * model that numbers its frames behind its references, as soon as the run has
+ * another reference. A lone one still takes the start frame's place.
+ */
+export function addedPicturesStayReferences(provider: string, { remainingMentionCount, baseRefCount, refVideoCount, refAudioCount }: BesideAddedPictures): boolean {
+  return (isSeedance2Provider(provider) || isMinimaxH3Provider(provider)) && (remainingMentionCount > 1 || baseRefCount > 0 || refVideoCount > 0 || refAudioCount > 0)
 }
 
 /** A picture of a wired character that a prompt can call for. */
