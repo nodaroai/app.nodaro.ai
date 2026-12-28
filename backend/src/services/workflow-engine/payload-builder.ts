@@ -3218,6 +3218,8 @@ function buildPayloadOf(
         end: resolvedInputs.endFrameUrl,
         main: resolvedInputs.imageUrl,
         stored: data.imageUrl as string | undefined,
+        // A frame that goes as a reference picture is named by its place, the last one too.
+        sentAsReferences: data.frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY && !!provider && hasFeature(provider, "reference-image"),
         provider,
       })
       // Resolve `{image:N}` body tokens for ref-capable providers (FE↔BE parity
@@ -3402,9 +3404,10 @@ function buildPayloadOf(
           // with pictures as a reference run either way: the lengths counted
           // for the run depend on it. Change the two together.
           // The start frame read is the wired one: a mentioned picture that
-          // filled an empty start slot is not a frame the person gave.
+          // filled an empty start slot, or an end frame standing in for the
+          // start, is not a start frame the person gave.
           generationType: imageLaneGenerationType(provider, {
-            imageUrl: i2vBaseImage,
+            imageUrl: resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || (data.imageUrl as string | undefined),
             referenceImageUrls: i2vReferenceImageUrls,
             asksForReferenceMode: data.veoMode === "reference",
           }),

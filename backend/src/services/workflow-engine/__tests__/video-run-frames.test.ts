@@ -24,6 +24,11 @@ describe("the frames of a video run", () => {
     expect(frames({ end: "end", provider: undefined })).toEqual(["end", undefined])
     expect(frames({})).toEqual([undefined, undefined])
   })
+
+  it("an end alone stays the end when it goes as a reference picture, which is named by its place", () => {
+    expect(frames({ end: "end", provider: "veo3_lite", sentAsReferences: true })).toEqual([undefined, "end"])
+    expect(frames({ start: "start", end: "end", provider: "veo3_lite", sentAsReferences: true })).toEqual(["start", "end"])
+  })
 })
 
 it("a Scene hands on its clip, its last frame or its sound", () => {

@@ -9,11 +9,25 @@ export interface WiredPicture {
   readonly sourceId: string
   readonly targetHandle: string | null
   readonly url: string
+  /** For a wire that brings a whole set (the panels of a Reference Sheet): the one picture its node shows. */
+  readonly shown?: string
 }
 
 /** The pictures of the sources that `order` names, in that order, then the others as they were wired. */
 export function picturesInHandOrder(wired: readonly WiredPicture[], order: readonly string[] | undefined): readonly string[] {
-  return sortedByHand(wired, order ?? []).map(({ url }) => url)
+  return sortedByHand(setsAsOne(wired, order), order ?? []).map(({ url }) => url)
+}
+
+/** With an order set by hand, a whole set goes as the one picture its node shows, which is what the panel lists. */
+function setsAsOne(wired: readonly WiredPicture[], order: readonly string[] | undefined): readonly WiredPicture[] {
+  if (!order?.length) return wired
+  const seen = new Set<string>()
+  return wired.flatMap((picture) => {
+    if (picture.shown === undefined) return [picture]
+    if (seen.has(picture.wireId)) return []
+    seen.add(picture.wireId)
+    return [{ ...picture, url: picture.shown }]
+  })
 }
 
 function sortedByHand(wired: readonly WiredPicture[], order: readonly string[]): readonly WiredPicture[] {
@@ -32,11 +46,12 @@ function sortedByHand(wired: readonly WiredPicture[], order: readonly string[]):
  * set) stays the one that is edited. `driving`: the wires whose lists make the runs.
  */
 export function modifyImageSources(
-  wired: readonly WiredPicture[],
+  brought: readonly WiredPicture[],
   order: readonly string[] | undefined,
   stored: string | undefined,
   driving: readonly string[] = [],
 ): { readonly source: string | undefined; readonly references: readonly string[] } {
+  const wired = setsAsOne(brought, order)
   const makesTheRuns = ({ wireId }: WiredPicture) => driving.includes(wireId)
   const isOnImage = ({ targetHandle }: WiredPicture) => targetHandle === "image"
   const rowFirst = (of: readonly WiredPicture[]) => [...of.filter(makesTheRuns), ...of.filter((p) => !makesTheRuns(p))]

@@ -14,6 +14,16 @@ it("an order set by hand puts the pictures of the sources it names first", () =>
   expect(picturesInHandOrder(wired, undefined)).toEqual(["a1", "b", "a2", "c"])
 })
 
+it("a whole set put in order by hand goes as the one picture its node shows, and as the set without an order", () => {
+  const panel = (url: string): WiredPicture => ({ ...on("references", "sheet", url), shown: "whole" })
+  const wired = [panel("p1"), panel("p2"), on("references", "a")]
+  expect(picturesInHandOrder(wired, undefined)).toEqual(["p1", "p2", "a"])
+  expect(picturesInHandOrder(wired, ["a", "sheet"])).toEqual(["a", "whole"])
+  expect(picturesInHandOrder(wired, ["a"])).toEqual(["a", "whole"])
+  expect(edits(wired)).toBe("p1 p2 a")
+  expect(edits(wired, { order: ["a", "sheet"] })).toBe("a whole")
+})
+
 describe("the picture that is edited", () => {
   it("is the one on Image, before one on another input", () => {
     expect(edits([on("references", "r"), on("image", "i")])).toBe("i r")

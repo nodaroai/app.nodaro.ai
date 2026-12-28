@@ -16,14 +16,16 @@ export interface VideoRunFramesGiven {
   readonly pickedEnd?: string
   /** The picture stored in an older node. */
   readonly stored?: string
+  /** The node sends its frames as reference pictures (Delivery = Reference), each named by its place, on a model that takes them. */
+  readonly sentAsReferences?: boolean
   readonly provider: string | undefined
 }
 
-/** An end frame with no start stays the end where the model can end a clip on a picture alone; elsewhere the clip starts from it. */
-export function framesOfVideoRun({ start, end, main, pickedStart, pickedEnd, stored, provider }: VideoRunFramesGiven): { readonly startFrameUrl?: string; readonly endFrameUrl?: string } {
+/** An end frame with no start stays the end where the model can end a clip on a picture alone, or is told so of a reference; elsewhere the clip starts from it. */
+export function framesOfVideoRun({ start, end, main, pickedStart, pickedEnd, stored, sentAsReferences, provider }: VideoRunFramesGiven): { readonly startFrameUrl?: string; readonly endFrameUrl?: string } {
   const startFrameUrl = start || pickedStart || main || stored || undefined
   const endFrameUrl = end || pickedEnd || undefined
   if (startFrameUrl || !endFrameUrl) return { startFrameUrl, endFrameUrl }
-  const endsAlone = provider !== undefined && (videoProviderTakesLoneEndFrame(provider) || videoProviderFoldsLoneEndFrame(provider))
+  const endsAlone = sentAsReferences || (provider !== undefined && (videoProviderTakesLoneEndFrame(provider) || videoProviderFoldsLoneEndFrame(provider)))
   return endsAlone ? { startFrameUrl: undefined, endFrameUrl } : { startFrameUrl: endFrameUrl, endFrameUrl: undefined }
 }

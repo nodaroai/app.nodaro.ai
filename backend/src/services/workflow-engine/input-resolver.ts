@@ -402,7 +402,10 @@ export function resolveNodeInputs(
       ...added,
     ]
     if (pictures.length > 0) {
-      const from = { wireId: edge.id, sourceId: drawnSourceId(edge), targetHandle: edge.targetHandle ?? null }
+      const source = graph.nodeById.get(edge.source)
+      const isWholeSet = source?.type === "reference-sheet" && edge.sourceHandle === "panels"
+      const shown = isWholeSet ? nodeStates[source.id]?.output?.imageUrl ?? savedOutputFor(source, nodeStates[source.id])?.imageUrl : undefined
+      const from = { wireId: edge.id, sourceId: drawnSourceId(edge), targetHandle: edge.targetHandle ?? null, ...(shown && { shown }) }
       inputs.wiredPictures = [...(inputs.wiredPictures ?? []), ...pictures.map((url) => ({ ...from, url }))]
     }
   }

@@ -42,10 +42,11 @@ const FIELD_SCOPE = (where: string) =>
 /** File → how many reads of saved node data it makes, and why each is allowed. */
 const EXPECTED: Record<string, { count: number; why: string }> = {
   "services/workflow-engine/input-resolver.ts": {
-    count: 7,
+    count: 8,
     why: [
       "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), Suno ids (behind savedDataAllowed), what a wire with no pip from Split into Chunks counts as (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
       "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed), and the saved results x2 that asMakerOf looks a file up in for the ids kept with it (after the branch that answers for a node this run ran)",
+      "the picture a Reference Sheet shows, for its panels put in order by hand (savedOutputFor, behind savedDataAllowed)",
     ].join("; "),
   },
   "services/workflow-engine/wire-lists.ts": {
