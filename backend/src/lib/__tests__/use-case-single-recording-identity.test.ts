@@ -375,7 +375,7 @@ function expansionCases(): ExpansionCase[] {
 function expansionOf(c: ExpansionCase): unknown {
   const x = expandUseCaseNodes(c.nodes, c.edges, c.options)
   // The chain it builds: each step also names the node it is part of, as it stands on the graph.
-  const nodes = x.nodes.map(({ partOf: _, ...step }: { readonly partOf?: unknown }) => step)
+  const nodes = x.nodes.map((node) => ({ ...node, partOf: undefined }))
   // `members` is a Map: JSON would keep nothing of it.
   return plain({ nodes, edges: x.edges, fees: x.fees, members: Object.fromEntries(x.members), expanded: x.expanded })
 }

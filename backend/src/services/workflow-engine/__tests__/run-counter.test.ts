@@ -317,9 +317,9 @@ describe("a Bundle is counted for the items the server hands on over it", () => 
     const apart: string[] = []
     let several = 0
     for (let seed = 1; seed <= GRAPHS; seed++) {
-      const { nodes, wires, made, outputs } = randomRunGraph(seed)
+      const { nodes, wires, made, pips } = randomRunGraph(seed)
       const random = seeded(seed)
-      for (const { id, pip, medium } of outputs) {
+      for (const { id, pip, medium } of pips) {
         if (medium === "words" || medium === "json") continue
         const range = random() < 0.3 ? { rangeFrom: "2" } : {}
         const into = (target: string, data: Data): StartGraphWire => ({ id: target, source: id, sourceHandle: pip, target, targetHandle: "in", data: { ...data, ...range } })

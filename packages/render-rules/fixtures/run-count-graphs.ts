@@ -31,7 +31,7 @@ export interface RunOutput {
 
 export interface RandomRunGraph extends StartGraph {
   /** Every output a further node can be wired to. */
-  readonly outputs: readonly RunOutput[]
+  readonly pips: readonly RunOutput[]
 }
 
 /** A node the run executes: what it reads, what its run writes into it, and the outputs that hands on. */
@@ -89,7 +89,7 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
   }
 
   /** The same output, sometimes through a pair of Teleports, which may be frozen. */
-  const throughTeleport = (from: Output): RunOutput => {
+  const throughTeleport = (from: RunOutput): RunOutput => {
     if (chance(0.92)) return from
     const send = add("teleport-send", chance(0.2) ? { skipped: true } : {})
     const receive = add("teleport-receive", chance(0.2) ? { skipped: true } : {})
@@ -315,5 +315,5 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
     if (chance(0.72)) outputsOf(pick(STEPS)())
     else pick([filledList, filledList, filledText, members, chunks])()
   }
-  return { nodes, wires, made, outputs }
+  return { nodes, wires, made, pips: outputs }
 }

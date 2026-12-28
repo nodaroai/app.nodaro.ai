@@ -10,7 +10,8 @@ import { describe, it, expect, vi } from "vitest"
 
 vi.mock("../../../lib/supabase.js", () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
 
-import { expandUseCaseNodes, withUseCaseMembers, type FanOutGraphEdge, type UseCaseExpansion, type VideoStartGraphNode } from "@nodaro/render-rules"
+import { expandUseCaseNodes, withUseCaseMembers, type UseCaseExpansion } from "@nodaro/render-rules"
+import type { StartGraphNode, StartGraphWire } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
 
 import type { NodeOutput } from "../types.js"
 import { usecaseJobOutput } from "../use-case-output.js"
@@ -18,14 +19,14 @@ import { serverRunsOf } from "../video-run-start.js"
 import { countedAndMade } from "./server-run-plan.js"
 
 const files = (count: number, name: string) => Array.from({ length: count }, (_, i) => `https://made/${name}-${i}.mp4`)
-const recording = (id: string): VideoStartGraphNode => ({ id, type: "upload-video", data: { url: `https://given/${id}.mp4`, metadata: { durationSeconds: 1200 } } })
-const list = (id: string, count: number): VideoStartGraphNode => ({
+const recording = (id: string): StartGraphNode => ({ id, type: "upload-video", data: { url: `https://given/${id}.mp4`, metadata: { durationSeconds: 1200 } } })
+const list = (id: string, count: number): StartGraphNode => ({
   id, type: "list", data: { columns: [{ handleId: "text", type: "text", label: "Items" }], rows: files(count, id).map((url) => [url]) },
 })
-const wire = (source: string, sourceHandle: string | null, target: string, targetHandle: string, outputMode?: string): FanOutGraphEdge => ({
-  source, sourceHandle, target, targetHandle, ...(outputMode && { data: { outputMode } }),
+const wire = (source: string, sourceHandle: string | null, target: string, targetHandle: string, outputMode?: string): StartGraphWire => ({
+  id: `${source}.${sourceHandle}->${target}.${targetHandle}`, source, sourceHandle, target, targetHandle, ...(outputMode && { data: { outputMode } }),
 })
-const step: VideoStartGraphNode = { id: "step", type: "video-sfx", data: {} }
+const step: StartGraphNode = { id: "step", type: "video-sfx", data: {} }
 
 /** What one run of each node leaves, as its job reports it. */
 /** The edit of one clip: 20 seconds of the recording. */
@@ -39,13 +40,13 @@ const trailer = (formats: readonly string[]): NodeOutput => usecaseJobOutput({ v
 const episode: NodeOutput = usecaseJobOutput({ videoUrl: files(1, "episode")[0], json: edit(0) }, "job")
 const FORMATS = ["9:16", "16:9"]
 /** A Clip Pack that holds the clips of an earlier run. */
-const holding = (count: number, data: Record<string, unknown> = {}): VideoStartGraphNode => ({
+const holding = (count: number, data: Record<string, unknown> = {}): StartGraphNode => ({
   id: "useCase", type: "clip-pack", data: { count: 5, generatedVideoUrl: files(1, "held")[0], generatedResults: files(count, "held").map((url) => ({ url })), __listResults: files(count, "held"), ...data },
 })
 
 interface Drawn {
-  readonly nodes: readonly VideoStartGraphNode[]
-  readonly wires: readonly FanOutGraphEdge[]
+  readonly nodes: readonly StartGraphNode[]
+  readonly wires: readonly StartGraphWire[]
   readonly outputs?: Readonly<Record<string, NodeOutput>>
   /** The nodes the run executes, when it is not all of them. */
   readonly run?: readonly string[]
@@ -53,7 +54,7 @@ interface Drawn {
 
 /** The counts of a graph as drawn and as its use-case nodes' chains, each by node. */
 function countsOf({ nodes, wires, run }: Drawn) {
-  const expansion = expandUseCaseNodes(nodes, wires) as UseCaseExpansion<VideoStartGraphNode, FanOutGraphEdge>
+  const expansion = expandUseCaseNodes(nodes, wires) as UseCaseExpansion<StartGraphNode, StartGraphWire>
   const idsOf = (graph: readonly { readonly id: string }[]) => new Set(graph.map(({ id }) => id))
   const drawn = serverRunsOf(nodes, wires, run ? new Set(run) : idsOf(nodes))
   const chain = serverRunsOf(expansion.nodes, expansion.edges, run ? withUseCaseMembers(new Set(run), expansion.members) : idsOf(expansion.nodes))
@@ -136,14 +137,14 @@ describe("a use-case node is counted as one node, whichever way the graph names 
   it("a Bundle wire hands on what the node does: every clip of a pack, every episode of a list", () => {
     const bundled = (graph: Drawn): number => {
       const { chain, expansion } = countsOf({ ...graph, wires: graph.wires.map((w) => (w.source === "useCase" ? { ...w, data: { outputMode: "all" } } : w)) })
-      return chain.itemsOnWire(expansion.edges.find((e) => e.target === "step") as FanOutGraphEdge)
+      return chain.itemsOnWire(expansion.edges.find((e) => e.target === "step") as StartGraphWire)
     }
     expect(CASES.slice(0, 9).map(([, graph]) => bundled(graph))).toEqual([3, 1, 5, 1, 2, 1, 3, 3, 1])
   })
 
   it("a run of a use-case node takes one item of a Bundle, whichever of its steps reads it", () => {
     const { chain, expansion } = countsOf({ nodes: [list("list", 4), { id: "useCase", type: "tighten-episode", data: {} }], wires: [wire("list", "text", "useCase", "media", "all")] })
-    for (const into of expansion.edges.filter((e) => e.source === "list")) expect(chain.itemsOnWire(into as FanOutGraphEdge)).toBe(1)
+    for (const into of expansion.edges.filter((e) => e.source === "list")) expect(chain.itemsOnWire(into as StartGraphWire)).toBe(1)
   })
 
   it("a Clip Pack that runs its Render final renders the clips its plan keeps, and so do the steps after it", () => {
@@ -152,7 +153,7 @@ describe("a use-case node is counted as one node, whichever way the graph names 
       wires: [wire("recording", "video", "useCase", "media"), wire("useCase", "clips", "step", "video")],
     })
     const plans = expansion.nodes.find((n) => n.type === "edit-plan")!
-    expect(plans.partOf).toBeUndefined()
+    expect(plans).not.toHaveProperty("partOf")
     const { nodeRuns } = serverRunsOf(expansion.nodes, expansion.edges, new Set([...expansion.members.get("useCase")!, "step"]))
     expect([nodeRuns("useCase::uc-render")?.count, nodeRuns("step")?.count]).toEqual([4, 4])
     expect(chain.nodeRuns("useCase")).toBeUndefined()
