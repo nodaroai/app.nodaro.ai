@@ -2091,21 +2091,30 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "gemini-omni-video:4k:vref:1s": 60, "gemini-omni-video:4k:vref:2s": 110, "gemini-omni-video:4k:vref:3s": 170, "gemini-omni-video:4k:vref:4s": 220, "gemini-omni-video:4k:vref:5s": 280,
   "gemini-omni-video:4k:vref:6s": 330, "gemini-omni-video:4k:vref:7s": 390, "gemini-omni-video:4k:vref:8s": 440, "gemini-omni-video:4k:vref:9s": 500, "gemini-omni-video:4k:vref:10s": 550,
   // ── Gemini Omni Flash (KIE google/gemini-omni-flash-1-1) — sibling of
-  //    gemini-omni-video: same request shape and the same 4/6/8/10s ladder.
-  //    Priced by (resolution band × duration), flat per
-  //    generation when a source video is supplied (":vref"). Lowercase 4k.
-  //    Nodaro credits = ceil(KIE cr × 2.5 ÷ 10) × 10. ──
-  "gemini-omni-flash": 270,        // base = the 8s default render (720p/1080p band)
-  "gemini-omni-flash:4":       160,
-  "gemini-omni-flash:6":       210,
-  "gemini-omni-flash:8":       270,
-  "gemini-omni-flash:10":      320,
-  "gemini-omni-flash:4k:4":    370,
-  "gemini-omni-flash:4k:6":    420,
-  "gemini-omni-flash:4k:8":    480,
-  "gemini-omni-flash:4k:10":   530,
-  "gemini-omni-flash:vref":    420,
-  "gemini-omni-flash:4k:vref": 630,
+  //    gemini-omni-video: same request shape, the same 4/6/8/10s ladder and
+  //    the same price for the same clip, row for row. ──
+  "gemini-omni-flash": 180,
+  "gemini-omni-flash:4": 90,
+  "gemini-omni-flash:6": 140,
+  "gemini-omni-flash:8": 180,
+  "gemini-omni-flash:10": 230,
+  "gemini-omni-flash:1080p:4": 100,
+  "gemini-omni-flash:1080p:6": 150,
+  "gemini-omni-flash:1080p:8": 200,
+  "gemini-omni-flash:1080p:10": 250,
+  "gemini-omni-flash:4k:4": 220,
+  "gemini-omni-flash:4k:6": 330,
+  "gemini-omni-flash:4k:8": 440,
+  "gemini-omni-flash:4k:10": 550,
+  "gemini-omni-flash:vref": 230,
+  "gemini-omni-flash:1080p:vref": 250,
+  "gemini-omni-flash:4k:vref": 550,
+  "gemini-omni-flash:vref:1s": 30, "gemini-omni-flash:vref:2s": 50, "gemini-omni-flash:vref:3s": 70, "gemini-omni-flash:vref:4s": 90, "gemini-omni-flash:vref:5s": 120,
+  "gemini-omni-flash:vref:6s": 140, "gemini-omni-flash:vref:7s": 160, "gemini-omni-flash:vref:8s": 180, "gemini-omni-flash:vref:9s": 210, "gemini-omni-flash:vref:10s": 230,
+  "gemini-omni-flash:1080p:vref:1s": 30, "gemini-omni-flash:1080p:vref:2s": 50, "gemini-omni-flash:1080p:vref:3s": 80, "gemini-omni-flash:1080p:vref:4s": 100, "gemini-omni-flash:1080p:vref:5s": 130,
+  "gemini-omni-flash:1080p:vref:6s": 150, "gemini-omni-flash:1080p:vref:7s": 180, "gemini-omni-flash:1080p:vref:8s": 200, "gemini-omni-flash:1080p:vref:9s": 230, "gemini-omni-flash:1080p:vref:10s": 250,
+  "gemini-omni-flash:4k:vref:1s": 60, "gemini-omni-flash:4k:vref:2s": 110, "gemini-omni-flash:4k:vref:3s": 170, "gemini-omni-flash:4k:vref:4s": 220, "gemini-omni-flash:4k:vref:5s": 280,
+  "gemini-omni-flash:4k:vref:6s": 330, "gemini-omni-flash:4k:vref:7s": 390, "gemini-omni-flash:4k:vref:8s": 440, "gemini-omni-flash:4k:vref:9s": 500, "gemini-omni-flash:4k:vref:10s": 550,
   // ── Gemini Omni Flash 1.2 (KIE google/gemini-omni-flash-1-2) — per second of
   // video at 4 / 9 / 10 / 22 KIE cr/s (360p / 720p / 1080p / 4K). Base = KIE
   // credits × 2.5, rounded up to the next 10. A video edit bills the same rows

@@ -3097,8 +3097,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // sibling: same 4/6/8/10s ladder, same 720p/1080p + 4K bands, same
   // features (the KIE schema also exposes first/last frame, but the pro
   // sibling's frame path is unwired here too — no "end-frame" until it is).
-  // 360p is on the KIE enum but NOT exposed: it sits in the same credit band as
-  // 720p/1080p, so it could only hand the user a worse render at the same price.
+  // Every price is the sibling's as well. 360p is on the KIE enum but NOT exposed.
   "gemini-omni-flash": {
     id: "gemini-omni-flash",
     kind: "video",
@@ -3115,17 +3114,25 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 6, 8, 10],
     defaultDuration: 8,
     pricing: [
-      { identifier: "gemini-omni-flash", credits: 270, note: "default — 8s 720p/1080p (the credit builder's duration fallback)" },
-      { identifier: "gemini-omni-flash:4", credits: 160, note: "720p/1080p 4s" },
-      { identifier: "gemini-omni-flash:6", credits: 210, note: "720p/1080p 6s" },
-      { identifier: "gemini-omni-flash:8", credits: 270, note: "720p/1080p 8s" },
-      { identifier: "gemini-omni-flash:10", credits: 320, note: "720p/1080p 10s" },
-      { identifier: "gemini-omni-flash:4k:4", credits: 370, note: "4K 4s" },
-      { identifier: "gemini-omni-flash:4k:6", credits: 420, note: "4K 6s" },
-      { identifier: "gemini-omni-flash:4k:8", credits: 480, note: "4K 8s" },
-      { identifier: "gemini-omni-flash:4k:10", credits: 530, note: "4K 10s" },
-      { identifier: "gemini-omni-flash:vref", credits: 420, note: "video-edit 720p/1080p" },
-      { identifier: "gemini-omni-flash:4k:vref", credits: 630, note: "video-edit 4K" },
+      { identifier: "gemini-omni-flash", credits: 180, note: "default: 720p 8s" },
+      { identifier: "gemini-omni-flash:4", credits: 90, note: "720p 4s" },
+      { identifier: "gemini-omni-flash:6", credits: 140, note: "720p 6s" },
+      { identifier: "gemini-omni-flash:8", credits: 180, note: "720p 8s" },
+      { identifier: "gemini-omni-flash:10", credits: 230, note: "720p 10s" },
+      { identifier: "gemini-omni-flash:1080p:4", credits: 100, note: "1080p 4s" },
+      { identifier: "gemini-omni-flash:1080p:6", credits: 150, note: "1080p 6s" },
+      { identifier: "gemini-omni-flash:1080p:8", credits: 200, note: "1080p 8s" },
+      { identifier: "gemini-omni-flash:1080p:10", credits: 250, note: "1080p 10s" },
+      { identifier: "gemini-omni-flash:4k:4", credits: 220, note: "4K 4s" },
+      { identifier: "gemini-omni-flash:4k:6", credits: 330, note: "4K 6s" },
+      { identifier: "gemini-omni-flash:4k:8", credits: 440, note: "4K 8s" },
+      { identifier: "gemini-omni-flash:4k:10", credits: 550, note: "4K 10s" },
+      { identifier: "gemini-omni-flash:vref", credits: 230, note: "video-edit 720p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:vref:1s", credits: 30, note: "video-edit 720p, a 1s clip (min)" },
+      { identifier: "gemini-omni-flash:1080p:vref", credits: 250, note: "video-edit 1080p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:1080p:vref:1s", credits: 30, note: "video-edit 1080p, a 1s clip (min)" },
+      { identifier: "gemini-omni-flash:4k:vref", credits: 550, note: "video-edit 4K, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:4k:vref:1s", credits: 60, note: "video-edit 4K, a 1s clip (min)" },
     ],
   },
   "gemini-omni-flash-1-2": {

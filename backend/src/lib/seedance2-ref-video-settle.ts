@@ -200,9 +200,8 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   // Every model whose reference-video runs bill the clips' seconds (Seedance 2,
   // Kling 4.0, HappyWan) settles here; only Seedance and HappyWan have the
   // Auto-duration case below.
-  // A Gemini Omni Video or Flash 1.2 edit is billed for its source clip, and the
-  // hold is already that clip's price. Only a clip the hold could not read settles
-  // on the clip delivered.
+  // A Gemini Omni edit is billed for its source clip, and the hold is already that
+  // clip's price. Only a clip the hold could not read settles on the clip delivered.
   if (geminiOmniBillsSourceClip(provider) && everyClipMeasured(refVideoDurationsSec)) return NOT_MEASURED
   const hasVideoRef = Array.isArray(referenceVideoUrls) && referenceVideoUrls.length > 0
   if (!hasVideoRef) {

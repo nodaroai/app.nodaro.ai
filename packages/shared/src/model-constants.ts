@@ -3538,9 +3538,6 @@ export function isGeminiOmniProvider(provider: string | undefined): boolean {
   return !!provider && GEMINI_OMNI_PROVIDERS.has(provider)
 }
 
-/** The Gemini Omni models with 1080p rows of their own (`<id>:1080p:<N>`); on the others 1080p costs what 720p does. */
-export const GEMINI_OMNI_1080P_PRICED_PROVIDERS: ReadonlySet<string> = new Set(["gemini-omni-video"])
-
 /** The resolution a Gemini Omni Video / Flash run is sent and priced at: the one asked when the model lists it, else 720p. */
 export function geminiOmniRenderResolution(provider: string, resolution: string | undefined): string {
   return resolution !== undefined && (MODEL_CATALOG[provider]?.resolutions ?? []).includes(resolution) ? resolution : "720p"
@@ -3548,11 +3545,10 @@ export function geminiOmniRenderResolution(provider: string, resolution: string 
 
 /**
  * The Gemini Omni SKUs billed per second of video (Gemini Omni Flash 1.2). What
- * the family shares (V2V through the i2v handle, the panels) comes from
- * {@link GEMINI_OMNI_PROVIDERS}. These differ in two ways: the price is a
- * `:<N>s:<res>` ladder, and a run with a source video bills that clip's own
- * seconds and nothing else (the output follows the clip), so they also answer
- * {@link billsReferenceVideoSeconds}.
+ * the family shares (V2V through the i2v handle, the panels, an edit billed on
+ * its source clip) comes from {@link GEMINI_OMNI_PROVIDERS}. These differ in
+ * the price: a `:<N>s:<res>` ladder, for a new clip's seconds and for an
+ * edited clip's.
  */
 export const GEMINI_OMNI_PER_SECOND_PROVIDERS = new Set<string>([
   "gemini-omni-flash-1-2",
@@ -3571,23 +3567,20 @@ export function videoSourceTrimMaxSec(provider: string | undefined): number {
 }
 
 /**
- * The Gemini Omni models whose video edit is priced by the seconds of the clip
- * it edits, so the run cuts the clip to that stretch before it sends it: Gemini
- * Omni Video (its `:vref:<N>s` rows) and the per-second SKUs (their own
- * ladder). An edit on the others (Gemini Omni Flash 1.1) has one price.
+ * Whether a video edit on `provider` is priced by the seconds of the clip it
+ * edits, so the run cuts the clip to that stretch before it sends it: every
+ * Gemini Omni model. Gemini Omni Video and Flash 1.1 have rows of their own for
+ * it (`:vref:<N>s`); a per-second SKU prices it on its ordinary ladder.
  */
-const GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS: ReadonlySet<string> = new Set(["gemini-omni-video", ...GEMINI_OMNI_PER_SECOND_PROVIDERS])
-
-/** Whether a video edit on `provider` is priced by the seconds of its source clip ({@link GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS}). */
 export function geminiOmniBillsSourceClip(provider: string | undefined): boolean {
-  return !!provider && GEMINI_OMNI_EDIT_PER_SECOND_PROVIDERS.has(provider)
+  return isGeminiOmniProvider(provider)
 }
 
 /**
- * The whole seconds a Gemini Omni Video edit of a `clipSec` clip sends and is
- * priced on: rounded up, from 1 to the widest window the model edits. A file
- * reads a hair past its length, so up to 0.05 s over a second is that second.
- * A length nobody could read is the widest window.
+ * The whole seconds a Gemini Omni Video or Flash 1.1 edit of a `clipSec` clip
+ * sends and is priced on: rounded up, from 1 to the widest window the model
+ * edits. A file reads a hair past its length, so up to 0.05 s over a second is
+ * that second. A length nobody could read is the widest window.
  */
 export function geminiOmniEditSec(provider: string | undefined, clipSec: number): number {
   const widest = videoSourceTrimMaxSec(provider)
@@ -4873,9 +4866,8 @@ export const VIDEO_REF_RATE_PROVIDERS = new Set<string>([
  * Video models whose reference-VIDEO runs also bill the clips' own seconds:
  * the Seedance 2 family (`unit × (input + output)`), the
  * VIDEO_REF_RATE_PROVIDERS (Kling 4.0: `unit × (output + max(output, input))`),
- * Gemini Omni Video and the per-second Gemini Omni SKUs
- * ({@link geminiOmniBillsSourceClip}: the source clip's own seconds and nothing
- * else, the output follows it),
+ * the Gemini Omni models ({@link geminiOmniBillsSourceClip}: the source clip's
+ * own seconds and nothing else, the output follows it),
  * Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}: the model's
  * own row for `ceil(output + input)` seconds) and HappyWan / Prime
  * ({@link billsReferenceVideoInputPart}: the output's own row plus the clips'

@@ -28,7 +28,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapa
 import { getLipSyncMaxAudioSeconds, infinitalkResolution, motionTransferResolution, speechToVideoRun, wanVideoEditAskedSeconds, type SpeechToVideoResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { wanRun, type WanRun, grokImagineResolution, hailuoRender, isHailuoSizedProvider, kling3RenderMode, isSeedanceV1Provider, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER, geminiOmniBillsSourceClip, geminiOmniEditSec } from "@nodaro/shared/models"
+import { wanRun, type WanRun, grokImagineResolution, hailuoRender, isHailuoSizedProvider, kling3RenderMode, isSeedanceV1Provider, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER, geminiOmniEditSec } from "@nodaro/shared/models"
 import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmniSource } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
@@ -41,7 +41,6 @@ import { listedClipKieCredits } from "./listed-clip-credits.js"
 import { ALEPH_SEND, KIE_VIDEO_SEND, LUMA_MODIFY_SEND, RUNWAY_GENERATE_SEND, afterRouteSend, type KieSendCheck } from "./content-check-fields.js"
 import { imageInputSizeProblem, type ImageInputLimits } from "./image-input-limits.js"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
-import { geminiOmniSourceWindow, geminiOmniTrimProblem } from "../../lib/gemini-omni-12-source.js"
 import { geminiOmniInputProblem } from "../../lib/gemini-omni-inputs.js"
 import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seedance-request-shape.js"
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
@@ -1470,37 +1469,15 @@ function resolveGeminiOmniAspect(modelKey: string, requested: string | undefined
   return snapAspectRatioToken(requested, geminiOmniAspectRatios(modelKey)) ?? "16:9"
 }
 
-/** Gemini Omni Flash 1.1's cost table, by tier: a flat video edit, else by length. 720p and 1080p share a band. */
-interface GeminiOmniTierTable {
-  /** flat per-generation video-edit price: [720p/1080p band, 4K] */
-  vref: readonly [number, number]
-  /** per-duration price in the 720p/1080p band */
-  byDuration: Record<number, number>
-  /** per-duration price in the 4K band */
-  byDuration4k: Record<number, number>
-}
-
-/** KIE credits × $0.005: 63/84/105/126 (720p/1080p), 147/168/189/210 (4K),
- *  168 video-edit, 252 video-edit 4K. */
-const GEMINI_OMNI_FLASH_TIER_COSTS: GeminiOmniTierTable = {
-  vref: [0.84, 1.26],
-  byDuration: { 4: 0.315, 6: 0.42, 8: 0.525, 10: 0.63 },
-  byDuration4k: { 4: 0.735, 6: 0.84, 8: 0.945, 10: 1.05 },
-}
-
-/** What KIE bills per second of Gemini Omni Video, in KIE credits (its price
- *  list, read 2026-12-24): the length made, or the length of the video edited.
- *  The credit rows (`gemini-omni-video:…`, ee/billing/credits.ts) follow it. */
-const GEMINI_OMNI_VIDEO_KIE_CREDITS_PER_SEC: Readonly<Record<string, number>> = { "720p": 9, "1080p": 10, "4k": 22 }
+/** What KIE bills per second of Gemini Omni Video and Flash 1.1, in KIE credits
+ *  (its price list, read 2026-12-24): the length made, or the length of the
+ *  video edited. The credit rows (`gemini-omni-video:…`, `gemini-omni-flash:…`,
+ *  ee/billing/credits.ts) follow it. */
+const GEMINI_OMNI_KIE_CREDITS_PER_SEC: Readonly<Record<string, number>> = { "720p": 9, "1080p": 10, "4k": 22 }
 
 /** The listed cost of a run, recorded when the task's own record states no bill. `editedSec`: the seconds of a video edit. */
-function geminiOmniTierCostUsd(modelKey: string, resolution: string, durationSec: number, editedSec: number | undefined): number {
-  if (modelKey !== "gemini-omni-flash") return kieCreditsUsd(GEMINI_OMNI_VIDEO_KIE_CREDITS_PER_SEC[resolution]! * (editedSec ?? durationSec))
-  const table = GEMINI_OMNI_FLASH_TIER_COSTS
-  const is4k = resolution === "4k"
-  if (editedSec !== undefined) return is4k ? table.vref[1] : table.vref[0] // video-edit is a flat per-generation price
-  const byDuration = is4k ? table.byDuration4k : table.byDuration
-  return byDuration[durationSec] ?? (is4k ? table.byDuration4k[4]! : table.byDuration[4]!)
+function geminiOmniTierCostUsd(resolution: string, durationSec: number, editedSec: number | undefined): number {
+  return kieCreditsUsd(GEMINI_OMNI_KIE_CREDITS_PER_SEC[resolution]! * (editedSec ?? durationSec))
 }
 
 /** What KIE bills per second of a Speech to Video clip, in KIE credits (its
@@ -1519,7 +1496,7 @@ function infinitalkListedUsd(resolution: string | undefined, audioSec: number | 
   return kieCreditsUsd(INFINITALK_KIE_CREDITS_PER_SEC[infinitalkResolution(resolution)] * seconds)
 }
 
-/** Shared helper for Gemini Omni Video calls from both imageToVideo and textToVideo.
+/** Shared helper for Gemini Omni Video and Flash 1.1 calls from both imageToVideo and textToVideo.
  *  Standard market endpoint; multimodal input + native audio. Callers compute the
  *  per-method `prompt` / `imageUrls` / `aspectRatioValue`; everything else is identical.
  *  Defensively validates duration / resolution / trim-window / video-count here because
@@ -1564,29 +1541,19 @@ async function runGeminiOmni(
   const resolution = geminiOmniRenderResolution(modelKey, options?.resolution)
   let videoList: Array<Record<string, unknown>> | undefined
   let editedSec: number | undefined
-  if (geminiOmniBillsSourceClip(modelKey) && videoConnected) {
+  if (videoConnected) {
     // KIE bills an edit for the length of the video it is given, so the clip is
     // cut to the stretch to edit and that whole clip is edited: the seconds sent
-    // are the ones the run is priced on (`geminiOmniEditSec`).
+    // are the ones the run is priced on (`geminiOmniEditSec`). Where KIE cannot
+    // fetch our cut, the clip's own link goes out with that stretch named.
     const source = await prepareGeminiOmniSource(modelKey, videoUrls[0]!, { start: options?.videoTrimStart, end: options?.videoTrimEnd }, logLabel, options?.referenceVideoDurationsSec?.[0])
     editedSec = geminiOmniEditSec(modelKey, source.billedSec)
-    videoList = [{ url: source.url, start: 0, ends: editedSec }]
-  } else if (videoConnected) {
-    // An edit with one price is sent the whole clip and the stretch of it to edit:
-    // whole seconds, 10 at most, and none past the length the clip was measured at
-    // before the run was held.
-    const trim = { start: options?.videoTrimStart, end: options?.videoTrimEnd }
-    const pricedClipSec = options?.referenceVideoDurationsSec?.[0]
-    const trimProblem = geminiOmniTrimProblem({ provider: modelKey, pricedClipSec, trim })
-    if (trimProblem) throw createSanitizedError(trimProblem, "Video generation")
-    const { startSec, spanSec } = geminiOmniSourceWindow({ provider: modelKey, pricedClipSec, trim })
-    editedSec = geminiOmniEditSec(modelKey, spanSec)
-    videoList = [{ url: videoUrls[0], start: startSec, ends: startSec + editedSec }]
+    videoList = [{ url: source.url, start: source.startSec, ends: source.startSec + editedSec }]
   }
   // The length the run is priced at, read once: it feeds both the KIE payload and the per-tier cost below.
   const snappedDuration = pricedOutputDurationSec(modelKey, duration)
   // The listed cost of this run (resolution × length), for a task whose record states no bill.
-  const tierCostUsd = geminiOmniTierCostUsd(modelKey, resolution, snappedDuration, editedSec)
+  const tierCostUsd = geminiOmniTierCostUsd(resolution, snappedDuration, editedSec)
   // Mint (or fetch cached) character ids BEFORE the task body is built. A
   // failure here fails the job honestly — never a silent fallback to
   // `image_urls`, which is exactly the loose-reference behavior (a different

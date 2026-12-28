@@ -59,7 +59,7 @@ export interface RefVideoEstimateRequest {
    * output] — `source` is its upstream node, when the estimate has it.
    */
   soundtrack?: { readonly source: EstimateNode | undefined }
-  /** The node's trim of its source clip (Gemini Omni Video and Flash 1.2: it decides what is billed). */
+  /** The node's trim of its source clip (the Gemini Omni models: it decides what is billed). */
   videoTrim: { start: unknown; end: unknown }
 }
 

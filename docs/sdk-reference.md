@@ -4704,10 +4704,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > **Gemini Omni Flash** (`gemini-omni-flash`) is the faster sibling of
 > `gemini-omni-video` on an identical request shape — same 4 / 6 / 8 / 10
 > `duration` menu (8 s when omitted), same 720p / 1080p / 4K tiers, same
-> 16:9 / 9:16-only aspect, same 7-unit input quota. Both edit up to 10 s of a
-> source video (`videoTrimStart` / `videoTrimEnd` pick the stretch); on
-> `gemini-omni-video` the edit is charged for the seconds of that stretch, on
-> `gemini-omni-flash` it is one price.
+> 16:9 / 9:16-only aspect, same 7-unit input quota, same price. Both edit up to
+> 10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick the stretch),
+> and the edit is charged for the seconds of that stretch.
 > **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`) is priced per second: any
 > whole-second `duration` from 3 to 15, 360p / 720p / 1080p / 4K, and `auto` beside
 > 16:9 and 9:16. Up to 2 `characterReferences` (no `voice`, never with a start or

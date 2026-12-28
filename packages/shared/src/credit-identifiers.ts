@@ -27,7 +27,6 @@ import {
   isGeminiOmniProvider,
   geminiOmniRenderResolution,
   geminiOmniEditSec,
-  GEMINI_OMNI_1080P_PRICED_PROVIDERS,
   isGeminiOmniPerSecondProvider,
   speaksWan3Request,
   isViduQ4Provider,
@@ -699,19 +698,18 @@ export function buildVideoCreditModelIdentifier(
 
   // Gemini Omni family (gemini-omni-video + gemini-omni-flash): priced by
   // (resolution × duration), with a ":vref" rate when a source video is
-  // supplied (V2V). On Flash that is every edit's price; on Gemini Omni Video
-  // it is the widest window's, and a run that knows its clip is priced on the
-  // clip's own seconds (geminiOmniEditCreditId). 720p carries no
-  // resolution, and on Flash neither does 1080p (one price for both).
-  // Lowercase "4k". The prefix is TEMPLATED from the
-  // provider id, so a further Omni SKU needs no edit here — it only has to join
-  // GEMINI_OMNI_PROVIDERS and seed its rows. These models are deliberately NOT
-  // in DURATION_PRICED_PROVIDERS; this branch early-returns before that gate.
+  // supplied (V2V). That is the widest window's price; a run that knows its
+  // clip is priced on the clip's own seconds (geminiOmniEditCreditId). 720p
+  // carries no resolution; 1080p and 4K name theirs, lowercase "4k". The prefix
+  // is TEMPLATED from the provider id, so a further Omni SKU needs no edit here:
+  // it only has to join GEMINI_OMNI_PROVIDERS and seed its rows. These models
+  // are deliberately NOT in DURATION_PRICED_PROVIDERS; this branch early-returns
+  // before that gate.
   // A per-second SKU (Omni Flash 1.2) prices on the `:<N>s:<res>` ladder below.
   if (isGeminiOmniProvider(effectiveProvider) && !isGeminiOmniPerSecondProvider(effectiveProvider)) {
     // Read by the function the run sends from, so render == billed.
     const rendered = geminiOmniRenderResolution(effectiveProvider, resolution)
-    const band = rendered === "4k" || (rendered === "1080p" && GEMINI_OMNI_1080P_PRICED_PROVIDERS.has(effectiveProvider)) ? `${effectiveProvider}:${rendered}` : effectiveProvider
+    const band = rendered === "720p" ? effectiveProvider : `${effectiveProvider}:${rendered}`
     if (hasVideoRef) return `${band}:vref`
     // The rendered length through the catalog funnel (nearest legal tier, the
     // model's own default when unset) so the composite is always a SEEDED one.
@@ -885,8 +883,8 @@ export function referenceVideoInputPartCreditId(provider: string, seconds: numbe
 }
 
 /**
- * The price id of a Gemini Omni Video edit that sends `clipSec` seconds of its
- * source clip: the edit's id with those whole seconds ({@link geminiOmniEditSec}),
+ * The price id of a Gemini Omni Video or Flash 1.1 edit that sends `clipSec`
+ * seconds of its source clip: the edit's id with those whole seconds ({@link geminiOmniEditSec}),
  * `gemini-omni-video:1080p:vref:4s`. The id without seconds is the price of the
  * widest window, what an edit costs before anyone has read its clip.
  */

@@ -28,7 +28,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing on either route). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing on either route). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -59,7 +59,7 @@ export const seedanceRefEstimateBody = z.object({
   soundtrackAudioUrl: z.string().url().max(2048).optional(),
   /** A soundtrack clip whose audio is not produced yet: priced as long as the output, the longest it can be. */
   unknownSoundtrack: z.boolean().optional(),
-  /** Gemini Omni Video and Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. It decides what is billed. */
+  /** The Gemini Omni models: the node's trim of its source clip, in seconds. It decides what is billed. */
   videoTrimStart: z.number().int().min(0).optional(),
   videoTrimEnd: z.number().int().min(0).optional(),
   /** Kling 4.0: `hdr` adds the HDR add-on on the output seconds (1080p and 4K only; refused at 720p, as the run is). */
@@ -105,7 +105,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
-      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0 / Prime, HappyWan / Prime and MiniMax H3; " +
+      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0, Gemini Omni Video, Gemini Omni Flash, Gemini Omni Flash 1.2, Wan 3.0 / Prime, HappyWan / Prime and MiniMax H3; " +
       "and MAGI-2 and Muse Video 2.0, priced per second of output video on the default provider, where their reference videos do not change the price; " +
       "on the alternate route both are priced on their output alone too), without creating a job. " +
       "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds; on the Gemini Omni models the source clip's seconds alone, after videoTrimStart / videoTrimEnd). " +
@@ -151,7 +151,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     // quote when routed (its clips not counted there either, `routedRunBillsReferenceVideoSeconds`), else its plain row.
     const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
     if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
-      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3, MAGI-2, Muse Video 2.0).` } })
+      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3, MAGI-2, Muse Video 2.0).` } })
     }
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {

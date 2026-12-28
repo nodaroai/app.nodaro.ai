@@ -282,7 +282,7 @@ describe("measureSeedance2RefVideoBaseCredits", () => {
  * hold) and the reference clips billed on the input side (`inputSec`, 0
  * without a reference video). The credits are exactly the old function's.
  */
-describe.each(["gemini-omni-flash-1-2", "gemini-omni-video"])("%s: an edit priced on its source clip", (provider) => {
+describe.each(["gemini-omni-flash-1-2", "gemini-omni-video", "gemini-omni-flash"])("%s: an edit priced on its source clip", (provider) => {
   const run = { provider, resolution: "720p", outputUrl: "out", referenceVideoUrls: ["clip"], duration: 8, referenceTaskType: undefined, characterReferences: undefined, dynamicRange: undefined }
 
   it("commits the hold when the source clip was measured", async () => {

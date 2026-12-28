@@ -440,12 +440,12 @@ LTX 2.3 Pro's `audioReferences` input takes one clip; LTX 2.3 Fast has it muted 
 - **Audio** — Gemini Omni generates an audio track on **every** render, and takes its direction from your prompt. Per [Google's model docs](https://ai.google.dev/gemini-api/docs/omni), *"By default the model will try to generate an appropriate audio track for a video"*, and you steer it in prose — *"Include calm background music"*, *"The audio is a low tinny radio broadcast in the background"*, *"Sound design: gentle breeze, distant bird chirps"*. There is no audio on/off parameter anywhere in the request, so the track cannot be switched off; write what you want to hear instead.
 
   What it will **not** do on this path is speak. The same docs scope spoken dialogue to multi-turn extension via `previous_interaction_id` — *"Generating spoken dialogue or speech is supported when extending previously generated videos via multi-turn"* — and [KIE's request schema](https://docs.kie.ai/market/gemini-omni-video) exposes no such field, so that path is unreachable here. Reference audio is out too (*"Uploading audio references is unsupported in the current version of the API"*), and while KIE's schema also lists an `audio_ids` array fed by the separate `gemini-omni-audio` model — which takes a preset voice name, never an uploaded recording, so it cannot carry a real speaker's voice (a source video can) — the Nodaro integration forwards one ONLY when you pin a voice to a character reference (see [Pinning a voice](#pinning-a-voice-to-a-character-reference)); otherwise `runGeminiOmni` in `backend/src/providers/kie/video.ts` sends no `audio_ids`. So both SKUs are `ambient` in the audio-capability SSOT — neither `native_speech` nor `audio_driven` — and Gemini Omni stays excluded from [Character voice](#character-voice). `gemini-omni-flash` behaves identically on every point above.
-- **Resolutions** — 720p, 1080p, and 4K on **both** SKUs. **4K is not available on the free tier.** (Flash's API also lists a 360p tier; Nodaro does not expose it — it falls in the same credit band as 720p/1080p, so it could only hand you a worse render at the same price.)
+- **Resolutions** — 720p, 1080p, and 4K on **both** SKUs. **4K is not available on the free tier.** (Flash's API also lists a 360p tier; Nodaro does not offer it on this model.)
 - **Durations** — 4 / 6 / 8 / 10 seconds for 720p / 1080p; 4 / 6 / 8 / 10 seconds for 4K.
 - **Aspect ratio** — **16:9 or 9:16 only**, and the model requires one on every call (it does not pick a default of its own). Nodaro always sends one: leave the field untouched and you get **16:9**; any other ratio reaching the API (`1:1`, `4:3`, `21:9`, `Auto`, …) is snapped to whichever of 16:9 / 9:16 is closest rather than rejected.
 - **Reference images** — up to 7 images can be wired into the `imageReferences` handle (both SKUs). A source video takes 2 of the 7 input places, which leaves 5 images beside it, and an edit takes one source video. A run with more is refused before any credits are held (`400 too_many_references` through the API), except that images beside a start frame, and connected references without a source video, are cut to fit.
-- **Choosing between them** — **Flash** is the faster SKU, but not the cheaper one: `gemini-omni-video` costs less at every length in 720p and 1080p, at 4K up to 8 s, and on every video edit; Flash costs less only for a 10 s clip at 4K ([the prices](#gemini-omni-credit-pricing)). Everything else — the 4 / 6 / 8 / 10 s menu, the resolution tiers, the aspect constraint, the reference quota and the V2V trim window — is identical, so the choice is purely price and turnaround.
-- **V2V trim window** — when a source video is connected, the fields `videoTrimStart` and `videoTrimEnd` (integer seconds) define the trim window, which must span ≤ 10 seconds. Without them the edit takes the clip's first 10 seconds. On `gemini-omni-video` only that stretch is sent to the model, and its seconds are what the edit costs. A trim that starts where the clip has already ended is refused before the run starts, so no credits are held.
+- **Choosing between them** — **Flash** is the faster SKU. The two cost the same at every length and resolution, and on every video edit ([the prices](#gemini-omni-credit-pricing)). Everything else — the 4 / 6 / 8 / 10 s menu, the resolution tiers, the aspect constraint, the reference quota and the V2V trim window — is identical too, so the choice is turnaround and which model's picture you prefer.
+- **V2V trim window** — when a source video is connected, the fields `videoTrimStart` and `videoTrimEnd` (integer seconds) define the trim window, which must span ≤ 10 seconds. Without them the edit takes the clip's first 10 seconds. Only that stretch is sent to the model, and its seconds are what the edit costs. A trim that starts where the clip has already ended is refused before the run starts, so no credits are held.
 
 #### Character references (Gemini Omni)
 
@@ -540,29 +540,29 @@ The 30 presets (gender, style and pitch are the provider's own labels):
 
 #### Gemini Omni credit pricing
 
-Composite credit identifier: `<model>:<resolution_prefix>:<duration>` — e.g. `gemini-omni-video:4k:8`, `gemini-omni-flash:6`. 720p carries no resolution prefix and 4K adds `4k:`. 1080p adds `1080p:` on `gemini-omni-video`; on `gemini-omni-flash` it costs the same as 720p and carries none. **A video edit on `gemini-omni-video` is charged by the seconds of the clip it edits**, after any trim: 1 to 10, rounded up to a whole second (`:vref:<N>s`, after the same prefix). The run holds that price when it starts; if the clip cannot be measured it holds the 10 s price (`:vref`), and after the run it is charged for the length delivered. On `gemini-omni-flash` an edit is one flat price per run, whatever the trim window (`:vref`). **A request that omits `duration` is priced and rendered at the 8 s tier** — so at 720p it bills the `:8` row, 297<!-- credits: gemini-omni-flash:8 --> for `gemini-omni-flash` and 198<!-- credits: gemini-omni-video:8 --> for `gemini-omni-video` — and one that omits the resolution, or names one the model does not list, at 720p. (The credit builder always emits a `:N` composite on this family, so neither model's bare identifier is reachable from the generate path; both price that default 8 s run.)
+Both models cost the same for the same clip. Composite credit identifier: `<model>:<resolution_prefix>:<duration>` — e.g. `gemini-omni-video:4k:8`, `gemini-omni-flash:6`. 720p carries no resolution prefix, 1080p adds `1080p:` and 4K adds `4k:`. **A video edit is charged by the seconds of the clip it edits**, after any trim: 1 to 10, rounded up to a whole second (`:vref:<N>s`, after the same prefix). The run holds that price when it starts; if the clip cannot be measured it holds the 10 s price (`:vref`), and after the run it is charged for the length delivered. **A request that omits `duration` is priced and rendered at the 8 s tier** — so at 720p it bills the `:8` row, 198<!-- credits: gemini-omni-flash:8 --> credits on either model — and one that omits the resolution, or names one the model does not list, at 720p. (The credit builder always emits a `:N` composite on this family, so neither model's bare identifier is reachable from the generate path; both price that default 8 s run.)
 
 | Setting | `gemini-omni-flash` (Flash) | `gemini-omni-video` (Pro) |
 |---|---:|---:|
-| 720p · 4 s | 176<!-- credits: gemini-omni-flash:4 --> | 99<!-- credits: gemini-omni-video:4 --> |
-| 720p · 6 s | 231<!-- credits: gemini-omni-flash:6 --> | 154<!-- credits: gemini-omni-video:6 --> |
-| 720p · 8 s (default) | 297<!-- credits: gemini-omni-flash:8 --> | 198<!-- credits: gemini-omni-video:8 --> |
-| 720p · 10 s | 352<!-- credits: gemini-omni-flash:10 --> | 253<!-- credits: gemini-omni-video:10 --> |
-| 1080p · 4 s | 176<!-- credits: gemini-omni-flash:4 --> | 110<!-- credits: gemini-omni-video:1080p:4 --> |
-| 1080p · 6 s | 231<!-- credits: gemini-omni-flash:6 --> | 165<!-- credits: gemini-omni-video:1080p:6 --> |
-| 1080p · 8 s | 297<!-- credits: gemini-omni-flash:8 --> | 220<!-- credits: gemini-omni-video:1080p:8 --> |
-| 1080p · 10 s | 352<!-- credits: gemini-omni-flash:10 --> | 275<!-- credits: gemini-omni-video:1080p:10 --> |
-| 4K · 4 s | 407<!-- credits: gemini-omni-flash:4k:4 --> | 242<!-- credits: gemini-omni-video:4k:4 --> |
-| 4K · 6 s | 462<!-- credits: gemini-omni-flash:4k:6 --> | 363<!-- credits: gemini-omni-video:4k:6 --> |
-| 4K · 8 s | 528<!-- credits: gemini-omni-flash:4k:8 --> | 484<!-- credits: gemini-omni-video:4k:8 --> |
-| 4K · 10 s | 583<!-- credits: gemini-omni-flash:4k:10 --> | 605<!-- credits: gemini-omni-video:4k:10 --> |
-| Video-edit · 720p · 3 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 77<!-- credits: gemini-omni-video:vref:3s --> |
-| Video-edit · 720p · 5 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 132<!-- credits: gemini-omni-video:vref:5s --> |
-| Video-edit · 720p · 10 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 253<!-- credits: gemini-omni-video:vref:10s --> |
-| Video-edit · 1080p · 5 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 143<!-- credits: gemini-omni-video:1080p:vref:5s --> |
-| Video-edit · 1080p · 10 s of clip | 462<!-- credits: gemini-omni-flash:vref --> | 275<!-- credits: gemini-omni-video:1080p:vref:10s --> |
-| Video-edit · 4K · 5 s of clip | 693<!-- credits: gemini-omni-flash:4k:vref --> | 308<!-- credits: gemini-omni-video:4k:vref:5s --> |
-| Video-edit · 4K · 10 s of clip | 693<!-- credits: gemini-omni-flash:4k:vref --> | 605<!-- credits: gemini-omni-video:4k:vref:10s --> |
+| 720p · 4 s | 99<!-- credits: gemini-omni-flash:4 --> | 99<!-- credits: gemini-omni-video:4 --> |
+| 720p · 6 s | 154<!-- credits: gemini-omni-flash:6 --> | 154<!-- credits: gemini-omni-video:6 --> |
+| 720p · 8 s (default) | 198<!-- credits: gemini-omni-flash:8 --> | 198<!-- credits: gemini-omni-video:8 --> |
+| 720p · 10 s | 253<!-- credits: gemini-omni-flash:10 --> | 253<!-- credits: gemini-omni-video:10 --> |
+| 1080p · 4 s | 110<!-- credits: gemini-omni-flash:1080p:4 --> | 110<!-- credits: gemini-omni-video:1080p:4 --> |
+| 1080p · 6 s | 165<!-- credits: gemini-omni-flash:1080p:6 --> | 165<!-- credits: gemini-omni-video:1080p:6 --> |
+| 1080p · 8 s | 220<!-- credits: gemini-omni-flash:1080p:8 --> | 220<!-- credits: gemini-omni-video:1080p:8 --> |
+| 1080p · 10 s | 275<!-- credits: gemini-omni-flash:1080p:10 --> | 275<!-- credits: gemini-omni-video:1080p:10 --> |
+| 4K · 4 s | 242<!-- credits: gemini-omni-flash:4k:4 --> | 242<!-- credits: gemini-omni-video:4k:4 --> |
+| 4K · 6 s | 363<!-- credits: gemini-omni-flash:4k:6 --> | 363<!-- credits: gemini-omni-video:4k:6 --> |
+| 4K · 8 s | 484<!-- credits: gemini-omni-flash:4k:8 --> | 484<!-- credits: gemini-omni-video:4k:8 --> |
+| 4K · 10 s | 605<!-- credits: gemini-omni-flash:4k:10 --> | 605<!-- credits: gemini-omni-video:4k:10 --> |
+| Video-edit · 720p · 3 s of clip | 77<!-- credits: gemini-omni-flash:vref:3s --> | 77<!-- credits: gemini-omni-video:vref:3s --> |
+| Video-edit · 720p · 5 s of clip | 132<!-- credits: gemini-omni-flash:vref:5s --> | 132<!-- credits: gemini-omni-video:vref:5s --> |
+| Video-edit · 720p · 10 s of clip | 253<!-- credits: gemini-omni-flash:vref:10s --> | 253<!-- credits: gemini-omni-video:vref:10s --> |
+| Video-edit · 1080p · 5 s of clip | 143<!-- credits: gemini-omni-flash:1080p:vref:5s --> | 143<!-- credits: gemini-omni-video:1080p:vref:5s --> |
+| Video-edit · 1080p · 10 s of clip | 275<!-- credits: gemini-omni-flash:1080p:vref:10s --> | 275<!-- credits: gemini-omni-video:1080p:vref:10s --> |
+| Video-edit · 4K · 5 s of clip | 308<!-- credits: gemini-omni-flash:4k:vref:5s --> | 308<!-- credits: gemini-omni-video:4k:vref:5s --> |
+| Video-edit · 4K · 10 s of clip | 605<!-- credits: gemini-omni-flash:4k:vref:10s --> | 605<!-- credits: gemini-omni-video:4k:vref:10s --> |
 
 > **Free credits:** until an account buys anything, video is limited to clips of up to 4 seconds at the model's lowest resolution, and Kling (except Kling 4.0 Flash) and Seedance 2.5 (except Seedance 2.5 Flash) are not available — see [Free credits](../../features/free-credits.md#video-on-free-credits).
 
@@ -1140,9 +1140,9 @@ charged as the nearest length it does:
 | `ltx-2.5-fast` | 20s | 1080p at 24 fps | any | sound included | 858<!-- credits: ltx-2.5-fast:20s:1080p --> |
 | `ltx-2.5-pro` | 6s | 720p | any | sound included | 242<!-- credits: ltx-2.5-pro:6s:720p --> |
 | `ltx-2.5-pro` | 10s (default) | 1080p (default) | any | sound included | 561<!-- credits: ltx-2.5-pro:10s:1080p --> |
-| `gemini-omni-flash` | 8s | 720p | any | no ref | 297<!-- credits: gemini-omni-flash:8 --> |
-| `gemini-omni-flash` | 10s | 4K | any | no ref | 583<!-- credits: gemini-omni-flash:4k:10 --> |
-| `gemini-omni-flash` | — | 720p | video-edit | 1 source video | 462<!-- credits: gemini-omni-flash:vref --> |
+| `gemini-omni-flash` | 8s | 720p | any | no ref | 198<!-- credits: gemini-omni-flash:8 --> |
+| `gemini-omni-flash` | 10s | 4K | any | no ref | 605<!-- credits: gemini-omni-flash:4k:10 --> |
+| `gemini-omni-flash` | follows the clip | 720p | video-edit | 5s source video | 132<!-- credits: gemini-omni-flash:vref:5s --> |
 | `gemini-omni-flash-1-2` | 8s | 720p | any | no source video | 198<!-- credits: gemini-omni-flash-1-2:8s:720p --> |
 | `gemini-omni-flash-1-2` | 15s | 4K | any | no source video | 913<!-- credits: gemini-omni-flash-1-2:15s:4k --> |
 | `gemini-omni-flash-1-2` | follows the clip | 720p | video-edit | 5s source video | 132<!-- credits: gemini-omni-flash-1-2:5s:720p --> |

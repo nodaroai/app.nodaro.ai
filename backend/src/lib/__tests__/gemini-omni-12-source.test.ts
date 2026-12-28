@@ -79,7 +79,7 @@ describe("geminiOmniSourceWindow, Gemini Omni Video", () => {
 })
 
 describe("geminiOmniSourceWindow, a clip measured again to be sent", () => {
-  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: never sends more of it than the run was priced on", (model) => {
+  it.each(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"])("%s: never sends more of it than the run was priced on", (model) => {
     const at = (clipSec: unknown, pricedClipSec: unknown, trim?: VideoSourceTrim) => geminiOmniSourceWindow({ provider: model, clipSec, pricedClipSec, trim })
     // The clip grew: cut to the length that was paid for, inside the trim too.
     expect(at(9, 4)).toEqual({ startSec: 0, endSec: 4, spanSec: 4, cut: true })
@@ -96,16 +96,11 @@ describe("geminiOmniSourceWindow, a clip measured again to be sent", () => {
 })
 
 describe("videoRefBilledDurations", () => {
-  it("counts a Gemini Omni Video clip by the stretch it edits, 10 s at most", () => {
-    expect(videoRefBilledDurations(OMNI_VIDEO, [40], undefined)).toEqual([10])
-    expect(videoRefBilledDurations(OMNI_VIDEO, [30], { start: 12, end: 15 })).toEqual([3])
-    expect(videoRefBilledDurations(OMNI_VIDEO, [Number.NaN], undefined)[0]).toBeNaN()
-    expect(videoRefBilledDurations(OMNI_VIDEO, [Number.NaN], { start: 2, end: 6 })).toEqual([4])
-  })
-
-  it("leaves a Flash 1.1 clip alone: its edit has one price", () => {
-    const clips = [40]
-    expect(videoRefBilledDurations("gemini-omni-flash", clips, { start: 5, end: 12 })).toBe(clips)
+  it.each([OMNI_VIDEO, "gemini-omni-flash"])("counts a %s clip by the stretch it edits, 10 s at most", (model) => {
+    expect(videoRefBilledDurations(model, [40], undefined)).toEqual([10])
+    expect(videoRefBilledDurations(model, [30], { start: 12, end: 15 })).toEqual([3])
+    expect(videoRefBilledDurations(model, [Number.NaN], undefined)[0]).toBeNaN()
+    expect(videoRefBilledDurations(model, [Number.NaN], { start: 2, end: 6 })).toEqual([4])
   })
 
   it("cuts a per-second Omni clip by the trim", () => {
@@ -170,9 +165,10 @@ describe("geminiOmniCutEndSec", () => {
     expect(geminiOmniCutEndSec(FLASH_12, flashWindow({ clipSec: 40, trim: { start: 5, end: 20 } }))).toBeCloseTo(19.9)
   })
 
-  it("ends a Gemini Omni Video cut where the window ends: a longer file is not refused", () => {
-    expect(geminiOmniCutEndSec(OMNI_VIDEO, videoWindow({ clipSec: 40 }))).toBe(10)
-    expect(geminiOmniCutEndSec(OMNI_VIDEO, videoWindow({ clipSec: 40, trim: { start: 5, end: 15 } }))).toBe(15)
+  it.each([OMNI_VIDEO, "gemini-omni-flash"])("ends a %s cut where the window ends: a longer file is not refused", (model) => {
+    const window = windowOf(model)
+    expect(geminiOmniCutEndSec(model, window({ clipSec: 40 }))).toBe(10)
+    expect(geminiOmniCutEndSec(model, window({ clipSec: 40, trim: { start: 5, end: 15 } }))).toBe(15)
   })
 
   it("leaves a shorter window alone", () => {

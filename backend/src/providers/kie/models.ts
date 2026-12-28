@@ -2333,8 +2333,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/google/gemini-omni-flash-1-1.md
   "gemini-omni-flash": {
     model: "google/gemini-omni-flash-1-1",
-    credits: 63,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.315,               // USD display fallback only — real cost via the per-tier table in video.ts
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
     requiresDuration: true,
   },
@@ -2589,8 +2589,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // notes. One KIE id serves every mode, so the key is the same in both maps.
   "gemini-omni-flash": {
     model: "google/gemini-omni-flash-1-1",
-    credits: 63,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.315,               // USD display fallback only — real cost via the per-tier table in video.ts
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
     requiresDuration: true,
   },
