@@ -7,6 +7,7 @@ import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { pluginServicesLoaded, getPluginServices } from "../../lib/private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../../lib/private-plugins/types.js"
+import { applyServiceMarkup } from "./service-margin.js"
 import { isRoutableVideoModel, priceFactorOf, priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import { rowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { routedChargedCredits, routeUsdToBaseCredits } from "./video-route-pricing.js"
@@ -91,43 +92,66 @@ export async function routedRunPricingAnywhere(args: PlannedRun): Promise<Awaite
   return body.pricing ?? undefined
 }
 
-export async function routedRunPricing(args: PlannedRun, originalRoute?: "alternate"): Promise<{ quote: string; segmentChargedCredits: number[]; feeChargedCredits: number; anchorChargedCredits?: number; reserveChargedCredits: number } | undefined> {
-  if (!isRoutableVideoModel(args.provider)) return undefined
-  const settings = await getVideoRouteSettings(args.provider)
-  if (!originalRoute && videoRouteChoiceFor(settings.video_route_policy, args.provider, args.service, undefined) !== "alternate") return undefined
-  // A plan the route declines, on a model it says it does not take exclusively and does take at all
-  // (lib/route-choices.ts), is priced as the default run, as each of its segments' admission falls
-  // back: undefined, the default pricing. A run already on the route (a continuation) never falls back.
-  const fallsBack = !originalRoute && (await routeChoicesNow()).fallsBackToDefault(args.provider) && routeTakesModel(args.provider)
+type RouteSettings = Awaited<ReturnType<typeof getAppSettings>>
+/** One segment of a planned run, as the route is asked to price it. */
+type PlannedSegment = Parameters<typeof pricePlannedVideo>[0]
+
+/** Whether the admin routed the run's model for its service (a plugin plan's segments are generations: no reference task type). */
+const routedForService = (args: PlannedRun, settings: RouteSettings): boolean =>
+  isRoutableVideoModel(args.provider) && videoRouteChoiceFor(settings.video_route_policy, args.provider, args.service, undefined) === "alternate"
+
+/**
+ * A planned run's figures on the route: each segment as `priceSegment` prices
+ * it, plus the run's fee and anchors marked up at the fee's id. Undefined where
+ * a segment is declined and the model falls back to the default route
+ * (`fallsBack`), or where nothing is planned.
+ */
+function plannedRunFigures(
+  args: PlannedRun, settings: RouteSettings, fallsBack: boolean,
+  priceSegment: (segment: PlannedSegment, priceId: string) => { routeId: string; credits: number },
+) {
   let routeId: string | undefined
   const segmentCredits: number[] = []
   for (const [i, outputSec] of args.segmentDurations.entries()) {
     const refs = args.segmentReferenceSec?.[i] ?? (i > 0 && args.tailSec > 0 ? [args.tailSec] : [])
     const priceId = buildVideoCreditModelIdentifier(args.provider, outputSec, undefined, "image-to-video", undefined, args.resolution, refs.length > 0)
-    let planned: ReturnType<typeof pricePlannedVideo>
+    let planned: { routeId: string; credits: number }
     try {
-      planned = pricePlannedVideo({
+      planned = priceSegment({
         model: args.provider, service: args.service, resolution: args.resolution, outputSec,
         referenceVideoDurationsSec: refs, generateAudio: args.generateAudio,
-      }, priceId, settings)
+      }, priceId)
     } catch (err) {
       // Declined (not: no route here quotes plans): the default pricing stands.
-      if (fallsBack && isRouteCannotTakeRequestError(err) && err.reason !== "unavailable") {
-        console.warn(`[video-route] ${args.provider} for ${args.service}: the route declined a planned segment and falls back; the run is priced as the default run`)
-        return undefined
-      }
+      if (fallsBack && isRouteCannotTakeRequestError(err) && err.reason !== "unavailable") return undefined
       throw err
     }
     routeId ??= planned.routeId
     segmentCredits.push(planned.credits)
   }
   if (!routeId) return undefined
-  const { applyServiceMarkup } = await import("./service-margin.js")
   const feeCredits = args.feeBase > 0 ? applyServiceMarkup(args.feeBase, settings, args.feeId) : 0
   // Keyframes anchors: held at their worst case, marked up at the run's fee id as the default hold marks them.
   const anchors = args.anchors && args.anchors.count > 0 && args.anchors.reserveBase > 0 ? args.anchors : undefined
   const anchorCredits = anchors ? applyServiceMarkup(anchors.reserveBase, settings, args.feeId) : 0
   const reserveChargedCredits = feeCredits + anchorCredits + segmentCredits.reduce((a, b) => a + b, 0)
+  return { routeId, segmentCredits, feeCredits, anchors, anchorCredits, reserveChargedCredits }
+}
+
+export async function routedRunPricing(args: PlannedRun, originalRoute?: "alternate"): Promise<{ quote: string; segmentChargedCredits: number[]; feeChargedCredits: number; anchorChargedCredits?: number; reserveChargedCredits: number } | undefined> {
+  if (!isRoutableVideoModel(args.provider)) return undefined
+  const settings = await getVideoRouteSettings(args.provider)
+  if (!originalRoute && !routedForService(args, settings)) return undefined
+  // A plan the route declines, on a model it says it does not take exclusively and does take at all
+  // (lib/route-choices.ts), is priced as the default run, as each of its segments' admission falls
+  // back: undefined, the default pricing. A run already on the route (a continuation) never falls back.
+  const fallsBack = !originalRoute && (await routeChoicesNow()).fallsBackToDefault(args.provider) && routeTakesModel(args.provider)
+  const figures = plannedRunFigures(args, settings, fallsBack, (segment, priceId) => pricePlannedVideo(segment, priceId, settings))
+  if (!figures) {
+    if (fallsBack) console.warn(`[video-route] ${args.provider} for ${args.service}: the route declined a planned segment and falls back; the run is priced as the default run`)
+    return undefined
+  }
+  const { routeId, segmentCredits, feeCredits, anchors, anchorCredits, reserveChargedCredits } = figures
   return {
     quote: rowlessRouteToken({
       routeId,
@@ -145,17 +169,21 @@ export async function routedRunPricing(args: PlannedRun, originalRoute?: "altern
   }
 }
 
-export function routedGenerateVideoProPricing(pricing: {
-  segmentDurations: number[]; resolution?: string; tailSec: number; feeBase: number; anchorReserve?: number
-}, args: { provider: string; resolution?: string; renderMethod?: string; generateAudio?: boolean; hasOpeningVideo?: boolean }, anywhere = false) {
-  const quote = anywhere ? routedRunPricingAnywhere : routedRunPricing
-  return quote({
+interface GenerateVideoProPlan { segmentDurations: number[]; resolution?: string; tailSec: number; feeBase: number; anchorReserve?: number }
+interface GenerateVideoProRouteArgs { provider: string; resolution?: string; renderMethod?: string; generateAudio?: boolean; hasOpeningVideo?: boolean }
+
+export function routedGenerateVideoProPricing(pricing: GenerateVideoProPlan, args: GenerateVideoProRouteArgs, anywhere = false) {
+  return (anywhere ? routedRunPricingAnywhere : routedRunPricing)(generateVideoProPlannedRun(pricing, args))
+}
+
+function generateVideoProPlannedRun(pricing: GenerateVideoProPlan, args: GenerateVideoProRouteArgs): PlannedRun {
+  return {
     service: "generate-video-pro", provider: args.provider, resolution: pricing.resolution ?? args.resolution ?? "720p",
     segmentDurations: pricing.segmentDurations, tailSec: args.renderMethod === "keyframes" ? 0 : pricing.tailSec,
     ...(args.hasOpeningVideo && args.renderMethod !== "keyframes" ? { segmentReferenceSec: pricing.segmentDurations.map(() => [pricing.tailSec]) } : {}),
     generateAudio: args.generateAudio, feeBase: pricing.feeBase, feeId: "generate-video-pro",
     ...(pricing.anchorReserve ? { anchors: { reserveBase: pricing.anchorReserve, count: pricing.segmentDurations.length * 2 } } : {}),
-  })
+  }
 }
 
 /** The reference clips each Edit Video Pro segment is sent with (seconds), from its priced plan. */
@@ -182,15 +210,20 @@ export function editVideoProSegmentReferences(pricing: {
  * the model is not routed for the service: each segment at the resolution the
  * plan reserves, with the reference clips it is sent with.
  */
-export async function routedEditVideoProPricing(provider: string, pricing: {
+export async function routedEditVideoProPricing(provider: string, pricing: EditVideoProPlan, anywhere = false): Promise<Awaited<ReturnType<typeof routedRunPricing>>> {
+  return (anywhere ? routedRunPricingAnywhere : routedRunPricing)(editVideoProPlannedRun(provider, pricing))
+}
+
+interface EditVideoProPlan {
   spanStartSec: number
   segmentDurations: number[]
   refsSecReserve: number
   reserveResolution: string
   feeBase: number
-}, anywhere = false): Promise<Awaited<ReturnType<typeof routedRunPricing>>> {
-  const price = anywhere ? routedRunPricingAnywhere : routedRunPricing
-  return price({
+}
+
+function editVideoProPlannedRun(provider: string, pricing: EditVideoProPlan): PlannedRun {
+  return {
     service: "edit-video-pro",
     provider,
     resolution: pricing.reserveResolution,
@@ -199,7 +232,33 @@ export async function routedEditVideoProPricing(provider: string, pricing: {
     segmentReferenceSec: editVideoProSegmentReferences(pricing),
     feeBase: pricing.feeBase,
     feeId: "edit-video-pro",
-  })
+  }
+}
+
+/** A Generate Video Pro or Edit Video Pro run as its default price read it. */
+export type PricedProRun =
+  | { readonly service: "generate-video-pro"; readonly pricing: GenerateVideoProPlan; readonly args: GenerateVideoProRouteArgs }
+  | { readonly service: "edit-video-pro"; readonly pricing: EditVideoProPlan; readonly provider: string }
+
+/**
+ * What such a run is held at where the admin routed its model for the service,
+ * for a workflow's estimate, whose price table already holds the settings: the
+ * run's own figures (`plannedRunFigures`), each segment at the route's quote,
+ * or at `listedCredits` where this process cannot ask the route. Undefined
+ * where the run is held at its default price.
+ */
+export function routedProRunCredits({ run, settings, fallsBackToDefault, listedCredits }: {
+  run: PricedProRun
+  settings: RouteSettings
+  fallsBackToDefault?: (model: string) => boolean
+  listedCredits?: (priceId: string) => number
+}): number | undefined {
+  const args = run.service === "edit-video-pro" ? editVideoProPlannedRun(run.provider, run.pricing) : generateVideoProPlannedRun(run.pricing, run.args)
+  if (!routedForService(args, settings)) return undefined
+  const fallsBack = fallsBackToDefault?.(args.provider) === true && routeTakesModel(args.provider)
+  return plannedRunFigures(args, settings, fallsBack, listedCredits
+    ? (_segment, priceId) => ({ routeId: "listed", credits: listedCredits(priceId) })
+    : (segment, priceId) => pricePlannedVideo(segment, priceId, settings))?.reserveChargedCredits
 }
 
 /**

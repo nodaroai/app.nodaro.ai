@@ -53,7 +53,7 @@ vi.mock("../../../lib/credit-audit.js", () => ({
 
 import { toProviderOptions } from "../../../lib/private-plugins/toolkit.js"
 import { KieVideoProvider } from "../../../providers/kie/video.js"
-import { computeGenerateVideoProPricing, computeGenerateVideoProContinuationPricing } from "../generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing, computeGenerateVideoProContinuationPricing } from "../video-pro-run-pricing.js"
 import { STATIC_CREDIT_COSTS, invalidateModelPricingCache } from "../credits.js"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { GVP_GENERATE_AUDIO_DEFAULT, gvpSegmentAudio, pluginVideoAudioRequest } from "@nodaro/render-rules"

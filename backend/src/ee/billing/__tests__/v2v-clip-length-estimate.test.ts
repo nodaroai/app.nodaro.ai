@@ -28,6 +28,10 @@ describe("the server's run estimate of a clip-priced Video to Video", () => {
     expect(estimate({ provider: "wan-videoedit" }, 5)).toBe(320)
     expect(estimate({ provider: "wan-videoedit" }, 6)).toBe(360)
     expect(estimate({ provider: "wan-videoedit", videoEditDuration: "5" }, 10)).toBe(320)
+    // 720p has its own rate, past the flat row from 9 s.
+    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 8)).toBe(320)
+    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 9)).toBe(360)
+    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 10)).toBe(400)
   })
 
   it("a clip the graph does not know: the model's longest", () => {

@@ -222,9 +222,9 @@ describe("node-registry credit bands are derived from the price table", () => {
     expect(deriveBand("text-to-dialogue")).toBe("2-203")
   })
 
-  it("a row priced as thousands of seconds never widens a band: Seedance 2.6's exact per-second rates (decided 2026-12-21)", () => {
-    const rateRows = Object.keys(STATIC_CREDIT_COSTS).filter((id) => /^seedance-2-6(-flash)?:.*:per-2000s$/.test(id))
-    expect(rateRows.length).toBe(5)
+  it("a row priced as thousands of seconds never widens a band: the exact per-second rates of Seedance 2.6 (decided 2026-12-21), Seedance 2 Fast and Seedance 2 Mini", () => {
+    const rateRows = Object.keys(STATIC_CREDIT_COSTS).filter((id) => /^seedance-2(-6|-6-flash|-fast|-mini):.*:per-2000s$/.test(id))
+    expect(rateRows.length).toBe(13)
     for (const type of ["text-to-video", "image-to-video", "generate-video"]) {
       const ids = CREDIT_BAND_SOURCES[type]!.ids
       expect(ids.some((id) => rateRows.includes(id)), type).toBe(false)

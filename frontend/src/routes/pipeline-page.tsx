@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { hasCredits } from "@/lib/edition"
 import { creditUnitLabel, creditUnits } from "@/lib/credit-units"
+import { useModelCreditCost } from "@/hooks/use-model-credit-cost"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   PIPELINE_PINNABLE_IMAGE_MODELS,
@@ -14,7 +15,7 @@ import {
   type SubGateName
 } from "@nodaro/shared/pipeline"
 import { getFeaturedEntities } from "@nodaro/shared/entities"
-import { estimateFilmCredits } from "@nodaro/shared/credits"
+import { estimateFilmCredits, filmClipCost, FILM_KEYFRAME_CREDIT_ID } from "@nodaro/shared/credits"
 import { STYLE_PRESETS, getStylePreset } from "@nodaro/prompts/presets"
 import { pipelinesApi, type PipelineRecord } from "@/lib/pipelines-api"
 import {
@@ -415,8 +416,13 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
   }, [prompt, busy, onOpen, autonomy, styleId, duration, imageModel, videoModel, t])
 
   // Approximate cost preview (display only — actual credits are charged per
-  // job at generation time). base + per-shot × shots, model-driven.
-  const cost = estimateFilmCredits(duration, videoModel || undefined)
+  // job at generation time). base + per-shot × shots, model-driven, at the
+  // server's own prices once they are read.
+  const clipId = filmClipCost(videoModel || undefined).clip.creditId
+  const { data: clipCredits } = useModelCreditCost(clipId)
+  const { data: keyframeCredits } = useModelCreditCost(FILM_KEYFRAME_CREDIT_ID)
+  const cost = estimateFilmCredits(duration, videoModel || undefined, (id) =>
+    id === clipId ? clipCredits : id === FILM_KEYFRAME_CREDIT_ID ? keyframeCredits : undefined)
 
   return (
     <div className="flex h-full flex-col items-center gap-8 overflow-y-auto p-8">

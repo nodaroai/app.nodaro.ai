@@ -18,6 +18,7 @@
  * leaves every other source to its caller.
  */
 import { VIDEO_SFX_PRICING, VIDEO_UTIL_PRICING } from "@nodaro/shared/credits"
+import { kling3SettingsAsRun } from "@nodaro/shared/models"
 import { extractVideoDurationFromNode } from "@nodaro/shared/video"
 import { MASK_COMPOSITE_BOUNDS, maskCompositeLeadHandle, pricedClipSeconds, videoMaskBilledSeconds } from "@nodaro/shared/media"
 import { isRenderNodeType } from "@nodaro/shared/nodes"
@@ -407,8 +408,8 @@ export function runWireFps(
   sourceId: string | undefined,
   nodes: readonly EstimateGraphNode[],
   edges: readonly EstimateGraphEdge[],
-  /** The steps already walked: a cycle stops at unknown. */
-  seen: ReadonlySet<string> = new Set(),
+  /** The rates of the steps already read over this graph, each once however many wires lead to it. One still being read is unknown: a cycle stops there. */
+  read: Map<string, number | undefined> = new Map(),
 ): number | undefined {
   const origin = resolveGraphOrigin(
     nodes.find((n) => n.id === sourceId),
@@ -418,11 +419,16 @@ export function runWireFps(
   if (!origin) return undefined
   const type = origin.type ?? ""
   if (!RATE_KEEPING_UTILITY_TYPES.has(type) && type !== "combine-videos") return forwardedVideoFps(origin)
-  if (seen.has(origin.id)) return undefined
-  const walked = new Set(seen).add(origin.id)
-  const rates = edges.filter((e) => e.target === origin.id).map((e) => runWireFps(e.source, nodes, edges, walked))
-  if (RATE_KEEPING_UTILITY_TYPES.has(type)) return rates.find((r) => r !== undefined)
-  // Combine Videos: one shared rate, keyed to 0.001 as the run tallies them (29.97 = 30000/1001).
+  if (read.has(origin.id)) return read.get(origin.id)
+  read.set(origin.id, undefined)
+  const rates = edges.filter((e) => e.target === origin.id).map((e) => runWireFps(e.source, nodes, edges, read))
+  const rate = RATE_KEEPING_UTILITY_TYPES.has(type) ? rates.find((r) => r !== undefined) : sharedRate(rates)
+  read.set(origin.id, rate)
+  return rate
+}
+
+/** The one rate a Combine Videos' clips share, keyed to 0.001 as the run tallies them (29.97 = 30000/1001). */
+function sharedRate(rates: ReadonlyArray<number | undefined>): number | undefined {
   const first = rates[0]
   if (first === undefined || rates.some((r) => r === undefined || Math.round(r * 1000) !== Math.round(first * 1000))) return undefined
   return Math.min(60, Math.max(1, first))
@@ -568,7 +574,7 @@ export function runForwardedVideoLengthSec(
   if (recorded !== undefined) return recorded
   // A take none of the saved results describe (this run's own, a row with no
   // notes): the node's configured length, never another take's.
-  return positiveSec(data?.duration) ?? kept()
+  return positiveSec(data && kling3SettingsAsRun(data.provider, data).duration) ?? kept()
 }
 
 /** What a run estimate reads that this module cannot know on its own. */
@@ -603,8 +609,8 @@ export function runWireLengthSec(
   edges: readonly EstimateGraphEdge[],
   rerunIds: ReadonlySet<string>,
   options: RunWireLengthOptions = {},
-  /** The steps already walked: a cycle stops at the fallback. */
-  seen: ReadonlySet<string> = new Set(),
+  /** The lengths of the steps already read over this graph with these options, each once however many wires lead to it. One still being read is unknown: a cycle stops at the fallback. */
+  read: Map<string, number | undefined> = new Map(),
 ): number | undefined {
   const origin = resolveGraphOrigin(
     nodes.find((n) => n.id === sourceId),
@@ -621,18 +627,24 @@ export function runWireLengthSec(
       const recorded = recordedOutputLengthSec(origin, undefined, undefined)
       if (recorded !== undefined) return recorded
     }
-    if (seen.has(origin.id)) return undefined
-    const walked = new Set(seen).add(origin.id)
+    if (read.has(origin.id)) return read.get(origin.id)
+    read.set(origin.id, undefined)
     const inputs = edges.filter((e) => e.target === origin.id)
     const lengths = inputs.map((e): WireLength => {
-      const sec = runWireLengthSec(e.source, nodes, edges, rerunIds, options, walked)
+      const sec = runWireLengthSec(e.source, nodes, edges, rerunIds, options, read)
       return sec === undefined ? undefined : { fixedSec: sec, perEpisodeSec: 0 }
     })
-    return knownLength(utilityOutputLength(origin, inputs, lengths))?.fixedSec
+    const sec = knownLength(utilityOutputLength(origin, inputs, lengths))?.fixedSec
+    read.set(origin.id, sec)
+    return sec
   }
   const own = options.otherSec?.(origin)
-  if (own !== undefined || seen.has(origin.id)) return own
+  if (own !== undefined) return own
+  if (read.has(origin.id)) return read.get(origin.id)
+  read.set(origin.id, undefined)
   // A step that keeps an input's length (kept-length.ts): that input's.
   const wire = keptLengthWire(origin, nodes, edges)
-  return wire ? runWireLengthSec(wire.source, nodes, edges, rerunIds, options, new Set(seen).add(origin.id)) : undefined
+  const sec = wire ? runWireLengthSec(wire.source, nodes, edges, rerunIds, options, read) : undefined
+  read.set(origin.id, sec)
+  return sec
 }

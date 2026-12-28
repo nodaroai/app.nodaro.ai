@@ -19,6 +19,7 @@ import { LOCATION_ATMOSPHERE_PROVIDERS } from "@nodaro/shared/models"
 import { CHARACTER_ASPECT_OPTIONS } from "@nodaro/shared/entities"
 import { buildLocationMotionPrompt } from "@nodaro/prompts/doctrine"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
+import { entityMotionCreditId, entityMotionFreeVideoRequest } from "../lib/entity-motion-credit-id.js"
 /**
  * Body schema for `POST /v1/generate-location-motion`.
  *
@@ -61,7 +62,13 @@ export const generateLocationMotionBody = z.object({
 export async function generateLocationMotionRoutes(app: FastifyInstance) {
   app.post(
     "/v1/generate-location-motion",
-    { preHandler: creditGuard((req) => extractProvider(req.body, "kling"), { runModel: jobRunModel("generate-location-motion") }) },
+    {
+      preHandler: creditGuard((req) => {
+        const provider = extractProvider(req.body, "kling")
+        req.freeVideoRequest = entityMotionFreeVideoRequest(provider)
+        return entityMotionCreditId(provider)
+      }, { runModel: jobRunModel("generate-location-motion") }),
+    },
     async (req, reply) => {
       // ───────────────────────────────────────────────────────────────────
       // 1. Authentication
@@ -105,7 +112,9 @@ export async function generateLocationMotionRoutes(app: FastifyInstance) {
         }
       }
 
-      const modelIdentifier = parsed.data.provider
+      const provider = parsed.data.provider
+      // The resolution the clip renders (entityMotionCreditId, the pre-gate's own rule).
+      const modelIdentifier = entityMotionCreditId(provider)
 
       const builtPrompt = buildLocationMotionPrompt({
         name: parsed.data.name,
@@ -171,7 +180,7 @@ export async function generateLocationMotionRoutes(app: FastifyInstance) {
         jobId: job.id,
         prompt,
         sourceImageUrl: parsed.data.sourceImageUrl,
-        provider: modelIdentifier,
+        provider,
         aspectRatio,
         usageLogId,
         attachToLocationId: parsed.data.attachToLocationId,

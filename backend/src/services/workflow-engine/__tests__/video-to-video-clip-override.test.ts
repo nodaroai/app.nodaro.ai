@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { ROWS } = vi.hoisted(() => ({ ROWS: {
   "wan-videoedit": 320,
+  "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
@@ -91,7 +92,9 @@ describe("the workflow run holds what the route holds for the same clip", () => 
     ["HappyHorse Edit 1080p, 3.00 s", { provider: "happyhorse-edit", resolution: "1080p" }, 3, "happyhorse-edit:1080p:per-4s", 720],
     ["Wan 2.7 VideoEdit, 5 s (below break-even: the flat row)", { provider: "wan-videoedit" }, 5, "wan-videoedit", 320],
     ["Wan 2.7 VideoEdit, 6 s (past break-even: the rate)", { provider: "wan-videoedit" }, 6, "wan-videoedit:1080p:per-4s", 360],
-    ["Wan 2.7 VideoEdit, 10 s at 720p", { provider: "wan-videoedit", resolution: "720p" }, 10, "wan-videoedit:1080p:per-4s", 600],
+    ["Wan 2.7 VideoEdit, 8 s at 720p (the flat row)", { provider: "wan-videoedit", resolution: "720p" }, 8, "wan-videoedit", 320],
+    ["Wan 2.7 VideoEdit, 10 s at 720p (its own rate)", { provider: "wan-videoedit", resolution: "720p" }, 10, "wan-videoedit:720p:per-4s", 400],
+    ["Wan 2.7 VideoEdit, 10 s at 1080p", { provider: "wan-videoedit", resolution: "1080p" }, 10, "wan-videoedit:1080p:per-4s", 600],
   ])("%s", async (_label, over, sec, id, base) => {
     clip.sec = sec
     const route = await routeHold({ videoUrl: "https://cdn.test/clip.mp4", ...over })

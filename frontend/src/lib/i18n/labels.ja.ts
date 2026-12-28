@@ -700,7 +700,7 @@ const MODEL_DESCRIPTIONS_JA: Record<string, string> = {
   "Fast, high-quality upscaling": "高速・高品質なアップスケール",
   "Fast, lightweight generation": "高速・軽量な生成",
   "Fast, low-cost 1K drafts and iteration": "高速・低コストな 1K の下書きと試行錯誤",
-  "Fast, reliable 5s clips": "高速で安定した 5 秒のクリップ",
+  "Fast, reliable 6s clips": "高速で安定した 6 秒のクリップ",
   "Fastest GPT-5.6, high-volume workloads": "最速の GPT-5.6、大量処理向け",
   "Fastest GPT-6, high-volume workloads": "最速の GPT-6、大量処理向け",
   "Strong GPT-6, deep reasoning at lower cost": "強力な GPT-6、低コストで深い推論",

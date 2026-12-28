@@ -32,7 +32,7 @@ import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeTakesResolution, rout
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
 import { referenceClipCandidates } from "./reference-clip-candidates.js"
-import { pricePlannedVideo } from "./video-route-planned.js"
+import { pricePlannedVideo, routedProRunCredits } from "./video-route-planned.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
 import type { getAppSettings } from "../../lib/app-settings.js"
 import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -1265,4 +1265,4 @@ async function ambientJobType(): Promise<string | undefined> {
 export { routedRunPricing, routedEditVideoProPricing, routedContinuationPricing, editVideoProSegmentReferences } from "./video-route-planned.js"
 
 // The price table prices a routed node through these (injected: credits.ts never imports this module).
-registerRoutedNodeEstimators({ estimateRoutedNode, listedRoutedNode, routedExtendRunBase } as unknown as RoutedNodeEstimators)
+registerRoutedNodeEstimators({ estimateRoutedNode, listedRoutedNode, routedExtendRunBase, routedProRunCredits } as unknown as RoutedNodeEstimators)

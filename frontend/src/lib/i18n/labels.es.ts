@@ -697,7 +697,7 @@ const MODEL_DESCRIPTIONS_ES: Record<string, string> = {
   "Fast, high-quality upscaling": "Escalado rápido y de alta calidad",
   "Fast, lightweight generation": "Generación rápida y ligera",
   "Fast, low-cost 1K drafts and iteration": "Borradores en 1K e iteraciones rápidas y económicas",
-  "Fast, reliable 5s clips": "Clips de 5 s rápidos y fiables",
+  "Fast, reliable 6s clips": "Clips de 6 s rápidos y fiables",
   "Fastest GPT-5.6, high-volume workloads": "El GPT-5.6 más rápido, para cargas de trabajo de alto volumen",
   "Fastest GPT-6, high-volume workloads": "El GPT-6 más rápido, para cargas de trabajo de alto volumen",
   "Strong GPT-6, deep reasoning at lower cost": "GPT-6 sólido, razonamiento profundo a menor costo",

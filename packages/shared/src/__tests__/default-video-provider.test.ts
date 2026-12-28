@@ -18,16 +18,16 @@ describe("DEFAULT_VIDEO_PROVIDER", () => {
     expect(entry.modes).toContain("i2v")
   })
 
-  it("supports the 480p tier the omitted-resolution path lands on", () => {
-    expect(MODEL_CATALOG[DEFAULT_VIDEO_PROVIDER].resolutions).toContain("480p")
+  it("supports the 720p the omitted-resolution path renders", () => {
+    expect(MODEL_CATALOG[DEFAULT_VIDEO_PROVIDER].resolutions).toContain("720p")
   })
 
-  it("nothing-specified request resolves to the cheapest seeded composite", () => {
+  it("nothing-specified request is priced at the shortest clip, at the 720p it renders", () => {
     const sel = applyDefaultVideoSelection<number>({})
     const id = buildVideoCreditModelIdentifier(
       sel.provider, sel.duration, undefined, "image-to-video", undefined, undefined, false,
     )
-    expect(id).toBe(`${DEFAULT_VIDEO_PROVIDER}:${DEFAULT_VIDEO_DURATION_SEC}s:480p`)
+    expect(id).toBe(`${DEFAULT_VIDEO_PROVIDER}:${DEFAULT_VIDEO_DURATION_SEC}s:720p`)
   })
 })
 

@@ -3,7 +3,7 @@
  * Every Lip Sync model priced by the length of its audio is held and charged
  * on a length the SERVER measured (decided 2026-11-13), never on one a request
  * or a node carries. The rules that turn a length into a price — the bucket
- * (`buildLipSyncCreditId`, `pickLipSyncBucket`) and the whole seconds of a
+ * (`buildLipSyncCreditId`, `pickLipSyncPricedLength`) and the whole seconds of a
  * per-second rate (`lipSyncBilledSeconds`) — are therefore applied, outside
  * an estimate, only where the length was measured:
  *   - lib/lip-sync-inputs.ts: the decoded length the price check (the route,
@@ -42,7 +42,7 @@ function sources(dir = BACKEND_SRC): string[] {
 /** The rules that turn an audio length into a lip-sync price, and where each may be applied. */
 const LENGTH_PRICE_RULES: Readonly<Record<string, readonly string[]>> = {
   buildLipSyncCreditId: ["lib/lip-sync-inputs.ts", "ee/pipelines/services/pipeline-lip-sync.ts", "ee/billing/credits.ts"],
-  pickLipSyncBucket: ["lib/lip-sync-inputs.ts"],
+  pickLipSyncPricedLength: ["lib/lip-sync-inputs.ts"],
   // The run holds a rate model through `lipSyncHeldSeconds` (its charge grace); the quote through `lipSyncEstimateSeconds`.
   lipSyncHeldSeconds: ["lib/lip-sync-inputs.ts"],
   // The provider's own rounding of the audio the worker measured, recorded as the run's provider cost — never

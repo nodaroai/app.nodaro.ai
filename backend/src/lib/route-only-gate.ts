@@ -106,18 +106,16 @@ const sentUrls = (v: unknown): number => (Array.isArray(v) ? v.filter((u) => typ
 const sentUrl = (v: unknown): boolean => typeof v === "string" && v.length > 0
 
 /**
- * What a video job's send carries, read from its input. A voiced run's send
- * carries its dialogue track as its reference audio, its start frame and its
- * reference images and clips, never an end frame (workers/handlers/video-ai.ts);
- * any other run's send carries its frames too, an end frame alone joining the
- * reference images once any reference is sent (`resolveSeedance2Inputs`).
- * Blank entries are not sent.
+ * What a video job's send carries, read from its input: its frames and its
+ * reference images and clips, an end frame alone joining the reference images
+ * once any reference is sent (`resolveSeedance2Inputs`), and its reference
+ * audio, which on a voiced run is its dialogue track
+ * (workers/handlers/video-ai.ts). Blank entries are not sent.
  */
 function sendMediaOf(jobType: string | undefined, input: Readonly<Record<string, unknown>>): RouteOnlySendMedia {
-  const voiced = jobType === "voiced-video"
   return {
-    audio: voiced || sentUrls(input.referenceAudioUrls) > 0,
-    visual: sentUrl(input.imageUrl) || (!voiced && sentUrl(input.endFrameUrl)) || sentUrls(input.referenceImageUrls) > 0 || sentUrls(input.referenceVideoUrls) > 0,
+    audio: jobType === "voiced-video" || sentUrls(input.referenceAudioUrls) > 0,
+    visual: sentUrl(input.imageUrl) || sentUrl(input.endFrameUrl) || sentUrls(input.referenceImageUrls) > 0 || sentUrls(input.referenceVideoUrls) > 0,
   }
 }
 

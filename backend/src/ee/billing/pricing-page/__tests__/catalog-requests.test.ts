@@ -145,8 +145,8 @@ describe("the full table over the whole catalog", () => {
     expect(split).toBeGreaterThan(0)
   })
 
-  it("never states a Seedance 2.5 or 2.5 Flash request that names no setting below what the API charges it (720p, not the editor's 480p)", () => {
-    for (const id of ["seedance-2-5", "seedance-2-5-flash"]) {
+  it("never states a Seedance 2 or 2.5 request that names no setting below what the API charges it (720p, not the editor's 480p)", () => {
+    for (const id of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash"]) {
       const route = routeVideoId(id, "text-to-video")
       expect(route, id).toBe(`${id}:8s:720p`)
       const bare = requestsOf(MODEL_CATALOG[id]!, ctx).find((request) => request.priceId === id)
@@ -178,17 +178,27 @@ describe("the full table over the whole catalog", () => {
     }
   })
 
-  it("states a model whose text-to-video run has a price of its own at that price (Wan); Wan Turbo once from text and once from an image, a card at the dearer", () => {
+  it("states a model whose text-to-video run has a price of its own at that price (Wan); Wan Turbo at each size it makes, a card at the dearer of its two ways", () => {
     expect(requestsOf(MODEL_CATALOG["wan"]!, ctx).find((request) => request.priceId === "wan")?.credits).toBe(ctx.chargedOf("wan-t2v"))
     const turbo = MODEL_CATALOG["wan-turbo"]!
     const card = requestsOf(turbo, ctx).find((request) => request.priceId === "wan-turbo")
     expect(card?.credits).toBe(Math.max(ctx.chargedOf("wan-turbo-t2v")!, ctx.chargedOf("wan-turbo")!))
     expect(card?.read.setting.from).toBeUndefined()
-    const rows = tableRequestsOf(turbo, ctx).filter((request) => request.read.setting.isDefault)
+    // A size costs the same both ways, and a run naming none is made at one of the two: 480p from an image, 720p from text.
+    expect(tableRequestsOf(turbo, ctx).map((request) => [request.read.setting.resolution, request.credits])).toEqual([
+      ["480p", ctx.chargedOf("wan-turbo")],
+      ["720p", ctx.chargedOf("wan-turbo-t2v")],
+    ])
+  })
+
+  it("states a request that names no setting once from text and once from an image where no row of the model's own states it", () => {
+    const turbo = MODEL_CATALOG["wan-turbo"]!
+    const bareOnly = { ...turbo, pricing: turbo.pricing.filter((price) => !price.identifier.includes(":")) }
+    const rows = tableRequestsOf(bareOnly, ctx).filter((request) => request.read.setting.isDefault)
     expect(rows.map((request) => [request.read.setting.from, request.priceId, request.credits])).toEqual(
       expect.arrayContaining([
-        ["text", "wan-turbo-t2v", ctx.chargedOf("wan-turbo-t2v")],
-        ["image", "wan-turbo", ctx.chargedOf("wan-turbo")],
+        ["text", "wan-turbo-t2v:5s:720p", ctx.chargedOf("wan-turbo-t2v")],
+        ["image", "wan-turbo:5s:480p", ctx.chargedOf("wan-turbo")],
       ]),
     )
     expect(rows).toHaveLength(2)

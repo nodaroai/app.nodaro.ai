@@ -37,6 +37,8 @@ import { usePromptFieldMode } from "@/hooks/use-prompt-field-mode"
 import { SnippetMenuButton } from "./snippet-menu-button"
 import { useSnippetPool } from "@/hooks/queries/use-prompt-snippets-queries"
 import type { ConfigProps } from "./types"
+import { kling3NodeRun, kling3SizePatch, klingSoundPatch } from "./kling-settings"
+import type { Kling3Mode } from "@nodaro/shared/models"
 import { useT, tx } from "@/lib/i18n"
 import { withPickedChoice } from "@/lib/retired-choices"
 import { useLocalizeNodeLabel, useLocalizeHandleLabel } from "@/lib/i18n/labels"
@@ -131,8 +133,10 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
   }, [onUpdateNode])
 
   // Shot helpers
-  const shots = data.shots ?? []
-  const totalDuration = shots.reduce((sum, s) => sum + s.duration, 0)
+  // A workflow written outside the editor can hold shots that are not a list: its run is refused, and they are written anew here.
+  const shots = Array.isArray(data.shots) ? data.shots : []
+  // What the node's run renders: its size, its length and its sound.
+  const { mode, clip } = kling3NodeRun(data)
 
   const handleAddShot = useCallback(() => {
     onUpdate({ shots: [...shots, { prompt: "", duration: 3 }] })
@@ -366,8 +370,8 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
                 <div>
                   <Label className="text-[11px] text-muted-foreground mb-1 block">{t("field.mode")}</Label>
                   <Select
-                    value={(data as Record<string, unknown>).kling3Mode as string ?? "pro"}
-                    onValueChange={(v) => onUpdate({ kling3Mode: v })}
+                    value={mode}
+                    onValueChange={(v) => onUpdate(kling3SizePatch(v as Kling3Mode))}
                   >
                     <SelectTrigger aria-label={t("field.mode")} className="h-8"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -391,8 +395,8 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
                 <input
                   type="checkbox"
                   id="kling3Sound"
-                  checked={data.multiShot ? true : (data as Record<string, unknown>).kling3Sound !== false}
-                  onChange={(e) => onUpdate({ kling3Sound: e.target.checked })}
+                  checked={clip.sound}
+                  onChange={(e) => onUpdate(klingSoundPatch(e.target.checked))}
                   disabled={!!data.multiShot}
                   className="rounded border-muted-foreground/40 accent-[#ff0073] disabled:opacity-50"
                 />
@@ -406,9 +410,9 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
 
               <div>
                 <Label className="text-[11px] text-muted-foreground mb-1 block">{t("field.duration")}</Label>
-                {data.multiShot ? (
+                {clip.fromShots ? (
                   <div className="flex items-center gap-2 h-8 px-3 rounded-md border border-border bg-muted/30 text-xs text-muted-foreground">
-                    {t("cfgext.kling3DurationFromShots", { n: totalDuration })}
+                    {t("cfgext.kling3DurationFromShots", { n: clip.durationSec })}
                   </div>
                 ) : (
                   <Select
@@ -462,8 +466,8 @@ export function Kling3StudioConfig({ data, onUpdate, sources, fieldMappings, onM
                 <label htmlFor="multiShotToggle" className="text-xs font-medium">{t("cfgext.kling3MultiShotMode")}</label>
               </div>
               {data.multiShot && (
-                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${totalDuration > 15 ? "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400" : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400"}`}>
-                  {t("proccfg.s2", { n: totalDuration })} / {t("proccfg.s2", { n: 15 })}
+                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${clip.problem ? "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400" : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400"}`}>
+                  {t("proccfg.s2", { n: clip.durationSec })} / {t("proccfg.s2", { n: 15 })}
                 </span>
               )}
             </div>

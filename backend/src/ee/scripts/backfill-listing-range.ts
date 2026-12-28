@@ -51,6 +51,8 @@ import { resolve } from "node:path"
 import { supabase } from "../../lib/supabase.js"
 import { hasCredits } from "../../lib/config.js"
 import { resolveCanvasResultIds } from "../../lib/canvas-result-ids.js"
+import { componentListInputIds, componentPictureInputIds, componentTextInputIds } from "../../lib/component-picture-inputs.js"
+import type { ComponentMetadata } from "@nodaro/shared/apps"
 import { exposedListNodeIds, exposedMediaNodeIds, exposedTextCaps } from "../../lib/exposed-text-caps.js"
 import { appListingMaxColumns, type AppListingSplit } from "../../lib/app-listing-price.js"
 import { MAX_COLUMNS } from "../../lib/listing-max-columns.js"
@@ -152,6 +154,7 @@ interface ListingRow {
   readonly snapshot_edges: unknown
   readonly snapshot_settings: unknown
   readonly publish_type?: string | null
+  readonly component_metadata?: ComponentMetadata | null
   readonly monetization_enabled?: boolean | null
   readonly monetization_flat_fee?: number | null
   readonly monetization_percent?: number | null
@@ -182,7 +185,8 @@ async function ceilingOf(row: ListingRow, publishType: ListingPublishType): Prom
     publishType,
     speechTextCaps: exposedTextCaps(settings, nodes),
     replaceableMediaNodeIds: publishType === "template" ? exposedMediaNodeIds(null, nodes) : exposedMediaNodeIds(settings, nodes),
-    ...(publishType === "template" ? {} : { exposedListNodeIds: exposedListNodeIds(settings, nodes) }),
+    ...(publishType === "template" ? {} : { exposedListNodeIds: publishType === "component" ? componentListInputIds(row.component_metadata, nodes) : exposedListNodeIds(settings, nodes) }),
+    ...(publishType === "component" ? { pictureInputNodeIds: componentPictureInputIds(row.component_metadata), textInputNodeIds: componentTextInputIds(row.component_metadata) } : {}),
     snapshotSettings: settings,
     // As a republish prices it: a general user's run (decided 2026-10-20).
     ...usecaseViewerForEveryone(nodes),
@@ -212,7 +216,7 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
 
   const apps = await readAll(
     "published_apps",
-    `id, slug, creator_id, publish_type, snapshot_nodes, snapshot_edges, snapshot_settings, monetization_enabled, monetization_flat_fee, monetization_percent, ${MAX_COLUMNS.published_apps.join(", ")}`,
+    `id, slug, creator_id, publish_type, component_metadata, snapshot_nodes, snapshot_edges, snapshot_settings, monetization_enabled, monetization_flat_fee, monetization_percent, ${MAX_COLUMNS.published_apps.join(", ")}`,
     true,
   )
   for (const row of apps) {

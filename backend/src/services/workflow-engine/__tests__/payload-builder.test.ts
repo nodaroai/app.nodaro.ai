@@ -415,10 +415,11 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, {})
       expect(result.jobName).toBe("text-to-video")
       expect(result.payload.provider).toBe("grok") // worker → grok-imagine/text-to-video
-      // Billing: T2V_CREDIT_OVERRIDES maps t2v 'grok' → the grok-i2v rate
-      // (20 KIE cr), NOT the 4cr image grok. The remap (→'grok') and the override
-      // compose correctly.
-      expect(result.modelIdentifier.startsWith("grok-i2v")).toBe(true)
+      // Billing: T2V_CREDIT_OVERRIDES prices t2v 'grok' on the grok-i2v rows, NOT
+      // as the image model of the same id. The remap (→'grok') and the override
+      // compose correctly. No size named: a text run sends, and pays for, 720p.
+      expect(result.modelIdentifier).toBe("grok-i2v:6s:720p")
+      expect(result.payload.resolution).toBe("720p")
     })
 
     it("Grok base (grok-i2v) + start frame → i2v id 'grok-i2v'", () => {
@@ -426,7 +427,23 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, { startFrameUrl: "https://cdn/f.png" })
       expect(result.jobName).toBe("image-to-video")
       expect(result.payload.provider).toBe("grok-i2v")
-      expect(result.modelIdentifier.startsWith("grok-i2v")).toBe(true)
+      // No size named: an image run sends, and pays for, 480p.
+      expect(result.modelIdentifier).toBe("grok-i2v:6s:480p")
+      expect(result.payload.resolution).toBe("480p")
+    })
+
+    it("Grok: the length and size the node names are the ones priced and sent", () => {
+      const run = (inputs: ResolvedInputs, duration: number, resolution: string) => {
+        const { modelIdentifier, payload } = buildPayload(node("n1", "generate-video", { provider: "grok-i2v", prompt: "a fox", duration, resolution }), jobId, inputs)
+        return [modelIdentifier, payload.resolution]
+      }
+      const image: ResolvedInputs = { startFrameUrl: "https://cdn/f.png" }
+      expect(run({}, 10, "480p")).toEqual(["grok-i2v:10s:480p", "480p"])
+      expect(run({}, 6, "720p")).toEqual(["grok-i2v:6s:720p", "720p"])
+      expect(run(image, 10, "720p")).toEqual(["grok-i2v:10s:720p", "720p"])
+      // 1080p renders from text only: an image run gets the highest size it has.
+      expect(run({}, 6, "1080p")).toEqual(["grok-i2v:6s:1080p", "1080p"])
+      expect(run(image, 6, "1080p")).toEqual(["grok-i2v:6s:720p", "720p"])
     })
 
     it("legacy t2v twin 'grok' + start frame → remaps to i2v 'grok-i2v' (footgun fix)", () => {
@@ -438,11 +455,16 @@ describe("buildPayload", () => {
       expect(result.payload.provider).toBe("grok-i2v")
     })
 
-    it("Wan 2.6 base (wan-i2v) remaps by mode", () => {
+    it("Wan 2.6 base (wan-i2v) remaps by mode, reserved at the row of what that mode renders", () => {
       const t2v = buildPayload(node("n1", "generate-video", { provider: "wan-i2v", prompt: "x" }), jobId, {})
       expect(t2v.payload.provider).toBe("wan")
+      expect(t2v.modelIdentifier).toBe("wan-t2v:5s:1080p")
       const i2v = buildPayload(node("n2", "generate-video", { provider: "wan-i2v" }), jobId, { startFrameUrl: "https://cdn/f.png" })
       expect(i2v.payload.provider).toBe("wan-i2v")
+      expect(i2v.modelIdentifier).toBe("wan-i2v:5s:720p")
+      const named = buildPayload(node("n3", "generate-video", { provider: "wan-i2v", duration: 15, resolution: "1080p" }), jobId, { startFrameUrl: "https://cdn/f.png" })
+      expect(named.payload).toMatchObject({ duration: 15, resolution: "1080p" })
+      expect(named.modelIdentifier).toBe("wan-i2v:15s:1080p")
     })
 
     it("Wan 2.7 base (wan-2.7-i2v) remaps by mode", () => {
@@ -1355,13 +1377,23 @@ describe("buildPayload", () => {
       const n = node("n1", "speech-to-video", { resolution: "720p" })
       const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
       expect(result.jobName).toBe("speech-to-video")
-      expect(result.modelIdentifier).toBe("speech-to-video:720p")
+      expect(result.modelIdentifier).toBe("speech-to-video:720p:5s")
     })
 
-    it("speech-to-video default resolution", () => {
+    it("speech-to-video with nothing set: the default run, sent as it is priced", () => {
       const n = node("n1", "speech-to-video", {})
       const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
-      expect(result.modelIdentifier).toBe("speech-to-video")
+      expect(result.modelIdentifier).toBe("speech-to-video:480p:5s")
+      expect(result.payload).toMatchObject({ resolution: "480p", numFrames: 80, fps: 16 })
+    })
+
+    it("speech-to-video is priced on the frames and the frame rate it sends", () => {
+      const n = node("n1", "speech-to-video", { resolution: "580p", numFrames: 40, fps: 8 })
+      const result = buildPayload(n, jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
+      expect(result.modelIdentifier).toBe("speech-to-video:580p:5s")
+      expect(result.payload).toMatchObject({ resolution: "580p", numFrames: 40, fps: 8 })
+      const longest = buildPayload(node("n1", "speech-to-video", { fps: 8 }), jobId, { imageUrl: "https://still.png", audioUrl: "https://vo.mp3" })
+      expect(longest.modelIdentifier).toBe("speech-to-video:480p:10s")
     })
 
     it("video-upscale", () => {

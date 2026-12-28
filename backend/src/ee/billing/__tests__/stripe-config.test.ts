@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId } from "@nodaro/shared/credits"
 import { modelAvailabilityRefusal } from "../model-availability.js"
 import {
   STRIPE_PRODUCTS,
@@ -149,6 +149,15 @@ describe("stripe-config", () => {
       for (const provider of ["gemini-omni-video", "gemini-omni-flash"]) {
         for (const suffix of ["4", "6", "8", "10", "vref"]) {
           expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain(`${provider}:4k:${suffix}`)
+        }
+      }
+    })
+
+    it("blocks a Gemini Omni Video 4K edit at every length of its clip, and none below 4K", () => {
+      for (let sec = 1; sec <= 10; sec++) {
+        expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain(geminiOmniEditCreditId("gemini-omni-video", sec, "4k"))
+        for (const resolution of ["720p", "1080p"]) {
+          expect(FREE_TIER_RESTRICTIONS.blockedModels).not.toContain(geminiOmniEditCreditId("gemini-omni-video", sec, resolution))
         }
       }
     })

@@ -10,6 +10,7 @@ import {
 } from "@/components/editor/config-panels/model-options"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { supportsReferenceTaskType } from "@nodaro/shared/models"
+import { generateVideoQuoteLane, videoRunLength, videoRunSize } from "@nodaro/render-rules"
 
 /** Stale states a node can carry from ANOTHER model (or an import / agent write). */
 const STALE: ReadonlyArray<Record<string, unknown>> = [
@@ -88,6 +89,77 @@ describe("generateVideoProviderSnap — every model ends on values it accepts", 
 })
 
 /**
+ * Opening the panel never changes what a node runs, or its price: whatever the
+ * node stores, the clip its run makes after the snap is the one it made before.
+ */
+describe("generateVideoProviderSnap — opening the panel keeps the clip that runs", () => {
+  const SIZES = [...new Set(VIDEO_GEN_MODELS.flatMap(({ value }) => (getVideoResolutionOptions(value) ?? []).map((o) => o.value))), "4K", "8k"]
+  const STORED: ReadonlyArray<Record<string, unknown>> = [
+    {},
+    ...SIZES.map((resolution) => ({ resolution })),
+    ...[1, 7, 11, 16, 90].map((duration) => ({ duration })),
+    ...SIZES.map((resolution) => ({ resolution, duration: 16 })),
+    { duration: 16, fps: 50 },
+    { resolution: "480p", draft: true },
+    { resolution: "720P", mode: "pro" },
+    { resolution: "1080p", kling3Mode: "std" },
+    { mode: "4K" },
+  ]
+
+  it.each(["text", "frame"] as const)("every model, from a %s, whatever the node stores", (start) => {
+    const moved: string[] = []
+    for (const { value: provider } of VIDEO_GEN_MODELS) for (const stored of STORED) {
+      const lane = generateVideoQuoteLane(provider, start)
+      const clipOf = (data: Record<string, unknown>) => `${videoRunSize(provider, lane, data)} ${videoRunLength(provider, lane, data)}s`
+      const data = { provider, ...stored }
+      const patch = generateVideoProviderSnap(data, provider, null, { start })
+      const [before, after] = [clipOf(data), clipOf({ ...data, ...patch })]
+      if (before !== after) moved.push(`${provider} ${JSON.stringify(stored)}: ran ${before}, runs ${after} (${JSON.stringify(patch)})`)
+    }
+    expect(moved).toEqual([])
+  })
+
+  it("moves a size the model does not list to the one its run renders for it", () => {
+    const opened = (data: Record<string, unknown>, start: "text" | "frame" = "text") => generateVideoProviderSnap(data, data.provider as string, null, { start })
+    expect(opened({ provider: "seedance-2-fast", resolution: "1080p", duration: 8 })).toEqual({ resolution: "720p" })
+    expect(opened({ provider: "wan-turbo", resolution: "1080p", duration: 5 }, "frame")).toEqual({ resolution: "720p" })
+    expect(opened({ provider: "bytedance-pro", resolution: "4k", duration: 5 })).toEqual({ resolution: "1080p" })
+    expect(opened({ provider: "hailuo-standard", resolution: "1080p", duration: 6 }, "frame")).toEqual({ resolution: "768P" })
+    expect(opened({ provider: "kling-3.0", resolution: "480p", mode: "pro", duration: 5 })).toEqual({ resolution: "1080P" })
+  })
+
+  it("keeps a size the run renders though the model's menu has no row for it: Kling 3.0's 4K quality, 1080p on Grok Imagine from text", () => {
+    expect(generateVideoProviderSnap({ provider: "kling-3.0", resolution: "4K", mode: "4K", duration: 5 }, "kling-3.0", null, { start: "text" })).toEqual({})
+    // A 4K named without the quality is not one the run renders: it makes 1080P.
+    expect(generateVideoProviderSnap({ provider: "kling-3.0", resolution: "4K", duration: 5 }, "kling-3.0", null, { start: "text" })).toEqual({ resolution: "1080P" })
+    expect(generateVideoProviderSnap({ provider: "grok-i2v", resolution: "1080p", duration: 6 }, "grok-i2v", null, { start: "text" })).toEqual({})
+    expect(generateVideoProviderSnap({ provider: "grok-i2v", resolution: "1080p", duration: 6 }, "grok-i2v", null, { start: "frame" })).toEqual({ resolution: "720p" })
+  })
+
+  it("keeps Auto on a model that makes a new clip at Auto, and clears it on one that does not", () => {
+    for (const { value: provider } of VIDEO_GEN_MODELS) {
+      const after = { duration: -1, ...generateVideoProviderSnap({ provider, duration: -1 }, provider, null, { start: "text" }) }
+      const listsAuto = VIDEO_DURATION_OPTIONS[provider]?.some((o) => o.value === -1) === true
+      if (listsAuto) expect(after.duration, provider).toBe(-1)
+      else expect(after.duration, provider).not.toBe(-1)
+    }
+  })
+
+  it("LTX 2.3 Fast: a saved 16 s at 4k becomes the 10 s it makes there, the size kept", () => {
+    expect(generateVideoProviderSnap({ provider: "ltx-2.3-fast", resolution: "4k", duration: 16 }, "ltx-2.3-fast", null, { start: "text" })).toEqual({ duration: 10 })
+    expect(generateVideoProviderSnap({ provider: "ltx-2.3-fast", resolution: "1080p", duration: 16 }, "ltx-2.3-fast", null, { start: "text" })).toEqual({})
+  })
+
+  it("on a switch too, a size the new model does not list becomes the one it renders for it", () => {
+    const switchedTo = (provider: string, data: Record<string, unknown>) => generateVideoProviderSnap(data, provider, null, { switched: true, start: "text" })
+    expect(switchedTo("seedance-2-fast", { provider: "seedance-2-5", resolution: "1080p" })).toMatchObject({ resolution: "720p" })
+    expect(switchedTo("kling-3.0", { provider: "seedance-2-5", resolution: "1080p" })).toMatchObject({ resolution: "1080P" })
+    expect(switchedTo("kling-3.0", { provider: "seedance-2-5", resolution: "720p" })).toMatchObject({ resolution: "720P" })
+    expect(switchedTo("hailuo-2.3", { provider: "seedance-2-5", resolution: "4k" })).toMatchObject({ resolution: "1080P" })
+  })
+})
+
+/**
  * Under the free-credit video limits a fail-safe writes an OPEN value — never
  * one the run would refuse (the rule #2246 gave the panel; the strip shares it).
  */
@@ -104,10 +176,12 @@ describe("generateVideoProviderSnap — free-credit limits", () => {
   })
   it("Vidu Q4 persists its declared 5 s / 720p defaults, never the 3 s / 540p first rungs", () => {
     expect(generateVideoProviderSnap({}, "vidu-q4")).toMatchObject({ duration: 5, resolution: "720p" })
-    // A stale resolution from another model snaps to the declared 720p; a stale
-    // off-menu duration takes the generic first-rung snap (Wan 3.0 parity) —
-    // either way the persisted value is the one the badge quotes and the run bills.
-    expect(generateVideoProviderSnap({ resolution: "480p", duration: 30 }, "vidu-q4")).toMatchObject({ resolution: "720p", duration: 3 })
+    // A stale resolution from another model snaps to the declared 720p. An
+    // off-menu duration becomes the nearest the run makes of it, its price
+    // unchanged, or, on a switch of the model, the first rung (Wan 3.0 parity).
+    // Either way the persisted value is the one the badge quotes and the run bills.
+    expect(generateVideoProviderSnap({ resolution: "480p", duration: 30 }, "vidu-q4")).toMatchObject({ resolution: "720p", duration: 16 })
+    expect(generateVideoProviderSnap({ resolution: "480p", duration: 30 }, "vidu-q4", null, { switched: true })).toMatchObject({ resolution: "720p", duration: 3 })
     // A legal value is left alone, and no aspect ratio is invented.
     const kept = generateVideoProviderSnap({ resolution: "2k", duration: 9 }, "vidu-q4")
     expect(kept).not.toHaveProperty("resolution")

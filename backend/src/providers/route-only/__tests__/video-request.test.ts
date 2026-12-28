@@ -198,16 +198,24 @@ describe("what is sent is what admission asked the route about", () => {
     })
   })
 
-  it("a voiced run's voice send: sound off and one reference voice, as admission read the voiced job", () => {
-    const input = { prompt: "a cat says hello", imageUrl: FRAME, dialogue: [{ character: "cat", text: "Hello" }], characterVoices: { cat: "voice-1" } }
+  it.each([
+    ["its start frame", { imageUrl: FRAME }, 1],
+    ["its start and its end frame", { imageUrl: FRAME, endFrameUrl: END }, 2],
+    ["its end frame alone", { endFrameUrl: END }, 1],
+    ["both frames after a reference picture", { imageUrl: FRAME, endFrameUrl: END, referenceImageUrls: [REF] }, 3],
+  ])("a voiced run's voice send, with %s: sound off and one reference voice, as admission read the voiced job", (_name, pictures, count) => {
+    const input = { prompt: "a cat says hello", ...pictures, dialogue: [{ character: "cat", text: "Hello" }], characterVoices: { cat: "voice-1" } }
     const asked = askedOf("voiced-video", input)
-    // The voiced-video lane's first send carries the dialogue track as reference audio, sound off.
-    const call: RouteOnlyVideoCall = { model: MODEL, prompt: input.prompt, imageUrl: FRAME, voiced: true, options: { referenceAudioUrls: [TRACK], generateAudio: false } }
+    // The voiced-video lane's first send carries the dialogue track as reference audio, sound off, beside the run's own pictures.
+    const { imageUrl, endFrameUrl, referenceImageUrls }: { imageUrl?: string; endFrameUrl?: string; referenceImageUrls?: string[] } = pictures
+    const call: RouteOnlyVideoCall = { model: MODEL, prompt: input.prompt, imageUrl, endFrameUrl, voiced: true, options: { referenceAudioUrls: [TRACK], generateAudio: false, referenceImageUrls } }
     const sent = alternateRouteRequestOf(bodyOf(call), { jobId: "j-1", jobType: "voiced-video", model: MODEL, parent: null })
     expect(sent).not.toBeNull()
     const both = [pick(sent as unknown as Record<string, unknown>), pick(asked as unknown as Record<string, unknown>)]
       .map((r) => ({ ...r, referenceAudioUrls: (r.referenceAudioUrls as unknown[] | undefined)?.length }))
     expect(both[0]).toEqual(both[1])
     expect(both[0]).toMatchObject({ generateAudio: false, referenceAudioUrls: 1 })
+    // The track is a reference, so the frames travel with it as reference pictures.
+    expect(both[0]!.referenceImageUrls).toHaveLength(count)
   })
 })

@@ -1225,7 +1225,7 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
       // tracks the panel selection without explicit edge data writes.
       // Of the model the node RUNS — a Provider wired into its Settings input sets it.
       const targetHandleLimit = edge.targetHandle
-        ? getHandleConnectionLimit(targetNode ? withWiredSettings(targetNode, nodes, edges) : undefined, edge.targetHandle)
+        ? getHandleConnectionLimit(targetNode ? withWiredSettings(targetNode, nodes, carriedEdges) : undefined, edge.targetHandle)
         : null
       const disabledByProvider = handleTakesNothing(targetHandleLimit)
       const unusedPromptReason = unusedPromptEdges.get(edge.id)

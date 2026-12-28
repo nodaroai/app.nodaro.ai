@@ -6,7 +6,7 @@
  * no list built, so a count multiplied through nested fan-outs costs nothing.
  */
 import { describe, expect, it, vi } from "vitest"
-import { selectedItemCount } from "@nodaro/render-rules"
+import { keepsAsManyOfLonger, selectedItemCount } from "@nodaro/render-rules"
 import { selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 
 describe("selectedItemCount", () => {
@@ -45,6 +45,8 @@ describe("selectedItemCount", () => {
     { selectorMode: "list", listExpression: "99" },
     { selectorMode: "list", listExpression: "1,,2" },
     { selectorMode: "list", listExpression: "bogus" },
+    // Of two items it keeps as many as of a very long list, and more of five.
+    { selectorMode: "list", listExpression: "last-4..5, 1..4" },
   ]
 
   it("equals selectListItems' count for every length and selector", () => {
@@ -58,6 +60,13 @@ describe("selectedItemCount", () => {
       }
     } finally {
       warn.mockRestore()
+    }
+  })
+
+  it("says whether it keeps as many of every longer list", () => {
+    for (let n = 1; n <= 20; n++) for (const sel of SELECTORS) {
+      const same = Array.from({ length: 200 }, (_, more) => selectedItemCount(n + more, sel)).every((count) => count === selectedItemCount(n, sel))
+      expect(keepsAsManyOfLonger(n, sel), `${n} items, ${JSON.stringify(sel)}`).toBe(same)
     }
   })
 

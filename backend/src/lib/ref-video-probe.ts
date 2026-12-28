@@ -6,6 +6,7 @@ import {
   VIDEO_REF_VIDEO_PICTURE_LIMITS,
   checkCharacterClipDurations,
   checkRefVideoDurations,
+  isGeminiOmniProvider,
   refVideoAspectProblem,
   refVideoFormatProblem,
 } from "@nodaro/shared/models"
@@ -305,8 +306,12 @@ export async function probeAndCheckRefVideoDurations(args: {
   const urls = args.referenceVideoUrls
   if (!Array.isArray(urls) || urls.length === 0) return { ok: true }
   // Data-driven gate: a provider with no VERIFIED bound is never probed here,
-  // so this adds no work — and no false rejection — to any other lane.
-  if (!VIDEO_REF_VIDEO_DURATION_LIMITS[provider]) return { ok: true }
+  // so this adds no work — and no false rejection — to any other lane. Gemini
+  // Omni has none either (a longer clip is cut), but its edit renders the
+  // stretch of the clip that it edits, so the clip is measured for what reads
+  // that length before the hold: the free-credit limit and the trim's own check
+  // (`geminiOmniEditedSec`, `geminiOmniTrimProblem`).
+  if (!VIDEO_REF_VIDEO_DURATION_LIMITS[provider] && !isGeminiOmniProvider(provider)) return { ok: true }
 
   const durationsSec = await probeRefVideoDurations({ provider, referenceVideoUrls: urls })
   const clips = new Set(characterVideoUrls(Array.isArray(args.characterReferences) ? args.characterReferences : undefined))

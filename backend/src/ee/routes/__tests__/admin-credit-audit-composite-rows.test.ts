@@ -1,4 +1,4 @@
-// @test-units-by-name names no node unit: it reads only the pixverse-v6-extend and grok-extend rows of STATIC_CREDIT_COSTS (Extend Video is a legacy node)
+// @test-units-by-name names no node unit: it reads only the pixverse-v6-extend, grok-extend and seedance-2-fast rows of STATIC_CREDIT_COSTS (video models, not nodes)
 /**
  * The credit audit (theoretical mode) compares a KIE model's cost with what
  * we charge for it. A key priced only through composite rows — its
@@ -28,7 +28,7 @@ vi.mock("@/providers/kie/credit-lookup.js", () => ({
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: () => { throw new Error("theoretical mode reads no table") } } }))
 
 const { adminCreditAuditRoutes } = await import("../admin-credit-audit.js")
-const { GROK_EXTEND_WIRE_MODEL, KIE_CREDIT_USD, PIXVERSE_V6_EXTEND_WIRE_MODEL } = await import("../../../providers/kie/models.js")
+const { GROK_EXTEND_WIRE_MODEL, KIE_CREDIT_USD, KIE_VIDEO_MODELS, PIXVERSE_V6_EXTEND_WIRE_MODEL } = await import("../../../providers/kie/models.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
 const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
 
@@ -108,5 +108,14 @@ describe("credit audit (theoretical) — a key priced only through composite row
     const row = (await theoretical()).byModel.get(GROK_EXTEND_WIRE_MODEL)!
     expect(row.status).toBe("UNDERPRICED")
     expect(row.diff as number).toBeLessThan(0)
+  })
+
+  it("a row that prices 2,000 seconds covers no task's cost", async () => {
+    const wire = KIE_VIDEO_MODELS["seedance-2-fast"]!.model
+    // KIE credits worth more than the dearest clip, and far less than the price of 2,000 seconds.
+    const dearest = STATIC_CREDIT_COSTS["seedance-2-fast:15s:720p"]!
+    expect(Math.min(...Object.entries(STATIC_CREDIT_COSTS).filter(([id]) => /^seedance-2-fast:.*:per-2000s$/.test(id)).map(([, c]) => c))).toBeGreaterThan(2 * dearest)
+    kie.records = tasks(wire, Math.ceil(((dearest + 100) * CREDIT_BASE_USD) / KIE_CREDIT_USD))
+    expect((await theoretical()).byModel.get(wire)!.status).toBe("UNDERPRICED")
   })
 })

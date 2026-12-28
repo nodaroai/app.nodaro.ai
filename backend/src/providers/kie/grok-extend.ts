@@ -23,6 +23,10 @@
  */
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ProgressCallback, ReconcileOpts } from "../provider.interface.js"
+import type { ProviderCostBasis } from "../../lib/job-cost-basis.js"
+import type { GrokExtendSourceResolution } from "../../lib/grok-extend-source.js"
+import { kieRecordedCost } from "./billed-cost.js"
+import { grokImagineCostUsd } from "./grok-imagine-cost.js"
 import { MAX_POLL_ATTEMPTS_VIDEO, createKieTask, createSanitizedError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
 import { CHECKED_BY_CALLER_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
@@ -47,6 +51,8 @@ export interface GrokExtendArgs {
   extendAtSec: number
   /** The seconds to add. */
   extendSec: GrokExtendSeconds
+  /** The source's size: what Grok bills the seconds added at. Never sent. */
+  sourceResolution: GrokExtendSourceResolution
 }
 
 export interface GrokExtendResult {
@@ -54,6 +60,9 @@ export interface GrokExtendResult {
   url: string
   kieTaskId: string
   providerMs?: number
+  /** What the task's record says KIE billed, else its listed rate for the seconds added at the source's size. */
+  cost: number
+  costBasis: ProviderCostBasis
 }
 
 /**
@@ -72,7 +81,7 @@ export function grokExtendAt(extendAtSec: number): number {
  * a request the schema would refuse after the run was reserved: a blank task,
  * an unknown source length, or a length Grok does not add.
  */
-export function grokExtendInput(args: GrokExtendArgs): Record<string, unknown> {
+export function grokExtendInput(args: Omit<GrokExtendArgs, "sourceResolution">): Record<string, unknown> {
   if (args.taskId.trim() === "") throw createSanitizedError("Grok extend needs the source's task", "Video extension")
   if (!Number.isFinite(args.extendAtSec) || args.extendAtSec < 0) {
     throw createSanitizedError(`Grok extend needs the source length (got ${args.extendAtSec})`, "Video extension")
@@ -111,9 +120,10 @@ export async function runGrokExtend(
   return retryOnProviderTaskTimeout("Grok extend", async () => {
     const { taskId } = await createKieTask(GROK_EXTEND_WIRE_MODEL, sendInput, CHECKED_BY_CALLER_SEND, { modelKey: GROK_EXTEND_MODEL_KEY, dimensions })
     await fireOnTaskCreated(reconcileOpts, taskId, "[KIE.ai Grok extend]")
-    const { resultJson, providerMs } = await pollKieTask(taskId, MAX_POLL_ATTEMPTS_VIDEO, onProgress)
+    const { resultJson, providerMs, rawRecordInfo } = await pollKieTask(taskId, MAX_POLL_ATTEMPTS_VIDEO, onProgress)
     const url = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
     if (!url) throw createSanitizedError("Grok extend task succeeded but no URL found", "Video extension")
-    return { url, kieTaskId: taskId, ...(providerMs !== undefined ? { providerMs } : {}) }
+    const recorded = kieRecordedCost(rawRecordInfo, grokImagineCostUsd(args.sourceResolution, args.extendSec), "formula")
+    return { url, ...recorded, kieTaskId: taskId, ...(providerMs !== undefined ? { providerMs } : {}) }
   })
 }

@@ -210,7 +210,7 @@ import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { LANE_LEASE_HEADER } from "../concurrency-lanes/request-scope.js"
 import { LANE_PARENT_HEADER } from "../concurrency-lanes/lane-parent.js"
 import { keepStepsOfRun, STEP_OF_RUN_HEADER } from "../step-of-run.js"
-import { DEFAULT_SUNO_MODEL, billsReferenceVideoSeconds, canonicalVideoProvider } from "@nodaro/shared/models"
+import { DEFAULT_SUNO_MODEL, billsReferenceVideoSeconds, canonicalVideoProvider, videoDefaultResolution } from "@nodaro/shared/models"
 import { pluginVideoAudioRequest } from "@nodaro/render-rules"
 import { WORKFLOW_ACCESS_COLS, loadWorkflowFor, loadStudioEditableCopySource } from "../workflow-route-access.js"
 import { writeCompatible } from "../compatible-workflow-writes.js"
@@ -2666,20 +2666,22 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         if (!Array.isArray(args.durationsSec) || args.durationsSec.length === 0) {
           throw new Error("quoteSeedanceRefVideo: durationsSec must name at least one reference clip")
         }
+        // A run whose body names no resolution renders, and is held at, the model's own default.
+        const request = { ...args, resolution: args.resolution ?? videoDefaultResolution(args.provider) }
         // A model the admin routed for this service is quoted as its child's
         // admission will hold it (the route's quote); else the default quote.
         const { routedRefVideoHoldQuote } = await import("../../ee/billing/video-route-admission.js")
-        const routed = await routedRefVideoHoldQuote(args)
+        const routed = await routedRefVideoHoldQuote(request)
         if (routed) return routed
         const { seedance2RefVideoChargedHoldQuote } = await import("../../ee/billing/seedance2-ref-video-quote.js")
-        return seedance2RefVideoChargedHoldQuote(args)
+        return seedance2RefVideoChargedHoldQuote(request)
       },
       computeGenerateVideoProPricing: async (args) => {
         if (!hasCredits()) {
           throw new Error("computeGenerateVideoProPricing requires a Cloud-edition build")
         }
         const { computeGenerateVideoProPricing: computePricing } = await import(
-          "../../ee/billing/generate-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A model the admin routed for this service: the run's routed pricing
@@ -2693,7 +2695,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeEditVideoProPricing requires a Cloud-edition build")
         }
         const { computeEditVideoProPricing: computePricing } = await import(
-          "../../ee/billing/edit-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A model the admin routed for Edit Video Pro: the run's routed pricing (PluginRoutedRunPricing).
@@ -2706,7 +2708,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeGenerateVideoProContinuationPricing requires a Cloud-edition build")
         }
         const { computeGenerateVideoProContinuationPricing: computePricing } = await import(
-          "../../ee/billing/generate-video-pro-credits.js"
+          "../../ee/billing/video-pro-run-pricing.js"
         )
         const pricing = await computePricing(args)
         // A continuation of a routed run's model: on the route, at its own quote for the

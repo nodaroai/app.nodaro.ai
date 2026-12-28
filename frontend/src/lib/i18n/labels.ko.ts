@@ -700,7 +700,7 @@ const MODEL_DESCRIPTIONS_KO: Record<string, string> = {
   "Fast, high-quality upscaling": "빠른 고품질 업스케일링",
   "Fast, lightweight generation": "빠르고 가벼운 생성",
   "Fast, low-cost 1K drafts and iteration": "빠르고 저렴한 1K 초안 및 반복 작업",
-  "Fast, reliable 5s clips": "빠르고 안정적인 5초 클립",
+  "Fast, reliable 6s clips": "빠르고 안정적인 6초 클립",
   "Fastest GPT-5.6, high-volume workloads": "가장 빠른 GPT-5.6, 대량 작업용",
   "Fastest GPT-6, high-volume workloads": "가장 빠른 GPT-6, 대량 작업용",
   "Strong GPT-6, deep reasoning at lower cost": "강력한 GPT-6, 낮은 비용으로 깊은 추론",

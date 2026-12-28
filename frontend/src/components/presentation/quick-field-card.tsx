@@ -10,6 +10,7 @@ import {
   readQuickConfigValue,
   resolveQuickConfigOptions,
   type NodeQuickConfigControl,
+  type QuickConfigContext,
   type QuickConfigOption,
 } from "@/components/nodes/node-quick-configs"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
@@ -26,10 +27,16 @@ const LABEL_CLS = "text-xs font-medium text-muted-foreground uppercase tracking-
 /** The Select value of the "Custom…" item: it opens the number editor and never writes. */
 const CUSTOM = "__custom__"
 
+/** The graph a whole run executes and the nodes it makes, as an app's page starts it (`runGraphOf`, hooks/use-live-run-estimate.ts). */
+export type RunGraph = Omit<QuickConfigContext, "nodeId">
+
 export interface QuickFieldCardProps {
   readonly control: NodeQuickConfigControl
   /** The node's data with this run's values on top — the options are the ones the node can take NOW. */
   readonly nodeData: Record<string, unknown>
+  /** The node the card sets and the graph of its run, where the page has one: read by a control whose options follow what the run starts from (`readsRunStart`), by no other. */
+  readonly nodeId?: string
+  readonly runGraph?: RunGraph
   /** The publisher's restriction (node-data values), if any. */
   readonly allowedValues?: ReadonlyArray<string | number | boolean>
   readonly readOnly?: boolean
@@ -52,7 +59,7 @@ export interface QuickFieldCardProps {
  *    showing the value with why, so the user sees which field stops the run;
  *  - read-only never writes.
  */
-export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, customLabel, onPatch }: QuickFieldCardProps) {
+export function QuickFieldCard({ control, nodeData, nodeId, runGraph, allowedValues, readOnly, customLabel, onPatch }: QuickFieldCardProps) {
   const t = useT()
   const localizeOption = useLocalizeOptionLabel()
   const onPatchRef = useRef(onPatch)
@@ -62,25 +69,29 @@ export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, cus
   // The model menus hide what the deployment does not offer; the set lands
   // after the first paint, so the version is the memo's dependency.
   const availability = useSurfaceAvailability()
+  const graph = control.readsRunStart ? runGraph : undefined
+  const ctx = useMemo<QuickConfigContext | undefined>(() => (graph && nodeId !== undefined ? { ...graph, nodeId } : undefined), [graph, nodeId])
   const options = useMemo<ReadonlyArray<QuickConfigOption>>(() => {
-    const all = resolveQuickConfigOptions(control, nodeData)
+    const all = resolveQuickConfigOptions(control, nodeData, ctx)
     if (!allowedValues) return all
     return all.filter((o) => allowedValues.some((av) => String(av) === o.value))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `availability` is the version the filter reads through
-  }, [control, nodeData, allowedValues, availability])
+  }, [control, nodeData, ctx, allowedValues, availability])
 
   // Everything the control declares that the publisher allows, offered here or not.
   const allowedAll = useMemo<ReadonlyArray<QuickConfigOption>>(() => {
-    const all = allQuickConfigOptions(control, nodeData)
+    const all = allQuickConfigOptions(control, nodeData, ctx)
     return allowedValues ? all.filter((o) => allowedValues.some((av) => String(av) === o.value)) : all
-  }, [control, nodeData, allowedValues])
+  }, [control, nodeData, ctx, allowedValues])
   // The options a run can take: offered here and not greyed.
   const open = useMemo(() => options.filter((o) => !o.disabled), [options])
   // The field has allowed values, but none this install can run.
   const blocked = open.length === 0 && allowedAll.length > 0
 
   const stored = readQuickConfigValue(control, nodeData)
-  const effective = stored !== "" ? stored : (control.defaultFor?.(nodeData) ?? control.defaultValue ?? "")
+  const heldValue = stored !== "" ? stored : (control.defaultFor?.(nodeData) ?? control.defaultValue ?? "")
+  // What the run makes of it, where that differs (`shown`): displayed, as on the node's strip.
+  const effective = control.shown ? control.shown(heldValue, nodeData, ctx) : heldValue
 
   const autoCorrect = useContext(AutoCorrectContext)
 
@@ -91,7 +102,7 @@ export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, cus
 
   useEffect(() => {
     if (readOnly || !autoCorrect) return
-    const snap = quickConfigSnapPatch(keepRetained ? control : { ...control, retainedOptions: undefined }, stored, options, nodeData)
+    const snap = quickConfigSnapPatch(keepRetained ? control : { ...control, retainedOptions: undefined }, stored, options, nodeData, ctx)
     if (snap) {
       onPatchRef.current(snap)
       return
@@ -102,13 +113,13 @@ export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, cus
       const first = (control.defaultFor ? open.find((o) => o.value !== "auto") : undefined) ?? open[0]!
       onPatchRef.current(quickConfigSnapWrite(control, first.value))
     }
-  }, [control, stored, effective, options, open, nodeData, allowedValues, readOnly, autoCorrect, keepRetained])
+  }, [control, stored, effective, options, open, nodeData, ctx, allowedValues, readOnly, autoCorrect, keepRetained])
 
   const unavailableHere = t("vidcfg.nodaroModeTransparentUnavailable")
   if (blocked) {
     // The value the node holds, else the one it runs as when the publisher allows it, else the first allowed.
     const value = stored !== "" ? stored : allowedAll.some((o) => o.value === effective) ? effective : allowedAll[0]!.value
-    const held = allowedAll.find((o) => o.value === value) ?? allQuickConfigOptions(control, nodeData).find((o) => o.value === value)
+    const held = allowedAll.find((o) => o.value === value) ?? allQuickConfigOptions(control, nodeData, ctx).find((o) => o.value === value)
     const reasonOf = (o: QuickConfigOption) => (o.disabled && o.reason ? o.reason : unavailableHere)
     const label = customLabel ?? control.ariaLabel
     return (
@@ -143,9 +154,13 @@ export function QuickFieldCard({ control, nodeData, allowedValues, readOnly, cus
       : options
   const current = shown.find((o) => o.value === effective)
   // Labels the trigger only; the menu still never lists it — a retired value,
-  // or a model the deployment hides that the node still holds.
+  // a model the deployment hides that the node still holds, or what the run
+  // makes with no row in the menu (Kling 3.0's 4K), named as it is.
   const shownCurrent =
-    current ?? (keepRetained ? retained : undefined) ?? allQuickConfigOptions(control, nodeData).find((o) => o.value === effective)
+    current ??
+    (keepRetained ? retained : undefined) ??
+    allQuickConfigOptions(control, nodeData, ctx).find((o) => o.value === effective) ??
+    (control.shown && effective !== "" ? { value: effective, label: effective } : undefined)
   const label = customLabel ?? control.ariaLabel
   const range = control.customRange
   // The strip's "Custom…": any in-range number, through the same slider + clamped input pair.

@@ -23,13 +23,13 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, videoReferenceRunDurationSec, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, geminiOmniRenderResolution, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER, videoReferenceRunDurationSec } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
-import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
-import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
+import { getLipSyncMaxAudioSeconds, infinitalkResolution, motionTransferResolution, speechToVideoRun, type SpeechToVideoResolution } from "@nodaro/shared/credits"
+import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
-import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
+import { wanRun, type WanRun, grokImagineResolution, hailuoRender, isHailuoSizedProvider, kling3RenderMode, isSeedanceV1Provider, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER, geminiOmniBillsSourceClip, geminiOmniEditSec } from "@nodaro/shared/models"
+import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmniSource } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
   runKieTask,
@@ -37,9 +37,12 @@ import {
   MAX_POLL_ATTEMPTS_VIDEO,
   MAX_POLL_ATTEMPTS_LIP_SYNC_LONG,
 } from "./client.js"
+import { listedClipKieCredits } from "./listed-clip-credits.js"
 import { ALEPH_SEND, KIE_VIDEO_SEND, LUMA_MODIFY_SEND, RUNWAY_GENERATE_SEND, afterRouteSend, type KieSendCheck } from "./content-check-fields.js"
 import { imageInputSizeProblem, type ImageInputLimits } from "./image-input-limits.js"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
+import { geminiOmniSourceWindow, geminiOmniTrimProblem } from "../../lib/gemini-omni-12-source.js"
+import { geminiOmniInputProblem } from "../../lib/gemini-omni-inputs.js"
 import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seedance-request-shape.js"
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
 import { resolveOmniCharacterIds, forgetOmniCharacters, isInvalidOmniCharacterError, isInvalidOmniAudioError } from "./omni-character.js"
@@ -71,8 +74,11 @@ import {
   kieModelAcceptsResolution,
   type KieModelConfig,
 } from "./models.js"
-import { kieRecordedCost, type KieRecordedCost } from "./billed-cost.js"
+import { kieCreditsUsd, kieRecordedCost, type KieRecordedCost } from "./billed-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
+import { applyWan27VideoParams, wan27VideoCostUsd } from "./wan-2-7-video.js"
+import { seedanceV1Levers } from "./seedance-v1.js"
+import { wanListedCostUsd } from "./wan-cost.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
@@ -464,11 +470,24 @@ export { applyMinimaxH3Params, minimaxH3TaskModel }
  * records as a run's provider cost (`jobs.provider_cost`) and its basis: what
  * the provider billed for the task when its record states it, for every model on the
  * branch (MiniMax Hailuo 3 first, decided 2026-11-22: a catalog figure
- * misstates a run whose price follows its length and resolution), else the
- * model's catalog figure, marked as a list figure.
+ * misstates a run whose price follows its length and resolution), else what the
+ * provider lists for the clip the request asked for ({@link listedClipKieCredits},
+ * marked as computed), or the model's catalog figure, marked as a list figure.
  */
-function recordedGenericVideoCost(rawRecordInfo: Parameters<typeof kieRecordedCost>[0], catalogCost: number): KieRecordedCost {
-  return kieRecordedCost(rawRecordInfo, catalogCost, "list_price")
+function recordedGenericVideoCost(
+  rawRecordInfo: Parameters<typeof kieRecordedCost>[0],
+  catalogCost: number,
+  provider: string,
+  sent: Readonly<Record<string, unknown>>,
+): KieRecordedCost {
+  const listed = listedClipKieCredits(provider, sent)
+  return kieRecordedCost(rawRecordInfo, listed === undefined ? catalogCost : kieCreditsUsd(listed), listed === undefined ? "list_price" : "formula")
+}
+
+/** Put a Wan run's length and resolution on its request. Wan Turbo makes 5-second clips only and has no length of its own to name. */
+function applyWanRun(input: Record<string, unknown>, provider: string, run: WanRun): void {
+  if (provider !== "wan-turbo") input.duration = String(run.durationSec)
+  input.resolution = run.resolution
 }
 
 // Audio-duration cap per lip-sync provider (seconds).
@@ -1422,16 +1441,6 @@ async function runKling3(
   return { url: result.videoUrl, ...kieRecordedCost(result.rawRecordInfo, listedUsd, "formula") }
 }
 
-/** KIE Gemini Omni accepted resolution values (lowercase, per the API) for THIS
- *  model — sourced from MODEL_CATALOG so the runtime allowlist can't drift from
- *  the dropdown the user actually sees, and so a sibling SKU whose tiers differ
- *  is served its own list instead of the pro model's. Anything off-list (a
- *  non-UI caller sending "2k"/"480p", or a tier we deliberately don't expose)
- *  falls back to 720p in runGeminiOmni rather than failing at the API. */
-function geminiOmniResolutions(modelKey: string): readonly string[] {
-  return getModel(modelKey)?.resolutions ?? ["720p", "1080p", "4k"]
-}
-
 /** Aspect ratios KIE accepts for a Gemini Omni SKU. Sourced from MODEL_CATALOG
  *  so this can't drift from the dropdown the user actually sees. */
 function geminiOmniAspectRatios(modelKey: string): readonly string[] {
@@ -1461,12 +1470,7 @@ function resolveGeminiOmniAspect(modelKey: string, requested: string | undefined
   return snapAspectRatioToken(requested, geminiOmniAspectRatios(modelKey)) ?? "16:9"
 }
 
-/** Wholesale USD cost for a Gemini Omni tier (KIE-published; KIE bills $0.005/credit).
- *  The provider MUST report the ACTUAL tier cost — like every other provider does — so the
- *  credit-commit charges that tier. Returning a flat cheapest-tier cost (the old behavior)
- *  under-charged 4K / long / video-edit jobs. 720p and 1080p share a price band.
- *  NOTE: this is an interim, per-tier-cost fix; the proper system-wide
- *  pricing-convention cleanup is tracked separately. */
+/** Gemini Omni Flash 1.1's cost table, by tier: a flat video edit, else by length. 720p and 1080p share a band. */
 interface GeminiOmniTierTable {
   /** flat per-generation video-edit price: [720p/1080p band, 4K] */
   vref: readonly [number, number]
@@ -1476,30 +1480,43 @@ interface GeminiOmniTierTable {
   byDuration4k: Record<number, number>
 }
 
-/** Per-SKU tier tables. Flash is ~30% cheaper than the pro model at every tier,
- *  so reusing the pro table would over-report flash's provider cost on every
- *  run. Keyed by OUR model id (never by the KIE id). */
-const GEMINI_OMNI_TIER_COSTS: Record<string, GeminiOmniTierTable> = {
-  "gemini-omni-video": {
-    vref: [1.2, 1.8],
-    byDuration: { 4: 0.45, 6: 0.6, 8: 0.75, 10: 0.9 },
-    byDuration4k: { 4: 1.05, 6: 1.2, 8: 1.35, 10: 1.5 },
-  },
-  // KIE credits × $0.005: 63/84/105/126 (720p/1080p), 147/168/189/210 (4K),
-  // 168 video-edit, 252 video-edit 4K.
-  "gemini-omni-flash": {
-    vref: [0.84, 1.26],
-    byDuration: { 4: 0.315, 6: 0.42, 8: 0.525, 10: 0.63 },
-    byDuration4k: { 4: 0.735, 6: 0.84, 8: 0.945, 10: 1.05 },
-  },
+/** KIE credits × $0.005: 63/84/105/126 (720p/1080p), 147/168/189/210 (4K),
+ *  168 video-edit, 252 video-edit 4K. */
+const GEMINI_OMNI_FLASH_TIER_COSTS: GeminiOmniTierTable = {
+  vref: [0.84, 1.26],
+  byDuration: { 4: 0.315, 6: 0.42, 8: 0.525, 10: 0.63 },
+  byDuration4k: { 4: 0.735, 6: 0.84, 8: 0.945, 10: 1.05 },
 }
 
-function geminiOmniTierCostUsd(modelKey: string, resolution: string, durationSec: number, videoConnected: boolean): number {
-  const table = GEMINI_OMNI_TIER_COSTS[modelKey] ?? GEMINI_OMNI_TIER_COSTS["gemini-omni-video"]!
+/** What KIE bills per second of Gemini Omni Video, in KIE credits (its price
+ *  list, read 2026-12-24): the length made, or the length of the video edited.
+ *  The credit rows (`gemini-omni-video:…`, ee/billing/credits.ts) follow it. */
+const GEMINI_OMNI_VIDEO_KIE_CREDITS_PER_SEC: Readonly<Record<string, number>> = { "720p": 9, "1080p": 10, "4k": 22 }
+
+/** The listed cost of a run, recorded when the task's own record states no bill. `editedSec`: the seconds of a video edit. */
+function geminiOmniTierCostUsd(modelKey: string, resolution: string, durationSec: number, editedSec: number | undefined): number {
+  if (modelKey !== "gemini-omni-flash") return kieCreditsUsd(GEMINI_OMNI_VIDEO_KIE_CREDITS_PER_SEC[resolution]! * (editedSec ?? durationSec))
+  const table = GEMINI_OMNI_FLASH_TIER_COSTS
   const is4k = resolution === "4k"
-  if (videoConnected) return is4k ? table.vref[1] : table.vref[0] // video-edit is a flat per-generation price
+  if (editedSec !== undefined) return is4k ? table.vref[1] : table.vref[0] // video-edit is a flat per-generation price
   const byDuration = is4k ? table.byDuration4k : table.byDuration
   return byDuration[durationSec] ?? (is4k ? table.byDuration4k[4]! : table.byDuration[4]!)
+}
+
+/** What KIE bills per second of a Speech to Video clip, in KIE credits (its
+ *  price list, read 2026-12-24). The credit rows (`speech-to-video:<res>:<N>s`) follow it. */
+const SPEECH_TO_VIDEO_KIE_CREDITS_PER_SEC: Readonly<Record<SpeechToVideoResolution, number>> = { "480p": 12, "580p": 18, "720p": 24 }
+
+/** What KIE bills per second of an InfiniTalk clip, in KIE credits (its price
+ *  list, read 2026-12-24). The clip lasts as long as its audio, 15 s at most:
+ *  the length its credit rows (`infinitalk:<res>`) are priced at. */
+const INFINITALK_KIE_CREDITS_PER_SEC = { "480p": 3, "720p": 12 } as const
+
+/** The listed cost of an InfiniTalk run: at the longest audio it takes when the length is unknown. */
+function infinitalkListedUsd(resolution: string | undefined, audioSec: number | undefined): number {
+  const longest = getLipSyncMaxAudioSeconds("infinitalk")
+  const seconds = audioSec !== undefined && audioSec > 0 ? Math.min(audioSec, longest) : longest
+  return kieCreditsUsd(INFINITALK_KIE_CREDITS_PER_SEC[infinitalkResolution(resolution)] * seconds)
 }
 
 /** Shared helper for Gemini Omni Video calls from both imageToVideo and textToVideo.
@@ -1520,18 +1537,15 @@ async function runGeminiOmni(
   logLabel: string,
 ): Promise<ProviderResult> {
   const videoUrls = options?.referenceVideoUrls ?? []
-  // Gemini Omni V2V accepts exactly ONE source video — reject extras rather than
-  // silently using only the first (the route Zod allows up to 3 for other models).
-  if (videoUrls.length > 1) {
-    throw createSanitizedError(
-      "Gemini Omni: only one source video is supported",
-      "Video generation",
-    )
-  }
+  // One source clip, and the pictures within the input places it leaves: refused
+  // over that, never cut here. The routes and the workflow run ask the same rule
+  // before anything is held. Any start frame is already inside `imageUrls`.
+  const inputProblem = geminiOmniInputProblem({ provider: modelKey, imageCount: imageUrls.length, videoCount: videoUrls.length, hasStartFrame: false })
+  if (inputProblem) throw createSanitizedError(inputProblem, "Video generation")
   const videoConnected = videoUrls.length > 0
   // Character references (the dedicated identity input → `character_ids`). A
-  // caller-assembled list, validated here for the same reason the quota below
-  // is: this is the single choke point both routes and the worker reach. A
+  // caller-assembled list, validated here for the same reason the inputs above
+  // are: this is the single choke point both routes and the worker reach. A
   // start frame is rejected by the caller (see the backstop in imageToVideo) —
   // by the time we are here the frame, if any, is already inside `imageUrls`.
   const characterRefs = options?.characterReferences ?? []
@@ -1545,37 +1559,34 @@ async function runGeminiOmni(
     })
     if (problem) throw createSanitizedError(`Gemini Omni: ${problem.message}`, "Video generation")
   }
-  // KIE quota: images + videos*2 + character units ≤ 7 (a character is 1 unit,
-  // 2 with a body image). Check the RAW count and reject overflow (do NOT
-  // silently truncate). The cap is the model's OWN declared image budget (both
-  // SKUs are 7 today) so a future divergence needs no edit here — the same map
-  // resolveGeminiOmniI2vInputs budgets against.
-  const inputQuota = VIDEO_REF_LIMITS_BY_PROVIDER[modelKey]?.images ?? 7
-  if (imageUrls.length + (videoConnected ? 2 : 0) + videoCharacterRefUnits(characterRefs) > inputQuota) {
-    throw createSanitizedError(
-      `Gemini Omni: too many inputs (images + 2×videos + characters must be ≤ ${inputQuota})`,
-      "Video generation",
-    )
-  }
-  // Validate resolution against KIE's allowed set; default off-list values (e.g. a
-  // non-UI caller sending "2k"/"480p"/"4K") to 720p rather than failing at the API.
-  const reqResolution = options?.resolution
-  const resolution = reqResolution && geminiOmniResolutions(modelKey).includes(reqResolution) ? reqResolution : "720p"
+  // The resolution the credit id was built from: one the model lists, else (a
+  // non-UI caller sending "2k"/"480p"/"4K", or none) 720p rather than a failure at the API.
+  const resolution = geminiOmniRenderResolution(modelKey, options?.resolution)
   let videoList: Array<Record<string, unknown>> | undefined
-  if (videoConnected) {
-    // Clamp the trim window to KIE's contract (integer seconds, 0 ≤ start < ends,
-    // ends − start ≤ 10). The route superRefine only guards single-node; orchestrator
-    // / imported-workflow callers reach here unchecked.
-    const start = Math.max(0, Math.floor(options?.videoTrimStart ?? 0))
-    const rawEnd = options?.videoTrimEnd != null ? Math.floor(options.videoTrimEnd) : start + 10
-    const ends = Math.min(Math.max(rawEnd, start + 1), start + 10)
-    videoList = [{ url: videoUrls[0], start, ends }]
+  let editedSec: number | undefined
+  if (geminiOmniBillsSourceClip(modelKey) && videoConnected) {
+    // KIE bills an edit for the length of the video it is given, so the clip is
+    // cut to the stretch to edit and that whole clip is edited: the seconds sent
+    // are the ones the run is priced on (`geminiOmniEditSec`).
+    const source = await prepareGeminiOmniSource(modelKey, videoUrls[0]!, { start: options?.videoTrimStart, end: options?.videoTrimEnd }, logLabel, options?.referenceVideoDurationsSec?.[0])
+    editedSec = geminiOmniEditSec(modelKey, source.billedSec)
+    videoList = [{ url: source.url, start: 0, ends: editedSec }]
+  } else if (videoConnected) {
+    // An edit with one price is sent the whole clip and the stretch of it to edit:
+    // whole seconds, 10 at most, and none past the length the clip was measured at
+    // before the run was held.
+    const trim = { start: options?.videoTrimStart, end: options?.videoTrimEnd }
+    const pricedClipSec = options?.referenceVideoDurationsSec?.[0]
+    const trimProblem = geminiOmniTrimProblem({ provider: modelKey, pricedClipSec, trim })
+    if (trimProblem) throw createSanitizedError(trimProblem, "Video generation")
+    const { startSec, spanSec } = geminiOmniSourceWindow({ provider: modelKey, pricedClipSec, trim })
+    editedSec = geminiOmniEditSec(modelKey, spanSec)
+    videoList = [{ url: videoUrls[0], start: startSec, ends: startSec + editedSec }]
   }
-  // Snap once; the value feeds both the KIE payload and the per-tier cost below.
-  const snappedDuration = snapToAllowedDuration(duration ?? 8, modelConfig.allowedDurations ?? [4, 6, 8, 10])
-  // Report the ACTUAL per-tier provider cost (resolution band × duration, or flat for V2V)
-  // so the credit-commit charges the right tier instead of the flat cheapest-tier cost.
-  const tierCostUsd = geminiOmniTierCostUsd(modelKey, resolution, snappedDuration, videoConnected)
+  // The length the run is priced at, read once: it feeds both the KIE payload and the per-tier cost below.
+  const snappedDuration = pricedOutputDurationSec(modelKey, duration)
+  // The listed cost of this run (resolution × length), for a task whose record states no bill.
+  const tierCostUsd = geminiOmniTierCostUsd(modelKey, resolution, snappedDuration, editedSec)
   // Mint (or fetch cached) character ids BEFORE the task body is built. A
   // failure here fails the job honestly — never a silent fallback to
   // `image_urls`, which is exactly the loose-reference behavior (a different
@@ -1686,11 +1697,10 @@ async function runGeminiOmni12(
   })
   if (characterProblem) throw createSanitizedError(`${logLabel}: ${characterProblem.message}`, "Video generation")
   const videoUrls = options?.referenceVideoUrls ?? []
-  if (videoUrls.length > 1) {
-    throw createSanitizedError(`${logLabel}: only one source video is supported`, "Video generation")
-  }
+  const inputProblem = geminiOmniInputProblem({ provider: modelKey, imageCount: options?.referenceImageUrls?.length ?? 0, videoCount: videoUrls.length, hasStartFrame: !!startFrameUrl })
+  if (inputProblem) throw createSanitizedError(inputProblem, "Video generation")
   const source = videoUrls[0]
-    ? await prepareGeminiOmni12Source(videoUrls[0], { start: options?.videoTrimStart, end: options?.videoTrimEnd }, logLabel)
+    ? await prepareGeminiOmniSource(modelKey, videoUrls[0], { start: options?.videoTrimStart, end: options?.videoTrimEnd }, logLabel, options?.referenceVideoDurationsSec?.[0])
     : undefined
   const normalized = await normalizeReferenceImages(modelKey, options, GEMINI_OMNI_12_MAX_IMAGES)
   const durationSec = geminiOmni12DurationSec(duration, modelConfig.allowedDurations ?? [])
@@ -3548,12 +3558,26 @@ export class KieVideoProvider
     // options.resolution a few lines below.
     if (options?.resolution && !isSeedance2Provider(provider) && kieModelAcceptsResolution(provider, modelConfig)) {
       input.resolution = options.resolution
-      // Hailuo 2.3 Pro/Standard: 1080P only supports 6s duration
-      if ((provider === "hailuo-2.3-pro" || provider === "hailuo-2.3") && options.resolution === "1080P" && input.duration && Number(input.duration) > 6) {
-        console.log(`[KIE.ai] Hailuo 2.3: 1080P does not support ${input.duration}s, snapping to 6s`)
-        input.duration = "6"
-      }
     }
+
+    // Hailuo 2.3, 2.3 Pro, 02 Standard: the length and resolution the run is
+    // priced at, both always named (KIE requires them).
+    const hailuoClip = isHailuoSizedProvider(provider) ? hailuoRender(provider, { resolution: options?.resolution, duration }) : undefined
+    if (hailuoClip) {
+      input.resolution = hailuoClip.resolution
+      input.duration = String(hailuoClip.durationSec)
+    }
+
+    // Seedance v1: the length and resolution its credit identifier priced.
+    if (isSeedanceV1Provider(provider)) Object.assign(input, seedanceV1Levers(provider, "image-to-video", duration, options?.resolution))
+
+    // Grok Imagine renders the size its price is read from, named or not.
+    if (provider === "grok-i2v") {
+      input.resolution = grokImagineResolution("image-to-video", options?.resolution)
+    }
+    // Wan 2.6 and Wan Turbo send the run they are charged for, whatever was left out.
+    const wan = wanRun(provider, "image-to-video", { duration, resolution: options?.resolution })
+    if (wan) applyWanRun(input, provider, wan)
 
     // Grok I2V mode (fun/normal/spicy)
     if (options?.grokMode && provider === "grok-i2v") {
@@ -3620,6 +3644,9 @@ export class KieVideoProvider
       input.prompt_optimizer = options.promptOptimizer
     }
 
+    // Wan 2.7: the size and length its credit identifier is priced at, always sent.
+    if (isWan27VideoProvider(provider)) applyWan27VideoParams(input, options?.resolution)
+
     console.log(
       `[KIE.ai] Final input:`,
       JSON.stringify(input, null, 2)
@@ -3648,7 +3675,7 @@ export class KieVideoProvider
       )
     }
 
-    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
+    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, sentInput)
     console.log(
       `[KIE.ai] Video completed: ${videoUrl} (cost: $${i2vCost.cost.toFixed(4)}, ${i2vCost.costBasis})`
     )
@@ -3656,7 +3683,7 @@ export class KieVideoProvider
     // Audit log for standard I2V path
     logCreditAudit({
       modelKey: provider,
-      expectedKieCredits: modelConfig.credits,
+      expectedKieCredits: listedClipKieCredits(provider, sentInput) ?? modelConfig.credits,
       modelConfig: { duration: sentInput.duration ?? sentInput.n_frames, sound: sentInput.sound, provider },
       rawResponseSample: rawRecordInfo,
       actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
@@ -3997,6 +4024,22 @@ export class KieVideoProvider
     if (options?.resolution && !isSeedance2Provider(provider) && kieModelAcceptsResolution(provider, modelConfig)) {
       input.resolution = options.resolution
     }
+    // Wan 2.6 and Wan Turbo send the run they are charged for, whatever was left out.
+    const wan = wanRun(provider, "text-to-video", { duration, resolution: options?.resolution })
+    if (wan) applyWanRun(input, provider, wan)
+
+    // Seedance v1: the length and resolution its credit identifier priced.
+    if (isSeedanceV1Provider(provider)) Object.assign(input, seedanceV1Levers(provider, "text-to-video", duration, options?.resolution))
+
+    // Hailuo 02 Standard from text: the length it is priced at, always named.
+    // Its endpoint takes no resolution and renders 768P, the size it is priced at.
+    const hailuoClip = isHailuoSizedProvider(provider) ? hailuoRender(provider, { duration, textOnly: true }) : undefined
+    if (hailuoClip) input.duration = String(hailuoClip.durationSec)
+
+    // Grok Imagine renders the size its price is read from, named or not.
+    if (provider === "grok") {
+      input.resolution = grokImagineResolution("text-to-video", options?.resolution)
+    }
 
     // Each re-encoded reference video's source, for a routed send that must fit one to the route.
     let referenceVideoSources: ReadonlyMap<string, string> | undefined
@@ -4018,6 +4061,9 @@ export class KieVideoProvider
       applyMinimaxH3Params(input, h3Options)
     }
 
+    // Wan 2.7: the size and length its credit identifier is priced at, always sent.
+    if (isWan27VideoProvider(provider)) applyWan27VideoParams(input, options?.resolution)
+
     console.log(
       `[KIE.ai] Final input:`,
       JSON.stringify(input, null, 2)
@@ -4032,7 +4078,7 @@ export class KieVideoProvider
     const route = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
     if ("result" in route) return route.result
     const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-    const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
+    const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo, sentInput } =
       await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts, afterRouteSend(route, KIE_VIDEO_SEND))
 
     const videoUrl =
@@ -4044,7 +4090,7 @@ export class KieVideoProvider
       )
     }
 
-    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
+    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost, provider, sentInput)
     console.log(
       `[KIE.ai] Text-to-video completed: ${videoUrl} (cost: $${t2vCost.cost.toFixed(4)})`
     )
@@ -4179,7 +4225,7 @@ export class KieVideoProvider
         ...(modelConfig.extraParams ?? {}),
         prompt: finalPrompt,
         video_url: videoUrl,
-        resolution: options?.resolution ?? "1080p",
+        resolution: normalizeWan27VideoResolution(options?.resolution),
       }
       if (nativeNegativePrompt) input.negative_prompt = nativeNegativePrompt
       if (options?.aspectRatio) input.aspect_ratio = options.aspectRatio
@@ -4207,7 +4253,12 @@ export class KieVideoProvider
           "Video generation"
         )
       }
-      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+      const seconds = options?.videoToVideoBilledSeconds
+      const { cost, costBasis } = kieRecordedCost(
+        rawRecordInfo,
+        seconds !== undefined ? wan27VideoCostUsd(input.resolution, seconds) : modelConfig.cost,
+        seconds !== undefined ? "formula" : "list_price",
+      )
       console.log(
         `[KIE.ai] Wan VideoEdit completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )
@@ -4223,18 +4274,15 @@ export class KieVideoProvider
       video_urls: [videoUrl], // Standard V2V models use video_urls array
     }
 
-    // Wan / Wan Flash optional params
-    if (options?.duration) {
-      input.duration = options.duration
-    }
-    if (options?.resolution) {
-      input.resolution = options.resolution
-    }
+    // Wan / Wan Flash send the run they are charged for (`wanRun`): a length,
+    // resolution or sound the request left out is stated too.
+    const wan = wanRun(provider, "video-to-video", { duration: options?.duration, resolution: options?.resolution, audio: options?.audio })
+    if (wan) applyWanRun(input, provider, wan)
     // Wan Flash specific params
     if (provider === "wan-flash") {
       // Always stated: a request that leaves the audio setting out is refused
       // at task creation, so "no audio" is sent as `audio: false`.
-      input.audio = options?.audio === true
+      input.audio = wan?.audio === true
       if (options?.multiShots !== undefined) {
         input.multi_shots = options.multiShots
       }
@@ -4263,7 +4311,7 @@ export class KieVideoProvider
       )
     }
 
-    const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+    const { cost, costBasis } = kieRecordedCost(rawRecordInfo, wan ? wanListedCostUsd(wan) : modelConfig.cost, "list_price")
     console.log(
       `[KIE.ai] V2V completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
     )
@@ -4561,7 +4609,8 @@ export class KieVideoProvider
       imageUrl: effectiveImageUrl,
       audioUrl: effectiveAudioUrl,
       prompt,
-      resolution,
+      // InfiniTalk: the resolution its price row was read by.
+      resolution: provider === "infinitalk" ? infinitalkResolution(resolution) : resolution,
       options,
     })
 
@@ -4598,11 +4647,15 @@ export class KieVideoProvider
     // The task's bill when its record states it. Else a per-second model's
     // provider cost is what the provider bills for the audio it is sent (its own
     // rounding: the hair past a whole second the run forgives is the
-    // platform's), never the flat display anchor.
+    // platform's), never the flat display anchor. Kling AI Avatar's audio
+    // arrives already prepared: the seconds the run is held for, or, from a
+    // pipeline step that priced its own speech, that speech's measured length.
     const perSecond = input.resolution === "480p" ? modelConfig.lowResolutionCreditsPerAudioSecond ?? modelConfig.kieCreditsPerAudioSecond : modelConfig.kieCreditsPerAudioSecond
-    const perSecondUsd = prepared && perSecond !== undefined
-      ? lipSyncKieCostUsd(perSecond, prepared.providerBilledSeconds)
-      : undefined
+    const sentSeconds = prepared?.providerBilledSeconds ?? options?.billedSeconds
+      ?? (audioDurationSec ? Math.ceil(Math.min(audioDurationSec, lipSyncAudioCapFor(provider))) : undefined)
+    const perSecondUsd = sentSeconds !== undefined && perSecond !== undefined
+      ? lipSyncKieCostUsd(perSecond, sentSeconds)
+      : provider === "infinitalk" ? infinitalkListedUsd(resolution, audioDurationSec) : undefined
     const { cost, costBasis } = perSecondUsd !== undefined
       ? kieRecordedCost(rawRecordInfo, perSecondUsd, "formula")
       : kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
@@ -4735,10 +4788,12 @@ export class KieVideoProvider
       prompt,
     }
 
-    // Override resolution if provided
-    if (resolution) {
-      input.resolution = resolution
-    }
+    // The clip the run is priced on (`speechToVideoRun`): its resolution, frames
+    // and frame rate are always sent, so an omitted lever renders the priced length.
+    const run = speechToVideoRun({ resolution, numFrames: options?.numFrames, fps: options?.fps, inferenceSteps: options?.inferenceSteps })
+    input.resolution = run.resolution
+    input.num_frames = run.numFrames
+    input.frames_per_second = run.fps
 
     // Optional advanced params
     if (options?.negativePrompt) {
@@ -4747,14 +4802,8 @@ export class KieVideoProvider
     if (options?.seed !== undefined && options.seed >= 0) {
       input.seed = options.seed
     }
-    if (options?.numFrames !== undefined) {
-      input.num_frames = options.numFrames
-    }
-    if (options?.fps !== undefined) {
-      input.fps = options.fps
-    }
-    if (options?.inferenceSteps !== undefined) {
-      input.inference_steps = options.inferenceSteps
+    if (run.inferenceSteps !== undefined) {
+      input.num_inference_steps = run.inferenceSteps
     }
     if (options?.guidanceScale !== undefined) {
       input.guidance_scale = options.guidanceScale
@@ -4786,7 +4835,7 @@ export class KieVideoProvider
       )
     }
 
-    const recorded = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+    const recorded = kieRecordedCost(rawRecordInfo, kieCreditsUsd(SPEECH_TO_VIDEO_KIE_CREDITS_PER_SEC[run.resolution] * run.pricedSec), "formula")
     console.log(
       `[KIE.ai] Speech-to-video completed: ${videoUrl} (cost: $${recorded.cost.toFixed(4)})`
     )

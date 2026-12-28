@@ -1252,6 +1252,7 @@ describe("legacy presentationVisible rules for a media producer", () => {
 // ---------------------------------------------------------------------------
 // mergeNodeInputOverrides — media-bound `metadata` must not outlive its media
 // ---------------------------------------------------------------------------
+import { videoAudioIntent } from "../model-constants"
 import { mergeNodeInputOverrides, INPUT_FIELD_MAP } from "../presentation-utils"
 
 describe("mergeNodeInputOverrides", () => {
@@ -1315,6 +1316,45 @@ describe("mergeNodeInputOverrides", () => {
   })
 })
 
+describe("mergeNodeInputOverrides — a model chosen for a run is the one it runs", () => {
+  const several = { provider: "nano-banana-2", providers: ["nano-banana-2", "gpt-image-2"], resolution: "1K" }
+
+  it("replaces the several models a node was saved with", () => {
+    expect(mergeNodeInputOverrides("generate-image", several, { provider: "nano-banana" })).toEqual({ provider: "nano-banana", resolution: "1K" })
+    // The first of them chosen on its own is that one alone.
+    expect(mergeNodeInputOverrides("generate-image", several, { provider: "nano-banana-2" }).providers).toBeUndefined()
+    expect(several.providers).toEqual(["nano-banana-2", "gpt-image-2"])
+  })
+
+  it("leaves them for a run that names none, clears its own choice, or lists several itself", () => {
+    expect(mergeNodeInputOverrides("generate-image", several, { resolution: "4K" })).toEqual({ ...several, resolution: "4K" })
+    for (const provider of [null, undefined, ""]) {
+      expect(mergeNodeInputOverrides("generate-image", several, { provider }).providers, String(provider)).toEqual(several.providers)
+    }
+    const own = { provider: "nano-banana", providers: ["nano-banana", "gpt-image-2"] }
+    expect(mergeNodeInputOverrides("generate-image", several, own)).toEqual({ ...several, ...own })
+  })
+})
+
+describe("mergeNodeInputOverrides — the sound asked of a run is the one it makes", () => {
+  const asked = (provider: string | undefined, saved: object, overrides: Record<string, unknown>) => {
+    const { sound, kling3Sound, generateAudio } = mergeNodeInputOverrides("generate-video", { provider, ...saved }, overrides)
+    return videoAudioIntent(provider, { sound: (sound ?? kling3Sound) as boolean | undefined, generateAudio: generateAudio as boolean | undefined })
+  }
+
+  it.each([undefined, "seedance-2-5", "pixverse-v6-max", "kling-4-5-preview"])("on %s, whichever name the node was saved with", (provider) => {
+    for (const saved of [{ sound: false }, { kling3Sound: false }, { sound: true }, { kling3Sound: true }, { generateAudio: false }]) {
+      for (const generateAudio of [true, false]) expect(asked(provider, saved, { generateAudio }), JSON.stringify({ saved, generateAudio })).toBe(generateAudio)
+    }
+  })
+
+  it("leaves a model that reads `sound` alone, and a run that names it, as they are", () => {
+    expect(asked("kling-3.0", { sound: true }, { generateAudio: false })).toBe(true)
+    expect(asked("seedance-2-5", { sound: true }, { generateAudio: true, sound: false })).toBe(false)
+    expect(asked("seedance-2-5", { sound: false }, { prompt: "a fox" })).toBe(false)
+  })
+})
+
 describe("mergeNodeInputOverrides — a null override clears the field", () => {
   // JSON cannot carry `undefined`, so an app card that clears a lever (a resolution the new model has no
   // such lever for, Draft turned off) sends null. The run must then have NO value there — neither null nor
@@ -1327,5 +1367,42 @@ describe("mergeNodeInputOverrides — a null override clears the field", () => {
 
   it("leaves every other override as it was", () => {
     expect(mergeNodeInputOverrides("text-to-speech", { stability: 0.5 }, { stability: 0 })).toEqual({ stability: 0 })
+  })
+})
+
+describe("mergeNodeInputOverrides — a size asked of a Kling 3.0 node takes effect", () => {
+  // Its run reads the saved quality before the size (`kling3RenderMode`), so an app's or an API run's size
+  // alone would change nothing.
+  const pro = { provider: "kling-3.0", resolution: "1080P", mode: "pro" }
+
+  it("sets the quality that renders the size, in place of the saved one under either of its names", () => {
+    expect(mergeNodeInputOverrides("generate-video", pro, { resolution: "720P" })).toEqual({ provider: "kling-3.0", resolution: "720P", mode: "std" })
+    expect(mergeNodeInputOverrides("generate-video", { provider: "kling-3.0", kling3Mode: "std" }, { resolution: "1080P" }))
+      .toEqual({ provider: "kling-3.0", resolution: "1080P", mode: "pro" })
+  })
+
+  it("4K asked is 4K, though the model lists it under its quality only", () => {
+    for (const mode of ["std", "pro", "4K"]) {
+      expect(mergeNodeInputOverrides("generate-video", { ...pro, mode }, { resolution: "4K" })).toEqual({ ...pro, resolution: "4K", mode: "4K" })
+    }
+    expect(mergeNodeInputOverrides("generate-video", { ...pro, mode: "4K" }, { resolution: "1080P" })).toEqual(pro)
+  })
+
+  it("a size it does not list is the one it renders for it; an empty one asks for nothing", () => {
+    expect(mergeNodeInputOverrides("generate-video", pro, { resolution: "480p" })).toMatchObject({ mode: "std" })
+    for (const mode of ["std", "pro", "4K"]) {
+      for (const resolution of ["", " "]) expect(mergeNodeInputOverrides("generate-video", { ...pro, mode }, { resolution })).toMatchObject({ mode })
+    }
+  })
+
+  it("keeps the quality the override names, and the saved one when no size is asked", () => {
+    expect(mergeNodeInputOverrides("generate-video", pro, { resolution: "720P", mode: "std" })).toEqual({ ...pro, resolution: "720P", mode: "std" })
+    expect(mergeNodeInputOverrides("generate-video", pro, { prompt: "a fox" })).toEqual({ ...pro, prompt: "a fox" })
+    expect(mergeNodeInputOverrides("generate-video", pro, { resolution: null })).toEqual({ provider: "kling-3.0", mode: "pro" })
+  })
+
+  it("leaves every other model's fields alone", () => {
+    const other = { provider: "seedance-2", resolution: "720p", mode: "pro" }
+    expect(mergeNodeInputOverrides("generate-video", other, { resolution: "480p" })).toEqual({ ...other, resolution: "480p" })
   })
 })

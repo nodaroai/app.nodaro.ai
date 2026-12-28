@@ -1,5 +1,6 @@
 import { highestCostPartitions } from "./video-pro-segment-reserve.js"
 import { generateVideoProCapSec } from "../../lib/generate-video-pro-length.js"
+import { VideoProRunRefusedError } from "../../lib/generate-video-pro-run.js"
 import {
   MODEL_CATALOG,
 } from "@nodaro/shared/model-catalog"
@@ -8,8 +9,6 @@ import {
 } from "@nodaro/shared/credits"
 import {
   SEEDANCE_2_CONTINUATION_REF_SEC,
-  isMinimaxH3Provider,
-  normalizeMinimaxH3Resolution,
   segmentDurationsFor,
   minSegmentSecFor,
   maxSegmentSecFor,
@@ -18,11 +17,15 @@ import {
   supportsEndAnchor,
   canonicalVideoProvider,
 } from "@nodaro/shared/models"
-import { gvpRenderResolution, gvpSegmentAudio } from "@nodaro/render-rules"
-import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
+import { gvpRenderResolution, gvpSegmentAudio, videoSecondRateRow } from "@nodaro/render-rules"
+import { PriceNotConfiguredError } from "./price-not-configured.js"
+import type { RefVideoRowBase } from "./seedance2-ref-video-credits.js"
 
 /**
- * Money-authoritative closed-form for the `generate-video-pro` node.
+ * Money-authoritative closed-form for the `generate-video-pro` node, over the
+ * price rows it is handed ({@link VideoProPriceRows}): a run's own reads are in
+ * video-pro-run-pricing.ts, and a workflow's estimate hands it its price table.
+ * It never imports credits.ts, which prices a workflow with it.
  *
  * The pro node stitches multiple KIE Seedance-2-family segments into one
  * long clip when the requested duration exceeds a single segment's max
@@ -81,7 +84,7 @@ export interface GenerateVideoProPricing {
   creditIdentifier?: string // single mode only
   /** CONTINUATION billing floor (2026-07-21): 1-based segment the CHILD job
    *  starts paying from — segments below it were delivered and billed by the
-   *  parent. Set only by `computeGenerateVideoProContinuationPricing`; the
+   *  parent. Set only by `generateVideoProContinuationPricingFrom`; the
    *  plugin's `commitBase` twin bills feeBase + segments ≥ this index (all at
    *  the ref rate + one continuation tail each). Absent/1 → classic. */
   billFromSegment?: number
@@ -101,7 +104,7 @@ export interface GenerateVideoProPricing {
   anchorReserve?: number
   /** SCENE-SET continue (2026-08-04, keyframes only): the EXACT sorted,
    *  deduped 1-based segments the child regenerates — an arbitrary set, not a
-   *  suffix. Set ONLY by `computeGenerateVideoProContinuationPricing` when the
+   *  suffix. Set ONLY by `generateVideoProContinuationPricingFrom` when the
    *  caller passed `segments`; its presence is also the CAPABILITY ECHO the
    *  plugin feature-detects (an older app ignores the arg and returns
    *  suffix-shaped pricing with this field absent → the plugin 503s rather
@@ -237,7 +240,7 @@ function boundsFor(provider: string): SegmentBounds {
     if (MODEL_CATALOG[provider] === undefined) {
       throw new PriceNotConfiguredError(provider)
     }
-    throw new Error(`generate-video-pro: ${provider} declares no segment durations`)
+    throw new VideoProRunRefusedError(`generate-video-pro: ${provider} declares no segment durations`)
   }
   return {
     minSeg: minSegmentSecFor(provider),
@@ -332,7 +335,7 @@ function packSparseSegments(d: number, b: SegmentBounds): SplitResult {
   }
 
   if (!best) {
-    throw new Error(`generate-video-pro: cannot pack ${d}s from [${b.allowed.join(",")}]`)
+    throw new VideoProRunRefusedError(`generate-video-pro: cannot pack ${d}s from [${b.allowed.join(",")}]`)
   }
   const clampedD = Math.max(b.minSeg, Math.round(best.delivered))
   if (best.n === 1) {
@@ -410,7 +413,7 @@ function explicitSplit(
   // for garbage. A fractional or absurdly long array is a caller bug, and
   // rounding one into range would hide it behind a plausible quote.
   if (n < 1 || n > EXPLICIT_MAX_SEGMENTS || segmentDurations.some((x) => !Number.isInteger(x))) {
-    throw new Error(
+    throw new VideoProRunRefusedError(
       `explicit segment durations: expected 1..${EXPLICIT_MAX_SEGMENTS} integer entries`,
     )
   }
@@ -444,7 +447,7 @@ function explicitSplit(
     // the drift guard between quote, reserve and plan.
     const expected = Math.ceil(d + SPLIT.lossSec * (n - 1))
     if (s !== expected) {
-      throw new Error(
+      throw new VideoProRunRefusedError(
         `explicit segment durations: sum ${s} != ceil(${d} + ${SPLIT.lossSec}*(${n}-1)) = ${expected} — quote and reserve would drift`,
       )
     }
@@ -462,7 +465,7 @@ function explicitSplit(
   // than by equality check — the same reason the explicit path exists.
   const delivered = Math.max(b.minSeg, Math.round(s - SPLIT.lossSec * (n - 1)))
   if (delivered > capSec) {
-    throw new Error(
+    throw new VideoProRunRefusedError(
       `explicit segment durations: deliver ${delivered}s, above the ${capSec}s cap`,
     )
   }
@@ -532,10 +535,10 @@ export function clampContextTailSec(v: unknown): number {
 const clampResolution = gvpRenderResolution
 
 /**
- * Per-second BASE rate for a (provider, resolution, ref) combination, derived
- * from the seeded 8s composite (the family's per-second rate is linear, so
- * the 8s tier is used as the canonical anchor regardless of the actual
- * segment duration — mirrors `seedance2RefVideoBaseCredits`).
+ * Per-second BASE rate for a (provider, resolution, ref) combination, read from
+ * the row `videoSecondRateRow` (`@nodaro/render-rules`) names, whatever the
+ * actual segment duration — the row `seedance2RefVideoBaseCredits` and Edit
+ * Video Pro read too, and the editor's estimate.
  *
  * `minimax-h3` (2026-08-02; 768P lever 2026-08-03) has a DIFFERENT identifier
  * shape: a two-rate resolution axis (bare = 2K default, ":768p" = cheaper
@@ -546,40 +549,33 @@ const clampResolution = gvpRenderResolution
  * (`minimax-h3:8s` or `minimax-h3:8s:768p`), and the multi-segment reserve
  * formula's `refPerSec × (n−1) × tailSec` term prices each continuation's
  * context-tail input seconds exactly. The per-image surcharge (inputs beyond
- * 5, 27.5 base each) deliberately rides the provider margin, NOT user
+ * 5, 10 base each) deliberately rides the provider margin, NOT user
  * credits — the same treatment as tailUpscale/identityPlate (a pro segment
  * sends anchor + plate + a few cast refs, typically within the free tier).
  *
- * Hard-fail policy: throws `PriceNotConfiguredError` when the composite is
+ * Hard-fail policy: throws `PriceNotConfiguredError` when the row is
  * missing — never silently falls back to a wrong (under-)reservation.
  */
-function perSecIdentifier(provider: string, resolution: string, ref: boolean): string {
-  return isMinimaxH3Provider(provider)
-    ? (normalizeMinimaxH3Resolution(resolution) === "768P" ? `${provider}:8s:768p` : `${provider}:8s`)
-    : `${provider}:8s:${resolution}${ref ? "-ref" : ""}`
-}
-
-function perSecRate(provider: string, resolution: string, ref: boolean): number {
-  const identifier = perSecIdentifier(provider, resolution, ref)
-  const composite = STATIC_CREDIT_COSTS[identifier]
-  if (composite === undefined) {
-    throw new PriceNotConfiguredError(identifier)
+function perSecRate(rows: VideoProPriceRows, provider: string, resolution: string, ref: boolean): number {
+  const row = videoSecondRateRow(provider, resolution, ref)
+  const price = rows.code(row.id)
+  if (price === undefined) {
+    throw new PriceNotConfiguredError(row.id)
   }
-  return composite / 8
+  return price / row.seconds
 }
 
 /**
  * Whether this (provider, resolution) is priced on the LINEAR per-second axis
- * at all — i.e. it seeds both the no-ref and ref 8s composites the formulas
- * above divide by 8.
+ * at all — i.e. both the no-ref and the ref row its rate a second is read
+ * from are seeded.
  *
  * True for the Seedance-2 family and minimax-h3, which is why the per-second
- * closed-form is the ONLY path those runs ever take: their reserve stays
- * byte-identical to what it was before the pro node opened up. Every other
- * blessed SKU (veo3 family, the Gemini Omni family — gemini-omni-video and
+ * closed-form is the ONLY path those runs ever take. Every other blessed SKU
+ * (veo3 family, the Gemini Omni family — gemini-omni-video and
  * gemini-omni-flash — the Wan 3.0 family, kling-3-omni, grok-i2v,
  * happyhorse-ref2v) prices FLAT per generation, so there is no `:8s:` row to
- * divide — those take {@link segmentCost} instead.
+ * divide — those take {@link segmentCostsOf} instead.
  *
  * Wan 3.0 is the subtle one: it DOES seed a per-second `wan-3:8s:<res>` row,
  * and a reference-video run bills its output + clip seconds on that same
@@ -589,30 +585,49 @@ function perSecRate(provider: string, resolution: string, ref: boolean): number 
  * that, and wan does not declare it). Adding the feature without seeding the
  * `-ref` rows would make the multi-segment arm reserve the plan fee alone.
  */
-function hasPerSecRate(provider: string, resolution: string): boolean {
+function hasPerSecRate(rows: VideoProPriceRows, provider: string, resolution: string): boolean {
   // Only the extend family (the r2v transport) rides this axis. Kling 4.0 also
   // seeds `:8s:<res>` and `-ref` rows (single-shot reference-video billing),
   // but it renders keyframes only, so — like Wan 3.0 and Vidu Q4 — each
   // segment bills the very ladder row a single-shot run of that length does
-  // ({@link segmentCost}). Behaviour-neutral for every model before it: each
+  // ({@link segmentCostsOf}). Behaviour-neutral for every model before it: each
   // one with both rows is an extend provider.
   return (
     supportsExtendRender(provider) &&
-    STATIC_CREDIT_COSTS[perSecIdentifier(provider, resolution, false)] !== undefined &&
-    STATIC_CREDIT_COSTS[perSecIdentifier(provider, resolution, true)] !== undefined
+    rows.code(videoSecondRateRow(provider, resolution, false).id) !== undefined &&
+    rows.code(videoSecondRateRow(provider, resolution, true).id) !== undefined
   )
 }
 
+/** Where the closed forms of the two Pro nodes read their price rows, by id; undefined where a row is priced nowhere. */
+export interface VideoProPriceRows {
+  /** The code's row: the rates a second and the fee of a run, which are no generation's own price. */
+  readonly code: RefVideoRowBase
+  /** The stored row (an admin's price): a segment priced as the generation it is, and an anchor still. */
+  readonly stored: RefVideoRowBase
+}
+
 /**
- * Cost of ONE keyframes segment on a flat-priced provider.
+ * The rows `ids` name. Every one is read before a missing one is refused, so
+ * `pricedWithStoredRows` reads them all in one go.
+ */
+function rowsOf(rowBase: RefVideoRowBase, ids: readonly string[]): number[] {
+  const rows = ids.map((id) => rowBase(id))
+  const missing = rows.indexOf(undefined)
+  if (missing !== -1) throw new PriceNotConfiguredError(ids[missing]!)
+  return rows as number[]
+}
+
+/**
+ * Cost of each keyframes segment on a flat-priced provider.
  *
  * A keyframes segment is exactly a normal single-shot image-to-video
  * generation — one anchor still in, one clip out, nothing conditioned on
  * another segment — so it prices through the SAME canonical identifier builder
  * every other video node uses. That builder already encodes each family's
  * identifier shape (VEO's resolution tiers, Gemini Omni's duration snap,
- * Kling's `:Ns`), and `getModelCreditBaseCost` keeps the lookup DB-override
- * aware, so an admin reprice moves the pro node with it.
+ * Kling's `:Ns`), and `rowBase` keeps the lookup DB-override aware, so an
+ * admin reprice moves the pro node with it.
  *
  * The audio is `gvpSegmentAudio`'s: the provider fields the segment is handed
  * for the `generateAudio` the run sends it (on when unset), read by the same
@@ -621,8 +636,10 @@ function hasPerSecRate(provider: string, resolution: string): boolean {
  * 3.0, which reads only `sound`: its default, on), and every other model's row
  * has no audio dimension at all.
  */
-async function segmentCost(provider: string, resolution: string, durationSec: number, generateAudio: boolean | undefined): Promise<number> {
-  const identifier = buildVideoCreditModelIdentifier(
+function segmentCostsOf(
+  rowBase: RefVideoRowBase, provider: string, resolution: string, durationsSec: readonly number[], generateAudio: boolean | undefined,
+): number[] {
+  return rowsOf(rowBase, durationsSec.map((durationSec) => buildVideoCreditModelIdentifier(
     provider,
     durationSec,
     gvpSegmentAudio(generateAudio),
@@ -630,12 +647,11 @@ async function segmentCost(provider: string, resolution: string, durationSec: nu
     undefined,
     resolution,
     false,
-  )
-  const { creditCost } = await getModelCreditBaseCost(identifier)
-  return creditCost
+  )))
 }
 
-export async function computeGenerateVideoProPricing(args: {
+/** What a Generate Video Pro run is priced on. */
+export interface GenerateVideoProPricingArgs {
   sourceSegmentDurations?: number[]
   segmentMode?: "short" | "long" | "max"
   provider: string
@@ -690,9 +706,15 @@ export async function computeGenerateVideoProPricing(args: {
    *  and a model whose price does not depend on audio ignores it. Absent → the
    *  engine's own default, on. Additive-optional (no contract bump). */
   generateAudio?: boolean
-}): Promise<GenerateVideoProPricing> {
-  if (args.segmentMode && (args.preferredSegmentSec !== undefined || args.segmentDurations !== undefined)) throw new Error("segmentMode is exclusive with explicit or preferred segment lengths")
+}
+
+/** What a run is priced at, on the rows `rows` answers. */
+export function generateVideoProPricingFrom(args: GenerateVideoProPricingArgs, rows: VideoProPriceRows): GenerateVideoProPricing {
+  if (args.segmentMode && (args.preferredSegmentSec !== undefined || args.segmentDurations !== undefined)) throw new VideoProRunRefusedError("segmentMode is exclusive with explicit or preferred segment lengths")
   const { durationSec } = args
+  // A length that is no number (a text mapped onto the Duration field) has no
+  // price: the run stops here, before anything is held.
+  if (!Number.isFinite(durationSec)) throw new VideoProRunRefusedError("generate-video-pro: the duration is not a number of seconds")
   // A retired video model (RETIRED_VIDEO_PROVIDERS) is priced as the model it runs as.
   const provider = canonicalVideoProvider(args.provider) as string
   const tailSec = clampContextTailSec(args.tailSec)
@@ -704,7 +726,7 @@ export async function computeGenerateVideoProPricing(args: {
   // was offered) before anything is held.
   const excluded = MODEL_CATALOG[provider]?.gvpExcluded
   if (excluded !== undefined) {
-    throw new Error(`generate-video-pro: ${provider} is not offered in Generate Video Pro. ${excluded}`)
+    throw new VideoProRunRefusedError(`generate-video-pro: ${provider} is not offered in Generate Video Pro. ${excluded}`)
   }
 
   const cap = generateVideoProCapSec()
@@ -720,7 +742,7 @@ export async function computeGenerateVideoProPricing(args: {
   // The plugin route rejects it earlier still; this is the backstop for every
   // other caller.
   if (args.renderMethod !== "keyframes" && !supportsExtendRender(provider)) {
-    throw new Error(
+    throw new VideoProRunRefusedError(
       `generate-video-pro: ${provider} has no reference-video transport — it renders with renderMethod "keyframes" only`,
     )
   }
@@ -732,7 +754,7 @@ export async function computeGenerateVideoProPricing(args: {
     sourceDurations.length < 1 || sourceDurations.length > EXPLICIT_MAX_SEGMENTS ||
     sourceDurations.some(d => !Number.isInteger(d) || d < bounds.minSeg || d > bounds.maxSeg) ||
     sourceDurations.reduce((a,b) => a+b,0) !== Math.min(Math.max(Math.round(durationSec),bounds.minSeg),cap)
-  )) throw new Error("Invalid source segment durations for natural planning")
+  )) throw new VideoProRunRefusedError("Invalid source segment durations for natural planning")
   const useExplicit = Array.isArray(args.segmentDurations) && args.segmentDurations.length > 0
   const usePreferred =
     !useExplicit && typeof args.preferredSegmentSec === "number" && Number.isFinite(args.preferredSegmentSec)
@@ -747,8 +769,8 @@ export async function computeGenerateVideoProPricing(args: {
       ? computePreferredSplit(durationSec, args.preferredSegmentSec as number, cap, bounds)
       : computeSplit(durationSec, cap, bounds))
 
-  // Per-second transparency fields — always derived from STATIC_CREDIT_COSTS
-  // directly (never the DB-aware getter: there is no per-duration DB row for
+  // Per-second transparency fields — always derived from the code's rows
+  // (never the stored ones: there is no per-duration DB row for
   // a synthetic multi-segment run, only the discrete 8s composite). Computed
   // for BOTH modes: multi mode needs them for the reserve formula; single
   // mode surfaces them for display/transparency (e.g. "priced at N cr/sec").
@@ -757,18 +779,18 @@ export async function computeGenerateVideoProPricing(args: {
   // 0 and the keyframes reserve sums per-segment costs instead (`segmentCosts`
   // below carries them). Extend never reaches that case — it is gated to the
   // r2v family, every member of which is per-second priced.
-  const perSecPriced = hasPerSecRate(provider, resolution)
-  const noRefPerSec = perSecPriced ? perSecRate(provider, resolution, false) : 0
-  const refPerSec = perSecPriced ? perSecRate(provider, resolution, true) : 0
+  const perSecPriced = hasPerSecRate(rows, provider, resolution)
+  const noRefPerSec = perSecPriced ? perSecRate(rows, provider, resolution, false) : 0
+  const refPerSec = perSecPriced ? perSecRate(rows, provider, resolution, true) : 0
 
   if (!sourceDurations && (args.segmentMode === "short" || args.segmentMode === "long")) {
     if (args.segmentDurations !== undefined || args.preferredSegmentSec !== undefined) {
-      throw new Error("segmentMode is exclusive with explicit or preferred segment lengths")
+      throw new VideoProRunRefusedError("segmentMode is exclusive with explicit or preferred segment lengths")
     }
     const duration = Math.min(Math.max(Math.round(durationSec), bounds.minSeg), cap)
     const costs = new Map<number, number>()
     if (args.renderMethod === "keyframes" && !perSecPriced) {
-      await Promise.all(bounds.allowed.map(async d => costs.set(d, await segmentCost(provider, resolution, d, args.generateAudio))))
+      segmentCostsOf(rows.stored, provider, resolution, bounds.allowed, args.generateAudio).forEach((cost, i) => costs.set(bounds.allowed[i]!, cost))
     }
     const candidates = highestCostPartitions(duration, { ...bounds, lossSec: 0, maxCount: EXPLICIT_MAX_SEGMENTS }, (raw, index) => {
       const normalized = bounds.allowed.find(a => a >= raw)!
@@ -776,8 +798,8 @@ export async function computeGenerateVideoProPricing(args: {
         ? (perSecPriced ? Math.ceil(normalized * noRefPerSec) : costs.get(normalized)!)
         : index === 0 ? Math.ceil(normalized * noRefPerSec) : normalized * refPerSec
     })
-    if (!candidates.length) throw new Error("Requested duration cannot fit the model's segment bounds")
-    const quotes = await Promise.all(candidates.map(sourceSegmentDurations => computeGenerateVideoProPricing({ ...args, sourceSegmentDurations })))
+    if (!candidates.length) throw new VideoProRunRefusedError("Requested duration cannot fit the model's segment bounds")
+    const quotes = candidates.map(sourceSegmentDurations => generateVideoProPricingFrom({ ...args, sourceSegmentDurations }, rows))
     const upper = quotes.reduce((a, b) => a.reserveBase >= b.reserveBase ? a : b)
     // The candidate's lengths are a reservation envelope, not a screenplay.
     // Preserve requested time for the boundary pass and every caller's echo.
@@ -793,16 +815,16 @@ export async function computeGenerateVideoProPricing(args: {
   // dynamic reserve path. `feeBase` is the same plan-fee row multi uses — the
   // keyframes engine plans scenes for a single segment too.
   if (args.renderMethod === "keyframes") {
-    const feeBase = STATIC_CREDIT_COSTS["generate-video-pro"]
+    const feeBase = rows.code("generate-video-pro")
     if (feeBase === undefined) {
       throw new PriceNotConfiguredError("generate-video-pro")
     }
     // A run rendering from stills it was GIVEN buys none, so it reserves none
-    // (see `anchorsSeeded`). The `getModelCreditBaseCost` lookup is skipped
-    // with it — there is no unit to price.
+    // (see `anchorsSeeded`). The row's lookup is skipped with it — there is
+    // no unit to price.
     const anchorReserve = args.anchorsSeeded === true
       ? 0
-      : split.n * ANCHORS_PER_SEGMENT * (await getModelCreditBaseCost(anchorCreditIdFor(args.aspectRatio))).creditCost
+      : split.n * ANCHORS_PER_SEGMENT * rowsOf(rows.stored, [anchorCreditIdFor(args.aspectRatio)])[0]!
     // Per-second providers keep the linear closed-form (byte-identical);
     // flat-priced ones sum the real per-generation cost of each segment. The
     // array rides back on the wire so the plugin's metered `commitBase` bills
@@ -810,7 +832,7 @@ export async function computeGenerateVideoProPricing(args: {
     // does not exist for these SKUs.
     const segmentCosts = perSecPriced
       ? undefined
-      : await Promise.all(split.durations.map((d) => segmentCost(provider, resolution, d, args.generateAudio)))
+      : segmentCostsOf(rows.stored, provider, resolution, split.durations, args.generateAudio)
     const segmentsBase = segmentCosts
       ? segmentCosts.reduce((a, b) => a + b, 0)
       : keyframesSegmentsBase(split.durations, noRefPerSec)
@@ -854,7 +876,7 @@ export async function computeGenerateVideoProPricing(args: {
       resolution,
       false,
     )
-    const { creditCost } = await getModelCreditBaseCost(creditIdentifier)
+    const creditCost = rowsOf(rows.stored, [creditIdentifier])[0]!
     return {
       mode: "single",
       clampedDurationSec: split.clampedD,
@@ -864,16 +886,16 @@ export async function computeGenerateVideoProPricing(args: {
       ...(sourceDurations ? { sourceSegmentDurations: [...sourceDurations] } : {}),
       resolution,
       ...(split.snapped ? { segmentDurationsSnapped: true as const } : {}),
-      feeBase: sourceDurations ? STATIC_CREDIT_COSTS["generate-video-pro"]! : 0,
+      feeBase: sourceDurations ? rows.code("generate-video-pro")! : 0,
       noRefPerSec,
       refPerSec,
       tailSec,
-      reserveBase: creditCost + (sourceDurations ? STATIC_CREDIT_COSTS["generate-video-pro"]! : 0),
+      reserveBase: creditCost + (sourceDurations ? rows.code("generate-video-pro")! : 0),
       ...(sourceDurations ? {} : { creditIdentifier }),
     }
   }
 
-  const feeBase = STATIC_CREDIT_COSTS["generate-video-pro"]
+  const feeBase = rows.code("generate-video-pro")
   if (feeBase === undefined) {
     throw new PriceNotConfiguredError("generate-video-pro")
   }
@@ -930,7 +952,7 @@ export async function computeGenerateVideoProPricing(args: {
  * TWIN of the plugin engine's continuation-aware `commitBase`
  * (engine/finalize.ts) — keep in lock-step.
  */
-export async function computeGenerateVideoProContinuationPricing(args: {
+export function generateVideoProContinuationPricingFrom(args: {
   provider: string
   resolution: string
   /** The PARENT plan's per-segment durations (from its checkpoint's embedded
@@ -960,7 +982,7 @@ export async function computeGenerateVideoProContinuationPricing(args: {
    *  and a model whose price does not depend on audio ignores it. Absent → the
    *  engine's own default, on. Additive-optional (no contract bump). */
   generateAudio?: boolean
-}): Promise<GenerateVideoProPricing> {
+}, rows: VideoProPriceRows): GenerateVideoProPricing {
   const { provider } = args
   const tailSec = clampContextTailSec(args.tailSec)
   const resolution = clampResolution(provider, args.resolution)
@@ -996,15 +1018,15 @@ export async function computeGenerateVideoProContinuationPricing(args: {
   }
   // Flat-priced providers have no per-second axis (see hasPerSecRate). They are
   // keyframes-only, so only the keyframes arms below are reachable for them.
-  const perSecPriced = hasPerSecRate(provider, resolution)
+  const perSecPriced = hasPerSecRate(rows, provider, resolution)
   if (!perSecPriced && args.renderMethod !== "keyframes") {
     throw new Error(
       `generate-video-pro: ${provider} has no reference-video transport — continuations render with renderMethod "keyframes" only`,
     )
   }
-  const noRefPerSec = perSecPriced ? perSecRate(provider, resolution, false) : 0
-  const refPerSec = perSecPriced ? perSecRate(provider, resolution, true) : 0
-  const feeBase = STATIC_CREDIT_COSTS["generate-video-pro"]
+  const noRefPerSec = perSecPriced ? perSecRate(rows, provider, resolution, false) : 0
+  const refPerSec = perSecPriced ? perSecRate(rows, provider, resolution, true) : 0
+  const feeBase = rows.code("generate-video-pro")
   if (feeBase === undefined) {
     throw new PriceNotConfiguredError("generate-video-pro")
   }
@@ -1014,7 +1036,7 @@ export async function computeGenerateVideoProContinuationPricing(args: {
   // index it by absolute segment number exactly like `segmentDurations`.
   const segmentCosts = perSecPriced
     ? undefined
-    : await Promise.all(durations.map((d) => segmentCost(provider, resolution, d, args.generateAudio)))
+    : segmentCostsOf(rows.stored, provider, resolution, durations, args.generateAudio)
   const billedCostsFor = (segs: number[]): number =>
     segs.reduce((sum, s) => sum + (segmentCosts![s - 1] ?? 0), 0)
   // KEYFRAMES continuation: the child re-renders scenes k..N from their OWN

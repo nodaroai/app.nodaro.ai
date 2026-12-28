@@ -79,6 +79,8 @@ import { SYSTEM_ACCOUNT_EMAIL_PATTERN } from "../../lib/system-account.js"
 import { leftOutChoicesWrite, ugcChains, type LeftOutChoices } from "@nodaro/render-rules"
 import { probeLlmMeteredSchemaNow } from "../../lib/llm-metered-schema-gate.js"
 import { resolveCanvasResultIds } from "../../lib/canvas-result-ids.js"
+import { componentListInputIds, componentPictureInputIds, componentTextInputIds } from "../../lib/component-picture-inputs.js"
+import type { ComponentMetadata } from "@nodaro/shared/apps"
 import { exposedListNodeIds, exposedMediaNodeIds, exposedTextCaps } from "../../lib/exposed-text-caps.js"
 import { appListingMaxColumns, appListingPrice, type AppListingSplit } from "../../lib/app-listing-price.js"
 import { MAX_COLUMNS } from "../../lib/listing-max-columns.js"
@@ -222,6 +224,7 @@ interface ListingRow {
   readonly snapshot_edges: unknown
   readonly snapshot_settings: unknown
   readonly publish_type?: string | null
+  readonly component_metadata?: ComponentMetadata | null
   readonly monetization_enabled?: boolean | null
   readonly monetization_flat_fee?: number | null
   readonly monetization_percent?: number | null
@@ -271,7 +274,8 @@ async function listingOf(row: ListingRow, publishType: ListingPublishType): Prom
     publishType,
     speechTextCaps: exposedTextCaps(settings, nodes),
     replaceableMediaNodeIds: publishType === "template" ? exposedMediaNodeIds(null, nodes) : exposedMediaNodeIds(settings, nodes),
-    ...(publishType === "template" ? {} : { exposedListNodeIds: exposedListNodeIds(settings, nodes) }),
+    ...(publishType === "template" ? {} : { exposedListNodeIds: publishType === "component" ? componentListInputIds(row.component_metadata, nodes) : exposedListNodeIds(settings, nodes) }),
+    ...(publishType === "component" ? { pictureInputNodeIds: componentPictureInputIds(row.component_metadata), textInputNodeIds: componentTextInputIds(row.component_metadata) } : {}),
     snapshotSettings: settings,
     // As a republish prices it: a general user's run (decided 2026-10-20).
     ...usecaseViewerForEveryone(nodes),
@@ -339,7 +343,7 @@ export async function runLlmListingBackfill(
 
   await forEachPage(
     "published_apps",
-    `id, slug, creator_id, publish_type, snapshot_nodes, snapshot_edges, snapshot_settings, monetization_enabled, monetization_flat_fee, monetization_percent, ${APP_LISTING_COLUMNS.join(", ")}`,
+    `id, slug, creator_id, publish_type, component_metadata, snapshot_nodes, snapshot_edges, snapshot_settings, monetization_enabled, monetization_flat_fee, monetization_percent, ${APP_LISTING_COLUMNS.join(", ")}`,
     true,
     async (page) => {
       for (const row of page.filter((r) => hasMeteredLlmNode(r.snapshot_nodes, r.snapshot_edges))) {

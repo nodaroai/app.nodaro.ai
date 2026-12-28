@@ -48,6 +48,8 @@ describe("LTX 2.5 panel helpers", () => {
     expect(ltx25LengthSnap("ltx-2.5-fast", { resolution: "1440p", duration: 18 })).toEqual({ duration: 10 })
     expect(ltx25LengthSnap("ltx-2.5-fast", { resolution: "1080p", duration: 18, fps: 25 })).toEqual({})
     expect(ltx25LengthSnap("ltx-2.5-fast", {})).toEqual({})
+    // No length to cap: the run makes the model's default, 10 s.
+    for (const duration of [0, -1]) expect(ltx25LengthSnap("ltx-2.5-fast", { duration })).toEqual({})
   })
 
   it("frame rates from the catalog; LTX 2.3 keeps its own row", () => {

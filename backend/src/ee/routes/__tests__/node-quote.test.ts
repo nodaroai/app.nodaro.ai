@@ -293,6 +293,19 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(mov.quote.expected).toBe(plain.quote.expected)
   })
 
+  it("a Kling 3.0 multi-shot clip: the length its shots add up to, with sound", async () => {
+    for (const type of ["generate-video", "text-to-video"]) {
+      vi.clearAllMocks()
+      const { quote, identifier, reserved } = await quoteThenRun(type, {
+        prompt: "a street at dusk", provider: "kling-3.0", duration: 4, sound: false, multiShot: true,
+        shots: [{ prompt: "a door", duration: 5 }, { prompt: "a face", duration: 6 }],
+        ...(type === "generate-video" ? { imageUrl: "https://cdn.example.com/image.png" } : {}),
+      })
+      expect([quote.identifier, identifier], type).toEqual(["kling-3.0:11s:1080p:audio", "kling-3.0:11s:1080p:audio"])
+      expect(quote.reserve, type).toBe(reserved)
+    }
+  })
+
   it("a plain text-to-video run", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("text-to-video", { prompt: "a quiet street at dawn" })
     expect(quote.identifier).toBe(identifier)
@@ -476,11 +489,16 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(videoQueue.add).not.toHaveBeenCalled()
   })
 
-  it("HappyWan Prime HDR at 4K reserves more than SDR at 4K (its add-on line)", async () => {
-    const sdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k" })
+  it.each([
+    ["happywan-prime", "4k"],
+    ["kling-4", "1080p"],
+    ["kling-4", "4k"],
+  ])("%s HDR at %s reserves more than SDR (its add-on line), and is quoted at it", async (provider, resolution) => {
+    const sdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider, duration: 5, resolution })
     reserveSpy.mockClear()
-    const hdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider: "happywan-prime", duration: 5, resolution: "4k", dynamicRange: "hdr" })
+    const hdr = await quoteThenRun("text-to-video", { prompt: "a cat walks", provider, duration: 5, resolution, dynamicRange: "hdr" })
     expect(hdr.reserved).toBeGreaterThan(sdr.reserved)
+    expect(hdr.quote.reserve).toBe(hdr.reserved)
   })
 
   // `grok` is Grok Imagine's text-to-video id; /v1/generate-video runs it as
@@ -492,6 +510,25 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(quote.identifier).toBe(identifier)
     expect(quote.reserve).toBe(reserved)
     expect(identifier).toMatch(/^grok-i2v(:|$)/)
+  })
+
+  // Grok Imagine is priced by its length and size: a run that names no size is
+  // quoted, held and sent at the one its mode renders (text 720p, an image 480p).
+  it.each([
+    ["text-to-video", { provider: "grok", duration: 6 }, "grok-i2v:6s:720p"],
+    ["text-to-video", { provider: "grok", duration: 10, resolution: "480p" }, "grok-i2v:10s:480p"],
+    ["text-to-video", { provider: "grok", duration: 6, resolution: "1080p" }, "grok-i2v:6s:1080p"],
+    ["generate-video", { provider: "grok-i2v", duration: 6, imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:6s:480p"],
+    ["generate-video", { provider: "grok", duration: 10, resolution: "720p", imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:10s:720p"],
+    ["generate-video", { provider: "grok-i2v", duration: 6, resolution: "1080p", imageUrl: "https://cdn.example.com/start.png" }, "grok-i2v:6s:720p"],
+  ] as const)("%s %o is quoted, held and queued at %s", async (type, extra, id) => {
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const { quote, identifier, reserved } = await quoteThenRun(type, { prompt: "the waves roll in", ...extra })
+    expect(identifier).toBe(id)
+    expect(quote.identifier).toBe(id)
+    expect(quote.reserve).toBe(reserved)
+    const [, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(queued.resolution).toBe(id.split(":")[2])
   })
 
   it("video-to-video (a flat per-model price)", async () => {
@@ -784,6 +821,21 @@ describe("POST /v1/quote refusals", () => {
     await app.close()
   })
 
+  it("Kling 3.0 shots that make no clip: the quote and the run answer the same 400, and nothing is reserved", async () => {
+    const app = await buildApp()
+    const params = { prompt: "a street at dusk", provider: "kling-3.0", multiShot: true, shots: [{ prompt: "a", duration: 12 }, { prompt: "b", duration: 6 }] }
+    for (const type of ["generate-video", "text-to-video"]) {
+      const body = type === "generate-video" ? { ...params, imageUrl: "https://cdn.example.com/image.png" } : params
+      const quote = await app.inject({ method: "POST", url: "/v1/quote", payload: { type, params: body } })
+      const run = await app.inject({ method: "POST", url: `/v1/${type}`, payload: body })
+      expect([quote.statusCode, run.statusCode], type).toEqual([400, 400])
+      expect(quote.json().error, type).toMatchObject({ code: "validation_error", message: expect.stringContaining("The shots add up to 18 seconds.") })
+      expect(run.json().error.message, type).toBe(quote.json().error.message)
+    }
+    expect(reserveSpy).not.toHaveBeenCalled()
+    await app.close()
+  })
+
   it("a Video Remake engine on video-to-video: the quote and the run route answer Video Remake's own figures, and nothing is reserved", async () => {
     const { routeNodeGate } = await import("../../../lib/route-node-gate.js")
     // The door the route asks for Video Remake is the cast-swap node's.
@@ -830,13 +882,13 @@ describe("POST /v1/quote refusals", () => {
     const { DEFAULT_VIDEO_PROVIDER } = await import("@nodaro/shared/models")
     const { __resetSurfaceProfileCacheForTests } = await import("../../../lib/surface-profile.js")
     const params = { prompt: "a fox runs through snow" }
+    // No restriction configured: nothing withholds the default, which is named on the request before the guard asks.
+    const open = await buildApp()
+    expect((await open.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params } })).statusCode).toBe(200)
+    await open.close()
+
     deniedModels.add(DEFAULT_VIDEO_PROVIDER)
     try {
-      // No restriction configured: the run model is never asked, so nothing changes.
-      const open = await buildApp()
-      expect((await open.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params } })).statusCode).toBe(200)
-      await open.close()
-
       process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ models: { deny: ["runway-aleph"] } })
       __resetSurfaceProfileCacheForTests()
       const app = await buildApp()
@@ -1088,11 +1140,11 @@ describe("/v1/video-to-video with no model named", () => {
     }
   })
 
-  it("an explicit wan request is unchanged: its flat row, its own lane, its own levers", async () => {
+  it("an explicit wan request: the row of its length and size, its own lane, its own levers", async () => {
     const { videoQueue } = await import("../../../lib/queue.js")
     const { quote, identifier, reserved } = await quoteThenRun("video-to-video", { videoUrl: CLIP, provider: "wan", duration: "10", resolution: "1080p" })
-    expect(identifier).toBe("wan")
-    expect(quote).toMatchObject({ identifier: "wan", reserve: reserved, adjustments: [], warnings: [] })
+    expect(identifier).toBe("wan:10s:1080p")
+    expect(quote).toMatchObject({ identifier: "wan:10s:1080p", reserve: reserved, adjustments: [], warnings: [] })
     const [name, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
     expect(name).toBe("video-to-video")
     expect(queued).toMatchObject({ provider: "wan", duration: "10", resolution: "1080p", videoUrl: CLIP })

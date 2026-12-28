@@ -4,8 +4,15 @@ import {
   resolveNormalizedImageGen,
   buildVideoCreditModelIdentifier,
   buildMotionCreditModelIdentifier,
+  geminiOmniEditCreditId,
   motionTransferResolution,
+  pricedVideoSelection,
+  videoGenerationCreditId,
 } from "../credit-identifiers.js"
+import {
+  billsReferenceVideoSeconds, geminiOmniBillsSourceClip, geminiOmniEditSec, isGeminiOmniPerSecondProvider,
+  SEEDANCE_V1_PROVIDERS, seedanceV1RenderResolution, VIDEO_VARIABLE_PRICING, videoSourceTrimMaxSec,
+} from "../model-constants.js"
 
 // ---------------------------------------------------------------------------
 // buildCreditModelIdentifier
@@ -432,6 +439,80 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
   })
 
+  // --- Seedance v1: one row per length and resolution, at the resolution the run renders ---
+  describe("Seedance v1 rows at the length and resolution it renders", () => {
+    const MODES = ["image-to-video", "text-to-video"] as const
+
+    it.each([
+      ["bytedance-lite", ["480p", "720p", "1080p"]],
+      ["bytedance-pro", ["480p", "720p", "1080p"]],
+      ["bytedance-pro-fast", ["720p", "1080p"]],
+    ] as const)("%s: a row for each length and resolution, the same from text and from an image", (provider, resolutions) => {
+      for (const mode of MODES) for (const seconds of [5, 10]) for (const resolution of resolutions) {
+        expect(buildVideoCreditModelIdentifier(provider, seconds, undefined, mode, undefined, resolution)).toBe(`${provider}:${seconds}s:${resolution}`)
+      }
+    })
+
+    it.each([
+      ["bytedance-lite", "image-to-video", "480p"],
+      ["bytedance-lite", "text-to-video", "720p"],
+      ["bytedance-pro", "image-to-video", "480p"],
+      ["bytedance-pro", "text-to-video", "720p"],
+      ["bytedance-pro-fast", "image-to-video", "720p"],
+    ] as const)("%s %s with nothing set is 5 s at %s, the clip it renders", (provider, mode, resolution) => {
+      expect(buildVideoCreditModelIdentifier(provider, undefined, undefined, mode)).toBe(`${provider}:5s:${resolution}`)
+      expect(videoGenerationCreditId({ provider, nodeType: mode })).toBe(`${provider}:5s:${resolution}`)
+      expect(seedanceV1RenderResolution(provider, mode, undefined)).toBe(resolution)
+    })
+
+    it("a length it does not render is the nearest one it does; a resolution it lacks is its default", () => {
+      expect(buildVideoCreditModelIdentifier("bytedance-pro", 7, undefined, "image-to-video", undefined, "720p")).toBe("bytedance-pro:5s:720p")
+      expect(buildVideoCreditModelIdentifier("bytedance-pro", 8, undefined, "image-to-video", undefined, "1080P")).toBe("bytedance-pro:10s:1080p")
+      expect(buildVideoCreditModelIdentifier("bytedance-lite", 5, undefined, "text-to-video", undefined, "4k")).toBe("bytedance-lite:5s:720p")
+      expect(buildVideoCreditModelIdentifier("bytedance-pro-fast", 5, undefined, "image-to-video", undefined, "480p")).toBe("bytedance-pro-fast:5s:720p")
+    })
+
+    it("both levers move the price", () => {
+      for (const provider of SEEDANCE_V1_PROVIDERS) expect(VIDEO_VARIABLE_PRICING[provider]).toBe("duration+resolution")
+    })
+  })
+
+  // --- Kling 3 Omni: one row per second, at its resolution, with and without sound ---
+  describe("kling-3-omni per-second rows at its resolution and sound", () => {
+    const id = (seconds: number | undefined, audio: { sound?: boolean; generateAudio?: boolean }, resolution?: string) =>
+      buildVideoCreditModelIdentifier("kling-3-omni", seconds, audio, "image-to-video", undefined, resolution)
+
+    it.each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])("%ss names its own second at each resolution, with and without sound", (s) => {
+      for (const resolution of ["720p", "1080p"]) {
+        expect(id(s, { generateAudio: false }, resolution)).toBe(`kling-3-omni:${s}s:${resolution}`)
+        expect(id(s, { generateAudio: true }, resolution)).toBe(`kling-3-omni:${s}s:${resolution}:audio`)
+      }
+    })
+
+    it("a setting left out is named as it renders: 5 s, 720p, with sound", () => {
+      expect(id(undefined, {})).toBe("kling-3-omni:5s:720p:audio")
+      expect(id(8, {})).toBe("kling-3-omni:8s:720p:audio")
+      expect(id(8, {}, "1080p")).toBe("kling-3-omni:8s:1080p:audio")
+      expect(id(8, { generateAudio: false })).toBe("kling-3-omni:8s:720p")
+    })
+
+    it("a resolution it does not have is priced as the 720p it renders", () => {
+      expect(id(5, { generateAudio: false }, "480p")).toBe("kling-3-omni:5s:720p")
+      expect(id(5, { generateAudio: false }, "1080P")).toBe("kling-3-omni:5s:1080p")
+    })
+
+    it("a length outside 3-15 s is priced as the nearest one it renders", () => {
+      expect(id(1, { generateAudio: false })).toBe("kling-3-omni:3s:720p")
+      expect(id(30, { generateAudio: false })).toBe("kling-3-omni:15s:720p")
+    })
+
+    it("its own switch wins over a `sound` left over from another model", () => {
+      expect(id(5, { generateAudio: false, sound: true })).toBe("kling-3-omni:5s:720p")
+      expect(id(5, { generateAudio: true, sound: false })).toBe("kling-3-omni:5s:720p:audio")
+      expect(id(5, { sound: false })).toBe("kling-3-omni:5s:720p")
+    })
+  })
+
   // --- Audio addon ---
   describe("audio addon", () => {
     it("kling-3.0 + sound=true appends :audio", () => {
@@ -472,25 +553,25 @@ describe("buildVideoCreditModelIdentifier", () => {
 
   // --- T2V credit overrides ---
   describe("T2V credit overrides", () => {
-    it('grok + text-to-video returns "grok-i2v" (override target has duration pricing)', () => {
+    it('grok + text-to-video prices on the "grok-i2v" rows, at the 720p a text run renders when it names no size', () => {
       expect(buildVideoCreditModelIdentifier("grok", 6, false, "text-to-video")).toBe(
-        "grok-i2v:6s",
+        "grok-i2v:6s:720p",
       )
     })
 
     it("grok + text-to-video respects duration tiers of grok-i2v", () => {
       expect(buildVideoCreditModelIdentifier("grok", 10, false, "text-to-video")).toBe(
-        "grok-i2v:10s",
+        "grok-i2v:10s:720p",
       )
     })
 
-    it('wan + text-to-video returns "wan-t2v" (override target has no duration pricing)', () => {
-      expect(buildVideoCreditModelIdentifier("wan", 10, false, "text-to-video")).toBe("wan-t2v")
+    it("wan + text-to-video returns wan-t2v's row for its length, at 1080p when none is named", () => {
+      expect(buildVideoCreditModelIdentifier("wan", 10, false, "text-to-video")).toBe("wan-t2v:10s:1080p")
     })
 
-    it('wan-turbo + text-to-video returns "wan-turbo-t2v"', () => {
+    it("wan-turbo + text-to-video returns wan-turbo-t2v's 5 s row, at 720p when none is named", () => {
       expect(buildVideoCreditModelIdentifier("wan-turbo", 10, false, "text-to-video")).toBe(
-        "wan-turbo-t2v",
+        "wan-turbo-t2v:5s:720p",
       )
     })
 
@@ -554,8 +635,11 @@ describe("buildVideoCreditModelIdentifier", () => {
       expect(buildVideoCreditModelIdentifier("kling", 10)).toBe("kling:10s")
     })
 
-    it("kling-turbo 5s", () => {
+    it("kling-turbo 5s and 10s, whatever sound is asked: it is silent", () => {
       expect(buildVideoCreditModelIdentifier("kling-turbo", 5)).toBe("kling-turbo:5s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", 10)).toBe("kling-turbo:10s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", 10, true)).toBe("kling-turbo:10s")
+      expect(buildVideoCreditModelIdentifier("kling-turbo", undefined)).toBe("kling-turbo:5s")
     })
 
     it("hailuo-2.3-pro 6s", () => {
@@ -570,16 +654,55 @@ describe("buildVideoCreditModelIdentifier", () => {
       expect(buildVideoCreditModelIdentifier("hailuo-standard", 10)).toBe("hailuo-standard:10s")
     })
 
-    it("wan-i2v 15s", () => {
-      expect(buildVideoCreditModelIdentifier("wan-i2v", 15)).toBe("wan-i2v:15s")
+    it.each([
+      // provider, resolution, duration, mode, id
+      ["hailuo-2.3", "768P", 6, "image-to-video", "hailuo-2.3:6s"],
+      ["hailuo-2.3", "768P", 10, "image-to-video", "hailuo-2.3:10s"],
+      ["hailuo-2.3", "1080P", 6, "image-to-video", "hailuo-2.3:6s:1080p"],
+      ["hailuo-2.3", "1080P", 10, "image-to-video", "hailuo-2.3:6s:1080p"], // 1080P renders 6s only
+      ["hailuo-2.3-pro", "768P", 6, "image-to-video", "hailuo-2.3-pro:6s"],
+      ["hailuo-2.3-pro", "768P", 10, "image-to-video", "hailuo-2.3-pro:10s"],
+      ["hailuo-2.3-pro", "1080p", 6, "image-to-video", "hailuo-2.3-pro:6s:1080p"],
+      ["hailuo-standard", "512P", 6, "image-to-video", "hailuo-standard:6s:512p"],
+      ["hailuo-standard", "512P", 10, "image-to-video", "hailuo-standard:10s:512p"],
+      ["hailuo-standard", "768P", 6, "image-to-video", "hailuo-standard:6s"],
+      ["hailuo-standard", "768P", 10, "image-to-video", "hailuo-standard:10s"],
+      ["hailuo-standard", "512P", 6, "text-to-video", "hailuo-standard:6s"], // text renders 768P
+      ["hailuo-standard", "512P", 10, "text-to-video", "hailuo-standard:10s"],
+    ] as const)("%s %s %ss (%s) is priced at the clip it renders", (provider, resolution, duration, mode, id) => {
+      expect(buildVideoCreditModelIdentifier(provider, duration, undefined, mode, undefined, resolution)).toBe(id)
     })
 
-    it("grok-i2v 6s", () => {
-      expect(buildVideoCreditModelIdentifier("grok-i2v", 6)).toBe("grok-i2v:6s")
+    it.each(["hailuo-2.3", "hailuo-2.3-pro", "hailuo-standard"])("%s with no resolution, no length or neither is the 768P, 6s render", (provider) => {
+      expect(buildVideoCreditModelIdentifier(provider)).toBe(`${provider}:6s`)
+      expect(buildVideoCreditModelIdentifier(provider, 10)).toBe(`${provider}:10s`)
+      expect(buildVideoCreditModelIdentifier(provider, undefined, undefined, undefined, undefined, "4k")).toBe(`${provider}:6s`)
+      expect(videoGenerationCreditId({ provider })).toBe(`${provider}:6s`)
+      expect(pricedVideoSelection({ provider })).toMatchObject({ resolution: "768P", duration: 6 })
+    })
+
+    it("a 1080P run asked for 10s sends and is told 6s", () => {
+      const priced = pricedVideoSelection({ provider: "hailuo-2.3", resolution: "1080P", duration: 10 })
+      expect(priced.duration).toBe(6)
+      expect(priced.adjustments).toEqual([expect.objectContaining({ field: "duration", from: 10, to: 6 })])
+    })
+
+    it("a Generate Video node asked for 512P is quoted at the 768P it renders from text", () => {
+      const quoted = (nodeType: "image-to-video" | "text-to-video") => videoGenerationCreditId({ provider: "hailuo-standard", resolution: "512P", duration: 6, nodeType })
+      expect(quoted("text-to-video")).toBe("hailuo-standard:6s")
+      expect(quoted("image-to-video")).toBe("hailuo-standard:6s:512p")
+    })
+
+    it("wan-i2v 15s", () => {
+      expect(buildVideoCreditModelIdentifier("wan-i2v", 15)).toBe("wan-i2v:15s:720p")
+    })
+
+    it("grok-i2v 6s, at the 480p an image run renders when it names no size", () => {
+      expect(buildVideoCreditModelIdentifier("grok-i2v", 6)).toBe("grok-i2v:6s:480p")
     })
 
     it("grok-i2v 15s is charged as the 10s clip it renders (it offers 6s and 10s only)", () => {
-      expect(buildVideoCreditModelIdentifier("grok-i2v", 15)).toBe("grok-i2v:10s")
+      expect(buildVideoCreditModelIdentifier("grok-i2v", 15)).toBe("grok-i2v:10s:480p")
     })
   })
 
@@ -640,10 +763,10 @@ describe("buildVideoCreditModelIdentifier", () => {
         ).toBe("seedance-2:8s:480p")
       })
 
-      it("undefined resolution defaults to 480p (back-compat)", () => {
+      it("undefined resolution is priced at the 720p it renders", () => {
         expect(
           buildVideoCreditModelIdentifier("seedance-2", 8, false, undefined, undefined, undefined, false),
-        ).toBe("seedance-2:8s:480p")
+        ).toBe("seedance-2:8s:720p")
       })
     })
 
@@ -690,6 +813,25 @@ describe("buildVideoCreditModelIdentifier", () => {
         expect(
           buildVideoCreditModelIdentifier("seedance-2-fast", 8, false, undefined, undefined, "720p", false),
         ).toBe("seedance-2-fast:8s:720p")
+      })
+    })
+
+    describe.each(["seedance-2", "seedance-2-fast", "seedance-2-mini"])("%s: one id per second of length", (model) => {
+      const build = (duration: number | undefined, resolution?: string, hasVideoRef = false) =>
+        buildVideoCreditModelIdentifier(model, duration, undefined, undefined, undefined, resolution, hasVideoRef)
+
+      it("4 to 15 s each name their own row, with and without a reference video", () => {
+        for (let seconds = 4; seconds <= 15; seconds++) {
+          expect(build(seconds, "480p")).toBe(`${model}:${seconds}s:480p`)
+          expect(build(seconds, "720p", true)).toBe(`${model}:${seconds}s:720p-ref`)
+          // No resolution named: the 720p it renders.
+          expect(build(seconds)).toBe(`${model}:${seconds}s:720p`)
+        }
+      })
+
+      it("a length it does not render is priced at the nearest one it does", () => {
+        expect(build(3, "720p")).toBe(`${model}:4s:720p`)
+        expect(build(20, "720p")).toBe(`${model}:15s:720p`)
       })
     })
   })
@@ -895,19 +1037,45 @@ describe("gemini-omni-video", () => {
   const id = (opts: { duration?: number | string; resolution?: string; hasVideoRef?: boolean; nodeType?: "image-to-video" | "text-to-video" }) =>
     buildVideoCreditModelIdentifier("gemini-omni-video", opts.duration, undefined, opts.nodeType ?? "image-to-video", undefined, opts.resolution, opts.hasVideoRef)
 
-  it("prices 720p/1080p by duration tier", () => {
-    expect(id({ duration: 4, resolution: "720p" })).toBe("gemini-omni-video:4")
-    expect(id({ duration: 6, resolution: "1080p" })).toBe("gemini-omni-video:6")
-    expect(id({ duration: 8, resolution: "720p" })).toBe("gemini-omni-video:8")
-    expect(id({ duration: 10, resolution: "1080p" })).toBe("gemini-omni-video:10")
+  it.each([["720p", ""], ["1080p", "1080p:"], ["4k", "4k:"]])("prices %s by duration tier, on its own rows", (resolution, prefix) => {
+    for (const duration of [4, 6, 8, 10]) {
+      expect(id({ duration, resolution })).toBe(`gemini-omni-video:${prefix}${duration}`)
+    }
   })
-  it("prices 4k by duration tier", () => {
-    expect(id({ duration: 4, resolution: "4k" })).toBe("gemini-omni-video:4k:4")
-    expect(id({ duration: 10, resolution: "4k" })).toBe("gemini-omni-video:4k:10")
-  })
-  it("prices V2V flat, ignoring duration", () => {
-    expect(id({ duration: 8, resolution: "1080p", hasVideoRef: true })).toBe("gemini-omni-video:vref")
+  it("a video edit is one id at its resolution until its clip is measured, whatever the duration field says", () => {
+    expect(id({ duration: 8, resolution: "720p", hasVideoRef: true })).toBe("gemini-omni-video:vref")
+    expect(id({ duration: 8, resolution: "1080p", hasVideoRef: true })).toBe("gemini-omni-video:1080p:vref")
     expect(id({ duration: 8, resolution: "4k", hasVideoRef: true })).toBe("gemini-omni-video:4k:vref")
+  })
+  it.each([["720p", ""], ["1080p", "1080p:"], ["4k", "4k:"]])("a measured edit at %s is priced by the seconds of the clip edited", (resolution, prefix) => {
+    const edit = (clipSec: number) => geminiOmniEditCreditId("gemini-omni-video", clipSec, resolution)
+    for (let sec = 1; sec <= 10; sec++) expect(edit(sec), String(sec)).toBe(`gemini-omni-video:${prefix}vref:${sec}s`)
+    // Rounded up to a whole second, with a hair of container overhang forgiven.
+    expect([3.2, 6.6, 8.04].map(edit)).toEqual([`gemini-omni-video:${prefix}vref:4s`, `gemini-omni-video:${prefix}vref:7s`, `gemini-omni-video:${prefix}vref:8s`])
+  })
+  it("a measured edit at a resolution left out or not listed is priced at 720p, what it renders", () => {
+    for (const resolution of [undefined, "", "480p", "2k"]) {
+      expect(geminiOmniEditCreditId("gemini-omni-video", 6, resolution), String(resolution)).toBe("gemini-omni-video:vref:6s")
+    }
+  })
+  it("edits at least 1 s and at most the widest window, which a clip of unknown length counts as", () => {
+    const widest = videoSourceTrimMaxSec("gemini-omni-video")
+    expect(widest).toBe(10)
+    for (const [clipSec, sec] of [[0.4, 1], [1, 1], [10.04, 10], [40, widest], [Number.NaN, widest], [Number.POSITIVE_INFINITY, widest]] as const) {
+      expect(geminiOmniEditSec("gemini-omni-video", clipSec), String(clipSec)).toBe(sec)
+    }
+  })
+  it("which Omni models price an edit on its source clip: Omni Video and Flash 1.2, not Flash 1.1", () => {
+    expect(["gemini-omni-video", "gemini-omni-flash-1-2", "gemini-omni-flash", "seedance-2", undefined].map(geminiOmniBillsSourceClip)).toEqual([true, true, false, false, false])
+    // Both are measured before they are priced; only Flash 1.2 prices a new clip per second too.
+    expect(["gemini-omni-video", "gemini-omni-flash-1-2", "gemini-omni-flash"].map(billsReferenceVideoSeconds)).toEqual([true, true, false])
+    expect(isGeminiOmniPerSecondProvider("gemini-omni-video")).toBe(false)
+  })
+  it("a resolution left out, or one the model does not list, is priced at 720p, what it renders", () => {
+    for (const resolution of [undefined, "", "480p", "2k"]) {
+      expect(id({ duration: 6, resolution }), String(resolution)).toBe("gemini-omni-video:6")
+      expect(id({ duration: 6, resolution, hasVideoRef: true }), String(resolution)).toBe("gemini-omni-video:vref")
+    }
   })
   it("snaps off-tier durations to nearest allowed tier (never :5)", () => {
     expect(id({ duration: 5, resolution: "720p" })).toBe("gemini-omni-video:4")

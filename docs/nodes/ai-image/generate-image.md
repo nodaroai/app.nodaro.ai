@@ -54,8 +54,9 @@ The Generate Image node has 8 typed input handles on its left edge (color-coded 
 **Settings input:** one `settings` input takes the Generation Settings nodes a still image uses — [Aspect Ratio](../parameters/aspect-ratio.md) and [Provider](../parameters/provider.md) — and each wired value replaces the node's own field at run time. The node lists what is wired as chips (e.g. `9:16 · Nano Banana`), and the settings panel shows those fields as connected.
 
 - **Aspect Ratio** replaces `aspectRatio`. A ratio the model doesn't render runs as the nearest one it does.
-- **Provider** replaces the model. It must name an image model; a Provider set to a video model stops the run before anything is charged, and the error names the Provider node. A node set to several models (one image each) runs only the wired model, once.
-- When two nodes of one kind are wired, the last connection wins. The Run price is the price of the wired model, and a note under the Run button says so while a setting is wired.
+- **Provider** replaces the model. It must name an image model; a Provider set to a video model stops the run before anything is charged, and the error names the Provider node. A node set to several models (one image each) runs only the wired model, once. The same goes for a model chosen for one run, by the user of an app that offers it or in an API run's inputs.
+- When two nodes of one kind are wired, the last connection wins. The Run price is the price of the wired model, whether it is wired in directly or through a [Teleport](../utility/teleport-receive.md) pair, and a note under the Run button says so while a setting is wired.
+- A Provider mapped onto the model field itself, not wired into Settings, is priced the same way, but it leaves the list of models: a node set to three models makes three images, each on the mapped model, and the Run price counts all three.
 
 **Variable defaults:** any `{Label}` reference can carry a fallback with `||` — `{Label || default}`. If nothing provides `Label`, the trimmed default is used; e.g. `generate a {person || man} running` becomes "generate a man running" when no `person` is wired, or uses the wired/picked value when it is. `{person || }` (empty after `||`) resolves to nothing when unset.
 

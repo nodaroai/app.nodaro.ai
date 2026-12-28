@@ -1,4 +1,4 @@
-import { spreadJsonArrayIfSingleton } from "../generated-results.js"
+import { extractAllGeneratedResults, spreadJsonArrayIfSingleton } from "../generated-results.js"
 
 describe("spreadJsonArrayIfSingleton", () => {
   it("spreads a single JSON-array string into stringified elements", () => {
@@ -46,5 +46,18 @@ describe("spreadJsonArrayIfSingleton", () => {
   it("leaves empty list alone", () => {
     const result = spreadJsonArrayIfSingleton([])
     expect(result).toEqual([])
+  })
+})
+
+describe("extractAllGeneratedResults", () => {
+  it("lists every result by its link, else its text", () => {
+    expect(extractAllGeneratedResults({ generatedResults: [{ url: "https://cdn.example.com/a.png", text: "a" }, { text: "b" }] })).toEqual(["https://cdn.example.com/a.png", "b"])
+  })
+
+  it("reads what a stored workflow may hold there instead as nothing", () => {
+    for (const saved of [undefined, null, "https://cdn.example.com/a.png", 7, { url: "https://cdn.example.com/a.png" }, [], [null, 7, "a", {}, { url: 7 }]]) {
+      expect(extractAllGeneratedResults({ generatedResults: saved }), JSON.stringify(saved)).toBeUndefined()
+    }
+    expect(extractAllGeneratedResults({ generatedResults: [null, { text: "b" }] })).toEqual(["b"])
   })
 })

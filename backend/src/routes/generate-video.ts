@@ -1,4 +1,5 @@
 import { checkKling45 } from "../lib/kling45-inputs.js"
+import { kling3ShotsPreHandler } from "../lib/kling3-shots.js"
 import { pixverseFusionProblem } from "../lib/pixverse-fusion.js"
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify"
 import { z } from "zod"
@@ -6,16 +7,17 @@ import { clientOriginSchema } from "../lib/client-origin-schema.js"
 import { openApiRegistry } from "../lib/openapi-registry.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { withOriginalVideoImageUrls } from "../lib/cdn-original-url.js"
-import { loopTrimAddonCreditsFor } from "../lib/loop-trim-addon.js"
+import { loopTrimAddonCreditsFor, loopTrimOf } from "../lib/loop-trim-addon.js"
 import { supabase } from "../lib/supabase.js"
 import { videoQueue } from "../lib/queue.js"
 import { shotsSchema, elementsSchema } from "../lib/video-schemas.js"
 import { effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
-import { videoRefBilledDurations } from "../lib/gemini-omni-12-source.js"
+import { geminiOmniEditedSec, geminiOmniTrimProblem, videoRefBilledDurations } from "../lib/gemini-omni-12-source.js"
+import { geminiOmniInputProblem } from "../lib/gemini-omni-inputs.js"
 import { noteAddon, noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
 import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
-import { noteExpectedBase } from "../lib/price-notes.js"
+import { noteExpectedBase, noteWarning } from "../lib/price-notes.js"
 import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestSendsPicture } from "../lib/video-request-norm.js"
 import { probeMediaDuration } from "../providers/video/ffmpeg-utils.js"
 import { pricedRefVideoInput, probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../lib/ref-video-probe.js"
@@ -29,7 +31,7 @@ import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHa
 import { videoMaterialCounts } from "../lib/video-material-counts.js"
 import { applyAudioSoundtrack } from "../lib/audio-soundtrack.js"
 import { getModelCreditBaseCost } from "../ee/billing/credits.js"
-import { voicedAddonBaseCredits, voicesTheVoicedVideoSends } from "../lib/voiced-dialogue-lines.js"
+import { voicedAddonBaseCredits, voicedEndFrameLeftOut, voicedRequestAsRun, voicesTheVoicedVideoSends, type VoicedEndFrameLeftOut } from "../lib/voiced-dialogue-lines.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -41,7 +43,7 @@ import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isGeminiOmniProvider, isMinimaxH3Provider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -552,11 +554,8 @@ export function frameSeatImageCap(provider: string, hasStartFrame: boolean, hasE
  * never be silently dropped by a site that still asks only about
  * `connectedReferences`.
  *
- * The pricing preHandlers do NOT gate on it: the MiniMax-H3 branch calls
- * `assembleVideoConnectedReferences` unconditionally (`connectedReferences: []`
- * when there are none) purely to predict the assembled reference COUNT, and
- * forwards the three channels above without reading them, so its prediction
- * stays the handler's mirror if one ever moves a count.
+ * The price of a model that charges for its pictures (MiniMax H3) reads the same
+ * gate: it counts the list the handler sends (`referenceImagesAsSent`).
  *
  * `extend-video` mirrors the gate with its own predicate
  * (`hasImageRefs || hasDescribedRefs`) rather than calling this: it already
@@ -583,6 +582,41 @@ export function hasVideoReferenceChannels(b: {
   )
 }
 
+/** Whether /v1/generate-video assembles a request's references: it carries a channel that is, or an editor token in its prompt. */
+const framesVideoReferences = (b: Parameters<typeof hasVideoReferenceChannels>[0] & { prompt?: unknown }): boolean =>
+  hasVideoReferenceChannels(b) || (typeof b.prompt === "string" && REFERENCE_TOKEN_PROBE.test(b.prompt))
+
+/**
+ * The reference pictures a request is sent with, for a price that counts them
+ * before the run: the assembled list, each picture once, where its route
+ * assembles one (`assembled`, the route's own gate); else the request's list as
+ * given. A picture named twice in that one is sent, and counted, twice: the
+ * prompt names pictures by their place in the list (`@image_2`), so none is
+ * taken off it.
+ */
+export function referenceImagesAsSent(
+  b: Record<string, unknown>,
+  assembled: boolean,
+  imageCapOverride?: number,
+): readonly unknown[] | undefined {
+  const list = <T>(value: unknown): T[] | undefined => (Array.isArray(value) ? (value as T[]) : undefined)
+  const given = list<string>(b.referenceImageUrls)
+  if (!assembled) return given
+  return assembleVideoConnectedReferences({
+    prompt: b.prompt as string | undefined,
+    provider: b.provider as string,
+    imageCapOverride,
+    connectedReferences: list<ConnectedReference>(b.connectedReferences) ?? [],
+    describedReferences: list<DescribedReference>(b.describedReferences),
+    baseReferenceImageUrls: given,
+    referenceOrder: list<string>(b.referenceOrder),
+    referenceVideoCount: list(b.referenceVideoUrls)?.length ?? 0,
+    referenceAudioCount: list(b.referenceAudioUrls)?.length ?? 0,
+    referenceVideoCaptions: list<string>(b.referenceVideoCaptions),
+    referenceAudioCaptions: list<string>(b.referenceAudioCaptions),
+  }).referenceImageUrls
+}
+
 /** True when the request carries a character-voice spec (voices and/or dialogue). */
 function voiceSpecPresent(b: { characterVoices?: unknown; dialogue?: unknown }): boolean {
   return (
@@ -593,8 +627,7 @@ function voiceSpecPresent(b: { characterVoices?: unknown; dialogue?: unknown }):
 
 /**
  * True when the handler will enqueue this request as `voiced-video` — the lane
- * that synthesises the dialogue first and then runs the video with AUDIO
- * references only (`handleVoicedVideo` forwards no reference videos). The
+ * that gives the clip a character's voice (`handleVoicedVideo`). The
  * reservation must agree with the dispatch, so both read this one predicate;
  * the provider resolves the way the credit guard resolves it.
  */
@@ -622,10 +655,13 @@ function voicedAudioAddonId(provider: string | undefined, characterVoices: unkno
 
 /**
  * Base (pre-markup) credits of the voiced-video audio step on `provider`, for a
- * request already known to be voiced. ONE amount for the reservation
- * (`voicedAudioAddonCredits`) and for the number the handler forwards on the
- * queue as `voicedAudioAddon` (the worker commits it when the audio step runs
- * and refunds it when it does not), so the two can never disagree.
+ * request already known to be voiced. Read twice for a run: by the reservation,
+ * on the request as it came (`voicedAudioAddonCredits`), and by the handler, on
+ * the request as it is sent. Lines the prompt spells out are read from a prompt
+ * whose mentions and references are resolved in between, so the two need not be
+ * one number, and the job carries both: `voicedAudioAddonHeld`, what comes off
+ * the hold of a clip delivered without its voice, and `voicedAudioAddon`, what
+ * the voice adds to a charge that is not the hold (a measured clip, a routed run).
  *
  * audio_driven (a synthesised dialogue track): by length on the row of the
  * model actually synthesised while SPEECH_LENGTH_PRICING_ENABLED is on — the
@@ -699,6 +735,23 @@ openApiRegistry.registerPath({
 })
 
 /**
+ * A request that names no model runs the platform's default one, at that
+ * model's paired length (`applyDefaultVideoSelection`). The request says so from
+ * here on, so every later check, the price, the route's schema, the job and the
+ * queue read the model that runs, whose price can include a reference video's
+ * seconds. The FIRST pricing pre-check of this route and of /v1/text-to-video. A
+ * request that names a model, valid or not, is left as it is.
+ */
+export async function defaultVideoModelPreHandler(req: FastifyRequest): Promise<void> {
+  const body = req.body
+  if (!body || typeof body !== "object" || Array.isArray(body)) return
+  const b = body as Record<string, unknown>
+  if (b.provider !== undefined) return
+  const run = applyDefaultVideoSelection({ duration: b.duration as number | string | undefined })
+  req.body = { ...b, provider: run.provider, ...(b.duration === undefined ? { duration: run.duration } : {}) }
+}
+
+/**
  * A model with one id per mode (`VIDEO_MODE_ALIASES`: Grok Imagine, Wan,
  * Wan 2.7, HappyHorse) may be named by its text-to-video id (`grok`). This
  * route is the image-to-video lane, which no provider runs that id on: the job
@@ -708,7 +761,8 @@ openApiRegistry.registerPath({
  * the mapping the editor, the workflow run and the MCP tools already apply, as
  * a retired id runs as the model it became (middleware/retired-video-provider.ts).
  *
- * The FIRST pricing pre-check, so every later check, the credit guard (its
+ * Runs right after the default model is filled in, before every other pricing
+ * pre-check, so every later check, the credit guard (its
  * model checks and its price), the route's schema, the job and the queue all
  * read the id that runs, and `POST /v1/quote`, which runs these pre-checks,
  * quotes it. Every other id is left as it is. A prompt-only request still gets
@@ -721,6 +775,50 @@ export async function imageToVideoModelPreHandler(req: FastifyRequest): Promise<
   if (typeof named !== "string") return
   const sent = resolveVideoProviderForMode(named, "image-to-video")
   if (sent !== named) req.body = { ...(body as Record<string, unknown>), provider: sent }
+}
+
+/** What the answer says of an end frame a voiced run leaves out (`voicedEndFrameLeftOut`). */
+const END_FRAME_NOT_SENT: Readonly<Record<VoicedEndFrameLeftOut, (provider: string) => string>> = {
+  "no-end-frame": (provider) => `The selected model (${provider}) takes no end frame; the clip is generated without it.`,
+  "needs-start-frame": (provider) => `The selected model (${provider}) takes an end frame only beside a start frame; the clip is generated without it. Add a start frame to use it.`,
+}
+
+/**
+ * A run with a character voice, as it renders (`voicedRequestAsRun`, which the
+ * worker sends from too): a model that speaks the line itself always renders
+ * with its sound on, and an end frame the model cannot take on this run is left
+ * out. The request says so from here on, whatever it asked for, so the credit
+ * guard, the quote, the held amount, the job row (what a recovered run is
+ * costed from) and the queue all read the run that renders. An end frame left
+ * out is told: in the quote's warnings, and in the run's answer. After the
+ * model's lane id, which decides whether the run is voiced. Every other request
+ * is left as it is.
+ */
+export async function voicedRunPreHandler(req: FastifyRequest): Promise<void> {
+  const body = req.body
+  if (!body || typeof body !== "object" || Array.isArray(body)) return
+  const b = body as Record<string, unknown>
+  if (!dispatchesVoicedVideo(b)) return
+  const { provider } = applyDefaultVideoSelection({ provider: b.provider as string | undefined, duration: b.duration as number | string | undefined })
+  const leftOut = voicedEndFrameLeftOut(b, provider)
+  if (leftOut) {
+    const warning = { code: "end_frame_not_sent", message: END_FRAME_NOT_SENT[leftOut](provider) }
+    req.voicedRunWarnings = [warning]
+    noteWarning(req, warning)
+  }
+  req.body = voicedRequestAsRun(b, provider)
+}
+
+/**
+ * A Kling 3.0 multi-shot request from here on says the clip it renders, its
+ * shots' total with sound (`kling3ShotsPreHandler`). Not one with a character
+ * voice: that run renders one shot of its own length and sends no shots, so it
+ * is priced on that length. After the voiced check, whose lane decides it.
+ */
+export async function multiShotClipPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const body = req.body
+  if (body && typeof body === "object" && dispatchesVoicedVideo(body as Record<string, unknown>)) return
+  return kling3ShotsPreHandler(req, reply)
 }
 
 /**
@@ -888,8 +986,10 @@ function assembleRunReferences(
   lane: "image-to-video" | "text-to-video",
   connected: ConnectedReference[],
   list: (v: unknown) => unknown[],
+  uncappedForCount?: true,
 ): { referenceImageUrls: string[] | undefined } {
   return assembleVideoConnectedReferences({
+    uncappedForCount,
     prompt: typeof body.prompt === "string" ? body.prompt : undefined,
     provider: runsAs,
     ...(lane === "image-to-video" ? { imageCapOverride: frameSeatImageCap(runsAs, body.imageUrl !== undefined, body.endFrameUrl !== undefined) } : {}),
@@ -899,6 +999,44 @@ function assembleRunReferences(
     referenceVideoCount: list(body.referenceVideoUrls).length,
     referenceAudioCount: list(body.referenceAudioUrls).length,
   })
+}
+
+/**
+ * A Gemini Omni run with more source clips or pictures than the model takes
+ * (`geminiOmniInputProblem`) is refused before anything is priced or held. Its
+ * pictures are counted as the handler of this lane sends them: the list the
+ * reference assembly builds where the request goes through it, else the flat
+ * list, repeats included. Bound to its lane, since only one of them sends a start
+ * frame. Beside a source clip the assembly's own cut leaves too many, so there
+ * its list is counted whole and the sentence says how many to remove. A body the
+ * assembly cannot read is the handler's own to refuse.
+ */
+export function refuseGeminiOmniInputsPreHandlerFor(lane: "image-to-video" | "text-to-video") {
+  return async function refuseGeminiOmniInputsPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const body = withOriginalVideoImageUrls((req.body ?? {}) as Record<string, unknown>)
+    const provider = body.provider as string | undefined
+    if (!isGeminiOmniProvider(provider)) return
+    const given = (v: unknown): string[] => (Array.isArray(v) ? v.filter((u): u is string => typeof u === "string" && u.trim().length > 0) : [])
+    const assembled = hasVideoReferenceChannels(body) || (lane === "image-to-video" && REFERENCE_TOKEN_PROBE.test(String(body.prompt ?? "")))
+    const videoCount = given(body.referenceVideoUrls).length
+    let images = given(body.referenceImageUrls)
+    if (assembled) {
+      const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+      try {
+        const connected = list(body.connectedReferences) as ConnectedReference[]
+        images = given(assembleRunReferences(body, provider as string, lane, connected, list, videoCount > 0 ? true : undefined).referenceImageUrls)
+      } catch {
+        // Not a valid body: counted on its flat list.
+      }
+    }
+    const problem = geminiOmniInputProblem({
+      provider,
+      imageCount: images.length,
+      videoCount,
+      hasStartFrame: lane === "image-to-video" && given([body.imageUrl]).length > 0,
+    })
+    if (problem) return reply.status(400).send({ error: { code: "too_many_references", message: problem } })
+  }
 }
 
 export async function validateSeedance2AudioPreHandler(
@@ -1074,12 +1212,28 @@ export async function validateRefVideoDurationPreHandler(
 }
 
 /**
+ * A Gemini Omni edit whose trim starts where its source clip has ended has
+ * nothing to edit (`geminiOmniTrimProblem`): refused before anything is held.
+ * Runs right after {@link validateRefVideoDurationPreHandler}, whose measurement
+ * it reads. This lane only: /v1/text-to-video takes no trim.
+ */
+export async function refuseTrimPastSourceEndPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const problem = geminiOmniTrimProblem({
+    provider: applyDefaultVideoSelection({ provider: body.provider as string | undefined, duration: undefined }).provider,
+    clipSec: req.refVideoDurationsSec?.[0],
+    trim: { start: body.videoTrimStart, end: body.videoTrimEnd },
+  })
+  if (problem) return reply.status(400).send({ error: { code: "validation_error", message: problem } })
+}
+
+/**
  * Everything /v1/generate-video prices a request with — registered as the
  * route's preHandlers and run as-is by `POST /v1/quote` (one copy, so a quote
  * is what the run reserves).
  */
 export const generateVideoPricing: RoutePricing = {
-  prechecks: [imageToVideoModelPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [defaultVideoModelPreHandler, imageToVideoModelPreHandler, voicedRunPreHandler, multiShotClipPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, refuseGeminiOmniInputsPreHandlerFor("image-to-video"), validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, refuseTrimPastSourceEndPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })
@@ -1104,9 +1258,11 @@ export const generateVideoPricing: RoutePricing = {
       pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
-    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length.
+    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length,
+    // and a Gemini Omni edit on the stretch of its clip that it edits.
+    const editedSec = geminiOmniEditedSec({ provider: sel.provider, clipsSec: req.refVideoDurationsSec, trim: { start: body?.videoTrimStart, end: body?.videoTrimEnd } })
     req.freeVideoRequest = {
-      provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
+      provider: sel.provider, duration: editedSec ?? norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
       referenceRun: videoRequestRunReferences(body ?? {}, sel.provider, "image-to-video"),
     }
     // Audio-to-video: the row of the measured clip (drivingAudioPreHandler), judged on free credits as such.
@@ -1138,10 +1294,12 @@ export const generateVideoPricing: RoutePricing = {
     // add-ons this prices (`withVideoHdrAddon`).
     computeCredits: withVideoHdrAddon(async (rawBody, req) => {
       // The body as the run sends it: a declared reference task type's ratio
-      // and length replace the requested ones (the same object otherwise), so
-      // every read below — the reference-video base, the add-ons — prices the
-      // run that is sent.
-      const b = videoRequestAsRun(rawBody as Record<string, unknown>, req.videoNorm)
+      // and length replace the requested ones, and a request that names no
+      // model names the default one at its paired length, as the CHECK
+      // identifier and the handler resolve it. So every read below — the
+      // reference-video base, the add-ons — prices the run that is sent.
+      const sent = videoRequestAsRun(rawBody as Record<string, unknown>, req.videoNorm)
+      const b: Record<string, unknown> = { ...sent, ...applyDefaultVideoSelection({ provider: sent?.provider as string | undefined, duration: sent?.duration as number | string | undefined }) }
       const hasVideoRef = pricedReferenceVideoCount(b?.provider as string | undefined, b ?? {}) > 0
       // R14: read the resolution the CHECK identifier was built from, never
       // the raw body — normalizing in the preHandler but not here would make
@@ -1215,15 +1373,14 @@ export const generateVideoPricing: RoutePricing = {
         }))
       }
       // MiniMax Hailuo 3 bills unit×(input+output) for reference-video runs
-      // AND surcharges input images beyond the first 5 (11 KIE cr each).
-      // Predict the ASSEMBLED reference-image count exactly the way the
-      // handler will build it (connectedReferences → referenceImageUrls →
-      // frames folded by the shared resolver), then reserve the full
+      // AND surcharges input images beyond the first 5 (minimax-h3-credits.ts).
+      // Count the reference images the handler will send (`referenceImagesAsSent`,
+      // frames folded in by the shared resolver), then reserve the full
       // scaled base up front (commit_credits only refunds).
       //
       // The `direction` fold is deliberately NOT applied here, and the
       // prediction stays exact without it: the fold is TEXT-ONLY, and the
-      // billed quantity below is the assembled REFERENCE COUNT, which no
+      // billed quantity below is the REFERENCE COUNT, which no
       // amount of prompt text can move. The one shape that could — a
       // catalog hint, term or LABEL containing a literal `{image:N}` /
       // `{ref:` / `@slug:N` (labels are woven verbatim into the multi-pick
@@ -1233,30 +1390,8 @@ export const generateVideoPricing: RoutePricing = {
         const { minimaxH3BaseCreditsFromUrls, minimaxH3BaseCreditsFromDurations, minimaxH3BillableRefImageCount, MINIMAX_H3_FREE_INPUT_IMAGES } =
           await import("../ee/billing/minimax-h3-credits.js")
         const refVideos = Array.isArray(b.referenceVideoUrls) ? (b.referenceVideoUrls as unknown[]) : []
-        const assembled = assembleVideoConnectedReferences({
-          prompt: b.prompt as string | undefined,
-          provider: b.provider as string,
-          imageCapOverride: frameSeatImageCap(b.provider as string, b.imageUrl !== undefined, b.endFrameUrl !== undefined),
-          connectedReferences: (Array.isArray(b.connectedReferences) ? b.connectedReferences : []) as ConnectedReference[],
-          baseReferenceImageUrls: (Array.isArray(b.referenceImageUrls) ? b.referenceImageUrls : undefined) as string[] | undefined,
-          referenceOrder: (Array.isArray(b.referenceOrder) ? b.referenceOrder : undefined) as string[] | undefined,
-          referenceVideoCount: refVideos.length,
-          referenceAudioCount: Array.isArray(b.referenceAudioUrls) ? (b.referenceAudioUrls as unknown[]).length : 0,
-          // Text-only channels: they move no reference COUNT, so the price
-          // is unchanged — forwarded so this prediction stays the handler's
-          // mirror if a later channel ever does move one.
-          ...(Array.isArray(b.describedReferences)
-            ? { describedReferences: b.describedReferences as DescribedReference[] }
-            : {}),
-          ...(Array.isArray(b.referenceVideoCaptions)
-            ? { referenceVideoCaptions: b.referenceVideoCaptions as string[] }
-            : {}),
-          ...(Array.isArray(b.referenceAudioCaptions)
-            ? { referenceAudioCaptions: b.referenceAudioCaptions as string[] }
-            : {}),
-        })
         const refImageCount = minimaxH3BillableRefImageCount({
-          referenceImageUrls: assembled.referenceImageUrls,
+          referenceImageUrls: referenceImagesAsSent(b, framesVideoReferences(b), frameSeatImageCap(b.provider as string, b.imageUrl !== undefined, b.endFrameUrl !== undefined)),
           firstFrameUrl: b.imageUrl,
           lastFrameUrl: b.endFrameUrl,
           referenceVideoUrls: refVideos,
@@ -1304,12 +1439,7 @@ export const generateVideoPricing: RoutePricing = {
       // The seeded composite prices every run the dynamic branches above
       // did not; the add-ons stack on either base.
       const baseCost = dynamicBase ?? (await getModelCreditBaseCost(modelId)).creditCost
-      // Normalize legacy autoLoopTrim into loopTrim for addon math.
-      const rawLoopTrim = b.loopTrim as { enabled?: boolean; framesToTest?: number } | undefined
-      const legacyAuto = b.autoLoopTrim as boolean | undefined
-      const loopTrim = rawLoopTrim ?? (legacyAuto !== undefined
-        ? (legacyAuto ? { enabled: true, framesToTest: 8 } : { enabled: false })
-        : undefined)
+      const loopTrim = loopTrimOf(b as { loopTrim?: { enabled?: boolean; framesToTest?: number }; autoLoopTrim?: boolean })
       // Sized on the seconds the model renders (Auto: its ceiling, unset:
       // its own default) — the worker's settlement and the reconcile read
       // the same helper, so what is held here is what is refunded.
@@ -1320,6 +1450,7 @@ export const generateVideoPricing: RoutePricing = {
         videoRequestRunReferences(b, bSel.provider, "image-to-video"),
       )
       const audioAddon = await voicedAudioAddonCredits(b)
+      req.voicedAudioAddonHeld = audioAddon
       if (dynamicBase === undefined && autoDurationRunSettles(bSel.provider) && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
         noteAutoDurationSettles(req)
       }
@@ -1443,7 +1574,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // A flat request whose prompt carries an editor token goes through the same
     // assembly (empty channels), so `{video:1}` binds exactly as on
     // /v1/text-to-video's flat path; with no token the body is untouched.
-    const framesReferences = hasVideoReferenceChannels(parsed.data) || REFERENCE_TOKEN_PROBE.test(rawPrompt ?? "")
+    const framesReferences = framesVideoReferences({ ...parsed.data, prompt: rawPrompt })
     const frameWithReferences = (body: string | undefined): string | undefined =>
       framesReferences
         ? assembleVideoConnectedReferences({
@@ -1503,12 +1634,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     const referenceVideoUrls = parsed.data.referenceVideoUrls
     const referenceAudioUrls = parsed.data.referenceAudioUrls
 
-    // Legacy autoLoopTrim → loopTrim normalization. Drop in a future release.
-    const loopTrim = rawLoopTrim ?? (autoLoopTrim !== undefined
-      ? (autoLoopTrim
-        ? { enabled: true, framesToTest: 8, quality: "precise" as const }
-        : { enabled: false })
-      : undefined)
+    const loopTrim = loopTrimOf({ loopTrim: rawLoopTrim, autoLoopTrim })
     const userId = req.userId
 
     if (!userId) {
@@ -1883,8 +2009,9 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // composite (+ audio add-on) is exactly the run sent down this lane.
     // Credit addon the worker commits on top of the video provider cost (mirrors
     // loop-trim's extraNonProviderCredits). Computed here so the route owns all
-    // billing math — the SAME amount the guard reserved, from the same function
-    // — and the worker forwards it verbatim to finalize.
+    // billing math — from the function the guard priced it with, on the request
+    // as it is sent — and the worker forwards it verbatim to finalize. What the
+    // guard held for it rides beside it (see `voicedAudioAddonAmount`).
     const voicedAudioAddon = isVoiced
       ? await voicedAudioAddonAmount(provider, parsed.data as Record<string, unknown>)
       : 0
@@ -1937,7 +2064,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       // `dialogueProvider`: the model the multi-speaker track renders on —
       // chosen HERE (the reservation above named its row) and passed through,
       // so the worker never re-derives what it was billed for.
-      ...(isVoiced ? { characterVoices, dialogue, voicedAudioAddon, dialogueProvider: voicedDialogueProvider(characterVoices) } : {}),
+      ...(isVoiced ? { characterVoices, dialogue, voicedAudioAddon, voicedAudioAddonHeld: req.voicedAudioAddonHeld, dialogueProvider: voicedDialogueProvider(characterVoices) } : {}),
       usageLogId,
     }))
     if (reply.sent) return
@@ -1962,11 +2089,15 @@ export async function generateVideoRoutes(app: FastifyInstance) {
         ...(deferSettlement ? { settlementDeferred: true as const } : {}),
       }
     }
+    // What a voiced run left out of its request (voicedRunPreHandler) is said beside them.
+    const warnings = [...(req.voicedRunWarnings ?? []), ...adjustmentWarnings]
     // `settlementDeferred`: told to the plugin child that asked, so a deferral
     // that was not honoured is never silent (absent on every other answer).
-    const deferredField = deferSettlement ? { settlementDeferred: true as const } : {}
-    return structuredAdjustments.length > 0
-      ? { jobId: job.id, warnings: adjustmentWarnings, adjustments: structuredAdjustments, ...deferredField }
-      : { jobId: job.id, ...deferredField }
+    return {
+      jobId: job.id,
+      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(structuredAdjustments.length > 0 ? { adjustments: structuredAdjustments } : {}),
+      ...(deferSettlement ? { settlementDeferred: true as const } : {}),
+    }
   })
 }

@@ -14,6 +14,7 @@ import {
 /** The rows as seeded (STATIC_CREDIT_COSTS / migration 671), base credits. */
 const ROWS: Readonly<Record<string, number>> = {
   "wan-videoedit": 320,
+  "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
@@ -36,7 +37,7 @@ describe("Video to Video priced by the clip's length", () => {
       expect(isClipPricedV2vProvider(other)).toBe(false)
       expect(videoToVideoClipRateOf(other, "720p")).toBeUndefined()
     }
-    expect(V2V_CLIP_RATE_IDS).toEqual(["happyhorse-edit:720p:per-4s", "happyhorse-edit:1080p:per-4s", "wan-videoedit:1080p:per-4s"])
+    expect(V2V_CLIP_RATE_IDS).toEqual(["happyhorse-edit:720p:per-4s", "happyhorse-edit:1080p:per-4s", "wan-videoedit:720p:per-4s", "wan-videoedit:1080p:per-4s"])
   })
 
   describe("HappyHorse Edit", () => {
@@ -120,9 +121,20 @@ describe("Video to Video priced by the clip's length", () => {
       expect(videoToVideoClipPrice("wan-videoedit", "1080p", 10, (id) => (id === "wan-videoedit" ? 320 : undefined))).toEqual({ creditId: "wan-videoedit" })
     })
 
-    it("720p is charged at the 1080p rate for now", () => {
-      expect(videoToVideoClipRateOf("wan-videoedit", "720p")?.rateId).toBe("wan-videoedit:1080p:per-4s")
-      expect(base(priceOf("wan-videoedit", "720p", 10))).toBe(600)
+    it("720p is charged at its own rate, never below the flat row", () => {
+      expect(videoToVideoClipRateOf("wan-videoedit", "720p")?.rateId).toBe("wan-videoedit:720p:per-4s")
+      for (let tenths = 20; tenths <= 100; tenths++) {
+        const seconds = videoToVideoBilledSeconds("wan-videoedit", tenths / 10)
+        expect(base(priceOf("wan-videoedit", "720p", tenths / 10))).toBe(Math.max(320, 40 * seconds))
+      }
+      expect(wanVideoEditRateFromSeconds("720p", rowOf)).toBe(9)
+    })
+
+    it("any size but 720p, or none, is charged at the 1080p rate: the size the run sends", () => {
+      for (const resolution of [undefined, "", "1080p", "1080P", "4k"]) {
+        expect(videoToVideoClipRateOf("wan-videoedit", resolution)?.rateId).toBe("wan-videoedit:1080p:per-4s")
+      }
+      expect(videoToVideoClipRateOf("wan-videoedit", "720P")?.rateId).toBe("wan-videoedit:720p:per-4s")
     })
 
     it("refuses a clip shorter than 2 s or past 10 s by more than 0.05 s (a clip within it is billed at 10 s)", () => {

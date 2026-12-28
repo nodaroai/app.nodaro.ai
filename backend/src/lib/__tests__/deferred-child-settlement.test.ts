@@ -130,6 +130,13 @@ describe("settle", () => {
     expect(money.commitJobCredits).not.toHaveBeenCalled()
   })
 
+  it("an undelivered voice comes off by the same rule, named apart from the loop trim", async () => {
+    seed({ commit: { loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 8 } })
+    await resolveDeferredChild(CHILD, "settled", { by: "plugin" })
+    expect(money.refundLoopTrimAddon).toHaveBeenCalledWith(CHILD, LOG, 0, 8)
+    expect(money.commitJobCredits).not.toHaveBeenCalled()
+  })
+
   it("is idempotent: a second settle answers settled and moves no money", async () => {
     seed()
     await resolveDeferredChild(CHILD, "settled", { by: "plugin" })
@@ -302,7 +309,11 @@ describe("what a held child shows it will cost (display only; the settle overwri
     ["a metered USD cost collected over the hold: its actual, above the hold", { metered: true, collectOverHold: true }, 0.5, 50],
     ["a measured charge: marked up, never above the reservation", { meteredBaseCredits: 20 }, null, 30],
     ["a measured charge above the reservation: the reservation", { meteredBaseCredits: 100 }, null, 40],
-    ["an undelivered loop-trim add-on: the reservation less it", { loopTrimAddonRefundCredits: 6 }, null, 34],
+    // At the mocked 1.5x a hold of 40 is 26 base (39); without the 6 it is 20, held at 30.
+    ["an undelivered loop-trim add-on: the reservation less what it added", { loopTrimAddonRefundCredits: 6 }, null, 30],
+    ["an undelivered voice: the same", { voicedAudioAddonRefundCredits: 6 }, null, 30],
+    ["both undelivered: both come off", { loopTrimAddonRefundCredits: 4, voicedAudioAddonRefundCredits: 2 }, null, 30],
+    ["an undelivered voice beside a measured charge: the measured charge, once", { meteredBaseCredits: 20, voicedAudioAddonRefundCredits: 6 }, null, 30],
   ] as const)("%s", async (_label, commit, cost, expected) => {
     seed()
     expect(await plannedCommitCredits(LOG, commit, cost, null)).toBe(expected)

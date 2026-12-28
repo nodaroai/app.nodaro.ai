@@ -1,7 +1,7 @@
 /**
  * A new Generate Video node starts at the API's default duration. It started at
  * 5 s while the API defaults to DEFAULT_VIDEO_DURATION_SEC (4 s), and on
- * Seedance 2 Fast (the node's default model) 5 s bills the 8 s tier — a new
+ * Seedance 2 Fast (the node's default model) 5 s billed as 8 s then — a new
  * node's first run cost about twice the API default. The value is a literal in
  * NODE_DEFINITIONS (gen-skills reads the file as text), so this pins it.
  */

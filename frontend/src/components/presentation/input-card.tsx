@@ -1,4 +1,5 @@
 import { memo, useMemo, lazy, Suspense } from "react"
+import { appListItemLimit } from "@nodaro/render-rules"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { WorkflowNode, PresentationDisplay, InputMode } from "@/types/nodes"
 import { getNodeLabel } from "@/lib/presentation-utils"
@@ -48,9 +49,6 @@ const VoiceCloneInputCard = lazy(() =>
   import("./input-cards/voice-clone-input-card").then((m) => ({ default: m.VoiceCloneInputCard })),
 )
 
-/** System-wide ceiling for fan-out items. Will be fetched from app_settings in future. */
-export const DEFAULT_SYSTEM_MAX_FANOUT = 20
-
 export type { InputMode }
 
 export interface InputCardProps {
@@ -98,7 +96,7 @@ function InputCardInner({
   const label = localizeNode(getNodeLabel(node))
   const t = useT()
   const data = node.data as Record<string, unknown>
-  const effectiveMaxItems = Math.min((data.maxItems as number) ?? 10, DEFAULT_SYSTEM_MAX_FANOUT)
+  const effectiveMaxItems = appListItemLimit(data)
   const cardMeta = useWorkflowStore((s) => s.presentationSettings.cardMeta?.[node.id])
 
   const promptContext = useMemo(

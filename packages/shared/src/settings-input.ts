@@ -16,7 +16,7 @@ import { IMAGE_MODEL_ROLE_DEFAULTS } from "./image-model-roles.js"
 
 import { MODEL_CATALOG, fitAspectRatioToModel } from "./model-catalog.js"
 import { DEFAULT_VIDEO_PROVIDER, GVP_DEFAULT_PROVIDER, GVP_SUPPORTED_PROVIDERS, IMAGE_GEN_PROVIDERS, VIDEO_GEN_PROVIDERS, canonicalVideoProvider } from "./model-constants.js"
-import { getParameterValue } from "./parameter-node-value.js"
+import { PARAMETER_NODE_TYPES, getParameterValue } from "./parameter-node-value.js"
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 
 /** The handle id of the Settings input. */
@@ -350,10 +350,43 @@ interface SettingsEdgeLike {
 }
 
 /**
+ * `data` with each setting `consumerId`'s run takes from another node, in the
+ * order the run engines read them (`resolveFieldMappings`): a wire into the
+ * field's own handle (`field-duration`), else the Settings input, else the
+ * field's mapping (`fieldMappings`). Only a node whose value the graph holds (a
+ * parameter node: Duration, Provider, a Text) is read; any other source has its
+ * value once it has run, and a source that is gone leaves the saved one.
+ */
+function withSettingsFromOtherNodes(
+  consumerId: string,
+  consumerType: string,
+  data: Readonly<Record<string, unknown>>,
+  nodes: ReadonlyArray<SettingsGraphNode>,
+  edges: ReadonlyArray<SettingsEdge>,
+): Record<string, unknown> {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const mappings = (data.fieldMappings ?? {}) as Record<string, { readonly sourceNodeId?: unknown } | undefined>
+  const next: Record<string, unknown> = { ...data }
+  for (const field of settingsInputFields(consumerType)) {
+    const sourceId = edges.find((e) => e.target === consumerId && e.targetHandle === `field-${field}`)?.source
+      ?? settingsSourceForField(consumerId, consumerType, field, edges, (id) => byId.get(id)?.type)
+      ?? mappings[field]?.sourceNodeId
+    const source = typeof sourceId === "string" ? byId.get(sourceId) : undefined
+    if (!source || !PARAMETER_NODE_TYPES.has(source.type ?? "")) continue
+    const value = getParameterValue((source.data ?? {}) as Record<string, unknown>, source.type ?? "")
+    if (value != null) next[field] = value
+  }
+  return next
+}
+
+/**
  * `node` as it runs, for the readers that plan or price a run before any
  * resolver: the workflow estimates, the Run price, and the fan-out plan (a
- * wired Provider turns a several-model image run into one). A node with no
- * Settings input — or a caller without the graph — gets `node` back as is.
+ * wired Provider turns a several-model image run into one). Its length, model
+ * and ratio are the ones other nodes give it — wired into Settings or into the
+ * field, or mapped onto it — and a wired setting is fitted to the model as the
+ * run fits it (`applySettingsInput`). A node with no Settings input — or a
+ * caller without the graph — gets `node` back as is.
  */
 export function withWiredSettings<T extends SettingsNodeLike>(
   node: T,
@@ -364,6 +397,7 @@ export function withWiredSettings<T extends SettingsNodeLike>(
   if (!nodes || !edges || !node.id || !SETTINGS_CONSUMERS[type]) return node
   const graphNodes = nodes.flatMap((n) => (n.id ? [{ id: n.id, type: n.type, data: n.data }] : []))
   const graphEdges = edges.map((e) => ({ source: e.source ?? "", target: e.target, targetHandle: e.targetHandle }))
-  const { data } = resolveWiredSettings(node.id, type, (node.data ?? {}) as Record<string, unknown>, graphNodes, graphEdges)
+  const given = withSettingsFromOtherNodes(node.id, type, (node.data ?? {}) as Record<string, unknown>, graphNodes, graphEdges)
+  const { data } = applySettingsInput(type, node.id, given, graphEdges, (id) => graphNodes.find((n) => n.id === id)?.type)
   return { ...node, data }
 }

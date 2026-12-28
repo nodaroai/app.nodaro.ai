@@ -179,10 +179,10 @@ const NOT_A_FIGURE: Readonly<Record<string, readonly string[]>> = {
   "get_node_skill clip-pack": ["2.75 points** (credit"],
   "get_node_skill episode-trailer": ["2.75 points** (credit"],
   "get_node_skill tighten-episode": ["2.75 points** (credit"],
-  // "kling-3.0 enabling audio raises the credit cost": a model version; "nearly 2× the credits": a ratio of two tiers.
-  "get_node_skill generate-video": ["3.0 enabling audio raises the credit", "2× the credits"],
-  "get_node_skill image-to-video": ["3.0 enabling audio raises the credit", "2× the credits"],
-  "get_node_skill text-to-video": ["3.0 enabling audio raises the credit", "2× the credits"],
+  // "kling-3-omni enabling audio raises the credit cost": a model's name; "nearly 2× the credits": a ratio of two tiers.
+  "get_node_skill generate-video": ["3-omni enabling audio raises the credit", "2× the credits"],
+  "get_node_skill image-to-video": ["3-omni enabling audio raises the credit", "2× the credits"],
+  "get_node_skill text-to-video": ["3-omni enabling audio raises the credit", "2× the credits"],
   // "GET /v1/credits/model-cost": a path.
   "get_node_skill speaker-view": ["1/credits"],
 }
@@ -232,9 +232,9 @@ describe("a deployment in its own terms: no served document states a raw credit 
   it("a recipe's figures, annotated and written as approximate, in the unit; approximate stays approximate", async () => {
     setProfile({ ...UNIT })
     const recipe = textOf(await callTool(await documentServer(), "get_recipe", { recipe: "video-explainer" }))
-    expect(recipe).toContain("~123.75 points per 10s block ≈ 742.5 points/min of video")
+    expect(recipe).toContain("~63.25 points per 10s block ≈ 379.5 points/min of video")
     expect(recipe).toContain("a fixed ~42.5 points total via `create_explainer` (~50 points when")
-    expect(recipe).toContain("Cost anchor: **123.75 points/block**")
+    expect(recipe).toContain("Cost anchor: **63.25 points/block**")
     expect(recipe).toContain("6 blocks → 11 points, 24 blocks → 19.25 points, 60 blocks →\n35.75 points.")
   })
 

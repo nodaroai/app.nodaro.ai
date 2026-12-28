@@ -2,8 +2,9 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
 import { getAppSettings } from "../../lib/app-settings.js"
+import { generateVideoProPricingArgs } from "../../lib/generate-video-pro-run.js"
 import { formatZodError } from "../../lib/zod-error.js"
-import { computeGenerateVideoProPricing } from "../billing/generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../billing/video-pro-run-pricing.js"
 import { routedGenerateVideoProPricing } from "../billing/video-route-planned.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
@@ -21,6 +22,7 @@ const estimateBody=z.object({
   contextTailSec:z.number().min(2).max(15).optional(),planOnly:z.boolean().optional(),
   // The run's audio: priced where the model's price follows it (PixVerse V6 Max).
   generateAudio:z.boolean().optional(), hasOpeningVideo:z.boolean().optional(),
+  workflowRun:z.boolean().optional().describe("true: the price of the node inside a workflow's run (Execute, a published app, the API). Left out: of the node run on its own."),
 })
 
 /** Read-only estimate through the same pricing and markup as reservation. */
@@ -39,7 +41,7 @@ export function registerVideoProEstimate(app:FastifyInstance):void {
     if(!parsed.success) return reply.code(400).send(formatZodError(parsed.error))
     const p=parsed.data
     try {
-      const price=await computeGenerateVideoProPricing({provider:p.provider,resolution:p.resolution,durationSec:p.duration,
+      const price=await computeGenerateVideoProPricing(p.workflowRun?generateVideoProPricingArgs(p):{provider:p.provider,resolution:p.resolution,durationSec:p.duration,
         aspectRatio:!p.aspectRatio||p.aspectRatio==="adaptive"?"16:9":p.aspectRatio,
         segmentMode:p.segmentMode,preferredSegmentSec:p.preferredSegmentSec,segmentDurations:p.segmentDurations,sourceSegmentDurations:p.sourceSegmentDurations,
         renderMethod:p.renderMethod,tailSec:p.contextTailSec,anchorsSeeded:p.anchorMode==="none"?true:undefined,

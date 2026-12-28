@@ -2227,19 +2227,29 @@ export async function withProgressRamp<T>(
 }
 
 /**
- * Partial-success refund: the i2v generation succeeded but the smart-loop-cut
- * post-process failed. Keep the un-trimmed clip as the result, refund only
- * the loop-trim addon credits (commit actual = reserved - addon).
+ * Partial-success refund: the clip was generated, but an add-on its hold was
+ * sized for was not delivered. The clip stays the result and is charged
+ * without that add-on: the loop trim (the smart-loop-cut failed, or a
+ * recovered clip never had one), and the voice of a voiced run (no voice to
+ * speak in, or a voice step that failed).
  *
- * Wraps CreditsService.commitCredits with the partial actual amount and
- * stamps usage_logs.metadata.loop_trim_refunded for traceability.
+ * Both amounts are BASE credits, as they were priced. The hold was marked up
+ * once over the whole base, so what comes off is what they added to the HOLD
+ * (`heldWithoutAddon`), never more than the hold.
+ *
+ * Wraps CreditsService.commitCredits with the partial actual amount: ONE commit
+ * for both. Each is stamped on usage_logs.metadata under a name of its own, for
+ * traceability: `loop_trim_refunded`, `voiced_audio_refunded`.
  */
 export async function refundLoopTrimAddon(
   jobId: string,
   usageLogId: string | null | undefined,
-  addonCredits: number,
+  loopTrimAddonCredits: number,
+  voicedAudioAddonCredits = 0,
 ): Promise<void> {
-  if (!hasCredits() || !usageLogId || addonCredits <= 0) return
+  const loopTrim = Math.max(0, loopTrimAddonCredits)
+  const voice = Math.max(0, voicedAudioAddonCredits)
+  if (!hasCredits() || !usageLogId || loopTrim + voice <= 0) return
 
   try {
     const { data: usageLog, error } = await supabase
@@ -2253,7 +2263,7 @@ export async function refundLoopTrimAddon(
       return
     }
     // A routed job is charged by the one routed settlement: its ledger records
-    // the add-ons it delivered (none for a trim that failed).
+    // the add-ons it delivered (none for one that failed).
     const action = typeof usageLog.action === "string" ? usageLog.action : null
     if (routedSettleCandidate(action)) {
       const { settleRoutedJob } = await import("../ee/billing/video-route-settlement.js")
@@ -2263,7 +2273,8 @@ export async function refundLoopTrimAddon(
     }
 
     const reserved = (usageLog.credits_used as number | null) ?? 0
-    const actual = Math.max(0, reserved - addonCredits)
+    const { heldWithoutAddon } = await import("../ee/billing/charged-base.js")
+    const actual = heldWithoutAddon(reserved, loopTrim + voice, await getAppSettings(), action ?? "")
 
     const { CreditsService } = await import("../ee/services/credits.js")
     await CreditsService.commitCredits(usageLogId, actual)
@@ -2271,12 +2282,19 @@ export async function refundLoopTrimAddon(
     const existingMeta = (usageLog.metadata as Record<string, unknown> | null) ?? {}
     await supabase
       .from("usage_logs")
-      .update({ metadata: { ...existingMeta, loop_trim_refunded: true } })
+      .update({
+        metadata: {
+          ...existingMeta,
+          ...(loopTrim > 0 && { loop_trim_refunded: true }),
+          ...(voice > 0 && { voiced_audio_refunded: true }),
+        },
+      })
       .eq("id", usageLogId)
 
     await supabase.from("jobs").update({ credits_actual: actual }).eq("id", jobId)
 
-    console.log(`[worker] loop-trim addon refunded for job ${jobId} (reserved=${reserved}, actual=${actual})`)
+    const undelivered = [...(loopTrim > 0 ? ["loop-trim"] : []), ...(voice > 0 ? ["voiced-audio"] : [])].join(" + ")
+    console.log(`[worker] ${undelivered} addon refunded for job ${jobId} (reserved=${reserved}, actual=${actual})`)
     // A job the route ran at the platform's price: the route hears what was charged.
     if (routedSettleCandidate(action)) {
       await (await import("../ee/billing/video-route-platform.js")).reportPlatformSettled({ jobId, usageLogId })

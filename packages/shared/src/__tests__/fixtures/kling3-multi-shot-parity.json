@@ -1,0 +1,97 @@
+{
+  "$comment": "What a Kling 3.0 node's run renders and is priced at, by its settings (`kling3Clip`, @nodaro/shared). Read by the rule's own test (packages/shared), by the server's (backend routes/__tests__/kling3-multi-shot.test.ts: the estimate, a workflow run, both video routes and the request the runner sends) and by the editor's (frontend config-panels/__tests__/kling3-multi-shot.test.tsx: the price id, the settings panel and the director window). `savedOnly`: a request never carries these settings (its shots are a list, their lengths whole numbers), a saved workflow can. `refused`: shots that cannot make a clip, and why.",
+  "cases": [
+    {
+      "name": "one shot, shorter than the node's own length",
+      "settings": { "duration": 15, "multiShot": true, "shots": [{ "prompt": "a door", "duration": 3 }] },
+      "seconds": 3, "sound": true, "mode": "pro", "creditId": "kling-3.0:3s:1080p:audio"
+    },
+    {
+      "name": "five shots, longer than the node's own length",
+      "settings": {
+        "duration": 4, "multiShot": true,
+        "shots": [{ "prompt": "a", "duration": 3 }, { "prompt": "b", "duration": 3 }, { "prompt": "c", "duration": 3 }, { "prompt": "d", "duration": 3 }, { "prompt": "e", "duration": 3 }]
+      },
+      "seconds": 15, "sound": true, "mode": "pro", "creditId": "kling-3.0:15s:1080p:audio"
+    },
+    {
+      "name": "the sound turned off: a multi-shot clip always has it",
+      "settings": { "duration": 5, "sound": false, "multiShot": true, "shots": [{ "prompt": "a", "duration": 3 }, { "prompt": "b", "duration": 3 }] },
+      "seconds": 6, "sound": true, "mode": "pro", "creditId": "kling-3.0:6s:1080p:audio"
+    },
+    {
+      "name": "4K",
+      "settings": { "duration": 5, "mode": "4K", "multiShot": true, "shots": [{ "prompt": "a", "duration": 12 }, { "prompt": "b", "duration": 3 }] },
+      "seconds": 15, "sound": true, "mode": "4K", "creditId": "kling-3.0:15s:4k:audio"
+    },
+    {
+      "name": "720p, the shortest clip",
+      "settings": { "duration": 10, "mode": "std", "sound": false, "multiShot": true, "shots": [{ "prompt": "a", "duration": 1 }, { "prompt": "b", "duration": 2 }] },
+      "seconds": 3, "sound": true, "mode": "std", "creditId": "kling-3.0:3s:720p:audio"
+    },
+    {
+      "name": "the size from the resolution alone",
+      "settings": { "duration": 5, "resolution": "720P", "multiShot": true, "shots": [{ "prompt": "a", "duration": 8 }] },
+      "seconds": 8, "sound": true, "mode": "std", "creditId": "kling-3.0:8s:720p:audio"
+    },
+    {
+      "name": "saved with the older names of the size and the sound",
+      "settings": { "duration": 10, "kling3Mode": "std", "kling3Sound": false, "multiShot": true, "shots": [{ "prompt": "a", "duration": 4 }, { "prompt": "b", "duration": 5 }] },
+      "seconds": 9, "sound": true, "mode": "std", "creditId": "kling-3.0:9s:720p:audio"
+    },
+    {
+      "name": "multi-shot on with no shots: the node's own length, with sound",
+      "settings": { "duration": 7, "sound": false, "multiShot": true, "shots": [] },
+      "seconds": 7, "sound": true, "mode": "pro", "creditId": "kling-3.0:7s:1080p:audio"
+    },
+    {
+      "name": "multi-shot on, no shots, no length",
+      "settings": { "multiShot": true },
+      "seconds": 5, "sound": true, "mode": "pro", "creditId": "kling-3.0:5s:1080p:audio"
+    },
+    {
+      "name": "multi-shot off: shots it still carries change nothing",
+      "settings": { "duration": 5, "sound": false, "multiShot": false, "shots": [{ "prompt": "a", "duration": 12 }] },
+      "seconds": 5, "sound": false, "mode": "pro", "creditId": "kling-3.0:5s:1080p"
+    },
+    {
+      "name": "no multi-shot: the node's own length, with sound unless it is turned off",
+      "settings": { "duration": 10 },
+      "seconds": 10, "sound": true, "mode": "pro", "creditId": "kling-3.0:10s:1080p:audio"
+    },
+    {
+      "name": "lengths saved as text",
+      "savedOnly": true,
+      "settings": { "duration": "4", "multiShot": true, "shots": [{ "prompt": "a", "duration": "3" }, { "prompt": "b", "duration": "4" }] },
+      "seconds": 7, "sound": true, "mode": "pro", "creditId": "kling-3.0:7s:1080p:audio"
+    },
+    {
+      "name": "multi-shot off: shots that are not a list change nothing",
+      "savedOnly": true,
+      "settings": { "duration": 5, "sound": false, "multiShot": false, "shots": "[{\"prompt\":\"a\",\"duration\":12}]" },
+      "seconds": 5, "sound": false, "mode": "pro", "creditId": "kling-3.0:5s:1080p"
+    }
+  ],
+  "refused": [
+    {
+      "name": "a total of 1 second",
+      "settings": { "duration": 5, "multiShot": true, "shots": [{ "prompt": "a", "duration": 1 }] },
+      "problem": "The shots add up to 1 second. A Kling 3.0 video is 3 to 15 seconds long in total, so change the shots' lengths."
+    },
+    {
+      "name": "a total of 18 seconds",
+      "settings": { "duration": 5, "multiShot": true, "shots": [{ "prompt": "a", "duration": 12 }, { "prompt": "b", "duration": 6 }] },
+      "problem": "The shots add up to 18 seconds. A Kling 3.0 video is 3 to 15 seconds long in total, so change the shots' lengths."
+    },
+    {
+      "name": "a shot without a length",
+      "settings": { "duration": 5, "multiShot": true, "shots": [{ "prompt": "a", "duration": 5 }, { "prompt": "b" }] },
+      "problem": "Shot 2 has no length. Give every shot a length in seconds."
+    },
+    {
+      "name": "shots that are not a list",
+      "settings": { "duration": 5, "multiShot": true, "shots": "[{\"prompt\":\"a\",\"duration\":5}]" },
+      "problem": "The shots could not be read. They must be a list, each shot with a prompt and a length in seconds."
+    }
+  ]
+}

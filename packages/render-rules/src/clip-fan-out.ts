@@ -29,6 +29,7 @@ import {
   EDIT_PLAN_MAX_CLIP_COUNT,
 } from "@nodaro/shared/edl"
 import type { EditPlanOutputReader, EstimateGraphNode } from "./apply-edl-estimate"
+import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
 import { selectedItemCount } from "./selected-count"
 import { bypassTeleports } from "./teleport-bypass"
 
@@ -91,10 +92,15 @@ export function editPlanClipFanOut(
   return kept > 0 ? kept : 1
 }
 
+const fansOutByHandle = ({ type }: EstimateGraphNode): boolean => Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, type ?? "")
+
+/** The nodes of a graph that may start a clips fan-out. */
+const clipSourcesOf = oncePerGraph((nodes: readonly EstimateGraphNode[]) => nodes.filter((n) => n.type === "edit-plan" || fansOutByHandle(n)))
+
 /** A per-handle fan-out node (Camera Switch) that is NOT re-running renders the
  *  batch it holds: one downstream run per item of its last batch. 0 otherwise. */
 export function heldBatchFanOut(node: EstimateGraphNode, rerunIds: ReadonlySet<string>): number {
-  if (!Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, node.type ?? "") || rerunIds.has(node.id)) return 0
+  if (!fansOutByHandle(node) || rerunIds.has(node.id)) return 0
   const batch = dataOf(node).__listResults
   return Array.isArray(batch) && batch.length > 1 ? batch.length : 0
 }
@@ -111,13 +117,17 @@ export function inheritedClipFanOut(
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
-  visited: Set<string> = new Set(),
 ): number {
-  if (visited.has(source.id) || FAN_OUT_EACH_TYPES.has(source.type ?? "")) return 1
-  visited.add(source.id)
-  for (const edge of edges) {
-    if (edge.target !== source.id) continue
-    const upstream = nodes.find((n) => n.id === edge.source)
+  const hasClips = clipSourcesOf(nodes).some((n) => n.type === "edit-plan" || heldBatchFanOut(n, rerunIds) > 1)
+  if (!hasClips || FAN_OUT_EACH_TYPES.has(source.type ?? "")) return 1
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  // The last wire first: `open` gives them back in the order they were drawn.
+  const lastFirst = (id: string) => [...into(id)].reverse()
+  const visited = new Set([source.id])
+  // A chain of thousands is no call inside a call.
+  const open = lastFirst(source.id)
+  for (let edge = open.pop(); edge; edge = open.pop()) {
+    const upstream = nodeOf(edge.source)
     if (!upstream) continue
     const explicit = edgeDataOf(edge)?.outputMode as string | undefined
     if (upstream.type === "edit-plan") {
@@ -132,8 +142,9 @@ export function inheritedClipFanOut(
     if (!listResultsServeHandle(upstream.type, edge.sourceHandle)) continue
     const held = heldBatchFanOut(upstream, rerunIds)
     if (held > 1) return held
-    const n = inheritedClipFanOut(upstream, nodes, edges, rerunIds, planOutputOf, visited)
-    if (n !== 1) return n
+    if (visited.has(upstream.id) || FAN_OUT_EACH_TYPES.has(upstream.type ?? "")) continue
+    visited.add(upstream.id)
+    for (const next of lastFirst(upstream.id)) open.push(next)
   }
   return 1
 }
@@ -155,7 +166,7 @@ export function clipWireCarriesNothing(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
 ): boolean {
-  const source = nodes.find((n) => n.id === edge.source)
+  const source = nodesOf(nodes)(edge.source)
   if (!source || edgeMode(edge, source) !== "each") return false
   if (source.type === "edit-plan") {
     return editPlanClipFanOut(dataOf(source), rerunIds.has(source.id), edgeDataOf(edge) as SelectorFields | undefined, planOutputOf) === 0
@@ -180,10 +191,10 @@ export function clipFanOut(
 ): number {
   // Through a Teleport pair, as the run reads it (@nodaro/render-rules teleport-bypass.ts).
   const edges = bypassTeleports(nodes, rawEdges)
-  const incoming = edges.filter((e) => e.target === node.id)
+  const incoming = wiresInto(edges)(node.id)
   if (incoming.some((e) => clipWireCarriesNothing(e, nodes, edges, rerunIds, planOutputOf))) return 0
   for (const edge of incoming) {
-    const source = nodes.find((n) => n.id === edge.source)
+    const source = nodesOf(nodes)(edge.source)
     if (!source || edgeMode(edge, source) !== "each") continue
     if (source.type === "edit-plan") {
       const n = editPlanClipFanOut(dataOf(source), rerunIds.has(source.id), edgeDataOf(edge) as SelectorFields | undefined, planOutputOf)

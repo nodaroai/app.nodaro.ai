@@ -204,15 +204,23 @@ for (const route of ROUTES) {
       expect(persisted().draft).toBeUndefined()
     })
 
-    it("leaves resolution unset for a provider whose priced fallback is only a hedge", async () => {
-      // seedance-2 pins 720p KIE-side but has no PRICING_DEFAULT_RESOLUTION row,
-      // so the identifier prices 480p. Filling 480p would DOWNGRADE the render
-      // to match a price we already know is wrong; that is an identifier bug to
-      // fix by seeding the row, not something the wire should paper over.
+    it.each(["seedance-2", "seedance-2-fast", "seedance-2-mini"])("%s with no resolution is reserved, recorded and sent at the 720p it renders", async (provider) => {
       const res = await app.inject({
         method: "POST",
         url: route.url,
-        payload: { prompt: "a cat", userId: USER, provider: "seedance-2", duration: 8, ...route.extra },
+        payload: { prompt: "a cat", userId: USER, provider, duration: 8, ...route.extra },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(reservedIdentifier()).toBe(`${provider}:8s:720p`)
+      expect(queued().resolution).toBe("720p")
+      expect(persisted().resolution).toBe("720p")
+    })
+
+    it("leaves resolution unset for a provider with no declared default", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: route.url,
+        payload: { prompt: "a cat", userId: USER, provider: "kling-turbo", duration: 5, ...route.extra },
       })
       expect(res.statusCode).toBe(200)
       expect(queued().resolution).toBeUndefined()

@@ -431,8 +431,13 @@ export interface HeldCommitReplay {
    *  must not be charged. The worker no longer settles that itself — doing so
    *  before the gate spoke left the usage log `committed`, which made every
    *  block/reject/expiry/cancel refund a silent no-op — so the held row carries
-   *  it for `approveHeldJob` to replay as (reserved − add-on). */
+   *  it for `approveHeldJob` to replay as the hold without the add-on. */
   readonly loopTrimAddonRefundCredits?: number
+  /** The voice add-on (BASE credits, like the loop trim's) of a voiced run whose
+   *  clip was delivered without its character voice: no voice to speak in, or a
+   *  voice step that failed. Comes off the commit by the same rule
+   *  (`addonRefundArgs`). Written only when there is one to take off. */
+  readonly voicedAudioAddonRefundCredits?: number
   /** The charge the caller measured for this job, in BASE (pre-markup)
    *  credits — a Seedance reference-video run priced from the clip it actually
    *  delivered. Present, it replaces the provider-cost / reserved-tier
@@ -449,7 +454,7 @@ export interface HeldCommitReplay {
 
 export const HELD_COMMIT_REPLAY_KEYS = [
   "metered", "extraNonProviderCredits", "meteredCost", "loopTrimAddonRefundCredits", "meteredBaseCredits",
-  "collectOverHold",
+  "collectOverHold", "voicedAudioAddonRefundCredits",
 ] as const
 
 /** `commitJobCredits`'s positional tail: the last two are present only for a hold that may be collected above (`collectOverHold`). */
@@ -486,6 +491,28 @@ export function heldCommitArgs(
   return commit.collectOverHold === true
     ? [cost, commit.extraNonProviderCredits, commit.metered, undefined, true]
     : [cost, commit.extraNonProviderCredits, commit.metered]
+}
+
+/** `refundLoopTrimAddon`'s tail: the loop trim's BASE credits, then the voice's, named only when there is one. */
+export type AddonRefundArgs = [loopTrimAddonCredits: number, voicedAudioAddonCredits?: number]
+
+/**
+ * The add-ons a settlement takes OFF the hold because they were not delivered,
+ * as `refundLoopTrimAddon(jobId, usageLogId, ...)`'s tail, or null when it
+ * commits through `heldCommitArgs` instead. The ONE rule the finalize settle,
+ * the review APPROVE replay and a held child's shown price read, so they cannot
+ * drift. Null when nothing is undelivered, and:
+ *  - beside a measured charge (`meteredBaseCredits`): it already prices what was
+ *    delivered, so the add-on would come off twice;
+ *  - for an orchestrated job: its hold is the base price only, so the add-on
+ *    was never charged.
+ */
+export function addonRefundArgs(commit: HeldCommitReplay, workflowExecutionId: string | null | undefined): AddonRefundArgs | null {
+  if (commit.meteredBaseCredits != null || workflowExecutionId) return null
+  const loopTrim = commit.loopTrimAddonRefundCredits ?? 0
+  const voice = commit.voicedAudioAddonRefundCredits ?? 0
+  if (voice > 0) return [loopTrim, voice]
+  return loopTrim > 0 ? [loopTrim] : null
 }
 
 /** Split a stored `held_completion_fields` into the real `jobs` columns approve

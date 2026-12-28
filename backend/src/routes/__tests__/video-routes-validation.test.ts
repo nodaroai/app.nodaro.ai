@@ -34,10 +34,14 @@ vi.mock("@/lib/queue.js", () => ({
   redis: {},
 }))
 
+/** The price resolver each route handed its guard, in registration order. */
+const guardResolvers = vi.hoisted(() => [] as unknown[])
 vi.mock("@/middleware/credit-guard.js", () => ({
   // A route's `beforePricing` step (Lip Sync's audio measurement) runs, as the real guard runs it.
-  creditGuard: (_resolve: unknown, opts?: { beforePricing?: (req: unknown, reply: unknown) => Promise<unknown> }) =>
-    async (req: unknown, reply: unknown) => { await opts?.beforePricing?.(req, reply) },
+  creditGuard: (resolve: unknown, opts?: { beforePricing?: (req: unknown, reply: unknown) => Promise<unknown> }) => {
+    guardResolvers.push(resolve)
+    return async (req: unknown, reply: unknown) => { await opts?.beforePricing?.(req, reply) }
+  },
   reserveCreditsForJob: vi.fn().mockResolvedValue({ usageLogId: "u-1", creditsReserved: 1, watermark: false }),
 }))
 
@@ -611,6 +615,21 @@ describe("POST /v1/speech-to-video — Zod validation", () => {
   it("rejects numFrames 15 (below lower bound)", async () => {
     const res = await app.inject({ method: "POST", url: "/v1/speech-to-video", payload: { ...validBody, numFrames: 15 } })
     expect(res.statusCode).toBe(400)
+  })
+
+  it.each([
+    ["nothing set: 80 frames at 16 a second, 480p", {}, "speech-to-video:480p:5s"],
+    ["fewer frames are a shorter clip", { resolution: "720p", numFrames: 64 }, "speech-to-video:720p:4s"],
+    ["a slower frame rate is a longer clip", { resolution: "580p", fps: 8 }, "speech-to-video:580p:10s"],
+    ["frames under the fewest the model takes render as that many", { numFrames: 16 }, "speech-to-video:480p:3s"],
+  ])("checks the balance for, and holds, the clip it renders — %s", async (_name, levers, id) => {
+    const guardId = guardResolvers.at(-1) as (req: { body: unknown }) => unknown
+    vi.mocked(reserveCreditsForJob).mockClear()
+    const res = await app.inject({ method: "POST", url: "/v1/speech-to-video", payload: { ...validBody, ...levers } })
+    expect(res.statusCode).toBe(200)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls[0]![3]).toBe(id)
+    expect(guardId({ body: { ...validBody, ...levers } })).toBe(id)
+    expect(STATIC_CREDIT_COSTS[id]).toBeGreaterThan(0)
   })
 })
 

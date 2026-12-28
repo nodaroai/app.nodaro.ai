@@ -44,6 +44,7 @@ import {
 } from "@nodaro/render-rules"
 import { seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
 import { klingPreviewOffered, routeHiddenChoicesOf, seedanceDraftFinish4kMaxSec, seedanceDraftFinish4kWithheld } from "./surface-availability"
+import { videoSoundOn } from "./video-sound"
 
 /** The setting a node-data field writes (one table, shared with the server's app input lists). */
 export { ROUTE_CHOICE_FIELD_SETTINGS, routeSettingOfField } from "@nodaro/render-rules"
@@ -62,8 +63,8 @@ const hiddenOf = (model: string): RouteHiddenChoices | null => routeHiddenChoice
 /** The hidden values of `setting` a node's control leaves out: null where its run is not judged on it. */
 function hiddenForControl(node: RouteChoiceNode, setting: RouteChoiceSetting): RouteHiddenChoices | null {
   const hidden = nodeSettingHiddenChoices(node.nodeType, node.data, setting, hiddenOf)
-  const { provider, draft, generateAudio } = node.data
-  if (provider !== "kling-4-5-preview" || (draft !== true && generateAudio !== false)) return hidden
+  const { provider, draft } = node.data
+  if (provider !== "kling-4-5-preview" || (draft !== true && videoSoundOn(provider, node.data))) return hidden
   const blocked = setting === "duration" ? "3" : setting === "aspectRatio" ? "auto"
     : setting === "resolution" && draft !== true ? "480p" : undefined
   return blocked ? { ...hidden, [setting]: [...(hidden?.[setting] ?? []), blocked] } : hidden
@@ -83,15 +84,15 @@ export function routeChoiceWiringOf(
 }
 
 /**
- * The props a sound switch takes for `node` (its `generateAudio` is the value
- * shown): disabled (with why) when the value it would switch to is not offered
- * right now; the reason alone when the node holds a value that is not. Nothing
- * where both are offered, or where the node's run is not judged on its sound.
- * Never moves the value.
+ * The props a sound switch takes for `node` (it shows the sound its run has,
+ * `videoSoundOn`): disabled (with why) when the value it would switch to is not
+ * offered right now; the reason alone when the node holds a value that is not.
+ * Nothing where both are offered, or where the node's run is not judged on its
+ * sound. Never moves the value.
  */
 export function routeSoundSwitch(node: RouteChoiceNode, unavailableText: string): { disabled?: true; title?: string } {
   const hidden = hiddenForControl(node, "sound")
-  const on = node.data.generateAudio !== false
+  const on = videoSoundOn(node.data.provider as string | undefined, node.data)
   if (isRouteChoiceHidden(hidden, "sound", !on)) return { disabled: true, title: unavailableText }
   if (isRouteChoiceHidden(hidden, "sound", on)) return { title: unavailableText }
   return {}

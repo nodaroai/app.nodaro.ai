@@ -24,8 +24,9 @@ type NodeShape = {
   data: Record<string, unknown>
 }
 
-function hasAnyRow(rows: string[][]): boolean {
-  return rows.some((r) => r.some((v) => v?.trim()))
+/** Whether a List's rows hold a text. What an import or a client wrote there that is no row, or no text, holds none. */
+function hasAnyRow(rows: unknown): boolean {
+  return Array.isArray(rows) && rows.some((row) => Array.isArray(row) && row.some((cell) => typeof cell === "string" && cell.trim() !== ""))
 }
 
 export function resolveSourceThroughConnectedList<
@@ -39,8 +40,7 @@ export function resolveSourceThroughConnectedList<
     if (!src || src.type !== "list") return current
     if (visited.has(src.id)) return current
     visited.add(src.id)
-    const rows = (src.data.rows as string[][] | undefined) ?? []
-    if (hasAnyRow(rows)) return current
+    if (hasAnyRow(src.data.rows)) return current
     const inEdge = edges.find(
       (e) => e.target === src.id && e.targetHandle === "in",
     )

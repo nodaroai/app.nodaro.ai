@@ -25,6 +25,7 @@ import { POLL_MISSED, pollDrops, pollReadText } from "../poll-read.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
+import { kling3Clip } from "@nodaro/shared/models"
 
 const DEBUG = config.NODE_ENV === "development"
 
@@ -172,26 +173,15 @@ export async function kling3Generate(
   }
 
   const multiShots = params.multiShots ?? false
-  const multiPrompt = multiShots && params.multiPrompt?.length
-    ? params.multiPrompt
-    : undefined
+  // The clip this run renders: its shots' total, always with sound, in
+  // multi-shot mode. The one rule every price of the run reads too.
+  const clip = kling3Clip({ multiShot: multiShots, shots: params.multiPrompt, duration: params.duration, sound: params.sound })
+  const { sound: soundOn, durationSec: durationNum } = clip
+  const multiPrompt = clip.fromShots ? params.multiPrompt : undefined
 
-  // Multi-shot mode requires sound to be enabled
-  const soundOn = multiShots || (params.sound ?? true)
-
-  // When multi_shots is true: duration must be sum of all shot durations
-  let durationNum: number
-  if (multiPrompt) {
-    durationNum = multiPrompt.reduce((sum, s) => sum + s.duration, 0)
-  } else if (typeof params.duration === "string") {
-    durationNum = parseInt(params.duration, 10) || 5
-  } else {
-    durationNum = params.duration ?? 5
-  }
-
-  if (durationNum < 3 || durationNum > 15) {
+  if (clip.problem || durationNum < 3 || durationNum > 15) {
     throw createSanitizedError(
-      `Duration ${durationNum}s is out of range (3-15s)`,
+      clip.problem ?? `Duration ${durationNum}s is out of range (3-15s)`,
       "Kling 3.0"
     )
   }

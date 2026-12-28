@@ -154,9 +154,26 @@ describe("a quick strip's lever (and a published app's field, which reads the sa
 
 it("keeps preview draft and silent controls compatible with the requested duration, shape and resolution", () => {
   const provider = "kling-4-5-preview"
-  for (const data of [{ provider, draft: true }, { provider, generateAudio: false }]) {
-    expect(offeredRouteOptions("generate-video", data, "duration", [{ value: 3 }, { value: 4 }])).toEqual([{ value: 4 }])
+  // Silent under the name the node's box writes, or under one another model left on it.
+  const silent = [{ provider, generateAudio: false }, { provider, sound: false }, { provider, kling3Sound: false }]
+  for (const data of [{ provider, draft: true }, ...silent]) {
+    expect(offeredRouteOptions("generate-video", data, "duration", [{ value: 3 }, { value: 4 }]), JSON.stringify(data)).toEqual([{ value: 4 }])
     expect(routeChoiceRowLock({ data, nodeType: "text-to-video" }, "aspectRatio", "auto", "16:9", "unavailable")).toBe(HIDDEN_ROUTE_ROW)
   }
-  expect(offeredRouteOptions("generate-video", { provider, generateAudio: false }, "resolution", [{ value: "480p" }, { value: "1080p" }])).toEqual([{ value: "1080p" }])
+  for (const data of silent) {
+    expect(offeredRouteOptions("generate-video", data, "resolution", [{ value: "480p" }, { value: "1080p" }]), JSON.stringify(data)).toEqual([{ value: "1080p" }])
+  }
+  // Its own switch is read before another model's `sound`: this clip has sound.
+  expect(offeredRouteOptions("generate-video", { provider, generateAudio: true, sound: false }, "duration", [{ value: 3 }, { value: 4 }])).toHaveLength(2)
+})
+
+it("a sound switch is judged by the sound the run has, whichever name holds it", () => {
+  hide({ "seedance-2-5": { sound: ["on"] } })
+  const at = (data: Record<string, unknown>) => routeSoundSwitch({ nodeType: "generate-video", data: { provider: "seedance-2-5", ...data } }, "x")
+  for (const off of [{ sound: false }, { kling3Sound: false }, { generateAudio: true, sound: false }]) {
+    expect(at(off), JSON.stringify(off)).toEqual({ disabled: true, title: "x" })
+    expect(nodeUnavailableRouteChoice("generate-video", { provider: "seedance-2-5", ...off }), JSON.stringify(off)).toBeNull()
+  }
+  expect(at({ generateAudio: false, sound: true })).toEqual({ title: "x" })
+  expect(nodeUnavailableRouteChoice("generate-video", { provider: "seedance-2-5", generateAudio: false, sound: true })).toEqual({ setting: "sound", value: "on" })
 })

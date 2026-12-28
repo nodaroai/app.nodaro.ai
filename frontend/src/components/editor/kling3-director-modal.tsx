@@ -14,12 +14,19 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useAuth } from "@/hooks/use-auth"
 import { useClickOutside } from "@/hooks/use-click-outside"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 import { uploadFailureText } from "@/lib/api"
 import { elementUploadId as elementUploadIdOf, uploadIntoElement } from "@/components/editor/kling3-element-upload"
+import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
+import { kling3NodeRun, kling3SizePatch, klingSoundPatch } from "@/components/editor/config-panels/kling-settings"
+import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
+import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
 import { isUploadCancelled, useUploadTracker } from "@/lib/upload-tracker"
 import { UploadStatus } from "@/components/upload/upload-status"
 import { formatCreditUnits } from "@/lib/credit-units"
+import { hasCredits } from "@/lib/edition"
 import { optimizedImageUrl } from "@/lib/image"
+import type { Kling3Mode } from "@nodaro/shared/models"
 import type { GeneratedResult, NodeDataByType, WorkflowNode } from "@/types/nodes"
 import { isNodeOf } from "@/lib/workflow-node"
 import { useT } from "@/lib/i18n"
@@ -132,7 +139,7 @@ function MentionTextarea({ value, onChange, elements, placeholder, rows, classNa
 
 type DirectorTab = "scene" | "shots" | "elements"
 
-/** The data of a node the Director opens on (config-panel's KLING3_DIRECTOR_TYPES). */
+/** The data of a node the Director opens on (`KLING_VIDEO_NODE_TYPES`). */
 type DirectorData = NodeDataByType["image-to-video" | "text-to-video" | "generate-video"]
 
 function directorData(node: WorkflowNode | undefined): DirectorData | undefined {
@@ -192,7 +199,10 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
   const node = nodes.find((n) => n.id === nodeId)
   const data = directorData(node)
 
-  const credits = useModelCredits(data?.provider ?? "kling-3.0", 10)
+  // The price on the node's own Run button: the run's credit id, times the runs one press makes. Like that button,
+  // this one names none on an install without credits, or while no price is known.
+  const rowCredits = useModelCredits(node && data ? getModelIdentifier(node, carriedEdges(nodes, edges), nodes) : undefined, 25)
+  const credits = useNodeVideoPrice(nodeId, rowCredits).runCredits * (node ? nodeRunCount(node, nodes, edges) : 1)
 
   // ── Resolve connected start frame ──
   const startFrameUrl = useMemo(() => {
@@ -284,8 +294,10 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
     updateNodeData(nodeId, updates)
   }
 
-  const shots = data.shots ?? []
-  const totalDuration = shots.reduce((sum, s) => sum + s.duration, 0)
+  // A workflow written outside the editor can hold shots that are not a list: its run is refused, and they are written anew here.
+  const shots = Array.isArray(data.shots) ? data.shots : []
+  // What the node's run renders: its size, its length and its sound.
+  const { mode, clip } = kling3NodeRun(data)
   const elements = data.elements ?? []
 
   function handleAddShot() {
@@ -370,12 +382,12 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
             {/* Status badges */}
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-purple-500/15 text-purple-400 font-medium">
-                {(data as Record<string, unknown>).kling3Mode === "std" ? "Std" : (data as Record<string, unknown>).kling3Mode === "4K" ? "4K" : "Pro"}
+                {mode === "std" ? "Std" : mode === "4K" ? "4K" : "Pro"}
               </span>
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-400 font-medium">
                 {data.aspectRatio ?? "16:9"}
               </span>
-              {(data as Record<string, unknown>).kling3Sound !== false && (
+              {clip.sound && (
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-green-500/15 text-green-400 font-medium">
                   {t("kling3.soundBadge")}
                 </span>
@@ -613,8 +625,8 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                           <div>
                             <label className="text-[11px] text-muted-foreground mb-1 block">{t("field.mode")}</label>
                             <select
-                              value={(data as Record<string, unknown>).kling3Mode as string ?? "pro"}
-                              onChange={(e) => handleUpdate({ kling3Mode: e.target.value })}
+                              value={mode}
+                              onChange={(e) => handleUpdate(kling3SizePatch(e.target.value as Kling3Mode))}
                               className="w-full h-8 px-2 text-xs rounded-md border border-border bg-muted/30 outline-none"
                             >
                               <option value="pro">{t("vidcfg.pro1080p")}</option>
@@ -640,8 +652,8 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                           <input
                             type="checkbox"
                             id="directorSound"
-                            checked={data.multiShot ? true : (data as Record<string, unknown>).kling3Sound !== false}
-                            onChange={(e) => handleUpdate({ kling3Sound: e.target.checked })}
+                            checked={clip.sound}
+                            onChange={(e) => handleUpdate(klingSoundPatch(e.target.checked))}
                             disabled={!!data.multiShot}
                             className="rounded border-muted-foreground/40 accent-[#ff0073] disabled:opacity-50"
                           />
@@ -655,9 +667,9 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
 
                         <div>
                           <label className="text-[11px] text-muted-foreground mb-1 block">{t("field.duration")}</label>
-                          {data.multiShot ? (
+                          {clip.fromShots ? (
                             <div className="flex items-center gap-2 h-8 px-3 rounded-md border border-border bg-muted/30 text-xs text-muted-foreground">
-                              {t("cfgext.kling3DurationFromShots", { n: totalDuration })}
+                              {t("cfgext.kling3DurationFromShots", { n: clip.durationSec })}
                             </div>
                           ) : (
                             <select
@@ -706,8 +718,8 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                         <label htmlFor="directorMultiShot" className="text-sm font-medium">{t("cfgext.kling3MultiShotMode")}</label>
                       </div>
                       {data.multiShot && (
-                        <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${totalDuration > 15 ? "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400" : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400"}`}>
-                          {t("kling3.durationOfMax", { n: totalDuration })}
+                        <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${clip.problem ? "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400" : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400"}`}>
+                          {t("kling3.durationOfMax", { n: clip.durationSec })}
                         </span>
                       )}
                     </div>
@@ -818,9 +830,9 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                       </button>
 
                       {/* Total Duration */}
-                      {totalDuration > 15 && (
+                      {clip.fromShots && clip.durationSec > 15 && (
                         <p className="text-xs text-red-500 text-center font-medium">
-                          {t("kling3.durationExceeds", { n: totalDuration })}
+                          {t("kling3.durationExceeds", { n: clip.durationSec })}
                         </p>
                       )}
                     </div>
@@ -1045,7 +1057,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                 {status === "running" ? (
                   <><Loader2 className="w-4 h-4 animate-spin" /> {t("cfgext.entGenerating")}</>
                 ) : (
-                  <><Play className="w-4 h-4" /> {t("kling3.runThisNode", { credits: formatCreditUnits(credits) })}</>
+                  <><Play className="w-4 h-4" /> {hasCredits() && credits > 0 ? t("kling3.runThisNode", { credits: formatCreditUnits(credits) }) : t("configPanel.runThisNode")}</>
                 )}
               </button>
               <button

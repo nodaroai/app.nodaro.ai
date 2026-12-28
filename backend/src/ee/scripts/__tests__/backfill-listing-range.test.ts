@@ -27,10 +27,11 @@ const LEFT_OUT = vi.hoisted(() => ({
   fields: [{ nodeId: "gv", field: "duration", values: [-1, 5], model: false }],
   choices: [{ values: [-1], reason: "size_or_length", identifier: "m:auto" }],
 }))
-const est = vi.hoisted(() => ({ split: { preview: 40, final: 0, previewPerMinute: 0, finalPerMinute: 0 } }))
+const est = vi.hoisted(() => ({ split: { preview: 40, final: 0, previewPerMinute: 0, finalPerMinute: 0 }, asked: [] as Array<Record<string, unknown>> }))
 vi.mock("@/ee/billing/credits.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ee/billing/credits.js")>()),
   estimateWorkflowListingCredits: async (nodes: Array<{ data?: { llmModel?: unknown } }>, _edges: unknown, options?: { leaveOutRefusedChoices?: boolean }) => {
+    est.asked.push({ ...options })
     // A choice the route refuses: an app's listing leaves it out and returns it; any other listing is refused.
     if (nodes.some((n) => (n.data as { routeRefusesChoice?: unknown } | undefined)?.routeRefusesChoice === true)) {
       if (!options?.leaveOutRefusedChoices) {
@@ -267,6 +268,25 @@ describe("backfill-listing-range — a choice the route refuses", () => {
     expect(rows.find((r) => r.slug === "auto-app")).toMatchObject({ leftOutChoices: 1 })
     expect(rows.find((r) => r.slug === "auto-component")).toMatchObject({ skipped: "route_cannot_take_request: size_or_length (m:auto)" })
     warn.mockRestore()
+    log.mockRestore()
+  })
+})
+
+describe("backfill-listing-range — a component's picture and text inputs", () => {
+  it("are read with the row and named to the listing, as its publish names them; an app has none", async () => {
+    serveRows({
+      published_apps: [
+        {
+          id: "c1", slug: "animate", creator_id: "u", publish_type: "component", snapshot_nodes: [{ id: "in", type: "sub-workflow-input", data: {} }], snapshot_edges: [], snapshot_settings: {},
+          component_metadata: { inputs: [{ id: "in::a", name: "Picture", type: "image", required: true, fieldKey: "url" }, { id: "in::b", name: "Words", type: "text", required: true, fieldKey: "text" }], outputs: [], exposedSettings: [] },
+        },
+        { id: "a1", slug: "app", creator_id: "u", publish_type: "app", component_metadata: null, snapshot_nodes: [{ id: "g", type: "generate-image", data: {} }], snapshot_edges: [], snapshot_settings: {} },
+      ],
+    })
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined)
+    est.asked.length = 0
+    expect(await runRangeBackfill({ apply: false, includeTemplates: false, report: join(tmpdir(), `range-pictures-${process.pid}.json`) })).toMatchObject({ ok: true })
+    expect(est.asked.map((o) => [o.publishType, o.pictureInputNodeIds, o.textInputNodeIds])).toEqual([["component", new Set(["in"]), new Set(["in"])], ["app", undefined, undefined]])
     log.mockRestore()
   })
 })

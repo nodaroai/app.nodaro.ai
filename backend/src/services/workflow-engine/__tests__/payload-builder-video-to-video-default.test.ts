@@ -66,11 +66,18 @@ describe("Video to Video — a node that stores no model", () => {
     expect(getFactoryPresets("video-to-video").filter((p) => p.data.provider === "seedance-2-5")).toHaveLength(6)
   })
 
-  it("a node naming wan keeps its own lane, its flat row and its levers", () => {
+  it("a node naming wan keeps its own lane, sent the length and size it is priced at", () => {
     const wan = build({ prompt: "on a rooftop", provider: "wan", v2vDuration: "10" })
     expect(wan.jobName).toBe("video-to-video")
-    expect(wan.modelIdentifier).toBe("wan")
-    expect(wan.payload).toMatchObject({ provider: "wan", videoUrl: CLIP })
+    expect(wan.modelIdentifier).toBe("wan:10s:1080p")
+    expect(wan.payload).toMatchObject({ provider: "wan", videoUrl: CLIP, duration: "10", resolution: "1080p" })
+    expect(wan.payload.audio).toBeUndefined()
+  })
+
+  it("Wan 2.6 Flash is priced by its audio too, and is always sent the setting", () => {
+    const flash = (data: Record<string, unknown>) => build({ provider: "wan-flash", ...data })
+    expect(flash({ v2vDuration: "10", v2vResolution: "720p", audio: true })).toMatchObject({ modelIdentifier: "wan-flash:10s:720p:audio", payload: { duration: "10", resolution: "720p", audio: true } })
+    expect(flash({})).toMatchObject({ modelIdentifier: "wan-flash:5s:1080p", payload: { duration: "5", resolution: "1080p", audio: false } })
   })
 
   it("a video-to-video job already queued with no provider is still read as the Wan 2.6 job it was", () => {

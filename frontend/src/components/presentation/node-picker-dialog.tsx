@@ -27,10 +27,10 @@ import { NODE_DEF_MAP } from "@/types/nodes"
 import type { PresentationSettings } from "@/hooks/use-workflow-store"
 import { migrateToItems, canonicalExposedFieldKey } from "@nodaro/shared/apps"
 import { deriveLottieSlotFields } from "@nodaro/shared/media"
+import { appListItemLimit } from "@nodaro/render-rules"
 import type { ExposableField, ExposableOutput, PresentationItem } from "@nodaro/shared/types"
 import { RestrictPopover } from "./restrict-popover"
 import { getExposableFields, exposedOptionValue, type ResolvedExposableField } from "./exposable-fields"
-import { DEFAULT_SYSTEM_MAX_FANOUT } from "./input-card"
 import { PickerFieldRestrictDialog, PickerRestrictDialog } from "./picker-restrict-dialog"
 import {
   getParameterPickerMeta,
@@ -754,7 +754,7 @@ export function NodePickerDialog({ open, onOpenChange, section }: NodePickerDial
                   </div>
                   {arrayNodes.map((node) => {
                     const data = node.data as Record<string, unknown>
-                    const maxItems = Math.min((data.maxItems as number) ?? 10, DEFAULT_SYSTEM_MAX_FANOUT)
+                    const maxItems = appListItemLimit(data)
                     let meta = ""
                     if (node.type === "list") {
                       // Modern format (columns+rows) wins over legacy items string —

@@ -11,9 +11,9 @@
  * A video request that names no setting is priced twice over: an editor node
  * fills the size its menu shows (`videoGenerationCreditId`), while a request
  * through the API, the SDK or MCP is priced by the route's own normalization
- * (`resolveVideoRequestNorm`), which can land on a dearer size (Seedance 2.5:
- * 480p in the editor, 720p through the API). The page states the dearer, so no
- * request that names no setting is ever charged more than it says.
+ * (`resolveVideoRequestNorm`), which can land on a dearer size (Seedance 2 and
+ * 2.5: 480p in the editor, 720p through the API). The page states the dearer,
+ * so no request that names no setting is ever charged more than it says.
  */
 import { buildVideoCreditModelIdentifier, resolveImageGenCreditIdentifier, videoGenerationCreditId } from "@nodaro/shared/credits"
 import type { ModelCatalogEntry } from "@nodaro/shared/model-catalog"

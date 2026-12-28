@@ -159,4 +159,23 @@ describe("every listing estimate names the media inputs the user replaces", () =
       expect(text.slice(call.index!, end), `${rel} @${call.index}`).toMatch(/\bexposedListNodeIds\b/)
     }
   })
+
+  // A component's picture and text inputs are filled by the workflow that uses it: a
+  // call that does not name them lists its videos as if they ran from text, and the
+  // rows of its creator's that their words stand in for as if each ran. A
+  // template has no such input, so its route is exempt.
+  it.each(callers.map((f) => f.rel).filter((rel) => !rel.endsWith("workflow-templates.ts")))("%s passes a component's pictureInputNodeIds and textInputNodeIds on every call", (rel) => {
+    const text = FILES.find((f) => f.rel === rel)!.text
+    for (const call of text.matchAll(/\bestimateWorkflowListingCredits\s*\(/g)) {
+      let depth = 0
+      let end = call.index! + call[0].length - 1
+      for (; end < text.length; end++) {
+        if (text[end] === "(") depth++
+        else if (text[end] === ")" && --depth === 0) break
+      }
+      expect(text.slice(call.index!, end), `${rel} @${call.index}`).toMatch(/publishType === "component" \? \{ pictureInputNodeIds: componentPictureInputIds\(.*?\), textInputNodeIds: componentTextInputIds\(/)
+    }
+    // A script reads them off the stored row, so its query asks for the column.
+    if (rel.startsWith("ee/scripts/")) expect(text, rel).toMatch(/publish_type, component_metadata,/)
+  })
 })

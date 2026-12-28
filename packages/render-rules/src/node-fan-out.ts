@@ -18,6 +18,7 @@ import {
   FAN_OUT_EACH_TYPES,
   isFanInEdge,
   listResultsServeHandle,
+  withWiredSettings,
 } from "@nodaro/shared/nodes"
 import {
   decodeProviderItem,
@@ -40,7 +41,8 @@ import {
   telegramPostsFrom,
 } from "@nodaro/shared/social"
 import { mediaLengthSecOf, type EditPlanOutputReader, type EstimateGraphNode } from "./apply-edl-estimate"
-import { bypassTeleports } from "./teleport-bypass"
+import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
+import { bypassTeleports, isTeleportNodeType } from "./teleport-bypass"
 import { editPlanClipFanOut, heldBatchFanOut, inheritedClipFanOut, selectedFanOutCount, type FanOutGraphEdge } from "./clip-fan-out"
 import { SPLIT_MEDIA_ASSUMED_SOURCE_SEC, SPLIT_SHOTS_ASSUMED_SHOT_SEC, splitMediaPartCount, splitMediaParts } from "./split-media-parts"
 import { runWireLengthSec } from "./utility-wire-length"
@@ -139,7 +141,7 @@ function splitMediaFanOut(
   const selector = edgeDataOf(edge) as SelectorFields | undefined
   const held = splitMediaParts({ videoUrls: data.generatedVideoUrls, audioUrls: data.generatedAudioUrls }, edge.sourceHandle)
   if (!rerunIds.has(source.id) && held.length > 0) return keptOrOne(held.length, selector)
-  const inputs = edges.filter((e) => e.target === source.id)
+  const inputs = wiresInto(edges)(source.id)
   const pip = edge.sourceHandle === "audio" || edge.sourceHandle === "audio-out" ? "audio"
     : edge.sourceHandle === "video" || edge.sourceHandle === "video-out" ? "video"
     : undefined
@@ -302,7 +304,7 @@ function eachWireCarriesNothing(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
 ): boolean {
-  const source = nodes.find((n) => n.id === edge.source)
+  const source = nodesOf(nodes)(edge.source)
   if (!source || edgeMode(edge, source) !== "each") return false
   const producer = producerOf(source.type)
   if (producer) return producer(dataOf(source), rerunIds.has(source.id), edgeDataOf(edge) as SelectorFields | undefined, planOutputOf) === 0
@@ -310,18 +312,43 @@ function eachWireCarriesNothing(
   return inheritedClipFanOut(source, nodes, edges, rerunIds, planOutputOf) === 0
 }
 
-/**
- * One count's walk up the graph: the nodes on the path being counted (a node
- * met again on its own path is a cycle, which never runs: counted once) and
- * the runs already counted for a node, so a node many wires reach is counted
- * once however many paths lead to it.
- */
-interface FanOutWalk {
-  readonly path: ReadonlySet<string>
-  readonly counted: Map<string, number>
-}
+/** The runs of the nodes behind one, by id. One that is missing leads back to itself: a cycle, which never runs, counted once. */
+type RunsBehind = ReadonlyMap<string, number>
 
-const newWalk = (): FanOutWalk => ({ path: new Set(), counted: new Map() })
+/**
+ * How often the nodes run whose own runs decide what an Each wire of theirs
+ * makes (`unitListFanOut`, `unitTakeBatchFanOut`), all the way up from `node`:
+ * the farthest first and each once, however many paths lead to it, so a chain
+ * of thousands is no call inside a call.
+ */
+function runsBehind(
+  node: EstimateGraphNode,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  rerunIds: ReadonlySet<string>,
+  planOutputOf: EditPlanOutputReader,
+): RunsBehind {
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const behind = ({ id }: EstimateGraphNode) => into(id).flatMap((e) => {
+    const source = nodeOf(e.source)
+    return source && UNIT_LIST_OUTPUTS.some((r) => r.type === source.type) ? [{ source, behindIsCounted: false }] : []
+  })
+  const counted = new Map<string, number>()
+  const met = new Set([node.id])
+  const open = behind(node)
+  for (let next = open.pop(); next; next = open.pop()) {
+    const { source, behindIsCounted } = next
+    if (behindIsCounted) {
+      counted.set(source.id, eachWireRuns(source, nodes, edges, rerunIds, planOutputOf, counted) * nodeRepeats(source.type, dataOf(source)))
+      continue
+    }
+    if (met.has(source.id)) continue
+    met.add(source.id)
+    open.push({ source, behindIsCounted: true })
+    for (const further of behind(source)) open.push(further)
+  }
+  return counted
+}
 
 /** The runs `node`'s incoming Each wires make it (1 when none; 0 when one carries nothing). */
 export function baseFanOut(
@@ -331,19 +358,20 @@ export function baseFanOut(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
 ): number {
-  return eachWireRuns(node, nodes, edges, rerunIds, planOutputOf, newWalk())
+  return eachWireRuns(node, nodes, edges, rerunIds, planOutputOf, runsBehind(node, nodes, edges, rerunIds, planOutputOf))
 }
 
-/** {@link baseFanOut} within one count's walk. */
+/** {@link baseFanOut}, the runs behind the node counted. */
 function eachWireRuns(
   node: EstimateGraphNode,
   nodes: readonly EstimateGraphNode[],
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
-  walk: FanOutWalk,
+  runs: RunsBehind,
 ): number {
-  const incoming = edges.filter((e) => e.target === node.id)
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const incoming = into(node.id)
   // A wire that carries nothing (an Edit Plan whose review or selection keeps
   // no clip) means the node does not run, whatever another wire lists. Checked
   // over every wire BEFORE any count, so the answer never depends on the order
@@ -356,7 +384,7 @@ function eachWireRuns(
     // run a fan-in node once on ANY wire (`isFanInNodeType`); counting its other Each wires here
     // over-quotes it, the safe side.
     if (isFanInEdge(node.type, edge.targetHandle)) continue
-    const source = nodes.find((n) => n.id === edge.source)
+    const source = nodeOf(edge.source)
     if (!source) continue
     const mode = edgeMode(edge, source)
     if (mode !== "each") continue
@@ -380,7 +408,7 @@ function eachWireRuns(
 
     // A node unit's list output (a split image's layers): its most items before a first run — every
     // run's, when the source itself runs once per upstream item — and its list after.
-    const sourceRuns = () => runsOf(source, nodes, edges, rerunIds, planOutputOf, walk)
+    const sourceRuns = () => runs.get(source.id) ?? 1
     const unitList = unitListFanOut(source, edge.sourceHandle, rerunIds.has(source.id), selector, sourceRuns)
     if (unitList !== undefined && unitList > 1) return unitList
     // …and its media take pip: the batch of a run once per upstream item (one take per picture).
@@ -389,9 +417,8 @@ function eachWireRuns(
 
     // Transitive: a Text node fed by a List on an Each wire.
     if (source.type === "text-prompt") {
-      for (const upEdge of edges) {
-        if (upEdge.target !== source.id) continue
-        const list = nodes.find((n) => n.id === upEdge.source)
+      for (const upEdge of into(source.id)) {
+        const list = nodeOf(upEdge.source)
         if (!list || !FAN_OUT_EACH_TYPES.has(list.type ?? "")) continue
         if (((edgeDataOf(upEdge)?.outputMode as string | undefined) ?? "each") !== "each") continue
         if (list.type !== "list") continue
@@ -412,6 +439,8 @@ function eachWireRuns(
   return 1
 }
 
+const teleportsOf = oncePerGraph((nodes: readonly EstimateGraphNode[]) => nodes.filter((n) => isTeleportNodeType(n.type)))
+
 /**
  * How many times `node` runs: {@link baseFanOut} times its Repeat count — for
  * a type the run repeats (`REPEATABLE_NODE_TYPES`, what both engines'
@@ -430,29 +459,8 @@ export function nodeFanOut(
 ): number {
   // A Teleport pair passes on exactly what entered it — counted as the run
   // fans out through it (both engines read the bypassed graph).
-  return runsOf(node, nodes, bypassTeleports(nodes, edges), rerunIds, planOutputOf, newWalk())
-}
-
-/**
- * {@link nodeFanOut} over edges whose Teleport pairs are already bypassed,
- * within one count's walk: a node already on the path (a cycle, which never
- * runs) counts once, and a node already counted is not walked again.
- */
-function runsOf(
-  node: EstimateGraphNode,
-  nodes: readonly EstimateGraphNode[],
-  carried: readonly FanOutGraphEdge[],
-  rerunIds: ReadonlySet<string>,
-  planOutputOf: EditPlanOutputReader,
-  walk: FanOutWalk,
-): number {
-  if (walk.path.has(node.id)) return 1
-  const known = walk.counted.get(node.id)
-  if (known !== undefined) return known
-  const repeat = REPEATABLE_NODE_TYPES.has(node.type ?? "") ? getEffectiveRepeatCount(dataOf(node)) : 1
-  const runs = eachWireRuns(node, nodes, carried, rerunIds, planOutputOf, { path: new Set([...walk.path, node.id]), counted: walk.counted }) * repeat
-  walk.counted.set(node.id, runs)
-  return runs
+  const carried = teleportsOf(nodes).length > 0 ? bypassTeleports(nodes, edges) : edges
+  return baseFanOut(node, nodes, carried, rerunIds, planOutputOf) * nodeRepeats(node.type, dataOf(node))
 }
 
 /**
@@ -472,7 +480,7 @@ export function fanInClipCount(
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
 ): number {
-  const source = nodes.find((n) => n.id === edge.source)
+  const source = nodesOf(nodes)(edge.source)
   if (!source || edgeMode(edge, source) !== "all") return 1
   const runs = nodeFanOut(source, nodes, edges, rerunIds, planOutputOf)
   // The items the source itself hands on: what it would fan a consumer out to on an Each wire.
@@ -483,16 +491,63 @@ export function fanInClipCount(
 }
 
 /**
- * The providers a node runs when it names two or more (`data.providers`), in
+ * How many items one run of `source` hands on from this pip, where its settings
+ * say it: a clips plan's clips, a Content Ideas' ideas, a feed's posts, a split
+ * recording's parts, a node unit's list at the most a run makes. What
+ * {@link baseFanOut} counts behind its Each wire when it runs, without the runs
+ * of its own. Undefined for any other output.
+ */
+export function itemsOfOneRun(
+  source: EstimateGraphNode,
+  sourceHandle: string | null | undefined,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  rerunIds: ReadonlySet<string>,
+): number | undefined {
+  const producer = producerOf(source.type)
+  if (producer) return producer(dataOf(source), true)
+  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, editPlanSavedOutput)
+  const listed = unitListFanOut(source, sourceHandle, true, undefined, () => 1)
+  return listed === undefined ? undefined : Math.max(1, listed)
+}
+
+/** How often a node runs with no list, and for each item of one: its Repeat count, for a type the run repeats (`REPEATABLE_NODE_TYPES`). */
+export const nodeRepeats = (type: string | null | undefined, data: Record<string, unknown> | undefined): number =>
+  REPEATABLE_NODE_TYPES.has(type ?? "") ? getEffectiveRepeatCount(data ?? {}) : 1
+
+/**
+ * The providers a node names when it names two or more (`data.providers`), in
  * order and once per entry: the run's own expansion (`expandItemsWithRepeat`,
- * which runs each entry once per repeat). The caller prices each at its own
- * row and multiplies by {@link nodeFanOut}. `undefined` for a single-provider node.
+ * which runs each entry once per repeat). `undefined` for a single-provider
+ * node. Which of them a run reads is {@link providersOfRun}'s answer.
  */
 export function nodeProviders(type: string | undefined, data: Record<string, unknown> | undefined): readonly string[] | undefined {
   const d = data ?? {}
   const items = expandItemsWithRepeat(undefined, type ?? "", d)
   if (!items) return undefined
-  const repeat = REPEATABLE_NODE_TYPES.has(type ?? "") ? getEffectiveRepeatCount(d) : 1
+  const repeat = nodeRepeats(type, d)
   const providers = items.filter((_, i) => i % repeat === 0).map(decodeProviderItem)
   return providers.length >= 2 && providers.every((p): p is string => p !== undefined) ? providers : undefined
+}
+
+/** A node and the graph its wired Settings are read from. */
+type SettingsGraph = Parameters<typeof withWiredSettings>
+
+/**
+ * The providers of a node counted to run `runs` times ({@link nodeFanOut}):
+ * the caller prices each at its own row and multiplies by `runs`. `undefined`
+ * where the run reads the node's own model alone: a list of more than one item
+ * runs it once per item on that one, whatever else the node names
+ * (`expandItemsWithRepeat`), and a Provider wired into its Settings leaves one.
+ */
+export function providersOfRun(
+  node: SettingsGraph[0],
+  nodes: SettingsGraph[1],
+  edges: SettingsGraph[2],
+  runs: number,
+): readonly string[] | undefined {
+  const type = node.type ?? undefined
+  const providersIn = ({ data }: SettingsGraph[0]) => nodeProviders(type, data as Record<string, unknown> | undefined)
+  if (!providersIn(node) || runs > nodeRepeats(type, node.data as Record<string, unknown> | undefined)) return undefined
+  return providersIn(withWiredSettings(node, nodes, edges))
 }

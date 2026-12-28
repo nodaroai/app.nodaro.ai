@@ -4530,7 +4530,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > **Seedance 2 video** (`run("text-to-video" | "generate-video", …)`):
 > `seedance-2` (full) accepts `resolution: "4k"` and `aspectRatio: "adaptive"`
 > (plus `"21:9"`); `seedance-2-fast` / `seedance-2-mini` are 480p / 720p only,
-> and `seedance-2-5` spans 480p / 720p / 1080p / 4K. `seedance-2-5` runs to **30s** in a single call (the rest
+> and `seedance-2-5` spans 480p / 720p / 1080p / 4K. A call that names no `resolution` renders and is
+> charged at 720p on all of them; send `resolution: "480p"` to render and pay for 480p.
+> `seedance-2-5` runs to **30s** in a single call (the rest
 > stop at 15s) and takes 30 image / 10 video / 10 audio references; when a start
 > frame is wired it renders at that frame's aspect and rejects an explicit
 > `aspectRatio`.
@@ -4698,10 +4700,13 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > (`start_frame_only_resolution`) before any credits are reserved — use `720p`
 > for those. See
 > [Grok Imagine 1.5 frames](nodes/ai-video/generate-video.md#grok-imagine-15-frames).
-> **Gemini Omni Flash** (`gemini-omni-flash`) is the cheaper, faster sibling of
+> **Gemini Omni Flash** (`gemini-omni-flash`) is the faster sibling of
 > `gemini-omni-video` on an identical request shape — same 4 / 6 / 8 / 10
 > `duration` menu (8 s when omitted), same 720p / 1080p / 4K tiers, same
-> 16:9 / 9:16-only aspect, same 7-unit input quota.
+> 16:9 / 9:16-only aspect, same 7-unit input quota. Both edit up to 10 s of a
+> source video (`videoTrimStart` / `videoTrimEnd` pick the stretch); on
+> `gemini-omni-video` the edit is charged for the seconds of that stretch, on
+> `gemini-omni-flash` it is one price.
 > **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`) is priced per second: any
 > whole-second `duration` from 3 to 15, 360p / 720p / 1080p / 4K, and `auto` beside
 > 16:9 and 9:16. Up to 2 `characterReferences` (no `voice`, never with a start or
@@ -6745,7 +6750,7 @@ const dub = await client.nodes.runAndWait("lip-sync", {
   mode: "basic",          // complex scenes
   openScenedet: true,     // multi-speaker: scene detection + speaker ID (basic mode)
 })
-// No length to send: the server measures the audio and charges its length's tier.
+// No length to send: the server measures the audio and charges for its length.
 ```
 
 `ltx-2.5-fast` (decided 2026-11-23) makes a talking clip from an `imageUrl` and

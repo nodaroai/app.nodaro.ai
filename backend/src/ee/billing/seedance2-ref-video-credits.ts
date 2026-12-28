@@ -6,6 +6,8 @@ import {
   billsReferenceVideoInputPart,
   refVideoRunRendersRequestedLength,
   refVideoMinBilledSec,
+  geminiOmniBillsSourceClip,
+  geminiOmniEditSec,
   isGeminiOmniPerSecondProvider,
   isKling4Provider,
   normalizeKling4Resolution,
@@ -15,8 +17,9 @@ import {
   pricedOutputDurationSec,
   supportsAutoVideoDuration,
 } from "@nodaro/shared/models"
-import { buildVideoCreditModelIdentifier, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
 import { CONTAINER_OVERHANG_SEC } from "@nodaro/shared/video"
+import { videoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
 // The probe lives in CORE (lib/ref-video-probe.ts) because the routes' duration
@@ -45,68 +48,51 @@ const staticRowBase: RefVideoRowBase = (identifier) => STATIC_CREDIT_COSTS[ident
  * prices; `getModelCreditBaseCost`, which falls back to the code's table), so
  * a reference-video run priced on its model's own ladder (Wan 3.0) is priced
  * from the same source as the same model's run without one. `price` is pure:
- * a first pass with the code's rows names the rows it reads, they are read
- * once, and the second pass prices with them. A model whose reference-video
- * price reads no row through `rowBase` (every other one today) is priced
- * exactly as before, with no read.
+ * each pass names the rows it reads, a row not yet read answering with the
+ * code's, they are read together, and it prices again until a pass reads
+ * nothing new. A price that reads no row through `rowBase` is priced exactly
+ * as before, with no read.
  */
 export async function pricedWithStoredRows<T>(price: (rowBase: RefVideoRowBase) => T): Promise<T> {
-  const read = new Set<string>()
-  const reader: RefVideoRowBase = (identifier) => {
-    read.add(identifier)
-    return staticRowBase(identifier)
-  }
-  let first: { value: T } | undefined
-  try {
-    first = { value: price(reader) }
-  } catch (err) {
-    // A row the code's table lacks may still be stored; the second pass decides.
-    if (!(err instanceof PriceNotConfiguredError) || read.size === 0) throw err
-  }
-  // Nothing read through `rowBase`: that pass is the price, exactly as before.
-  if (read.size === 0) return first!.value
-  const stored = new Map<string, number | undefined>(await Promise.all([...read].map(async (identifier) => {
-    try {
-      return [identifier, (await getModelCreditBaseCost(identifier)).creditCost] as const
-    } catch (err) {
-      if (err instanceof PriceNotConfiguredError) return [identifier, undefined] as const
-      throw err
+  const stored = new Map<string, number | undefined>()
+  for (;;) {
+    const unread = new Set<string>()
+    const reader: RefVideoRowBase = (identifier) => {
+      if (stored.has(identifier)) return stored.get(identifier)
+      unread.add(identifier)
+      return staticRowBase(identifier)
     }
-  })))
-  return price((identifier) => (stored.has(identifier) ? stored.get(identifier) : staticRowBase(identifier)))
-}
-
-/**
- * The models whose reference-video run is priced per exact billed second
- * (decided 2026-12-21: Seedance 2.6 and Seedance 2.6 Flash, a Flash edit
- * included): the billed seconds × the rate, rounded up once, never an 8 s row
- * ÷ 8. Every other Seedance keeps its 8 s `-ref` row ÷ 8.
- */
-export const SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS: ReadonlySet<string> = new Set(["seedance-2-6", "seedance-2-6-flash"])
-
-/** The seconds one exact-rate row prices: the fewest that make each decided rate a whole number of credits. */
-export const SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS = 2000
-
-/** An exact-rate model's rate row at `resolution`: the price of {@link SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS} billed seconds. */
-export function seedanceRefVideoRateRowId(provider: string, resolution: string): string {
-  return `${provider}:${resolution}-ref:per-${SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS}s`
+    try {
+      const priced = price(reader)
+      if (unread.size === 0) return priced
+    } catch (err) {
+      // A row the code's table lacks may still be stored; the next pass decides.
+      if (!(err instanceof PriceNotConfiguredError) || unread.size === 0) throw err
+    }
+    await Promise.all([...unread].map(async (identifier) => {
+      try {
+        stored.set(identifier, (await getModelCreditBaseCost(identifier)).creditCost)
+      } catch (err) {
+        if (!(err instanceof PriceNotConfiguredError)) throw err
+        stored.set(identifier, undefined)
+      }
+    }))
+  }
 }
 
 /**
  * BASE (0%-markup) credit total for a Seedance 2 "with video input" reference run.
  *
  * KIE bills these runs by `unit × (input_video_duration + output_duration)`, but the
- * seeded `-ref` credit composites only encode the per-8s output rate. `commit_credits`
+ * seeded `-ref` credit composites only price the seconds of the output. `commit_credits`
  * can only refund (never up-charge), so we must reserve the correct amount up front —
- * this helper scales the exact per-second base rate by the FULL billed duration
- * (sum of reference-video durations + output duration).
+ * this helper prices the FULL billed duration (sum of reference-video durations +
+ * output duration) at the model's rate a second, rounded up once.
  *
- * The per-second base rate is derived EXACTLY from the seeded 8s `-ref` composite:
- * `perSecBase = STATIC_CREDIT_COSTS["{provider}:8s:{res}-ref"] / 8`
- * (e.g. 720p 50/8 = 6.25, 1080p 124/8 = 15.5, 4k 256/8 = 32, 480p 23/8 = 2.875).
- * Seedance 2.6 and 2.6 Flash ({@link SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS})
- * read their rate row instead, the price of 2,000 billed seconds
- * ({@link seedanceRefVideoRateRowId}): the row × the billed seconds ÷ 2,000.
+ * The rate is read from the row `videoSecondRateRow` (`@nodaro/render-rules`) names:
+ * the 8s `-ref` row where that is exactly 8 seconds of the rate (`seedance-2:8s:720p-ref`,
+ * 500: 62.5 a second), else the model's row of 2,000 seconds
+ * (`seedance-2-fast:480p-ref:per-2000s`, 34000: 17 a second).
  *
  * `resolution` is clamped to the provider's catalog resolutions (single source of
  * truth) — an unsupported tier (e.g. a stale 1080p on seedance-2-mini, which only
@@ -119,7 +105,7 @@ export function seedanceRefVideoRateRowId(provider: string, resolution: string):
  * feeds it the measured ones.
  *
  * Hard-fail policy: throws `PriceNotConfiguredError` (the same error
- * `getModelCreditBaseCost` throws) when the clamped 8s `-ref` composite is missing.
+ * `getModelCreditBaseCost` throws) when the row of the clamped size is missing.
  */
 export function seedance2RefVideoBaseCredits(args: {
   provider: string
@@ -141,6 +127,16 @@ export function seedance2RefVideoBaseCredits(args: {
     )
     const row = STATIC_CREDIT_COSTS[ladderId]
     if (row === undefined) throw new PriceNotConfiguredError(ladderId)
+    return row
+  }
+
+  // A Gemini Omni Video edit is one row of its own: the clip's seconds at the
+  // resolution the run renders. The hold hands whole seconds; a delivered clip
+  // reads a hair over the length it is.
+  if (geminiOmniBillsSourceClip(provider)) {
+    const rowId = geminiOmniEditCreditId(provider, Math.ceil(outputDurationSec - CONTAINER_OVERHANG_SEC), resolution)
+    const row = (args.rowBase ?? staticRowBase)(rowId)
+    if (row === undefined) throw new PriceNotConfiguredError(rowId)
     return row
   }
 
@@ -189,24 +185,16 @@ export function seedance2RefVideoBaseCredits(args: {
       ? normalizeKling4Resolution(resolution)
       : supported.includes(want) ? want : (supported[supported.length - 1] ?? "480p")
 
-  // Seedance 2.6 / 2.6 Flash: per exact billed second (decided 2026-12-21).
-  if (SEEDANCE_REF_VIDEO_EXACT_RATE_PROVIDERS.has(provider)) {
-    const rateId = seedanceRefVideoRateRowId(provider, res)
-    const rate = STATIC_CREDIT_COSTS[rateId]
-    if (rate === undefined) throw new PriceNotConfiguredError(rateId)
-    return quoteBaseCredits(rate, billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec), SEEDANCE_REF_VIDEO_RATE_ROW_SECONDS)
-  }
-
-  const identifier = `${provider}:8s:${res}-ref`
-  const composite8s = STATIC_CREDIT_COSTS[identifier]
-  if (composite8s === undefined) {
-    // Hard-fail: an unconfigured composite must never silently fall back to a wrong
+  const row = videoSecondRateRow(provider, res, /* withReference */ true)
+  const price = STATIC_CREDIT_COSTS[row.id]
+  if (price === undefined) {
+    // Hard-fail: an unconfigured row must never silently fall back to a wrong
     // (under-)reservation — matches getModelCreditBaseCost's policy.
-    throw new PriceNotConfiguredError(identifier)
+    throw new PriceNotConfiguredError(row.id)
   }
-
-  const perSecBase = composite8s / 8
-  return Math.ceil(perSecBase * billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec))
+  const billedSec = billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec)
+  // An 8-second row is divided first, as these runs are quoted and settled.
+  return row.seconds === 8 ? Math.ceil((price / 8) * billedSec) : quoteBaseCredits(price, billedSec, row.seconds)
 }
 
 /**
@@ -221,8 +209,9 @@ export function seedance2RefVideoBaseCredits(args: {
  *    input is shorter than the output, the input is counted as the output
  *    duration" (kie.ai/kling-4-0 billing: a 10s output with a 5s input bills
  *    20s, with a 15s input 25s).
- *  - per-second Gemini Omni: the output alone, which follows the source clip
- *    (kie.ai/gemini-omni-1-2-flash: "billed for the length of the input video").
+ *  - Gemini Omni Video and the per-second Gemini Omni SKUs: the output alone,
+ *    which follows the source clip (kie.ai/gemini-omni and
+ *    kie.ai/gemini-omni-1-2-flash: "billed for the length of the input video").
  *  - Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}): output +
  *    input, rounded UP to a whole second (a 5 s output with a 3.2 s clip bills
  *    9 s), never more than the provider's input + output cap
@@ -235,7 +224,7 @@ export function seedance2RefVideoBaseCredits(args: {
  *    own ({@link seedance2RefVideoBaseCredits}), not one row of this sum.
  */
 export function billedRefVideoSeconds(provider: string, outputDurationSec: number, inputVideoDurationSec: number): number {
-  if (isGeminiOmniPerSecondProvider(provider)) return outputDurationSec
+  if (geminiOmniBillsSourceClip(provider)) return outputDurationSec
   if (billsReferenceVideoInputPart(provider)) return outputDurationSec + refVideoInputPartBilledSec(provider, inputVideoDurationSec)
   if (billsReferenceVideoOnOutputLadder(provider)) return refVideoLadderBilledSec(provider, outputDurationSec, inputVideoDurationSec)
   return VIDEO_REF_RATE_PROVIDERS.has(provider)
@@ -317,11 +306,12 @@ export function seedance2RefVideoHeldOutputSec(args: {
   durationsSec: readonly unknown[]
 }): number {
   const { provider, outputDurationSec, requestedDuration, referenceTaskType, durationsSec } = args
-  // A per-second Gemini Omni edit renders its source clip, rounded up to a whole
-  // second so a clip a hair over a rung still holds the rung above it.
-  if (isGeminiOmniPerSecondProvider(provider)) {
+  // A Gemini Omni edit priced on its source clip renders that clip, rounded up to a
+  // whole second so a clip a hair over a rung still holds the rung above it
+  // (Gemini Omni Video: within the widest window it edits).
+  if (geminiOmniBillsSourceClip(provider)) {
     const clipSec = billedInputSeconds(provider, durationsSec).perClip[0] ?? refVideoWorstCaseSecFor(provider)
-    return Math.ceil(clipSec - 0.05)
+    return isGeminiOmniPerSecondProvider(provider) ? Math.ceil(clipSec - 0.05) : geminiOmniEditSec(provider, clipSec)
   }
   if (!outputFollowsReferenceClip(provider, referenceTaskType)) return outputDurationSec
   const autoEdit = autoEditHeldOutputSec(provider, requestedDuration, referenceTaskType, durationsSec)
@@ -420,7 +410,7 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
   /** The run's declared reference task type, resolved (`undefined`: none). Required for the same reason. */
   referenceTaskType: unknown
   durationsSec: readonly number[]
-  /** The node's trim of its source clip (per-second Gemini Omni: it decides what is billed). */
+  /** The node's trim of its source clip (Gemini Omni Video and Flash 1.2: it decides what is billed). */
   videoTrim?: VideoSourceTrim
   /** Where a ladder-priced model's rows are read ({@link seedance2RefVideoBaseCredits}). */
   rowBase?: RefVideoRowBase
@@ -470,8 +460,9 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   const { provider, resolution, outputDurationSec, autoDuration, durationsSec } = args
   if (durationsSec.length === 0 || !durationsSec.every(isUsableDuration)) return undefined
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
-  const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
-  const clipSec = perClip[0]!
+  const followsClip = geminiOmniBillsSourceClip(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
+  // A Gemini Omni Video edit is charged the whole seconds it holds.
+  const clipSec = geminiOmniBillsSourceClip(provider) && !isGeminiOmniPerSecondProvider(provider) ? geminiOmniEditSec(provider, perClip[0]!) : perClip[0]!
   // An edit billed on its source clip is charged that clip's seconds whatever
   // it renders: its expected charge is its hold. HappyWan / Prime are charged
   // the delivered clip's whole seconds, so a result as long as its source is
@@ -763,13 +754,13 @@ function chargedWithinWorstCaseHold(args: Seedance2RefVideoActualArgs, delivered
  * the reservation's own ({@link worstCaseHeldOutputSec}), and a delivery past
  * it by more than a container's overhang costs more than was reserved, a
  * shortfall `commit_credits` cannot collect. Log only: the charge stays what
- * was measured, exactly as without the alert. A per-second Gemini Omni edit is
- * left out (its hold reads the node's trim, which the settlement does not
- * carry).
+ * was measured, exactly as without the alert. A Gemini Omni edit priced on its
+ * source clip is left out (its hold reads the node's trim, which the settlement
+ * does not carry).
  */
 function alertOverrunPastHold(args: Seedance2RefVideoActualArgs, deliveredSec: number, durationsSec: readonly unknown[]): void {
   const { provider } = args
-  if (!outputFollowsReferenceClip(provider, args.referenceTaskType) || isGeminiOmniPerSecondProvider(provider)) return
+  if (!outputFollowsReferenceClip(provider, args.referenceTaskType) || geminiOmniBillsSourceClip(provider)) return
   const heldSec = worstCaseHeldOutputSec(args, durationsSec)
   if (deliveredSec <= heldSec + CONTAINER_OVERHANG_SEC) return
   console.error(

@@ -46,6 +46,25 @@ describe("estimateWorkflowListingRange", () => {
     expect(r.ceiling.preview).toBe((await listing([gv({ resolution: "1080p" })])).preview)
   })
 
+  it("a Generate Video node that names no model lists the clip its run makes: an app's, a component's and a template's", async () => {
+    const clip = [gv({ provider: "seedance-2-fast", duration: 4, resolution: "480p" })]
+    for (const provider of [undefined, null, ""]) for (const publishType of ["app", "component", "template"] as const) {
+      const options = { publishType, replaceableMediaNodeIds: new Set<string>() }
+      const r = await estimateWorkflowListingRange([gv({ provider, duration: undefined, resolution: undefined })], [], options)
+      expect(r, `${publishType} ${provider}`).toEqual(await estimateWorkflowListingRange(clip, [], options))
+      expect(r.floor.preview).toBeGreaterThan(0)
+    }
+  })
+
+  it("a size of Kling 3.0 is priced as the size the app's user gets, whatever quality the publisher saved", async () => {
+    const kling = (data: Record<string, unknown>) => gv({ provider: "kling-3.0", duration: 5, ...data })
+    const saved = [kling({ resolution: "720P", mode: "std" })]
+    const r = await range(saved, [field("gv", "resolution", ["720P", "1080P"])])
+    expect(r.floor).toEqual(await listing(saved))
+    expect(r.ceiling.preview).toBe((await listing([kling({ resolution: "1080P", mode: "pro" })])).preview)
+    expect(r.ceiling.preview).toBeGreaterThan(r.floor.preview)
+  })
+
   it("per allowed model: the model field and a model-dependent field are priced together", async () => {
     const r = await range([gv({})], [field("gv", "provider", ["seedance-2-5", "seedance-2-mini"]), field("gv", "resolution", ["480p", "1080p"])])
     const best = Math.max(
@@ -64,6 +83,20 @@ describe("estimateWorkflowListingRange", () => {
     const longest = (await listing([{ id: "a", type: "generate-video", data: { provider: "seedance-2-5", duration: 30, resolution: "480p" } }])).preview
     expect(r.ceiling.preview).toBe(3 * longest)
     expect(r.floor.preview).toBeLessThan(r.ceiling.preview)
+  })
+
+  it("a field left as saved takes no room from the values the app offers: a longer clip that only the smaller size renders is found", async () => {
+    // Ten seconds at 768P cost more than 1080P, which renders six whatever is asked. 2 x 2 x 4 x 4 x 4 offered values are the most priced one by one; each shape may also be left unset.
+    const clip = (data: Record<string, unknown> = {}): EstimateNode => ({ id: "v", type: "generate-video", data: { prompt: "a fox", provider: "hailuo-2.3-pro", resolution: "768P", duration: 6, ...data } })
+    const image = (id: string): EstimateNode => ({ id, type: "generate-image", data: { prompt: "a fox", provider: "nano-banana" } })
+    const graph = (data?: Record<string, unknown>) => [{ id: "pic", type: "upload-image", data: { url: "https://cdn.example/picture.png" } }, clip(data), image("a"), image("b"), image("c")]
+    const wires = [{ source: "pic", target: "v", sourceHandle: "image", targetHandle: "startFrame" }]
+    const app = { publishType: "app", replaceableMediaNodeIds: new Set<string>() } as const
+    const cost = async (data: Record<string, unknown>) => (await estimateWorkflowListingCredits(graph(data), wires, app)).preview
+    expect(await cost({ duration: 10 })).toBeGreaterThan(await cost({ resolution: "1080P", duration: 10 }))
+    const shapes = ["1:1", "16:9", "9:16", "4:3"]
+    const offered = [field("v", "resolution", ["768P", "1080P"]), field("v", "duration", [6, 10]), ...["a", "b", "c"].map((id) => field(id, "aspectRatio", shapes))]
+    expect((await estimateWorkflowListingRange(graph(), wires, { ...app, snapshotSettings: settings(offered) })).ceiling.preview).toBe(await cost({ duration: 10 }))
   })
 
   it("a toggle is priced both ways", async () => {

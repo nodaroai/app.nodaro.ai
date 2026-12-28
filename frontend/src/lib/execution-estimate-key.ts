@@ -1,3 +1,5 @@
+import { kling3SettingsAsRun } from "@nodaro/shared/models"
+
 /**
  * The key a node's run time is estimated by (`/v1/execution-stats/estimate`):
  * the model the node runs (its provider, speech model or language model),
@@ -19,4 +21,9 @@ export function estimateModelKey(
     if (typeof candidate === "string" && candidate.length > 0) return candidate
   }
   return "unknown"
+}
+
+/** The clip length a node's run time is estimated by, in seconds: the length its run renders (a Kling 3.0 multi-shot node: its shots' total). */
+export function estimateDurationSec(data: Readonly<Record<string, unknown>>): number | undefined {
+  return Number(kling3SettingsAsRun(data.provider, data).duration) || undefined
 }

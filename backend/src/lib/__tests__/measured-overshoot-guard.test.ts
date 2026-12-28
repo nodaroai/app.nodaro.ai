@@ -85,7 +85,7 @@ import {
   nemotronTranscribeStartedMinutes,
   parseNemotronTranscribeCreditId,
   parsePitchTempoCreditId,
-  pickLipSyncBucket,
+  pickLipSyncPricedLength,
   pitchTempoHeldCreditId,
   pitchTempoQuoteCreditId,
   videoOverlayVideoUnits,
@@ -430,6 +430,7 @@ type PriceRank = (sec: number) => number
 const SFX_ROWS = ["replicate-mmaudio:8s", "replicate-mmaudio:15s", "replicate-mmaudio:30s", "replicate-mmaudio:60s", "replicate-mmaudio:120s", "replicate-mmaudio:300s"]
 const OMNI = lipSyncAudioRateOf("omnihuman-2-0")!
 const KLING_AVATAR = lipSyncAudioPricingOf("kling-avatar")!
+const LIPSYNC_2_PRO = lipSyncAudioPricingOf("lipsync-2-pro")!
 const decoded = (seconds: number) => ({ overCap: false as const, samples: Math.round(seconds * 48_000), seconds })
 const rowSecOf = (id: string) => Number(/:(\d+)s$/.exec(id)![1])
 const TOPAZ_1080P_30: Omit<Parameters<typeof topazVideoHoldUnits>[0], "durationSec"> = { resolution: "1080p", fps: 30 }
@@ -445,7 +446,8 @@ const SWEPT: ReadonlyArray<{ readonly name: string; readonly step: MeasuringStep
   { name: "Video Depth", step: "video-depth", reading: "container", maxSec: 300, quote: (s) => rowSecOf(videoDepthCreditId("video-depth-anything", s)), charge: (s) => rowSecOf(videoDepthCreditId("video-depth-anything", s)) },
   { name: "Pitch & Tempo", step: "pitch-tempo", reading: "container", maxSec: 1800, quote: (s) => parsePitchTempoCreditId(pitchTempoQuoteCreditId(s))!.minutes, charge: (s) => parsePitchTempoCreditId(pitchTempoHeldCreditId(s))!.minutes },
   { name: "Dubbing", step: "dubbing", reading: "container", maxSec: 1800, quote: (s) => dubbingQuotedMinutes({}, s), charge: (s) => dubbingHeldMinutes(s) },
-  { name: "Lip Sync, a length tier (Kling Avatar)", step: "lip-sync", reading: "container", maxSec: 300, quote: (s) => pickLipSyncBucket(s), charge: (s) => lipSyncHeldSecondsOf(KLING_AVATAR, decoded(s))! },
+  { name: "Lip Sync, a length tier (Lipsync 2 Pro)", step: "lip-sync", reading: "container", maxSec: 300, quote: (s) => pickLipSyncPricedLength("lipsync-2-pro", s), charge: (s) => lipSyncHeldSecondsOf(LIPSYNC_2_PRO, decoded(s))! },
+  { name: "Lip Sync, Kling Avatar's whole seconds", step: "lip-sync", reading: "container", maxSec: 300, quote: (s) => pickLipSyncPricedLength("kling-avatar", s), charge: (s) => lipSyncHeldSecondsOf(KLING_AVATAR, decoded(s))! },
   { name: "Lip Sync, OmniHuman 2.0's seconds", step: "lip-sync", reading: "container", maxSec: OMNI.maxSeconds, quote: (s) => lipSyncEstimateSeconds(OMNI, s), charge: (s) => lipSyncHeldSeconds(OMNI, s) },
   // Motion Transfer's driving video (Kling following the video's orientation: its 30 s limit), its billed seconds.
   { name: "Motion Transfer, its billed seconds", step: "motion-transfer", reading: "container", maxSec: 30, quote: (s) => motionTransferEstimateSeconds("kling-3.0", "video", s), charge: (s) => { const r = checkMotionTransferLength("kling-3.0", "video", s); return r.ok ? r.billedSeconds : 0 } },

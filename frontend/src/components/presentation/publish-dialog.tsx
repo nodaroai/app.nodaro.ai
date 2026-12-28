@@ -2,8 +2,8 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { Rocket, Copy, Check, Loader2, ExternalLink, ChevronDown, ChevronRight, X, Store, AlertTriangle } from "lucide-react"
 import type { WorkflowNode } from "@/types/nodes"
 import { getNodeLabel } from "@/lib/presentation-utils"
-import { getExposableFields, exposedOptionValue } from "./exposable-fields"
-import { quickExposedSetting } from "./component-quick-settings"
+import { getExposableFields } from "./exposable-fields"
+import { componentSetting } from "./component-quick-settings"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -348,25 +348,10 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
         if (seen.has(dedup)) continue
         seen.add(dedup)
 
-        // A strip-derived field carries what the consuming card needs to behave like the app card (its options
-        // for the component's chosen model, and the snap) — component-quick-settings.tsx.
-        if (f.quick) {
-          settings.push(quickExposedSetting(f, { id: node.id, type: nodeType, data: nd }, `${nodeLabel} — ${f.label}`))
-          continue
-        }
-        const val = nd[f.key]
-        if (val === undefined) continue
-        const settingType = f.type === "slider" ? "number" as const : f.type as ExposedSetting["type"]
-        const opts = f.options?.map((o) => ({ value: String(o.value), label: o.label }))
-        settings.push({
-          nodeId: node.id,
-          field: f.key,
-          label: `${nodeLabel} — ${f.label}`,
-          type: settingType,
-          allowedValues: f.options?.map((o) => exposedOptionValue(f, o.value)),
-          options: opts,
-          defaultValue: val,
-        })
+        // A setting whose choices follow the node carries what the consuming card needs to behave like the app card
+        // (its options for the component's chosen model, and the snap) — component-quick-settings.tsx.
+        const setting = componentSetting(f, { id: node.id, type: nodeType, data: nd }, `${nodeLabel} — ${f.label}`)
+        if (setting) settings.push(setting)
       }
     }
     return settings

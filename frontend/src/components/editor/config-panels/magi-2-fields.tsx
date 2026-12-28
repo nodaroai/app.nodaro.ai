@@ -1,6 +1,7 @@
 "use client"
 
 import { useT } from "@/lib/i18n"
+import { videoSoundOn, videoSoundPatch, type VideoSoundSettings } from "@/lib/video-sound"
 import { defaultVideoAspectRatio } from "@nodaro/shared/models"
 import type { FieldMappings } from "@/types/nodes"
 import { AspectRatioSelector } from "./aspect-ratio-selector"
@@ -9,9 +10,8 @@ import { getAspectRatiosForVideoModel } from "./model-options"
 import type { SourceNodeInfo } from "./types"
 
 /** The MAGI-2 node data these fields read and write. */
-export interface Magi2FieldData {
+export interface Magi2FieldData extends VideoSoundSettings {
   readonly aspectRatio?: string
-  readonly generateAudio?: boolean
 }
 
 /**
@@ -68,8 +68,8 @@ export function Magi2Fields({
         <input
           type="checkbox"
           id={`${idPrefix}-magi2Audio`}
-          checked={data.generateAudio ?? true}
-          onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+          checked={videoSoundOn(provider, data)}
+          onChange={(e) => onUpdate(videoSoundPatch(e.target.checked))}
           className="rounded border-muted-foreground/40"
         />
         <label htmlFor={`${idPrefix}-magi2Audio`} className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>

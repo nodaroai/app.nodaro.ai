@@ -64,7 +64,7 @@ import { VIDEO_OVERLAY_OUTPUT_ASPECTS, VIDEO_OVERLAY_FITS, VIDEO_OVERLAY_LAYOUT_
 import type { OutputType } from "@nodaro/shared/apps"
 import { nodeSupportsPromptAffixes } from "@nodaro/prompts/prompt-fields"
 import { SCRAPER_ACTOR_LABELS, type ScraperActorId } from "@nodaro/shared/social"
-import { SPEAKER_FRAMES_CREDIT_ID, gvpRendersResolutionAsNamed, isUseCaseNodeType, usecaseFeeCreditId } from "@nodaro/render-rules"
+import { SPEAKER_FRAMES_CREDIT_ID, gvpRendersResolutionAsNamed, isUseCaseNodeType, isVideoSecondRateRow, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, meteredLlmDefaultKeyOfType, meteredLlmOptionKeyOfType } from "../ee/billing/credits.js"
 import { parseMeteredLlmId } from "../ee/billing/metered-llm-id.js"
 import { FIXED_ROW_CREDIT_IDS } from "./fixed-row-credit-ids.js"
@@ -109,7 +109,9 @@ const STATIC_CREDIT_IDS = Object.keys(STATIC_CREDIT_COSTS)
 
 /**
  * The bare id `base` (when it is priced) plus every composite under it
- * (`base:*`) — i.e. "this provider/feature's whole priced family".
+ * (`base:*`) — i.e. "this provider/feature's whole priced family". A rate row
+ * (`isVideoSecondRateRow`: the price of thousands of seconds) is no run's price
+ * and no part of it.
  *
  * The colon is required, so `familyIds("grok")` does not swallow `grok-2` and
  * `familyIds("voice-changer")` does not swallow `voice-changer-pro`.
@@ -119,18 +121,10 @@ function familyIds(...bases: string[]): string[] {
   for (const base of bases) {
     if (typeof STATIC_CREDIT_COSTS[base] === "number") out.push(base)
     const prefix = `${base}:`
-    for (const id of STATIC_CREDIT_IDS) if (id.startsWith(prefix) && !MANY_SECOND_RATE_ROW.test(id)) out.push(id)
+    for (const id of STATIC_CREDIT_IDS) if (id.startsWith(prefix) && !isVideoSecondRateRow(id)) out.push(id)
   }
   return [...new Set(out)]
 }
-
-/**
- * A row that is the price of thousands of seconds (Seedance 2.6's exact
- * per-second rates, stored as the price of 2,000 seconds, decided 2026-12-21)
- * is what a run's billed seconds are multiplied by, never a run's price: no
- * band reads it.
- */
-const MANY_SECOND_RATE_ROW = /:per-\d{4,}s$/
 
 /** Every priced id matching a shape — for families whose members are generated
  *  (one row per engine × resolution × bucket) rather than named. */

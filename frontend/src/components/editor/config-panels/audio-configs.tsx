@@ -133,7 +133,8 @@ import { useLocalizeModelDescription, useLocalizeNodeLabel, useLocalizeOptionLab
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { WorkflowEdge } from "@/types/nodes"
 import type { ConfigProps } from "./types"
-import { ConnectedMediaList, applyMediaOrder } from "./connected-media-list"
+import { ConnectedMediaList } from "./connected-media-list"
+import { applyMediaOrder } from "@/lib/media-order"
 import { AUDIO_SYNC_SOURCES_HANDLE } from "@/lib/audio-sync"
 
 // Hoisted to avoid creating a fresh empty array on every render — preserves

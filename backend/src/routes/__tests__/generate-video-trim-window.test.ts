@@ -17,8 +17,9 @@ describe("the source-clip trim window", () => {
     if (!over.success) expect(over.error.issues[0]?.message).toContain("15")
   })
 
-  it("stays 10 s on the per-clip Omni models", () => {
-    expect(generateVideoBody.safeParse(body("gemini-omni-flash", 0, 10)).success).toBe(true)
-    expect(generateVideoBody.safeParse(body("gemini-omni-flash", 0, 11)).success).toBe(false)
+  it.each(["gemini-omni-video", "gemini-omni-flash"])("is 10 s on %s, wherever it starts", (provider) => {
+    expect(generateVideoBody.safeParse(body(provider, 0, 10)).success).toBe(true)
+    expect(generateVideoBody.safeParse(body(provider, 25, 35)).success).toBe(true)
+    expect(generateVideoBody.safeParse(body(provider, 0, 11)).success).toBe(false)
   })
 })

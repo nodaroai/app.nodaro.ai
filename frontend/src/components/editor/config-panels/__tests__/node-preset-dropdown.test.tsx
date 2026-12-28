@@ -50,8 +50,10 @@ vi.mock("@/hooks/queries/use-node-presets-queries", () => ({
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-import { PresetDropdown, buildPresetApplyPatch, buildPresetMatchPatch, leftoverPresetPromptClear } from "../node-preset-dropdown"
+import { PresetDropdown, buildPresetApplyPatch, buildPresetMatchPatch, leftoverPresetPromptClear, nodeMatchesPreset } from "../node-preset-dropdown"
 import { PRESET_APPLY_CLEAR_KEYS } from "@nodaro/shared/nodes"
+import { applyVideoAudioToggle } from "@nodaro/shared/models"
+import { getFactoryPresets } from "@nodaro/prompts/presets"
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient()
@@ -284,6 +286,75 @@ describe("buildPresetApplyPatch", () => {
     // The node's provider snap then finds nothing to move: VEO 3.1 Lite offers both.
     const { generateVideoProviderSnap } = await import("@/lib/generate-video-provider-snap")
     expect(generateVideoProviderSnap(patch, patch.provider as string)).toEqual({})
+  })
+
+  it("a Kling 3.0 preset saved with the older names of its size and sound sets the ones the run reads first", () => {
+    const patch = buildPresetApplyPatch({ provider: "kling-3.0", kling3Mode: "std", kling3Sound: false }, "u-kling", "generate-video")
+    expect(patch).toMatchObject({ mode: "std", sound: false })
+    // The names a run reads first win when a preset has both; one with neither names neither.
+    expect(buildPresetApplyPatch({ mode: "4K", kling3Mode: "std", sound: true, kling3Sound: false }, "u", "generate-video")).toMatchObject({ mode: "4K", sound: true })
+    const neither = buildPresetApplyPatch({ provider: "kling-3.0" }, "u", "generate-video")
+    expect(["mode" in neither, "sound" in neither]).toEqual([false, false])
+  })
+
+  it("a Kling 3.0 preset whose size is only a resolution sets the size the run reads first; another model's keeps its own", () => {
+    for (const type of ["generate-video", "image-to-video", "text-to-video"]) {
+      expect(buildPresetApplyPatch({ provider: "kling-3.0", resolution: "720P" }, "u", type), type).toMatchObject({ mode: "std", resolution: "720P" })
+      expect(buildPresetApplyPatch({ provider: "kling-3.0", resolution: "1080P" }, "u", type), type).toMatchObject({ mode: "pro", resolution: "1080P" })
+      expect("mode" in buildPresetApplyPatch({ provider: "seedance-2", resolution: "720p" }, "u", type), type).toBe(false)
+    }
+  })
+
+  it("a preset's sound is the one that runs, whatever sound another model left on the node", () => {
+    const ran = (presetData: Record<string, unknown>, nodeData: Record<string, unknown>) => {
+      const node: Record<string, unknown> = { ...nodeData, ...buildPresetApplyPatch(presetData, "u", "generate-video", { nodeData }) }
+      const body: Record<string, unknown> = {}
+      applyVideoAudioToggle(body, node.provider as string, { sound: (node.sound ?? node.kling3Sound) as boolean | undefined, generateAudio: node.generateAudio as boolean | undefined })
+      return Object.values(body)[0]
+    }
+    const LEFT = [{}, { sound: true }, { sound: false }, { kling3Sound: true }, { kling3Sound: false }, { generateAudio: true }, { generateAudio: false }]
+    // The built-in presets that turn sound on, and one saved with each name.
+    const factory = getFactoryPresets("generate-video").map((p) => p.data as Record<string, unknown>).filter((d) => d.generateAudio === true)
+    expect(factory.length).toBeGreaterThan(5)
+    for (const left of LEFT) {
+      for (const preset of factory) expect(ran(preset, { provider: "kling-3.0", ...left }), JSON.stringify(left)).toBe(true)
+      for (const on of [true, false]) for (const provider of ["seedance-2-5", "wan-3", "vidu-q4", "kling-3-omni", "pixverse-v6-max"]) {
+        for (const saved of [{ generateAudio: on }, { sound: on }, { kling3Sound: on }]) {
+          expect(ran({ provider, ...saved }, { provider: "kling-3.0", ...left }), `${provider} ${JSON.stringify([saved, left])}`).toBe(on)
+          // A preset that names no model keeps the node's.
+          expect(ran(saved, { provider, ...left }), `${provider} ${JSON.stringify([saved, left])}`).toBe(on)
+        }
+      }
+    }
+  })
+
+  it("a preset that says no sound the model reads leaves the node's as it is", () => {
+    const patch = (presetData: Record<string, unknown>, nodeData: Record<string, unknown>) => buildPresetApplyPatch(presetData, "u", "generate-video", { nodeData })
+    for (const key of ["sound", "kling3Sound", "generateAudio"]) expect(patch({ provider: "seedance-2-5" }, { sound: false }), key).not.toHaveProperty(key)
+    // Kling 3.0 reads `sound` alone: a preset's `generateAudio` says nothing there.
+    expect(patch({ provider: "kling-3.0", generateAudio: true }, { sound: false })).not.toHaveProperty("sound")
+  })
+
+  it("a node matches a Kling preset by the size and sound it runs with, whichever names say them", () => {
+    const std = { provider: "kling-3.0", kling3Mode: "std", kling3Sound: false }
+    for (const node of [std, { provider: "kling-3.0", mode: "std", sound: false }, buildPresetApplyPatch(std, "u", "generate-video")]) {
+      expect(nodeMatchesPreset(node, std, "generate-video")).toBe(true)
+    }
+    // The older names still say what the preset does, but the run reads the others.
+    expect(nodeMatchesPreset({ ...std, mode: "pro" }, std, "generate-video")).toBe(false)
+    expect(nodeMatchesPreset({ ...std, sound: true }, std, "generate-video")).toBe(false)
+    expect(nodeMatchesPreset({ provider: "kling-3.0", mode: "4K", resolution: "720P" }, { provider: "kling-3.0", resolution: "720P" }, "generate-video")).toBe(false)
+  })
+
+  it("a Motion Transfer preset on Kling 3.0 sets its resolution and no mode, which that node neither reads nor changes", () => {
+    const at = (resolution: string) => ({ provider: "kling-3.0", resolution, characterOrientation: "video" })
+    const patch = buildPresetApplyPatch(at("720p"), "u", "motion-transfer")
+    expect(patch).toMatchObject(at("720p"))
+    expect("mode" in patch).toBe(false)
+    // A resolution picked by hand afterwards is the preset of that resolution.
+    const node = { ...patch, resolution: "1080p" }
+    expect(nodeMatchesPreset(node, at("1080p"), "motion-transfer")).toBe(true)
+    expect(nodeMatchesPreset(node, at("720p"), "motion-transfer")).toBe(false)
   })
 
   it("clears every generated plan field to undefined, beneath the preset's config + active id", () => {

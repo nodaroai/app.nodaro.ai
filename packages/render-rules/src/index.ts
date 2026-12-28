@@ -33,6 +33,7 @@ export {
   type TeleportOrigin,
   type TeleportedFrom,
 } from "./teleport-bypass"
+export { withNamedHandles } from "./named-handles"
 export {
   APPLY_EDL_MAX_OUTPUT_MS,
   buildEffectiveEdl,
@@ -94,7 +95,7 @@ export {
   selectedFanOutCount,
   type FanOutGraphEdge,
 } from "./clip-fan-out"
-export { selectedItemCount } from "./selected-count"
+export { keepsAsManyOfLonger, selectedItemCount } from "./selected-count"
 export { UNIT_LIST_RULE_MODELS, UNIT_LIST_RULES, type UnitListRule, type UnitListRuleModels } from "./unit-list-rules"
 export { settingsRead, unitListCountOpens, unitListOpenModels, type SettingsRead } from "./unit-list-reads"
 export { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
@@ -104,6 +105,8 @@ export {
   fanInClipCount,
   nodeFanOut,
   nodeProviders,
+  nodeRepeats,
+  providersOfRun,
   PRODUCER_FAN_OUT,
   type ProducerFanOut,
   unitListCountSettings,
@@ -304,7 +307,7 @@ export {
   isAlternateRouteResending,
 } from "./alternate-route-ref"
 export { videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo } from "./video-overlay-pricing"
-export { nodeReferenceRun, AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, TAIL_RECIPE_WINDOWS, generatedVideoRenderedSec, generateVideoProClampedSec, generateVideoProLengthSec, isTailRecipeProvider, longestModelClipSec, referenceClipOutputSec, referenceClipWorstCaseSec, pixverseExtendSeconds, tailRecipeSeconds, videoProviderRenderedSec, type GeneratedVideoLengthOptions } from "./generated-video-length"
+export { nodeReferenceRun, AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, TAIL_RECIPE_WINDOWS, generatedVideoRenderedSec, generateVideoProClampedSec, generateVideoProLengthSec, isTailRecipeProvider, longestModelClipSec, referenceClipOutputSec, referenceClipWorstCaseSec, pixverseExtendSeconds, tailRecipeSeconds, videoProSeconds, videoProviderRenderedSec, type GeneratedVideoLengthOptions } from "./generated-video-length"
 export { AUDIO_LENGTH_RULES, CLIP_REMAKING_KEPT_LENGTH_TYPES, DYNAMIC_VIDEO_OUTPUT_TYPES, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, PASS_THROUGH_VIDEO_TYPES, SLIDESHOW_MAX_IMAGES, VIDEO_LENGTH_RULES, VIDEO_LENGTH_UNBOUNDED_REASONS, knownOutputLength, lengthRuleOf, longestCatalogVideoSec, longestClipOfVideoModels, motionTransferCeilingSec, seedanceEditChargedLength, usecaseLength, wireKindOf, type OutputLengthContext, type MeasuredFileReading, type OutputLengthNode, type OutputLengthRule, type OutputWireInput, type OutputWireKind, type OutputWireLength } from "./video-output-length"
 export { ENGINE_SKIPPED_NODE_TYPES } from "./engine-skipped-types"
 export { combineTargetFps, combineVideosRunFields, GRACED_VIDEO_UTILITY_TYPES, UNREADABLE_CLIP_FPS, trimVideoBranches, trimVideoCutsFixedWindow, trimVideoRunFields, videoUtilityPricedClipSec, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type TrimVideoBranch, type VideoUtilityClipRun } from "./video-utility-units"
@@ -1056,8 +1059,26 @@ export {
   topazImageSizeUnits,
   type TopazVideoHoldInput,
 } from "./topaz-pricing.js"
+// The wires a node leaves out of its prompt (both engines' rule), and what the server gives a run the item that drives it as: a price reads both too.
+export { promptWiresLeftOut } from "./prompt-wires"
+export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
+// A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
+export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
+export { scenePicturesOnWire, scenesOnWire } from "./script-scenes"
+export type { ListRead } from "./video-start-outputs"
+// The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
+export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
+export { runsCounted, type NodeRuns } from "./node-run-lists"
+export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from "./video-run-start"
 // A Topaz Video Upscale's quote: the run's resolver over the clip's known frame and rate (the documented minimum where unknown).
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"
+// What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
+export { videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
+export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
+// The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
+export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
+// How many items an app's page takes into a List its user fills.
+export { appListItemLimit } from "./app-list-limit"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
 export {
   NODARO_IMAGE_UPSCALE_HOLD_CREDIT_ID,
@@ -1281,6 +1302,8 @@ export {
 } from "./suno-speech"
 // Generate Video Pro's resolution rule: the tier a run renders, and the menus derived from it.
 export { gvpOfferedResolutions, gvpRenderResolution, gvpRendersAspectRatio, gvpRendersResolutionAsNamed } from "./gvp-resolution"
+// The price row a video priced by the second takes its rate from: the server's formulas and the editor's estimate.
+export { isVideoSecondRateRow, videoSecondRateRow, type VideoSecondRateRow } from "./video-second-rate"
 // The audio a Generate Video Pro segment is sent with and priced at (the plugin toolkit, the pro pricing, the editor's estimate).
 export { GVP_GENERATE_AUDIO_DEFAULT, gvpSegmentAudio, pluginVideoAudioRequest } from "./gvp-audio"
 // The anchor choices Generate Video Pro's panel offers for a model (no "reference" where the model takes no reference images).
@@ -1353,3 +1376,16 @@ export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobTe
 // The MCP clients Nodaro names and how each is recognised (the one table the MCP Conversations list, its source filter and the editor's labels read).
 export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT_PRODUCTS, MCP_UNKNOWN_APP_CONNECTION_NAME, mcpClientProductById, mcpClientSource, type McpClientProduct, type McpClientSignals, type McpClientSource } from "./mcp-client-products"
 export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"
+// The model an image node's run goes to and the pictures its price counts, as the server's estimate and the editor's quote them.
+export { estimatedImageRun, type EstimatedImageRun, type ImageRunGraph } from "./estimated-image-run"
+export { wiredImageCount } from "./wired-images"
+export type { WiredImageGraph } from "./wired-entity-pictures"
+// What one output of a node hands on: a picture, a clip, a sound, words or data.
+export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
+// What the prompt of an image or a video may mention, read off its graph before the run.
+export { oncePerGraph } from "./graph-index"
+export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
+export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
+export type { CharacterView, RunPictures } from "./video-run-pictures"
+// The pictures of a Location: which variant stands for it and which reference photos a run sends.
+export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"

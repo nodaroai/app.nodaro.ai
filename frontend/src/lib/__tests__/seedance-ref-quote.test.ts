@@ -50,11 +50,32 @@ describe("seedanceRefQuoteRequest — Generate Video", () => {
     })
   })
 
+  it.each([
+    ["a wire into its Settings", [], [edge("ten", "gv", "settings")], {}],
+    ["a Teleport pair into its Settings", ["send", "receive"], [edge("ten", "send", "in"), { ...edge("send", "receive", "in"), data: { teleporter: true } }, edge("receive", "gv", "settings")], {}],
+    ["a mapping", [], [], { fieldMappings: { duration: { sourceNodeId: "ten" } } }],
+  ] as const)("asks for the length its run takes through %s", (_name, pair, edges, more) => {
+    const g = gv({ resolution: "720p", ...more })
+    const nodes = [upload, node("ten", "duration", { seconds: 10 }), ...pair.map((id) => node(id, `teleport-${id}`, {})), g]
+    expect(seedanceRefQuoteRequest(g, nodes, [edge("clip", "gv", "videoReferences"), ...edges])?.duration).toBe(10)
+  })
+
   it("counts a wired clip with no output yet as unknown", () => {
     const g = gv({})
     expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toEqual({
-      provider: "seedance-2-5", duration: 8, referenceVideoUrls: [], unknownReferenceVideos: 1,
+      provider: "seedance-2-5", resolution: "480p", duration: 8, referenceVideoUrls: [], unknownReferenceVideos: 1,
     })
+  })
+
+  it("an untouched node is quoted at the 480p it shows and its Run sends, never at the 720p a request that names no resolution is priced at", () => {
+    const wires = [edge("clip", "gv", "videoReferences")]
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]) {
+      const g = gv({ provider })
+      expect(seedanceRefQuoteRequest(g, [upload, g], wires)?.resolution, provider).toBe("480p")
+      const asked = parseSeedanceRefQuoteKey(seedanceRefQuoteKeyFor(g, [upload, g], wires)!)
+      expect(asked?.resolution, provider).toBe("480p")
+      expect(asked?.runQuote?.params, provider).toMatchObject({ provider, resolution: "480p", referenceVideoUrls: [CLIP] })
+    }
   })
 
   it("counts a clip whose source re-runs in this run as unknown", () => {
@@ -158,7 +179,7 @@ describe("seedanceRefQuoteRequest — Kling 4.0 audio soundtrack", () => {
   it("quotes the first audio clip as the soundtrack (a reference video) by default", () => {
     const g = gv()
     expect(seedanceRefQuoteRequest(g, [song, g], [audioWire("song")])).toEqual({
-      provider: "kling-4", duration: 5, referenceVideoUrls: [], soundtrackAudioUrl: SONG,
+      provider: "kling-4", resolution: "720p", duration: 5, referenceVideoUrls: [], soundtrackAudioUrl: SONG,
     })
   })
 
@@ -204,7 +225,7 @@ describe("seedanceRefQuoteRequest — Kling 4.0 video subjects", () => {
   it("a plain reference video on Kling 4.0 is quoted as before", () => {
     const g = gv("kling-4")
     expect(seedanceRefQuoteRequest(g, [upload, maya(), g], [edge("clip", "gv", "videoReferences"), charWire])).toEqual({
-      provider: "kling-4", duration: 5, referenceVideoUrls: [CLIP],
+      provider: "kling-4", resolution: "720p", duration: 5, referenceVideoUrls: [CLIP],
     })
   })
 
@@ -299,6 +320,36 @@ describe("seedanceRefQuoteRequest — Muse Video 2.0 (its clips never move its p
   })
 })
 
+// Gemini Omni Video and Flash 1.2 charge an edit for the seconds of its clip
+// the run sends, so the quote carries the clip and the node's trim. Flash 1.1
+// has one price per edit: its own row, whatever the clip.
+describe("seedanceRefQuoteRequest — a Gemini Omni edit", () => {
+  const gv = (provider: string, data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider, duration: 8, resolution: "1080p", ...data })
+  const wires = [edge("clip", "gv", "videoReferences")]
+
+  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: names the clip and the trim, and a new trim asks a new quote", (provider) => {
+    const whole = gv(provider)
+    const cut = gv(provider, { videoTrimStart: 2, videoTrimEnd: 5 })
+    const request = { provider, resolution: "1080p", duration: 8, referenceVideoUrls: [CLIP] }
+    expect(seedanceRefQuoteRequest(whole, [upload, whole], wires)).toEqual(request)
+    expect(seedanceRefQuoteRequest(cut, [upload, cut], wires)).toEqual({ ...request, videoTrimStart: 2, videoTrimEnd: 5 })
+    const key = seedanceRefQuoteKeyFor(cut, [upload, cut], wires)!
+    expect(parseSeedanceRefQuoteKey(key)).toMatchObject({ videoTrimStart: 2, videoTrimEnd: 5 })
+    expect(seedanceRefQuoteKeyFor(whole, [upload, whole], wires)).not.toBe(key)
+  })
+
+  it("a Gemini Omni Video clip not made yet is counted as unknown; with no clip there is nothing to quote", () => {
+    const g = gv("gemini-omni-video")
+    expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
+    expect(seedanceRefQuoteRequest(g, [upload, g], [])).toBeUndefined()
+  })
+
+  it("Flash 1.1 is not quoted on its clip", () => {
+    const g = gv("gemini-omni-flash", { videoTrimStart: 2, videoTrimEnd: 5 })
+    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toBeUndefined()
+  })
+})
+
 describe("the prompt in the other run quotes", () => {
   it("Seedance Lip Sync and Extend are asked with the stand-in prompt too", () => {
     const lip = node("ls", "lip-sync", { provider: "seedance-2", prompt: "say hi", resolution: "720p" })
@@ -326,6 +377,15 @@ describe("the Extend Video models whose price follows the source", () => {
     },
   )
 
+  it("a node that names none is quoted on the model it runs", () => {
+    const keyOn = (data: Record<string, unknown>) => {
+      const ext = node("ex", "extend-video", { prompt: "keep going", duration: 8, ...data })
+      return seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")])
+    }
+    expect(keyOn({})).toBeDefined()
+    expect(keyOn({})).toBe(keyOn({ provider: "seedance-2-5-extend" }))
+  })
+
   it.each(["kling-4-extend", "veo-extend", "pixverse-v6-extend"])("%s is not", (provider) => {
     const ext = node("ex", "extend-video", { provider, prompt: "keep going", duration: 8 })
     expect(seedanceRefQuoteKeyFor(ext, [upload, ext], [edge("clip", ext.id, "video")]), provider).toBeUndefined()
@@ -333,11 +393,14 @@ describe("the Extend Video models whose price follows the source", () => {
 })
 
 describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () => {
-  it("prices the source clip at Auto with the node's one resolution field and its draft toggle", () => {
-    const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", draft: true })
-    expect(seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")])).toEqual({
-      provider: "seedance-2-5", resolution: "1080p", duration: VIDEO_DURATION_AUTO, draft: true, referenceVideoUrls: [CLIP],
-    })
+  it("prices the source clip at Auto at the size the node's one resolution field runs at: a draft's is 480p", () => {
+    const asked = (data: Record<string, unknown>) => {
+      const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", ...data })
+      return seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")])
+    }
+    const same = { provider: "seedance-2-5", duration: VIDEO_DURATION_AUTO, referenceVideoUrls: [CLIP] }
+    expect(asked({})).toEqual({ ...same, resolution: "1080p" })
+    expect(asked({ draft: true })).toEqual({ ...same, resolution: "480p", draft: true })
   })
 
   it("is undefined for a route provider (flat-priced)", () => {

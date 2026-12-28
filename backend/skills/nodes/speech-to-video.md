@@ -1,7 +1,7 @@
 ---
 node_type: speech-to-video
-generated_at: 2026-11-30T19:42:44.874Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-25T01:34:14.374Z
+generated_from: 35fc143d3b
 ---
 
 # Speech to Video
@@ -9,7 +9,7 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `speech-to-video`
 **Category:** ai
-**Credit cost:** `33-66` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `99-660` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `image`, `audio`, `prompt`, `cinematography`
 **Outputs (source handles):** `video`
 

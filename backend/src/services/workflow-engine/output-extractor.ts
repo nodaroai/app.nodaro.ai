@@ -33,7 +33,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips, savedDesignedVoiceId } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -41,6 +41,7 @@ import {
   VIDEO_SOURCE_TYPES,
   AUDIO_SOURCE_TYPES,
   TEXT_SOURCE_TYPES,
+  isSourceNode,
 } from "./execution-graph.js"
 import {
   pro3DRenderShotStills
@@ -204,9 +205,19 @@ export function savedOutputFor(node: SimpleNode, state: NodeExecutionState | und
   return savedDataAllowed(state) ? extractSavedNodeOutput(node) : undefined
 }
 
-/** A saved list as the engine's `listResults`: its string items, or nothing. */
-function savedStringList(value: unknown): string[] | undefined {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : undefined
+/**
+ * What a node the run does not execute holds, for a price asked before the run
+ * (a run estimate: no states, no trigger): the output the orchestrator seeds it
+ * with — a source's own data, any other node's saved output.
+ */
+export function heldOutputOf(node: SimpleNode): NodeOutput | undefined {
+  return isSourceNode(node.type) ? extractSourceNodeOutput(node) : extractSavedNodeOutput(node) ?? extractSourceNodeOutput(node)
+}
+
+/** The value such a node hands on from this pip, read as a wire reads it (its list: `heldNodeList`, wire-lists.ts). */
+export function heldNodeOutput(node: SimpleNode, sourceHandle: string | null | undefined): string | undefined {
+  const output = heldOutputOf(node)
+  return output ? getPrimaryOutput(output, node.type, sourceHandle) : undefined
 }
 
 /**
@@ -497,16 +508,14 @@ export function extractSourceNodeOutput(
       // routeOutput couldn't resolve a default value.
       const cols = data.columns as Array<{ handleId: string }> | undefined
       if (cols) {
-        const rows = (data.rows as string[][] | undefined) ?? []
-        const first = rows[0]?.[0]?.trim()
+        const first = firstListCell(data.rows)
         return first ? { text: first } : undefined
       }
       // Rows-only shape (rows present, columns absent) — the loop→list rename
       // does NOT backfill columns, so a renamed rows-only loop lands here. Read
       // the first row's first cell (as the retired `loop` case did), BEFORE the
       // legacy `items` fallback, so `list` is a true superset of `loop`.
-      const rows = data.rows as string[][] | undefined
-      const firstRowVal = rows?.[0]?.[0]?.trim()
+      const firstRowVal = firstListCell(data.rows)
       if (firstRowVal) return { text: firstRowVal }
       // Legacy format: newline-separated items string
       const items = (data.items as string | undefined) || ""
@@ -665,16 +674,15 @@ export function extractSourceNodeOutputAsList(
       // just a single-column grid — its data lives in rows, not `items`.
       const cols = data.columns as Array<{ handleId: string }> | undefined
       if (cols) {
-        const rows = (data.rows as string[][] | undefined) ?? []
-        const values = rows.map((r) => r[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
+        const values = savedListRows(data.rows).map((r) => r[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
         return values.length > 1 ? values : undefined
       }
       // Rows-only shape (rows present, columns absent) — the loop→list rename
       // does NOT backfill columns, so a renamed rows-only loop lands here. Fan
       // out over the first column (as the retired `loop` case did), BEFORE the
       // legacy `items` fallback, so `list` is a true superset of `loop`.
-      const rows = data.rows as string[][] | undefined
-      if (rows && rows.length > 1) {
+      const rows = savedListRows(data.rows)
+      if (rows.length > 1) {
         const values = rows.map((row) => row[0]?.trim()).filter((v): v is string => !!v && v.length > 0)
         return values.length > 1 ? values : undefined
       }
@@ -1413,7 +1421,7 @@ function getFirstSceneImagePrompt(data: Record<string, unknown>): { text?: strin
     scriptResults[activeIndex]?.script ??
     (data.generatedScript as ScriptData | undefined)
   if (!activeScript || !activeScript.scenes?.length) return undefined
-  const text = activeScript.scenes[0].imagePrompt
+  const text = activeScript.scenes[0]?.imagePrompt
   return text ? { text, script: activeScript } : { script: activeScript }
 }
 
@@ -1605,6 +1613,20 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     if (imageUrl) out.imageUrl = imageUrl
     if (maskUrl) out.maskUrl = maskUrl
     return out.imageUrl || out.maskUrl ? out : undefined
+  }
+
+  // Reference Sheet → the sheet it shows and its clean panels, by pip
+  // (getPrimaryOutput), so a sheet outside the run still hands both on. Mirrors
+  // the editor's extractNodeOutput. A motion sheet is a clip, handed on as its
+  // worker does: under `videoUrl` too, by which a consumer tells it from a picture.
+  if (type === "reference-sheet") {
+    const imageUrl = getActiveResultUrl(data)
+    const panelUrls = savedStringList(data.panelUrls)
+    const out: NodeOutput = {}
+    if (imageUrl) out.imageUrl = imageUrl
+    if (imageUrl && drivingLinkMedium(imageUrl) === "video") out.videoUrl = imageUrl
+    if (panelUrls && panelUrls.length > 0) out.panelUrls = panelUrls
+    return out.imageUrl || out.panelUrls ? out : undefined
   }
 
   // Content Recipe → the recipe object + its readable text, so a skipped /
@@ -2114,13 +2136,13 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
   }
 
   if (type === "split-text") {
-    const results = (data.splitResults as string[] | undefined) ?? []
+    const results = savedStringList(data.splitResults) ?? []
     return results.length > 0 ? { text: results[0], splitResults: results } : undefined
   }
 
   if (type === "selector") {
-    const pickedResults = (data.pickedResults as string[] | undefined) ?? []
-    const restResults = (data.restResults as string[] | undefined) ?? []
+    const pickedResults = savedStringList(data.pickedResults) ?? []
+    const restResults = savedStringList(data.restResults) ?? []
     if (pickedResults.length === 0 && restResults.length === 0) return undefined
     return {
       text: pickedResults[0] ?? "",
@@ -2130,7 +2152,7 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
   }
 
   if (type === "filter-list" || type === "deduplicate" || type === "merge-lists" || type === "sort-list") {
-    const listResults = data.listResults as string[] | undefined
+    const listResults = savedStringList(data.listResults)
     if (!listResults || listResults.length === 0) return undefined
     return { text: listResults[0], listResults }
   }

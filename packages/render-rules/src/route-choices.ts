@@ -18,7 +18,7 @@
  * (no route service, a model whose fallback is the default provider, Community
  * and Business) every function here leaves what it is given as it is.
  */
-import { canonicalVideoProvider, explicitFourKOf, SEEDANCE_VIDEO_EDIT_TASK_TYPE, videoToVideoProviderOf } from "@nodaro/shared/models"
+import { canonicalVideoProvider, explicitFourKOf, SEEDANCE_VIDEO_EDIT_TASK_TYPE, videoAudioIntent, videoToVideoProviderOf } from "@nodaro/shared/models"
 import { getModel, pictureOnlyAspectRatioAt, videoRunSendsPicture, isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION, SEEDANCE_DRAFT_RESOLUTION, seedanceDraftFinalizeResolutionOf, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { uiAspectRatioFill, uiDurationFill, uiResolutionFill } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
@@ -330,6 +330,7 @@ export function routeChoiceRunModelOfNode(nodeType: string | undefined, data: Re
 // ── What a request asks ──
 
 const textOf = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined)
+const switchOf = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined)
 const secondsOf = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN
   return Number.isFinite(n) ? n : undefined
@@ -391,8 +392,9 @@ export interface RouteRequestSettings {
  * source's shape (`adaptive`); any other request's ratio that its model
  * renders only from a picture, on a request that sends none, is the one the
  * model renders then (`pictureOnlyAspectRatioAt`, Seedance 2.6's 16:9). Sound is off
- * for a voiced request, else the request's own switch, else the model's
- * default.
+ * for a voiced request, else what the request asks of the model
+ * (`videoAudioIntent`, the reading every provider's send makes), else the
+ * model's default.
  */
 export function routeRequestSettings(i: RouteRequestSettingsInput): RouteRequestSettings {
   const asks = routeRequestDefaultsOf(i.model)
@@ -404,7 +406,7 @@ export function routeRequestSettings(i: RouteRequestSettingsInput): RouteRequest
   const aspectRatio = i.referenceTaskType === "extend" || i.referenceTaskType === "edit"
     ? "adaptive"
     : asked !== undefined ? pictureOnlyAspectRatioAt(i.model, asked, i.pictured) : undefined
-  const generateAudio = i.voiced === true ? false : typeof i.generateAudio === "boolean" ? i.generateAudio : typeof i.sound === "boolean" ? i.sound : asks.sound
+  const generateAudio = i.voiced === true ? false : videoAudioIntent(i.model, { sound: switchOf(i.sound), generateAudio: switchOf(i.generateAudio) }) ?? asks.sound
   return {
     ...(resolution !== undefined ? { resolution } : {}),
     ...(durationSec !== undefined ? { durationSec } : {}),

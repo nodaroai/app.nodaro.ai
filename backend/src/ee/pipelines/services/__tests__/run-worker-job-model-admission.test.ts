@@ -105,6 +105,21 @@ describe("runPipelineWorkerJob — the model a Seedance extend job runs", () => 
     expect(surface.video).toMatchObject({ provider: "ltx-2.3-pro", extend: true })
   })
 
+  it("a film's shot is handed to the free-credit limits as a clip with no resolution setting", async () => {
+    const shot = {
+      ...extendJob("seedance-2-fast", "seedance-2-fast:4s:720p"),
+      jobName: "image-to-video",
+      inputData: { type: "image-to-video", provider: "seedance-2-fast", duration: 4, imageUrl: "https://cdn.example.com/a.png", prompt: "she waves" },
+    }
+    await runPipelineWorkerJob(shot).catch(() => undefined)
+    const surface = checkCreditsMock.mock.calls[0]![4] as { video?: Record<string, unknown> }
+    expect(surface.video).toEqual({
+      provider: "seedance-2-fast", duration: 4, resolution: null, videoSize: null, resolutionFixed: true,
+      // It starts from its picture and sends no reference pictures.
+      referenceRun: { lane: "image-to-video", referenceImageCount: 0, generationType: undefined, hasStartFrame: true },
+    })
+  })
+
   it("the free-credit limits judge the provider the job runs, not the row's name", async () => {
     checkCreditsMock.mockResolvedValueOnce({ allowed: false, code: "free_video_limit", error: "Extending video is not available on free credits." })
     const err = await runPipelineWorkerJob(extendJob("seedance-2-0-extend", "seedance-2-0-extend:8s:720p")).catch((e: unknown) => e)

@@ -2,7 +2,7 @@
  * Shared video-reference resolver CORE — the ONE pure implementation of the
  * video-prompt `@-mention` + canonical-fallback + extras assembly that BOTH the
  * frontend (`frontend/src/lib/video-prompt-assembly.ts`) and backend
- * (`backend/src/services/workflow-engine/payload-builder.ts`) resolvers delegate
+ * (`backend/src/services/workflow-engine/video-reference-pictures.ts`) resolvers delegate
  * to.
  *
  * Historically the FE and BE each hand-rolled a byte-for-byte copy of this logic

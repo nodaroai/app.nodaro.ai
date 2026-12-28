@@ -70,6 +70,7 @@ vi.mock("../run-from-here-set", () => ({ liveExecutable: (nodes: TestNode[]) => 
 vi.mock("../preview-gate", () => ({ previewRunnable: (exec: TestNode[]) => exec }))
 
 const { handleContinueFailedRun, expectedFromFailed, listsRefilledBy } = await import("../continue-failed-run")
+const { RUN_READS_SAVED_CELLS } = await import("../priced-run")
 const { ContinuationPreviewPendingError, ContinuationRefusedError, ContinuationSupersededError } = await import("@/lib/run-workflow-errors")
 
 const n = (id: string, type: string, data: Record<string, unknown> = {}): TestNode => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } })
@@ -402,6 +403,13 @@ describe("Continue from failed of a run started on named nodes (nodeScope)", () 
     expect(resetIds()).toEqual(["cut"])
     // No List is cleared: nothing the run executes feeds one.
     expect(mockClearListRows).toHaveBeenCalledWith([])
+  })
+
+  it("is priced from the cells its Lists hold, which it is made from: they are cleared once it has started", async () => {
+    await handleContinueFailedRun("exec-1", deps())
+    const priced = mockConfirm.mock.calls[0]![2] as TestNode[]
+    expect(priced).toEqual(mockNodes.map((x) => (x.id === "rows" ? { ...x, data: { ...x.data, [RUN_READS_SAVED_CELLS]: true } } : x)))
+    expect(list.data).not.toHaveProperty(RUN_READS_SAVED_CELLS)
   })
 
   it("an older server that sends no nodeScope: every node, as it then ran", async () => {

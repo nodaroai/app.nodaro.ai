@@ -30,7 +30,7 @@ with `503 nodaro_connection_required`.
 |---|---|---|---|
 | Provider | Select | `seedance-2` | Any Seedance 2 SKU — `seedance-2` (full), `seedance-2-fast`, `seedance-2-mini` or `seedance-2-5` |
 | Prompt | Text | — | Describes what should replace the selected span; also settable via the `prompt` handle |
-| Replace Span (From / To) | Number pair (seconds) | `0` – `8` | The window to replace. Minimum span length 4s. Maximum span length is the configured cap (120s by default) — see [Span rules](#span-rules) |
+| Replace Span (From / To) | Number pair (seconds) | `0` – `8` | The window to replace. Minimum span length 4s. Maximum span length is the configured cap (120s by default) — see [Span rules](#span-rules). |
 | Generate Audio | Checkbox | on | |
 | `promptPrefix` / `promptSuffix` | text | -- | Optional pre/post text wrapped around the prompt at run time (settings panel → **Pre & post text**; hidden from app users; captured by presets). See [Prompt pre & post text](../../prompt-pre-post-text.md). |
 
@@ -77,6 +77,8 @@ credits ≈ 110 + refRate(resolution) × (bridgeSeconds + referenceSeconds)   (o
 
 The resolution tier is derived from the **source** video, never requested directly — the server reads the source's actual dimensions when reserving credits (see [Providers](#providers)). If that read fails for any reason, the reservation worst-cases at the top tier the selected provider supports, so the reservation can only ever be too high, never too low — any difference between a worst-case reservation and the real cost is refunded once the run completes. When the read succeeds, which is the common case, the reservation already matches the final charge exactly.
 
+A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed price of a published app or template) prices the node by the same formula and reads the source the same way. A source that is not there yet, because another node makes it in the same run or the app's user brings it, is estimated at that worst case.
+
 ### Worked examples (720p, `seedance-2`)
 
 | Scenario | Span | Source length | Bridge length | Segments | Reserved credits |
@@ -109,7 +111,7 @@ The two 10-second spans on the same 20-second source land on different totals de
 
 `POST /v1/edit-video-pro` runs the node; with the SDK, `client.nodes.run("edit-video-pro", params)` (typed as `EditVideoProParams`). Body: `videoUrl`, `spanStart`, `spanEnd` (seconds), `prompt`, `provider`, `referenceImageUrls` (up to 9), `generateAudio`. `POST /v1/quote` with `{ "type": "edit-video-pro", "params": … }` (`client.nodes.quote("edit-video-pro", params)`) answers the most that exact edit can cost as `reserve`, with a `settles_to_actual` warning, and starts nothing.
 
-A span the node cannot take is refused before any credits are reserved, by the run and the quote alike: `400 validation_error` for a span under 4 seconds or over the maximum, and `400 span_exceeds_source` when the span ends past the end of the video. Each carries a sentence that says which.
+A span the node cannot take is refused before any credits are reserved, by the run and the quote alike: `400 validation_error` for a span under 4 seconds or over the maximum, and `400 span_exceeds_source` when the span ends past the end of the video. Each carries a sentence that says which. A `provider` that is not one of the [models above](#providers) is refused the same way, `400 validation_error`.
 
 ## See also
 

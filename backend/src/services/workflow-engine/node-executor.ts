@@ -167,6 +167,8 @@ import { runStopSignal } from "./run-stop-signal.js"
 import { discardDeletedJobScratch } from "../../lib/job-scratch.js"
 import { ltxRetakeBaseCredits } from "../../lib/ltx-retake-credits.js"
 import { pricedRefVideoInput, probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../../lib/ref-video-probe.js"
+import { geminiOmniEditedSec, geminiOmniTrimProblem } from "../../lib/gemini-omni-12-source.js"
+import { geminiOmniInputProblem } from "../../lib/gemini-omni-inputs.js"
 import { payloadReplicas, readReplica, ReplicaRecordingError, withoutReplicaLinks } from "../../lib/voice-replica.js"
 import { stampSeedanceReferenceTaskTypeForRun } from "../../lib/seedance-task-type-stamp.js"
 import { applyAudioSoundtrack } from "../../lib/audio-soundtrack.js"
@@ -199,7 +201,7 @@ import { isWorkerDraining, DrainAbortError } from "../../lib/worker-drain.js"
 import { isKeptChargeHint, type ErrorHint } from "../../lib/safety-block.js"
 import { readPollJobRow } from "./poll-job-row.js"
 import { cappedQueuedMs } from "../../lib/concurrency-lanes/queued-clock.js"
-import { GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC } from "../../lib/generate-video-pro-length.js"
+import { editVideoProPricingArgs, generateVideoProPricingArgs, generateVideoProReserveBase, generateVideoProRouteArgs } from "../../lib/generate-video-pro-run.js"
 import { speakerViewDispatchGate } from "./speaker-view-source.js"
 import { judgeNodeInputLinks, judgeNodePayloadLinks, nodeInputLinkRefusal } from "./node-input-links.js"
 
@@ -2094,7 +2096,7 @@ async function computeSeedance2RefVideoCreditOverride(
     // carries a declared type or no key. A declared `reference` with an
     // automatic length holds the worst case, not the edit's.
     referenceTaskType: payload.referenceTaskType,
-    // Per-second Gemini Omni: the node's trim decides what is billed.
+    // Gemini Omni Video and Flash 1.2: the node's trim decides what is billed.
     videoTrim: { start: payload.videoTrimStart, end: payload.videoTrimEnd },
   }
   // Probe once, use twice (R15) — the duration gate above already ffprobed
@@ -2157,7 +2159,7 @@ async function computeVideoHdrCreditOverride(
  * reference videos AND ≤5 input images — the seeded duration composite
  * already prices those). Sibling of computeSeedance2RefVideoCreditOverride
  * above with the same markup mechanics, but two billable dimensions instead
- * of one: KIE bills `unit × (input_video + output)` seconds AND 11 KIE cr per
+ * of one: the run is billed `unit × (input_video + output)` seconds AND each
  * input image beyond the first 5. The billable image count is derived through
  * the SAME shared input resolver the KIE provider layer uses (frames fold
  * into the reference pool in reference mode), so reserve == what ships.
@@ -2206,7 +2208,7 @@ async function computeMinimaxH3CreditOverride(
  * (STATIC_CREDIT_COSTS["generate-video-pro"] = 10, the multi-mode fee-base
  * only) does NOT capture the real reservation, which depends on the
  * requested duration's split/segment math (`computeGenerateVideoProPricing`
- * in ee/billing/generate-video-pro-credits.ts). Reserving the flat fee-base
+ * in ee/billing/video-pro-run-pricing.ts). Reserving the flat fee-base
  * would under-reserve every multi-segment run — see the payload-builder
  * NOTE at case "generate-video-pro" for why that reservation logic does NOT
  * live there.
@@ -2258,54 +2260,21 @@ export async function computeGenerateVideoProCreditOverride(
 ): Promise<{ override: number; pricing: unknown } | undefined> {
   if (payload?.jobName !== "generate-video-pro" && payload?.type !== "generate-video-pro") return undefined
 
-  const { computeGenerateVideoProPricing } = await import("../../ee/billing/generate-video-pro-credits.js")
-  const pricing = await computeGenerateVideoProPricing({
-    provider: String(payload.provider ?? "seedance-2"),
-    resolution: String(payload.resolution ?? "720p"),
-    durationSec: Number(payload.duration ?? GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC),
-    // Context-tail override (helper clamps to [2,5]; undefined → default 2).
-    ...(typeof payload.contextTailSec === "number" ? { tailSec: payload.contextTailSec } : {}),
-    // Segment levers (2026-08-03): the DAG path must forward BOTH, or its
-    // reserve diverges from the plugin route's for the same payload
-    // (preferredSegmentSec was silently dropped here before — levered DAG
-    // runs over-reserved at the maxSeg padding).
-    ...((payload.segmentMode === "short" || payload.segmentMode === "long" || payload.segmentMode === "max") ? {segmentMode:payload.segmentMode} : {}),
-    ...(Array.isArray(payload.sourceSegmentDurations) ? {sourceSegmentDurations:payload.sourceSegmentDurations as number[]} : {}),
-    ...(payload.segmentMode ? {aspectRatio:typeof payload.aspectRatio === "string" && payload.aspectRatio !== "adaptive" ? payload.aspectRatio : "16:9", ...(payload.anchorMode === "none" ? {anchorsSeeded:true} : {})} : {}),
-    ...(typeof payload.preferredSegmentSec === "number" ? { preferredSegmentSec: payload.preferredSegmentSec } : {}),
-    ...(Array.isArray(payload.segmentDurations) && payload.segmentDurations.length > 0
-      ? { segmentDurations: payload.segmentDurations as number[] }
-      : {}),
-    // Render method (2026-08-03): only the "keyframes" opt-in is forwarded —
-    // absent/"extend" must leave the pricing args (and thus the reserve)
-    // byte-identical to pre-renderMethod runs.
-    ...(payload.renderMethod === "keyframes" ? { renderMethod: "keyframes" as const } : {}),
-    // The audio the run sends each segment: each is priced at the audio its
-    // model renders from it (gvpSegmentAudio).
-    ...(typeof payload.generateAudio === "boolean" ? { generateAudio: payload.generateAudio } : {}),
-  })
+  const { computeGenerateVideoProPricing } = await import("../../ee/billing/video-pro-run-pricing.js")
+  const pricing = await computeGenerateVideoProPricing(generateVideoProPricingArgs(payload))
 
   // DAG clamp (spec §5/§6 — the route's Zod clamp never runs on this path).
   payload.duration = pricing.clampedDurationSec
   payload.proPricing = pricing
 
-  // PLAN-ONLY reserves the plan fee only (mirror of the plugin route's own
-  // computeCredits: max(2, feeBase)) — the engine makes zero provider calls in
-  // this mode and commits the reserved amount at completion, so reserving
-  // reserveBase here would bill the full video price for a plan.
-  const base = payload.planOnly === true ? Math.max(2, pricing.feeBase) : pricing.reserveBase
+  const base = generateVideoProReserveBase(payload, pricing)
   // Markup ONCE at this identifier's effective percent (credit-guard-impl.ts's helper).
   const { applyServiceMarkup } = await import("../../ee/billing/service-margin.js")
   // A model the admin routed for the service: the run holds the routed price and
   // its segments carry the route's token (`proPricing.route`), as on the plugin's own route.
   if (payload.planOnly !== true) {
     const { routedGenerateVideoProPricing } = await import("../../ee/billing/video-route-planned.js")
-    const route = await routedGenerateVideoProPricing(pricing, {
-      ...(payload.extendVideoUrl ? { hasOpeningVideo: true } : {}),
-      provider: String(payload.provider ?? "seedance-2"), resolution: String(payload.resolution ?? "720p"),
-      renderMethod: String(payload.renderMethod ?? "extend"),
-      generateAudio: typeof payload.generateAudio === "boolean" ? payload.generateAudio : undefined,
-    }, true)
+    const route = await routedGenerateVideoProPricing(pricing, generateVideoProRouteArgs(payload), true)
     if (route) {
       payload.proPricing = { ...pricing, route: boundRoute(route, bind) }
       return { override: route.reserveChargedCredits, pricing: payload.proPricing }
@@ -2323,7 +2292,7 @@ export async function computeGenerateVideoProCreditOverride(
  * `computeGenerateVideoProCreditOverride` above, but with a materially
  * different money model: generate-video-pro trusts the client's requested
  * duration, while edit-video-pro PROBES the source video server-side
- * (`computeEditVideoProPricing` in ee/billing/edit-video-pro-credits.ts,
+ * (`computeEditVideoProPricing` in ee/billing/video-pro-run-pricing.ts,
  * itself built on the `seedance2RefVideoBaseCreditsFromUrls` "never
  * under-reserve" precedent) so the resolution tier, the tail edge, and both
  * MIN_REF floors are knowable on a successful probe — reserve == commit
@@ -2363,16 +2332,11 @@ export async function computeEditVideoProCreditOverride(
   bind?: { jobId: string; userId: string },
 ): Promise<{ override: number; pricing: unknown } | undefined> {
   if (payload?.jobName !== "edit-video-pro" && payload?.type !== "edit-video-pro") return undefined
-  if (((payload.mode as string | undefined) ?? "replace") !== "replace") return undefined
+  const args = editVideoProPricingArgs(payload)
+  if (!args) return undefined
 
-  const { computeEditVideoProPricing } = await import("../../ee/billing/edit-video-pro-credits.js")
-  const spanStart = Number(payload.spanStart ?? 0)
-  const pricing = await computeEditVideoProPricing({
-    provider: String(payload.provider ?? "seedance-2"),
-    sourceUrl: typeof payload.videoUrl === "string" ? payload.videoUrl : undefined,
-    spanStart,
-    spanEnd: Number(payload.spanEnd ?? spanStart + 8),
-  })
+  const { computeEditVideoProPricing } = await import("../../ee/billing/video-pro-run-pricing.js")
+  const pricing = await computeEditVideoProPricing({ ...args, sourceUrl: typeof payload.videoUrl === "string" ? payload.videoUrl : undefined })
   if (pricing.spanExceedsSource) {
     throw new Error(
       `edit-video-pro: the span end (${payload.spanEnd}s) is beyond the end of the source video (${pricing.probe?.durationSec.toFixed(1)}s)`,
@@ -2386,7 +2350,7 @@ export async function computeEditVideoProCreditOverride(
 
   // A model the admin routed for Edit Video Pro: the routed hold and the token its segments carry.
   const { routedEditVideoProPricing } = await import("../../ee/billing/video-route-admission.js")
-  const route = await routedEditVideoProPricing(String(payload.provider ?? "seedance-2"), pricing, true)
+  const route = await routedEditVideoProPricing(args.provider, pricing, true)
   if (route) {
     payload.proPricing = { ...pricing, route: boundRoute(route, bind) }
     return { override: route.reserveChargedCredits, pricing: payload.proPricing }
@@ -2689,6 +2653,19 @@ async function executeWorkerNode(
     throw err
   }
 
+  // ... and a Gemini Omni run with more source clips or pictures than the model takes: the DAG twin of the
+  // routes' `refuseGeminiOmniInputsPreHandlerFor`. A text-to-video job sends no start frame.
+  const omniInputProblem = geminiOmniInputProblem({
+    provider: payload.provider as string | undefined,
+    imageCount: Array.isArray(payload.referenceImageUrls) ? payload.referenceImageUrls.filter(Boolean).length : 0,
+    videoCount: editVideoCount,
+    hasStartFrame: jobName !== "text-to-video" && Boolean(payload.imageUrl),
+  })
+  if (omniInputProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    throw Object.assign(new Error(omniInputProblem), { errorCode: "too_many_references" })
+  }
+
   // 2a''. An image run's video reference (Nano Banana 3, decided 2026-12-23):
   // the DAG twin of the image routes' preHandler, through the SAME core check —
   // what the run states (payload-builder judged it already) and then the file,
@@ -2754,6 +2731,14 @@ async function executeWorkerNode(
     const err = new Error(refVideoCheck.message) as Error & { errorCode?: string }
     err.errorCode = refVideoCheck.code ?? "video_too_long"
     throw err
+  }
+  // ... and a Gemini Omni edit whose trim starts where its clip has ended: the
+  // DAG twin of the route's `refuseTrimPastSourceEndPreHandler`.
+  const omniTrim = { start: payload.videoTrimStart, end: payload.videoTrimEnd }
+  const trimProblem = geminiOmniTrimProblem({ provider: payload.provider as string | undefined, clipSec: refVideoCheck.durationsSec?.[0], trim: omniTrim })
+  if (trimProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    throw Object.assign(new Error(trimProblem), { errorCode: "validation_error" })
   }
   // Same gate for a provider's reference-AUDIO contract (format + length,
   // VIDEO_REF_AUDIO_RULES — Vidu Q4 takes MP3 only, 3-12s each): the route's
@@ -3450,7 +3435,8 @@ async function executeWorkerNode(
         // The free-credit video limits judge what this node will generate.
         video: drivingAudioMeasured
           ? drivingAudioFreeVideoRequest(String(payload.provider), drivingAudioMeasured)
-          : freeVideoRequestForJob(jobName, reserveModelIdentifier, payload as Record<string, unknown>),
+          : freeVideoRequestForJob(jobName, reserveModelIdentifier, payload as Record<string, unknown>,
+              geminiOmniEditedSec({ provider: payload.provider as string | undefined, clipsSec: refVideoDurationsSec, trim: omniTrim })),
         // A step a pack paid for (lib/covered-step.ts): only what refuses the model is asked.
         ...(ctx.coveredBy ? { covered: true } : {}),
       })

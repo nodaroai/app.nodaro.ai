@@ -82,7 +82,7 @@ describe("preview stop rule — every executable-set builder is classified", () 
 
   it("the UGC run price is gated: its lines are the shared estimate's, its UGC parts read off the rule", () => {
     const file = FILES.find((f) => f.rel === "components/editor/workflow-editor/ugc-run-estimate.ts")!
-    expect(file.text).toContain("estimateRunCreditLines(executable, allNodes, edges, cachedCost)")
+    expect(file.text).toContain("estimateRunCreditLines(executable, allNodes, edges, cachedCost, engine)")
     expect(file.text).toContain("ugcEstimateRunParts(previewRunnable(executable, allNodes, edges), allNodes, edges)")
   })
 

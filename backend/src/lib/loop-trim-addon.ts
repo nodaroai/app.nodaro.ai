@@ -2,6 +2,18 @@ import { estimateLoopTrimAddonCredits } from "@nodaro/shared/credits"
 import { videoRunDurationSec, videoRunReferenceInputsOf, type VideoRunReferenceInputs } from "@nodaro/shared/models"
 
 /**
+ * The Loop Trim a request asks for: its `loopTrim`, else what its older on/off
+ * switch means (`autoLoopTrim`: 8 frames, precise). One reading for the price,
+ * the run and a recovered run, whose charge gives back a trim it never got.
+ */
+export function loopTrimOf<T extends { enabled?: boolean }>(
+  request: { loopTrim?: T; autoLoopTrim?: boolean },
+): T | { enabled: true; framesToTest: 8; quality: "precise" } | { enabled: false } | undefined {
+  if (request.autoLoopTrim === undefined) return request.loopTrim
+  return request.loopTrim ?? (request.autoLoopTrim ? { enabled: true, framesToTest: 8, quality: "precise" } : { enabled: false })
+}
+
+/**
  * The Loop Trim add-on for ONE image-to-video run, sized on the seconds the
  * model RENDERS (the catalog funnel: its own default when unset, the nearest
  * legal length when off-ladder, its ceiling for Auto). The route's reservation,

@@ -23,6 +23,8 @@ const DEFINITIONS = new Set(["packages/shared/src/preview-gate.ts", "packages/re
 const CODE = String.raw`(?:PREVIEW_REVIEW_REQUIRED|PREVIEW_RENDER_NESTED)(?:_REVIEW_ON|_MIXED)?\b|["'\x60]preview_(?:review_required|render_nested)(?:_review_on|_mixed)?["'\x60]`
 /** A code (or its family's prefix) as a quoted literal, unterminated: what a prefix test spells. */
 const PREFIX = String.raw`["'\x60]preview_(?:review|render)`
+/** What every pattern below needs in a line to match it. */
+const NAMES_A_CODE = /preview_(?:review|render)/i
 const BRANCHES = [
   // An equality, either way round.
   new RegExp(String.raw`[!=]==?\s*(?:${CODE})`),
@@ -69,7 +71,10 @@ describe("no code branches on one preview refusal code", () => {
       for (const file of files) {
         const rel = relative(ROOT, file)
         if (DEFINITIONS.has(rel)) continue
-        readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+        const text = readFileSync(file, "utf8")
+        // Every pattern names a code or its family's prefix: a file without either cannot match, and is not read line by line.
+        if (!NAMES_A_CODE.test(text)) continue
+        text.split("\n").forEach((line, i) => {
           if (BRANCHES.some((re) => re.test(line))) offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
         })
       }
@@ -94,7 +99,7 @@ describe("no code branches on one preview refusal code", () => {
       `if (code.startsWith(PREVIEW_RENDER_NESTED)) {`,
       `import { PREVIEW_REVIEW_REQUIRED as HELD } from "@nodaro/shared"`,
     ]
-    for (const line of branches) expect(BRANCHES.some((re) => re.test(line)), line).toBe(true)
+    for (const line of branches) expect(BRANCHES.some((re) => re.test(line)) && NAMES_A_CODE.test(line), line).toBe(true)
     // What a refusal may do: send one, or ask the predicate.
     for (const line of [`reply.status(409).send({ error: { code: PREVIEW_REVIEW_REQUIRED, message } })`, `if (isPreviewRefusalCode(code)) {`, `return held ? PREVIEW_RENDER_NESTED : null`]) {
       expect(BRANCHES.some((re) => re.test(line)), line).toBe(false)

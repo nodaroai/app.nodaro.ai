@@ -62,12 +62,13 @@ import { usePromptEditorRefs } from "./inline-node-prompt/use-prompt-editor-refs
 import { NODE_DEF_MAP } from "@/types/nodes"
 import { QuickConfigSelect, getQuickConfigs } from "./node-quick-configs"
 import { RunNodeButton } from "./run-node-button"
-import { buildCreditModelIdentifier } from "@/components/editor/config-panels/helpers"
+import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { useProvidersCreditsSum } from "@/ee/hooks/use-providers-credits-sum"
+import { useSeveralModelsPriceIds } from "@/hooks/use-several-models-price-ids"
 import { hdrAddonCreditIdOf } from "@/lib/video-hdr"
 import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 import type { FieldMappings } from "@/types/nodes"
-import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 
 const EDIT_MODE_STORAGE_KEY = "nodaro-prompt-edit-mode"
 
@@ -244,23 +245,24 @@ export function PromptQuickEditModal() {
   // Credit computation — hooks must be called unconditionally (React rules).
   // The identifier is undefined for node types without variable pricing,
   // so useModelCredits returns its fallback and the value is unused.
-  const imageCreditsId = nodeType === "generate-image"
-    ? buildCreditModelIdentifier(
-        (data.provider as string | undefined) ?? IMAGE_MODEL_ROLE_DEFAULTS.general,
-        data,
-      )
-    : undefined
-  // The run estimate's own id (wired settings, the default model, a wired
-  // reference video from the edges, the resolution fill and Seedance Draft) —
+  // The run estimate's own id (wired settings, the default model, the pictures
+  // and the reference videos wired in, the resolution fill and Seedance Draft) —
   // the price the node's pill and the Run button quote.
-  const videoCreditsId = nodeType === "generate-video" && node
-    ? getModelIdentifier(node, edges, nodes)
+  const pricedEdges = carriedEdges(nodes, edges)
+  const creditsId = (nodeType === "generate-image" || nodeType === "generate-video") && node
+    ? getModelIdentifier(node, pricedEdges, nodes)
     : undefined
-  const imageCredits = useModelCredits(imageCreditsId, 1)
+  const imageCreditsId = nodeType === "generate-image" ? creditsId : undefined
+  const videoCreditsId = nodeType === "generate-video" ? creditsId : undefined
+  const imageModelCredits = useModelCredits(imageCreditsId, 1)
+  // An image node of several models: the sum of the ones a press runs, as on the node.
+  const severalModelsIds = useSeveralModelsPriceIds(nodeId ?? "")
+  const severalModelsCredits = useProvidersCreditsSum(severalModelsIds)
+  const imageCredits = severalModelsIds.length > 0 ? severalModelsCredits : imageModelCredits
   // A Seedance run with reference video(s): the server's quote from the probed
   // clips (never a row price below what the run reserves) — as on the node.
   // Kling 4.0 HDR: the add-on's own row on top of the clip's, as the run holds both.
-  const videoHdrCredits = useModelCredits(nodeType === "generate-video" && node ? hdrAddonCreditIdOf(node) : undefined, 0)
+  const videoHdrCredits = useModelCredits(nodeType === "generate-video" && node ? hdrAddonCreditIdOf(node, nodes, pricedEdges) : undefined, 0)
   const videoRowCredits = useModelCredits(videoCreditsId, 25) + videoHdrCredits
   const videoCredits = useNodeVideoPrice(nodeId ?? "", videoRowCredits).runCredits
 

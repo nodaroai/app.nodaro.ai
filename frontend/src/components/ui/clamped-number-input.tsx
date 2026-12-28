@@ -20,8 +20,9 @@ interface ClampedNumberInputProps
   /** A blank field commits `undefined` (the "auto" sentinel) instead of
    *  restoring the stored value. */
   readonly allowEmpty?: boolean
-  /** Round a fractional `step` too: the value committed (and stepped to) is a
-   *  whole number of steps. A whole `step` always rounds. */
+  /** The value committed (and stepped to) is a whole number of steps, for a
+   *  fractional `step` and for a whole one (frames, 4 at a time). Without it a
+   *  whole `step` rounds to a whole number. */
   readonly snapToStep?: boolean
 }
 
@@ -77,8 +78,8 @@ export function ClampedNumberInput({
 
   const clamp = (n: number): number => {
     let out = n
-    if (Number.isInteger(step)) out = Math.round(out)
-    else if (snapToStep) out = Number((Math.round(out / step) * step).toFixed(10))
+    if (snapToStep) out = Number((Math.round(out / step) * step).toFixed(10))
+    else if (Number.isInteger(step)) out = Math.round(out)
     if (min !== undefined) out = Math.max(min, out)
     if (max !== undefined) out = Math.min(max, out)
     return out

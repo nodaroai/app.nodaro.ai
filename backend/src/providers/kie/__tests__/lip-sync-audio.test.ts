@@ -103,7 +103,7 @@ vi.mock("../client.js", async (importOriginal) => ({
   },
 }))
 
-import { LIP_SYNC_AUDIO_RATES } from "@nodaro/shared/credits"
+import { LIP_SYNC_AUDIO_RATES, infinitalkCreditId } from "@nodaro/shared/credits"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { LIP_SYNC_INPUT_RULES, audioReadStoppedMessage, lipSyncAudioPricingOf } from "../../../lib/lip-sync-inputs.js"
 import { AudioReadStoppedError } from "../../video/decoded-audio-length.js"
@@ -232,6 +232,26 @@ describe("LongCat prepared audio", () => {
     state.measures = [10.041]
     await expect(new KieVideoProvider().lipSync(FACE, URL_, undefined, "longcat-avatar-1-6", "480p", 10.031, undefined, { billedSeconds: 10.04 })).rejects.toThrow(/changed/)
     expect(state.kieInputs).toEqual([])
+  })
+})
+
+describe("InfiniTalk — sent and costed at the resolution its price row is read by", () => {
+  const VOICE = "https://cdn.test/scratch/lip-sync-prepared.mp3"
+  const run = (resolution?: string, seconds?: number) =>
+    new KieVideoProvider().lipSync(FACE, VOICE, "hi", "infinitalk", resolution, seconds, undefined, { audioPrepared: true })
+
+  it.each([["480p", "480p", 0.225], ["720p", "720p", 0.9], [undefined, "720p", 0.9], ["1080p", "720p", 0.9]] as const)(
+    "%s runs at %s, listed at the longest audio it takes when the length is unknown", async (asked, sent, cost) => {
+      const out = await run(asked)
+      expect(state.kieInputs).toEqual([{ image_url: FACE, audio_url: VOICE, prompt: "hi", resolution: sent }])
+      expect(infinitalkCreditId(asked)).toBe(`infinitalk:${sent}`)
+      expect(out.cost).toBeCloseTo(cost, 6)
+    },
+  )
+
+  it("a known length is listed by the second, 15 s at most", async () => {
+    expect((await run("720p", 10)).cost).toBeCloseTo(0.6, 6)
+    expect((await run("480p", 40)).cost).toBeCloseTo(0.225, 6)
   })
 })
 
@@ -448,7 +468,8 @@ describe("a bucketed model's audio — the same path", () => {
     prepareLipSyncAudio(URL_, lipSyncAudioPricingOf(provider)!, provider, held)
 
   it.each([
-    ["kling-avatar", 42, 60],
+    ["kling-avatar", 42, 42],
+    ["kling-avatar-pro", 41.2, 42],
     ["omnihuman-1-5", 15, 15],
     ["heygen-lipsync-precision", 3.2, 15],
     ["sync-lipsync-v3", 119.9, 120],
@@ -489,12 +510,14 @@ describe("a bucketed model's audio — the same path", () => {
     expect(await bucket("kling-avatar", 15)).toMatchObject({ measuredSec: 15.0187, billedSeconds: 15, trimmed: true, sentSec: 15 })
     const encode = state.ffmpegArgs[0]!
     expect(audioChain(encode)).toBe(mp3ChainTail({ cut: { duration: 15 } }))
-    // Past the 50 ms edge it is the next bucket, sent whole.
-    serve({ bytes: 400_000 })
-    state.ffmpegArgs = []
-    state.measures = [15.06, 15.06]
-    expect(await bucket("kling-avatar", 30)).toMatchObject({ billedSeconds: 30, trimmed: false, sentSec: 15.06 })
-    expect(audioChain(state.ffmpegArgs[0]!)).toBe(mp3ChainTail())
+    // Past the 50 ms edge it is the next bucket (Kling AI Avatar's next second), sent whole.
+    for (const [provider, next] of [["lipsync-2-pro", 30], ["kling-avatar", 16]] as const) {
+      serve({ bytes: 400_000 })
+      state.ffmpegArgs = []
+      state.measures = [15.06, 15.06]
+      expect(await bucket(provider, next)).toMatchObject({ billedSeconds: next, trimmed: false, sentSec: 15.06 })
+      expect(audioChain(state.ffmpegArgs[0]!)).toBe(mp3ChainTail())
+    }
   })
 
   it("a server that answers the run's fetch with a longer file (held at the 15 s bucket, now 42 s) is refused before any encode — nothing sent, refunded", async () => {
@@ -518,7 +541,10 @@ describe("a bucketed model's audio — the same path", () => {
   it("a shorter file than was held runs, at no more than was held", async () => {
     serve({ bytes: 400_000 })
     state.measures = [9, 9]
-    expect(await bucket("kling-avatar", 60)).toMatchObject({ billedSeconds: 15, sentSec: 9 })
+    expect(await bucket("lipsync-2-pro", 60)).toMatchObject({ billedSeconds: 15, sentSec: 9 })
+    serve({ bytes: 400_000 })
+    state.measures = [9, 9]
+    expect(await bucket("kling-avatar", 60)).toMatchObject({ billedSeconds: 9, sentSec: 9 })
   })
 
   it("damaged or cut-short audio is refused with the price check's sentence, deterministic, nothing sent", async () => {
@@ -541,7 +567,20 @@ describe("a bucketed model's audio — the same path", () => {
     serve({ bytes: 60_000_000 })
     state.measures = [290, 290]
     state.convertedBytes = 15_000_000
-    expect(await bucket("kling-avatar", 300)).toMatchObject({ billedSeconds: 300 })
+    expect(await bucket("kling-avatar", 300)).toMatchObject({ billedSeconds: 290 })
+  })
+
+  it.each([["kling-avatar", 10.1], ["kling-avatar-pro", 20.2]] as const)("%s records KIE's rate for the seconds its run is held for when its task states no bill", async (provider, rate) => {
+    const run = (billedSeconds: number) =>
+      new KieVideoProvider().lipSync(FACE, "https://cdn.test/scratch/lip-sync-prepared.mp3", "hi", provider, undefined, billedSeconds - 0.4, undefined, { billedSeconds, audioPrepared: true })
+    for (const seconds of [1, 15, 42, 300]) {
+      expect(await run(seconds)).toMatchObject({ cost: lipSyncKieCostUsd(rate, seconds), costBasis: "formula" })
+    }
+    // A pipeline step prices its own speech and names no held seconds: the speech's length, up to the model's cap
+    // (`audioPrepared` here only skips the download the trim starts with).
+    const step = (audioSec: number) => new KieVideoProvider().lipSync(FACE, "https://cdn.test/speech.mp3", "hi", provider, undefined, audioSec, undefined, { audioPrepared: true })
+    expect(await step(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 8), costBasis: "formula" })
+    expect(await step(400)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 300), costBasis: "formula" })
   })
 
   it("the KIE lanes send a prepared copy as it is: no second download, no trim", async () => {

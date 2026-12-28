@@ -1,11 +1,16 @@
 import { describe, it, expect } from "vitest"
 import {
+  LIP_SYNC_DURATION_BUCKETS,
   pickLipSyncBucket,
+  lipSyncPricedLengths,
+  pickLipSyncPricedLength,
   getLipSyncMaxAudioSeconds,
   isPerSecondLipSyncProvider,
   buildLipSyncCreditId,
   LIP_SYNC_CHARGED_AT_RUN_COST,
   isLipSyncChargedAtRunCost,
+  infinitalkCreditId,
+  infinitalkResolution,
 } from "../lip-sync-pricing.js"
 
 describe("pickLipSyncBucket", () => {
@@ -31,6 +36,32 @@ describe("pickLipSyncBucket", () => {
     expect(pickLipSyncBucket(0)).toBe(15)
     expect(pickLipSyncBucket(-5)).toBe(15)
     expect(pickLipSyncBucket(NaN)).toBe(15)
+  })
+})
+
+describe("the lengths a model has a price row for", () => {
+  const AVATARS = ["kling-avatar", "kling-avatar-pro"]
+
+  it("is every whole second up to 5 min for Kling AI Avatar, the shared buckets for the others", () => {
+    for (const p of AVATARS) {
+      expect(lipSyncPricedLengths(p), p).toEqual(Array.from({ length: 300 }, (_, i) => i + 1))
+    }
+    for (const p of ["omnihuman-1-5", "lipsync-2-pro", "volcengine-lipsync", "latentsync"]) {
+      expect(lipSyncPricedLengths(p), p).toEqual([...LIP_SYNC_DURATION_BUCKETS])
+    }
+  })
+
+  it("rounds a measured length up to the next one, held between the shortest and the longest", () => {
+    for (const p of AVATARS) {
+      expect(pickLipSyncPricedLength(p, 0.4), p).toBe(1)
+      expect(pickLipSyncPricedLength(p, 12), p).toBe(12)
+      expect(pickLipSyncPricedLength(p, 12.001), p).toBe(13)
+      expect(pickLipSyncPricedLength(p, 999), p).toBe(300)
+      expect(pickLipSyncPricedLength(p, NaN), p).toBe(1)
+    }
+    for (const seconds of [1, 15, 15.001, 61, 300, 999, 0, NaN]) {
+      expect(pickLipSyncPricedLength("lipsync-2-pro", seconds)).toBe(pickLipSyncBucket(seconds))
+    }
   })
 })
 
@@ -107,10 +138,10 @@ describe("models charged what the run used (the bucket row is their hold)", () =
 })
 
 describe("buildLipSyncCreditId", () => {
-  it("emits composite IDs for Kling Avatar models", () => {
-    expect(buildLipSyncCreditId("kling-avatar", 10)).toBe("kling-avatar:15s")
-    expect(buildLipSyncCreditId("kling-avatar", 45)).toBe("kling-avatar:60s")
-    expect(buildLipSyncCreditId("kling-avatar-pro", 200)).toBe("kling-avatar-pro:300s")
+  it("names the audio's own whole second for Kling Avatar models, never a longer tier", () => {
+    expect(buildLipSyncCreditId("kling-avatar", 10)).toBe("kling-avatar:10s")
+    expect(buildLipSyncCreditId("kling-avatar", 44.2)).toBe("kling-avatar:45s")
+    expect(buildLipSyncCreditId("kling-avatar-pro", 200)).toBe("kling-avatar-pro:200s")
   })
 
   it("falls back to the 5-min ceiling when duration is missing", () => {
@@ -118,7 +149,7 @@ describe("buildLipSyncCreditId", () => {
     expect(buildLipSyncCreditId("kling-avatar-pro", undefined)).toBe("kling-avatar-pro:300s")
   })
 
-  it("clamps overly long durations to the 300s bucket", () => {
+  it("clamps overly long durations to the 300s row", () => {
     expect(buildLipSyncCreditId("kling-avatar", 999)).toBe("kling-avatar:300s")
   })
 
@@ -151,6 +182,18 @@ describe("buildLipSyncCreditId", () => {
     expect(buildLipSyncCreditId("latentsync", 26.9)).toBe("latentsync:30s")
     expect(buildLipSyncCreditId("latentsync", 999)).toBe("latentsync:300s")
     expect(buildLipSyncCreditId("latentsync", undefined)).toBe("latentsync:300s")
+  })
+})
+
+describe("infinitalk (one price per resolution)", () => {
+  it("is sent and priced at 480p when asked, at 720p otherwise", () => {
+    expect(infinitalkResolution("480p")).toBe("480p")
+    expect(infinitalkCreditId("480p")).toBe("infinitalk:480p")
+    // Left out, unreadable, or a resolution it does not render: its default, never the cheaper row.
+    for (const resolution of ["720p", undefined, null, "", "1080p", "480P", 480]) {
+      expect(infinitalkResolution(resolution), String(resolution)).toBe("720p")
+      expect(infinitalkCreditId(resolution), String(resolution)).toBe("infinitalk:720p")
+    }
   })
 })
 

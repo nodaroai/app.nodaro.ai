@@ -111,6 +111,7 @@ export {
   isGrokExtendProvider,
   GROK_EXTEND_SOURCE_MODELS,
   isGrokExtendSourceModel,
+  grokImagineResolution,
   GROK_EXTEND_SOURCE_NODE_TYPES,
   LIP_SYNC_PROVIDERS,
   RETIRED_LIP_SYNC_PROVIDERS,
@@ -283,10 +284,27 @@ export {
   isKling4Provider,
   KLING_4_DEFAULT_RESOLUTION,
   normalizeKling4Resolution,
+  WAN_27_VIDEO_PROVIDERS,
+  isWan27VideoProvider,
+  WAN_27_VIDEO_DEFAULT_RESOLUTION,
+  normalizeWan27VideoResolution,
   KLING_3_PROVIDER,
   isKling3Provider,
+  kling3Clip,
+  kling3SettingsAsRun,
   kling3RenderMode,
+  SEEDANCE_V1_PROVIDERS,
+  type SeedanceV1Provider,
+  type SeedanceV1Resolution,
+  isSeedanceV1Provider,
+  seedanceV1RenderResolution,
   kling3PricedResolution,
+  isHailuoSizedProvider,
+  hailuoRender,
+  HAILUO_DEFAULT_RESOLUTION,
+  KLING_3_OMNI_PROVIDER,
+  isKling3OmniProvider,
+  kling3OmniResolution,
   KLING_4_MAX_MIDDLE_FRAMES,
   kling4KeyframeFrameCap,
   KLING_4_FLASH_PROVIDER,
@@ -318,10 +336,13 @@ export {
   refVideoRunRendersRequestedLength,
   GEMINI_OMNI_PROVIDERS,
   isGeminiOmniProvider,
+  geminiOmniRenderResolution,
   GEMINI_OMNI_PER_SECOND_PROVIDERS,
   isGeminiOmniPerSecondProvider,
   GEMINI_OMNI_12_MAX_SOURCE_SEC,
   videoSourceTrimMaxSec,
+  geminiOmniBillsSourceClip,
+  geminiOmniEditSec,
   VIDEO_PROVIDERS_WITHOUT_DISPATCH,
   GVP_DEFAULT_PROVIDER,
   GVP_SUPPORTED_PROVIDERS,
@@ -382,6 +403,7 @@ export {
   editResolutionProblem,
   maxVideoDurationSec,
   PRICING_DEFAULT_RESOLUTION,
+  videoDefaultResolution,
 } from "../model-constants.js"
 export type { VideoStartFrameOnlyProblem } from "../model-constants.js"
 export {
@@ -402,7 +424,9 @@ export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
 export type { VideoRunReferenceInputs, VideoRunWiring } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"
-export type { Kling3Mode } from "../model-constants.js"
+export type { GrokImagineResolution } from "../model-constants.js"
+export type { Kling3Clip, Kling3ClipSettings, Kling3Mode } from "../model-constants.js"
+export type { HailuoSizedProvider } from "../model-constants.js"
 export type { VeoExtendTier, VeoExtendRequestTier } from "../model-constants.js"
 export {
   CAST_SWAP_POST_PROMPT_MAX,
@@ -697,3 +721,4 @@ export { lipSyncResolutionChoices, lipSyncModelSwitchPatch, lipSyncResolutionRef
 export { portraitVideoLipSyncModels } from "../driving-audio-lip-sync.js"
 
 export { SUNO_MIDI_MODELS, SUNO_MIDI_MAX_BYTES, validSunoMidi, sunoMidiIssue, sunoMidiProblem } from "../suno-midi.js"
+export { wanRun, type WanRun, type WanRunLane } from "../wan-run.js"

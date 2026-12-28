@@ -6,6 +6,7 @@ import {
   getCombineUpstreamDurations,
   runWireDurationReader,
 } from "../upstream-duration"
+import { upstreamVideoDurationSec } from "../upstream-video-duration"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { usecaseTakeResultFields } from "../use-case-run-result"
 
@@ -73,6 +74,22 @@ describe("getUpstreamDuration", () => {
     const target = makeNode("t1", "loop-video", {})
     const edges = [makeEdge("u1", "t1")]
     expect(getUpstreamDuration("t1", [upstream, target], edges)).toBe(8)
+  })
+})
+
+describe("the length of a Kling 3.0 multi-shot node, read off the wire by a step after it", () => {
+  const kling = { provider: "kling-3.0", duration: 4, multiShot: true, shots: [{ prompt: "a", duration: 5 }, { prompt: "b", duration: 6 }] }
+  const readings = (data: Record<string, unknown>) => {
+    const upstream = makeNode("u1", "generate-video", data)
+    const target = makeNode("t1", "loop-video", {})
+    const [nodes, edges] = [[upstream, target], [makeEdge("u1", "t1")]]
+    return [getUpstreamDuration("t1", nodes, edges), upstreamVideoDurationSec("t1", "in", nodes, edges), runWireDurationReader(nodes, edges)("u1")]
+  }
+
+  it("is its shots' total, by every reading", () => {
+    expect(readings(kling)).toEqual([11, 11, 11])
+    expect(readings({ ...kling, multiShot: false })).toEqual([4, 4, 4])
+    expect(readings({ ...kling, provider: "kling-turbo" })).toEqual([4, 4, 4])
   })
 })
 

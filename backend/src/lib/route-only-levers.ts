@@ -66,6 +66,7 @@ export const ROUTE_ONLY_VIDEO_KEYS: Readonly<Record<keyof ProviderOptions, Route
   frameDelivery: PLUMBING,
   deliveredFrameUrls: PLUMBING,
   referenceVideoDurationsSec: PLUMBING,
+  videoToVideoBilledSeconds: PLUMBING,
   // Read by the worker's handler, or a hint a provider derives from the inputs itself.
   contentPolicyRewrite: PLUMBING,
   enableTranslation: PLUMBING,

@@ -51,6 +51,7 @@ import type { ExecutionContext } from "./types"
 import { collapseExpandedClones } from "./execution-graph"
 import { rejectAllManualEdits } from "./execute-node"
 import { ensureVideoLinksBeforeRun } from "./video-link-run-gate"
+import { withSavedCells } from "./priced-run"
 import { withRunLinkConfirmations } from "./run-link-confirmations"
 import { liveExecutable } from "./run-from-here-set"
 import { previewRunnable } from "./preview-gate"
@@ -239,7 +240,8 @@ async function runContinuation(d: ContinueRunDeps, workflowId: string, alive: ()
   const { ctx, setIsRunning } = d
   {
     const st = useWorkflowStore.getState()
-    const graph = plan.inputOverrides ? withRunOverrides(st.nodes, plan.inputOverrides) : st.nodes
+    // Priced as it is made: from the cells its Lists hold, which are cleared only once it has started.
+    const graph = withSavedCells(plan.inputOverrides ? withRunOverrides(st.nodes, plan.inputOverrides) : st.nodes)
     // What it runs, the stop rule's closure left out: the confirm names these, with their price.
     const exec = previewRunnable(plan.expected(graph, st.edges, plan.states), graph, st.edges)
     const keptIds = liveExecutable(graph).map((n) => n.id).filter(completedIn(plan.states))

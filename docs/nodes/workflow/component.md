@@ -23,10 +23,10 @@ After adding a Component node from the toolbar, a picker dialog opens for you to
 | Section | Description |
 |---------|-------------|
 | **Inputs** | Input handles exposed by the component. Wired connections show "Connected from upstream"; unwired text inputs are editable inline. |
-| **Settings** | Exposed settings the component author made configurable (text, number, select, toggle, aspect-ratio). Values are stored per `nodeId:field` key. |
+| **Settings** | Exposed settings the component author made configurable (text, number, select, toggle, aspect-ratio). Each shows the value the component runs with until you choose another; the sizes listed for a video or a Lip Sync are the ones its model renders. Values are stored per `nodeId:field` key. |
 | **Outputs** | Read-only list of output handles and their types. |
 
-The credit estimate updates as you change settings (debounced 400 ms).
+The credit estimate updates as you change settings (debounced 400 ms), and opening the panel again keeps it at the node's own settings.
 
 ## Inputs & Outputs
 
@@ -36,7 +36,11 @@ The credit estimate updates as you change settings (debounced 400 ms).
 
 ## Pricing
 
-Variable — determined by the nodes inside the component and the settings you configure. An estimated credit cost is shown in the config panel.
+Variable — determined by the nodes inside the component and the settings you configure. An estimated credit cost is shown on the node and in the config panel.
+
+The cost counts each picture the component asks for as given. Some video models charge more for a video made from text than for one made from a picture (see [Generate Video](../ai-video/generate-video.md#a-start-picture-and-the-price-shown)), so a component that asks you for the picture of one is listed as a range: from a run that is given its pictures, up to one that is not. A picture you cannot leave out has one price: the creator's own inside the component, or a sample saved in an input, which a run uses when you leave that input empty. A text the component asks for counts as given too. Where that text fills a column of a [List](../input/list.md) inside the component, a run without it makes one run for each cell saved in that column, and the "up to" figure counts that run.
+
+On your canvas the node shows the figure that fits: while one of its picture inputs is empty, its cost, its **Run** button, the total of every run it is part of and the credit check before a run use what a run without that picture costs. An input with a wire into it counts as given. An app that holds a component prices it the same way on its page, once you are signed in.
 
 ## Common Use Cases
 

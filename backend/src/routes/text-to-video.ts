@@ -1,4 +1,5 @@
 import { checkKling45 } from "../lib/kling45-inputs.js"
+import { kling3ShotsPreHandler } from "../lib/kling3-shots.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { adjustmentsForRun, drivingAudioFreeVideoRequest } from "../lib/driving-audio-measure.js"
 import { z } from "zod"
@@ -16,6 +17,7 @@ import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/re
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { probeRefVideoDurations } from "../lib/ref-video-probe.js"
+import { geminiOmniEditedSec, videoRefBilledDurations } from "../lib/gemini-omni-12-source.js"
 import { insertJobIdempotent } from "../lib/insert-job.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
@@ -27,7 +29,6 @@ import { kling4InputProblem } from "../lib/kling4-inputs.js"
 import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, withVideoHdrAddon } from "../lib/video-hdr-pricing.js"
 import { videoMaterialCounts } from "../lib/video-material-counts.js"
 import { seatCharacterVideosPreHandler } from "../lib/character-video-seat.js"
-import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
 import { imageRequiredError } from "../lib/video-image-required.js"
 import { composeVideoPromptText, resolveReferenceTokens } from "@nodaro/prompts/assembly"
 import { subjectVideoHintModeFor } from "@nodaro/prompts/prompt-builder"
@@ -37,7 +38,7 @@ import { userDirectionNotSupported } from "../lib/user-direction.js"
 import { characterReferencesSchema } from "../lib/character-reference-schema.js"
 import { applyPromptPoliciesToCharacterReferences } from "../lib/character-reference-policy.js"
 import { subjectSchema } from "../lib/subject-schema.js"
-import { assembleVideoConnectedReferences, videoRequestRunReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
+import { assembleVideoConnectedReferences, defaultVideoModelPreHandler, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, referenceImagesAsSent, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, refuseGeminiOmniInputsPreHandlerFor, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations, videoRequestRunReferences } from "./generate-video.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { refineVideoReferenceListsToModel } from "../lib/video-ref-wire-caps.js"
 import { videoRunModel } from "../lib/run-model.js"
@@ -157,7 +158,7 @@ export const textToVideoBody = z.object({
 export const textToVideoPricing: RoutePricing = {
   // Reference audio the provider would refuse (format, length) is refused here,
   // before the reservation — the same check /v1/generate-video runs.
-  prechecks: [checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [defaultVideoModelPreHandler, kling3ShotsPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, refuseUnlistedNamedFramePreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, refuseGeminiOmniInputsPreHandlerFor("text-to-video"), validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })
@@ -183,9 +184,11 @@ export const textToVideoPricing: RoutePricing = {
       pictured: videoRequestSendsPicture(body ?? {}),
     })
     req.videoNorm = norm
-    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length.
+    // Judged on free credits with what it sends as references: a reference run that its model renders at one length is judged on that length,
+    // and a Gemini Omni edit on the stretch of its clip that it edits (this lane sends no trim).
+    const editedSec = geminiOmniEditedSec({ provider: sel.provider, clipsSec: req.refVideoDurationsSec })
     req.freeVideoRequest = {
-      provider: sel.provider, duration: norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
+      provider: sel.provider, duration: editedSec ?? norm.duration ?? sel.duration, resolution: norm.resolution ?? null, videoSize: (body?.videoSize as string | undefined) ?? null,
       referenceRun: videoRequestRunReferences(body ?? {}, sel.provider, "text-to-video"),
     }
     // Audio-to-video: the row of the measured clip (drivingAudioPreHandler), judged on free credits as such.
@@ -214,9 +217,12 @@ export const textToVideoPricing: RoutePricing = {
     // prices (`withVideoHdrAddon`).
     computeCredits: withVideoHdrAddon(async (rawBody, req) => {
       // The body as the run sends it: a declared reference task type's ratio
-      // and length replace the requested ones (the same object otherwise), so
-      // every read below prices the run that is sent.
-      const b = videoRequestAsRun(rawBody as Record<string, unknown>, req.videoNorm)
+      // and length replace the requested ones, and a request that names no
+      // model names the default one at its paired length, as the CHECK
+      // identifier and the handler resolve it. So every read below prices the
+      // run that is sent.
+      const sent = videoRequestAsRun(rawBody as Record<string, unknown>, req.videoNorm)
+      const b: Record<string, unknown> = { ...sent, ...applyDefaultVideoSelection({ provider: sent?.provider as string | undefined, duration: sent?.duration as number | string | undefined }) }
       // Audio-to-video: the row of the measured clip, as the identifier names it.
       if (req.drivingAudio) {
         const { getModelCreditBaseCost } = await import("../ee/billing/credits.js")
@@ -260,7 +266,7 @@ export const textToVideoPricing: RoutePricing = {
         // Priced on the clips the provider bills as reference video: on Kling
         // 4.0 or Flash a character's video subject is not one (decided 2026-11-14).
         const durationsSec = await pricedRefVideoDurations(priceArgs.provider, b, sentDurationsSec)
-        await noteRefVideoPricing(req, { ...priceArgs, rawDuration: b.duration, referenceTaskType: req.videoNorm?.referenceTaskType, durationsSec, settlesToActual: true })
+        await noteRefVideoPricing(req, { ...priceArgs, rawDuration: b.duration, referenceTaskType: req.videoNorm?.referenceTaskType, durationsSec: videoRefBilledDurations(priceArgs.provider, durationsSec, undefined), settlesToActual: true })
         // A model priced on its own ladder (Wan 3.0) reads the admin's rows.
         return pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCreditsFromDurations({
           ...priceArgs,
@@ -273,9 +279,8 @@ export const textToVideoPricing: RoutePricing = {
         }))
       }
       // MiniMax Hailuo 3: unit×(input+output) for ref-video runs + a
-      // surcharge for input images beyond the first 5. Predict the
-      // ASSEMBLED reference-image count the same way the handler will
-      // (connectedReferences → referenceImageUrls; t2v has no frames).
+      // surcharge for input images beyond the first 5, counted on the list
+      // the handler sends (`referenceImagesAsSent`; t2v has no frames).
       // The `direction` fold is not applied here and does not need to be:
       // it is text-only, and the billed quantity is the reference count.
       // See the same note in generate-video.ts for the guard that closes
@@ -284,28 +289,8 @@ export const textToVideoPricing: RoutePricing = {
         const { minimaxH3BaseCreditsFromUrls, minimaxH3BaseCreditsFromDurations, minimaxH3BillableRefImageCount, MINIMAX_H3_FREE_INPUT_IMAGES } =
           await import("../ee/billing/minimax-h3-credits.js")
         const refVideos = Array.isArray(b.referenceVideoUrls) ? (b.referenceVideoUrls as unknown[]) : []
-        const assembled = assembleVideoConnectedReferences({
-          prompt: b.prompt as string | undefined,
-          provider: b.provider as string,
-          connectedReferences: (Array.isArray(b.connectedReferences) ? b.connectedReferences : []) as ConnectedReference[],
-          baseReferenceImageUrls: (Array.isArray(b.referenceImageUrls) ? b.referenceImageUrls : undefined) as string[] | undefined,
-          referenceOrder: (Array.isArray(b.referenceOrder) ? b.referenceOrder : undefined) as string[] | undefined,
-          referenceVideoCount: refVideos.length,
-          referenceAudioCount: Array.isArray(b.referenceAudioUrls) ? (b.referenceAudioUrls as unknown[]).length : 0,
-          // Text-only channels — they move no reference COUNT, so the price
-          // is unchanged; forwarded to keep this the handler's mirror.
-          ...(Array.isArray(b.describedReferences)
-            ? { describedReferences: b.describedReferences as DescribedReference[] }
-            : {}),
-          ...(Array.isArray(b.referenceVideoCaptions)
-            ? { referenceVideoCaptions: b.referenceVideoCaptions as string[] }
-            : {}),
-          ...(Array.isArray(b.referenceAudioCaptions)
-            ? { referenceAudioCaptions: b.referenceAudioCaptions as string[] }
-            : {}),
-        })
         const refImageCount = minimaxH3BillableRefImageCount({
-          referenceImageUrls: assembled.referenceImageUrls,
+          referenceImageUrls: referenceImagesAsSent(b, hasVideoReferenceChannels(b)),
           referenceVideoUrls: refVideos,
           referenceAudioUrls: Array.isArray(b.referenceAudioUrls) ? (b.referenceAudioUrls as unknown[]) : undefined,
         })

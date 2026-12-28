@@ -70,6 +70,7 @@ function ModifyImageNodeComponent({ id, data, selected }: NodeProps) {
     wiredImageRefs,
     maskedEditPhoto,
     imageInputGraph,
+    "modify-image",
   )
   const credits = useModelCredits(creditModelId, 1)
   const useFull = useFullResolution(id)

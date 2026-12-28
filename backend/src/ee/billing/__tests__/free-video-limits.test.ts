@@ -171,9 +171,24 @@ describe("free-credit video limits — length and resolution", () => {
     expect(freeVideoRefusal({ provider: "seedance-2-fast", duration: 4, resolution: "480p" }, ON)).toBeNull()
   })
 
-  it("an OMITTED resolution on a model with several is unknown — the provider renders its own default (KIE: 720p)", () => {
-    expect(freeVideoRefusal({ provider: "seedance-2-fast", duration: 4 }, ON)).not.toBeNull()
-    expect(freeVideoRefusal({ provider: "seedance-2-mini", duration: 4 }, ON)).not.toBeNull()
+  it("an omitted resolution on Seedance 2, 2 Fast or 2 Mini is the 720p it renders: refused, and told to set 480p, which runs", () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini"]) {
+      expect(freeVideoLock({ provider, duration: 4 }, ON), provider).toEqual(freeVideoLock({ provider, duration: 4, resolution: "720p" }, ON))
+      expect(freeVideoRefusal({ provider, duration: 4 }, ON)?.error, provider).toContain("set the resolution to 480p")
+      expect(freeVideoRefusal({ provider, duration: 4, resolution: "480p" }, ON), provider).toBeNull()
+    }
+  })
+
+  it("a run with no resolution setting is judged the same, and is not asked to set one", () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "wan-3"]) {
+      const run = { provider, duration: 4, resolution: "720p", resolutionFixed: true }
+      expect(freeVideoLock(run, ON), provider).toEqual(freeVideoLock({ provider, duration: 4, resolution: "720p" }, ON))
+      const error = freeVideoRefusal(run, ON)?.error
+      expect(error, provider).toContain("runs at 480p only, and this clip has no resolution setting.")
+      expect(error, provider).not.toContain("set the resolution")
+    }
+    // Any other refusal reads as it always did.
+    expect(freeVideoRefusal({ provider: "seedance-2", duration: 8, resolution: "720p", resolutionFixed: true }, ON)).toEqual(freeVideoRefusal({ provider: "seedance-2", duration: 8, resolution: "720p" }, ON))
   })
 
   it("longer than 4 s, Auto, or above the lowest resolution is refused", () => {

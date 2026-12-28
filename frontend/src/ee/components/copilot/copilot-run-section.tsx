@@ -35,6 +35,7 @@ import {
 } from "@/ee/lib/copilot/turn-engine"
 import { useCopilotStore } from "@/ee/lib/copilot/turn-store"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { useComponentPrices } from "@/hooks/use-component-credits"
 import { useUgcRunAnswers } from "@/hooks/use-run-from-here-credits"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { AutoRunNotice, RunFailedCard, RunProposalCard, RunSucceededCard, RunningCard } from "./copilot-cards"
@@ -62,8 +63,8 @@ export function CopilotRunSection({ userId, nodeCount, onStopRun }: CopilotRunSe
   const estimateUnchecked = useCopilotStore((s) => s.bridge.estimateUnchecked)
   const estimateNode = useCopilotStore((s) => s.bridge.estimateNode)
   const estimateStale = useCopilotStore((s) => s.bridge.estimateStale)
-  // A single-node card's UGC price: the server's answers for that node's own run, fetched while the card
-  // shows, and the card drawn again as they land (its figure is read from them through `estimateNode`).
+  // A single-node card's UGC price, or its component's: the server's answers for that node's own run, fetched while the
+  // card shows, and the card drawn again as they land (its figure is read from them through `estimateNode`).
   const proposedId = runPhase === "proposed" && !proposalDismissed ? proposal?.node?.id : undefined
   const graphNodes = useWorkflowStore((s) => (proposedId ? s.nodes : NO_NODES))
   const graphEdges = useWorkflowStore((s) => (proposedId ? s.edges : NO_EDGES))
@@ -72,6 +73,7 @@ export function CopilotRunSection({ userId, nodeCount, onStopRun }: CopilotRunSe
     return live ? [live] : NO_NODES
   }, [proposedId, graphNodes])
   useUgcRunAnswers(proposedRun, graphNodes, graphEdges)
+  useComponentPrices(proposedRun, graphEdges)
   const isRunning = useCopilotStore((s) => s.bridge.isRunning)
   const activeExecutionId = useCopilotStore((s) => s.bridge.activeExecutionId)
   const executionId = useCopilotStore((s) => s.executionId)

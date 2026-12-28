@@ -2914,22 +2914,21 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "minimax",
     label: "Hailuo 02 I2V Pro",
     series: "Hailuo",
-    description: "Hailuo 02 Pro — strong photoreal motion, fixed 5-second clips. Supports end frame.",
+    description: "Hailuo 02 Pro — strong photoreal motion, fixed 6-second clips. Supports end frame.",
     useCases: ["realistic", "motion", "narrative"],
     features: ["end-frame"],
-    durations: [5],
-    defaultDuration: 5,
-    pricing: [{ identifier: "minimax", credits: 143, note: "5s, 1080p" }],
+    durations: [6],
+    defaultDuration: 6,
+    pricing: [{ identifier: "minimax", credits: 150, note: "6s, 1080p" }],
   },
   // MiniMax H3 (KIE "minimax-h3") — t2v / i2v (first and/or last frame) /
   // reference-to-video (9 images / 3 videos ≤15s total / 3 audios ≤15s total;
   // audio refs require an image or video ref alongside). Two-rate resolution
-  // lever (768P added 2026-08-03): 2K (KIE default) at 36.5 KIE cr/s, 768P at
-  // 22.5 KIE cr/s — billed on output + input-video seconds at the SELECTED
-  // resolution's rate; input images beyond the first 5 add 11 KIE cr each,
-  // reference audio free. Bare duration composites stay the 2K rate (identical
-  // to the pre-lever seeded rows); 768P appends ":768p". Mirrors the Seedance 2
-  // multimodal surface.
+  // lever (768P added 2026-08-03): 2K (KIE default) and 768P — billed on
+  // output + input-video seconds at the SELECTED resolution's rate; input
+  // images beyond the first 5 are charged too, reference audio free. Bare
+  // duration composites are the 2K rate; 768P appends ":768p". Mirrors the
+  // Seedance 2 multimodal surface.
   // docs.kie.ai/market/minimax-h3/{text,image,reference}-to-video.
   "minimax-h3": {
     id: "minimax-h3",
@@ -2951,13 +2950,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["2K", "768P"],
     valueLabels: { "2K": "2K (default)" },
     pricing: [
-      { identifier: "minimax-h3", credits: 550, note: "default 6s @2K — see :Ns variants" },
-      { identifier: "minimax-h3:4s", credits: 370, note: "4s @2K (min)" },
-      { identifier: "minimax-h3:8s", credits: 730, note: "8s @2K" },
-      { identifier: "minimax-h3:15s", credits: 1370, note: "15s @2K (max)" },
-      { identifier: "minimax-h3:4s:768p", credits: 230, note: "4s @768P (min)" },
-      { identifier: "minimax-h3:8s:768p", credits: 450, note: "8s @768P" },
-      { identifier: "minimax-h3:15s:768p", credits: 850, note: "15s @768P (max)" },
+      { identifier: "minimax-h3", credits: 200, note: "default 6s @2K — see :Ns variants" },
+      { identifier: "minimax-h3:4s", credits: 130, note: "4s @2K (min)" },
+      { identifier: "minimax-h3:8s", credits: 260, note: "8s @2K" },
+      { identifier: "minimax-h3:15s", credits: 490, note: "15s @2K (max)" },
+      { identifier: "minimax-h3:4s:768p", credits: 80, note: "4s @768P (min)" },
+      { identifier: "minimax-h3:8s:768p", credits: 160, note: "8s @768P" },
+      { identifier: "minimax-h3:15s:768p", credits: 300, note: "15s @768P (max)" },
     ],
   },
   "hailuo-2.3-pro": {
@@ -2974,10 +2973,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [6, 10],
     defaultDuration: 6,
     resolutions: ["768P", "1080P"],
+    longClipLimit: { maxSeconds: 6, resolutions: ["1080P"] },
     pricing: [
-      { identifier: "hailuo-2.3-pro", credits: 200, note: "10s default" },
-      { identifier: "hailuo-2.3-pro:6s", credits: 130, note: "6s" },
-      { identifier: "hailuo-2.3-pro:10s", credits: 200, note: "10s" },
+      { identifier: "hailuo-2.3-pro", credits: 120, note: "6s @768P (default)" },
+      { identifier: "hailuo-2.3-pro:6s", credits: 120, note: "6s @768P" },
+      { identifier: "hailuo-2.3-pro:10s", credits: 230, note: "10s @768P" },
+      { identifier: "hailuo-2.3-pro:6s:1080p", credits: 200, note: "6s @1080P" },
     ],
   },
   "hailuo-2.3": {
@@ -2994,10 +2995,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["realistic", "cheap"],
     durations: [6, 10],
     defaultDuration: 6,
+    longClipLimit: { maxSeconds: 6, resolutions: ["1080P"] },
     pricing: [
-      { identifier: "hailuo-2.3", credits: 75, note: "6s default" },
-      { identifier: "hailuo-2.3:6s", credits: 80, note: "6s" },
-      { identifier: "hailuo-2.3:10s", credits: 130, note: "10s" },
+      { identifier: "hailuo-2.3", credits: 80, note: "6s @768P (default)" },
+      { identifier: "hailuo-2.3:6s", credits: 80, note: "6s @768P" },
+      { identifier: "hailuo-2.3:10s", credits: 130, note: "10s @768P" },
+      { identifier: "hailuo-2.3:6s:1080p", credits: 130, note: "6s @1080P" },
     ],
   },
   "hailuo-standard": {
@@ -3015,9 +3018,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 6,
     resolutions: ["512P", "768P"],
     pricing: [
-      { identifier: "hailuo-standard", credits: 75, note: "6s default" },
-      { identifier: "hailuo-standard:6s", credits: 80, note: "6s" },
-      { identifier: "hailuo-standard:10s", credits: 130, note: "10s" },
+      { identifier: "hailuo-standard", credits: 80, note: "6s @768P (default)" },
+      { identifier: "hailuo-standard:6s", credits: 80, note: "6s @768P" },
+      { identifier: "hailuo-standard:10s", credits: 130, note: "10s @768P" },
+      { identifier: "hailuo-standard:6s:512p", credits: 30, note: "6s @512P, image-to-video only" },
+      { identifier: "hailuo-standard:10s:512p", credits: 50, note: "10s @512P, image-to-video only" },
     ],
   },
 
@@ -3065,20 +3070,28 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 6, 8, 10],
     defaultDuration: 8,
     pricing: [
-      { identifier: "gemini-omni-video", credits: 315, note: "default — 720p/1080p 4s" },
-      { identifier: "gemini-omni-video:4", credits: 230, note: "720p/1080p 4s" },
-      { identifier: "gemini-omni-video:6", credits: 300, note: "720p/1080p 6s" },
-      { identifier: "gemini-omni-video:8", credits: 380, note: "720p/1080p 8s" },
-      { identifier: "gemini-omni-video:10", credits: 450, note: "720p/1080p 10s" },
-      { identifier: "gemini-omni-video:4k:4", credits: 530, note: "4K 4s" },
-      { identifier: "gemini-omni-video:4k:6", credits: 600, note: "4K 6s" },
-      { identifier: "gemini-omni-video:4k:8", credits: 680, note: "4K 8s" },
-      { identifier: "gemini-omni-video:4k:10", credits: 750, note: "4K 10s" },
-      { identifier: "gemini-omni-video:vref", credits: 600, note: "video-edit 720p/1080p" },
-      { identifier: "gemini-omni-video:4k:vref", credits: 900, note: "video-edit 4K" },
+      { identifier: "gemini-omni-video", credits: 180, note: "default: 720p 8s" },
+      { identifier: "gemini-omni-video:4", credits: 90, note: "720p 4s" },
+      { identifier: "gemini-omni-video:6", credits: 140, note: "720p 6s" },
+      { identifier: "gemini-omni-video:8", credits: 180, note: "720p 8s" },
+      { identifier: "gemini-omni-video:10", credits: 230, note: "720p 10s" },
+      { identifier: "gemini-omni-video:1080p:4", credits: 100, note: "1080p 4s" },
+      { identifier: "gemini-omni-video:1080p:6", credits: 150, note: "1080p 6s" },
+      { identifier: "gemini-omni-video:1080p:8", credits: 200, note: "1080p 8s" },
+      { identifier: "gemini-omni-video:1080p:10", credits: 250, note: "1080p 10s" },
+      { identifier: "gemini-omni-video:4k:4", credits: 220, note: "4K 4s" },
+      { identifier: "gemini-omni-video:4k:6", credits: 330, note: "4K 6s" },
+      { identifier: "gemini-omni-video:4k:8", credits: 440, note: "4K 8s" },
+      { identifier: "gemini-omni-video:4k:10", credits: 550, note: "4K 10s" },
+      { identifier: "gemini-omni-video:vref", credits: 230, note: "video-edit 720p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-video:vref:1s", credits: 30, note: "video-edit 720p, a 1s clip (min)" },
+      { identifier: "gemini-omni-video:1080p:vref", credits: 250, note: "video-edit 1080p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-video:1080p:vref:1s", credits: 30, note: "video-edit 1080p, a 1s clip (min)" },
+      { identifier: "gemini-omni-video:4k:vref", credits: 550, note: "video-edit 4K, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-video:4k:vref:1s", credits: 60, note: "video-edit 4K, a 1s clip (min)" },
     ],
   },
-  // Gemini Omni Flash 1.1 — the faster/cheaper Omni SKU (KIE
+  // Gemini Omni Flash 1.1 — the faster Omni SKU (KIE
   // `google/gemini-omni-flash-1-1`). Identical request surface to
   // gemini-omni-video, so every capability below is deliberate PARITY with the
   // sibling: same 4/6/8/10s ladder, same 720p/1080p + 4K bands, same
@@ -3094,7 +3107,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "google",
     label: "Gemini Omni Flash",
     series: "Gemini",
-    description: "Google Gemini Omni Flash — faster/cheaper Omni tier: multimodal video with native audio, text/image-to-video + video-edit.",
+    description: "Google Gemini Omni Flash — faster Omni tier: multimodal video with native audio, text/image-to-video + video-edit.",
     useCases: ["cinematic", "fast"],
     features: ["audio", "reference-image", "reference-to-video"],
     aspectRatios: VIDEO_RATIOS_HV,
@@ -3159,11 +3172,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     pricing: [
-      { identifier: "kling", credits: 280, note: "10s no audio default" },
-      { identifier: "kling:5s", credits: 138, note: "5s no audio" },
-      { identifier: "kling:10s", credits: 275, note: "10s no audio" },
-      { identifier: "kling:5s:audio", credits: 275, note: "5s with audio" },
-      { identifier: "kling:10s:audio", credits: 550, note: "10s with audio" },
+      { identifier: "kling", credits: 160, note: "5s no audio default" },
+      { identifier: "kling:5s", credits: 160, note: "5s no audio" },
+      { identifier: "kling:10s", credits: 320, note: "10s no audio" },
+      { identifier: "kling:5s:audio", credits: 320, note: "5s with audio" },
+      { identifier: "kling:10s:audio", credits: 630, note: "10s with audio" },
     ],
   },
   "kling-turbo": {
@@ -3174,15 +3187,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "kuaishou",
     label: "Kling 2.5 Turbo Pro",
     series: "Kling",
-    description: "Faster Kling — good quality at lower cost. Supports end frame.",
-    useCases: ["fast", "motion", "cheap"],
+    description: "Faster Kling with strong motion. Supports end frame.",
+    useCases: ["fast", "motion"],
     features: ["end-frame"],
     durations: [5, 10],
     defaultDuration: 5,
     pricing: [
-      { identifier: "kling-turbo", credits: 125, note: "5s default" },
-      { identifier: "kling-turbo:5s", credits: 110 },
-      { identifier: "kling-turbo:10s", credits: 210 },
+      { identifier: "kling-turbo", credits: 160, note: "5s default" },
+      { identifier: "kling-turbo:5s", credits: 160 },
+      { identifier: "kling-turbo:10s", credits: 320 },
     ],
   },
   "kling-3.0": {
@@ -3245,10 +3258,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["720p", "1080p"],
     aspectRatios: VIDEO_RATIOS_HVS,
     pricing: [
-      { identifier: "kling-3-omni", credits: 250, note: "5s 720p default" },
-      { identifier: "kling-3-omni:5s", credits: 250 },
-      { identifier: "kling-3-omni:10s", credits: 500 },
-      { identifier: "kling-3-omni:15s", credits: 750 },
+      { identifier: "kling-3-omni", credits: 560, note: "default 5s 720p with audio — see :Ns:res and :Ns:res:audio variants for exact" },
+      { identifier: "kling-3-omni:5s:720p:audio", credits: 560, note: "5s 720p with audio (the default tier)" },
+      { identifier: "kling-3-omni:5s:720p", credits: 420, note: "5s 720p, no audio" },
+      { identifier: "kling-3-omni:5s:1080p", credits: 560, note: "5s 1080p, no audio" },
+      { identifier: "kling-3-omni:5s:1080p:audio", credits: 700, note: "5s 1080p with audio" },
+      { identifier: "kling-3-omni:3s:720p", credits: 260, note: "3s 720p, no audio (min)" },
+      { identifier: "kling-3-omni:15s:1080p:audio", credits: 2100, note: "15s 1080p with audio (max)" },
     ],
   },
   // Kling 4.0 — two KIE endpoints, two ids (one per entry in the model list).
@@ -3418,16 +3434,19 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "xai",
     label: "Grok Imagine (I2V)",
     series: "Grok",
-    description: "Grok image-to-video — stylized motion. Up to 15s.",
+    description: "Grok image-to-video — stylized motion. 6s or 10s.",
     useCases: ["stylized", "motion"],
     durations: [6, 10],
     defaultDuration: 6,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "grok-i2v", credits: 150, note: "6s default" },
-      { identifier: "grok-i2v:6s", credits: 50 },
-      { identifier: "grok-i2v:10s", credits: 80 },
-      { identifier: "grok-i2v:15s", credits: 100 },
+      { identifier: "grok-i2v", credits: 40, note: "default 6s 480p from an image — a run is priced by its length and size" },
+      { identifier: "grok-i2v:6s:480p", credits: 40, note: "6s 480p (an image run's default size)" },
+      { identifier: "grok-i2v:6s:720p", credits: 70, note: "6s 720p (a text run's default size)" },
+      { identifier: "grok-i2v:6s:1080p", credits: 120, note: "6s 1080p (from text only)" },
+      { identifier: "grok-i2v:10s:480p", credits: 60, note: "10s 480p" },
+      { identifier: "grok-i2v:10s:720p", credits: 120, note: "10s 720p" },
+      { identifier: "grok-i2v:10s:1080p", credits: 200, note: "10s 1080p (from text only)" },
     ],
   },
   // xAI Grok Imagine Video 1.5 — KIE image-to-video
@@ -3497,7 +3516,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p", "1080p", "4k"],
     pricing: [
-      { identifier: "seedance-2", credits: 380, note: "default — see :NsR variants for exact" },
+      { identifier: "seedance-2", credits: 820, note: "default 8s 720p — see :Ns:res variants for exact" },
       { identifier: "seedance-2:8s:480p", credits: 380, note: "8s 480p" },
       { identifier: "seedance-2:8s:720p", credits: 820, note: "8s 720p" },
       { identifier: "seedance-2:8s:1080p", credits: 2040, note: "8s 1080p" },
@@ -3525,11 +3544,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "seedance-2-fast", credits: 310, note: "default — see :NsR variants" },
-      { identifier: "seedance-2-fast:8s:480p", credits: 310 },
-      { identifier: "seedance-2-fast:8s:720p", credits: 660 },
-      { identifier: "seedance-2-fast:8s:480p-ref", credits: 180 },
-      { identifier: "seedance-2-fast:8s:720p-ref", credits: 400 },
+      { identifier: "seedance-2-fast", credits: 500, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-fast:8s:480p", credits: 240 },
+      { identifier: "seedance-2-fast:8s:720p", credits: 500 },
+      { identifier: "seedance-2-fast:8s:480p-ref", credits: 140 },
+      { identifier: "seedance-2-fast:8s:720p-ref", credits: 300 },
     ],
   },
   "seedance-2-mini": {
@@ -3549,11 +3568,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     autoDuration: true,
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "seedance-2-mini", credits: 190, note: "default — see :NsR variants" },
-      { identifier: "seedance-2-mini:8s:480p", credits: 190 },
-      { identifier: "seedance-2-mini:8s:720p", credits: 410 },
-      { identifier: "seedance-2-mini:8s:480p-ref", credits: 120 },
-      { identifier: "seedance-2-mini:8s:720p-ref", credits: 250 },
+      { identifier: "seedance-2-mini", credits: 170, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-mini:8s:480p", credits: 80 },
+      { identifier: "seedance-2-mini:8s:720p", credits: 170 },
+      { identifier: "seedance-2-mini:8s:480p-ref", credits: 50 },
+      { identifier: "seedance-2-mini:8s:720p-ref", credits: 100 },
     ],
   },
   // Seedance 2.5 — the next Seedance generation, not a tier of the 2.0 ladder.
@@ -3923,10 +3942,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan-i2v", credits: 175, note: "5s 720p default" },
-      { identifier: "wan-i2v:5s", credits: 180 },
-      { identifier: "wan-i2v:10s", credits: 350 },
-      { identifier: "wan-i2v:15s", credits: 530 },
+      { identifier: "wan-i2v", credits: 180, note: "5s 720p default" },
+      { identifier: "wan-i2v:5s:720p", credits: 180, note: "5s 720p" },
+      { identifier: "wan-i2v:10s:720p", credits: 350, note: "10s 720p" },
+      { identifier: "wan-i2v:15s:720p", credits: 530, note: "15s 720p" },
+      { identifier: "wan-i2v:5s:1080p", credits: 270, note: "5s 1080p" },
+      { identifier: "wan-i2v:10s:1080p", credits: 530, note: "10s 1080p" },
+      { identifier: "wan-i2v:15s:1080p", credits: 790, note: "15s 1080p" },
     ],
   },
   "wan-turbo": {
@@ -3948,6 +3970,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     pricing: [
       { identifier: "wan-turbo", credits: 100, note: "i2v 5s 480p" },
       { identifier: "wan-turbo-t2v", credits: 200, note: "t2v 5s 720p" },
+      { identifier: "wan-turbo:5s:480p", credits: 100, note: "i2v 5s 480p" },
+      { identifier: "wan-turbo:5s:720p", credits: 200, note: "i2v 5s 720p" },
+      { identifier: "wan-turbo-t2v:5s:480p", credits: 100, note: "t2v 5s 480p" },
+      { identifier: "wan-turbo-t2v:5s:720p", credits: 200, note: "t2v 5s 720p" },
     ],
   },
   "wan": {
@@ -3966,12 +3992,23 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Wan",
     description: "Wan 2.6 — text-to-video and video-to-video under a single id. Its video-to-video makes a new clip featuring the subject of the input video, in the scene the prompt describes; it does not edit or restyle the clip.",
     useCases: ["v2v", "t2v", "reference"],
-    durations: [5],
+    // Text-to-video lengths; its video-to-video makes 5 or 10 seconds (`wanRun`).
+    durations: [5, 10, 15],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan", credits: 175, note: "v2v 5s 720p" },
+      { identifier: "wan", credits: 270, note: "v2v 5s 1080p" },
       { identifier: "wan-t2v", credits: 270, note: "t2v 5s 1080p" },
+      { identifier: "wan:5s:720p", credits: 180, note: "v2v 5s 720p" },
+      { identifier: "wan:10s:720p", credits: 350, note: "v2v 10s 720p" },
+      { identifier: "wan:5s:1080p", credits: 270, note: "v2v 5s 1080p" },
+      { identifier: "wan:10s:1080p", credits: 530, note: "v2v 10s 1080p" },
+      { identifier: "wan-t2v:5s:720p", credits: 180, note: "t2v 5s 720p" },
+      { identifier: "wan-t2v:10s:720p", credits: 350, note: "t2v 10s 720p" },
+      { identifier: "wan-t2v:15s:720p", credits: 530, note: "t2v 15s 720p" },
+      { identifier: "wan-t2v:5s:1080p", credits: 270, note: "t2v 5s 1080p" },
+      { identifier: "wan-t2v:10s:1080p", credits: 530, note: "t2v 10s 1080p" },
+      { identifier: "wan-t2v:15s:1080p", credits: 790, note: "t2v 15s 1080p" },
     ],
   },
   "wan-flash": {
@@ -3987,7 +4024,17 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Wan",
     description: "Faster Wan 2.6 video-to-video: a new clip featuring the subject of the input video, in the scene the prompt describes (not an edit or restyle of the clip); optional audio and multi-shot.",
     useCases: ["v2v", "fast"],
-    pricing: [{ identifier: "wan-flash", credits: 100 }],
+    pricing: [
+      { identifier: "wan-flash", credits: 80, note: "5s 1080p, no audio" },
+      { identifier: "wan-flash:5s:720p", credits: 50, note: "5s 720p" },
+      { identifier: "wan-flash:10s:720p", credits: 100, note: "10s 720p" },
+      { identifier: "wan-flash:5s:1080p", credits: 80, note: "5s 1080p" },
+      { identifier: "wan-flash:10s:1080p", credits: 150, note: "10s 1080p" },
+      { identifier: "wan-flash:5s:720p:audio", credits: 100, note: "5s 720p, with audio" },
+      { identifier: "wan-flash:10s:720p:audio", credits: 200, note: "10s 720p, with audio" },
+      { identifier: "wan-flash:5s:1080p:audio", credits: 150, note: "5s 1080p, with audio" },
+      { identifier: "wan-flash:10s:1080p:audio", credits: 300, note: "10s 1080p, with audio" },
+    ],
   },
   "wan-videoedit": {
     id: "wan-videoedit",
@@ -4002,7 +4049,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["720p", "1080p"],
     pricing: [
       { identifier: "wan-videoedit", credits: 320, note: "the least a run costs" },
-      { identifier: "wan-videoedit:1080p:per-4s", credits: 240, note: "per 4 seconds of the clip it delivers (720p at this row too); charged per whole second, never below the flat row" },
+      { identifier: "wan-videoedit:720p:per-4s", credits: 160, note: "720p: per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
+      { identifier: "wan-videoedit:1080p:per-4s", credits: 240, note: "1080p (default): per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
     ],
   },
   // ── Wan 2.7 ──
@@ -4058,7 +4106,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     resolutions: ["720p", "1080p"],
     features: ["end-frame"],
     pricing: [
-      { identifier: "wan-2.7-i2v", credits: 188, note: "5s 720p default" },
+      { identifier: "wan-2.7-i2v", credits: 300, note: "default 5s 1080p — see :Ns:res variants for exact" },
+      { identifier: "wan-2.7-i2v:5s:1080p", credits: 300, note: "5s 1080p (the default tier)" },
+      { identifier: "wan-2.7-i2v:5s:720p", credits: 200, note: "5s 720p" },
+      { identifier: "wan-2.7-i2v:2s:720p", credits: 80, note: "2s 720p (min)" },
+      { identifier: "wan-2.7-i2v:15s:1080p", credits: 900, note: "15s 1080p (max)" },
     ],
   },
   "wan-2.7-t2v": {
@@ -4076,7 +4128,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan-2.7-t2v", credits: 188, note: "5s 720p default" },
+      { identifier: "wan-2.7-t2v", credits: 300, note: "default 5s 1080p — see :Ns:res variants for exact" },
+      { identifier: "wan-2.7-t2v:5s:1080p", credits: 300, note: "5s 1080p (the default tier)" },
+      { identifier: "wan-2.7-t2v:5s:720p", credits: 200, note: "5s 720p" },
+      { identifier: "wan-2.7-t2v:2s:720p", credits: 80, note: "2s 720p (min)" },
+      { identifier: "wan-2.7-t2v:15s:1080p", credits: 900, note: "15s 1080p (max)" },
     ],
   },
   // Lightricks LTX 2.5 (KIE) — a different model from LTX 2.3 below, offered
@@ -4508,7 +4564,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["480p", "720p", "1080p"],
-    pricing: [{ identifier: "bytedance-lite", credits: 57 }],
+    pricing: [
+      { identifier: "bytedance-lite", credits: 30, note: "default 5s 480p from an image" },
+      { identifier: "bytedance-lite:5s:480p", credits: 30 },
+      { identifier: "bytedance-lite:10s:480p", credits: 50 },
+      { identifier: "bytedance-lite:5s:720p", credits: 60 },
+      { identifier: "bytedance-lite:10s:720p", credits: 120 },
+      { identifier: "bytedance-lite:5s:1080p", credits: 130 },
+      { identifier: "bytedance-lite:10s:1080p", credits: 250 },
+    ],
   },
   "bytedance-pro": {
     id: "bytedance-pro",
@@ -4524,7 +4588,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["480p", "720p", "1080p"],
-    pricing: [{ identifier: "bytedance-pro", credits: 175 }],
+    pricing: [
+      { identifier: "bytedance-pro", credits: 60, note: "default 5s 480p from an image" },
+      { identifier: "bytedance-pro:5s:480p", credits: 60 },
+      { identifier: "bytedance-pro:10s:480p", credits: 120 },
+      { identifier: "bytedance-pro:5s:720p", credits: 130 },
+      { identifier: "bytedance-pro:10s:720p", credits: 260 },
+      { identifier: "bytedance-pro:5s:1080p", credits: 300 },
+      { identifier: "bytedance-pro:10s:1080p", credits: 590 },
+    ],
   },
   "bytedance-pro-fast": {
     id: "bytedance-pro-fast",
@@ -4539,7 +4611,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [5, 10],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
-    pricing: [{ identifier: "bytedance-pro-fast", credits: 90 }],
+    pricing: [
+      { identifier: "bytedance-pro-fast", credits: 60, note: "default 5s 720p from an image" },
+      { identifier: "bytedance-pro-fast:5s:720p", credits: 60 },
+      { identifier: "bytedance-pro-fast:10s:720p", credits: 110 },
+      { identifier: "bytedance-pro-fast:5s:1080p", credits: 120 },
+      { identifier: "bytedance-pro-fast:10s:1080p", credits: 240 },
+    ],
   },
 
   // ── OpenAI Sora ──
@@ -5183,7 +5261,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Kling",
     description: "Lip-sync a still portrait to driving audio. Standard quality.",
     useCases: ["lip-sync", "talking-head"],
-    pricing: [{ identifier: "kling-avatar", credits: 280, note: "~14s default" }],
+    pricing: [
+      { identifier: "kling-avatar", credits: 380, note: "15s of audio — one :Ns row per whole second, 1-300s" },
+      { identifier: "kling-avatar:1s", credits: 30, note: "1s (min)" },
+      { identifier: "kling-avatar:15s", credits: 380, note: "15s" },
+      { identifier: "kling-avatar:300s", credits: 7580, note: "5 min (max)" },
+    ],
   },
   "kling-avatar-pro": {
     id: "kling-avatar-pro",
@@ -5195,7 +5278,12 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     series: "Kling",
     description: "Premium lip-sync — better mouth shape and timing.",
     useCases: ["lip-sync", "talking-head", "premium"],
-    pricing: [{ identifier: "kling-avatar-pro", credits: 560 }],
+    pricing: [
+      { identifier: "kling-avatar-pro", credits: 760, note: "15s of audio — one :Ns row per whole second, 1-300s" },
+      { identifier: "kling-avatar-pro:1s", credits: 60, note: "1s (min)" },
+      { identifier: "kling-avatar-pro:15s", credits: 760, note: "15s" },
+      { identifier: "kling-avatar-pro:300s", credits: 15150, note: "5 min (max)" },
+    ],
   },
   "infinitalk": {
     id: "infinitalk",
@@ -5209,9 +5297,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["lip-sync", "talking-head"],
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "infinitalk", credits: 420, note: "720p default" },
-      { identifier: "infinitalk:480p", credits: 110 },
-      { identifier: "infinitalk:720p", credits: 420 },
+      { identifier: "infinitalk", credits: 450, note: "720p default" },
+      { identifier: "infinitalk:480p", credits: 120 },
+      { identifier: "infinitalk:720p", credits: 450 },
     ],
   },
   "omnihuman-1-5": {
@@ -7681,7 +7769,7 @@ const RESOLUTION_BAND_PIXELS: Record<string, number> = {
   "8k": 4320,
 }
 
-function bandPixels(token: string): number | undefined {
+export function bandPixels(token: string): number | undefined {
   const t = token.trim().toLowerCase()
   if (RESOLUTION_BAND_PIXELS[t] !== undefined) return RESOLUTION_BAND_PIXELS[t]
   const m = /^(\d+)p$/.exec(t)
@@ -7694,7 +7782,7 @@ function bandPixels(token: string): number | undefined {
  *  the pixel counts, not from the array position: most video catalogs list
  *  ascending but not all do (minimax-h3 is `["2K", "768P"]`), and an ordering
  *  convention is not something a money path should depend on. */
-function nearestResolutionBand(token: string, allowed: readonly string[]): string {
+export function nearestResolutionBand<T extends string>(token: string, allowed: readonly T[]): T {
   let highest = allowed[allowed.length - 1]!
   let highestPx = -Infinity
   for (const a of allowed) {
@@ -7772,6 +7860,23 @@ function readOptionToken(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined
   const s = (typeof value === "string" ? value : String(value)).trim()
   return s === "" ? undefined : s
+}
+
+/** The sizes Grok Imagine renders a text- or image-to-video clip at, each at a per-second rate of its own. */
+export const GROK_IMAGINE_RESOLUTIONS = ["480p", "720p", "1080p"] as const
+
+/**
+ * The sizes and lengths a VIDEO run on `modelId` takes: its catalog entry's.
+ * `grok` is the one id whose entry is another model's: it is Grok Imagine's
+ * text-to-video id, and the catalog's `grok` is the image model, which lists
+ * neither. From text it takes every size Grok Imagine renders, and the lengths
+ * of its image-to-video id. A reader that fits a video request asks this, never
+ * the entry itself, which would drop both for `grok`.
+ */
+export function videoRunLevers(modelId: string): Pick<ModelCatalogEntry, "resolutions" | "durations"> {
+  if (modelId === "grok") return { resolutions: GROK_IMAGINE_RESOLUTIONS, durations: MODEL_CATALOG["grok-i2v"]?.durations }
+  const m = MODEL_CATALOG[modelId]
+  return { resolutions: m?.resolutions, durations: m?.durations }
 }
 
 export interface NormalizedVideoRequest {
@@ -7860,8 +7965,10 @@ export function normalizeVideoRequestParams(
     out.aspectRatio = next
   }
 
-  if (m.resolutions?.length && res) {
-    const allowed = m.resolutions
+  // The video run's own sizes: the catalog's `grok` is the image model, which lists none.
+  const { resolutions } = videoRunLevers(modelId)
+  if (resolutions?.length && res) {
+    const allowed = resolutions
     const exact = allowed.find((a) => a === res) ?? allowed.find((a) => a.toLowerCase() === res.toLowerCase())
     // Seedance 2.5: a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
     const fourK = exact === undefined ? explicitFourKOf(modelId, res) : undefined

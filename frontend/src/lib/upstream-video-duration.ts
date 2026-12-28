@@ -1,3 +1,5 @@
+import { kling3SettingsAsRun } from "@nodaro/shared/models"
+
 /**
  * Walk the workflow graph from (nodeId, handleId) to find the upstream
  * video producer's duration. Best-effort: returns null when no edge,
@@ -24,7 +26,8 @@ export function upstreamVideoDurationSec(
   // always dead, which is part of why a wired video fell through to the pricing
   // ceiling. Pinned by `hooks/__tests__/use-upstream-video-duration.test.ts`.
   const candidates: Array<number | undefined> = [
-    data.duration as number | undefined,
+    // A Kling 3.0 multi-shot node: the length its shots add up to.
+    kling3SettingsAsRun(data.provider, data).duration as number | undefined,
     data.durationSeconds as number | undefined,
     data.videoDuration as number | undefined,
     data.videoDurationSec as number | undefined,

@@ -57,6 +57,16 @@ describe("resolveSourceThroughConnectedList", () => {
     expect(resolved.source).toBe("l")
   })
 
+  it("reads past what an import wrote among a list's rows that is no row", () => {
+    const tp = makeTextPrompt("tp", "hello")
+    const filterE = makeEdge("l", "f", "list", "in")
+    const edges: E[] = [makeEdge("tp", "l", "prompt", "in"), filterE]
+    const sourceOf = (rows: unknown) => resolveSourceThroughConnectedList(filterE, [tp, { ...makeList("l"), data: { rows } }], edges).source
+
+    for (const holdsAText of [[null, ["a"]], [[5, "a"]], ["b", ["a"]]]) expect(sourceOf(holdsAText)).toBe("l")
+    for (const holdsNone of [[null], [[5]], ["b"], "b", { a: "b" }, undefined]) expect(sourceOf(holdsNone)).toBe("tp")
+  })
+
   it("stops when the source is not a list", () => {
     const tp = makeTextPrompt("tp", "hello")
     const filterE = makeEdge("tp", "f", "prompt", "in")

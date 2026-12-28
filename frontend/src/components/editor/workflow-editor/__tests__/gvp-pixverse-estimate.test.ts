@@ -10,7 +10,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 const cache = vi.hoisted(() => new Map<string, number>())
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   getCachedCredits: (id: string) => cache.get(id),
-  getCachedVideoProCredits: () => undefined,
 }))
 
 import { estimateGenerateVideoProCredits } from "../types"

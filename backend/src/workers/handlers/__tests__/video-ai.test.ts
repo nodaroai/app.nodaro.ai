@@ -443,6 +443,17 @@ describe("video-to-video handler", () => {
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
     )
   })
+
+  it("hands the runner the seconds the run is priced for (the recorded cost's estimate reads them)", async () => {
+    const job = makeJob("video-to-video", { videoUrl: "https://vid.mp4", provider: "wan-videoedit", resolution: "720p", videoToVideoBilledSeconds: 8 })
+    await handler(job as never, makeCtx())
+
+    expect(mocks.mockVideoToVideo).toHaveBeenCalledWith(
+      "https://vid.mp4", "wan-videoedit", undefined,
+      expect.objectContaining({ resolution: "720p", videoToVideoBilledSeconds: 8 }),
+      expect.anything(),
+    )
+  })
 })
 
 // ---------------------------------------------------------------------------

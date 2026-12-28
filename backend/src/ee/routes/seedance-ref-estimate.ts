@@ -1,15 +1,16 @@
 // @registry-lookup prices the one routed reference-video request it is asked about
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { audioSoundtrackClipSec, billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoHdrResolutionProblem } from "@nodaro/shared/models"
-import { uiResolutionFill } from "@nodaro/shared/video"
+import { audioSoundtrackClipSec, billsReferenceVideoSeconds, editResolutionProblem, editSourceProblem, isMinimaxH3Provider, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoDefaultResolution, videoHdrResolutionProblem } from "@nodaro/shared/models"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { probeAndCheckRefVideoDurations, probeRefVideoDurations, refVideoCapFor } from "../../lib/ref-video-probe.js"
+import { geminiOmniTrimProblem } from "../../lib/gemini-omni-12-source.js"
 import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
 import { seedance2RefVideoChargedQuote } from "../billing/seedance2-ref-video-quote.js"
+import { minimaxH3RefVideoChargedQuote } from "../billing/minimax-h3-credits.js"
 import { videoHdrAddonBaseCredits } from "../../lib/video-hdr-addon.js"
 import { routedRefVideoEstimate } from "../billing/video-route-admission.js"
 import { routeIgnoresSeed } from "@nodaro/render-rules"
@@ -27,7 +28,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing on either route). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3), or MAGI-2 / Muse Video 2.0 (routable models priced per second of output on their default provider, their clips adding nothing on either route). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -58,7 +59,7 @@ export const seedanceRefEstimateBody = z.object({
   soundtrackAudioUrl: z.string().url().max(2048).optional(),
   /** A soundtrack clip whose audio is not produced yet: priced as long as the output, the longest it can be. */
   unknownSoundtrack: z.boolean().optional(),
-  /** Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. It decides what is billed. */
+  /** Gemini Omni Video and Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. It decides what is billed. */
   videoTrimStart: z.number().int().min(0).optional(),
   videoTrimEnd: z.number().int().min(0).optional(),
   /** Kling 4.0: `hdr` adds the HDR add-on on the output seconds (1080p and 4K only; refused at 720p, as the run is). */
@@ -90,6 +91,10 @@ export function ignoringUnknownTaskType(body: unknown): unknown {
  * are quoted at the provider's worst case with the cheapest run their lengths allow as `min`, and
  * `exact: false` — never a figure below the reservation.
  *
+ * MiniMax H3 bills its clips' seconds at its size's own rate, priced the way
+ * its run is held (`minimaxH3RefVideoChargedQuote`). The request names no
+ * images, so the charge for each one past the fifth is not in this figure.
+ *
  * MAGI-2 and Muse Video 2.0 (routable models) are priced here too: by the
  * route's quote when an admin routed it, else at the plain row of the output's
  * length, which its reference clips do not change. On the route, both are
@@ -100,10 +105,10 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
-      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0, Wan 3.0 / Prime and HappyWan / Prime; " +
+      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0 / Prime, HappyWan / Prime and MiniMax H3; " +
       "and MAGI-2 and Muse Video 2.0, priced per second of output video on the default provider, where their reference videos do not change the price; " +
       "on the alternate route both are priced on their output alone too), without creating a job. " +
-      "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds). " +
+      "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds; on the Gemini Omni models the source clip's seconds alone, after videoTrimStart / videoTrimEnd). " +
       "Clips not produced yet (unknownReferenceVideos) are quoted at the provider's worst case (exact: false; min = the least the run can reserve, whatever their length). Both are reservations: a run whose length the model decides is charged what it makes, which can be below min.",
     security: [{ bearerAuth: [] }],
     request: { body: { content: { "application/json": { schema: seedanceRefEstimateBody } } } },
@@ -127,7 +132,9 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     if (!parsed.success) {
       return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     }
-    const { provider, resolution, duration, draft, referenceTaskType, referenceVideoUrls } = parsed.data
+    const { provider, duration, draft, referenceTaskType, referenceVideoUrls } = parsed.data
+    // Omitted = what a run sent with none renders and is held at (the run routes' own rule).
+    const resolution = parsed.data.resolution ?? videoDefaultResolution(provider)
     // Counted as the run sends them: the model's own reference-video cap (5 on
     // Seedance 2.5 Flash, though the body takes up to 10). The known clips fill
     // it first, as the run's resolver keeps them in order.
@@ -136,7 +143,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
       Math.max(0, refVideoCapFor(provider) - referenceVideoUrls.length),
     )
     // HDR at a size that does not render it is refused, as the run refuses it.
-    const hdrProblem = videoHdrResolutionProblem(provider, { resolution: resolution ?? uiResolutionFill(provider), dynamicRange: parsed.data.dynamicRange })
+    const hdrProblem = videoHdrResolutionProblem(provider, { resolution, dynamicRange: parsed.data.dynamicRange })
     if (hdrProblem) {
       return reply.status(400).send({ error: { code: hdrProblem.code, message: hdrProblem.message } })
     }
@@ -144,7 +151,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     // quote when routed (its clips not counted there either, `routedRunBillsReferenceVideoSeconds`), else its plain row.
     const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
     if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
-      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MAGI-2, Muse Video 2.0).` } })
+      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Video, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, HappyWan, HappyWan Prime, MiniMax H3, MAGI-2, Muse Video 2.0).` } })
     }
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {
@@ -167,6 +174,9 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
       if (!check.ok) {
         return reply.status(400).send({ error: { code: check.code ?? "video_too_long", message: check.message } })
       }
+      const videoTrim = { start: parsed.data.videoTrimStart, end: parsed.data.videoTrimEnd }
+      const trimProblem = geminiOmniTrimProblem({ provider, clipSec: check.durationsSec?.[0], trim: videoTrim })
+      if (trimProblem) return reply.status(400).send({ error: { code: "validation_error", message: trimProblem } })
       // A provider with no declared bound is not probed by the gate; the
       // reservation probes it itself — so does the estimate.
       const probed = check.durationsSec ?? (await probeRefVideoDurations({ provider, referenceVideoUrls }))
@@ -176,7 +186,6 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
         ? audioSoundtrackClipSec(await probeMediaDuration(parsed.data.soundtrackAudioUrl).catch(() => Number.NaN), outputSec)
         : parsed.data.unknownSoundtrack === true ? outputSec : undefined
       const durationsSec = soundtrackSec === undefined ? probed : [...probed, soundtrackSec]
-      const videoTrim = { start: parsed.data.videoTrimStart, end: parsed.data.videoTrimEnd }
       // A Kling 4.0 HDR run's add-on, at the size and length it runs at.
       // A model the admin routed for Generate Video: the route's own quote (or its listing while a clip is not produced yet).
       if (soundtrackSec === undefined && hdrProblem === undefined && parsed.data.dynamicRange !== "hdr") {
@@ -185,13 +194,17 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
         const routed = await routedRefVideoEstimate({ provider, resolution, duration, draft, referenceTaskType, durationsSec: probed, unknownClips, seed, routeService: parsed.data.routeService, generateAudio: parsed.data.generateAudio, unsupportedSettings: parsed.data.unsupportedSettings })
         if (routed) return { data: routed }
       }
+      // MiniMax H3, not routed: its clips' seconds count, by its run's own rule.
+      if (isMinimaxH3Provider(provider)) {
+        return { data: await minimaxH3RefVideoChargedQuote({ resolution, duration, durationsSec: probed, unknownClips }) }
+      }
       // Not routed, and its default route bills no reference clip: the plain row, exact whatever the clips' lengths.
       if (clipsFreeOnDefault) {
-        const identifier = videoGenerationCreditId({ provider, duration, resolution: resolution ?? uiResolutionFill(provider), hasVideoRef: false })
+        const identifier = videoGenerationCreditId({ provider, duration, resolution, hasVideoRef: false })
         const credits = (await getModelCreditCostFromDB(identifier)).creditCost
         return { data: { credits, min: credits, exact: true } }
       }
-      const hdrAddonBase = await videoHdrAddonBaseCredits({ provider, duration, resolution: resolution ?? uiResolutionFill(provider), dynamicRange: parsed.data.dynamicRange })
+      const hdrAddonBase = await videoHdrAddonBaseCredits({ provider, duration, resolution, dynamicRange: parsed.data.dynamicRange })
       return { data: await seedance2RefVideoChargedQuote({ provider, resolution, duration, draft, referenceTaskType, durationsSec, unknownClips, videoTrim, hdrAddonBase }) }
     } catch (err) {
       if (handlePriceNotConfigured(err, reply, ROUTE)) return reply

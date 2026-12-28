@@ -76,6 +76,10 @@ describe("the planned figure is what the settle commits", () => {
     ["a measured charge below the reservation", { meteredBaseCredits: 20 }, null],
     ["a measured charge above the reservation", { meteredBaseCredits: 100 }, null],
     ["an undelivered loop-trim add-on", { loopTrimAddonRefundCredits: 6 }, null],
+    ["an undelivered voice add-on", { voicedAudioAddonRefundCredits: 6 }, null],
+    ["both add-ons undelivered", { loopTrimAddonRefundCredits: 4, voicedAudioAddonRefundCredits: 2 }, null],
+    ["an add-on worth more than the reservation", { voicedAudioAddonRefundCredits: 600 }, null],
+    ["an undelivered voice beside a measured charge", { meteredBaseCredits: 20, voicedAudioAddonRefundCredits: 6 }, null],
   ] as Array<[string, HeldCommitReplay, number | null]>)("%s", async (_label, commit, cost) => {
     const planned = await plannedCommitCredits(LOG, commit, cost, null)
     await settleFinalizedJobCredits({ jobId: JOB, usageLogId: LOG, workflowExecutionId: null, commit, providerCost: cost })

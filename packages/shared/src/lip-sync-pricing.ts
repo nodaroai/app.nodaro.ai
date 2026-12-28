@@ -2,9 +2,10 @@
  * Lip-sync per-second pricing helpers.
  *
  * KIE.ai Kling AI Avatar 2.0 (May 2026) raised the max input audio from 15s
- * to 5 minutes and bills per-second. We bucket the requested audio duration
- * into discrete tiers and use composite credit identifiers
- * (e.g. `kling-avatar:60s`) so credit reservation scales with input length.
+ * to 5 minutes and bills per-second. A composite credit identifier names the
+ * audio's length (e.g. `kling-avatar:42s`), so credit reservation scales with
+ * it: Kling AI Avatar has a row for every whole second, the other bucketed
+ * models a row per discrete tier (`omnihuman-1-5:60s`).
  *
  * InfiniTalk still enforces a 15s upstream cap.
  *
@@ -119,6 +120,38 @@ export function pickLipSyncBucket(seconds: number): LipSyncDurationBucket {
   return 300
 }
 
+/** The resolution an InfiniTalk run is sent and priced at: 480p when asked, 720p otherwise (its default, and the most it renders). */
+export function infinitalkResolution(resolution: unknown): "480p" | "720p" {
+  return resolution === "480p" ? "480p" : "720p"
+}
+
+/** The credit id an InfiniTalk run is held on: its resolution's row, the price of the longest audio it takes. */
+export function infinitalkCreditId(resolution: unknown): string {
+  return `infinitalk:${infinitalkResolution(resolution)}`
+}
+
+/**
+ * The bucketed models with one price row for every whole second of audio
+ * (`kling-avatar:1s` … `kling-avatar:300s`): the provider bills them per second
+ * and every length is priced at its own row, never rounded up to the shared
+ * 15 / 30 / 60 / 120 / 300 s tiers.
+ */
+const PER_WHOLE_SECOND_LIP_SYNC_PROVIDERS: ReadonlySet<string> = new Set(["kling-avatar", "kling-avatar-pro"])
+
+/** The lengths a bucketed lip-sync model has a price row for, ascending: {@link LIP_SYNC_DURATION_BUCKETS}, or every whole second up to its maximum. */
+export function lipSyncPricedLengths(provider: string): readonly number[] {
+  return PER_WHOLE_SECOND_LIP_SYNC_PROVIDERS.has(provider)
+    ? Array.from({ length: getLipSyncMaxAudioSeconds(provider) }, (_, i) => i + 1)
+    : LIP_SYNC_DURATION_BUCKETS
+}
+
+/** Round a measured audio duration up to the next length `provider` has a price row for ({@link lipSyncPricedLengths}). */
+export function pickLipSyncPricedLength(provider: string, seconds: number): number {
+  const lengths = lipSyncPricedLengths(provider)
+  if (!Number.isFinite(seconds) || seconds <= 0) return lengths[0]!
+  return lengths.find((length) => seconds <= length) ?? lengths[lengths.length - 1]!
+}
+
 /**
  * Upper audio-duration limit per lip-sync provider, in seconds.
  * Anything longer must be trimmed (server-side) before sending upstream.
@@ -211,8 +244,9 @@ export function isLipSyncChargedAtRunCost(provider: unknown): boolean {
 /**
  * Build the credit identifier for a lip-sync request.
  *
- * For kling-avatar / kling-avatar-pro, returns `<provider>:<bucket>s`.
- * For other providers, returns the bare provider name (caller appends
+ * For a bucketed model, returns `<provider>:<length>s`: the bucket of the
+ * audio, or its own whole second on kling-avatar / kling-avatar-pro
+ * ({@link pickLipSyncPricedLength}). For other providers, returns the bare provider name (caller appends
  * any extra dimensions like resolution).
  *
  * If `audioDurationSec` is missing, defaults to the provider's max cap so
@@ -228,5 +262,5 @@ export function buildLipSyncCreditId(
   const requested = audioDurationSec === undefined || audioDurationSec <= 0
     ? cap
     : Math.min(audioDurationSec, cap)
-  return `${provider}:${pickLipSyncBucket(requested)}s`
+  return `${provider}:${pickLipSyncPricedLength(provider, requested)}s`
 }

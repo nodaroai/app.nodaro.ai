@@ -1,6 +1,6 @@
 // @registry-enumerates prices the credit id of one model's cheapest run through CreditsService — a credit id, not a node type, so not a @registry-lookup
 import type { FastifyRequest } from "fastify"
-import { LIP_SYNC_DURATION_BUCKETS, unitQuoteCreditId } from "@nodaro/shared/credits"
+import { lipSyncPricedLengths, unitQuoteCreditId } from "@nodaro/shared/credits"
 import { hasCredits } from "./config.js"
 import { checkPayerCanAfford } from "../middleware/credit-guard.js"
 import { lipSyncHeldCreditId, type LipSyncAudioPricing } from "./lip-sync-inputs.js"
@@ -12,7 +12,7 @@ import { lipSyncHeldCreditId, type LipSyncAudioPricing } from "./lip-sync-inputs
 export function lipSyncFloorCreditId(pricing: LipSyncAudioPricing): string {
   return pricing.kind === "rate"
     ? unitQuoteCreditId(pricing.rate.rateId, pricing.rate.minSeconds)
-    : lipSyncHeldCreditId(pricing, LIP_SYNC_DURATION_BUCKETS[0])
+    : lipSyncHeldCreditId(pricing, lipSyncPricedLengths(pricing.provider)[0]!)
 }
 
 /**

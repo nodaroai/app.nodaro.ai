@@ -634,3 +634,88 @@ describe("node-executor — a HappyWan edit takes one source clip", () => {
     }
   })
 })
+
+// ---------------------------------------------------------------------------
+// A Gemini Omni edit renders the stretch of its clip that it edits: the DAG
+// twin of the routes' two rules. The free-credit limit is asked about those
+// seconds, never the length on the node, and a trim that starts where the clip
+// has ended is refused before anything is held.
+// ---------------------------------------------------------------------------
+
+describe("node-executor — a Gemini Omni edit is judged on the stretch of its clip that it edits", () => {
+  beforeEach(() => {
+    resetHarness()
+  })
+  const edit = (provider: string, payload: Record<string, unknown> = {}) =>
+    setBuiltPayload({ provider, resolution: "720p", duration: 4, referenceVideoUrls: ["https://ref.mp4"], ...payload }, `${provider}:vref`)
+  const judgedSec = () => (mockCheckCredits.mock.calls[0]?.[4] as { video?: { duration?: unknown } } | undefined)?.video?.duration
+
+  it.each(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"])("%s: the credit check is asked about the clip's own seconds, after the trim, and the clip is read once", async (provider) => {
+    for (const [clipSec, trim, sec] of [
+      [9.6, {}, 10],
+      [3.4, {}, 4],
+      [30, { videoTrimStart: 12, videoTrimEnd: 15 }, 3],
+    ] as const) {
+      resetHarness()
+      mockProbeMediaDuration.mockResolvedValue(clipSec)
+      edit(provider, trim)
+      await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+      expect(judgedSec(), `${clipSec} s, ${JSON.stringify(trim)}`).toBe(sec)
+      expect(mockProbeMediaDuration).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it("a run with no source clip is judged on the length on the node", async () => {
+    setBuiltPayload({ provider: "gemini-omni-video", resolution: "720p", duration: 6, imageUrl: "https://in.png" }, "gemini-omni-video:6")
+    await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+    expect(judgedSec()).toBe(6)
+    expect(mockProbeMediaDuration).not.toHaveBeenCalled()
+  })
+
+  it.each(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"])("%s: a trim that starts past the clip's end throws the routes' sentence and code, holds nothing and leaves no jobs row", async (provider) => {
+    mockProbeMediaDuration.mockResolvedValue(2)
+    edit(provider, { videoTrimStart: 3 })
+    const err = (await executeNode(makeNode(), {}, [], [], {}, makeCtx()).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    expect(err.message).toMatch(/trim starts at 3 s/)
+    expect(err.errorCode).toBe("validation_error")
+    expect(mockCheckCredits).not.toHaveBeenCalled()
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Gemini Omni takes one source clip, and 7 input places between its pictures
+// and that clip, which takes 2: the DAG twin of the routes' refusal. Its worker
+// refuses such a run every time, after it was held.
+// ---------------------------------------------------------------------------
+
+describe("node-executor — more inputs than a Gemini Omni run takes", () => {
+  const pictures = (n: number) => Array.from({ length: n }, (_, i) => `https://p${i + 1}.png`)
+  const TWO_CLIPS = ["https://a.mp4", "https://b.mp4"]
+
+  beforeEach(() => {
+    resetHarness()
+  })
+
+  it.each([
+    ["two source clips", { provider: "gemini-omni-video", referenceVideoUrls: TWO_CLIPS }, "gemini-omni-video takes at most 1 reference video (the clip it edits); this request sends 2. Remove 1."],
+    ["two source clips on Flash 1.2", { provider: "gemini-omni-flash-1-2", referenceVideoUrls: TWO_CLIPS }, "gemini-omni-flash-1-2 takes at most 1 reference video (the clip it edits); this request sends 2. Remove 1."],
+    ["9 pictures", { provider: "gemini-omni-flash", referenceImageUrls: pictures(9) }, "gemini-omni-flash takes at most 7 reference images; this request sends 9. Remove 2."],
+  ])("%s: refused with the routes' sentence and code, nothing probed or held, no jobs row", async (_name, payload, sentence) => {
+    setBuiltPayload({ resolution: "720p", duration: 4, ...payload }, "gemini-omni-video:4")
+    const err = (await executeNode(makeNode(), {}, [], [], {}, makeCtx()).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    expect(err.message).toBe(sentence)
+    expect(err.errorCode).toBe("too_many_references")
+    expect(mockProbeMediaDuration).not.toHaveBeenCalled()
+    expect(mockCheckCredits).not.toHaveBeenCalled()
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
+  })
+
+  it("a start frame's pictures are cut to fit beside it, so its run goes on to the reservation", async () => {
+    setBuiltPayload({ provider: "gemini-omni-video", resolution: "720p", duration: 4, imageUrl: "https://in.png", referenceImageUrls: pictures(9) }, "gemini-omni-video:4")
+    await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+    expect(mockReserveCredits).toHaveBeenCalledTimes(1)
+  })
+})

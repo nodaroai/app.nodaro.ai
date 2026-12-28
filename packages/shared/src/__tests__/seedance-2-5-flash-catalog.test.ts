@@ -191,4 +191,12 @@ describe("seedance-2-5-flash — too many references (decided 2026-11-16)", () =
     expect(editVideoProProviderRefusal(ID)).toBe("seedance-2-5-flash is not offered on Edit Video Pro. Pick another Edit Video Pro model.")
     for (const p of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]) expect(editVideoProProviderRefusal(p), p).toBeUndefined()
   })
+
+  it("Edit Video Pro refuses every model it does not offer; none named and a retired id run on one it does", () => {
+    for (const p of ["seedance-2-6", "minimax-h3", "wan-3", "kling-3.0", "no-such-model"]) expect(editVideoProProviderRefusal(p), p).toBe(`${p} is not offered on Edit Video Pro. Pick another Edit Video Pro model.`)
+    // No model named: the default one. A retired id: the one it runs as (Seedance 2 Mini), or refused when that is none of its models.
+    expect(editVideoProProviderRefusal(undefined)).toBeUndefined()
+    expect(editVideoProProviderRefusal("seedance")).toBeUndefined()
+    expect(editVideoProProviderRefusal("veo3")).toMatch(/^veo3 is not offered on Edit Video Pro\./)
+  })
 })

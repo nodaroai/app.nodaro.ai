@@ -39,6 +39,24 @@ describe("Kling Image 4.0 input items: the route's count and every estimate's", 
     expect(items([], [], { referenceImageUrls: ["https://cdn.test/a.png", "https://cdn.test/a.png"] })).toBe(1)
   })
 
+  it("a Reference Sheet's panels are an item each, one sent already counted once", () => {
+    const panels = ["https://cdn.test/front.png", "https://cdn.test/back.png", "https://cdn.test/side.png"]
+    const sheet = (panelUrls: string[]) => ({ id: "s", type: "reference-sheet", data: { panelUrls } })
+    const wire = { source: "s", target: "g", targetHandle: "references", sourceHandle: "panels" }
+    expect(items([sheet(panels)], [wire])).toBe(3)
+    expect(items([sheet(panels)], [wire], { referenceImageUrls: [panels[0]!] })).toBe(3)
+    expect(items([sheet([])], [wire])).toBe(1)
+  })
+
+  it("a sheet's panels wired to the source input: the first is the source, every other one an item", () => {
+    const panels = ["https://cdn.test/front.png", "https://cdn.test/back.png", "https://cdn.test/side.png"]
+    const sheet = { id: "s", type: "reference-sheet", data: { panelUrls: panels } }
+    const wire = { source: "s", target: "g", targetHandle: "image", sourceHandle: "panels" }
+    expect(items([sheet], [wire])).toBe(2)
+    expect(items([sheet], [wire, { source: "u", target: "g", targetHandle: "image", sourceHandle: "output" }])).toBe(3)
+    expect(items([sheet], [{ ...wire, sourceHandle: "sheet" }])).toBe(0)
+  })
+
   it("three 4-view characters and a plain reference are four items", () => {
     expect(items([character("a", "Ann", 3), character("b", "Bo", 3), character("c", "Cy", 3)], [assets("a"), assets("b"), assets("c")], { referenceImageUrls: ["https://cdn.test/x.png"] })).toBe(4)
   })
@@ -58,6 +76,20 @@ describe("with the prompt known, a character counts the views the run attaches",
     expect(items([c], [assets("c")], { prompt: "@kira:1 @kira:1:pose-1 @kira:1:pose-2 @kira:1:pose-3 @kira:1:pose-4" })).toBe(2)
   })
 
+  it("a mention that names a role and no view is the portrait", () => {
+    const c = character("c", "Kira", 5)
+    expect(items([c], [assets("c")], { prompt: "@kira:1:clothes" })).toBe(1)
+    // The portrait and four views: one subject, and one plain reference.
+    expect(items([c], [assets("c")], { prompt: "@kira:1:clothes @kira:1:pose-1 @kira:1:pose-2 @kira:1:pose-3 @kira:1:pose-4" })).toBe(2)
+  })
+
+  it("a character that never had a name answers to its former one", () => {
+    const unnamed = { id: "c", type: "character", data: { ...character("c", "", 5).data, characterName: undefined } }
+    const named = (name: string) => ["", ":pose-1", ":pose-2", ":pose-3", ":pose-4"].map((view) => `@${name}:1${view}`).join(" ")
+    expect(items([unnamed], [assets("c")], { prompt: named("character-1") })).toBe(2)
+    expect(items([unnamed], [assets("c")], { prompt: named("character") })).toBe(2)
+  })
+
   it("a prompt wired in, or a {Label} in it, is not known: every view counts", () => {
     const c = character("c", "Kira", 5)
     expect(items([c], [assets("c"), { source: "t", target: "g", targetHandle: "prompt" }], { prompt: "x" })).toBe(3)
@@ -67,6 +99,36 @@ describe("with the prompt known, a character counts the views the run attaches",
   it("an edit counts its source once, its own or its first image wire", () => {
     expect(klingImage4EstimatedItems("kling-image-4-i2i", { sourceImageUrl: "https://cdn.test/s.png" }, "g", [node], [])).toBe(1)
     expect(klingImage4EstimatedItems("kling-image-4-i2i", {}, "g", [node], [{ source: "u", target: "g", targetHandle: "image" }])).toBe(1)
+  })
+})
+
+describe("an edit whose media were put in an order", () => {
+  const picture = (name: string) => ({ generatedResults: [{ url: `https://cdn.test/${name}.png` }] })
+  const sheet = { id: "s", type: "reference-sheet", data: { ...picture("sheet"), panelUrls: ["front", "back", "side"].map((name) => `https://cdn.test/${name}.png`) } }
+  const upload = { id: "u", type: "upload-image", data: { url: "https://cdn.test/u.png" } }
+  const onImage = (source: string, sourceHandle: string, targetHandle = "image") => ({ source, target: "g", targetHandle, sourceHandle })
+  const panels = onImage("s", "panels")
+  const photo = onImage("u", "image")
+  const edited = (nodes: { id: string; type: string; data: unknown }[], edges: Parameters<typeof items>[1], data: Record<string, unknown> = { connectedMediaOrder: ["u", "s"] }) =>
+    klingImage4EstimatedItems("kling-image-4-i2i", { prompt: "a hat", ...data }, "g", [node, ...nodes], edges)
+
+  it("sends a Reference Sheet as one picture, wired first or last; as wired, each of its panels is one", () => {
+    for (const edges of [[panels, photo], [photo, panels]]) {
+      expect(edited([sheet, upload], edges, {})).toBe(4)
+      expect(edited([sheet, upload], edges, { connectedMediaOrder: [] })).toBe(4)
+      expect(edited([sheet, upload], edges)).toBe(2)
+    }
+    expect(edited([sheet], [panels])).toBe(1)
+  })
+
+  it("the panels stay counted for a sheet that has no picture of its own, and beside what may send more than one", () => {
+    expect(edited([{ ...sheet, data: { panelUrls: sheet.data.panelUrls } }], [panels])).toBe(3)
+    expect(edited([sheet, character("c", "Kira", 2)], [panels, onImage("c", "characterRef")])).toBe(4)
+    expect(edited([sheet, upload], [panels, onImage("u", "image", "mask")])).toBe(3)
+    expect(edited([sheet], [panels], { connectedMediaOrder: ["s"], characterDefinitionIds: ["kira"] })).toBe(4)
+    expect(edited([sheet], [panels], { connectedMediaOrder: ["s"], extraRefs: [{ url: "https://cdn.test/x.png", characterSlug: "kira" }] })).toBe(4)
+    // A character wired by its plain image pip is a picture like any other.
+    expect(edited([sheet, character("c", "Kira", 2)], [panels, onImage("c", "image")])).toBe(2)
   })
 })
 
@@ -89,5 +151,15 @@ describe("pictures attached by hand, in the editor's shape", () => {
     // The older single field counts only when there is no list, as the run reads it.
     expect(items([], [], { referenceImageUrl: "https://cdn.test/old.png" })).toBe(1)
     expect(items([], [], { referenceImageUrls: [{ id: "a", url: "https://cdn.test/a.png" }], referenceImageUrl: "https://cdn.test/old.png" })).toBe(1)
+  })
+})
+
+describe("pictures a story step placed on the node", () => {
+  const placed = { extractedReferenceUrls: ["https://cdn.test/kept.png", "https://cdn.test/kept-too.png"] }
+
+  it("are counted, on Kling Image 4.0 each once", () => {
+    expect(items([], [], placed)).toBe(2)
+    expect(items([], [], { ...placed, referenceImageUrls: ["https://cdn.test/kept.png"] })).toBe(2)
+    expect(pricedEstimatedImages("seedream-5-5", placed, 1)).toBe(3)
   })
 })

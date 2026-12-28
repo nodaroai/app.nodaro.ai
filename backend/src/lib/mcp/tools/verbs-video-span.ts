@@ -17,7 +17,7 @@
  * written here.
  */
 import { z } from "zod"
-import { SEEDANCE_2_PROVIDERS, editVideoProProviderRefusal, isEditVideoProProvider } from "@nodaro/shared/models"
+import { SEEDANCE_2_PROVIDERS, isEditVideoProProvider } from "@nodaro/shared/models"
 import { hasCredits } from "../../config.js"
 import { NODE_REGISTRY } from "../../node-registry.js"
 import { resolveAssetId } from "../asset-resolver.js"
@@ -86,10 +86,7 @@ export function registerReplaceVideoSpanVerb({ server, session, fastify }: Regis
           : null)
       if (!videoUrl) return refuse("Pass video_url or video_asset_id.")
       if (args.model !== undefined && !isEditVideoProProvider(args.model)) {
-        return refuse(
-          editVideoProProviderRefusal(args.model) ??
-            `"${args.model}" is not a model of ${TOOL}. Options: ${spanModels().join(", ")}.`,
-        )
+        return refuse(`${args.model} is not offered on ${LABEL}. Options: ${spanModels().join(", ")}.`)
       }
       const payload: Record<string, unknown> = {
         videoUrl,

@@ -58,6 +58,11 @@ describe("estimateNodeCredits — edit-video-pro", () => {
     ).toBe(1038)
   })
 
+  it("a span written as text is read by its numbers", () => {
+    const asText = { spanStart: "2s", spanEnd: "12 seconds" } as unknown as Partial<EditVideoProNodeData>
+    expect(estimateNodeCredits(evpNode({ ...asText, sourceDurationSec: 20 }))).toBe(1038)
+  })
+
   it("A=0 span 10, D 20 -> 850", () => {
     expect(
       estimateNodeCredits(evpNode({ spanStart: 0, spanEnd: 10, sourceDurationSec: 20 })),

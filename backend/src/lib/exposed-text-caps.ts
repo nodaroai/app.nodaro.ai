@@ -88,12 +88,13 @@ const VIDEO_URL_NODE_TYPE = "youtube-video"
 const VIDEO_URL_LINK_FIELDS: ReadonlySet<string> = new Set(["youtubeUrl", "value"])
 
 /**
- * The List nodes of a published app or component that its user fills: every
+ * The List nodes of a published app that its user fills: every
  * `list` input `extractAppInputSchema` exposes (decided 2026-10-07). The user
  * can enter more items than the creator saved, and each item runs what the
  * List fans out once more, so the listing prices a further item
  * (`AppListingEstimate.previewPerItem`). A template has none: its cloner edits
- * the workflow itself.
+ * the workflow itself. A component's are those among its inputs
+ * (`componentListInputIds`).
  */
 export function exposedListNodeIds(
   snapshotSettings: Record<string, unknown> | null | undefined,

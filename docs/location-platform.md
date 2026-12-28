@@ -732,7 +732,9 @@ generation routes:
   `generate-image`; the server-side composite + color-harmonization steps are
   not separately charged.
 - `POST /v1/generate-location-motion` — `creditCost(provider)` credits per
-  motion clip. Provider defaults to `kling` (303 credits<!-- credits: kling:10s --> / 10-second clip; `kling:5s` = 152<!-- credits: kling:5s -->).
+  motion clip. Provider defaults to `kling` (176 credits<!-- credits: kling --> for the
+  5-second clip it renders).
+  A `seedance-2` clip is 8 seconds at 720p (902 credits<!-- credits: seedance-2:8s:720p -->).
   See `docs/nodes/ai-video/generate-video.md` for the full per-provider
   table.
 - `POST /v1/locations/:id/approve-main-image` — the approval itself is free; its vision

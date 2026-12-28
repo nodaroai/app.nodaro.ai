@@ -11,10 +11,10 @@
  *   so, else 720p. A clip shorter than 3 s or longer than 60 s is refused.
  * - Wan 2.7 VideoEdit is charged per second of the clip it delivers (the
  *   clip's length, or the shorter `videoEditDuration` it is asked for),
- *   rounded up to a whole second after the house grace — at its row (the price
- *   of four seconds) × seconds ÷ 4, rounded up once — but never below its flat
- *   row (`wan-videoedit`): a run is charged the LARGER of the two. A clip
- *   shorter than 2 s or longer than 10 s (past `CLIP_PRICE_GRACE_SEC`) is
+ *   rounded up to a whole second after the house grace — at its size's row (the
+ *   price of four seconds; 1080p unless the request says 720p) × seconds ÷ 4,
+ *   rounded up once — but never below its flat row (`wan-videoedit`): a run is
+ *   charged the LARGER of the two. A clip shorter than 2 s or longer than 10 s (past `CLIP_PRICE_GRACE_SEC`) is
  *   refused; a clip within the grace is priced at 10 s.
  *
  * The route, the workflow run, the MCP verb (which calls the route), `POST
@@ -22,6 +22,7 @@
  */
 import { CLIP_PRICE_GRACE_SEC, gracedMeasuredSec } from "./priced-clip-seconds.js"
 import { MODEL_CATALOG } from "./model-catalog.js"
+import { normalizeWan27VideoResolution } from "./model-constants.js"
 
 /** Float noise: a length that is arithmetic can land a hair past an edge, and must not be refused or rounded up for it. */
 const FLOAT_NOISE_SEC = 1e-9
@@ -51,19 +52,16 @@ export interface V2vClipRate {
   readonly rateSeconds: number
 }
 
-const WAN_VIDEOEDIT_1080P_RATE: V2vClipRate = { rateId: "wan-videoedit:1080p:per-4s", rateSeconds: 4 }
-
 /**
  * The rates, keyed `<provider>:<size priced>`. A row prices four seconds so
  * its value stays a whole credit, and dividing by 4 (or 8 half-seconds) is
- * exact in floating point. Wan 2.7 VideoEdit at 720p is charged at its 1080p
- * rate for now: giving it its own is this one entry (plus its row).
+ * exact in floating point.
  */
 export const V2V_CLIP_RATES: Readonly<Record<string, V2vClipRate>> = {
   "happyhorse-edit:720p": { rateId: "happyhorse-edit:720p:per-4s", rateSeconds: 4 },
   "happyhorse-edit:1080p": { rateId: "happyhorse-edit:1080p:per-4s", rateSeconds: 4 },
-  "wan-videoedit:1080p": WAN_VIDEOEDIT_1080P_RATE,
-  "wan-videoedit:720p": WAN_VIDEOEDIT_1080P_RATE,
+  "wan-videoedit:720p": { rateId: "wan-videoedit:720p:per-4s", rateSeconds: 4 },
+  "wan-videoedit:1080p": { rateId: "wan-videoedit:1080p:per-4s", rateSeconds: 4 },
 }
 
 /** Every rate row, once. */
@@ -106,7 +104,7 @@ export function videoToVideoSentResolution(provider: unknown, resolution: unknow
 /** The size a clip-priced run is CHARGED at: HappyHorse Edit's sent size; Wan 2.7 VideoEdit 720p only when named (it renders 1080p otherwise). */
 function chargedSize(provider: ClipPricedV2vProvider, resolution: unknown): "720p" | "1080p" {
   if (provider === "happyhorse-edit") return videoToVideoSentResolution(provider, resolution) as "720p" | "1080p"
-  return resolution === "720p" ? "720p" : "1080p"
+  return normalizeWan27VideoResolution(resolution)
 }
 
 /** The rate a run of `provider` at `resolution` is charged at, or undefined for a model not priced by its clip. */

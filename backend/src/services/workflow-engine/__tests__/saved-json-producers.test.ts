@@ -61,6 +61,7 @@ const SAVED: Record<string, unknown> = {
   listResults: [MARK, MARK],
   outputResults: { out: url("png") },
   overlayVariants: [{ id: MARK, url: url("png") }],
+  panelUrls: [url("png")],
   pickedResults: [MARK],
   plan: { marker: MARK },
   previewItems: [{ type: "text", value: MARK, visible: true }],

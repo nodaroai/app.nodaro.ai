@@ -26,7 +26,7 @@ import { LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS } from "@nodaro/shared/credits"
 import { NODARO_VIDEO_UPSCALE_RATE_SECONDS, nodaroVideoUpscaleCreditId } from "@nodaro/render-rules"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
-type Step = "videoSfx" | "videoMask" | "videoDepth" | "pitchTempo" | "dubbing" | "topaz" | "nodaroUpscale" | "lipSync" | "lipSyncBucket" | "transcribe" | "addCaptions" | "aiAvatar"
+type Step = "videoSfx" | "videoMask" | "videoDepth" | "pitchTempo" | "dubbing" | "topaz" | "nodaroUpscale" | "lipSync" | "lipSyncBucket" | "lipSyncSecond" | "transcribe" | "addCaptions" | "aiAvatar"
 /**
  * A step's figure; `null` (Lip Sync only): a length nothing knows before the run — each estimate's own unknown figure;
  * `{ editor, server }` (AI Avatar only): the figure each engine quotes on purpose apart, since each plays other audio.
@@ -63,8 +63,9 @@ const STEP: Readonly<Record<Step, { type: string; data: Record<string, unknown>;
   nodaroUpscale: { type: "video-upscale", data: { provider: "nodaro-video-upscale", mode: "sharp", targetResolution: "1080p" }, input: "video" },
   // A Lip Sync priced by the seconds of its audio (OmniHuman 2.0): named only by the cases that list it.
   lipSync: { type: "lip-sync", data: { provider: "omnihuman-2-0" }, input: "audio" },
-  // A Lip Sync priced by a length tier (Kling Avatar): its figure is the tier's seconds. Named only by the cases that list it.
-  lipSyncBucket: { type: "lip-sync", data: { provider: "kling-avatar" }, input: "audio" },
+  // A Lip Sync priced by a length tier (Lipsync 2 Pro), and one with a price for every whole second (Kling Avatar): the figure is that row's seconds. Named only by the cases that list them.
+  lipSyncBucket: { type: "lip-sync", data: { provider: "lipsync-2-pro" }, input: "audio" },
+  lipSyncSecond: { type: "lip-sync", data: { provider: "kling-avatar" }, input: "audio" },
   // Transcribe and Add Captions on Nemotron 3.5 Transcribe (the started minutes of their file): named only by the cases that list them.
   transcribe: { type: "transcribe", data: { provider: "nemotron-3-5-transcribe" }, input: "audio" },
   addCaptions: { type: "add-captions", data: { style: "word-highlight", captionStyle: "word-highlight", transcribeProvider: "nemotron-3-5-transcribe" }, input: "in" },

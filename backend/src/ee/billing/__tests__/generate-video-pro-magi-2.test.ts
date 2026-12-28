@@ -23,7 +23,7 @@ vi.mock("../../../lib/supabase.js", () => ({
 
 import { GVP_SUPPORTED_PROVIDERS } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
-import { computeGenerateVideoProPricing } from "../generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../video-pro-run-pricing.js"
 
 const P = "magi-2"
 

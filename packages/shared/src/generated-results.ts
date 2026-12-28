@@ -13,13 +13,13 @@
 export function extractAllGeneratedResults(
   data: Record<string, unknown>,
 ): string[] | undefined {
-  const results = data.generatedResults as
-    | Array<{ url?: string; text?: string }>
-    | undefined
-  if (!results || results.length === 0) return undefined
+  // Saved data, so anything may be there: what is not a list is none, and an
+  // entry without a link or a text of its own is no value.
+  const results: unknown = data.generatedResults
+  if (!Array.isArray(results)) return undefined
   const outputs = results
-    .map((r) => r.url || r.text || "")
-    .filter((v) => v.length > 0)
+    .map((r: { url?: unknown; text?: unknown } | null | undefined) => r?.url || r?.text)
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
   return outputs.length > 0 ? outputs : undefined
 }
 

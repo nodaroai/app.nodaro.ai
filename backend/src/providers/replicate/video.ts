@@ -5,6 +5,7 @@
  * Extracted from providers/video/replicate.ts and providers/video/text-to-video.ts.
  */
 
+import { isKling3OmniProvider } from "@nodaro/shared/models"
 import type {
   ImageToVideoProvider,
   TextToVideoProvider,
@@ -16,6 +17,7 @@ import type {
 } from "../provider.interface.js"
 import { extractUrl, runReplicatePrediction } from "./client.js"
 import { runTopazVideoUpscale } from "./topaz.js"
+import { kling3OmniCostUsd, kling3OmniRender } from "./kling-omni-cost.js"
 
 interface ReplicateVideoModelConfig {
   model: string
@@ -130,16 +132,17 @@ export class ReplicateVideoProvider
       extraInput.generate_audio = true
     }
 
-    // Kling 3 Omni: mode derives from resolution; plus audio, aspect_ratio,
+    // Kling 3 Omni: mode, duration and audio are the render its credit
+    // identifier names (`kling3OmniRender`); plus aspect_ratio,
     // negative_prompt, and reference_images from ProviderOptions.
-    if (resolvedModel === "kling-3-omni") {
-      extraInput.mode = options?.resolution === "1080p" ? "pro" : "standard"
+    const omniRender = isKling3OmniProvider(resolvedModel) ? kling3OmniRender({ ...options, duration }) : undefined
+    if (omniRender) {
+      extraInput.mode = omniRender.resolution === "1080p" ? "pro" : "standard"
+      extraInput.duration = omniRender.seconds
       if (options?.aspectRatio && ["16:9", "9:16", "1:1"].includes(options.aspectRatio)) {
         extraInput.aspect_ratio = options.aspectRatio
       }
-      // Neutral audio intent: `generateAudio` is the model's lever, but accept
-      // `sound` as the alias (default on) so the single toggle reaches it.
-      extraInput.generate_audio = (options?.generateAudio ?? options?.sound) !== false
+      extraInput.generate_audio = omniRender.sound
       if (options?.negativePrompt) {
         extraInput.negative_prompt = options.negativePrompt
       }
@@ -149,7 +152,7 @@ export class ReplicateVideoProvider
     }
 
     // Handle duration parameter
-    if (duration && duration > 0) {
+    if (!omniRender && duration && duration > 0) {
       const durationParam = cfg.durationParam ?? "length"
       let finalDuration = duration
 
@@ -214,6 +217,10 @@ export class ReplicateVideoProvider
     console.log(`[Replicate:imageToVideo] Output: "${videoUrl}"`)
     console.log(`[Replicate:imageToVideo] Estimated cost: $${cost?.toFixed(6) ?? "N/A"}`)
 
+    // Replicate bills Kling 3 Omni per second of output, never by GPU time.
+    if (omniRender) {
+      return { url: videoUrl, cost: kling3OmniCostUsd(omniRender.resolution, omniRender.sound, omniRender.seconds), costBasis: "formula" }
+    }
     return { url: videoUrl, cost }
   }
 

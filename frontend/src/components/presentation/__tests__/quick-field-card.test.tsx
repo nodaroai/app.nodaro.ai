@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react"
 import { ConfigFieldRenderer } from "../config-field-renderer"
 import { QuickFieldCard } from "../quick-field-card"
 import { getQuickConfigs, resolveQuickConfigOptions, type NodeQuickConfigControl } from "@/components/nodes/node-quick-configs"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 
 /**
  * The app card for a field derived from a quick-strip control. It offers the strip's options for the node's
@@ -74,6 +75,114 @@ describe("QuickFieldCard", () => {
     const c = control("generate-video-pro", "duration")
     render(<QuickFieldCard control={c} nodeData={{ duration: 46 }} onPatch={vi.fn()} />)
     expect(screen.getByRole("combobox", { name: c.ariaLabel })).toHaveTextContent("46s")
+  })
+})
+
+/**
+ * A Generate Video size card shows, and moves a stale value to, the size the run renders and is charged for, from
+ * what the app's run starts from. A size picked takes effect on Kling 3.0 too, whose run reads its quality first.
+ */
+describe("QuickFieldCard — a Generate Video size is the one the run renders", () => {
+  const size = () => control("generate-video", "resolution")
+  const length = () => control("generate-video", "duration")
+  /** The graph of a run of node `v`, started from its prompt or from a picture wired into its start frame. */
+  const runGraph = (start: "text" | "frame", data: Record<string, unknown>) => ({
+    nodes: [workflowNode("pic", "upload-image", { url: "https://cdn.example/a.png" }), workflowNode("v", "generate-video", data)],
+    edges: start === "frame" ? [workflowEdge("pic", "v", { targetHandle: "startFrame" })] : [],
+    rerunIds: new Set(["v"]),
+  })
+  const card = (c: NodeQuickConfigControl, nodeData: Record<string, unknown>, start?: "text" | "frame", allowedValues?: Array<string | number | boolean>) => {
+    const onPatch = vi.fn()
+    const { unmount } = render(<QuickFieldCard control={c} nodeData={nodeData} nodeId="v" runGraph={start && runGraph(start, nodeData)} allowedValues={allowedValues} onPatch={onPatch} />)
+    return { shown: screen.getByRole("combobox", { name: c.ariaLabel }).textContent, onPatch, unmount }
+  }
+
+  it("Hailuo 02 Standard: a stored 512P shows as the 768P a run from text renders, and nothing is written; from a picture it is 512P", () => {
+    const stored = { provider: "hailuo-standard", resolution: "512P", duration: 6 }
+    const fromText = card(size(), stored, "text")
+    expect(fromText.shown).toBe("768P")
+    expect(fromText.onPatch).not.toHaveBeenCalled()
+    fromText.unmount()
+    expect(card(size(), stored, "frame").shown).toBe("512P")
+  })
+
+  /** The options a card's menu lists. */
+  const offered = async (c: NodeQuickConfigControl) => {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: c.ariaLabel }), { key: "Enter" })
+    return (await screen.findAllByRole("option")).map((o) => o.textContent)
+  }
+
+  it("Hailuo 02 Standard: 512P is offered on a run from a picture, wired or made by the run, and not on one from text", async () => {
+    const stored = { provider: "hailuo-standard", resolution: "768P", duration: 6 }
+    for (const [start, sizes] of [["text", ["768P"]], ["frame", ["512P", "768P"]]] as const) {
+      const { onPatch, unmount } = card(size(), stored, start)
+      expect(await offered(size()), start).toEqual(sizes)
+      expect(onPatch, start).not.toHaveBeenCalled()
+      unmount()
+    }
+    const made = {
+      nodes: [workflowNode("pic", "generate-image", { prompt: "a beach" }), workflowNode("v", "generate-video", stored)],
+      edges: [workflowEdge("pic", "v", { targetHandle: "startFrame" })],
+    }
+    for (const [rerun, sizes] of [[["pic", "v"], ["512P", "768P"]], [["v"], ["768P"]]] as const) {
+      const { unmount } = render(<QuickFieldCard control={size()} nodeData={stored} nodeId="v" runGraph={{ ...made, rerunIds: new Set<string>(rerun) }} onPatch={vi.fn()} />)
+      expect(await offered(size()), `the run makes ${rerun.join(" and ")}`).toEqual(sizes)
+      unmount()
+    }
+  })
+
+  it("Kling 3.0 saved at 4K shows 4K, a size its menu does not list, and is left as it is", () => {
+    for (const saved of [{ mode: "4K" }, { mode: "4K", resolution: "4K" }, { mode: "4K", resolution: "1080P" }, { kling3Mode: "4K", resolution: "720P" }]) for (const start of ["text", "frame"] as const) {
+      const { shown, onPatch, unmount } = card(size(), { provider: "kling-3.0", ...saved }, start)
+      expect(shown, JSON.stringify(saved)).toBe("4K")
+      expect(onPatch, JSON.stringify(saved)).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it("lists only the lengths the run makes at the node's size: LTX 2.3 Fast past 10 s at 1080p alone", async () => {
+    for (const [resolution, seconds] of [["1080p", [6, 8, 10, 12, 14, 16, 18, 20]], ["2k", [6, 8, 10]], ["4k", [6, 8, 10]]] as const) {
+      const { unmount } = card(length(), { provider: "ltx-2.3-fast", resolution, duration: 8 }, "text")
+      expect(await offered(length()), resolution).toEqual(seconds.map((s) => `${s}s`))
+      unmount()
+    }
+  })
+
+  it("an empty text stored as the size is not an unset one: it shows the 720p the run renders for it", () => {
+    for (const [resolution, runs] of [[undefined, "480p"], ["", "720p"]] as const) {
+      const { shown, onPatch, unmount } = card(size(), { provider: "seedance-2-fast", resolution }, "text")
+      expect(shown, JSON.stringify(resolution)).toBe(runs)
+      expect(onPatch).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it("an unset size is the model's from where the run starts, and an unset length its default", () => {
+    const first = card(size(), { provider: "wan-turbo" }, "text")
+    expect(first.shown).toBe("720p")
+    first.unmount()
+    const second = card(size(), { provider: "wan-turbo" }, "frame")
+    expect(second.shown).toBe("480p")
+    second.unmount()
+    expect(card(length(), { provider: "minimax-h3" }, "text").shown).toBe("6s")
+  })
+
+  it("a size of another model moves to the one the run renders", () => {
+    expect(card(size(), { provider: "seedance-2-fast", resolution: "1080p" }, "text").onPatch).toHaveBeenCalledWith({ resolution: "720p" })
+  })
+
+  it("Kling 3.0 shows the size of its quality, and picking one writes both", async () => {
+    const { shown, onPatch } = card(size(), { provider: "kling-3.0", resolution: "720P", mode: "pro" }, "text")
+    expect(shown).toBe("1080P")
+    await choose(size().ariaLabel, "720P")
+    expect(onPatch).toHaveBeenLastCalledWith({ resolution: "720P", mode: "std" })
+  })
+
+  it("an unset length is held to a restriction only when the run's own is not in it", () => {
+    const allowed = card(length(), { provider: "minimax-h3" }, "text", [4, 6])
+    expect(allowed.onPatch).not.toHaveBeenCalled()
+    allowed.unmount()
+    expect(card(length(), { provider: "minimax-h3" }, "text", [8, 10]).onPatch).toHaveBeenCalledWith({ duration: 8 })
   })
 })
 

@@ -27,8 +27,27 @@ describe("settleFinalized", () => {
     expect(m.commitJobCredits).not.toHaveBeenCalled()
   })
 
+  it("takes an undelivered voice's add-on off the same way, named apart from the loop trim, in one move", async () => {
+    for (const [commit, args] of [
+      [{ loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40 }, [0, 40]],
+      [{ voicedAudioAddonRefundCredits: 40 }, [0, 40]],
+      [{ loopTrimAddonRefundCredits: 30, voicedAudioAddonRefundCredits: 40 }, [30, 40]],
+    ] as const) {
+      const m = moves()
+      await settleFinalized(m, { jobId: "job-1", usageLogId: "log-1", workflowExecutionId: null, commit, providerCost: null })
+      expect(m.refundLoopTrimAddon.mock.calls).toEqual([["job-1", "log-1", ...args]])
+      expect(m.commitJobCredits).not.toHaveBeenCalled()
+    }
+  })
+
   it("a workflow run's step, or a measured charge, commits whole through the mapping", async () => {
-    for (const [commit, run] of [[{ loopTrimAddonRefundCredits: 4 }, "exec-1"], [{ loopTrimAddonRefundCredits: 4, meteredBaseCredits: 9 }, null]] as const) {
+    for (const [commit, run] of [
+      [{ loopTrimAddonRefundCredits: 4 }, "exec-1"],
+      [{ loopTrimAddonRefundCredits: 4, meteredBaseCredits: 9 }, null],
+      [{ voicedAudioAddonRefundCredits: 4 }, "exec-1"],
+      // Seedance with reference videos: its measured price already leaves the voice out.
+      [{ voicedAudioAddonRefundCredits: 4, extraNonProviderCredits: 0, meteredBaseCredits: 9 }, null],
+    ] as const) {
       const m = moves()
       await settleFinalized(m, { jobId: "job-1", usageLogId: "log-1", workflowExecutionId: run, commit, providerCost: null })
       expect(m.commitJobCredits).toHaveBeenCalledWith("log-1", "job-1", ...heldCommitArgs(commit, null))

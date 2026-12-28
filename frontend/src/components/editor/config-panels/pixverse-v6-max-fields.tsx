@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/
 import { useT } from "@/lib/i18n"
 import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
 import { PIXVERSE_V6_MAX_PROVIDER, defaultVideoAspectRatio, videoAudioPricedOn } from "@nodaro/shared/models"
-import { uiResolutionFill } from "@nodaro/shared/video"
+import { videoSizeShown } from "@nodaro/render-rules"
 import type { FieldMappings } from "@/types/nodes"
 import { AspectRatioSelector } from "./aspect-ratio-selector"
 import { LockableSelectItem } from "./lockable-select-item"
@@ -47,8 +47,8 @@ export function pixverseV6MaxSeedInput(raw: string): number | undefined {
 /**
  * PixVerse V6 Max's levers in a video config panel (Generate Video and the
  * legacy Image to Video / Text to Video): the quality select (displayed default
- * 720p — `uiResolutionFill`, the tier the bare credit identifier and the runner
- * default to, never the 360p first entry), the aspect ratio (text-only runs;
+ * 720p — `videoSizeShown`, the size the run renders and is charged for, never
+ * the 360p first entry), the aspect ratio (text-only runs;
  * an image-to-video run follows its image, so the Image to Video panel leaves
  * it out), the audio switch (`sound` — the price depends on it, on unless
  * turned off) and the seed.
@@ -82,7 +82,7 @@ export function PixverseV6MaxFields({
       {opts && opts.length > 0 ? (
         <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
           <Select
-            value={data.resolution || uiResolutionFill(provider) || opts[0]!.value}
+            value={videoSizeShown(provider, undefined, data) ?? opts[0]!.value}
             onValueChange={(v) => onUpdate({ resolution: v })}
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>

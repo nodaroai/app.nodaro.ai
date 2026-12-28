@@ -505,7 +505,8 @@ generation routes:
 - `POST /v1/generate-character-asset` — `creditCost(provider)` credits per
   variant.
 - `POST /v1/generate-character-motion` — `creditCost(provider)` credits per
-  motion clip. Provider defaults to `kling` (303 credits<!-- credits: kling:10s --> / 10-second clip; `kling:5s` = 152<!-- credits: kling:5s -->).
+  motion clip. Provider defaults to `kling` (176 credits<!-- credits: kling --> for the
+  5-second clip it renders).
 - `POST /v1/characters/:id/approve-portrait` — the approval itself is free; its vision
   caption (Claude Sonnet 4.6) is charged for the tokens it used, at that model's
   rate (≈20 credits<!-- credits: prompt-helper:claude-sonnet-4.6 --> typical; [LLM model rates](./pricing/llm-models.md)). An

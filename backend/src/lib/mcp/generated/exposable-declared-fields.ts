@@ -52,7 +52,7 @@ export const EXPOSABLE_DECLARED_FIELDS: Readonly<Record<string, Readonly<Record<
   },
   "lip-sync": {
     "provider": { kind: "select", values: ["seedance-2","seedance-2-fast","seedance-2-mini","seedance-2-5","seedance-2-5-flash","kling-avatar","kling-avatar-pro","infinitalk","omnihuman-1-5","longcat-avatar-1-6","omnihuman-2-0","latentsync","heygen-lipsync-precision","lipsync-2-pro","sync-lipsync-v3","volcengine-lipsync","ltx-2.5-fast"] },
-    "resolution": { kind: "select", values: ["720p","1080p"] },
+    "resolution": { kind: "select", values: ["480p","720p","1080p","1440p","4k"] },
   },
   "modify-image": {
     "provider": { kind: "select", values: ["flux-i2i","flux-pro-i2i","flux-kontext","flux-kontext-max","gpt-image-i2i","gpt-image-2-i2i","gpt-image-2-5-flare-i2i","gpt-image-2-5-sunburst-i2i","gpt-image-2-6-flare-i2i","gpt-image-2-6-sunburst-i2i","gpt-image-2-6-economy-i2i","grok-i2i","ideogram-edit","ideogram-remix","nano-banana","nano-banana-2","nano-banana-2-1","nano-banana-3","nano-banana-2-lite","nano-banana-pro","qwen-i2i","qwen-edit","seedream-5-lite-i2i","seedream-5-pro-i2i","seedream-5-flash-i2i","muse-image-2-i2i","minimax-h3-image-i2i","seedream-5-5-i2i","kling-image-4-i2i","seedream-edit","kontext-multi","flux-3-klein-i2i","flux-2-pro","flux-2-max","flux-fill","nano-banana-edit"] },

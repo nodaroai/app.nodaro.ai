@@ -12,7 +12,7 @@ import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
 import { videoEditResolutions } from "@nodaro/shared/model-catalog"
-import { VIDEO_TO_VIDEO_NODE_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, isHappyWanProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf } from "@nodaro/shared/models"
+import { VIDEO_TO_VIDEO_NODE_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, isHappyWanProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf, wanRun } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { buildSeedanceVideoEditPrompt } from "@nodaro/prompts/assembly"
 import { handleTextToVideoRequest, textToVideoBody, textToVideoPricing } from "./text-to-video.js"
@@ -415,6 +415,8 @@ const onlyForSeedanceEdit = (precheck: (req: FastifyRequest, reply: FastifyReply
  * - HappyHorse Edit and Wan 2.7 VideoEdit are priced by the length of their
  *   clip, read before anything is held (`videoToVideoClipStep`): the row and
  *   units it chose (`videoToVideoClipPrice`, @nodaro/shared);
+ * - Wan 2.6 and Wan 2.6 Flash are priced by length, resolution and (Flash)
+ *   audio, as the run sends them (`wanRun`, @nodaro/shared);
  * - every other model of the route's own is a flat per-model price (the model
  *   id is the credit id);
  * - a Seedance edit is priced by the reference lane's own pricing on its
@@ -428,7 +430,8 @@ export const videoToVideoPricing: RoutePricing = {
   modelResolver: (req) => {
     if (isSeedanceEdit(req)) return textToVideoPricing.modelResolver(req)
     const provider = runProvider(req)
-    return isClipPricedV2vProvider(provider) ? clipCreditId(req) : provider
+    if (isClipPricedV2vProvider(provider)) return clipCreditId(req)
+    return wanRun(provider, "video-to-video", (req.body ?? {}) as Record<string, unknown>)?.creditId ?? provider
   },
   heldJobType: videoToVideoHeldJobType,
   opts: {
@@ -493,6 +496,12 @@ export async function videoToVideoRoutes(app: FastifyInstance) {
     }
     const sentResolution = runModel === "happyhorse-edit" ? videoToVideoSentResolution(runModel, resolution) : resolution
     if (runModel === "happyhorse-edit") parsed.data.resolution = sentResolution as typeof parsed.data.resolution
+    // Wan 2.6 and Wan 2.6 Flash: the length, resolution and audio the run is
+    // priced at are the ones recorded and sent, also where the request named none.
+    const wan = wanRun(runModel, "video-to-video", parsed.data)
+    if (wan) {
+      Object.assign(parsed.data, { duration: String(wan.durationSec), resolution: wan.resolution }, wan.audio === undefined ? {} : { audio: wan.audio })
+    }
     const clipFields = clip ? { videoDuration: clip.clipSec, videoToVideoBilledSeconds: clip.billedSeconds } : {}
 
     const { data: job, error } = await insertJob(req, {
@@ -509,8 +518,8 @@ export async function videoToVideoRoutes(app: FastifyInstance) {
       return sendInternalError(reply, req, error, "Failed to create job")
     }
 
-    // The row the run reserves: the clip's for a clip-priced model, else the model's own.
-    const modelIdentifier = clip ? clip.creditId : runModel
+    // The row the run reserves: the clip's for a clip-priced model, a Wan 2.6 run's own, else the model's.
+    const modelIdentifier = clip ? clip.creditId : wan?.creditId ?? runModel
     const reservation = await reserveCreditsForJob(req, reply, job.id, modelIdentifier)
     if (reply.sent) return
     const usageLogId = reservation?.usageLogId
@@ -520,9 +529,9 @@ export async function videoToVideoRoutes(app: FastifyInstance) {
       videoUrl,
       prompt: finalPrompt,
       provider: runModel,
-      duration,
-      resolution: sentResolution,
-      audio,
+      duration: wan ? parsed.data.duration : duration,
+      resolution: wan ? parsed.data.resolution : sentResolution,
+      audio: wan ? parsed.data.audio : audio,
       multiShots,
       aspectRatio,
       seed,

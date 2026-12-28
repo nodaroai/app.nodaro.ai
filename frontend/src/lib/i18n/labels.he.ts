@@ -716,7 +716,7 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "Fast, high-quality upscaling": "הגדלה מהירה ואיכותית",
   "Fast, lightweight generation": "יצירה מהירה וקלילה",
   "Fast, low-cost 1K drafts and iteration": "טיוטות 1K מהירות וזולות לאיטרציה",
-  "Fast, reliable 5s clips": "קליפים של 5 שניות, מהירים ואמינים",
+  "Fast, reliable 6s clips": "קליפים של 6 שניות, מהירים ואמינים",
   "Fastest GPT-5.6, high-volume workloads": "ה־GPT-5.6 המהיר ביותר, לעומסי עבודה גדולים",
   "Fastest GPT-6, high-volume workloads": "ה־GPT-6 המהיר ביותר, לעומסי עבודה גדולים",
   "Strong GPT-6, deep reasoning at lower cost": "GPT-6 חזק, חשיבה עמוקה בעלות נמוכה יותר",

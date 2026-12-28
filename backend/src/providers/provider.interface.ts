@@ -256,6 +256,7 @@ export interface ProviderOptions {
   audioSetting?: "auto" | "origin" // How to handle source audio
   promptExtend?: boolean           // AI-enhanced prompt expansion
   videoEditDuration?: string       // "0" = auto, "5", "10" (seconds)
+  videoToVideoBilledSeconds?: number // The seconds of clip the run is priced for, as the server read them. Never sent: the recorded cost's estimate reads it.
 }
 
 // Each provider implements the capabilities it supports

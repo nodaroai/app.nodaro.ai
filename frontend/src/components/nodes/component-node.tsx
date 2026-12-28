@@ -13,6 +13,7 @@ import { HandleIcon } from "./handle-icon"
 import { NodeJobProgress } from "./node-job-progress"
 import { CachedImage } from "@/components/ui/cached-image"
 import { useFullResolution } from "@/hooks/use-full-resolution"
+import { useComponentCredits } from "@/hooks/use-component-credits"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { copyToClipboard } from "@/lib/utils"
 import { isImageUrl, isVideoUrl, isAudioUrl } from "@/lib/media-type"
@@ -89,6 +90,7 @@ function ComponentNodeComponent({ id, data, selected }: NodeProps) {
   // The stored listing flag counts only while the server prices LLM calls per model (its own gate).
   const meteredMode = useLlmPrice("llm-chat", undefined).estimate
   const creditsEstimate = nodeData.estimatedCreditsIsEstimate === true && meteredMode
+  const credits = useComponentCredits(id, nodeData)
   const metadata = nodeData.componentMetadata ?? { inputs: [], outputs: [], exposedSettings: [] }
   const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
@@ -163,7 +165,7 @@ function ComponentNodeComponent({ id, data, selected }: NodeProps) {
         label={nodeData.label || "Component"}
         icon={<Puzzle className="h-4 w-4" />}
         category="component"
-        credits={nodeData.estimatedCredits}
+        credits={credits}
         creditsEstimate={creditsEstimate}
         selected={selected}
         isRunning={status === "running"}
@@ -173,7 +175,7 @@ function ComponentNodeComponent({ id, data, selected }: NodeProps) {
         topToolbarContent={
           <RunNodeButton
             nodeId={id}
-            credits={nodeData.estimatedCredits ?? 0}
+            credits={credits ?? 0}
             creditsEstimate={creditsEstimate}
             isRunning={status === "running"}
             onRun={(nid) => runSingleNode?.(nid)}

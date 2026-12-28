@@ -7,6 +7,7 @@ import { QuickConfigSelect, getQuickConfigs, readQuickConfigValue } from "./node
 import { nodeHasPromptField } from "@/lib/prompt-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useWiredSettings, wiredFieldSources } from "@/hooks/use-wired-settings"
+import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import { useCatalogModelLabel } from "@/lib/catalog-model-text"
 import { useT } from "@/lib/i18n"
@@ -57,6 +58,11 @@ export function NodeQuickStrip({ nodeId, credits, creditsEstimate, isRunning, ch
   const localizeNode = useLocalizeNodeLabel()
   const settings = useWiredSettings(nodeId, node?.type ?? "", data)
   const wiredFrom = wiredFieldSources(settings, localizeNode)
+  // A model that comes through a Teleport pair, not on a wire drawn into
+  // Settings: what the node holds is not fitted to it (`ownData`).
+  const modelSource = settings.wired.find((w) => w.field === "provider")?.sourceId
+  const modelTeleported = useWorkflowStore((s) => modelSource !== undefined
+    && !s.edges.some((e) => e.target === nodeId && e.targetHandle === SETTINGS_INPUT_HANDLE && e.source === modelSource))
   const catalogLabel = useCatalogModelLabel()
   const refused = settings.problem
   const refusedReason = refused
@@ -111,6 +117,7 @@ export function NodeQuickStrip({ nodeId, credits, creditsEstimate, isRunning, ch
           disabled={isRunning}
           onOpenChange={handleOpenChange}
           wiredFrom={wiredFrom.get(control.field)}
+          ownData={modelTeleported ? data : undefined}
         />
       ))}
       <QuickStripOpenChangeContext.Provider value={handleOpenChange}>{children}</QuickStripOpenChangeContext.Provider>
