@@ -3407,6 +3407,33 @@ policy says so, runs that spend credits are refused too until the lock ends
 - **Staging**: a lock placed on one install never refuses a purchase on another
   that shares its database.
 
+### Interrupted text runs (Cloud)
+
+A text run (Generate Text, AI Writer, the prompt and caption helpers) holds its
+credits before the model is called, and its usage is recorded once the model is
+done. When the server handling it stops before that, the run can no longer
+finish, and nobody can tell what it used: it ends by itself after about an hour.
+**Admin → Settings → Interrupted text runs** decides what happens to the credits
+it held.
+
+- **Off** (the default): they are charged in full, whether or not the user
+  cancelled the run.
+- **On**: they are returned, even when the model had already answered. A user who
+  cancels such a run after it has shown no sign of life for 40 minutes gets them
+  back right away.
+- **Either way**, a run whose usage was recorded, or that is cancelled while it
+  is still working, is charged as usual.
+
+Text steps that run in the background, such as Generate Script, are not covered:
+the switch changes nothing for them.
+
+The switch is one row for every install that shares the database, so turn it on
+only when all of them run a version that has it. A change takes effect within
+about a minute; turned on, it covers text runs that start after that. How the
+platform tells an interrupted run from a working one, and everything else that
+is not covered, is in the
+[design note](./design/external-call-reconciliation.md) (5.6 and 5.8).
+
 ### Plugin daemon host (Cloud)
 
 Some Cloud features hold a long-lived connection open on a user's behalf,

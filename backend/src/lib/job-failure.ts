@@ -50,10 +50,10 @@ import { adminOnlyDetail } from "./admin-only-detail.js"
  * `whileNothingBilled` as ONE PostgREST `or=(…)` filter: (no cost or a cost
  * not above zero) AND (no ledger, a ledger with no call count, or zero
  * calls), written out as the six `and(…)` pairs — one `or` with nested
- * `and`s is the form other queries here already send; two `or` filters on one
- * query are not.
+ * `and`s, the form other queries here already send. The cancel of a run that
+ * was already dead asks the same of its row (`cancel-dead-text-call.ts`).
  */
-const NOTHING_BILLED_FILTER = (["provider_cost.is.null", "provider_cost.lte.0"] as const)
+export const NOTHING_BILLED_FILTER = (["provider_cost.is.null", "provider_cost.lte.0"] as const)
   .flatMap((cost) => (["llm_billing.is.null", "llm_billing->>calls.is.null", "llm_billing->>calls.eq.0"] as const).map((ledger) => `and(${cost},${ledger})`))
   .join(",")
 

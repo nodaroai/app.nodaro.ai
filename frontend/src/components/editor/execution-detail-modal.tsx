@@ -23,6 +23,7 @@ import { type NodeState, formatNodeType } from "./execution-utils"
 import { shownJobRecord, shownNodeState } from "./execution-detail-json"
 import { formatDate } from "@/lib/i18n/format"
 import { walletReasonOfJob, walletReasonText, walletRefusalOf, walletRefusalOfJobHint } from "@/lib/wallet-refusal-copy"
+import { cancelledRunText } from "@/lib/execution-error-text"
 import { WalletOfferLink } from "@/components/wallet-refusal-note"
 
 const STATUS_COLORS: Record<string, string> = {
@@ -658,6 +659,9 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
   const outputUrl = getOutputUrl(job.output_data)
   const isVideo = outputUrl ? isVideoUrl(outputUrl) : false
   const isAudio = outputUrl ? isAudioUrl(outputUrl) : false
+  // How a run that had already stopped responding ended when it was cancelled, and what became of its credits.
+  // provider-words-ok: only ever one of our own two sentences; any other cancelled job shows none of its text
+  const deadRunText = job.status === "cancelled" ? cancelledRunText(job.error_message) : null
   // A render's output says it is a Preview (a private 720p cut). The job read
   // fills the stamp from the order for a render recorded before it was stored.
   const jobIsPreview = isPreviewOutput(job.job_type, job.output_data)
@@ -932,6 +936,10 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                       </div>
                     ) : hasCriticOutput(job.output_data) ? (
                       <CriticOutputPreview outputData={job.output_data!} />
+                    ) : deadRunText ? (
+                      <div className="flex items-center justify-center h-64 rounded-lg bg-gray-100 dark:bg-[#0D0D0D] border border-gray-200 dark:border-[#2D2D2D] p-4">
+                        <p className="text-sm text-gray-600 dark:text-[#94A3B8] text-center">{deadRunText}</p>
+                      </div>
                     ) : (
                       <div className="flex items-center justify-center h-64 rounded-lg bg-gray-100 dark:bg-[#0D0D0D] border border-gray-200 dark:border-[#2D2D2D]">
                         <p className="text-sm text-gray-400 dark:text-[#64748B]">{t("exec.noOutput")}</p>

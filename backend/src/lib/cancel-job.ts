@@ -12,6 +12,8 @@
  *   - its paid call already out (the stop rule, `lib/stop-rule.ts`: a
  *     task, a send mark or a synchronous call's start) → in_flight: it
  *     finishes, is delivered and is charged, never refunded;
+ *   - its text call had already stopped responding (`cancel-dead-text-call.ts`)
+ *     → cancelled there, its credits returned;
  *   - otherwise: best-effort queue removal, CAS flip to `cancelled` on live
  *     statuses only (never the parked one — a row parked while we emptied the
  *     queue re-enters the withdrawal instead of being flipped), refund ONLY
@@ -20,6 +22,7 @@
  *     cancelled with it.
  */
 import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } from "./stop-rule.js"
+import { cancelDeadTextCalls } from "./cancel-dead-text-call.js"
 import { isMissingColumnError } from "./postgrest-errors.js"
 import { supabase } from "./supabase.js"
 import { tryRemoveFromQueue } from "./queue.js"
@@ -489,6 +492,11 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
   // The stop rule: a job whose paid call went out is never cancelled and
   // refunded — not in recovery, not a background scrape (decided 2026-12-05).
   if (finishesWhenStopped(video)) return { kind: "in_flight" }
+
+  // A run whose text call had already stopped responding is dead, not in
+  // flight: cancelled and its credits returned, in one write on its stamps.
+  // One that beat, answered or recorded a cost goes on below, as every other.
+  if ((await cancelDeadTextCalls([{ ...video, id: jobId }], userId)).length > 0) return { kind: "cancelled", analysisJobId }
 
   // D10, BEFORE the flip: a billed metered hold is committed, not refunded. One
   // that cannot be committed yet stays with the reconcile sweep — the job is

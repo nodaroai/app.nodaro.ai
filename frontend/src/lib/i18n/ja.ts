@@ -8420,6 +8420,8 @@ export const ja: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "このノードはスキップされました。この実行では入力が届きませんでした。",
   "exec.skipReasonEmptyInput": "入力なし",
   "exec.noOutput": "出力はありません",
+  "exec.deadRunCancelled": "この実行は、キャンセルされた時点ですでに応答しなくなっていました。",
+  "exec.deadRunReturned": "この実行は、キャンセルされた時点ですでに応答しなくなっていました。確保されていたクレジットは返却されました。",
   "exec.deleteJobFailed": "ジョブの削除に失敗しました",
   "exec.job": "ジョブ",
   "exec.tabForm": "フォーム",

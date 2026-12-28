@@ -7,15 +7,19 @@
  *     `is` and `not(…, "is", null)` are how NULL is asked for;
  *   - `not` supports "is" and "in" only, and throws on anything else rather
  *     than letting every row through;
- *   - `or` runs a PostgREST logic tree of eq, neq, lt, lte, gt, gte, is, in and not.in
- *     terms, nested `and(…)` / `or(…)` included, and throws on any other
- *     operator (`orFilter` lends the same reading to other fakes);
+ *   - `or` runs a PostgREST logic tree of eq, neq, lt, lte, gt, gte, is, in, not.in
+ *     and not.like (a prefix, `not.like.abc*`) terms, nested `and(…)` / `or(…)`
+ *     included, and throws on any other operator (`orFilter` lends the same
+ *     reading to other fakes);
+ *   - a filter may name a JSON key as `column->>key`: its text, NULL when the
+ *     column or the key is absent;
  *   - `overlaps` takes a Postgres array literal ("{\"a,b\",c}"), or an array,
  *     sent as postgrest-js sends one: joined with commas, unquoted, so an
  *     element holding a comma splits in two;
  *   - ascending order puts NULLs last, descending first;
  *   - `select(columns)` projects the listed columns (a missing one reads null),
  *     so code reading a column it did not select reads undefined, as it would;
+ *     one may be renamed (`alias:column`) and may name a JSON key;
  *   - `maybeSingle` over several rows, and `single` over any count but one,
  *     answer PGRST116, as postgrest-js does.
  *
@@ -66,9 +70,19 @@ function compare(a: unknown, b: unknown): number {
   return x === y ? 0 : x < y ? -1 : 1
 }
 
+/** A filter's column on a row: the column itself, or the text of one of its JSON keys (`column->>key`). */
+function cell(row: Row, column: string): unknown {
+  const at = column.indexOf("->>")
+  if (at < 0) return row[column]
+  const json = row[column.slice(0, at)]
+  const value = json !== null && typeof json === "object" ? (json as Row)[column.slice(at + 3)] : undefined
+  if (isNull(value)) return null
+  return typeof value === "object" ? JSON.stringify(value) : String(value)
+}
+
 /** A comparison filter: NULL on either side matches nothing, as in SQL. */
 const comparing = (column: string, value: unknown, holds: (order: number) => boolean): Filter => (row) =>
-  !isNull(row[column]) && !isNull(value) && holds(compare(row[column], value))
+  !isNull(cell(row, column)) && !isNull(value) && holds(compare(cell(row, column), value))
 
 /** A Postgres array literal ({a,"b,c"}) as its elements; an array as it is. */
 function arrayValue(value: unknown): unknown[] {
@@ -102,8 +116,9 @@ function arrayValue(value: unknown): unknown[] {
 /**
  * A PostgREST logic tree, as postgrest-js's `or(filters)` sends one: terms
  * joined by commas, each `column.op.value` or a nested `and(…)` / `or(…)`.
- * The operators are eq, neq, lt, lte, gt, gte (NULL matches nothing) and is
- * (null, true, false); a value may be double-quoted (`"a,b"`, `\"` escapes).
+ * The operators are eq, neq, lt, lte, gt, gte (NULL matches nothing), is
+ * (null, true, false), in, not.in and not.like of a prefix; a value may be
+ * double-quoted (`"a,b"`, `\"` escapes).
  * Anything else throws rather than letting every row through.
  */
 function logicTree(text: string, any: boolean): Filter {
@@ -119,7 +134,7 @@ function logicTree(text: string, any: boolean): Filter {
     const value = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1).replace(/\\(.)/g, "$1") : raw
     // The value arrives as text; against a number column it is read as the number it spells, as Postgres casts it.
     const against = (holds: (order: number) => boolean): Filter => (row) => {
-      const numeric = typeof row[column] === "number" && value.trim() !== "" && !Number.isNaN(Number(value))
+      const numeric = typeof cell(row, column) === "number" && value.trim() !== "" && !Number.isNaN(Number(value))
       return comparing(column, numeric ? Number(value) : value, holds)(row)
     }
     switch (op) {
@@ -130,7 +145,7 @@ function logicTree(text: string, any: boolean): Filter {
       case "gt": return against((o) => o > 0)
       case "gte": return against((o) => o >= 0)
       case "is":
-        if (value === "null") return (row) => isNull(row[column])
+        if (value === "null") return (row) => isNull(cell(row, column))
         if (value === "true" || value === "false") return (row) => row[column] === (value === "true")
         throw new Error(`memory-tables: is.${value} is not supported`)
       case "in": {
@@ -138,6 +153,9 @@ function logicTree(text: string, any: boolean): Filter {
         return (row) => !isNull(row[column]) && list.includes(String(row[column]))
       }
       case "not": {
+        // `column.not.like.abc*`: a prefix; NULL is neither like it nor unlike it.
+        const prefix = value.match(/^like\.([^*%]*)\*$/)?.[1]
+        if (prefix !== undefined) return (row) => !isNull(cell(row, column)) && !String(cell(row, column)).startsWith(prefix)
         // `column.not.in.(a,b)`: NULL is in no list and out of none — it matches neither.
         if (!value.startsWith("in.")) throw new Error(`memory-tables: not.${value} in or() is not supported`)
         const list = listValue(value.slice(3))
@@ -193,8 +211,10 @@ function projector(columns: string | undefined): ((row: Row) => Row) | null {
   if (columns === undefined) return null
   const names = columns.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
   if (names.length === 0 || names.includes("*")) return null
-  if (names.some((n) => n.includes("(") || n.includes(":"))) throw new Error(`memory-tables: embedded or renamed columns are not supported: ${columns}`)
-  return (row) => Object.fromEntries(names.map((n) => [n, row[n] ?? null]))
+  if (names.some((n) => n.includes("("))) throw new Error(`memory-tables: embedded columns are not supported: ${columns}`)
+  // `alias:column`; a JSON key read with no alias is answered under the key's own name.
+  const picked = names.map((n) => (n.includes(":") ? [n.slice(0, n.indexOf(":")), n.slice(n.indexOf(":") + 1)] : [n.slice(n.lastIndexOf(">") + 1), n]) as [string, string])
+  return (row) => Object.fromEntries(picked.map(([name, column]) => [name, cell(row, column) ?? null]))
 }
 
 function chain(db: MemoryDb, name: string) {

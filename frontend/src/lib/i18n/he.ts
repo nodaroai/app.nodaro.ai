@@ -8606,6 +8606,8 @@ export const he: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "הרכיב הזה דולג: לא הגיע אליו קלט בהרצה הזאת.",
   "exec.skipReasonEmptyInput": "אין קלט",
   "exec.noOutput": "אין פלט זמין",
+  "exec.deadRunCancelled": "ההרצה הזו כבר הפסיקה להגיב כשבוטלה.",
+  "exec.deadRunReturned": "ההרצה הזו כבר הפסיקה להגיב כשבוטלה. הקרדיטים שהיו שמורים לה הוחזרו.",
   "exec.deleteJobFailed": "מחיקת המשימה נכשלה",
   "exec.job": "משימה",
   "exec.tabForm": "טופס",

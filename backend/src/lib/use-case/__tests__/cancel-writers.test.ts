@@ -35,6 +35,7 @@ const CANNOT_REACH: ReadonlyMap<string, string> = new Map([
   ["lib/use-case/cancel-run.ts", "writes workflow_executions (the hidden run), not jobs"],
   ["workers/orchestrator-cancel.ts", "writes workflow_executions (the run a Stop ends, for the orchestrator)"],
   ["services/workflow-engine/node-executor.ts", "cancelJobAndThrow: jobs a polled node made (a use-case node waits through its own executor and cancels via cancelOwnedJob); the other site writes workflow_executions"],
+  ["lib/cancel-dead-text-call.ts", "only a row of the text heartbeat's kind, which a text call's own job carries and a wrapper never does"],
   ["lib/job-policy-gate.ts", "withdraws a parked (pending_review) row it owns"],
   ["lib/reconcile/replicate.ts", "character LoRA training jobs only"],
   ["routes/replicate-training-webhook.ts", "character LoRA training jobs only"],

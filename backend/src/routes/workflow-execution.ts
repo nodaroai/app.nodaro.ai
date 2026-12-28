@@ -39,6 +39,7 @@ import { billingPairColumns } from "../lib/insert-job.js"
 import { ACTIVE_EXECUTION_STATUSES } from "../lib/request-helpers.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../lib/job-status.js"
 import { cancelOwnedJob, refundReservedHolds } from "../lib/cancel-job.js"
+import { cancelDeadTextCalls } from "../lib/cancel-dead-text-call.js"
 import { liveUseCaseWrappersOf } from "../lib/use-case/execution-wrappers.js"
 import { USE_CASE_WRAPPER_PROVIDER, isWrapperJobProvider } from "../lib/wrapper-providers.js"
 import { getRuntimeEnv } from "../lib/runtime-env.js"
@@ -1566,6 +1567,14 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
       // finishes in the owner's library and is charged — not cancelled, not refunded.
       if (finishesWhenStopped(job as StopRuleRow)) return { success: true, inFlight: true }
 
+      // A run whose text call had already stopped responding is cancelled and
+      // its credits returned (lib/cancel-dead-text-call.ts), where the flip
+      // below keeps the hold of a call that started.
+      if ((await cancelDeadTextCalls([{ ...(job as StopRuleRow), id: parsed.data.id }], req.userId)).length > 0) {
+        invalidateBalanceCache(req.userId)
+        return { success: true }
+      }
+
       // Try to remove from BullMQ queue before marking cancelled
       tryRemoveFromQueue(parsed.data.id).catch(() => {})
 
@@ -1692,8 +1701,13 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
         for (const job of proJobs) {
           await cancelOwnedJob(job.id, userId).catch((err: unknown) => console.error(`[cancel] segmented video job ${job.id}:`, err))
         }
-        const bulk = (activeJobs ?? []).filter((j) => !stopsAtSegmentBoundary(j) && j.provider !== USE_CASE_WRAPPER_PROVIDER && !wrappers.includes(j.id as string) && !finishesWhenStopped(j as StopRuleRow))
-        if (wrappers.length > 0 && bulk.length === 0) invalidateBalanceCache(userId)
+        const unsent = (activeJobs ?? []).filter((j) => !stopsAtSegmentBoundary(j) && j.provider !== USE_CASE_WRAPPER_PROVIDER && !wrappers.includes(j.id as string) && !finishesWhenStopped(j as StopRuleRow))
+        // A step whose text call had already stopped responding is cancelled and
+        // its credits returned (lib/cancel-dead-text-call.ts); the bulk flip
+        // below keeps the hold of every call that started.
+        const dead = await cancelDeadTextCalls(unsent.map((j) => ({ ...(j as StopRuleRow), id: j.id as string })), userId)
+        const bulk = unsent.filter((j) => !dead.includes(j.id as string))
+        if ((wrappers.length > 0 || dead.length > 0) && bulk.length === 0) invalidateBalanceCache(userId)
 
         if (bulk.length > 0) {
           const jobIds = bulk.map((j) => j.id)

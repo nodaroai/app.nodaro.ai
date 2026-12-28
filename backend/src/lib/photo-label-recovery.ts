@@ -4,6 +4,7 @@ import { LlmAdvancedModeUnavailableError, LlmLaneError } from "./llm-errors.js"
 import { isPhotoLabelChild } from "./job-submission-context.js"
 import { getPluginServices } from "./private-plugins/services-registry.js"
 import { throwIfJobCancelled } from "./job-cancellation.js"
+import { watchSyncLlmCall } from "./sync-call-watch.js"
 
 /**
  * One internal read, one reservation, one settlement. Only an explicit direct
@@ -33,10 +34,12 @@ export async function completeWithLabelRecovery(
     const photos = await Promise.all(refs.map(ref => prefetchAsBase64(ref.url)))
     if (!photos.every(photo => photo.type === "image_base64")) throw err
     await throwIfJobCancelled()
-    const result = await recover({
-      model: request.modelId, system: request.system, text: last.text, maxTokens: request.maxTokens ?? 4096,
+    const model = request.modelId
+    // Watched as the client's own calls are: this one goes to a supplier around them, for the same job.
+    const result = await watchSyncLlmCall(() => recover({
+      model, system: request.system, text: last.text, maxTokens: request.maxTokens ?? 4096,
       images: photos.map(photo => `data:${photo.mediaType};base64,${photo.data}`),
-    })
+    }))
     if (!result) throw err
     return { ...result, model: request.modelId, lane: "alternate" }
   }

@@ -8420,6 +8420,8 @@ export const ko: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "이 노드는 건너뛰었습니다. 이번 실행에서 입력이 도착하지 않았습니다.",
   "exec.skipReasonEmptyInput": "입력 없음",
   "exec.noOutput": "출력이 없습니다",
+  "exec.deadRunCancelled": "이 실행은 취소될 때 이미 응답이 멈춘 상태였습니다.",
+  "exec.deadRunReturned": "이 실행은 취소될 때 이미 응답이 멈춘 상태였습니다. 예약되어 있던 크레딧은 환불되었습니다.",
   "exec.deleteJobFailed": "작업을 삭제하지 못했습니다",
   "exec.job": "작업",
   "exec.tabForm": "양식",

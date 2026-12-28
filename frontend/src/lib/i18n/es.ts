@@ -8420,6 +8420,8 @@ export const es: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "Este nodo se omitió: no llegó nada a su entrada en esta ejecución.",
   "exec.skipReasonEmptyInput": "sin entrada",
   "exec.noOutput": "No hay salida disponible",
+  "exec.deadRunCancelled": "Esta ejecución ya había dejado de responder cuando se canceló.",
+  "exec.deadRunReturned": "Esta ejecución ya había dejado de responder cuando se canceló. Se devolvieron los créditos que tenía reservados.",
   "exec.deleteJobFailed": "No se pudo eliminar la tarea",
   "exec.job": "Tarea",
   "exec.tabForm": "Formulario",

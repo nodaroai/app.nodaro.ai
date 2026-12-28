@@ -2762,6 +2762,11 @@ Cancelling a running **metered LLM job** (an LLM call priced per model — see
 - A job stopped before its call starts is refunded, whichever way it was
   cancelled. The exception is what an earlier attempt of the same job already
   used (a retry after a billed attempt): that is charged.
+- A job whose text call had already stopped responding when it was cancelled,
+  with no cost recorded, is refunded in full, whichever way it was cancelled
+  ([when this applies](#model-catalog)). `POST /v1/jobs/:id/cancel` then answers
+  `cancelled: 1`, and the job's `error_message` says that the credits it held
+  were returned.
 
 `GET /v1/jobs`, `GET /v1/jobs/:id`, `GET /v1/jobs/:id/status`, and
 `GET /v1/jobs/status` also carry `credit_status: "reserved" | "committed" |
@@ -3769,6 +3774,17 @@ cancelled after its credits are held but before its call is sent is never
 sent. It answers `409 job_cancelled`. If the server cannot record that the
 call is starting, it answers `503 job_start_failed`; retry that one. Neither
 charges anything: the hold is refunded.
+
+A deployment can return the credits of such requests when they are interrupted
+(its administrator's switch: Admin → Settings → Interrupted text runs). While it
+does, a request whose server stopped before its cost was recorded is refunded in
+full, not charged whole, even when the model had already answered: the job
+fails, and its `error_message` says so. The same holds for one that is cancelled
+after it had already stopped responding, which means that the job showed no sign
+of life for 40 minutes and recorded no cost. A job whose cost was recorded is
+charged that cost. Text jobs that run in the background, such as Generate Script
+(`POST /v1/generate-script`), are not covered: the switch changes nothing for
+them.
 
 | Query param | Values | Purpose |
 |---|---|---|

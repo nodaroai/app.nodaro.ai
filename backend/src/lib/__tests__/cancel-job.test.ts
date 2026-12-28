@@ -749,6 +749,7 @@ describe("R38: a metered worker job cancelled before its first call (pre-call ma
     expect(await settleMeteredHoldAfterFlip(JOB)).toBe("kept")
     // m3: a warning — the hold is not stranded (the worker or the sweep settles it).
     expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({
+      node: "llm-billing-cancel",
       kind: "metered-hold-unsettled-on-cancel",
       jobId: JOB,
       severity: "warning",
@@ -899,7 +900,7 @@ describe("an evidence read failure never refunds on a guess (D10)", () => {
     expect(mocks.refundCredits).not.toHaveBeenCalled()
     expect(actual.rowSpend).not.toHaveBeenCalled()
     expect(reports.insert).toHaveBeenCalledTimes(1)
-    expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({ kind: "metered-cancel-evidence-unreadable", jobId: JOB }))
+    expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({ node: "llm-billing-cancel", kind: "metered-cancel-evidence-unreadable", jobId: JOB }))
   })
 
   it("single cancel under the ROLLBACK: a metered hold reserved before the flip may be behind the failed read — kept, never refunded (R15)", async () => {

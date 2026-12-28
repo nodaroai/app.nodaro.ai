@@ -8693,6 +8693,8 @@ export const en = {
   "exec.nodeSkippedEmptyInput": "This node was skipped: nothing reached its input in this run.",
   "exec.skipReasonEmptyInput": "no input",
   "exec.noOutput": "No output available",
+  "exec.deadRunCancelled": "This run had stopped responding when it was cancelled.",
+  "exec.deadRunReturned": "This run had stopped responding when it was cancelled. The credits it held were returned.",
   "exec.deleteJobFailed": "Failed to delete job",
   "exec.job": "Job",
   "exec.tabForm": "Form",

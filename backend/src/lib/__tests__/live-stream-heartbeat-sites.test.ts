@@ -1,7 +1,13 @@
 // @test-watches backend/src/**/*.ts
 /**
- * Every streamed LLM call keeps its job looking live while it is in flight
- * (`lib/live-stream-heartbeat.ts`).
+ * Every text call keeps its job looking live while it is in flight
+ * (`lib/live-stream-heartbeat.ts`). Two rules, each with its own checker here:
+ *
+ *  - a supplier is called only through the client's one door (`laneCall`,
+ *    `lib/llm/lane-call.ts`), where the call is watched for the job its request
+ *    stamped: "every supplier call goes through the door", below;
+ *  - a STREAM runs, besides, inside the wrapper that names its job: the rest of
+ *    this comment.
  *
  * A synchronous stream is stamped once, when its call starts, and its lanes
  * run with no total deadline: a long answer — or a long silent reasoning phase
@@ -37,10 +43,8 @@
  * `Reflect.get`), `eval` or
  * `require`, a `.then` whose callback is not written inline, and a call made
  * by a helper in another file that is itself inside the heartbeat there
- * (that file is checked on its own). Since a stream's row carries the
- * heartbeat's kind only when the heartbeat runs, an unwatched stream is never
- * returned by the sweep; what an evasion loses is the beat itself (a long live
- * stream could be taken for an abandoned run).
+ * (that file is checked on its own). What such an evasion loses is the beat
+ * between the stream's supplier calls: each call itself is watched at the door.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, normalize, posix, relative, sep } from "node:path"
@@ -449,6 +453,317 @@ describe("the checker itself", () => {
 })
 
 /**
+ * The door. Every supplier call of a text model goes through `laneCall`
+ * (`lib/llm/lane-call.ts`), where it is watched for the job its request
+ * stamped. One that skips it is seen by nobody: its own job is charged when the
+ * process serving it dies; and in a request that makes a watched call too, no
+ * beat keeps the job looking live while it runs, so a long one could be read as
+ * dead, and its hold returned, while it is still being answered.
+ *
+ * Inside the client, a supplier call (`fetch`, `messages.create|stream`,
+ * `generateContent*`) makes the function it stands in RAW, unless it stands
+ * inside the door's callback; so does the use of a raw function outside one. No
+ * module of the client exports a raw function, but for the ones listed. Outside
+ * the client, every file that reaches a text supplier itself is listed with why
+ * its calls are not watched, and a private plugin's text call that core makes is
+ * made inside `watchSyncLlmCall`.
+ *
+ * Not seen: a supplier reached through a value the scan cannot follow (a client
+ * object under a name it does not know, a computed key), or by a plain `fetch`
+ * outside the client to an address spelled in none of the ways listed.
+ */
+const DOOR_MODULE = "lib/llm/lane-call.ts"
+const DOOR = "laneCall"
+
+/** What sends a request to a supplier, by the shape of the call. */
+function supplierCall(node: ts.Node): string | undefined {
+  if (!ts.isCallExpression(node)) return undefined
+  const callee = node.expression
+  if (ts.isIdentifier(callee)) return callee.text === "fetch" ? "fetch" : undefined
+  const name = memberName(callee)
+  if (name === "fetch" || name === "generateContent" || name === "generateContentStream") return name
+  if (name !== "create" && name !== "stream") return undefined
+  return memberName((callee as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression) === "messages" ? `messages.${name}` : undefined
+}
+
+/** The raw functions the client exports all the same, by module: each calls a model, and who takes it through the door. */
+const RAW_EXPORTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "lib/gemini/client.ts": {
+    callGeminiDirect: "the Google adapter: lib/llm/router.ts takes it through the door",
+    streamGeminiDirect: "its streamed twin, the same way",
+  },
+}
+const RAW_NAMES: Readonly<Record<string, readonly string[]>> =
+  Object.fromEntries(Object.entries(RAW_EXPORTS).map(([file, names]) => [file, Object.keys(names)]))
+
+const parse = (file: string, source: string) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+const lineIn = (sf: ts.SourceFile, node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1
+const ancestors = (node: ts.Node): ts.Node[] => (node.parent ? [node.parent, ...ancestors(node.parent)] : [])
+const isTypeOnly = (node: ts.Node) => ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)
+
+/**
+ * The exports of one client module that reach a supplier around the door, on
+ * their own or through functions of the module. A use of another module's raw
+ * export (RAW_NAMES) counts as a supplier call.
+ */
+function rawExports(file: string, source: string): { name: string; line: number; what: string }[] {
+  const sf = parse(file, source)
+  const doors = new Set<string>()
+  const rawImports = new Map<string, string>()
+  /** Top-level declarations and what they hold; `<top>` is whatever runs when the module loads, so it counts as exported. */
+  const bodies = new Map<string, ts.Node[]>()
+  const exported = new Set<string>(["<top>"])
+  const add = (name: string, body: ts.Node) => bodies.set(name, [...(bodies.get(name) ?? []), body])
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st)) {
+      const target = resolveSpecifier(file, specOf(st.moduleSpecifier) ?? "") ?? ""
+      const bindings = st.importClause?.isTypeOnly ? undefined : st.importClause?.namedBindings
+      if (bindings && ts.isNamespaceImport(bindings) && RAW_NAMES[target]) rawImports.set(bindings.name.text, `the raw functions of ${target}`)
+      if (!bindings || !ts.isNamedImports(bindings)) continue
+      for (const el of bindings.elements) {
+        const name = (el.propertyName ?? el.name).text
+        if (target === DOOR_MODULE && name === DOOR) doors.add(el.name.text)
+        if (RAW_NAMES[target]?.includes(name)) rawImports.set(el.name.text, name)
+      }
+    } else if (ts.isExportDeclaration(st)) {
+      const target = resolveSpecifier(file, specOf(st.moduleSpecifier) ?? "")
+      const names = st.exportClause && ts.isNamedExports(st.exportClause) ? st.exportClause.elements.map((e) => (e.propertyName ?? e.name).text) : undefined
+      if (!target) names?.forEach((n) => exported.add(n))
+      else if (RAW_NAMES[target]?.some((n) => !names || names.includes(n))) add("<top>", st)
+    } else {
+      const isExported = ts.canHaveModifiers(st) && (ts.getModifiers(st) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      const named: { name: string; body: ts.Node }[] = ts.isVariableStatement(st)
+        ? st.declarationList.declarations.map((d) => ({ name: d.name.getText(), body: d }))
+        : [{ name: (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) && st.name ? st.name.text : "<top>", body: st }]
+      for (const { name, body } of named) {
+        add(name, body)
+        if (isExported) exported.add(name)
+      }
+    }
+  }
+
+  const throughTheDoor = (node: ts.Node) => ancestors(node).some((up) => {
+    const callback = ts.isCallExpression(up) && ts.isIdentifier(up.expression) && doors.has(up.expression.text) ? up.arguments[1] : undefined
+    return callback !== undefined && callback.pos <= node.pos && node.end <= callback.end
+  })
+  /** Why a declaration is raw, once it is known to be; and what each uses of the others, outside the door. */
+  const raw = new Map<string, { line: number; what: string }>()
+  const uses = new Map<string, { line: number; name: string }[]>()
+  for (const [owner, roots] of bodies) {
+    const used: { line: number; name: string }[] = []
+    const found = (node: ts.Node, what: string) => { if (!raw.has(owner)) raw.set(owner, { line: lineIn(sf, node), what }) }
+    const visit = (node: ts.Node): void => {
+      if (isTypeOnly(node)) return
+      if (ts.isExportDeclaration(node)) return found(node, "another module's raw function, handed on")
+      const call = supplierCall(node)
+      if (call && !throughTheDoor(node)) found(node, call)
+      if (ts.isIdentifier(node) && node.text !== owner && !throughTheDoor(node)) {
+        if (rawImports.has(node.text)) found(node, rawImports.get(node.text)!)
+        else if (bodies.has(node.text) && memberName(node.parent) !== node.text) used.push({ line: lineIn(sf, node), name: node.text })
+      }
+      ts.forEachChild(node, visit)
+    }
+    roots.forEach(visit)
+    uses.set(owner, used)
+  }
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const [owner, used] of uses) {
+      const via = raw.has(owner) ? undefined : used.find((u) => raw.has(u.name))
+      if (!via) continue
+      raw.set(owner, { line: via.line, what: `${via.name}, which reaches ${raw.get(via.name)!.what}` })
+      grew = true
+    }
+  }
+  return [...raw].filter(([name]) => exported.has(name)).map(([name, why]) => ({ name, ...why }))
+}
+
+const TEXT_SDK = /^(?:@anthropic-ai\/sdk|openai|@google\/genai)(?:\/|$)/
+const TEXT_SUPPLIER_ADDRESS = /\/v1\/(?:chat\/completions|messages|responses)\b|generativelanguage\.googleapis\.com|api\.(?:anthropic|openai)\.com/
+/** The clients the house keeps for a text supplier. */
+const SUPPLIER_CLIENTS: ReadonlySet<string> = new Set(["getAnthropicClient", "getGeminiClient", "getCopilotKieClient"])
+
+/** Whether a file outside the client reaches a text supplier itself: builds its SDK, takes a client of one, calls one, or spells its address. */
+function reachesSupplier(source: string): boolean {
+  const sf = parse("file.ts", source)
+  const sdk = new Set<string>()
+  let reaches = false
+  const visit = (node: ts.Node): void => {
+    if (reaches || isTypeOnly(node)) return
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause
+      if (!TEXT_SDK.test(specOf(node.moduleSpecifier) ?? "") || !clause || clause.isTypeOnly) return
+      const bindings = clause.namedBindings
+      if (clause.name) sdk.add(clause.name.text)
+      if (bindings && ts.isNamespaceImport(bindings)) sdk.add(bindings.name.text)
+      if (bindings && ts.isNamedImports(bindings)) for (const el of bindings.elements) if (!el.isTypeOnly) sdk.add(el.name.text)
+      return
+    }
+    const called = (ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isIdentifier(node.expression) ? node.expression.text : ""
+    const shape = supplierCall(node)
+    const text = ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : ""
+    reaches = SUPPLIER_CLIENTS.has(called) || (ts.isNewExpression(node) && sdk.has(called)) || (shape !== undefined && shape !== "fetch") || TEXT_SUPPLIER_ADDRESS.test(text)
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return reaches
+}
+
+/** The files outside the client that reach a text supplier themselves, and why their calls are not watched. */
+const REACHES_A_SUPPLIER_ITSELF: Readonly<Record<string, string>> = {
+  "lib/anthropic.ts": "builds the one Anthropic client the lanes and the two callers below use; it calls nothing",
+  "lib/structured-llm.ts": "an older structured call that nothing in the app uses (the client's own replaced it)",
+  "ee/copilot/kie-client.ts": "builds the Copilot's own client; it calls nothing",
+  "ee/copilot/agent-loop.ts": "a Copilot turn: its job carries a kind of its own (`copilot-turn`) and settles under its own ceilings",
+  "ee/pipelines/llms/call-llm.ts": "a film pipeline's step: priced with its product, on a job that never carries the kind",
+}
+
+/** The text calls of a private plugin (`alternateRoutes.*` that answer with text) that core makes, and the file that makes each. */
+const PLUGIN_TEXT_CALLS: Readonly<Record<string, string>> = {
+  photoLabels: "lib/photo-label-recovery.ts",
+  remixShots: "lib/remix-shot-writer.ts",
+}
+
+/** The calls of a plugin's text call in one file, and the lines of those outside `watchSyncLlmCall`. */
+function pluginTextCall(source: string, member: string): { calls: number; unwatched: number[] } {
+  const sf = parse("file.ts", source)
+  const locals = new Set<string>()
+  const calls: ts.Node[] = []
+  const isTheMember = (node: ts.Node) =>
+    memberName(node) === member && memberName((node as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression) === "alternateRoutes"
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer && isTheMember(node.initializer) && ts.isIdentifier(node.name)) locals.add(node.name.text)
+    if (ts.isCallExpression(node) && (isTheMember(node.expression) || (ts.isIdentifier(node.expression) && locals.has(node.expression.text)))) calls.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  const watched = (node: ts.Node) => ancestors(node).some((up) => ts.isCallExpression(up) && ts.isIdentifier(up.expression) && up.expression.text === "watchSyncLlmCall")
+  return { calls: calls.length, unwatched: calls.filter((c) => !watched(c)).map((c) => lineIn(sf, c)) }
+}
+
+describe("every supplier call goes through the door", () => {
+  const sources = walk(SRC).map((p) => ({ file: relative(SRC, p).split(sep).join("/"), source: readFileSync(p, "utf8") }))
+  const sourceOf = (file: string) => sources.find((s) => s.file === file)?.source ?? ""
+
+  it("no module of the client exports a function that calls a supplier around it", () => {
+    const found = sources.filter((s) => isClientFile(s.file)).flatMap((s) =>
+      rawExports(s.file, s.source).filter((r) => !RAW_EXPORTS[s.file]?.[r.name]).map((r) => `${s.file}:${r.line} ${r.name} reaches ${r.what} outside ${DOOR}`))
+    expect(found).toEqual([])
+  })
+
+  it("the listed raw exports are raw today, and nothing outside the client names them", () => {
+    for (const [file, names] of Object.entries(RAW_NAMES)) {
+      expect(rawExports(file, sourceOf(file)).map((r) => r.name)).toEqual(expect.arrayContaining([...names]))
+      const outside = sources.filter((s) => !isClientFile(s.file) && names.some((n) => new RegExp(`\\b${n}\\b`).test(s.source))).map((s) => s.file)
+      expect(outside, `takes a raw function of ${file}: call it through the client`).toEqual([])
+    }
+  })
+
+  it("the scan sees the supplier calls the client makes today (the parse and the shapes work)", () => {
+    const shapes = (file: string) => {
+      const seen = new Set<string>()
+      const visit = (n: ts.Node): void => { const c = supplierCall(n); if (c) seen.add(c); ts.forEachChild(n, visit) }
+      visit(parse(file, sourceOf(file)))
+      return [...seen].sort()
+    }
+    expect(shapes("lib/llm/kie-lane.ts")).toEqual(["fetch"])
+    expect(shapes("lib/llm/anthropic-lane.ts")).toEqual(["messages.create", "messages.stream"])
+    expect(shapes("lib/gemini/client.ts")).toEqual(["generateContent", "generateContentStream"])
+  })
+
+  it("outside the client, a file that reaches a text supplier itself is listed, with why its calls are not watched", () => {
+    const found = sources.filter((s) => !isClientFile(s.file) && reachesSupplier(s.source)).map((s) => s.file).sort()
+    expect(found).toEqual(Object.keys(REACHES_A_SUPPLIER_ITSELF).sort())
+  })
+
+  it("a private plugin's text call that core makes is watched, and a new one is listed first", () => {
+    const routes = parse("types.ts", sourceOf("lib/private-plugins/types.ts")).statements
+      .find((s): s is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(s) && s.name.text === "PluginAlternateRoutesService")
+    const answerWithText = [...(routes?.members ?? [])]
+      .filter((m): m is ts.MethodSignature => ts.isMethodSignature(m) && /\btext\s*:\s*string\b/.test(m.type?.getText() ?? ""))
+      .map((m) => m.name.getText()).sort()
+    expect(answerWithText).toEqual(Object.keys(PLUGIN_TEXT_CALLS).sort())
+    for (const [member, file] of Object.entries(PLUGIN_TEXT_CALLS)) {
+      const readers = sources.filter((s) => new RegExp(`alternateRoutes\\??\\.${member}\\b`).test(s.source)).map((s) => s.file)
+      expect(readers, `who calls the plugin's ${member}`).toEqual([file])
+      expect(pluginTextCall(sourceOf(file), member), `${file} must call ${member} inside watchSyncLlmCall`).toEqual({ calls: expect.any(Number), unwatched: [] })
+      expect(pluginTextCall(sourceOf(file), member).calls, `${file} no longer calls ${member}`).toBeGreaterThan(0)
+    }
+  })
+
+  it("a request notes the job it stamps: the app opens the scope, and no module writes the kind around the two stamps that note it", () => {
+    expect(sourceOf("app.ts")).toMatch(/\bregisterRequestUserScope\(app\)/)
+    const WRITES_THE_PLAIN_KIND = /provider_kind\s*:\s*["'`]anthropic-sync["'`]/
+    expect(`.update({ provider_kind: "anthropic-sync" })`).toMatch(WRITES_THE_PLAIN_KIND)
+    expect(sources.filter((s) => WRITES_THE_PLAIN_KIND.test(s.source)).map((s) => s.file)).toEqual([])
+    // The two stamps take the kind from their caller, and each notes the job when it is this one.
+    const stamps = ["markProviderCallStart", "markProviderCallStartIfLive"].map((fn) => {
+      const source = sourceOf("lib/reconcile/persistence.ts")
+      const at = source.indexOf(`export async function ${fn}(`)
+      return source.slice(at, source.indexOf("\n}\n", at))
+    })
+    for (const stamp of stamps) expect(stamp).toContain(`if (kind === "anthropic-sync") noteSyncCallJob(jobId)`)
+  })
+
+  describe("the checker itself", () => {
+    const door = `import { laneCall } from "./lane-call.js"\n`
+    const rawIn = (src: string) => rawExports("lib/llm/fixture-lane.ts", src).map((r) => r.name)
+
+    it.each([
+      ["a new adapter that fetches", `export async function callNew() { return fetch(url) }`],
+      ["one that calls the SDK", `export const callNew = async () => sdk.messages.create({})`],
+      ["one that streams the SDK", `export const callNew = () => sdk.messages.stream({})`],
+      ["one that calls Google", `export const callNew = () => ai.models.generateContent({})`],
+      ["one that reaches a private adapter around the door", `async function raw() { return fetch(url) }\nasync function mid() { return raw() }\nexport function callNew() { return mid() }`],
+      ["one leg through the door, the other around it", `${door}async function raw() { return fetch(url) }\nexport async function callNew() {\n  try { return await laneCall(ctx, () => raw()) } catch { return raw() }\n}`],
+      ["a call made in the door's context argument", `${door}export const callNew = () => laneCall(ctxOf(fetch(url)), () => done())`],
+      ["a function only named like the door", `const laneCall = (_c: unknown, f: () => unknown) => f()\nexport const callNew = () => laneCall(ctx, () => fetch(url))`],
+      ["another module's raw function, around the door", `import { callGeminiDirect as g } from "../gemini/client.js"\nexport const callNew = () => g(model, req)`],
+      ["another module's raw functions, taken whole", `import * as g from "../gemini/client.js"\nexport const callNew = () => g.callGeminiDirect(model, req)`],
+      ["a private adapter exported by name", `async function callNew() { return fetch(url) }\nexport { callNew }`],
+    ])("%s is caught", (_name, src) => {
+      expect(rawIn(src)).toEqual(["callNew"])
+    })
+
+    it.each([
+      ["another module's raw function handed on", `export { callGeminiDirect } from "../gemini/client.js"`],
+      ["a call made as the module loads", `void fetch(url)`],
+    ])("%s is caught", (_name, src) => {
+      expect(rawIn(src)).toEqual(["<top>"])
+    })
+
+    it.each([
+      ["an adapter through the door", `${door}async function raw() { return fetch(url) }\nexport function callNew() { return laneCall(ctx, () => raw()) }`],
+      ["the door under another name", `import { laneCall as go } from "./lane-call.js"\nexport const callNew = () => go(ctx, () => fetch(url))`],
+      ["another module's raw function, through the door", `${door}import { callGeminiDirect as g } from "../gemini/client.js"\nexport const callNew = () => laneCall(ctx, () => g(model, req))`],
+      ["a raw adapter nobody exports", `async function raw() { return fetch(url) }`],
+      ["a helper that calls nothing", `export const bodyOf = (req: Req) => ({ messages: req.messages })`],
+      ["a type that only shares a name", `export interface X { fetch(): void }`],
+    ])("%s passes", (_name, src) => {
+      expect(rawIn(src)).toEqual([])
+    })
+
+    it.each([
+      ["a supplier's SDK, built", `import OpenAI from "openai"\nconst c = new OpenAI()`, true],
+      ["the house's client of one", `import { getAnthropicClient } from "../lib/anthropic.js"\nawait getAnthropicClient().beta.go()`, true],
+      ["its address", "await fetch(`${base}/claude/v1/messages`)", true],
+      ["an SDK's types", `import type Anthropic from "@anthropic-ai/sdk"\nlet m: Anthropic.Message`, false],
+      ["its address in a comment", `// POST /claude/v1/messages\nconst x = 1`, false],
+      ["another service's address", `await fetch("https://example.com/v1/files")`, false],
+    ])("outside the client, %s: reaches a supplier %s", (_name, src, reaches) => {
+      expect(reachesSupplier(src)).toBe(reaches)
+    })
+
+    it("a plugin's text call around the watch is caught, however it is named", () => {
+      const local = `const recover = getPluginServices().alternateRoutes?.photoLabels\nawait recover({})`
+      expect(pluginTextCall(`await getPluginServices().alternateRoutes?.photoLabels?.({})`, "photoLabels")).toEqual({ calls: 1, unwatched: [1] })
+      expect(pluginTextCall(local, "photoLabels")).toEqual({ calls: 1, unwatched: [2] })
+      expect(pluginTextCall(local.replace("recover({})", "watchSyncLlmCall(() => recover({}))"), "photoLabels")).toEqual({ calls: 1, unwatched: [] })
+    })
+  })
+})
+
+/**
  * The invariant the live sweep's return rests on: a row carries the watched
  * kind (`anthropic-sync-heartbeat`, HEARTBEAT_SYNC_KIND) only if the process
  * serving it runs the heartbeat. So only the heartbeat's start may write it —
@@ -465,6 +780,7 @@ describe("only the heartbeat writes the watched kind", () => {
     "lib/reconcile/persistence.ts": "the switch's one write (switchToHeartbeatKind) and the beat's compare-and-set filter",
     "lib/reconcile/sync-sweep.ts": "reads it: the live sweep's cap rules apply to that kind alone",
     "lib/stop-rule.ts": "reads it: a filter list of call kinds no cancel may refund once started",
+    "lib/cancel-dead-text-call.ts": "reads it: a cancel returns a dead call's hold on a row of that kind alone",
     "lib/private-plugins/types.ts": "the plugin contract's docstring: a plugin's stamp of it writes nothing",
     "lib/app-settings.ts": "the setting's comment: analytics must map the kind before the setting is switched on",
     "ee/billing/llm-billing-impl.ts": "reads it: a settle that finds its hold refunded reports it only for a job of that kind",

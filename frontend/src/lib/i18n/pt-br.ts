@@ -8420,6 +8420,8 @@ export const ptBR: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "Este nó foi pulado: nenhuma entrada chegou a ele nesta execução.",
   "exec.skipReasonEmptyInput": "sem entrada",
   "exec.noOutput": "Nenhuma saída disponível",
+  "exec.deadRunCancelled": "Esta execução já tinha parado de responder quando foi cancelada.",
+  "exec.deadRunReturned": "Esta execução já tinha parado de responder quando foi cancelada. Os créditos reservados para ela foram devolvidos.",
   "exec.deleteJobFailed": "Não foi possível excluir a tarefa",
   "exec.job": "Tarefa",
   "exec.tabForm": "Formulário",

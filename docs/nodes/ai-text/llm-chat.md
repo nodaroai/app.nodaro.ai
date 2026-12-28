@@ -205,6 +205,8 @@ A run is charged for the tokens it actually used — its prompt (instructions, u
 
 **Failures and stopping.** A failed call the provider still billed — a refusal, an answer cut off at the cap, an answer that could not be used — is charged for that usage, and the error says how much. A failure the provider did not bill is refunded. If you **stop** a streaming run, it is charged for its prompt and the text produced before you stopped it: a run on Claude Sonnet 5.5 with a 4,000-character prompt (about 1,000 tokens), stopped after 3,200 characters of answer (about 800 tokens), is charged 3 credits<!-- credits-llm-rate: claude-sonnet-5.5:kie@1000/800 -->. A run stopped before the request reached the provider is refunded.
 
+**A run that stopped responding.** If the server running a request stops before the run is done, the run can no longer finish. After a while it is closed by itself, marked as interrupted, and its credits are returned, unless what it used was already recorded: then it is charged for that. The same happens when you cancel it once it has shown no sign of life for 40 minutes: the run's details then say that its credits were returned. Whether interrupted runs are refunded is a setting of the deployment's administrator (Admin → Settings → Interrupted text runs); where it is off, such a run is charged its hold.
+
 ## Reasoning effort
 
 Reasoning-capable models expose an **Effort** selector (Auto/low/…/max — the levels vary

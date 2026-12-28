@@ -40,9 +40,9 @@ export const PROVIDER_KIND_VALUES = [
   "elevenlabs-async",
   "elevenlabs-sync",
   "anthropic-sync",
-  // A synchronous LLM call the stream heartbeat watches
+  // A synchronous LLM call the heartbeat watches
   // (lib/live-stream-heartbeat.ts): switched from `anthropic-sync` when the
-  // heartbeat starts, so only code that runs the heartbeat ever writes it.
+  // call starts, so only code that runs the heartbeat ever writes it.
   // Swept exactly like `anthropic-sync` (same threshold, sync kind, stop rule);
   // the one difference is the live sweep's return of a cost-unknown hold at its
   // cap, which applies to this kind alone (lib/reconcile/sync-sweep.ts).
@@ -241,8 +241,8 @@ export const MIN_STALE_THRESHOLD_MS = Math.min(
  * The reconcile cron's per-kind staleness check: whether a row's call stamp
  * (`provider_call_started_at`) is older than its kind's threshold — the
  * smallest one for an unknown or null kind. A row with no stamp is never
- * stale. Pure, so a writer that keeps a live row fresh (the stream heartbeat,
- * `lib/live-stream-heartbeat.ts`) is tested against the cron's own rule.
+ * stale. Pure, so a writer that keeps a live row fresh (a text call's
+ * heartbeat, `lib/live-stream-heartbeat.ts`) is tested against the cron's own rule.
  */
 export function callStampIsStale(
   row: { provider_kind: string | null; provider_call_started_at: string | null },
@@ -304,7 +304,7 @@ const SYNC_KINDS: ReadonlySet<ProviderKind> = new Set([
   "apify-run",
 ])
 
-/** The kind a synchronous LLM call carries while the stream heartbeat watches it (see its entry above). */
+/** The kind of a job whose synchronous LLM calls the heartbeat watches: written when the first of them starts, kept to the job's end (see its entry above). */
 export const HEARTBEAT_SYNC_KIND = "anthropic-sync-heartbeat" satisfies ProviderKind
 
 export function isSyncKind(kind: ProviderKind): boolean {

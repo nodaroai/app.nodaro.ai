@@ -56,6 +56,14 @@ describe("memory-tables", () => {
     expect(() => from(fresh()).select("id, other(name)")).toThrow(/not supported/)
   })
 
+  it("a select renames a column (alias:column) and reads a JSON key, as PostgREST does", async () => {
+    const db: MemoryDb = { tables: { t: [{ id: "a", s: "open", j: { model: "m-1", n: 2 } }, { id: "b", s: null, j: null }] } }
+    expect((await from(db).select("id, state:s, model:j->>model, j->>n")).data).toEqual([
+      { id: "a", state: "open", model: "m-1", n: "2" },
+      { id: "b", state: null, model: null, n: null },
+    ])
+  })
+
   it("overlaps reads a quoted array literal's elements whole, commas and all; an array is sent as postgrest-js sends it", async () => {
     const db = fresh()
     expect(ids(await from(db).select("id").overlaps("tags", '{"x,y"}'))).toEqual(["a"])
@@ -81,6 +89,20 @@ describe("memory-tables", () => {
     expect(ids(await from(db).select("id").or("n.lt.10"))).toEqual(["a", "c"])
     // Two calls AND together, as two `or=` parameters do.
     expect(ids(await from(db).select("id").or("s.eq.open,s.eq.closed").or("n.gte.1"))).toEqual(["a"])
+  })
+
+  it("a filter reads a JSON key's text (column->>key), NULL when the column or the key is absent", async () => {
+    const db: MemoryDb = { tables: { t: [{ id: "a", j: { calls: 0 } }, { id: "b", j: { calls: 2 } }, { id: "c", j: { other: 1 } }, { id: "d", j: null }] } }
+    expect(ids(await from(db).select("id").or("j->>calls.eq.0"))).toEqual(["a"])
+    expect(ids(await from(db).select("id").or("j->>calls.is.null"))).toEqual(["c", "d"])
+    expect(ids(await from(db).select("id").or("and(id.neq.d,j->>calls.is.null),j->>calls.eq.2"))).toEqual(["b", "c"])
+  })
+
+  it("not.like of a prefix leaves out what starts with it, and NULL, which is neither like it nor unlike it", async () => {
+    const db: MemoryDb = { tables: { t: [{ id: "a", s: "kept: why" }, { id: "b", s: "kept" }, { id: "c", s: null }] } }
+    expect(ids(await from(db).select("id").or("s.not.like.kept:*"))).toEqual(["b"])
+    expect(ids(await from(db).select("id").or("s.is.null,s.not.like.kept:*"))).toEqual(["b", "c"])
+    expect(() => from(db).select("id").or("s.not.like.*kept*")).toThrow(/not supported/)
   })
 
   it("an or term it cannot run throws, rather than letting every row through", () => {

@@ -2,12 +2,13 @@ import { supabase } from "../supabase.js"
 import { HEARTBEAT_SYNC_KIND, type ProviderKind } from "./types.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../job-status.js"
 import { noteSlotWaitColumnError, slotWaitColumnAbsent } from "../jobs-slot-wait-column.js"
+import { noteSyncCallJob } from "../sync-call-jobs.js"
 
 /**
- * The stream heartbeat's own kind ({@link HEARTBEAT_SYNC_KIND}) makes a job's
- * hold returnable by the live sweep, so it must mean "a heartbeat watched this
- * call": only {@link switchToHeartbeatKind} writes it. The generic stamps below
- * refuse it at run time — whoever asks: a plugin (the toolkit takes the kind as
+ * The heartbeat's own kind ({@link HEARTBEAT_SYNC_KIND}) makes a job's hold
+ * returnable by the live sweep, so it must mean "a heartbeat watches this
+ * job's calls": only {@link switchToHeartbeatKind} writes it. The generic stamps
+ * below refuse it at run time — whoever asks: a plugin (the toolkit takes the kind as
  * a plain string), or code that holds a `ProviderKind` it did not write. (Their
  * kind parameter stays `ProviderKind`: the worker handlers pass kinds their
  * providers name, typed as the whole union.) `live-stream-heartbeat-sites.test.ts`
@@ -17,7 +18,7 @@ import { noteSlotWaitColumnError, slotWaitColumnAbsent } from "../jobs-slot-wait
  */
 function refusesHeartbeatKind(writer: string, jobId: string, kind: string): boolean {
   if (kind !== HEARTBEAT_SYNC_KIND) return false
-  console.error(`[reconcile/persistence] ${writer} refused job ${jobId}: kind ${kind} is written only by the stream heartbeat`)
+  console.error(`[reconcile/persistence] ${writer} refused job ${jobId}: kind ${kind} is written only by the heartbeat of a text call`)
   return true
 }
 
@@ -58,12 +59,16 @@ export function makeOnTaskCreated(
  * Called directly by sync HTTP routes right after credit reservation and
  * before the upstream call. No taskId — sync APIs don't expose one. Same
  * best-effort contract as `makeOnTaskCreated`.
+ *
+ * Under `anthropic-sync` the job is noted on the request ({@link noteSyncCallJob}):
+ * the text calls the request makes from here on are watched for it.
  */
 export async function markProviderCallStart(
   jobId: string,
   kind: ProviderKind,
 ): Promise<void> {
   if (refusesHeartbeatKind("markProviderCallStart", jobId, kind)) return
+  if (kind === "anthropic-sync") noteSyncCallJob(jobId)
   try {
     await supabase
       .from("jobs")
@@ -88,6 +93,8 @@ export async function markProviderCallStart(
  * refunded the hold; an unconditional stamp then let the call run free).
  * `error` — the write failed: the route must not call either (a later cancel
  * would read "not started" and refund a call in flight). Never throws.
+ * A job started under `anthropic-sync` is noted on the request, as in
+ * {@link markProviderCallStart}.
  */
 export async function markProviderCallStartIfLive(
   jobId: string,
@@ -109,7 +116,9 @@ export async function markProviderCallStartIfLive(
       console.warn(`[reconcile/persistence] markProviderCallStartIfLive DB write failed for job ${jobId} kind ${kind}: ${error.message}`)
       return "error"
     }
-    return Array.isArray(data) && data.length > 0 ? "started" : "not-live"
+    if (!Array.isArray(data) || data.length === 0) return "not-live"
+    if (kind === "anthropic-sync") noteSyncCallJob(jobId)
+    return "started"
   } catch (err) {
     console.warn(
       `[reconcile/persistence] markProviderCallStartIfLive DB write failed for job ${jobId} kind ${kind}:`,
@@ -123,7 +132,7 @@ export async function markProviderCallStartIfLive(
 const SYNC_CALL_LIVE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
 
 /**
- * The start of a synchronous LLM call the stream heartbeat watches
+ * The start of a synchronous LLM call the heartbeat watches
  * (`lib/live-stream-heartbeat.ts`): switches the row from `anthropic-sync` to
  * {@link HEARTBEAT_SYNC_KIND} and stamps `provider_call_started_at` now, in one
  * compare-and-set on a live row still under `anthropic-sync`. Only code that
@@ -157,7 +166,7 @@ export async function switchToHeartbeatKind(jobId: string): Promise<"switched" |
 }
 
 /**
- * Liveness refresh for a synchronous LLM call the stream heartbeat watches
+ * Liveness refresh for a synchronous LLM call the heartbeat watches
  * (`lib/live-stream-heartbeat.ts`): moves `provider_call_started_at` to now on
  * a row that is still live under `anthropic-sync` or {@link HEARTBEAT_SYNC_KIND},
  * and touches nothing else.
@@ -165,7 +174,7 @@ export async function switchToHeartbeatKind(jobId: string): Promise<"switched" |
  * A compare-and-set, never an overwrite, like {@link refreshPreTaskSentinel}:
  *  - the live statuses ({@link markProviderCallStartIfLive}'s): a cancelled,
  *    finished or held row is never made to look live again;
- *  - `provider_kind` one of those two: the row the stream route stamped
+ *  - `provider_kind` one of those two: the row the route stamped
  *    (`anthropic-sync`, which it keeps while the setting is off) or the one
  *    the heartbeat switched when it started (the watched kind, setting on).
  *    Only the heartbeat's own job id is ever passed, so no other call's row

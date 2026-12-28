@@ -2384,7 +2384,10 @@ bills that call whatever we do): the cancel answers
 Library and is charged. A running LLM job priced per model (metered) whose call
 has started answers the same and is charged only what it used. A job stopped
 before its call starts is refunded, except for what an earlier attempt of the
-same job already used (a retry after a billed attempt): that is charged.
+same job already used (a retry after a billed attempt): that is charged. A text
+call that had already stopped responding when you cancel it, with no cost
+recorded, is cancelled and refunded in full, on a deployment that
+[returns the credits of interrupted requests](./api-integration.md#model-catalog).
 
 ```ts
 const { cancelled } = await client.jobs.cancel(jobId)
@@ -4306,7 +4309,10 @@ Cancels an execution. Three modes:
   charged. A running LLM job priced per model (metered) is cancelled too, but
   charged what the provider already billed for it, and the rest of its hold is
   refunded. One stopped before its call starts is refunded, except for what an
-  earlier attempt of the same job already used, which is charged.
+  earlier attempt of the same job already used, which is charged. One whose call
+  had already stopped responding, with no cost recorded, is refunded in full, on
+  a deployment that
+  [returns the credits of interrupted requests](./api-integration.md#model-catalog).
 - **`mode: "after_current"`** — sets the execution to `"stopping"` so in-flight
   nodes finish (and land on the canvas + My Library) before the run stops.
 - **`mode: "discard"`** — stops scheduling new nodes WITHOUT cancelling in-flight

@@ -8420,6 +8420,8 @@ export const de: ChromeDict = {
   "exec.nodeSkippedEmptyInput": "Dieser Node wurde übersprungen: In dieser Ausführung kam nichts an seiner Eingabe an.",
   "exec.skipReasonEmptyInput": "keine Eingabe",
   "exec.noOutput": "Keine Ausgabe verfügbar",
+  "exec.deadRunCancelled": "Diese Ausführung reagierte bereits nicht mehr, als sie abgebrochen wurde.",
+  "exec.deadRunReturned": "Diese Ausführung reagierte bereits nicht mehr, als sie abgebrochen wurde. Die dafür reservierten Credits wurden zurückerstattet.",
   "exec.deleteJobFailed": "Der Auftrag konnte nicht gelöscht werden",
   "exec.job": "Auftrag",
   "exec.tabForm": "Formular",
