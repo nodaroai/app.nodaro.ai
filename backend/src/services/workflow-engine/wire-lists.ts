@@ -98,13 +98,18 @@ export function columnListFor(
 /**
  * The list a node the run does not execute hands on from this pip, by row, for
  * a price asked before the run: read off the state the orchestrator seeds that
- * node with, as the resolver reads it for `read`. The list half of
+ * node with (`state`: the one an earlier run left it, in a run that goes on from
+ * there), as the resolver reads it for `read`. The list half of
  * `heldNodeOutput` (output-extractor.ts). Undefined where the one value is what
  * counts: a node that holds no list, or, in a List's column, no more than one
  * item, which the column splits.
  */
-export function heldNodeList(node: SimpleNode, sourceHandle: string | null | undefined, read: ListRead): readonly string[] | undefined {
-  const state = seededFromSavedData(heldOutputOf(node))
+export function heldNodeList(
+  node: SimpleNode,
+  sourceHandle: string | null | undefined,
+  read: ListRead,
+  state: NodeExecutionState = seededFromSavedData(heldOutputOf(node)),
+): readonly string[] | undefined {
   const items = resolveLlmChatItems(node, sourceHandle, { [node.id]: state })
   if (items) return items
   if (read === "column") {

@@ -9,10 +9,10 @@
 import { FAN_OUT_EACH_TYPES, isFanInNodeType } from "@nodaro/shared/nodes"
 import { planFanOut, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { nodeProviders, nodeRepeats } from "./node-fan-out"
+import { nodeProviders, nodeRepeats, PRODUCER_FAN_OUT } from "./node-fan-out"
 import { listsItsBatch } from "./run-batch-outputs"
 import type { HandedOn, OutputPip, StartGraph, VideoStartGraphNode } from "./video-start-outputs"
-import { isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, runsOfLists, valueCount, type Rows, type RowsOnInput } from "./video-start-rows"
+import { CUTS_CLIPS, isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, runsOfLists, valueCount, type Rows, type RowsOnInput } from "./video-start-rows"
 
 const dataOf = (node: { readonly data?: unknown }): Record<string, unknown> => (node.data ?? {}) as Record<string, unknown>
 
@@ -49,6 +49,18 @@ export const listWiresOf = (graph: StartGraph, nodeId: string): readonly ListWir
 /** Whether the graph says how many items a list has. */
 export const isMeasured = ({ rows }: RowsOnInput): boolean => !isOpen(rows)
 
+/**
+ * The clips of a plan that the run does not make and the graph does not hold,
+ * for a node that renders them: a run that finishes an earlier one, on the plan
+ * of that one. Nothing here says how many it kept: it is priced at as many as
+ * the plan asks for.
+ */
+function clipsToCome({ edge, source, output }: ListWire): Rows | undefined {
+  if (source.type !== "edit-plan" || edge.targetHandle !== CUTS_CLIPS || output.one() !== undefined) return undefined
+  const asked = PRODUCER_FAN_OUT[source.type]!(dataOf(source), true)
+  return asked > 1 ? { count: 1, item: MADE_WORDS, open: true, priced: asked } : undefined
+}
+
 /** The lists that make the runs of a node: those on its Each wires that hold more than one item, else one that fills in a Text Prompt wired to it. None: one run. Asked of some of its `wires`, those that would make them by themselves. */
 export function runListsOf(graph: StartGraph, nodeId: string, wires: readonly ListWire[] = listWiresOf(graph, nodeId)): readonly RowsOnInput[] {
   const { engine } = graph
@@ -62,7 +74,7 @@ export function runListsOf(graph: StartGraph, nodeId: string, wires: readonly Li
   }
   const making = wires.filter((wire) => wire.makesRuns)
   const several = making
-    .map(({ edge, source, output }) => ({ targetHandle: edge.targetHandle, rows: itemsOn(edge, source, output.list("runs")) }))
+    .map((wire) => ({ targetHandle: wire.edge.targetHandle, rows: itemsOn(wire.edge, wire.source, wire.output.list("runs") ?? clipsToCome(wire)) }))
     .filter(({ rows }) => valueCount(rows) > 1 || isOpen(rows))
   // One that nothing measures may have a value in every row of a List beside it, the blank ones too: it is priced at no less.
   const rowsOn = ({ edge, source }: ListWire) => (source.type === "list" ? rowCount(itemsOn(edge, source, { count: graph.rowsIn(source), item: MADE_WORDS })) : 0)

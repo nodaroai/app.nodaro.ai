@@ -252,12 +252,16 @@ describe("other nodes two lists run", () => {
     const items = (id: string, urls: string[]): SimpleNode => ({ id, type: "list", data: { items: urls.join("\n") } })
     const tighten: SimpleNode = { id: "t", type: "tighten-episode", data: { captions: false } }
     const media: DrawnWire = { source: "episodes", target: "t", sourceHandle: "text", targetHandle: "media" }
-    const alone = await listed([items("episodes", ["https://cdn.example/a.mp4"]), tighten], [media], "app", ["episodes"])
-    expect(alone.perItem).toBeGreaterThan(STATIC_CREDIT_COSTS["use-case-fee:tighten-episode"]!)
-    const other: DrawnWire = { source: "creators", target: "t", sourceHandle: "text", targetHandle: "music" }
-    const nodes = [items("creators", ["one", "two", "three"]), items("episodes", ["https://cdn.example/a.mp4"]), tighten]
-    for (const wires of [[other, media], [media, other]]) {
-      expect((await listed(nodes, wires, "app", ["episodes"])).perItem).toBe(alone.perItem)
+    const music: DrawnWire = { source: "songs", target: "t", sourceHandle: "text", targetHandle: "music" }
+    const beside = (songs: string[], wires: DrawnWire[]) =>
+      listed([items("songs", songs), items("episodes", ["https://cdn.example/a.mp4"]), tighten], wires, "app", ["episodes"])
+    // Every run of the node mixes a song in, so an episode past the songs adds that step too.
+    const alone = await beside(["one"], [media, music])
+    const noSong = await listed([items("episodes", ["https://cdn.example/a.mp4"]), tighten], [media], "app", ["episodes"])
+    expect(noSong.perItem).toBeGreaterThan(STATIC_CREDIT_COSTS["use-case-fee:tighten-episode"]!)
+    expect(alone.perItem).toBeGreaterThan(noSong.perItem)
+    for (const wires of [[music, media], [media, music]]) {
+      expect((await beside(["one", "two", "three"], wires)).perItem).toBe(alone.perItem)
     }
   })
 })

@@ -449,7 +449,10 @@ export function leftOutPlan(graph: PictureGraph, nodesPriced: number): LeftOutPl
 /** What a further item of a List adds to one part of the listing, read at one count of it (credits.ts :: furtherItemsIn). */
 export interface FurtherItemPrice {
   readonly listId: string
-  /** Where it was read: 0 at the count the List was saved with, 1 and 2 at later ones; else the count that the items it is shared by lead up to. */
+  /**
+   * Where it was read: 0 at the count the List was saved with, 1 and 2 at later ones, below 0 at one that runs only some
+   * of its nodes again (minus the count); else the count that the items it is shared by lead up to.
+   */
   readonly step: number
   readonly part: "preview" | "final"
   readonly credits: number

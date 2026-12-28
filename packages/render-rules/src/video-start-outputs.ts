@@ -41,7 +41,7 @@ import { savedListRows, savedStringList } from "./saved-string-list"
 import { bypassTeleports, isTeleportNodeType, teleportOrigins, type TeleportOrigin } from "./teleport-bypass"
 import type { UseCaseChain } from "./use-case-expand"
 import { usecaseResultIsText } from "./use-case-registry"
-import { hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
+import { CUTS_CLIPS, hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
 import { withSettingsWired } from "./wired-settings"
 
 /** A graph node as this rule reads it: a Group's members name it in `parentId`, the steps an estimate reads a use-case node as name that one in `partOf`. */
@@ -128,9 +128,6 @@ const oneAtLeast = (item: string): MadeRows => ({ count: 1, item, open: true })
 export const joinsReferences = (type: string, pip: string | null | undefined): boolean => ENTITY_PICTURE_TYPES.has(type) || isPictureSet(type, pip)
 
 const dataOf = (node: VideoStartGraphNode): Readonly<Record<string, unknown>> => (node.data ?? {}) as Readonly<Record<string, unknown>>
-
-/** The input for the cut that a node renders: it does not run without one. On any other input a plan that keeps no clip is one value less. */
-const CUTS_CLIPS = "edl"
 
 /** The frame of each shot of a clip, on the two outputs of a cut list: as many as it has shots. */
 const listsShots = (pip: string | null | undefined): boolean => pip === "firstFrames" || pip === "lastFrames"

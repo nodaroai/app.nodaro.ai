@@ -214,9 +214,12 @@ export function heldOutputOf(node: SimpleNode): NodeOutput | undefined {
   return isSourceNode(node.type) ? extractSourceNodeOutput(node) : extractSavedNodeOutput(node) ?? extractSourceNodeOutput(node)
 }
 
-/** The value such a node hands on from this pip, read as a wire reads it (its list: `heldNodeList`, wire-lists.ts). */
-export function heldNodeOutput(node: SimpleNode, sourceHandle: string | null | undefined): string | undefined {
-  const output = heldOutputOf(node)
+/**
+ * The value such a node hands on from this pip, read as a wire reads it (its list: `heldNodeList`, wire-lists.ts).
+ * `state`: what a run that goes on from an earlier one is given of the node, in place of what it holds.
+ */
+export function heldNodeOutput(node: SimpleNode, sourceHandle: string | null | undefined, state?: NodeExecutionState): string | undefined {
+  const output = state ? state.output : heldOutputOf(node)
   return output ? getPrimaryOutput(output, node.type, sourceHandle) : undefined
 }
 

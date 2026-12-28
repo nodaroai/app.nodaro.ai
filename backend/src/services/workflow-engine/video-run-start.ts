@@ -3,22 +3,27 @@
  * node run it, over what the server reads of a graph (`graphRunsOf`,
  * `@nodaro/render-rules`; the editor's half is
  * `frontend/src/components/editor/workflow-editor/video-run-start.ts`): a node the run executes makes its
- * picture, any other hands on what the orchestrator seeds it with.
+ * picture, any other hands on what the orchestrator seeds it with: what it
+ * holds, or, in a run that goes on from an earlier one, what that run left it.
  */
 import { graphRunsOf, SERVER_READING, videoWireSources, type FanOutGraphEdge, type GraphRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
 import { runsInALevel } from "./execution-graph.js"
 import { heldNodeOutput } from "./output-extractor.js"
-import type { SimpleNode } from "./types.js"
+import type { NodeExecutionState, SimpleNode } from "./types.js"
 import { heldNodeList } from "./wire-lists.js"
 
 const simpleNode = (n: VideoStartGraphNode): SimpleNode => ({ id: n.id, type: n.type ?? "", data: (n.data ?? {}) as Record<string, unknown> })
 
-const READERS: VideoStartReaders = {
+/** The states a run that goes on from an earlier one gives the nodes it does not make, by node (`continuationSeeds`). */
+export type HandedOn = ReadonlyMap<string, NodeExecutionState>
+
+const readersOf = (handedOn?: HandedOn): VideoStartReaders => ({
   engine: SERVER_READING,
   makesOutput: runsInALevel,
-  heldOutput: (source, sourceHandle) => heldNodeOutput(simpleNode(source), sourceHandle),
-  heldList: (source, sourceHandle, read) => heldNodeList(simpleNode(source), sourceHandle, read),
-}
+  heldOutput: (source, sourceHandle) => heldNodeOutput(simpleNode(source), sourceHandle, handedOn?.get(source.id)),
+  heldList: (source, sourceHandle, read) => heldNodeList(simpleNode(source), sourceHandle, read, handedOn?.get(source.id)),
+})
+const READERS = readersOf()
 
 /** The runs a server run makes of the nodes of a graph. */
 export function serverRunsOf(
@@ -30,8 +35,10 @@ export function serverRunsOf(
   isFilledBeforeRun: (nodeId: string) => boolean = () => false,
   /** How many rows of words its user is taken to write in a List, in place of those it holds. */
   rowsToCome: (listId: string) => number | undefined = () => undefined,
+  /** Given, a node that has no state here holds what it holds in the graph. */
+  handedOn?: HandedOn,
 ): GraphRuns {
-  return graphRunsOf(nodes, edges, rerunIds, { ...READERS, filledBeforeRun: (source) => isFilledBeforeRun(source.id), rowsToCome: (list) => rowsToCome(list.id) })
+  return graphRunsOf(nodes, edges, rerunIds, { ...(handedOn ? readersOf(handedOn) : READERS), filledBeforeRun: (source) => isFilledBeforeRun(source.id), rowsToCome: (list) => rowsToCome(list.id) })
 }
 
 /** Those of each Generate Video node. */

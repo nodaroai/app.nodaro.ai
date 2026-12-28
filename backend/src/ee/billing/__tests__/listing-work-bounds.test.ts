@@ -244,8 +244,8 @@ describe("the work one listing takes", () => {
     const [every, once] = [await listed(layered), await listed(layered, { past: "lists" })]
     expect(once.ceiling).toEqual(every.ceiling)
     // As saved, with one item in every List and in all but each of the ten, with one in the five shorter; and for each List
-    // at the most it takes, beside the others as saved and at one. Each time the lists of a video are first put in order.
-    expect(every.read - once.read).toBeGreaterThanOrEqual(11 * 2 * (1 + 1 + 10 + 1 + 2 * 10))
+    // at the most it takes, beside the others as saved and at one.
+    expect(every.read - once.read).toBeGreaterThanOrEqual(11 * (1 + 1 + 10 + 1 + 2 * 10))
   })
 
   it("follows a wire into the one column of a List that reads it, not into every one", async () => {

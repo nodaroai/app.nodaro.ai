@@ -31,6 +31,9 @@ export const MADE_WORDS = "made"
 export const isItemsPip = (type: string, pip: string | null | undefined): boolean =>
   (type === "llm-chat" && pip === "items") || (type === "generate-script" && pip === "images")
 
+/** The input for the cut that a node renders: it does not run without one. On any other input a plan that keeps no clip is one value less. */
+export const CUTS_CLIPS = "edl"
+
 export const hasText = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
 
 /** What `read` finds; nothing where it throws. A saved value or setting of another kind than its field's stops a run that reads it, not the price of one. */

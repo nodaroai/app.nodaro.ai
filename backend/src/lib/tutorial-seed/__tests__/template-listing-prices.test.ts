@@ -415,10 +415,13 @@ describe("the podcast templates per minute", () => {
     const l = rowsListing(file)
     return l.preview + l.final + CAP * (l.previewPerMinute + l.finalPerMinute)
   }
-  /** What the nodes after the render (and Camera Switch) add to a final. */
+  /** What the nodes after the render (and Camera Switch) add to a final: a run of them beside the render, which hands them as many videos as it makes, less a run of it alone. */
   const tail = (file: string, ids: string[]) => {
     const t = load(file)
-    return CreditsService.estimateWorkflowBaseCredits(t.nodes as Node[], t.edges as Edge[], { runNodeIds: new Set(ids) })
+    const nodes = t.nodes as Node[]
+    const run = (runNodeIds: string[]) => CreditsService.estimateWorkflowBaseCredits(nodes, t.edges as Edge[], { runNodeIds: new Set(runNodeIds) })
+    const render = nodes.find((n) => n.type === "apply-edl")!.id
+    return run([render, ...ids]) - run([render])
   }
 
   it("the rates: a Preview is billed below a Final", () => {
