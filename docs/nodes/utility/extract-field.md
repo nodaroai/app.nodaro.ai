@@ -45,6 +45,8 @@ If the upstream is an LLM, it must return **raw JSON** — no code fence and no 
 
 **Inputs:** Any upstream node that emits JSON, a JSON string, or a list.
 
+A wired list is read in one run, over all its items. Set the wire to **Item N** or **Selected** to read that one item only.
+
 **Outputs:** `text` — the extracted value(s) in the selected format.
 
 ## Pricing

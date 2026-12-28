@@ -17,6 +17,9 @@ The Combine Text node joins text from multiple input connections into a single o
 
 **Inputs:** 2+ text connections
 **Outputs:** Single combined text string
+
+A wired list is joined in one run: every value of a [List](../input/list.md) column, or of any node that makes a list, in order, without the blank ones. The node behind it then runs once, on the joined text. Set the wire to **Item N** or **Selected** to take that one value only.
+
 ## Best Practices
 
 - Use newline separator for combining multi-line content (scripts, lists)
