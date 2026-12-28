@@ -144,6 +144,20 @@ describe("GET /v1/sessions", () => {
     expect(has(list, "is", "archived_at", null)).toBe(true)
   })
 
+  it("finds sessions by title, the search's wildcards meant literally; a blank search is none", async () => {
+    db.respond = () => ({ data: [], error: null })
+    const ask = (q: string) => app.inject({ method: "GET", url: `/v1/sessions?tool=create-image&q=${encodeURIComponent(q)}`, headers: { "x-user-id": OWNER } })
+    expect((await ask("  50%_Off ")).statusCode).toBe(200)
+    const [list] = queries("generation_sessions")
+    expect(has(list, "ilike", "title", "%50\\%\\_Off%")).toBe(true)
+    expect(has(list, "eq", "user_id", OWNER)).toBe(true)
+    expect(has(list, "eq", "tool", "create-image")).toBe(true)
+    db.log.length = 0
+    expect((await ask("   ")).statusCode).toBe(200)
+    expect(argOf(queries("generation_sessions")[0], "ilike")).toBeUndefined()
+    expect((await ask("x".repeat(201))).statusCode).toBe(400)
+  })
+
   it("400s a cursor it did not issue", async () => {
     const res = await app.inject({ method: "GET", url: "/v1/sessions?cursor=nope", headers: { "x-user-id": OWNER } })
     expect(res.statusCode).toBe(400)

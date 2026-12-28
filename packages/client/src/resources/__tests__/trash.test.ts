@@ -112,3 +112,13 @@ describe("client.jobs and the Trash", () => {
     expect(call(3).url.search).toBe("")
   })
 })
+
+describe("client.sessions.list by title", () => {
+  it("sends q trimmed with the other filters, and a blank one not at all", async () => {
+    const { c, call } = client({ data: [], next: null })
+    await c.sessions.list({ tool: "create-image", q: " beach day " })
+    await c.sessions.list({ q: "  " })
+    expect(Object.fromEntries(call(0).url.searchParams)).toEqual({ tool: "create-image", q: "beach day" })
+    expect(call(1).url.search).toBe("")
+  })
+})
