@@ -1,9 +1,10 @@
-// @vitest-environment node
 import { describe, it, expect } from "vitest"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { listedSeedanceTaskType, pricedOutputDurationSec, resolveSeedanceTaskType, SEEDANCE_VIDEO_EDIT_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
 import { estimateCombineVideosCredits, estimateLoopVideoCredits, estimateTrimVideoCredits, VIDEO_UTIL_PRICING } from "@nodaro/shared/credits"
 import { knownLength, lengthFollowingBoundSec, recordedTakeSec, referenceClipOutputSec, utilityOutputLength, videoUtilityPricedClipSec } from "@nodaro/render-rules"
+// It hands the estimate its counter of the clips on a wire when it loads.
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { estimateVideoUtilityBaseCredits, maskCompositeQuotedSec, pitchTempoQuotedSec, videoMaskQuotedSec, videoSfxQuotedSec } from "../video-utility-estimate"
 
