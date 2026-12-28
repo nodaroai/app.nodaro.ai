@@ -374,6 +374,10 @@
   "a picture on End Frame alone, on a model that can end on it",
   "a part of Split into Chunks into Trim Video, on Item 2",
   "a part of Split into Chunks into Trim Video, on Selected",
-  "a Duration mapped through a pair of Teleports"
+  "a Duration mapped through a pair of Teleports",
+  "one picture of a List on Prompt, with nothing of the wires written into it",
+  "links of clips in a column of words on Add Captions",
+  "twenty Lists filled one from another",
+  "a Group of two pictures into a List's column, on Selected"
  ]
 }

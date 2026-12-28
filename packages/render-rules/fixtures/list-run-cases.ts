@@ -375,8 +375,9 @@ const TEXTS_AND_LINKS: readonly ListRunCase[] = [
   ...[["web-scrape", "query"], ["site-capture", "url"]].map(([type, named]) => about(`addresses of pages in a column of words into a node of type ${type}`, [words("L", "https://pages.example.com/owl", "https://pages.example.com/elk"), node(RUN, type!)],
     [wire("L.W", `${RUN}.in`)], each(["https://pages.example.com/owl", "https://pages.example.com/elk"], (says) => ({ fields: { [named!]: says } })))),
   about("links of pictures in a column of words on the Prompt of Generate Video", [linked, video()], [wire("L.W", `${RUN}.prompt`)], each([A, B], (one) => ({ prompt: typedWith(one), startFrame: one }))),
+  // A clip on Prompt is no part of what a video is made from: its address stays words.
   about("words, and links of a picture, a clip and a sound, in one column on the Prompt of Generate Video", [words("L", ONE, A, KA, SA), video({ provider: "seedance-2" })], [wire("L.W", `${RUN}.prompt`)],
-    [{ prompt: ONE }, { prompt: typedWith(A), startFrame: A }, { prompt: typedWith(KA), clips: [KA] }, { prompt: typedWith(SA), sounds: [SA] }]),
+    [{ prompt: ONE }, { prompt: typedWith(A), startFrame: A }, { prompt: typedWith(KA) }, { prompt: typedWith(SA), sound: SA }]),
   about("links of clips without an ending in a column of words on Trim Video", [words("L", "https://cdn.example.com/files/1", "https://cdn.example.com/files/2"), node(RUN, "trim-video", { startTime: 0, endTime: 2 })],
     [wire("L.W", `${RUN}.in`)], each([1, 2], (one) => ({ clip: `https://cdn.example.com/files/${one}` }))),
   about("three pictures of a List on Prompt, with nothing of the wires written into it", [pictures("L", A, B, C), video({ injectPrompt: false })], [wire("L.P", `${RUN}.prompt`)],
@@ -467,12 +468,12 @@ const MAPPED_FIELDS: readonly ListRunCase[] = [
 
 const portNode = node(RUN, "component", {
   appSlug: "an-app", exposedSettings: {},
-  componentMetadata: { inputs: [{ id: "port", nodeId: "inner", fieldKey: "url", type: "video", label: "Clip" }], outputs: [], exposedSettings: [] },
+  componentMetadata: { inputs: [{ id: "port", nodeId: "port", fieldKey: "url", type: "video", label: "Clip" }], outputs: [], exposedSettings: [] },
 })
 const PLACES: ReadonlyArray<readonly [named: string, nodes: readonly ListRunNode[], edges: readonly ListRunWire[], input: string, sent: (value: string) => CaseSent]> = [
   ["Video Overlay's layer", [film, node(RUN, "video-overlay")], [wire("K.video", `${RUN}.video`)], "overlay", (value) => ({ clip: K, fields: { "layers.0.videoUrl": value } })],
-  ["Replace Audio's clip", [sound("music", SA), node(RUN, "replace-audio")], [wire("music.audio", `${RUN}.music`)], "in", (value) => ({ clip: value, fields: { "music.0": SA } })],
-  ["a component's port", [portNode], [], "port", (value) => ({ fields: { "inputOverrides.inner.url": value } })],
+  ["Replace Audio's clip", [sound("music", SA), node(RUN, "replace-audio")], [wire("music.audio", `${RUN}.music`)], "in", (value) => ({ clip: value, fields: { musicUrl: SA } })],
+  ["a component's port", [portNode], [], "in_port", (value) => ({ fields: { "inputOverrides.port.url": value } })],
 ]
 const OWN_PLACES: readonly ListRunCase[] = PLACES.flatMap(([named, nodes, edges, input, sent]) => [
   about(`three clips of a List on ${named}, as a Bundle: the first`, [L, ...nodes], [...edges, wire("L.V", `${RUN}.${input}`, "all")], [sent(KA)]),
@@ -480,6 +481,33 @@ const OWN_PLACES: readonly ListRunCase[] = PLACES.flatMap(([named, nodes, edges,
     each([KA, KB, KC], sent)),
 ])
 
+// ---------------------------------------------------------------------------
+// Lists behind lists, links on other inputs, more than a model takes
+// ---------------------------------------------------------------------------
+
+const TEN = Array.from({ length: 10 }, (_, place) => address(`p${place + 1}`))
+const NAMES = Array.from({ length: 20 }, (_, place) => `L${place}`)
+const pictured = (isBare: readonly boolean[]): ListRunNode => node("script", "generate-script", {
+  generatedScript: { scenes: isBare.map((bare, index) => ({ imagePrompt: `owl ${index + 1}`, ...(!bare && { imageUrl: address(`scene-${index + 1}`) }) })) },
+})
+const FURTHER: readonly ListRunCase[] = [
+  about("a script's Images on Start Frame, a scene of it without a picture", [pictured([false, true, false]), video()], [wire("script.images", `${RUN}.startFrame`)],
+    [{ prompt: "owl 1", startFrame: address("scene-1") }, { prompt: "owl 2" }, { prompt: "owl 3", startFrame: address("scene-3") }]),
+  about("a script's Images on Image References, a scene of it without words", [script, video({ provider: "seedance-2" })], [wire("script.images", `${RUN}.imageReferences`)],
+    [1, 3].map((scene) => ({ prompt: `owl ${scene}`, images: [address(`scene-${scene}`)] }))),
+  about("one picture of a List on Prompt, with nothing of the wires written into it", [pictures("L", A), video({ injectPrompt: false })], [wire("L.P", `${RUN}.prompt`)], [{ prompt: TYPED }]),
+  about("links of pictures in a column of words on the Prompt of Generate Image", [linked, image()], [wire("L.W", `${RUN}.prompt`)], each([A, B], (one) => ({ prompt: typedWith(one), images: [one] }))),
+  about("links of pictures in a column of words on Generate Mask's Image", [linked, node(RUN, "generate-mask", { prompt: TYPED })], [wire("L.W", `${RUN}.image`)], each([A, B], (one) => ({ prompt: TYPED, image: one }))),
+  about("links of clips in a column of words on Video Mask's Video", [words("L", KA, KB), node(RUN, "video-mask", { prompt: TYPED })], [wire("L.W", `${RUN}.video`)], each([KA, KB], (one) => ({ prompt: TYPED, clip: one }))),
+  about("links of clips in a column of words on Add Captions", [words("L", KA, KB), node(RUN, "add-captions", { mode: "manual", text: TYPED })], [wire("L.W", `${RUN}.in`)], each([KA, KB], (one) => ({ clip: one }))),
+  about("twenty Lists filled one from another", [...NAMES.map((id, place) => (place === 0 ? words(id, "one owl", "two owls") : words(id))), video()],
+    [...NAMES.slice(1).map((id, place) => wire(`${NAMES[place]}.W`, `${id}.W_in`)), wire(`${NAMES.at(-1)}.W`, `${RUN}.prompt`)], each(["one owl", "two owls"], (says) => ({ prompt: says }))),
+  about("a Group of two pictures into a List's column, on Selected", (() => { const group = holding("group", (p) => upload("m1", A, p), (p) => upload("m2", B, p)); return [...group.nodes, pictures("L"), video()] })(),
+    [wire("all.out-image", "L.P_in", "last"), wire("L.P", `${RUN}.startFrame`)], [{ prompt: TYPED, startFrame: A }]),
+  about("a clip of a List picked for a component's port, on Item 2", [L, portNode], [wire("L.V", `${RUN}.in_port`, item("2"))], [{ fields: { "inputOverrides.port.url": KB } }]),
+  about("ten pictures of a List on the References of a model that takes eight", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 8) }]),
+]
+
 export const LIST_RUN_CASES: readonly ListRunCase[] = [
-  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS,
+  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS, ...FURTHER,
 ]

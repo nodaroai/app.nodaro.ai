@@ -391,6 +391,7 @@
   "addresses of pages in a column of words into a node of type web-scrape",
   "addresses of pages in a column of words into a node of type site-capture",
   "links of pictures in a column of words on the Prompt of Generate Video",
+  "words, and links of a picture, a clip and a sound, in one column on the Prompt of Generate Video",
   "three pictures of a List on Prompt, with nothing of the wires written into it",
   "a picture through a frozen pair of Teleports",
   "a sheet through a frozen pair of Teleports",
@@ -406,6 +407,15 @@
   "a picture on End Frame alone, on a model that starts from it",
   "a Text beside a typed prompt on Generate Video Pro",
   "three clips of a List on Video Overlay's layer, as a Bundle: the first",
-  "a Duration mapped through a pair of Teleports"
+  "three clips of a List on Replace Audio's clip, as a Bundle: the first",
+  "three clips of a List on a component's port, as a Bundle: the first",
+  "a Duration mapped through a pair of Teleports",
+  "one picture of a List on Prompt, with nothing of the wires written into it",
+  "links of pictures in a column of words on the Prompt of Generate Image",
+  "links of pictures in a column of words on Generate Mask's Image",
+  "links of clips in a column of words on Video Mask's Video",
+  "links of clips in a column of words on Add Captions",
+  "twenty Lists filled one from another",
+  "a Group of two pictures into a List's column, on Selected"
  ]
 }
