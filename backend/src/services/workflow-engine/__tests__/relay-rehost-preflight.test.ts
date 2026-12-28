@@ -37,6 +37,15 @@ describe("knownEditsFor", () => {
     expect(edits).toHaveLength(2)
   })
 
+  it("reads the edit of every row of a List, and of the one row that a wire names", () => {
+    const rows = ["a", "b", "c"].map((name) => [JSON.stringify(edl(`http://minio:9000/${name}.mp4`))])
+    const nodes = [node("L", "list", { columns: [{ id: "c", handleId: "c", name: "Edit", type: "text" }], rows }), node("sv1", "speaker-view")]
+    const states = { L: seeded({ text: rows[0]![0] }) }
+    const names = (wire: SimpleEdge) => knownEditsFor(nodes[1]!, nodes, [wire], states).map((edit) => /9000\/(\w)/.exec(JSON.stringify(edit))?.[1])
+    expect(names(edge("L", "sv1", "c", "edl"))).toEqual(["a", "b", "c"])
+    expect(names({ ...edge("L", "sv1", "c", "edl"), data: { outputMode: "item", itemIndex: "2" } } as SimpleEdge)).toEqual(["b"])
+  })
+
   it("reads an edit written on the node itself (a JSON-written node)", () => {
     const sv = node("sv1", "speaker-view", { edl: edl("http://minio:9000/a.mp4") })
     expect(knownEditsFor(sv, [sv], [], {})).toHaveLength(1)

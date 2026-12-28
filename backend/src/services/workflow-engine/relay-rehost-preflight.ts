@@ -30,12 +30,16 @@
  * makes during the run (the relay worker checks both). A `component` is not a
  * nested graph of this run: it runs as its own execution, which scans itself.
  */
+import { planFanOut } from "@nodaro/shared/workflow"
 import { checkRehostSizes, rehostSizeMessage, type RehostByteSizeProbe } from "../../lib/rehost-size-check.js"
 import { getEffectivelySkippedIds, isSourceNode } from "./execution-graph.js"
-import { extractSavedNodeOutput, extractSourceNodeOutput, getPrimaryOutput } from "./output-extractor.js"
+import { getListFanOutForNode } from "./input-resolver.js"
+import { extractSavedNodeOutput, extractSourceNodeOutput } from "./output-extractor.js"
 import { seededFromSavedData } from "./saved-data.js"
 import type { NestedRunGraph } from "./sub-workflow-handler.js"
 import type { NodeExecutionState, SimpleEdge, SimpleNode } from "./types.js"
+import { valuesOnWire } from "./wire-in-run.js"
+import { wireGraph } from "./wire-lists.js"
 
 /** The relayed node types whose job re-hosts its edit's sources, with the
  *  name the refusal gives them. */
@@ -63,28 +67,22 @@ function editsIn(value: unknown): unknown[] {
   return Array.isArray((v as { sources?: unknown }).sources) ? [v] : []
 }
 
-/** The edits `node` will be handed that the run already holds. */
+/** The edits `node` will be handed that the run already holds: with `runsPerRow`, those of every run that a list makes. */
 export function knownEditsFor(
   node: SimpleNode,
   nodes: readonly SimpleNode[],
   edges: readonly SimpleEdge[],
   nodeStates: Readonly<Record<string, NodeExecutionState>>,
+  runsPerRow = true,
 ): unknown[] {
   const edits: unknown[] = editsIn((node.data as Record<string, unknown> | undefined)?.edl)
-  for (const e of edges) {
-    if (e.target !== node.id || e.targetHandle !== "edl") continue
-    const state = nodeStates[e.source]
-    if (state?.status !== "completed" || !state.output) continue
-    const list = state.output.listResults
-    if (Array.isArray(list) && list.length > 0) {
-      edits.push(...list.flatMap(editsIn))
-      continue
-    }
-    const source = nodes.find((n) => n.id === e.source)
-    if (!source?.type) continue
-    edits.push(...editsIn(getPrimaryOutput(state.output, source.type, e.sourceHandle)))
-  }
-  return edits
+  const wires = edges.filter((e) => e.target === node.id && e.targetHandle === "edl" && nodeStates[e.source]?.status === "completed" && nodeStates[e.source]?.output)
+  if (wires.length === 0) return edits
+  const [allNodes, allEdges, states] = [[...nodes], [...edges], { ...nodeStates }]
+  const plan = runsPerRow ? planFanOut(getListFanOutForNode(node, allEdges, states, allNodes), node.type, node.data) : undefined
+  const graph = wireGraph(allNodes, allEdges, states)
+  const handed = wires.flatMap((wire) => (plan?.rows ?? [undefined]).flatMap((row) => valuesOnWire(wire, graph, row)))
+  return [...edits, ...[...new Set(handed)].flatMap(editsIn)]
 }
 
 /**
@@ -107,12 +105,14 @@ async function scanGraph(
   nodeStates: Readonly<Record<string, NodeExecutionState>>,
   opts: { probe?: RehostByteSizeProbe },
   where: (label: string, nodeId: string) => string,
+  /** Not in a graph inside a sub-workflow node, which runs each of its nodes once. */
+  runsPerRow = true,
 ): Promise<RelayRehostRefusal[]> {
   const refusals: RelayRehostRefusal[] = []
   for (const node of nodes) {
     const label = node.type ? REHOST_SIZE_CHECKED_TYPES[node.type] : undefined
     if (!label || nodeStates[node.id]) continue
-    for (const edit of knownEditsFor(node, nodes, edges, nodeStates)) {
+    for (const edit of knownEditsFor(node, nodes, edges, nodeStates, runsPerRow)) {
       const hits = await checkRehostSizes(edit, opts)
       if (hits.length === 0) continue
       refusals.push({ nodeId: node.id, message: `${rehostSizeMessage(label, hits)} (${where(label, node.id)})` })
@@ -155,7 +155,7 @@ export async function nestedRelayRehostRefusals(
   for (const graph of graphs) {
     const path = graph.subWorkflowPath.join(" → ")
     refusals.push(
-      ...(await scanGraph(graph.nodes, graph.edges, nestedSeedStates(graph), opts, (label, nodeId) => `Sub-workflow node ${path} → ${label} node ${nodeId}`)),
+      ...(await scanGraph(graph.nodes, graph.edges, nestedSeedStates(graph), opts, (label, nodeId) => `Sub-workflow node ${path} → ${label} node ${nodeId}`, false)),
     )
   }
   return refusals

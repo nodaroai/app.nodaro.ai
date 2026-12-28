@@ -102,3 +102,23 @@ export function gatheredOnWire(edge: SimpleEdge, graph: WireGraph, targetType: s
   const origin = behindTeleports(edge, graph)
   return origin && { ...origin, taken: gatherWire(outputListOf(origin.source, origin.sourceHandle, graph, targetType), pickOf(edge), targetType, unset) }
 }
+
+/**
+ * What each input port of a sub-workflow node gets in one run: the value of its own
+ * wire, at the row when a list makes the run. The nodes inside have no row of it.
+ */
+export function subWorkflowPortValues(
+  node: SimpleNode,
+  graph: { nodes: SimpleNode[]; edges: SimpleEdge[]; nodeStates: Record<string, NodeExecutionState>; triggerData?: Record<string, unknown> },
+  row?: number,
+): Record<string, string> {
+  const onWire = wireReader(graph.nodes, graph.edges, graph.nodeStates, row, graph.triggerData)
+  const ports: Record<string, string> = {}
+  for (const edge of graph.edges) {
+    if (edge.target !== node.id || !edge.targetHandle?.startsWith("in_")) continue
+    const port = edge.targetHandle.slice("in_".length)
+    const value = ports[port] || onWire(edge)
+    if (value) ports[port] = value
+  }
+  return ports
+}

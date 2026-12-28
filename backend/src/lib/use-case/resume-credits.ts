@@ -30,7 +30,7 @@
 import { CONTINUATION_SUPERSEDED, withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { planFanOut } from "@nodaro/shared/workflow"
-import { bypassTeleports, isUseCaseNodeType, withNamedHandles, type UseCaseNodeType } from "@nodaro/render-rules"
+import { bypassTeleports, carriedFieldMappings, isUseCaseNodeType, withNamedHandles, type UseCaseNodeType } from "@nodaro/render-rules"
 import { hasCredits } from "../config.js"
 import { continuationSeeds, continuationInputOverrides, type ContinuationSource } from "../../services/workflow-engine/run-continuation.js"
 import { failedAttemptJobIdOf } from "../../services/workflow-engine/failed-attempt.js"
@@ -102,10 +102,15 @@ export async function resumedUseCaseCredits(input: {
   try {
     const runSet = new Set(input.runNodeIds)
     const states = input.source.nodeStates ?? {}
-    const nodes = withRunOverrides(
+    const drawn = withRunOverrides(
       input.nodes.map((n) => ({ ...n, type: n.type ?? "", data: { ...((n.data ?? {}) as Record<string, unknown>) } })),
       input.overrides,
     ) as unknown as SimpleNode[]
+    // A handle that is no name names none, as the run reads it.
+    const edges = withNamedHandles(input.edges).map((e, i) => ({ id: `e${i}`, ...e })) as SimpleEdge[]
+    // Wires and mapped fields as the run reads them (a Teleport pair hands on what entered it).
+    const nodes = [...carriedFieldMappings(drawn, edges)]
+    const wires = bypassTeleports(nodes, edges)
     const candidates = nodes.flatMap((n) => {
       if (!runSet.has(n.id) || !isUseCaseNodeType(n.type) || continuesOwnRun(n.data)) return []
       const attempt = failedAttemptJobIdOf(states[n.id])
@@ -113,11 +118,7 @@ export async function resumedUseCaseCredits(input: {
     })
     if (candidates.length === 0) return out
 
-    // A handle that is no name names none, as the run reads it.
-    const edges = withNamedHandles(input.edges).map((e, i) => ({ id: `e${i}`, ...e })) as SimpleEdge[]
     const byId = new Map(nodes.map((n) => [n.id, n] as const))
-    // Wires as the run reads them (a Teleport pair hands on what entered it).
-    const wires = bypassTeleports(nodes, edges)
     // A source or parameter node's value is its data: known whether or not the run executes it.
     const known = (id: string) => {
       const type = byId.get(id)?.type ?? ""
@@ -132,12 +133,12 @@ export async function resumedUseCaseCredits(input: {
       try {
         if (!wires.filter((w) => w.target === node.id).every((w) => known(w.source))) continue
         const fanOut = planFanOut(
-          getListFanOutForNode(node, edges, seeded, nodes),
+          getListFanOutForNode(node, wires, seeded, nodes),
           node.type,
-          withWiredSettings(node, nodes, edges).data as Record<string, unknown>,
+          withWiredSettings(node, nodes, wires).data as Record<string, unknown>,
         )
         if (fanOut) continue
-        const resolved = resolveNodeInputs(node, edges, seeded, nodes)
+        const resolved = resolveNodeInputs(node, wires, seeded, nodes)
         if ((await attemptStillApplies(attempt, node, resolved, input.userId, viewer)) !== true) continue
         const credits = await resumeCredits(node.type as UseCaseNodeType, attempt, input.userId)
         if (credits !== null) out.set(node.id, credits)

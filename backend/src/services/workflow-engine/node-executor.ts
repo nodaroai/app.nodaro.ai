@@ -106,6 +106,7 @@ import { videoAnalysisPostDuration } from "./video-analysis-post-probe.js"
 
 import { executeCombineText, executeSplitText, executeComposite, executeWebhookOutput, executePreview, executeTeleporterPassthrough, executeRouter, executeExtractField, executeJsonProcess, executeFilterList, executeDeduplicateList, executeMergeLists, executeSortList, executeSelector } from "./inline-executor.js"
 import { executeSubWorkflow } from "./sub-workflow-handler.js"
+import { subWorkflowPortValues } from "./wire-in-run.js"
 import { idempotencyScopeSegment, syncHttpIdempotencyKey } from "./idempotency-key.js"
 import {
   mergeExposedSettings,
@@ -642,7 +643,7 @@ export async function executeNode(
   // `totalCredits += result.creditsUsed ?? 0` ignored all component spend
   // (under-reported total + under-paid monetized creators).
   if (node.type === "component") {
-    const result = await executeComponentNode(node, resolvedInputs, ctx)
+    const result = await executeComponentNode(node, resolvedInputs, ctx, listRow !== undefined)
     return { output: result.output, jobId: result.jobId, creditsUsed: result.creditsUsed }
   }
 
@@ -659,7 +660,8 @@ export async function executeNode(
     // The inner nodes' idempotency keys carry THIS node and the iteration that
     // entered it: a fan-out into a sub-workflow writes once per iteration.
     const scope = [...(idempotencyScope ?? []), idempotencyScopeSegment(node.id, iterationIndex)]
-    const result = await executeSubWorkflow(node, resolvedInputs, ctx, 0, new Set(), scope)
+    const ports = subWorkflowPortValues(node, { nodes: allNodes, edges, nodeStates, triggerData: ctx.triggerData }, listRow)
+    const result = await executeSubWorkflow(node, resolvedInputs, ctx, 0, new Set(), scope, [node.id], ports)
     return { output: result.output, creditsUsed: result.creditsUsed }
   }
 
@@ -4251,6 +4253,8 @@ async function executeComponentNode(
   node: SimpleNode,
   resolvedInputs: ResolvedInputs,
   ctx: OrchestratorContext,
+  /** Whether a list makes this run: every input then has its own value, or none. */
+  hasRow = false,
 ): Promise<{ output: NodeOutput; jobId: string; creditsUsed: number }> {
   const data = node.data as Record<string, unknown>
   const appSlug = data.appSlug as string
@@ -4275,8 +4279,9 @@ async function executeComponentNode(
   const inputOverrides: Record<string, Record<string, unknown>> = {}
 
   for (const handle of componentMetadata.inputs) {
-    const value =
-      resolvedInputs.componentInputMap?.[handle.id] ??
+    const wired = resolvedInputs.componentInputMap?.[handle.id]
+    // In a run of a list an input takes its own wire or, below, the panel's value, never another input's.
+    const value = hasRow ? wired : wired ??
       resolvedInputs[handle.fieldKey as keyof ResolvedInputs] ??
       (handle.type === "image" ? resolvedInputs.imageUrl : undefined) ??
       (handle.type === "video" ? resolvedInputs.videoUrl : undefined) ??
