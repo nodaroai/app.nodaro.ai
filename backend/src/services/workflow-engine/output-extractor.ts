@@ -8,7 +8,9 @@ import {
   renderTranscriptOutputOf,
   RENDER_JSON_HANDLE,
   savedRenderOutput,
-  type FanOutItemMeta
+  type FanOutItemMeta,
+  AUDIO_PRODUCER_TYPES,
+  VIDEO_PRODUCER_TYPES
 } from "@nodaro/shared/nodes"
 import {
   telegramFeedDigest,
@@ -1468,105 +1470,6 @@ const IMAGE_RESULT_TYPES = new Set([
   "image-overlay",
 ])
 
-
-/** Video-generating node types that store results in generatedVideoUrl / generatedResults */
-const VIDEO_RESULT_TYPES = new Set([
-  "image-to-video",
-  "video-to-video",
-  // Beeble SwitchX relight/composite — writes generatedVideoUrl + per-result url
-  // like the other video producers, so DAG resume / "Run from here" hydrates a
-  // downstream consumer from a previously-executed switchx without re-running.
-  "switchx",
-  "text-to-video",
-  // Unified video node — its payload-builder case dispatches dynamically to the
-  // i2v/t2v worker handlers, which write the same `generatedVideoUrl` / per-result
-  // `url` fields back onto node.data. extractSavedNodeOutput must therefore
-  // recognise the type so "Run from here" / DAG resume hydrates downstream nodes
-  // from a previously-executed generate-video without re-running.
-  "generate-video",
-  // Generate Video Pro — multi-segment Seedance-2-family stitch (private-plugin
-  // engine, see ee/billing/generate-video-pro-credits.ts). Writes the same
-  // generatedVideoUrl / per-result `url` fields as every other video producer, so
-  // "Run from here" / DAG resume can hydrate a downstream consumer from a
-  // previously-executed generate-video-pro without re-running it.
-  "generate-video-pro",
-  // Edit Video Pro — replace-span Seedance-2 bridge (private-plugin engine,
-  // see ee/billing/edit-video-pro-credits.ts). Writes the same
-  // generatedVideoUrl / per-result `url` fields as every other video
-  // producer, so "Run from here" / DAG resume can hydrate a downstream
-  // consumer from a previously-executed edit-video-pro without re-running it.
-  "edit-video-pro",
-  "lip-sync",
-  "speech-to-video",
-  "motion-transfer",
-  "video-upscale",
-  "video-depth",
-  "extend-video",
-  // face-swap writes generatedVideoUrl + per-result `url` like the other video
-  // producers. Without this entry, the "Run from here" path can't hydrate a
-  // downstream consumer from a previously-executed face-swap without re-running.
-  "face-swap",
-  "video-retake",
-  // video-sfx (adds an SFX track to a video) writes generatedVideoUrl + per-result
-  // `url` like other video producers. Without this entry, "Run from here" / skip
-  // resume can't hydrate a downstream consumer from a previously-executed
-  // video-sfx (the live full-run path survived only via getPrimaryOutput's fallback).
-  "video-sfx",
-  "ai-avatar",
-  "cinematic-avatar",
-  "suno-music-video",
-  "render-video",
-  "combine-videos",
-  // Assemble Narrated Video: fits N (clip, voice) blocks into one MP4, writes
-  // generatedVideoUrl + per-result `url` like every other video producer.
-  // Without this, "Run from here" / DAG resume can't hydrate a downstream
-  // consumer from a previously-executed assemble-narrated-video without
-  // re-running it.
-  "assemble-narrated-video",
-  "merge-video-audio",
-  "add-captions",
-  "resize-video",
-  "social-media-format",
-  "trim-video",
-  "speed-ramp",
-  "loop-video",
-  "fade-video",
-  // Video Mask (the mask video) and Mask Composite (the composite): generatedVideoUrl + per-result `url`.
-  "video-mask",
-  "mask-composite",
-  // Video Overlay: timed image layers over a video — generatedVideoUrl + per-result `url`.
-  "video-overlay",
-  "transcode-video",
-  "manual-edit",
-])
-
-/** Audio-generating node types that store results in generatedAudioUrl / generatedResults.
- *  NOTE: suno-separate, voice-design, and voice-changer are handled separately
- *  (they have extra output fields — voice-changer can emit video). */
-const AUDIO_RESULT_TYPES = new Set([
-  "text-to-speech",
-  "generate-music",
-  "text-to-audio",
-  "suno-generate",
-  "suno-cover",
-  "suno-extend",
-  "suno-mashup",
-  "suno-replace-section",
-  "suno-add-instrumental",
-  "suno-add-vocals",
-  "suno-convert-wav",
-  "suno-upload-extend",
-  "text-to-dialogue",
-  // dubbing has its own dual-mode case above (video + audio sidecar).
-  "voice-remix",
-  "audio-isolation",
-  "trim-audio",
-  "mix-audio",
-  "combine-audio",
-  // Extract Audio: video in → audio out (stores generatedAudioUrl).
-  "extract-audio",
-])
-
 /** Entity node types that store sourceImageUrl / generatedResults */
 const ENTITY_RESULT_TYPES = new Set([
   "character",
@@ -1698,20 +1601,6 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return url ? { imageUrl: url } : undefined
   }
 
-  // Video-generating nodes → videoUrl from generatedResults or generatedVideoUrl
-  if (VIDEO_RESULT_TYPES.has(type)) {
-    const url =
-      getActiveResultUrl(data) ??
-      (data.generatedVideoUrl as string | undefined)
-    if (url) return { videoUrl: url }
-    // social-media-format can also produce images (matches frontend fallback)
-    if (type === "social-media-format") {
-      const imageUrl = data.generatedImageUrl as string | undefined
-      if (imageUrl) return { imageUrl }
-    }
-    return undefined
-  }
-
   // Split media (UI: "Split into Chunks") → BOTH part lists plus the first
   // video and the first audio part, so getPrimaryOutput can route by the
   // tapped handle (a wire from the video handle must not get the audio part,
@@ -1813,14 +1702,6 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     const audioUrl =
       (data.generatedAudioUrl as string | undefined) ?? getActiveResultUrl(data)
     return audioUrl ? { audioUrl } : undefined
-  }
-
-  // Audio-generating nodes → audioUrl from generatedResults or generatedAudioUrl
-  if (AUDIO_RESULT_TYPES.has(type)) {
-    const url =
-      getActiveResultUrl(data) ??
-      (data.generatedAudioUrl as string | undefined)
-    return url ? { audioUrl: url } : undefined
   }
 
   // Adjust-volume → could be audio or video; carry _lastInputType for getPrimaryOutput routing
@@ -2302,6 +2183,33 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     // Store full injected values so getPrimaryOutput can route by sourceHandle
     output._injectedPortValues = injected
     return output
+  }
+
+  // Router: the routes that are open hand on what came in, each by its own pip.
+  if (type === "router") {
+    const saved = data.routeOutputs
+    const open = saved && typeof saved === "object" ? Object.entries(saved).filter((route): route is [string, string] => typeof route[1] === "string") : []
+    return open.length > 0 ? { text: "routed", routeOutputs: Object.fromEntries(open) } : undefined
+  }
+
+  // Every other node that makes a clip or a sound: its active result, else the
+  // field its latest one is in. By the sets that say what a node makes, so a new
+  // one is read here without a list of its own; a type with outputs beside its
+  // file has a branch above.
+  if (VIDEO_PRODUCER_TYPES.has(type)) {
+    const url =
+      getActiveResultUrl(data) ??
+      (data.generatedVideoUrl as string | undefined)
+    if (url) return { videoUrl: url }
+    // social-media-format can also produce images (matches frontend fallback)
+    const imageUrl = type === "social-media-format" ? (data.generatedImageUrl as string | undefined) : undefined
+    return imageUrl ? { imageUrl } : undefined
+  }
+  if (AUDIO_PRODUCER_TYPES.has(type)) {
+    const url =
+      getActiveResultUrl(data) ??
+      (data.generatedAudioUrl as string | undefined)
+    return url ? { audioUrl: url } : undefined
   }
 
   return undefined

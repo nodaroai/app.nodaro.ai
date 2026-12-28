@@ -60,6 +60,7 @@ const SAVED: Record<string, unknown> = {
   lastInputType: "audio",
   listResults: [MARK, MARK],
   outputResults: { out: url("png") },
+  routeOutputs: { yes: MARK },
   overlayVariants: [{ id: MARK, url: url("png") }],
   panelUrls: [url("png")],
   pickedResults: [MARK],

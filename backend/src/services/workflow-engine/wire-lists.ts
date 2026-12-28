@@ -10,7 +10,7 @@ import { unitDescriptorOf } from "../../lib/unit-descriptors.js"
 import { unitTakePipOf } from "../../lib/unit-compose.js"
 // @registry-enumerates isUnitTakePip asks the output pip of the one source type it is given (unitDescriptorOf)
 import { extractAllGeneratedResults, liveRowColumn, parseGroupHandle, selectListItems, splitByLoopDelimiter, splitGeneratedItems } from "@nodaro/shared/workflow"
-import { listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
+import { isRenderNodeType, listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
 import { columnRows, isUseCaseNodeType, listWireDefault, namesOneValue, readWire, savedListRows, savedStringList, scenePicturesOnWire, scriptSceneList, splitMediaPartAt, type ListRead, type OutputList, type WirePick } from "@nodaro/render-rules"
 import { isSourceNode } from "./execution-graph.js"
@@ -42,6 +42,8 @@ export function wireListsFor(source: SimpleNode, sourceHandle: string | null | u
   // A handle the per-iteration results do not serve (Camera Switch's
   // transcript beside its per-clip EDLs) reads its single value, in every mode.
   if (!listResultsServeHandle(source.type, sourceHandle)) return NO_LISTS
+  // A render's `json` hands on the transcript of its edit, never the files it made.
+  if (isRenderNodeType(source.type) && sourceHandle === "json") return NO_LISTS
   const items = listedItemsFor(source, sourceHandle, state)
   return { items, rows: state?.output?.alignedListResults ?? items }
 }
