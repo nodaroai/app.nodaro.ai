@@ -132,6 +132,9 @@ describe("Kling Image 4.0: every reserving path sees the size and the input item
   })
 })
 
+/** Each wire brings a run one item. */
+const ONE_EACH = () => 1
+
 describe("the server's workflow estimate counts Kling Image 4.0 input items as the run does", () => {
   const character = (id: string, extra: number) => ({
     id, type: "character",
@@ -139,7 +142,7 @@ describe("the server's workflow estimate counts Kling Image 4.0 input items as t
   })
   const gen = { id: "g", type: "generate-image", data: { provider: "kling-image-4", resolution: "2K" } }
   const graphOf = (nodes: { id: string; type: string; data: unknown }[], edges: { source: string; target: string; targetHandle: string; sourceHandle?: string }[]) =>
-    ({ imageRefsWired: edges.length, imageInputGraph: { nodeId: "g", nodes: [gen, ...nodes], edges } })
+    ({ imageRefsWired: edges.length, imageInputGraph: { nodeId: "g", nodes: [gen, ...nodes], edges, itemsOnWire: ONE_EACH } })
   const assets = (source: string) => ({ source, target: "g", targetHandle: "assets", sourceHandle: "output" })
 
   it("a character with 4, 5 or 6 views: 1, 2 or 3 items", () => {
@@ -166,9 +169,9 @@ describe("8K on a model that does not list it: estimate = hold = charge", () => 
 describe("the workflow estimate counts uploads in the editor's { id, url } shape", () => {
   it("one uploaded reference, a set of 2 at 2K: the row the run holds", () => {
     const node = { id: "g", type: "generate-image", data: { provider: "kling-image-4", resolution: "2K", imageSetCount: 2, referenceImageUrls: [{ id: "u1", url: "https://cdn.test/u1.png" }] } }
-    const graph = { imageRefsWired: 0, imageInputGraph: { nodeId: "g", nodes: [node], edges: [] } }
+    const graph = { imageRefsWired: 0, imageInputGraph: { nodeId: "g", nodes: [node], edges: [], itemsOnWire: ONE_EACH } }
     expect(getNodeModelIdentifier(node as never, graph)).toBe("kling-image-4-i2i:2K:1ref:x2")
     const single = { ...node, data: { ...node.data, imageSetCount: undefined } }
-    expect(getNodeModelIdentifier(single as never, { imageRefsWired: 0, imageInputGraph: { nodeId: "g", nodes: [single], edges: [] } })).toBe("kling-image-4-i2i:2K:1ref")
+    expect(getNodeModelIdentifier(single as never, { imageRefsWired: 0, imageInputGraph: { nodeId: "g", nodes: [single], edges: [], itemsOnWire: ONE_EACH } })).toBe("kling-image-4-i2i:2K:1ref")
   })
 })

@@ -20,6 +20,7 @@
 import { socialPostsDigest } from "@nodaro/shared/social"
 import { collectionReadOutputText } from "../src/collection-read-output"
 import type { RunCounter } from "../src/run-counter"
+import { TIGHTEN_RENDER_TYPE } from "../src/tighten-episode-parts"
 import { seeded, type StartGraph, type StartGraphNode, type StartGraphWire } from "./video-start-graphs"
 
 type Medium = "picture" | "clip" | "sound" | "words" | "json"
@@ -257,7 +258,7 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
       holds: () => ({ ...switched(), ...(chance(0.6) && { __listResults: times(upTo(MOST_ITEMS), (i) => `{"clip":${i}}`) }) }),
     }
   }
-  const render = (): Step => ({ ...media("apply-edl", [["edl", "json"]], "clip", { output: "video" }), hands: [["video", "clip"], ["video", "clip"]] })
+  const render = (): Step => ({ ...media(TIGHTEN_RENDER_TYPE, [["edl", "json"]], "clip", { output: "video" }), hands: [["video", "clip"], ["video", "clip"]] })
   const script = (): Step => ({
     type: "generate-script", reads: [["prompt", "words"]], settings: repeated(), hands: [["images", "words"], ["images", "words"], [null, "words"]],
     makes: () => ({ generatedScript: { scenes: times(upTo(MOST_ITEMS), (i) => ({ imagePrompt: `scene ${i}` })) } }),
