@@ -147,12 +147,16 @@ function pickerOwnFields(data: Readonly<Record<string, unknown>>, fields: readon
 function countsAs(node: SimpleNode, sourceHandle: string | null | undefined, state: NodeExecutionState | undefined): string {
   // An older wire out of Split into Chunks names no pip: it hands on the video parts, else the audio parts.
   if (node.type === "split-media" && !sourceHandle) return splitMediaPartsFor(node, state, "video") ? "upload-video" : "upload-audio"
+  if (node.type === "scene" && state?.output?.sceneOutputs) return SCENE_FILE[sourceHandle ?? ""] ?? "upload-video"
   const unit = unitDescriptorOf(node.type)
   return unit && unitPipKindOf(unit, sourceHandle) === "image" ? "upload-image" : placedAs(node, sourceHandle)
 }
 
 type Medium = "image" | "video" | "audio"
 const UPLOAD_OF: Readonly<Record<Medium, string>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" }
+const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
+/** Nodes that change the first picture on Image and look at the others. */
+const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
 /** A place for a file and for nothing else. */
 const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
@@ -246,6 +250,8 @@ export function resolveNodeInputs(
     hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(targetType) && isJson(value))
   const placedByWire = new Map<string, readonly PlacedValue[]>()
   let sceneWords: string | undefined
+  /** The pictures of a Bundle after the one its input holds, where the node takes several. */
+  let further: readonly string[] = []
 
   /** A script's scenes: the picture of each on the wire's own input, and its words as the prompt. */
   const takeScenes = (wire: PlacedWire, words: readonly string[], scenes: readonly number[], isLeftOut: boolean): void => {
@@ -308,7 +314,7 @@ export function resolveNodeInputs(
     const reading = readWire(outputListOf(source, sourceHandle, graph), read, unset, row)
     if (reading.kind === "none") return
     const isBundle = read?.outputMode === "all"
-    const as = hasRow || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
+    const as = hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
       ? countsAs(source, sourceHandle, nodeStates[source.id])
       : source.type
     const wire: PlacedWire = { edge, source, as, sourceHandle }
@@ -348,11 +354,13 @@ export function resolveNodeInputs(
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])
+    if (isBundle && handle === "image" && TAKES_FURTHER_PICTURES.has(targetType) && inputs.imageUrl === values[0]) further = values.slice(1)
   }
 
   for (const edge of inPlacingOrder(incomingEdges, targetType, driver)) {
     const { startFrameUrl, endFrameUrl, imageUrl } = inputs
     const references = inputs.referenceImageUrls?.length ?? 0
+    further = []
     takeWire(edge)
     const added = (inputs.referenceImageUrls ?? []).slice(references)
     // What each Image References wire added, recorded apart: a wired asset's images
@@ -364,6 +372,7 @@ export function resolveNodeInputs(
       ...(inputs.startFrameUrl && inputs.startFrameUrl !== startFrameUrl ? [inputs.startFrameUrl] : []),
       ...(inputs.endFrameUrl && inputs.endFrameUrl !== endFrameUrl ? [inputs.endFrameUrl] : []),
       ...(inputs.imageUrl && inputs.imageUrl !== imageUrl ? [inputs.imageUrl] : []),
+      ...further,
       ...added,
     ]
     if (pictures.length > 0) {
@@ -371,7 +380,10 @@ export function resolveNodeInputs(
       inputs.wiredPictures = [...(inputs.wiredPictures ?? []), ...pictures.map((url) => ({ ...from, url }))]
     }
   }
-  if (sceneWords !== undefined && !inputs.prompt) inputs.prompt = sceneWords
+  if (sceneWords !== undefined && !inputs.prompt) {
+    inputs.prompt = sceneWords
+    if (!hasRow) inputs.overridePrompt = sceneWords
+  }
   for (const id of drivingWires) writePlaced(inputs, placedByWire.get(id) ?? [])
 
   // --- Post-processing: selectedNodeId fallbacks (matches frontend) ---

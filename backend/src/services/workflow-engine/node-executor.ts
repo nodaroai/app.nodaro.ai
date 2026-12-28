@@ -688,8 +688,9 @@ export async function executeNode(
   // the generative-pipeline short-circuit above + the frontend execute-node
   // no-op. The legacy case "scene" in payload-builder.ts is dead as long
   // as this short-circuit fires before the worker-queued path.
+  // What its production made stands on the node, and its wires hand that on.
   if (node.type === "scene") {
-    return { output: {} }
+    return { output: sceneNodeOutput(node.data as Record<string, unknown>) }
   }
 
   // Nothing to do → the input, unchanged: no job, no reservation (spec R14).

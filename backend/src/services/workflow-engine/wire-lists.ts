@@ -306,8 +306,16 @@ function readOutputList(source: SimpleNode, pip: string | null | undefined, grap
   const json = (state?.output ?? savedOutputFor(source, state))?.json
   if (!gatheredBy && pip === "json" && json !== undefined && json !== null && !Array.isArray(json) && !isUseCaseNodeType(type)) return undefined
   // Records, batches and takes: one is what the source shows. A step that gathers them takes that one as a record too.
-  const { rows } = wireListsFor(source, pip, state)
+  const rows = byRow(source, state, wireListsFor(source, pip, state).rows)
   return gatheredBy ? listed(rows, "shown", "shown") : severalShown(rows)
+}
+
+/** What a node shows, by the rows of its last batch while that is all it shows: a run that failed keeps its place. */
+function byRow({ data }: SimpleNode, state: NodeExecutionState | undefined, rows: readonly string[] | undefined): readonly string[] | undefined {
+  if (!rows || !savedDataAllowed(state) || state?.output?.alignedListResults) return rows
+  const batch = savedStringList(data.__alignedListResults) ?? savedStringList(data.__listResults)
+  const made = batch?.filter((value) => value.trim().length > 0)
+  return batch && made?.length === rows.length && made.every((value) => rows.includes(value)) ? batch : rows
 }
 
 /** The scenes of the script a node made. */

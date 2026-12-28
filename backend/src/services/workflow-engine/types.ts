@@ -18,6 +18,8 @@ import type { UnitInputValue, UseCaseCamerasReport, WiredPicture } from "@nodaro
 
 export interface NodeOutput {
   imageUrl?: string
+  /** What the production of a Scene made, by the pip that hands it on. */
+  sceneOutputs?: Readonly<Record<string, string>>
   /** generate-mask second output — the generated mask PNG. Routed to the "mask"
    *  source handle by getPrimaryOutput (the "image" handle returns imageUrl). */
   maskUrl?: string

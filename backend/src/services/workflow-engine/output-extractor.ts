@@ -33,7 +33,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList, sceneOutput } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -837,6 +837,17 @@ function unitPipOutputOf(node: SimpleNode, state: NodeExecutionState | undefined
   return state ? state.output : extractSavedNodeOutput(node)
 }
 
+const SCENE_PIPS = ["last_frame", "audio_track", "composite_video", "video"] as const
+
+/** What a Scene hands on once its production made it: its clip, its last frame and its sound, each by its pip. */
+export function sceneNodeOutput(data: Record<string, unknown>): NodeOutput {
+  const made = SCENE_PIPS.flatMap((pip): Array<[string, string]> => {
+    const url = sceneOutput(data, pip)
+    return url ? [[pip, url]] : []
+  })
+  return made.length > 0 ? { sceneOutputs: Object.fromEntries(made) } : {}
+}
+
 /**
  * Get the primary media URL or text from a NodeOutput, given the source node type.
  * Uses the media type sets from execution-graph.ts for consistency.
@@ -1001,6 +1012,15 @@ export function getPrimaryOutput(
       case "guitar": return output.guitarUrl || output.audioUrl
       case "piano": return output.pianoUrl || output.audioUrl
     }
+  }
+
+  // Scene: each pip hands on its own file. An older scene holds a picture and a clip of its own.
+  if (sourceType === "scene") {
+    const made = output.sceneOutputs?.[sourceHandle || "composite_video"]
+    if (made) return made
+    if (sourceHandle === "last_frame") return output.imageUrl
+    if (sourceHandle === "audio_track") return undefined
+    if (sourceHandle === "video" || sourceHandle === "composite_video") return output.videoUrl
   }
 
   // Voice-design: the voiceId handle hands on the SAVED voice of the result the
@@ -1838,9 +1858,10 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return url ? { imageUrl: url } : undefined
   }
 
-  // Scene → imageUrl + videoUrl from generatedResults/generatedVideoResults, with text fallback
+  // Scene → what its production made, by pip; else imageUrl + videoUrl from
+  // generatedResults/generatedVideoResults, with text fallback
   if (type === "scene") {
-    const output: NodeOutput = {}
+    const output: NodeOutput = sceneNodeOutput(data)
     const imageUrl =
       getActiveResultUrl(data) ??
       (data.generatedImageUrl as string | undefined)
@@ -1850,7 +1871,7 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     const videoActiveIdx = (data.activeVideoResultIndex as number | undefined) ?? 0
     const videoUrl = videoResults[videoActiveIdx]?.url ?? (data.generatedVideoUrl as string | undefined)
     if (videoUrl) output.videoUrl = videoUrl
-    if (output.imageUrl || output.videoUrl) return output
+    if (output.imageUrl || output.videoUrl || output.sceneOutputs) return output
     // Fall back to buildScenePrompt (shared with frontend) — without character
     // definitions the character names will default to "a figure", but all other
     // scene fields (shot type, camera angle, locations, mood, etc.) are preserved.

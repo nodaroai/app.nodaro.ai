@@ -8,6 +8,11 @@
  *
  * A template's or an input's line is a short name of the whole request, so it
  * says that a request changed and not how: print the run to see it.
+ *
+ * Written anew where a run now reads what its wire carries, as an own Run does:
+ * the list steps take every row of a List, every member of a Group and every
+ * earlier take; a Split Text outside the run hands on all its parts, so a
+ * Selector behind it picks among them; SwitchX sends the picture on its Reference.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
