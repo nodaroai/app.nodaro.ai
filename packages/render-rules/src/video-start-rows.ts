@@ -9,7 +9,8 @@
 import { defaultEdgeOutputMode } from "@nodaro/shared/nodes"
 import { resolveIndex, resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { keepsAsManyOfLonger, keepsMoreOfLonger, selectedItemCount } from "./selected-count"
+import { drivingLinkMedium } from "./driving-item"
+import { keepsAsManyOfLonger, mostSelectedUpTo, namesTooManyToWrite, selectedItemCount } from "./selected-count"
 
 /** A list the run makes: so many items, each of them `item`. */
 export interface MadeRows {
@@ -76,16 +77,30 @@ export const asLastTime = (rows: Rows): Rows => (isMade(rows) && rows.held && ro
 
 export const valueAt = (rows: Rows, row: number): string | undefined => (isMade(rows) ? (row >= 0 && row < rows.count ? rows.item : undefined) : rows[row])
 
+/** An item that stands for all of a list: a picture only where all are pictures, since one drives a run as nothing else does. */
+export function itemFor(rows: Rows): string {
+  if (isMade(rows)) return rows.item
+  return rows.find((item) => hasText(item) && drivingLinkMedium(item) !== "image") ?? rows.find(hasText) ?? MADE_WORDS
+}
+
+/** The rows a selector picks of a list that is written out. They are counted, blank ones among them at the most, where it names too many. */
+function pickedOfWritten(rows: readonly string[], selector: SelectorFields | undefined): Rows {
+  if (!namesTooManyToWrite(rows.length, selector)) return selectListItems([...rows], selector)
+  const [count, item] = [selectedItemCount(rows.length, selector), itemFor(rows)]
+  return rows.every(hasText) ? { count, item } : { count: 1, item, open: true, priced: count, capped: true }
+}
+
 /** The items a wire picks of a list (its range), "" kept in its row. Of one that may turn out longer it may pick more; where nothing at all counts it, no pick says how many. */
 export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
-    if (!isMade(rows)) return selectListItems([...rows], selector)
-    const held = rows.held && { held: selectListItems([...rows.held], selector) }
+    if (!isMade(rows)) return pickedOfWritten(rows, selector)
+    const last = rows.held && pickedOfWritten(rows.held, selector)
+    const held = last && { held: isMade(last) ? undefined : last }
     // Some of the rows it picks may be blank ones, as they were last time.
-    if (held && !rows.held!.every(hasText)) return { ...rows, ...held, count: Math.max(1, valueCount(held.held)) }
-    // A pick that keeps fewer items of a longer list may keep more of a shorter one.
-    const priced = rows.priced !== undefined && { priced: selectedItemCount(rows.priced, selector), capped: rows.capped && keepsMoreOfLonger(rows.priced, selector) }
+    if (last && !rows.held!.every(hasText)) return { ...rows, ...held, count: Math.max(1, valueCount(last)) }
+    // It may keep more of a shorter list than of the longest there can be.
+    const priced = rows.priced !== undefined && { priced: mostSelectedUpTo(rows.priced, selector) }
     if (rows.open && rows.count === 1) return { ...rows, ...held, ...priced }
     return { ...rows, ...held, ...priced, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
   }) ?? rows

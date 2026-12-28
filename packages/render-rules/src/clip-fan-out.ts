@@ -15,7 +15,7 @@ import {
   EDIT_PLAN_MAX_CLIP_COUNT,
 } from "@nodaro/shared/edl"
 import type { EditPlanOutputReader } from "./apply-edl-estimate"
-import { selectedItemCount } from "./selected-count"
+import { namesTooManyToWrite, selectedItemCount } from "./selected-count"
 
 /** A wire as the fan-out reads it: the estimate's, plus its data (mode and selector). */
 export interface FanOutGraphEdge {
@@ -61,6 +61,7 @@ export function editPlanClipFanOut(
     // every dropped clip (TA13, TA16). The edge's range / list selector picks
     // rows of the plan, and only the kept clips among them run. None kept is 0.
     const rows = planOutputOf(data)?.listResults ?? []
+    if (namesTooManyToWrite(rows.length, selector)) return selectedItemCount(rows.length, selector)
     const picked = isDefaultSelectorConfig(selector) ? rows : selectListItems(rows, selector)
     return compactWithRows(picked).items.length
   }

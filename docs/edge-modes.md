@@ -99,7 +99,8 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 - **Empty rows** make no run. A list of 4 with one empty row makes 3.
 - **Steps after steps:** a node that ran 4 times hands on 4 results, so an Each edge after it makes 4 runs of the next node too.
 - **Repeat** multiplies the runs of the list.
-- **A list that a step still has to write** (the parts of a text nobody has written yet) has no known length. The price then counts what the node holds now, or one run, and the real price can be higher.
+- **Sort, Merge, Filter, Deduplicate and Selector** are counted from the lists wired into them, before they run: a Sort of 5 items hands on 5, a Selector set to items 1 to 3 hands on 3. Where the result depends on what the items say (a Filter with conditions, Deduplicate, a Selector that looks for a value), the price counts the most there can be, which is all of them. The run makes fewer when fewer are kept, and you pay for the runs it makes.
+- **A list that a step still has to write** (the parts of a text nobody has written yet, the pages a scrape will find) has no known length. The price then counts what the node holds now, or one run when it holds nothing, and the real price can be higher.
 
 **All or nothing, and one list output.** When some items fail, a node run with Each normally keeps the ones that succeeded. A node marked all-or-nothing (today only [UGC Clip](./nodes/ai-video/ugc-clip.md)) fails as a whole when any item fails instead, so a **Bundle** edge after it never receives a partial list: a joined video is never made with a clip missing. And a node can fan out from one of its outputs only: [UGC Clips](./nodes/ai-video/ugc-clips.md)' **Clips** output runs the next node once per clip, while its other two outputs pass one value.
 
