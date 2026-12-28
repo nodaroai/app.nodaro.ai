@@ -9601,7 +9601,7 @@ function* listingEstimate(
       const feeOf = new Map<string, number>()
       for (const listId of listedLists) {
         yield
-        const list = itemsOf(listId)
+        const list = yield* itemsOf(listId)
         if (list) feeOf.set(listId, Math.max(...list.steps.map(({ from }) => feesOf(uc.fees, list.runsWith(from + 1)) - feesOf(uc.fees, list.runsWith(from)))))
       }
       const steps = yield* furtherItemCredits(feeOf.keys(), uc.nodes, uc.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, ugcPerItem, onItem && ((item) => item.part === "preview" && onItem({ ...item, credits: item.credits + feeOf.get(item.listId)! })))
@@ -9688,7 +9688,7 @@ function* furtherItemCredits(
   const perItem = new Map<string, { readonly preview: number; readonly final: number }>()
   for (const listId of ids) {
     yield
-    const list = itemsOf(listId)
+    const list = yield* itemsOf(listId)
     if (!list) continue
     const [first] = list.steps
     // One step may begin where another ended: a count is priced once.
@@ -9759,7 +9759,7 @@ function reachesIn(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<Esti
 
 /** The most items a list beside a List its user fills may have for that one to be priced as it outgrows it: lists made of lists reach millions. */
 const LONGEST_LIST_OUTGROWN = 10_000
-/** Of the nodes that no one count of its items runs again, at how many counts of their own they are looked for. */
+/** Of the nodes that a List outgrows at counts of their own, at how many counts they are looked for. */
 const OUTGROWN_APART_AT_MOST = 3
 
 /** A count of a List's items that one more is priced from. */
@@ -9795,11 +9795,12 @@ interface FurtherItems {
  *
  * A wire may bring a node only some of the List's rows, so that no one count
  * runs all of them again: the first five beside a list of three, or those from
- * the third row on. Each of these is priced from the count that first runs it
- * again. A List that its app's page stops at or below the length of the list
- * beside it (`appListItemLimit`) never outgrows it there, so that node keeps the
- * other list's runs. A component's caller may wire in a list of any length, up
- * to `LONGEST_LIST_OUTGROWN` here.
+ * the third row on. Those it can run again are priced together, from the count
+ * where the last of them starts to; one that has stopped by then, or that only
+ * every so many rows run, from a count of its own. A List that its app's page
+ * stops at or below the length of the list beside it (`appListItemLimit`) never
+ * outgrows it there, so that node keeps the other list's runs. A component's
+ * caller may wire in a list of any length, up to `LONGEST_LIST_OUTGROWN` here.
  *
  * A video may cost more a run before it is run more often: once its prompts are
  * as many as the pictures beside them, a run is one of the prompts, and its
@@ -9808,7 +9809,9 @@ interface FurtherItems {
  * shorter list with a blank row that starts over beside a blank one of this.
  *
  * Every List of a graph is asked about on its own, the others as saved: what is
- * read of the graph with all of them so is read once.
+ * read of the graph with all of them so is read once. A graph of thousands of
+ * nodes is read at a dozen counts for one List: another request may have a turn
+ * between two of them.
  */
 function furtherItemsIn(
   nodes: ReadonlyArray<EstimateNode>,
@@ -9817,7 +9820,7 @@ function furtherItemsIn(
   /** The pictures the graph is priced with: the inputs its user fills, and the Lists of theirs some of the runs it stands for go without. */
   pictures: FilledInputs & Pick<ChargedPriceTable, "leftOutPictures"> = {},
 ): {
-  readonly itemsOf: (listId: string) => FurtherItems | undefined
+  readonly itemsOf: (listId: string) => InSteps<FurtherItems | undefined>
   /** These nodes and every one that may read them. */
   readonly fedBy: (ids: Iterable<string>) => ReadonlySet<string>
 } {
@@ -9828,8 +9831,9 @@ function furtherItemsIn(
   /** The runs each node of a graph makes; how many rows that hold a value run a video, and what it starts from in them, given its user's pictures and without. */
   const read = (graph: ReadonlyArray<EstimateNode>) => {
     const listed = listedRunsOf(graph, edges, reruns, pictures)
-    const [given, ...without] = [new Set<EstimateEdge>(), ...(pictures.leftOutPictures?.sets ?? [])].map((gone) =>
-      runsGiven(graph, edges.filter((e) => !gone.has(e)), reruns, pictures.givenPictureIds).videoRuns)
+    let ofVideos: ReadonlyArray<GraphRuns["videoRuns"]> | undefined
+    const videoRuns = () => (ofVideos ??= [new Set<EstimateEdge>(), ...(pictures.leftOutPictures?.sets ?? [])].map((gone) =>
+      runsGiven(graph, edges.filter((e) => !gone.has(e)), reruns, pictures.givenPictureIds).videoRuns))
     const counted = new Map<string | undefined, number>()
     const runsOf = (node: EstimateNode): number => {
       const count = counted.get(node.id) ?? listed(node)
@@ -9839,12 +9843,12 @@ function furtherItemsIn(
     return {
       runsOf,
       runs: (id: string): number => runsOf(nodeById.get(id)!),
-      filledRows: (id: string) => given!(id)?.count ?? 1,
-      starts: (id: string) => [given!, ...without].map((videoRuns) => videoRuns(id)?.start).join(),
+      filledRows: (id: string) => videoRuns()[0]!(id)?.count ?? 1,
+      starts: (id: string) => videoRuns().map((runsOfVideo) => runsOfVideo(id)?.start).join(),
     }
   }
   let asSaved: ReturnType<typeof read> | undefined
-  const itemsOf = (listId: string): FurtherItems | undefined => {
+  const itemsOf = function* (listId: string): InSteps<FurtherItems | undefined> {
     const list = nodeById.get(listId)
     if (!list || list.type !== "list") return undefined
     const saved = Math.max(1, listItemCount(list.data))
@@ -9903,12 +9907,23 @@ function furtherItemsIn(
     // Of a node's lists the longest runs it: this one sets how often once it is as long as the others.
     const level = Math.max(saved, Math.min(LONGEST_LIST_OUTGROWN, Math.max(2, ...mayOutgrow.map(itemsBehind))))
     const outgrown = mayOutgrow.filter((id) => isRunAgain(id, level))
-    /** The fewest of its items from which one more runs any of these again: with as many as are read, one runs more often than now. */
-    const fewestThatRun = (ids: ReadonlyArray<string>): number => {
+    /** The fewest of its items from which one more has run every one of these more often than now: with as many as are read, all do. */
+    const fewestThatRun = function* (ids: ReadonlyArray<string>): InSteps<number> {
+      const runsAll = (count: number) => {
+        const then = readAt(count)
+        return ids.every((id) => then.runs(id) > now.runs(id))
+      }
       let [fewer, more] = [saved, readUpTo]
+      // The lists beside it are short, most often: longer and longer Lists are read, not half of the longest.
+      for (let count = Math.max(saved, level) + 1; count < more; count *= 2) {
+        yield
+        if (runsAll(count)) more = count
+        else fewer = count
+      }
       while (more - fewer > 1) {
+        yield
         const between = Math.floor((fewer + more) / 2)
-        if (ids.some((id) => readAt(between).runs(id) > now.runs(id))) more = between
+        if (runsAll(between)) more = between
         else fewer = between
       }
       return fewer
@@ -9916,7 +9931,7 @@ function furtherItemsIn(
     const apart: number[] = []
     let left = mayOutgrow.filter((id) => !outgrown.includes(id) && full.runs(id) > now.runs(id))
     while (left.length > 0 && apart.length < OUTGROWN_APART_AT_MOST) {
-      const from = fewestThatRun(left)
+      const from = yield* fewestThatRun(left)
       apart.push(from)
       left = left.filter((id) => !isRunAgain(id, from))
     }
@@ -11549,7 +11564,7 @@ async function listingPricer(
       const { itemsOf } = furtherItemsIn(graph, drawn ?? [], options.publishType, prices)
       for (const listId of options.exposedListNodeIds ?? []) {
         await takeTurn()
-        const list = itemsOf(listId)
+        const list = await takingTurns(itemsOf(listId), takeTurn)
         for (const { from } of list?.steps ?? []) {
           const one = await ugcPartOf(list!.withItems(from), drawn, undefined, memo, true, () => list!.runsWith(from))
           const two = await ugcPartOf(list!.withItems(from + 1), drawn, undefined, memo, true, () => list!.runsWith(from + 1))

@@ -265,3 +265,29 @@ describe("other nodes two lists run", () => {
     }
   })
 })
+
+describe("wires that each take only some of the user's prompts, beside a list of the creator's", () => {
+  const EACH = { outputMode: "each" } as const
+  /** One image node per range of rows, each beside `names` names of the creator's; they run `ran` times with so many prompts. */
+  const drawn = (ranges: ReadonlyArray<{ readonly from: number; readonly to: number | "last"; readonly step?: number }>, names: number) => ({
+    nodes: [pictures(names), prompts(1, 40), ...ranges.map((_, i): SimpleNode => ({ id: `i${i}`, type: "generate-image", data: { provider: "nano-banana" } }))],
+    wires: ranges.flatMap(({ from, to, step = 1 }, i): DrawnWire[] => [
+      { source: "pictures", target: `i${i}`, sourceHandle: "n", targetHandle: "prompt", data: EACH },
+      { source: "prompts", target: `i${i}`, sourceHandle: "p", targetHandle: "in", data: { ...EACH, selectorMode: "range", rangeFrom: `${from}`, rangeTo: `${to}`, rangeStep: step } },
+    ]),
+    ran: (count: number) => ranges.reduce((sum, { from, to, step = 1 }) => sum + Math.max(names, Math.floor((Math.min(count, to === "last" ? count : to) - from) / step) + 1), 0),
+  })
+  const image = STATIC_CREDIT_COSTS["nano-banana"]!
+
+  it.each<readonly [string, Parameters<typeof drawn>, number]>([
+    ["eight that start one row after another run again together once the last of them does", [Array.from({ length: 8 }, (_, i) => ({ from: i + 1, to: "last" })), 4], 8],
+    ["one that stops at the fifth row before another starts", [[{ from: 1, to: 5 }, { from: 6, to: "last" }], 3], 1],
+    ["every second row", [[{ from: 1, to: "last", step: 2 }], 3], 1],
+    ["all the prompts beside those from the third row on", [[{ from: 1, to: "last" }, { from: 3, to: "last" }], 3], 2],
+  ])("%s", async (_, shape, runs) => {
+    const { nodes, wires, ran } = drawn(...shape)
+    const { from, perItem } = await listed(nodes, wires)
+    expect({ from, perItem }).toEqual({ from: ran(1) * image, perItem: runs * image })
+    for (let count = 2; count <= 40; count++) expect(from + (count - 1) * perItem, `${count} entered`).toBeGreaterThanOrEqual(ran(count) * image)
+  })
+})
