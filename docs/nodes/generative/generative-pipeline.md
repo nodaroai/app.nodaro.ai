@@ -302,13 +302,13 @@ Makes a shot from an earlier shot's rendered video rather than from its own keyf
 
 **Making one shot again:** a shot that extends another is made from that shot's clip as it is now, so a clip you made again is the one the next shot goes on from. The frame that clip ends on is cut for it as an [Extract Frame](../processing-video/extract-frame.md) run, 11 credits<!-- credits: extract-frame --> on top of the shot. A shot that is refused, for its clip, its model or your balance, is refused before that and costs nothing.
 
-**Pricing:** No additional pricing row. The shot is charged like any run with a reference video: the prior clip's seconds plus its own, at the model's reference-video rate, held before it starts and settled to what was delivered (see [Generate Video → Credit pricing](../ai-video/generate-video.md#credit-pricing)). A shot made from its own keyframe costs what it costs in any other scene. At 720p, the size these shots are made at:
+**Pricing:** No additional pricing row. A film's shots run on the default provider. Such a shot is charged for the prior clip's seconds plus its own, at the model's reference-video rate there, held before it starts and settled to what was delivered. A shot made from its own keyframe costs what it costs in any other scene. At 720p, the size these shots are made at:
 
 | Model | A 5 s shot after a 5 s shot | An 8 s shot after an 8 s shot |
 |-------|---:|---:|
-| Seedance 2 | 688<!-- credits: seedance-2:8s:720p-ref@1.25 --> | 1100<!-- credits: seedance-2:8s:720p-ref@2 --> |
-| Seedance 2 Fast | 413<!-- credits: seedance-2-fast:720p-ref:per-2000s@0.005 --> | 660<!-- credits: seedance-2-fast:720p-ref:per-2000s@0.008 --> |
-| Seedance 2 Mini | 138<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.005 --> | 220<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.008 --> |
+| Seedance 2 | 800<!-- credits: default-provider:seedance-2:8s:720p-ref@1.25 --> | 1280<!-- credits: default-provider:seedance-2:8s:720p-ref@2 --> |
+| Seedance 2 Fast | 480<!-- credits: default-provider:seedance-2-fast:720p-ref:per-2000s@0.005 --> | 768<!-- credits: default-provider:seedance-2-fast:720p-ref:per-2000s@0.008 --> |
+| Seedance 2 Mini | 160<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.005 --> | 256<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.008 --> |
 | Seedance 2.5 | 1045<!-- credits: seedance-2-5:8s:720p-ref@1.25 --> | 1672<!-- credits: seedance-2-5:8s:720p-ref@2 --> |
 | Seedance 2.5 Flash | 702<!-- credits: seedance-2-5-flash:8s:720p-ref@1.25 --> | 1122<!-- credits: seedance-2-5-flash:8s:720p-ref@2 --> |
 

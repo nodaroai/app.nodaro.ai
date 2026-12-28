@@ -87,9 +87,9 @@ async function charged(body: Record<string, unknown>): Promise<{ identifier: str
 
 /** What each surface's first video is charged today. A reprice moves these on purpose. */
 const TODAYS_FIGURES: Record<string, { identifier: string; credits: number }> = {
-  "Create Video": { identifier: "seedance-2-fast:4s:480p", credits: 132 },
+  "Create Video": { identifier: "seedance-2-fast:4s:480p", credits: 128 },
   "Studio shot": { identifier: "seedance-2-5-flash:4s:480p", credits: 209 },
-  "Studio emotion clip": { identifier: "seedance-2-fast:4s:480p", credits: 132 },
+  "Studio emotion clip": { identifier: "seedance-2-fast:4s:480p", credits: 128 },
 }
 
 describe("a new account can afford every video it meets first", () => {
@@ -107,7 +107,7 @@ describe("a new account can afford every video it meets first", () => {
       resolution: defaults.resolution ?? uiResolutionFill(defaults.provider!),
     }
     const { identifier, credits } = await charged(body)
-    expect({ identifier, credits }).toEqual({ identifier: "seedance-2-fast:4s:480p", credits: 132 })
+    expect({ identifier, credits }).toEqual({ identifier: "seedance-2-fast:4s:480p", credits: 128 })
     expect(credits).toBeLessThanOrEqual(TIER_CREDITS.free)
   })
 

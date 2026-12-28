@@ -686,10 +686,8 @@ generation routes:
   motion clip. Provider defaults to `kling-turbo` (the fastest variant
   in the object set; 176 credits<!-- credits: kling-turbo:5s --> / 5-second clip, the same price as
   the `kling` default used by locations). A `seedance-2-mini` clip renders
-  at 720p, for 8 seconds when no `duration` is sent (187 credits<!-- credits: seedance-2-mini:8s:720p -->
-  at the default provider; on the [alternate route](./features/video-route.md)
-  it can cost less or more). See
-  `docs/nodes/ai-video/generate-video.md` for the full per-provider
+  at 720p, for 8 seconds when no `duration` is sent (218 credits<!-- credits: seedance-2-mini:8s:720p -->).
+  See `docs/nodes/ai-video/generate-video.md` for the full per-provider
   table.
 - `POST /v1/objects/:id/approve-main-image` — the approval itself is free; its vision
   caption (Claude Sonnet 4.6) is charged for the tokens it used, at that model's

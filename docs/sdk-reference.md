@@ -4725,8 +4725,10 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > frames become prompt-directed `Image N` references; the resolver picks the
 > mode, no toggle). Reference videos are billed `unit × (input + output)`
 > duration — the runtime ffprobes each `referenceVideoUrls` clip and scales the
-> per-second `-ref` rate by the input-video plus output duration. Per-resolution
-> rates are in the [Generate Video node docs](nodes/ai-video/generate-video.md).
+> per-second `-ref` rate by the input-video plus output duration. `seedance-2`
+> and `seedance-2-fast` have one price for the whole run instead, which counts
+> both. Per-resolution rates and those prices are in the
+> [Generate Video node docs](nodes/ai-video/generate-video.md#credit-pricing).
 
 > **Text to Speech provider default.** `run("text-to-speech", …)` and
 > `runAndWait("text-to-speech", …)` default `provider` to `elevenlabs-v4`
