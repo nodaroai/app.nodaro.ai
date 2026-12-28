@@ -50,7 +50,7 @@ export async function buildPayloadWithSourceSize(
   // ask itself), and at worst the run is handed back once, with nothing held.
   // A drain during the ask rejects with its DrainAbortError: the run is handed back.
   if (namesHouseModel([node.data, resolvedInputs.provider])) await refreshHouseModelsServed()
-  let photoUrl = autoAspectSourceImageUrl(node, resolvedInputs, ctx)
+  let photoUrl = autoAspectSourceImageUrl(node, resolvedInputs)
   let firstPass: BuiltPayload | undefined
   if (!photoUrl && generateImageMayUsePhotoSize(node)) {
     firstPass = buildPayload(node, jobId, resolvedInputs, usageLogId, ctx)

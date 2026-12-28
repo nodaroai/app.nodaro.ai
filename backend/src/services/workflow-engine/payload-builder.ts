@@ -246,6 +246,8 @@ import {
   SEED_AUDIO_SEPARATION_ID,
   SEED_AUDIO_V2A_ID,
   veoExtendTier,
+  imageReferenceLimit,
+  refusesImagesOverLimitOn,
 } from "@nodaro/shared/models"
 import {
   isRenderNodeType,
@@ -1056,6 +1058,16 @@ function keepSeedance2MentionsAsRefs(
     opts.refVideoCount > 0 ||
     opts.refAudioCount > 0
   return (isSeedance2Provider(provider) || isMinimaxH3Provider(provider)) && otherRefsPresent
+}
+
+/**
+ * The pictures a run sends of those wired: as many as the model takes, cut before the
+ * prompt is put together, so the picture numbers in its words are those of the
+ * pictures sent. All of them where the model refuses a run with too many.
+ */
+function withinReferenceLimit(urls: readonly string[], provider: string): string[] {
+  const limit = imageReferenceLimit(provider)
+  return limit > 0 && !refusesImagesOverLimitOn(provider, "workflow") ? urls.slice(0, limit) : [...urls]
 }
 
 // ---------------------------------------------------------------------------
@@ -2484,45 +2496,19 @@ function buildPayloadOf(
       // Wired upstream images — use source node IDs as keys (matching frontend)
       const chainRefs = resolvedInputs.referenceImageUrls
         ?? (resolvedInputs.imageUrl ? [resolvedInputs.imageUrl] : undefined)
-      // Is the `wiredSourceIds` ↔ `chainRefs` zip below actually 1:1? See the
-      // long note at its assignment — it gates the NAME lookup only, never the
-      // keys themselves.
-      let wiredZipIsOneToOne = true
-      if (chainRefs) {
-        const imageSourceTypes = new Set(["upload-image", "generate-image", "edit-image", "image-to-image", "modify-image", "upscale-image", "remove-background", "extract-frame"])
-        const wiredSourceIds = (buildCtx?.edges ?? [])
-          .filter((e) => e.target === node.id)
-          .map((e) => (buildCtx?.nodes ?? []).find((n) => n.id === e.source))
-          .filter((n): n is SimpleNode => !!n && imageSourceTypes.has(n.type))
-          .map((n) => n.id)
-        // The zip is POSITIONAL and only correct when every URL in `chainRefs`
-        // came from a DISTINCT `imageSourceTypes` upstream, in edge order. Two
-        // shapes break it, both real: an upstream that contributes MORE than one
-        // URL (`reference-sheet` spreads its whole `panels` set, `generate-script`
-        // its whole `images` set — see input-resolver), and an upstream whose
-        // type is not in the set at all (both of those, again) — either shifts
-        // every later position.
-        //
-        // Mis-keying used to be inert: the id only fed `referenceImageOrder`
-        // matching. P3 made the id carry the source node's LABEL, and the label
-        // is exactly what `@<name-slug>:<index>` binds to — so a shifted zip
-        // would silently bind a mention to the WRONG image, with no error.
-        //
-        // Guard, not repair: the keys stay byte-identical (repairing them would
-        // move `referenceImageOrder` matching under every existing graph), and
-        // a non-1:1 zip simply forfeits the NAME lookup below. The mention then
-        // finds nothing to bind and stays literal text — pre-P3 behavior, and
-        // the safe direction to fail in.
-        //
-        // Known bound of the heuristic: a URL-contributing NON-image upstream
-        // paired with an image-type upstream that contributes ZERO URLs gives
-        // equal lengths while still being misaligned. Constructible, not
-        // reachable through the two confirmed multi-URL sources above.
-        wiredZipIsOneToOne = wiredSourceIds.length === chainRefs.length
-        for (let i = 0; i < chainRefs.length; i++) {
-          const key = wiredSourceIds[i] ?? `wired_${i}`
-          refUrlMap.set(key, chainRefs[i])
-        }
+      // Each under the node its wire comes from, which an order set by hand and a
+      // mention name; the further pictures of one node under keys of their own, and
+      // one that no wire brought under its position.
+      const keysOf = new Map<string, string[]>()
+      const unnamed = [...(resolvedInputs.wiredPictures ?? [])]
+      for (const [i, url] of (chainRefs ?? []).entries()) {
+        const at = unnamed.findIndex((picture) => picture.url === url)
+        const sourceId = at < 0 ? undefined : unnamed.splice(at, 1)[0]?.sourceId
+        const keys = sourceId === undefined ? [] : keysOf.get(sourceId) ?? []
+        if (keys.some((held) => refUrlMap.get(held) === url)) continue
+        const key = sourceId === undefined ? `wired_${i}` : keys.length === 0 ? sourceId : `${sourceId} ${keys.length + 1}`
+        if (sourceId !== undefined) keysOf.set(sourceId, [...keys, key])
+        refUrlMap.set(key, url)
       }
       const extractedRefs = data.extractedReferenceUrls as string[] | undefined
       if (extractedRefs) {
@@ -2542,7 +2528,7 @@ function buildPayloadOf(
       }
 
       // Apply ordering: use referenceImageOrder if set, otherwise default map order
-      const orderIds = (data.referenceImageOrder as string[]) ?? []
+      const orderIds = ((data.referenceImageOrder as string[]) ?? []).flatMap((id) => keysOf.get(id) ?? [id])
       const directRefs: string[] = []
       const seen = new Set<string>()
       for (const id of orderIds) {
@@ -2613,12 +2599,7 @@ function buildPayloadOf(
           orderIds,
           wiredLocRefs,
           wiredObjCreatureRefs,
-          // Names ONLY when the `wiredSourceIds` ↔ `chainRefs` zip is 1:1 —
-          // otherwise a node id in `refUrlMap` points at another node's URL and
-          // the label would bind a mention to the wrong image (see the guard's
-          // note at the zip). Empty map ⇒ every entry keeps its id as its name,
-          // byte-identically to before P3, and the mention stays literal.
-          wiredZipIsOneToOne ? buildRefNameLookup(buildCtx) : new Map(),
+          buildRefNameLookup(buildCtx),
         ),
         ...extraRefEntries,
       ]
@@ -2751,7 +2732,7 @@ function buildPayloadOf(
             flowTemplates: settings?.flowPromptTemplates,
             // BE gate: same env signal as the connected-refs branch above.
             ...(backendHybridRoles() ? { referenceFormat: "hybrid" as const } : {}),
-            extraReferenceImageUrls: directRefs,
+            extraReferenceImageUrls: withinReferenceLimit(directRefs, provider),
             ancestorRefs,
             referenceOrder: generateRefOrder,
             suppressedCanonicalCharacterIds: generateSuppressed,
@@ -2921,6 +2902,7 @@ function buildPayloadOf(
       if (chainRefs) {
         for (const url of chainRefs) refUrls.push(url)
       }
+      const boardRefs = withinReferenceLimit(refUrls, provider)
 
       // A quality left over from another model is dropped, as on the route.
       const boardRunQuality = boardQuality(provider, data.quality)
@@ -2936,12 +2918,12 @@ function buildPayloadOf(
           boardRunResolution,
           undefined,
           undefined,
-          refUrls?.length ?? 0,
+          boardRefs.length,
         ),
         payload: {
           jobId,
           prompt: rawPrompt,
-          referenceImageUrls: refUrls,
+          referenceImageUrls: boardRefs,
           provider,
           aspectRatio: data.aspectRatio,
           resolution: boardRunResolution,
@@ -3004,9 +2986,7 @@ function buildPayloadOf(
       const settings = buildCtx?.settings
 
       // Apply connectedMediaOrder to determine main image vs references
-      const i2iOrdered = orderedSourceImages(node, resolvedInputs, buildCtx)
-      const i2iMainImage = i2iOrdered.main
-      const i2iChainRefs = i2iOrdered.rest ?? resolvedInputs.referenceImageUrls ?? []
+      const { main: i2iMainImage, rest: i2iChainRefs } = orderedSourceImages(node, resolvedInputs)
 
       // Collect reference images from character assets
       const charIds = (data.characterDefinitionIds as string[]) ?? []
@@ -3086,7 +3066,7 @@ function buildPayloadOf(
             characterDefs: charDefs as CharacterDef[],
             userTemplates: settings?.userPromptTemplates,
             flowTemplates: settings?.flowPromptTemplates,
-            referenceImageUrls: directRefs,
+            referenceImageUrls: withinReferenceLimit(directRefs, provider),
             ancestorRefs: [],
             referenceOrder: modRefOrder,
             suppressedCanonicalCharacterIds: modSuppressed,
@@ -3264,7 +3244,7 @@ function buildPayloadOf(
       // offset past the leading refs (D5). i2v OWNS the URL merge (frame-promotion
       // below), so the core only OFFSETS the numbering (`ordinalOffset`) — it does
       // NOT prepend the leading refs.
-      const i2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx)
+      const i2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures)
       // A keyframes model's in-between frames are exactly what is wired into its
       // Image References (decided 2026-11-11): a wired asset adds no image.
       const i2vKeyframesModel = !!provider && hasFeature(provider, "keyframes")
@@ -3475,7 +3455,7 @@ function buildPayloadOf(
       const t2vKeyframesModel = !!provider && hasFeature(provider, "keyframes")
       // Plain image-refs LEAD the unified @image_N numbering (D5) — computed BEFORE
       // the resolver so they can be passed in as `leadingRefUrls`.
-      const t2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx)
+      const t2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures)
       const t2vLeadingRefs = t2vOrderedRefs ?? (t2vKeyframesModel ? resolvedInputs.imageReferenceHandleUrls : resolvedInputs.referenceImageUrls)
       // Scene3D layout references — see the i2v case.
       const t2vScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, t2vLeadingRefs)
@@ -3780,7 +3760,7 @@ function buildPayloadOf(
       // so the core only OFFSETS the numbering (`ordinalOffset`) — no URL prepend.
       // Drag-to-reorder writes referenceImageOrder on the new node (the rename
       // migration normalizes the legacy connectedRefImageOrder field).
-      const gvBaseRefs = picturesInHandOrder(node, provider, buildCtx) ?? wiredImageRefs
+      const gvBaseRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures) ?? wiredImageRefs
       // Scene3D layout references — see the i2v case. The leading image list
       // is the one `@image_N` numbers from, so a still seat indexes into it.
       const gvScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, gvBaseRefs)
