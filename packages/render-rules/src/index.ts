@@ -432,6 +432,7 @@ export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationI
 export {
   LEFT_OUT_CHOICES_SETTINGS_KEY,
   ROUTE_HIDDEN_CHOICE_REASON,
+  appOfferedValues,
   leftOutChoiceInGraph,
   leftOutChoiceOf,
   leftOutChoicePatterns,
@@ -447,6 +448,18 @@ export {
   type LeftOutPatternEntry,
   type LeftOutValueOf,
 } from "./app-left-out-choices"
+export { APP_SETTING_FIELDS, appSettingCorrection, isAppSettingField, type AppSetting, type AppSettingRun } from "./app-setting-choices"
+export {
+  isInSettingRange,
+  listCardCorrection,
+  menuCardCorrection,
+  settingMovePatch,
+  settingValueOf,
+  staleSettingPatch,
+  type SettingCard,
+  type SettingMenu,
+  type SettingOption,
+} from "./setting-correction"
 export {
   SPEAKER_FRAMES_BARE_VIDEO_SOURCE_ID,
   SPEAKER_FRAMES_CREDIT_ID,
@@ -1078,6 +1091,7 @@ export { videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type Vide
 export { generateVideoQuoteLane, laneDefaultResolution, quotesFramesWithReferences, type VideoQuoteLane } from "./video-quote-lane"
 // The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
 export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
+export { draftLockedResolutions, hdrResolutionOptions, staleVideoHdrPatch } from "./video-size-choices"
 // How many items an app's page takes into a List its user fills.
 export { appListItemLimit } from "./app-list-limit"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
@@ -1337,6 +1351,7 @@ export {
   nodeHiddenRouteChoice,
   nodeRouteChoiceAsk,
   nodeRouteRequestSettings,
+  menuHiddenChoices,
   nodeSettingHiddenChoices,
   offeredAppInputOptions,
   offeredRouteChoiceOptions,

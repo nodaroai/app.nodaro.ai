@@ -194,6 +194,7 @@ import { LlmUnpricedModelError, llmChargeId, llmEstimateBaseCredits, llmUsageBas
 import { LLM_TYPICAL_USAGE } from "./llm-typical-usage.js"
 // The model a Generate Script run resolves (a legacy script provider maps to one) — the DAG step's own rule.
 import { resolveScriptModelId, type ScriptProvider } from "../../providers/script/script-model-id.js"
+import { offeredAppSettings } from "../../lib/app-setting-corrections.js"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { forgetModelPricingVersion, modelPricingVersion } from "./model-pricing-version.js"
 import { APPLY_EDL_CREDITS_PER_OUTPUT_MINUTE, APPLY_EDL_PROXY_CREDITS_PER_OUTPUT_MINUTE } from "../../lib/apply-edl-plan.js"
@@ -236,7 +237,7 @@ import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, see
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec, withUploadClipLengths } from "./upload-clip-lengths.js"
 import { textLinesIn, textsThatFillLists, withLinesInEach } from "./listing-text-lines.js"
-import { listingCeiling, listingChoiceCount, listingFieldDomains, listingOpenListKeys, listingOpenModelDomains, listingOpenValueNodeIds, listingTurns, partwiseMax, type ListingReach } from "./listing-range.js"
+import { appFieldDomains, listingCeiling, listingChoiceCount, listingFieldDomains, listingOpenListKeys, listingOpenModelDomains, listingOpenValueNodeIds, listingTurns, partwiseMax, withRunValues, type AppRuns, type ListingReach } from "./listing-range.js"
 import { EVERY_MIX_OF_AT_MOST, inputsLeftEmpty, LEFT_OUT_NODES_PRICED_AT_MOST, leftOutPlan, mixesOf, mostOverPictures, nodeOfOne, oneOf, type FurtherItemPrice, type LeftOutGroup, type LeftOutPlan, type LeftShort, type ListedRun, type PictureGraph, type PricedGroup, SHORT_LISTS_NODES_READ_AT_MOST, SHORT_LISTS_NODES_READ_AT_ONCE, type StartsByRow } from "./listing-left-out-pictures.js"
 import type { LeftOutChoices } from "@nodaro/render-rules"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
@@ -7410,6 +7411,15 @@ function asListedGraph(savedNodes: ReadonlyArray<EstimateNode>, savedEdges: Read
   return { nodes, edges: savedEdges?.filter((e) => typeof e.source === "string" && typeof e.target === "string") }
 }
 
+/**
+ * How the runs of an app start from its saved graph: a length, a size or a shape its user is not offered moves to one
+ * they are, on the app's page and by the server alike (`offeredAppSettings`).
+ */
+function appRunsOf(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined, settings: Record<string, unknown> | null | undefined): AppRuns {
+  const { valuesOfEach, leftAlone } = offeredAppSettings({ nodes: listingGateNodes(nodes), wires: listingGateEdges(edges ?? []), settings })
+  return { nodesOf: (values) => withRunValues(nodes, valuesOfEach(values)), leftAlone }
+}
+
 /** The run estimate of the graph a run EXECUTES (overrides merged): `estimateWorkflowCredits`' core. */
 async function estimateRunGraphCredits(
   nodes: ReadonlyArray<EstimateNode>,
@@ -11781,7 +11791,8 @@ async function listingPricer(
 
 /**
  * A listing as a RANGE (decided 2026-10-14): `floor` is the listing at the
- * saved settings (`estimateWorkflowListingCredits`, as it always was); `ceiling`
+ * saved settings (`estimateWorkflowListingCredits`, as it always was; an app's
+ * as its runs start from them, `appRunsOf`); `ceiling`
  * the most a run can cost over the choices the app's user has — every exposed
  * field of `snapshotSettings`' presentation, priced per combination through the
  * same listing rules (`listing-range.ts`, bounded and documented there), with
@@ -11798,14 +11809,16 @@ export async function estimateWorkflowListingRange(
     readonly leaveOutRefusedChoices?: boolean
   },
 ): Promise<{ floor: AppListingEstimate; ceiling: AppListingEstimate; leftOut: LeftOutChoices | null }> {
-  const { nodes, edges } = asListedGraph(savedNodes, savedEdges)
+  const { nodes: saved, edges } = asListedGraph(savedNodes, savedEdges)
+  const runs = options.publishType === "app" ? appRunsOf(saved, edges, options.snapshotSettings) : undefined
+  const nodes = runs ? runs.nodesOf({}) : saved
   // A list output whose count the app's user types (object names as free text) is counted at the most
   // a run makes, in the "up to" only (decided 2026-12-25): the floor below stays at the saved settings.
   // A model typed the same way is priced under each model its unit runs, exactly or not at all
   // (`ListingTooManyChoicesError`: more combinations than a listing prices).
   const openValues = listingOpenValues(options, nodes)
   const openListKeys = listingOpenListKeys(options.snapshotSettings, nodes, edges, openValues)
-  const domains = [...listingOpenModelDomains(nodes, openListKeys), ...listingFieldDomains(options.snapshotSettings, nodes)]
+  const domains = [...listingOpenModelDomains(nodes, openListKeys), ...(runs ? await appFieldDomains(options.snapshotSettings, nodes, runs) : listingFieldDomains(options.snapshotSettings, nodes))]
   const reach: ListingReach = {
     reachedFrom: reachesIn(nodes, edges ?? []),
     inputs: [
@@ -11822,6 +11835,7 @@ export async function estimateWorkflowListingRange(
     leaveOutRefused: options.leaveOutRefusedChoices === true,
     openListKeys,
     reach,
+    runs,
     ...(choices ? { liveHidden: (graph: ReadonlyArray<EstimateNode>) => hiddenRouteChoiceGraphRefusal({ nodes: graph, edges }, choices) !== null } : {}),
   })
   return { floor, ceiling, leftOut }

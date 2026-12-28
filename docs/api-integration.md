@@ -268,7 +268,11 @@ node offers, a Suno model) is held to that list: a value outside it returns
 [Model and quick-setting fields](./embed-app-guide.md#model-and-quick-setting-fields)). A `null` in
 `inputOverrides` CLEARS that field of the node for the run, so the node's own
 default applies; a `null` flat input is dropped, so the saved value applies
-(see [Clearing a field](./embed-app-guide.md#clearing-a-field)). A `resolution`
+(see [Clearing a field](./embed-app-guide.md#clearing-a-field)). An input you
+leave out runs at its saved value too, unless that is a length, a size or an
+aspect ratio the app does not offer: it then runs at one the app does, as on the
+app's page (a few settings keep their saved value; see
+[A saved length, size or aspect ratio the app does not offer](./embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)). A `resolution`
 set on a Kling 3.0 node is the size that runs: it replaces the quality the node
 was saved with (`mode`), which the run would otherwise read first. Send `mode`
 to name the quality yourself.
@@ -471,7 +475,8 @@ its own. Each run renders them fresh. Every other node keeps
 its results, as in any app. The listed price is the price of what ships, which
 is what its runners run: with Keep off, a UGC video's script and creator are in
 it, at the length setting. The listed price is a range: the price at the saved settings
-(`estimatedCredits`, with `perMinuteCredits` / `perItemCredits`) is "from", and
+(`estimatedCredits`, with `perMinuteCredits` / `perItemCredits`; a saved length, size or
+aspect ratio an app does not offer counts as the one its runs are made at) is "from", and
 `maxEstimatedCredits` / `maxPerMinuteCredits` / `maxPerItemCredits` (a template:
 `maxEstimatedCredits` / `maxEstimatedPerMinuteCredits`) are "up to" — the most a
 run can cost over the choices its user has: every exposed field, at the

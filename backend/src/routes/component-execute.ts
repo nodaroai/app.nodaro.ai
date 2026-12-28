@@ -67,7 +67,7 @@ const bodySchema = z.object({
 })
 
 /** What a run of a component costs its caller, with the inputs that run is given counted as filled. Refuses what the run would refuse. */
-function estimateComponentRun(run: ComponentRun, edges: readonly EstimateEdge[], viewer: UseCaseViewerFlags, userId: string) {
+function estimateComponentRun(run: ComponentRun, edges: readonly EstimateEdge[], viewer: UseCaseViewerFlags, userId: string | undefined) {
   return estimateWorkflowCreditsDetailed(run.nodes, edges, { ...viewer, ...existingDraftsFor(userId), givenInputIds: run.given })
 }
 

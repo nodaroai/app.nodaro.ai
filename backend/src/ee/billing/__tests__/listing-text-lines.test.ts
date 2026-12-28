@@ -197,7 +197,7 @@ describe("what a line runs", () => {
 
 describe("no price for a line", () => {
   const nodes = [text("a fox"), list("rows"), video()]
-  it.each<readonly [name: string, nodes: SimpleNode[], wires: DrawnWire[], exposed?: readonly Exposed[]]>([
+  it.each<[name: string, nodes: SimpleNode[], wires: DrawnWire[], exposed?: readonly Exposed[]]>([
     ["of a text that fills no List", [text("a fox"), video()], wired("text.text>v.prompt")],
     ["of a List that keeps the text whole", [text("a fox"), list("rows", [], [{ ...PROMPT, splitDelimiter: NO_SPLIT_DELIMITER }]), video()], TO_VIDEO],
     ["of a List that hands its rows on together", nodes, [TO_VIDEO[0]!, { ...TO_VIDEO[1]!, data: { outputMode: "all" } }]],

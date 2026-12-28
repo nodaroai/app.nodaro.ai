@@ -24,7 +24,7 @@ import {
 import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK } from "@/components/editor/config-panels/video-configs"
 import { UGC_SCRIPT_DEFAULT_TARGET_SEC, UGC_SCRIPT_MAX_TARGET_SEC, UGC_SCRIPT_MIN_TARGET_SEC } from "@nodaro/shared/ugc"
 import { lipSyncModelSwitchPatch, lipSyncResolutionChoices, retiredLipSyncProviderName } from "@nodaro/shared/models"
-import { LIP_SYNC_DEFAULT_PROVIDER } from "@nodaro/render-rules"
+import { LIP_SYNC_DEFAULT_PROVIDER, listCardCorrection } from "@nodaro/render-rules"
 import { AspectRatioSelector } from "@/components/editor/config-panels/aspect-ratio-selector"
 import type { RouteChoiceNode } from "@/lib/route-choice-options"
 import { GlassCard } from "./output-cards/shared"
@@ -88,7 +88,8 @@ type OptionEntry = { value: string; label: string; desc?: string }
 
 // ---------------------------------------------------------------------------
 // Auto-reset hook: when current value is not in available options, reset to
-// `resetTo` when it is one of them, else to the first valid option.
+// `resetTo` when it is one of them, else to the first valid option
+// (`listCardCorrection`, the rule a run no page starts is moved by too).
 // Called unconditionally at top level of the sub-components that need it.
 // ---------------------------------------------------------------------------
 
@@ -105,12 +106,9 @@ function useAutoReset(
   const autoCorrect = useContext(AutoCorrectContext)
 
   useEffect(() => {
-    if (!enabled || !autoCorrect || options.length === 0) return
-    const str = String(value ?? "")
-    if (!options.some((o) => o.value === str)) {
-      const target = resetTo !== undefined && options.some((o) => o.value === resetTo) ? resetTo : options[0].value
-      onChangeRef.current(target)
-    }
+    if (!enabled || !autoCorrect) return
+    const target = listCardCorrection(value, options, resetTo)
+    if (target !== undefined) onChangeRef.current(target)
   }, [value, options, enabled, autoCorrect, resetTo])
 }
 

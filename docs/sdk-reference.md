@@ -7329,6 +7329,11 @@ Triggers an app run. `inputs` keys must match the app's input-schema field
 names. Returns `{ executionId, status, runId? }` — poll via
 `client.executions.get(executionId)`.
 
+An input you leave out runs at the value the app was saved with. When that is a
+length, a size or an aspect ratio the app does not offer, it runs at one the app
+does, as on the app's page (a few settings keep their saved value; see
+[A saved length, size or aspect ratio the app does not offer](./embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)).
+
 An app that takes a video link (an exposed
 [Video URL](./nodes/input/youtube-video.md) node) is run with the link as the
 input, for example `client.apps.run("clip-pack", { episode: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })`.

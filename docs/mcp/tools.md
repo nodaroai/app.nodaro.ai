@@ -3523,6 +3523,10 @@ only reads the sound (Transcribe, Suno Cover) gets just the sound. See
 Run a published app by slug. `inputs` is a FLAT object keyed by the schema
 input keys (from `get_app_inputs`). Returns an `execution_id`, and the run's
 `runId` — the id [`retry_app_run`](#retry_app_run) takes if the run fails.
+An input you leave out runs at the value the app was saved with. When that is a
+length, a size or an aspect ratio the app does not offer, it runs at one the app
+does, as on the app's page; a few settings keep their saved value
+([details](../embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)).
 `inputOverrides` (advanced) sets raw node fields such as `promptPrefix` /
 `promptSuffix` per run; a field set to `null` there is cleared for the run (the
 node runs with no value there, not the creator's saved one). It cannot set a destination on an outbound node (a
