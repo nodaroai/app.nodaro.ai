@@ -3257,13 +3257,14 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "kuaishou",
     label: "Kling 3 Omni",
     series: "Kling",
-    description: "Kling 3 Omni via Replicate — 3-15s, 720p/1080p, end frame + reference images, native audio.",
+    description: "Kling 3 Omni — 3-15s, 720p/1080p, start and end frame or up to 7 reference images, native audio.",
     useCases: ["motion", "cinematic", "reference"],
     features: ["end-frame", "reference-image"],
     durations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     aspectRatios: VIDEO_RATIOS_HVS,
+    noSeed: true,  // no Kling 3 Omni schema has a `seed` (additionalProperties: false)
     pricing: [
       { identifier: "kling-3-omni", credits: 560, note: "default 5s 720p with audio — see :Ns:res and :Ns:res:audio variants for exact" },
       { identifier: "kling-3-omni:5s:720p:audio", credits: 560, note: "5s 720p with audio (the default tier)" },
@@ -3272,6 +3273,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "kling-3-omni:5s:1080p:audio", credits: 700, note: "5s 1080p with audio" },
       { identifier: "kling-3-omni:3s:720p", credits: 260, note: "3s 720p, no audio (min)" },
       { identifier: "kling-3-omni:15s:1080p:audio", credits: 2100, note: "15s 1080p with audio (max)" },
+      { identifier: "kling-3-omni:frame-refs:5s:720p:audio", credits: 560, note: "5s 720p with audio, a start or end frame together with reference images — see :frame-refs:Ns:res and :frame-refs:Ns:res:audio variants for exact" },
+      { identifier: "kling-3-omni:frame-refs:5s:720p", credits: 420, note: "5s 720p, no audio, a start or end frame together with reference images" },
+      { identifier: "kling-3-omni:frame-refs:15s:1080p:audio", credits: 2100, note: "15s 1080p with audio, a start or end frame together with reference images (max)" },
     ],
   },
   // Kling 4.0 — two KIE endpoints, two ids (one per entry in the model list).

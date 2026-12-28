@@ -132,7 +132,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution, VideoRunReferenceInputs } from "@nodaro/shared/models"
-import { videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
+import { requestSendsFramesWithReferences, videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
@@ -152,7 +152,8 @@ import { queuedPromptText } from "../../lib/queued-prompt-text.js"
 import { directVoiceChanger } from "../../providers/elevenlabs/voice-changer.js"
 import { directElevenLabsTTS, stripAudioTags } from "../../providers/elevenlabs/direct-tts.js"
 import { directElevenLabsDialogue } from "../../providers/elevenlabs/direct-dialogue.js"
-import { planVoicedDialogue, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
+import { planVoicedDialogue, spokenLineDirective, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
+import { appendToVideoPrompt } from "../../lib/video-prompt-ceiling.js"
 import { voicedSpeechProvider } from "../../lib/voiced-dialogue-model.js"
 import { assertVoicesAllowed } from "../../lib/voice-lock.js"
 
@@ -3620,8 +3621,14 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     // Bake the line during generation (VEO speaks + lip-syncs), then revoice it.
     // If ONLY the revoice fails, keep the baked clip (it spoke, just not in the
     // exact saved voice) rather than discarding a paid-for generation.
-    const spoken = resolved.map((r) => r.text).join(" ").trim()
-    const veoPrompt = spoken ? `${(d.prompt ?? "").trim()}\n\nSpoken dialogue: "${spoken}"`.trim() : (d.prompt ?? "")
+    const spoken = spokenLineDirective({ ...d, dialogueProvider: dialogueModel }, provider)
+    const veoPrompt = spoken
+      ? appendToVideoPrompt(d.prompt, "\n\n", spoken, {
+          provider,
+          negativePrompt: d.negativePrompt,
+          framesWithReferences: requestSendsFramesWithReferences({ provider, imageUrl: d.imageUrl, endFrameUrl, referenceImageUrls: d.referenceImageUrls }),
+        })
+      : (d.prompt ?? "")
     // With its sound on, as the route priced the run (`voicedRequestAsRun`).
     const { sound, generateAudio } = asRun
     result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 55 },

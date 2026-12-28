@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, willSendFramesWithReferences, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -193,6 +193,7 @@ import {
   resolveVideoModeForInputs,
   videoProviderRequiresImage,
   videoRunDeclaresReferenceMode,
+  requestSendsFramesWithReferences,
   isSeedance2Provider,
   isSeedanceVideoEditProvider,
   videoToVideoProviderOf,
@@ -1509,23 +1510,27 @@ export interface PayloadResult {
 
 /**
  * The result of a general video lane (Generate Video, Image to Video, Text to
- * Video): its credit id is built from `creditArgs` (`videoCreditIdOf`, the
- * builder the executor re-prices with), and a reference task type the node
- * requests rides the payload — REQUESTED, never resolved here: the builder
- * cannot measure the reference clips (lib/seedance-task-type-stamp.ts resolves
- * it in the executor). Only a value the lane's model lists is requested
- * (`listedSeedanceTaskType`, judged on the model the payload is sent to, which
- * is `creditArgs.provider`); with it come the price arguments. Anything else —
+ * Video): its credit id is built from `settings` and the pictures its payload
+ * sends (`videoCreditIdOf`, the builder the executor re-prices with), and a
+ * reference task type the node requests rides the payload — REQUESTED, never
+ * resolved here: the builder cannot measure the reference clips
+ * (lib/seedance-task-type-stamp.ts resolves it in the executor). Only a value
+ * the lane's model lists is requested (`listedSeedanceTaskType`, judged on the
+ * model the payload is sent to, which is `settings.provider`); with it come the
+ * price arguments. Anything else —
  * no setting, `auto`, a value the model does not list, a model that takes none —
  * builds exactly the result the lane built before the setting existed.
  */
 function videoGenerationResult(
   jobName: "image-to-video" | "text-to-video",
-  creditArgs: VideoCreditIdArgs,
+  settings: VideoCreditIdArgs,
   payload: Record<string, unknown>,
   requestedTaskType: unknown,
 ): PayloadResult {
-  const taskType = listedSeedanceTaskType(creditArgs.provider, requestedTaskType)
+  const { provider } = settings
+  // Read off the payload itself, so the row and what is sent cannot differ.
+  const creditArgs = requestSendsFramesWithReferences({ ...payload, provider }) ? { ...settings, framesWithReferences: true } : settings
+  const taskType = listedSeedanceTaskType(provider, requestedTaskType)
   return {
     jobName,
     queueName: "video-generation",
@@ -3286,6 +3291,11 @@ function buildPayloadOf(
         videoRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
         audioRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
       })
+      const i2vFramesWithReferences = willSendFramesWithReferences(
+        provider,
+        { startFrame: i2vBaseImage, endFrame: resolvedInputs.endFrameUrl, references: i2vBaseRefs, frameDelivery: data.frameDelivery },
+        () => resolveI2vMentions(i2vRawPrompt).additionalUrls,
+      )
       const i2vComposed = composeVideoPrompt({
         rawPrompt: i2vRawPrompt,
         nodeId: node.id,
@@ -3300,7 +3310,7 @@ function buildPayloadOf(
         hasStartFrame: Boolean(i2vBaseImage),
         // The model's limit, measured on the prompt the mention step below
         // hands the worker.
-        cap: videoPromptCeilingFor(provider, data.negativePrompt),
+        cap: videoPromptCeilingFor(provider, data.negativePrompt, i2vFramesWithReferences),
         frame: (body) => appendScene3DStillScopingLines(resolveI2vMentions(body).prompt, i2vScene3D),
       })
       const i2vMention = resolveI2vMentions(i2vComposed)
@@ -3804,6 +3814,11 @@ function buildPayloadOf(
           audioRefCount: gvSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
         },
       )
+      const gvFramesWithReferences = willSendFramesWithReferences(
+        resolvedProvider,
+        { startFrame: startFrameUrl, endFrame: endFrameUrl, references: gvBaseRefs, frameDelivery: data.frameDelivery },
+        () => resolveGvMentions(rawPrompt).additionalUrls,
+      )
       const gvComposed = composeVideoPrompt({
         rawPrompt,
         motionHint,
@@ -3812,7 +3827,7 @@ function buildPayloadOf(
         ...gvDirectionLevers,
         hasStartFrame: hasStart,
         // The model's limit, measured on the prompt the mention step hands the worker.
-        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined),
+        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined, gvFramesWithReferences),
         frame: (body) => appendScene3DStillScopingLines(resolveGvMentions(body).prompt, gvScene3D),
       })
       const mentionResult = resolveGvMentions(gvComposed)

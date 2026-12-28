@@ -82,6 +82,8 @@ export interface HandedOn {
 /** The graph as the rule reads it, indexed once for every video node in it. */
 export interface StartGraph {
   readonly engine: RunEngineReading
+  /** The wires of the graph, a live Teleport pair as the wire behind it. */
+  readonly edges: readonly FanOutGraphEdge[]
   readonly nodeOf: (nodeId: string) => VideoStartGraphNode | undefined
   /** The wires into a node. A live Teleport pair is the wire behind it, so one that still leaves a Teleport leaves a frozen pair. */
   readonly wiresInto: (nodeId: string) => readonly FanOutGraphEdge[]
@@ -479,6 +481,6 @@ export function startGraphOf(
     return fedBy ? [{ source: fedBy.nodeId, sourceHandle: fedBy.sourceHandle }] : []
   }
 
-  const graph: StartGraph = { engine, nodeOf, wiresInto, behindPair, outputOf, readsFrom, typedTexts }
+  const graph: StartGraph = { engine, edges, nodeOf, wiresInto, behindPair, outputOf, readsFrom, typedTexts }
   return graph
 }

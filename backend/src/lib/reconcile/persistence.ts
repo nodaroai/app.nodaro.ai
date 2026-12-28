@@ -25,13 +25,16 @@ function refusesHeartbeatKind(writer: string, jobId: string, kind: string): bool
  * Returns a callback that persists `provider_kind` + `provider_task_id` +
  * `provider_call_started_at` on the job row when the provider client gets a
  * taskId from `createTask`. Best-effort — a failed DB write never throws, so
- * the in-progress provider call always proceeds.
+ * the in-progress provider call always proceeds. `modelKind` is the kind the
+ * run's model stands for; a runner that made its task somewhere else says
+ * where (`withTaskKind`), and that is what is saved.
  */
 export function makeOnTaskCreated(
   jobId: string,
-  kind: ProviderKind,
-): (taskId: string) => Promise<void> {
-  return async (taskId: string) => {
+  modelKind: ProviderKind,
+): (taskId: string, runnerKind?: ProviderKind) => Promise<void> {
+  return async (taskId: string, runnerKind?: ProviderKind) => {
+    const kind = runnerKind ?? modelKind
     if (refusesHeartbeatKind("makeOnTaskCreated", jobId, kind)) return
     try {
       await supabase

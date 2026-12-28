@@ -1,3 +1,4 @@
+import { isKling3OmniProvider } from "@nodaro/shared/models"
 import { houseModelStaleThresholdMs } from "../house-model-timeouts.js"
 import { topazRheaStaleThresholdMs } from "../topaz-rhea-timeouts.js"
 
@@ -340,6 +341,19 @@ export const KIE_RECOVER_KINDS: ReadonlySet<string> = new Set([
 export const REPLICATE_RECOVER_KINDS: ReadonlySet<string> = new Set([
   "replicate-prediction", "replicate-training",
 ])
+
+/**
+ * The kind a saved job is recovered under: where its task is read. It is the
+ * kind the row was saved with, except for a Kling 3 Omni run saved as
+ * `kie-standard`: every such row was written while the model ran on Replicate
+ * alone, so its task id is a Replicate prediction's. A run made since then
+ * never carries that kind (`providerKindForVideoModel`; a runner that makes its
+ * task elsewhere says so, `withTaskKind`), so the exception stays exact.
+ */
+export function recoveryKindOf(row: { provider_kind: string | null; input_data?: Record<string, unknown> | null }): string | null {
+  const madeOnReplicate = row.provider_kind === "kie-standard" && isKling3OmniProvider(row.input_data?.provider as string | undefined)
+  return madeOnReplicate ? "replicate-prediction" : row.provider_kind
+}
 
 /** Kinds recovered via reconcileElevenLabsJob. */
 export const ELEVENLABS_RECOVER_KINDS: ReadonlySet<string> = new Set([

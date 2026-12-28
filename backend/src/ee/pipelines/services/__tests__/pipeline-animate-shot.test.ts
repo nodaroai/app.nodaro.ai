@@ -227,6 +227,40 @@ describe("pipelineAnimateShot", () => {
     expect(CreditsService.reserveCredits).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ["its frame with reference images", "https://r2/kf.png", ["https://r2/mina.png"], "kling-3-omni:frame-refs:5s:720p:audio"],
+    ["its frame alone", "https://r2/kf.png", undefined, "kling-3-omni:5s:720p:audio"],
+    ["reference images alone", null, ["https://r2/mina.png"], "kling-3-omni:5s:720p:audio"],
+  ])("reserves a Kling 3 Omni shot that sends %s at the price of that run", async (_name, startFrameUrl, referenceUrls, priceId) => {
+    const supabase = makeSupabaseMock({
+      jobStates: [{ status: "completed", output_data: { videoUrl: "https://r2/anim.mp4" }, credits_actual: 22 }],
+      assetRow: { id: "asset-anim-1" },
+    })
+    await runUntilSettled(pipelineAnimateShot({
+      supabase, pipelineId: "p1", pipelineEntityId: "scene-1", userId: "u1",
+      shot: makeShot(),
+      sceneNodeData: makeSceneNodeData({ shot_input_mode: "first_frame", video_model: "kling-3-omni" }),
+      startFrameUrl, referenceUrls,
+    }))
+    expect(vi.mocked(CreditsService.reserveCredits).mock.calls.at(-1)?.[2]).toBe(priceId)
+  })
+
+  it("a shot description over the model's limit gives room to the line its character speaks", async () => {
+    const supabase = makeSupabaseMock({
+      jobStates: [{ status: "completed", output_data: { videoUrl: "https://r2/anim.mp4" }, credits_actual: 22 }],
+      assetRow: { id: "asset-anim-1" },
+    })
+    await runUntilSettled(pipelineAnimateShot({
+      supabase, pipelineId: "p1", pipelineEntityId: "scene-1", userId: "u1",
+      shot: makeShot({ visual_keyframe_prompt: "a".repeat(3072) }),
+      sceneNodeData: makeSceneNodeData({ shot_input_mode: "first_frame", video_model: "kling-3-omni" }),
+      startFrameUrl: "https://r2/kf.png", spokenDialogue: "Good morning.",
+    }))
+    const { prompt } = vi.mocked(videoQueue.add).mock.calls.at(-1)![1] as { prompt: string }
+    expect(prompt.length).toBeLessThanOrEqual(3072)
+    expect(prompt.endsWith('in the scene\'s language: "Good morning."')).toBe(true)
+  })
+
   it("dispatches text mode to text-to-video queue", async () => {
     const supabase = makeSupabaseMock({
       jobStates: [

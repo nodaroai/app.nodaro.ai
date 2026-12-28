@@ -159,15 +159,13 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
   })
 
   /**
-   * Capability is necessary but NOT sufficient — a model also has to reach a
-   * provider. kling-3-omni passes every capability check (i2v, reference-image,
-   * 3-15s durations, a ref-limit row) and still fails at the router: its only
-   * implementation is on Replicate while the i2v routing chain is KIE-only,
-   * with no worker short-circuit. It was pulled from the frontend picker for
-   * exactly that reason, and the pro node must not re-admit it through the
-   * capability door.
+   * Capability is necessary but NOT sufficient — a model also has to be offered.
+   * kling-3-omni passes every capability check (i2v, reference-image, 3-15s
+   * durations, a ref-limit row) and Generate Video's own model menu leaves it
+   * out: it runs where a node or a request names it. The pro node must not
+   * re-admit it through the capability door.
    */
-  it("excludes catalogued models that have no dispatch path", () => {
+  it("excludes catalogued models that the node's own menu leaves out", () => {
     expect(VIDEO_PROVIDERS_WITHOUT_DISPATCH.has("kling-3-omni")).toBe(true)
     // It would otherwise qualify: every capability check passes.
     const m = MODEL_CATALOG["kling-3-omni"]!
@@ -175,7 +173,7 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
     expect(m.features ?? []).toContain("reference-image")
     expect(VIDEO_REF_LIMITS_BY_PROVIDER["kling-3-omni"]).toBeDefined()
     for (const id of VIDEO_PROVIDERS_WITHOUT_DISPATCH) {
-      expect(isGvpSupportedProvider(id), `${id} has no dispatch path`).toBe(false)
+      expect(isGvpSupportedProvider(id), `${id} is not offered`).toBe(false)
     }
   })
 

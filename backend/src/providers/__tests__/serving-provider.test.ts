@@ -104,15 +104,20 @@ describe("the declarations a process without the providers answers from", () => 
 describe("defaultProviderOf, with no provider registered (the API server)", () => {
   it("names the first provider of the chain that serves the model: KIE for its own, Replicate for its own", async () => {
     expect(await defaultProviderOf("image-to-video", "minimax")).toBe(DECLARED_PROVIDER_INFO.kie)
-    expect(await defaultProviderOf("image-to-video", "kling-3-omni")).toBe(DECLARED_PROVIDER_INFO.replicate)
-    expect(await idOf("video-upscale", "topaz")).toBe("replicate")
+    expect(await defaultProviderOf("video-upscale", "topaz")).toBe(DECLARED_PROVIDER_INFO.replicate)
+    // Both declare Kling 3 Omni, and KIE comes first: it is asked of the model, not of one run's pictures.
+    expect(await idOf("image-to-video", "kling-3-omni")).toBe("kie")
     expect((await defaultProviderOf("image-to-video", "minimax"))?.name).toBe("KIE.ai")
   })
 
   it("a provider whose key is not in force serves nothing, as its registration would not exist", async () => {
     setEnvProviderKeys({ kie: "kie-key" })
-    expect(await idOf("image-to-video", "kling-3-omni")).toBeNull()
+    expect(await idOf("video-upscale", "topaz")).toBeNull()
     expect(await idOf("image-to-video", "minimax")).toBe("kie")
+    setEnvProviderKeys({ replicate: "replicate-key" })
+    expect(await idOf("image-to-video", "kling-3-omni")).toBe("replicate")
+    expect(await idOf("image-to-video", "minimax")).toBeNull()
+    setEnvProviderKeys({ kie: "kie-key" })
     await setProviderKeyOverrides({ kie: { disabled: true } })
     expect(await idOf("image-to-video", "minimax")).toBeNull()
   })

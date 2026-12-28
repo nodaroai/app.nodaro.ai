@@ -1,4 +1,4 @@
-// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/video-start-server-answers.json
+// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/video-start-server-answers.json backend/src/services/workflow-engine/__tests__/fixtures/video-frames-with-references-server-answers.json
 // @test-units-by-name names the nodes whose pictures it wires into a Generate Video node
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -9,6 +9,7 @@ import {
   bypassTeleports,
   isTeleportNodeType,
   nodeFanOut,
+  quotesFramesWithReferences,
   SERVER_READING,
   runsCounted,
   videoRunStarts,
@@ -16,7 +17,7 @@ import {
   type VideoRunStart,
   type VideoStartGraphNode,
 } from "@nodaro/render-rules"
-import { VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
+import { FRAME_REFS_PRICE_PART, VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
 import { IMAGE_PRODUCER_TYPES, withWiredSettings } from "@nodaro/shared/nodes"
 import { decodeProviderItem, planFanOut } from "@nodaro/shared/workflow"
 
@@ -35,6 +36,7 @@ import {
   type RunsOfVideo,
   type StartGraph,
 } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
+import { FRAMES_WITH_REFERENCES_CASES, OLDER_FRAMES_WITH_REFERENCES_CASES } from "../../../../../packages/render-rules/fixtures/video-frames-with-references-cases.js"
 import { ODD_VALUE_CASES } from "../../../../../packages/render-rules/fixtures/video-start-odd-values.js"
 import { CreditsService, getNodeModelIdentifier, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../../../ee/billing/credits.js"
 import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
@@ -46,7 +48,7 @@ import { extractSavedNodeOutput, fanOutIterationValue, heldOutputOf } from "../o
 import { buildPayload } from "../payload-builder.js"
 import { seededFromSavedData } from "../saved-data.js"
 import type { NodeExecutionState, SimpleEdge, SimpleNode } from "../types.js"
-import { serverVideoRunsOf, videoRunStartsOf } from "../video-run-start.js"
+import { serverRunsOf, serverVideoRunsOf, videoRunStartsOf } from "../video-run-start.js"
 
 const PICTURE = "https://cdn.example.com/a.png"
 const NONE: ReadonlySet<string> = new Set()
@@ -331,8 +333,8 @@ interface SentRequest {
   readonly creditId: string | undefined
 }
 
-/** The requests the server sends for the video: its own code plans the runs, resolves the inputs of each and builds its request. */
-function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v"): readonly SentRequest[] {
+/** The requests the server sends for the video: its own code plans the runs, resolves the inputs of each and builds its request. One it refuses is `refused`, or stops the test. */
+function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v", refused?: SentRequest): readonly SentRequest[] {
   const nodes = ofModel(graph, provider)
   const video = nodes.find((n) => n.id === VIDEO_ID)!
   const edges = bypassTeleports(nodes, graph.wires as readonly SimpleEdge[]) as SimpleEdge[]
@@ -341,10 +343,18 @@ function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v"): readonl
   const inputs = plan
     ? plan.items.map((_, k) => resolveFanOutIterationInputs(video, plan, k, edges, nodeStates, nodes))
     : [resolveNodeInputs(video, edges, nodeStates, nodes)]
-  return inputs.map((row, k): SentRequest => {
+  const send = (row: (typeof inputs)[number], k: number): SentRequest => {
     const model = decodeProviderItem(plan?.items[k] ?? "") ?? provider
     const { payload, modelIdentifier } = buildPayload({ ...video, data: { ...video.data, provider: model } }, "job", row, undefined, { nodes, edges, nodeStates }) as { payload: { imageUrl?: string; referenceImageUrls?: string[] }; modelIdentifier?: string }
     return { model, start: payload.imageUrl ? "frame" : payload.referenceImageUrls?.length ? "images" : "text", creditId: modelIdentifier }
+  }
+  return inputs.map((row, k) => {
+    try {
+      return send(row, k)
+    } catch (error) {
+      if (!refused) throw error
+      return refused
+    }
   })
 }
 
@@ -355,6 +365,13 @@ const byModel = (requests: readonly SentRequest[]): SentRequest[][] =>
 function sentRuns(graph: StartGraph, run: Run): RunsOfVideo {
   const requests = requestsOf(graph, run)
   return { start: DEAREST_FIRST.find((start) => requests.some((request) => request.start === start))!, count: byModel(requests)[0]!.length }
+}
+
+/** Holds the server's answers to the ones in this file, which the editor's test reads. */
+function expectSavedAnswers(name: string, answers: Record<string, unknown>): void {
+  const file = join(__dirname, "fixtures", name)
+  if (process.env.UPDATE_VIDEO_START_ANSWERS === "1") writeFileSync(file, `${JSON.stringify(answers, null, 2)}\n`)
+  else expect(answers, "write them again with UPDATE_VIDEO_START_ANSWERS=1").toEqual(JSON.parse(readFileSync(file, "utf8")))
 }
 
 const rerunIdsOf = ({ nodes }: StartGraph, run: Run): ReadonlySet<string> => new Set(run === "whole" ? nodes.map((n) => n.id) : [VIDEO_ID])
@@ -679,11 +696,8 @@ describe("a video is quoted for the runs the server makes of it, from what their
 
   /** The editor's test holds its own quote of these runs to the same answers (video-run-start-parity.test.ts). */
   it("answers what the editor's test expects of them", () => {
-    const FILE = join(__dirname, "fixtures/video-start-server-answers.json")
-    const answers = Object.fromEntries(RUN_KINDS.map((run) => [run, Array.from({ length: GRAPHS / 100 }, (_, line) =>
-      Array.from({ length: 100 }, (_, i) => answerOf(quotedRuns(randomStartGraph(line * 100 + i + 1), run))).join(" "))]))
-    if (process.env.UPDATE_VIDEO_START_ANSWERS === "1") return writeFileSync(FILE, `${JSON.stringify(answers, null, 2)}\n`)
-    expect(answers, "write them again with UPDATE_VIDEO_START_ANSWERS=1").toEqual(JSON.parse(readFileSync(FILE, "utf8")))
+    expectSavedAnswers("video-start-server-answers.json", Object.fromEntries(RUN_KINDS.map((run) => [run, Array.from({ length: GRAPHS / 100 }, (_, line) =>
+      Array.from({ length: 100 }, (_, i) => answerOf(quotedRuns(randomStartGraph(line * 100 + i + 1), run))).join(" "))])))
   })
 })
 
@@ -715,6 +729,60 @@ describe("the estimate of a run is the price of the requests it sends", () => {
       if (quoted !== due.length * Math.max(...due)) apart.push(`${graph.name}, ${run}: ${quoted} quoted, ${due.join(" + ")} due`)
     }
     expect(apart).toEqual([])
+  })
+})
+
+describe("a video of a model that charges a run with frames and reference images together apart is quoted for one when a run of it is", () => {
+  const PROVIDER = "kling-3-omni"
+  const REFUSED: SentRequest = { model: PROVIDER, start: "text", creditId: undefined }
+  const olderVideo = (graph: StartGraph): StartGraph => ({ ...graph, nodes: graph.nodes.map((n) => (n.id === VIDEO_ID ? { ...n, type: "image-to-video" } : n)) })
+
+  const isQuotedApart = (graph: StartGraph, run: Run): boolean =>
+    quotesFramesWithReferences(PROVIDER, graph.nodes.find((n) => n.id === VIDEO_ID)!, serverRunsOf(graph.nodes, graph.wires, rerunIdsOf(graph, run)).picturesSent)
+  /** Whether one of the runs it is charged for is reserved apart; undefined when every one is refused. */
+  function isSentApart(graph: StartGraph, run: Run): boolean | undefined {
+    const ids = requestsOf(graph, run, PROVIDER, REFUSED).flatMap(({ creditId }) => creditId ?? [])
+    return ids.length > 0 ? ids.some((id) => id.includes(`:${FRAME_REFS_PRICE_PART}:`)) : undefined
+  }
+
+  it.each(FRAMES_WITH_REFERENCES_CASES)("$name", ({ both, ...graph }) => {
+    for (const run of RUN_KINDS) expect({ quoted: isQuotedApart(graph, run), sent: isSentApart(graph, run) }, run).toEqual({ quoted: both[run], sent: both[run] })
+  })
+
+  it.each(OLDER_FRAMES_WITH_REFERENCES_CASES)("an older Image to Video node: $name", ({ both, ...graph }) => {
+    for (const run of RUN_KINDS) expect({ quoted: isQuotedApart(graph, run), sent: isSentApart(graph, run) }, run).toEqual({ quoted: both, sent: both })
+  })
+
+  /** The random graphs in which it is not quoted as one of its runs is sent, and those of them in which it is quoted for more. */
+  function quotedOtherwise(as: (graph: StartGraph) => StartGraph): { readonly less: readonly string[]; readonly more: readonly string[] } {
+    const [less, more]: [string[], string[]] = [[], []]
+    const met = new Set<boolean | undefined>()
+    for (let seed = 1; seed <= GRAPHS; seed++) for (const run of RUN_KINDS) {
+      const graph = as(randomStartGraph(seed))
+      const sent = isSentApart(graph, run)
+      met.add(sent)
+      if (sent === undefined || isQuotedApart(graph, run) === sent) continue
+      ;(sent ? less : more).push(`seed ${seed}, ${run}`)
+    }
+    expect(met.has(true) && met.has(false)).toBe(true)
+    return { less, more }
+  }
+
+  it(`over ${GRAPHS} random graphs, and for no other run`, () => {
+    expect(quotedOtherwise((graph) => graph)).toEqual({ less: [], more: [] })
+  })
+
+  /** The graphs by their seeds: the editor's test holds its own quote of these runs to the same ones (video-run-start-parity.test.ts). */
+  it("answers what the editor's test expects of them", () => {
+    const seeds = Array.from({ length: GRAPHS }, (_, i) => i + 1)
+    expectSavedAnswers("video-frames-with-references-server-answers.json", Object.fromEntries(RUN_KINDS.map((run) => [run, seeds.filter((seed) => isQuotedApart(randomStartGraph(seed), run)).join(" ")])))
+  })
+
+  it(`over ${GRAPHS} random graphs of an older Image to Video node`, () => {
+    const { less, more } = quotedOtherwise(olderVideo)
+    expect(less).toEqual([])
+    // It may run from reference images alone, and the items of a list that is not made yet are taken to be its start frames.
+    expect(more.length).toBeLessThan(GRAPHS / 100)
   })
 })
 

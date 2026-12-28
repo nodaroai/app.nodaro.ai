@@ -19,7 +19,7 @@ import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEED
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
 import type { ImageInputLimits } from "./image-input-limits.js"
-import { KLING_AVATAR_KIE_TENTHS_PER_SEC } from "./kling-cost.js"
+import { KLING_AVATAR_KIE_TENTHS_PER_SEC, kling3OmniKieCredits } from "./kling-cost.js"
 
 /** 1 KIE credit = $0.005 USD */
 export const KIE_CREDIT_USD = 0.005
@@ -133,6 +133,13 @@ export const NANO_BANANA_KIE_CREDITS: Readonly<Record<"nano-banana-2-1" | "nano-
  *  image-to-video endpoint). Exported so every reverse map of KIE ids (the
  *  admin credit audit) resolves it back to `vidu-q4`. */
 export const VIDU_Q4_REFERENCE_MODEL = "vidu-q4/reference-to-video"
+
+/** Kling 3 Omni's two KIE endpoints under ONE Nodaro id (`kling-3-omni`): the
+ *  config's own model runs a clip from its frames, the second one a clip from
+ *  reference images alone (kling3-omni.ts picks). Exported so every reverse map
+ *  of KIE ids (the admin credit audit) resolves both back to `kling-3-omni`. */
+export const KLING_3_OMNI_IMAGE_MODEL = "kling-3.0-omni/image-to-video"
+export const KLING_3_OMNI_REFERENCE_MODEL = "kling-3.0-omni/reference-to-video"
 
 /** Kling 4.0's two KIE endpoints, one Nodaro id each (`kling-4`,
  *  `kling-4-keyframes`). Exported for the request builder (kling4.ts) and every
@@ -2134,6 +2141,32 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     supportsEndFrame: false,  // no end frame: the schema has no frame field at all
     omitSeed: true,           // no seed in the schema (catalog `noSeed`)
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+  },
+
+  // Kling 3 Omni — ONE Nodaro id over two KIE endpoints, picked by the run's
+  // pictures: this image-to-video id for its frames (a start frame, or a start
+  // and an end frame), KLING_3_OMNI_REFERENCE_MODEL for reference images alone.
+  // A run with both together is not made here (`takesRun`, kie/index.ts).
+  // Dispatched through the bespoke `runKling3Omni` in video.ts (bodies built by
+  // kling3-omni.ts): both schemas are `additionalProperties: false` with an
+  // INTEGER duration, so the generic builder never runs and `extraParams` is
+  // DECLARATIVE ONLY (the `audio` cross-check in video-audio-capability.test.ts).
+  // 3-15s, 720p/1080p (4K exists there and is not offered), `audio` on or off,
+  // no seed. No content-filter parameter in either schema (no safetyLevers). The
+  // text-only and the transformation endpoints are not offered on this id.
+  // `credits`/`cost` are the default tier (5s @720p with audio) for audit
+  // logging only; the runner reports each run's cost (kling-cost.ts).
+  // See: docs.kie.ai/market/kling/v3-omni-image-to-video.md + v3-omni-reference-to-video.md
+  "kling-3-omni": {
+    model: KLING_3_OMNI_IMAGE_MODEL,
+    credits: kling3OmniKieCredits("720p", true, 5),
+    cost: kling3OmniKieCredits("720p", true, 5) * KIE_CREDIT_USD,
+    imageParam: "image_urls",
+    acceptsResolution: true,  // `resolution` 720p | 1080p (both schemas)
+    supportsEndFrame: true,
+    extraParams: { resolution: "720p", duration: 5, audio: true },
+    omitSeed: true,           // no seed in either schema (catalog `noSeed`)
+    allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   },
 
   // Kling 4.0 — two KIE endpoints, two Nodaro ids, each registered in BOTH

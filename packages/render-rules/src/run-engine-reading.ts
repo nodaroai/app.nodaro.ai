@@ -53,6 +53,12 @@ export interface RunEngineReading {
   readonly placesPastFrozenPair: boolean
   /** Whether a mask wired to an input that names no place for a picture is the start frame. Else its link is written in the prompt. */
   readonly startsFromMasks: boolean
+  /** Whether the characters, places and objects that a Scene names are sent beside what it hands on. */
+  readonly sendsSceneCast: boolean
+  /** Whether a picture of an ad or a post is the start frame on an input of reference images too. Else it is a reference image there. */
+  readonly startsFromScrapes: boolean
+  /** Whether reference images put in order by hand are, on any input of theirs, the pictures their nodes show. Else on the older `references` input alone. */
+  readonly ordersImageReferences: boolean
 }
 
 /** One node's own Run, in the browser. */
@@ -68,6 +74,9 @@ export const BROWSER_READING: RunEngineReading = {
   listsMembers: true,
   placesPastFrozenPair: true,
   startsFromMasks: true,
+  sendsSceneCast: false,
+  startsFromScrapes: false,
+  ordersImageReferences: false,
 }
 
 /** Every other run, on the server. */
@@ -83,4 +92,7 @@ export const SERVER_READING: RunEngineReading = {
   listsMembers: false,
   placesPastFrozenPair: false,
   startsFromMasks: false,
+  sendsSceneCast: true,
+  startsFromScrapes: true,
+  ordersImageReferences: true,
 }

@@ -110,6 +110,21 @@ describe("tryInlineReconcile", () => {
     expect(mocks.reconcileKieJob).not.toHaveBeenCalled()
   })
 
+  it("a re-picked Kling 3 Omni run saved as kie-standard is read as the Replicate prediction it is, never polled on KIE", async () => {
+    const input_data = { provider: "kling-3-omni", imageUrl: "https://cdn.example/start.png", duration: 5 }
+    await tryInlineReconcile({ id: "j-omni-before", provider_kind: "kie-standard", provider_task_id: "prediction-1", reconcile_attempts: 0, job_type: "image-to-video", input_data })
+    expect(mocks.reconcileReplicateJob).toHaveBeenCalledTimes(1)
+    expect(mocks.reconcileReplicateJob).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "j-omni-before", provider_kind: "replicate-prediction", provider_task_id: "prediction-1", input_data }),
+      { claimant: "worker" },
+    )
+    expect(mocks.reconcileKieJob).not.toHaveBeenCalled()
+
+    await tryInlineReconcile({ id: "j-omni", provider_kind: "kie-kling3", provider_task_id: "kie-task-1", reconcile_attempts: 0, job_type: "image-to-video", input_data })
+    expect(mocks.reconcileKieJob).toHaveBeenCalledWith(expect.objectContaining({ id: "j-omni", provider_kind: "kie-kling3" }), { claimant: "worker", pollAttempts: MAX_POLL_ATTEMPTS })
+    expect(mocks.reconcileReplicateJob).toHaveBeenCalledTimes(1)
+  })
+
   it("dispatches elevenlabs-async to reconcileElevenLabsJob (with input_data: null)", async () => {
     await tryInlineReconcile({
       id: "j-11",

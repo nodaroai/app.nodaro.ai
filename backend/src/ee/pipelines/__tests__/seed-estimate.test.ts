@@ -36,6 +36,7 @@ const MOCK_CREDIT_COSTS: Record<string, number> = {
   "kling-turbo:10s": 21, // same model, snapped to the 10s tier
   "elevenlabs-turbo": 2, // fixed TTS identifier (no config override exists)
   "suno-v6": 3, // pipeline-level Suno identifier runMusicTimeline reserves (DEFAULT_SUNO_MODEL)
+  "kling-3-omni:frame-refs:5s:720p:audio": 61, // a shot sent as a frame with reference images
 }
 
 beforeEach(() => {
@@ -260,5 +261,9 @@ describe("estimateSceneAnimationCredits", () => {
 
     expect(credits).toBe(11)
     expect(getModelCreditCostFromDB).toHaveBeenCalledWith("kling-turbo:5s")
+  })
+
+  it("prices a Kling 3 Omni shot for a frame with reference images beside it, as most of its shots are sent", async () => {
+    expect(await estimateSceneAnimationCredits({ duration_seconds: 10, shot_count_hint: 2 }, "kling-3-omni")).toBe(2 * 61)
   })
 })

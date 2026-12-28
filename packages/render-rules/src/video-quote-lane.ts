@@ -24,9 +24,11 @@ import {
   kling3RenderMode,
   type Kling3Mode,
   normalizeWan27VideoResolution,
+  pricesFramesWithReferencesApart,
   resolveVideoModeForInputs,
   resolveVideoProviderForMode,
   seedanceV1RenderResolution,
+  sendsFramesWithReferences,
   snapToNearestDuration,
   supportsAutoVideoDuration,
   videoDefaultDurationSec,
@@ -34,7 +36,7 @@ import {
   wanRun,
 } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
-import type { VideoRunStart } from "./video-run-start"
+import type { GraphRuns, VideoRunStart } from "./video-run-start"
 
 export type VideoQuoteLane = "image-to-video" | "text-to-video"
 
@@ -47,6 +49,27 @@ export type VideoQuoteLane = "image-to-video" | "text-to-video"
  */
 export function generateVideoQuoteLane(provider: string | undefined, start: VideoRunStart | undefined): VideoQuoteLane {
   return resolveVideoModeForInputs(provider, { hasStartFrame: start === "frame", hasImageRefs: start === "images" })
+}
+
+/**
+ * Whether a video node is quoted at the price of a run that sends its frames
+ * together with reference images, on a model that has one for it
+ * (`sendsFramesWithReferences`): one price stands for all the runs of a node, so
+ * when any of them may. Wires that are not known are quoted at the dearer price
+ * of the two.
+ */
+export function quotesFramesWithReferences(
+  provider: string | undefined,
+  { id, type, data }: { readonly id?: string; readonly type?: string | null; readonly data?: unknown },
+  picturesSent: GraphRuns["picturesSent"],
+): boolean {
+  if (!pricesFramesWithReferencesApart(provider)) return false
+  const sent = picturesSent(id)
+  if (!sent) return true
+  // A Generate Video on such a model starts from a frame, or its run is refused: one that is charged has a frame, wherever it comes from.
+  const frames = type === "generate-video" ? Math.max(sent.frames, 1) : sent.frames
+  const { frameDelivery } = (data ?? {}) as { readonly frameDelivery?: unknown }
+  return sendsFramesWithReferences(provider, { ...sent, frames, frameDelivery })
 }
 
 /**

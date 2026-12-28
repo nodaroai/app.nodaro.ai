@@ -5,7 +5,7 @@ import {
   applyVideoNegativePrompt,
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
-import { effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
+import { appendToVideoPrompt, effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
 
 /**
  * The helper exists to keep the direction-fold truncation warning honest. Its
@@ -73,5 +73,30 @@ describe("effectiveVideoPromptCeiling", () => {
 
   it("never returns a negative ceiling for an absurdly long negative", () => {
     expect(effectiveVideoPromptCeiling(NON_NATIVE, "x".repeat(100_000))).toBe(0)
+  })
+})
+
+describe("appendToVideoPrompt — a text the run cannot do without is never what the limit cuts", () => {
+  const LINE = 'Spoken dialogue: "good morning"'
+  /** What the provider runner makes of it. */
+  const sent = (prompt: string, provider: string, negative?: string) => applyVideoNegativePrompt(prompt, negative, provider).prompt!
+
+  it("joins a prompt that fits as it is", () => {
+    expect(appendToVideoPrompt("  she waves ", "\n\n", LINE, { provider: "minimax" })).toBe(`she waves\n\n${LINE}`)
+    expect(appendToVideoPrompt(undefined, "\n\n", LINE, { provider: "minimax" })).toBe(LINE)
+  })
+
+  it.each([["minimax", undefined], ["minimax", "blurry"], ["kling-3-omni", undefined], ["kling-3-omni", "blurry"], ["kling", "blurry"]])("%s, negative %s: the prompt before it gives the room", (provider, negativePrompt) => {
+    const max = getMaxVideoPromptChars(provider)
+    const out = sent(appendToVideoPrompt("a".repeat(max), "\n\n", LINE, { provider, negativePrompt }), provider, negativePrompt)
+    expect(out).toContain(`a\n\n${LINE}`)
+    expect(out.length).toBeLessThanOrEqual(max)
+    expect(out.length).toBeGreaterThan(max - 5)
+  })
+
+  it("leaves a run made apart whole, and a text with no room of its own to the limit", () => {
+    const long = "a".repeat(9000)
+    expect(appendToVideoPrompt(long, "\n", LINE, { provider: "kling-3-omni", framesWithReferences: true })).toBe(`${long}\n${LINE}`)
+    expect(appendToVideoPrompt("a cat", "\n", long, { provider: "minimax" })).toBe(`a cat\n${long}`)
   })
 })

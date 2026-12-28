@@ -11,7 +11,7 @@ import type { BillingContext } from "../../lib/billing-context.js"
 import { attemptAutoRecharge, autoRechargeTargetFor } from "../billing/auto-recharge.js"
 import { CHAT_STAGES, CHAT_TURN_CAPS, TIER_MAX_PIPELINE_COST_CREDITS, ShowrunnerPlanSchema, type PipelineFormat, type PipelineMode, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
 import { buildVideoCreditModelIdentifier, creditsToUsd, usdToCredits, sunoCreditType } from "@nodaro/shared/credits"
-import { DEFAULT_SUNO_MODEL } from "@nodaro/shared/models"
+import { DEFAULT_SUNO_MODEL, pricesFramesWithReferencesApart } from "@nodaro/shared/models"
 // ee-to-ee static import — allowed (only core/backend/src/lib/** is barred from
 // statically importing ee/**). Direct precedent: scene-helper-credits.ts
 // (same directory) statically imports this same module for the same reason —
@@ -474,6 +474,11 @@ export async function estimateSceneAnimationCredits(
     perShotSeconds,
     /* sound */ undefined,
     "image-to-video",
+    /* mode/videoSize */ undefined,
+    /* resolution */ undefined,
+    /* hasVideoRef */ false,
+    // A shot starts from its frame, with the pictures of its cast and its place beside it.
+    /* framesWithReferences */ pricesFramesWithReferencesApart(videoModel),
   )
   const pricing = await getModelCreditCostFromDB(identifier)
   return pricing.creditCost * scene.shot_count_hint

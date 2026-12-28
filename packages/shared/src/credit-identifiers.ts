@@ -81,6 +81,7 @@ import {
   type SunoMashupVocals,
 } from "./model-constants.js"
 import { wanRun } from "./wan-run.js"
+import { FRAME_REFS_PRICE_PART, pricesFramesWithReferencesApart } from "./frames-with-references.js"
 import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
@@ -555,6 +556,7 @@ const T2V_CREDIT_OVERRIDES: Record<string, string> = {
  * @param mode - Quality variant that affects pricing
  * @param resolution - Output resolution (used by Seedance 2 for 480p/720p pricing)
  * @param hasVideoRef - Whether a reference video is connected (Seedance 2 uses a lower per-second rate when true)
+ * @param framesWithReferences - Whether the run sends its frames together with reference images (`sendsFramesWithReferences`): Kling 3 Omni prices such a run on rows of its own
  */
 /**
  * LTX 2.3 (Lightricks via Replicate) credit tiers: priced by
@@ -652,6 +654,7 @@ export function buildVideoCreditModelIdentifier(
   mode?: string,
   resolution?: string,
   hasVideoRef?: boolean,
+  framesWithReferences?: boolean,
 ): string {
   const audio: VideoAudioRequest = typeof sound === "object" && sound !== null ? sound : { sound }
   // A retired model (RETIRED_VIDEO_PROVIDERS) is priced as the model it runs as.
@@ -767,7 +770,12 @@ export function buildVideoCreditModelIdentifier(
 
   // Find the matching duration tier
   const tier = tiers.find(t => durationSec <= t.maxSeconds) ?? tiers[tiers.length - 1]
-  let identifier = `${effectiveProvider}:${tier.suffix}`
+  // A run that sends frames and reference images together is priced on rows of
+  // its own where the model renders it apart (Kling 3 Omni).
+  const head = framesWithReferences === true && pricesFramesWithReferencesApart(effectiveProvider)
+    ? `${effectiveProvider}:${FRAME_REFS_PRICE_PART}`
+    : effectiveProvider
+  let identifier = `${head}:${tier.suffix}`
 
   // Append mode suffix for providers with quality-tiered pricing
   // "high" comes from I2V videoSize field, "pro" comes from T2V mode field
@@ -924,6 +932,8 @@ export function videoGenerationCreditId(input: {
   resolution?: string
   draft?: boolean
   hasVideoRef?: boolean
+  /** Whether the run sends its frames together with reference images (`sendsFramesWithReferences`), read off what is wired into the node. */
+  framesWithReferences?: boolean
   /** The node's frame rate, unvalidated: read only for a model whose long clips
    *  render only at some frame rates (catalog `longClipLimit`, LTX 2.5 Fast). */
   fps?: unknown
@@ -955,6 +965,7 @@ export function videoGenerationCreditId(input: {
     args.mode,
     resolution,
     args.hasVideoRef === true,
+    args.framesWithReferences === true,
   )
 }
 

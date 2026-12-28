@@ -30,6 +30,7 @@ export {
   LLM_STRUCTURED_SYSTEM_MAX,
   MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER,
   getMaxVideoPromptChars,
+  FRAMES_WITH_REFERENCES_APART_PROVIDERS,
   NEGATIVE_PROMPT_MAX,
   MAX_NEGATIVE_PROMPT_CHARS_BY_PROVIDER,
   getMaxNegativePromptChars,
@@ -44,6 +45,7 @@ export {
   SUNO_HARD_CEILING,
   NATIVE_NEGATIVE_PROMPT_MODELS,
   NATIVE_NEGATIVE_VIDEO_PROVIDERS,
+  takesNativeVideoNegative,
   applyVideoNegativePrompt,
   videoNegativeSuffix,
   MODELS_WITH_REFERENCE_IMAGE_SUPPORT,
@@ -722,3 +724,12 @@ export { portraitVideoLipSyncModels } from "../driving-audio-lip-sync.js"
 
 export { SUNO_MIDI_MODELS, SUNO_MIDI_MAX_BYTES, validSunoMidi, sunoMidiIssue, sunoMidiProblem } from "../suno-midi.js"
 export { wanRun, type WanRun, type WanRunLane } from "../wan-run.js"
+// --- A video run that sends its frames together with reference images (Kling 3 Omni prices it apart) ---
+export {
+  FRAME_REFS_PRICE_PART,
+  pricesFramesWithReferencesApart,
+  sendsFramesWithReferences,
+  requestSendsFramesWithReferences,
+  type VideoRunPictureCounts,
+  type VideoPictureRequest,
+} from "../frames-with-references.js"

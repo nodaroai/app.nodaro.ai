@@ -43,6 +43,7 @@
  * are counted as every other node's are, and never as fewer than the graph says.
  */
 import { outputPipSourceType } from "@nodaro/shared/entities"
+import type { VideoRunPictureCounts } from "@nodaro/shared/models"
 import { IMAGE_PRODUCER_TYPES, isListOutputHandle } from "@nodaro/shared/nodes"
 import { declaredOutputMediaType, listColumnMediaType } from "@nodaro/shared/video"
 import {
@@ -59,6 +60,7 @@ import { isMeasured, listsRunning, listWiresOf, nodeRunsBy, runListsOf, type Lis
 import { isPictureSet } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
 import type { RunEngineReading } from "./run-engine-reading"
+import { mostPicturesWired } from "./video-pictures-wired"
 import { joinsReferences, startGraphOf, type OutputPip, type StartGraph, type VideoStartGraphNode, type VideoStartReaders } from "./video-start-outputs"
 import { hasText, itemOf, MADE_WORDS, modeOf, picked, picksOne, readable, rowCount, runsOfLists, valueAt, valueCount, withoutBlanks, type ListRuns, type Rows, type RowsOnInput } from "./video-start-rows"
 
@@ -90,6 +92,8 @@ export interface VideoRuns extends NodeRuns {
 export interface GraphRuns {
   /** The runs of a Generate Video node. */
   readonly videoRuns: (nodeId: string | undefined) => VideoRuns | undefined
+  /** The most pictures that a run of a video node sends (`mostPicturesWired`). */
+  readonly picturesSent: (nodeId: string | undefined) => VideoRunPictureCounts | undefined
   /** How often its lists run a node of any type (`runsCounted`). */
   readonly nodeRuns: (nodeId: string | undefined) => NodeRuns | undefined
 }
@@ -106,17 +110,34 @@ export function graphRunsOf(
   rerunIds: ReadonlySet<string>,
   readers: VideoStartReaders,
 ): GraphRuns {
-  if (!drawnEdges) return { videoRuns: () => undefined, nodeRuns: () => undefined }
+  if (!drawnEdges) return { videoRuns: () => undefined, picturesSent: () => undefined, nodeRuns: () => undefined }
   let built: StartGraph | undefined
   const graphOf = () => (built ??= startGraphOf(nodes, drawnEdges, rerunIds, readers))
+  /** The wires into a video, the lists on them, and the runs that these, or the models it names, make of it. */
+  const readVideo = (nodeId: string) => {
+    const graph = graphOf()
+    const wires = wiresOf(graph, nodeId)
+    const lists = runListsOf(graph, nodeId, wires)
+    const runs = runsOfLists(withEveryRow(lists, wires, graph), "generate-video") ?? runsOfModels(graph.nodeOf(nodeId)?.data)
+    return { graph, wires, lists, runs }
+  }
   return {
     videoRuns: (nodeId) => {
       if (nodeId === undefined) return undefined
-      const graph = graphOf()
-      const wires = wiresOf(graph, nodeId)
-      const lists = runListsOf(graph, nodeId, wires)
-      const runs = runsOfLists(withEveryRow(lists, wires, graph), "generate-video") ?? runsOfModels(graph.nodeOf(nodeId)?.data)
+      const { graph, wires, lists, runs } = readVideo(nodeId)
       return { start: dearestStart(wires, runs, graph), ...nodeRunsBy(lists, { type: "generate-video" }) }
+    },
+    picturesSent: (nodeId) => {
+      const video = nodeId === undefined ? undefined : graphOf().nodeOf(nodeId)
+      if (!video) return undefined
+      const { graph, wires, runs } = readVideo(video.id)
+      const placeIn = placesOf(graph, video.id)
+      const bring = wires.map((wire) => {
+        // An older video's `in` is its prompt.
+        const named = wire.edge.targetHandle === "in" ? { ...wire, edge: { ...wire.edge, targetHandle: "prompt" } } : wire
+        return { ...named, place: placeIn(named), values: valuesOf(wire, runs !== undefined, graph) }
+      })
+      return mostPicturesWired(video, bring, runs, { nodes, edges: graph.edges, rerunIds, engine: graph.engine })
     },
     nodeRuns: (nodeId) => {
       const node = nodeId === undefined ? undefined : graphOf().nodeOf(nodeId)
@@ -186,14 +207,19 @@ export function videoWireSources(
 }
 
 function wiresOf(graph: StartGraph, videoId: string): readonly VideoWire[] {
+  const placeIn = placesOf(graph, videoId)
+  return listWiresOf(graph, videoId).map((wire) => ({ ...wire, place: placeIn(wire) }))
+}
+
+/** Where the picture on a wire into a video goes. */
+function placesOf(graph: StartGraph, videoId: string): (wire: ListWire) => VideoRunStart {
   const leavesOut = promptWiresLeftOut({ type: "generate-video", data: graph.nodeOf(videoId)?.data })
-  return listWiresOf(graph, videoId).map((wire) => {
-    const { edge, source, pip } = wire
+  return ({ edge, source, pip }) => {
     const throughPair = source.id !== edge.source
     // Neither engine finds a Sub-workflow's port past a frozen pair.
     const routedPip = throughPair && (!graph.engine.placesPastFrozenPair || source.type === "sub-workflow") ? edge.sourceHandle : pip
-    return { ...wire, place: leavesOut(edge.targetHandle, source) ? "text" : placeOf(edge.targetHandle, source, pip, graph.engine, routedPip) }
-  })
+    return leavesOut(edge.targetHandle, source) ? "text" : placeOf(edge.targetHandle, source, pip, graph.engine, routedPip)
+  }
 }
 
 /**

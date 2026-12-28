@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
-import { canonicalVideoProvider, isSeedance2Provider } from "@nodaro/shared/models"
+import { canonicalVideoProvider, isSeedance2Provider, requestSendsFramesWithReferences } from "@nodaro/shared/models"
 import type { SceneNodeData, ShotSpec } from "@nodaro/shared/pipeline"
+import { appendToVideoPrompt } from "../../../lib/video-prompt-ceiling.js"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 import { pipelineExtendVideo } from "./pipeline-extend-video.js"
 import { replicateInterpolateFrames } from "../../../providers/replicate/video.js"
@@ -138,7 +139,12 @@ export async function pipelineAnimateShot(
   // standard i2v/t2v dispatch below uses `speechPrompt` + enables audio; the
   // Method 3/8/10 special paths keep the plain `prompt`.
   const speechPrompt = spokenDialogue
-    ? `${prompt}\n\nThe on-screen character speaks this line aloud, lip-synced and clearly audible, in the scene's language: "${spokenDialogue.trim()}"`
+    ? appendToVideoPrompt(
+        prompt,
+        "\n\n",
+        `The on-screen character speaks this line aloud, lip-synced and clearly audible, in the scene's language: "${spokenDialogue.trim()}"`,
+        { provider: videoModel, framesWithReferences: requestSendsFramesWithReferences({ provider: videoModel, imageUrl: startFrameUrl, referenceImageUrls: referenceUrls }) },
+      )
     : prompt
 
   // first_last_frame is still deferred (Method 2 paired-keyframes).
@@ -312,6 +318,7 @@ export async function pipelineAnimateShot(
   }
 
   const hasVideoRef = false // 1C.1 doesn't wire reference videos (Method 3 = 1C.3).
+  const refsForPayload = referenceUrls.length > 0 ? [...referenceUrls] : undefined
   // Baked-dialogue shots reserve the `:audio` composite on AUDIO_ADDON models
   // (Kling) — the same canonical `sound` intent the payload carries below, so
   // the surcharge and the generation can never diverge. Non-dialogue shots
@@ -325,9 +332,10 @@ export async function pipelineAnimateShot(
     /* mode/videoSize */ undefined,
     /* resolution */ undefined,
     hasVideoRef,
+    /* framesWithReferences */ dispatchKind === "image-to-video"
+      && requestSendsFramesWithReferences({ provider: videoModel, imageUrl: startFrameUrl, referenceImageUrls: refsForPayload }),
   )
 
-  const refsForPayload = referenceUrls.length > 0 ? [...referenceUrls] : undefined
   // #63 audio-driven — character-voiced TTS forwarded to Seedance-2's
   // reference_audio_urls so it lip-syncs the dialogue in-model. Conditional
   // spread keeps every non-audio_driven payload byte-identical.

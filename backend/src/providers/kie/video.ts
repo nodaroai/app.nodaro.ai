@@ -23,7 +23,7 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, geminiOmniRenderResolution, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER, videoReferenceRunDurationSec } from "@nodaro/shared/models"
+import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, geminiOmniRenderResolution, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling3OmniProvider, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER, videoReferenceRunDurationSec } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, infinitalkResolution, motionTransferResolution, speechToVideoRun, wanVideoEditAskedSeconds, type SpeechToVideoResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterVoiceCap } from "@nodaro/shared/video"
@@ -46,6 +46,8 @@ import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seeda
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
 import { resolveOmniCharacterIds, forgetOmniCharacters, isInvalidOmniCharacterError, isInvalidOmniAudioError } from "./omni-character.js"
 import { kling3Generate } from "./kling3-client.js"
+import { KLING_3_OMNI_MAX_REFERENCE_IMAGES, buildKling3OmniRequest, kling3OmniPictureProblem } from "./kling3-omni.js"
+import { kling3OmniRender } from "../kling3-omni-render.js"
 import { buildKling4Request } from "./kling4.js"
 import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV7Request } from "./pixverse-v7.js"
@@ -58,6 +60,7 @@ import { buildMuseVideo2Request, museVideo2CostUsd, museVideo2DurationSec, museV
 import { probeMuseVideo2FrameAspect } from "./muse-video-2-frame-aspect.js"
 import { probeMuseVideo2PreviousVideoAspect } from "./muse-video-2-previous-video-aspect.js"
 import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
+import { kling3OmniKieCredits } from "./kling-cost.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
 import { runLumaModifyTask } from "./luma-client.js"
@@ -699,11 +702,11 @@ const JPEG_PNG_WEBP = new Set(["jpeg", "png", "webp"])
 // Motion-transfer always goes through this check; I2V only for kling-3.0 and wan-i2v.
 // Kling 4.0 Flash takes the same treatment as Kling 4.0: its schemas state no
 // image format, so it is held to its family's rule rather than probed.
-const JPEG_PNG_ONLY_PROVIDERS = new Set(["kling-3.0", "kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
+const JPEG_PNG_ONLY_PROVIDERS = new Set(["kling-3.0", "kling-3-omni", "kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
 
 // Of those, the ones that get a WebP as a PNG rather than a JPEG: a WebP is
 // already lossy, so a PNG adds no further loss and keeps its transparency.
-const WEBP_AS_PNG_PROVIDERS = new Set(["kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
+const WEBP_AS_PNG_PROVIDERS = new Set(["kling-3-omni", "kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
 
 // Max image file size (10 MB per KIE docs, applies to all models)
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -2041,6 +2044,69 @@ async function runKling45(
 }
 
 /**
+ * Kling 3 Omni (`kling-3-omni`), reached from imageToVideo only. The body is
+ * built by the pure `buildKling3OmniRequest` (kling3-omni.ts), which picks the
+ * endpoint by the run's pictures; what no endpoint takes is refused before any
+ * picture is fetched. The length, size and sound are the render its credit
+ * identifier names (`kling3OmniRender`). The pictures come RAW and are prepared
+ * here, once, under the model's own limits (each side at least 300 px, ratio
+ * 0.4-2.5, JPEG or PNG): a frame outside the ratio is refused, a reference
+ * image is padded to it.
+ */
+async function runKling3Omni(
+  prompt: string | undefined,
+  duration: number | undefined,
+  aspectRatio: string | undefined,
+  startFrameUrl: string | undefined,
+  endFrameUrl: string | undefined,
+  options: ProviderOptions | undefined,
+  reconcileOpts: ReconcileOpts | undefined,
+): Promise<ProviderResult> {
+  const modelKey = "kling-3-omni"
+  const references = options?.referenceImageUrls ?? []
+  const problem = kling3OmniPictureProblem({ startFrameUrl, endFrameUrl, referenceImageUrls: references })
+  if (problem) throw createSanitizedError(`Kling 3 Omni: ${problem}`, "Video generation")
+
+  const constraints: ImageConstraints = {
+    context: "Video generation",
+    maxDimension: 2048,
+    minDimension: 300,
+    minAspectRatio: 0.4,
+    maxAspectRatio: 2.5,
+  }
+  const frame = (url: string | undefined, inputLabel: string): Promise<string> | undefined =>
+    url ? ensureImageForProvider(url, modelKey, { ...constraints, inputLabel }) : undefined
+  const [start, end, ...referenceImageUrls] = await Promise.all([
+    frame(startFrameUrl, "start frame"),
+    frame(endFrameUrl, "end frame"),
+    ...references.slice(0, KLING_3_OMNI_MAX_REFERENCE_IMAGES).map((url, i) =>
+      ensureImageForProvider(url, modelKey, { ...constraints, padReference: true, inputLabel: `reference image #${i + 1}` })),
+  ])
+
+  const render = kling3OmniRender({ ...options, duration })
+  const { model, input } = buildKling3OmniRequest({
+    // The endpoints require a prompt.
+    prompt: prompt?.trim() ? prompt : "smooth cinematic motion",
+    startFrameUrl: start,
+    endFrameUrl: end,
+    referenceImageUrls: referenceImageUrls as string[],
+    aspectRatio,
+    render,
+  })
+  const listedUsd = kieCreditsUsd(kling3OmniKieCredits(render.resolution, render.sound, render.seconds))
+
+  console.log(`[KIE.ai] Kling 3 Omni (${model}) input:`, JSON.stringify(input, null, 2))
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
+    model, input, KIE_VIDEO_SEND, kieVideoPollAttempts(modelKey, input), options?.onProgress,
+    { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
+  )
+  const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
+  if (!videoUrl) throw createSanitizedError("Kling 3 Omni task succeeded but no URL found", "Video generation")
+  console.log(`[KIE.ai] Kling 3 Omni completed: ${videoUrl}`)
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, listedUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+}
+
+/**
  * Kling 4.0 — every id (`kling-4` reference-to-video, `kling-4-keyframes`
  * keyframe-to-video, `kling-4-flash` over Flash's two endpoints). The body is
  * built by the pure `buildKling4Request` (kling4.ts), which maps the
@@ -2960,6 +3026,13 @@ export class KieVideoProvider
         reconcileOpts,
         `Grok Imagine Video 1.5 (${provider})`,
       )
+    }
+
+    // Kling 3 Omni — bespoke builder (kling3-omni.ts), handed the RAW frames: the
+    // runner refuses pictures no endpoint takes together before fetching any of
+    // them, then prepares each one under the model's own limits.
+    if (isKling3OmniProvider(provider)) {
+      return runKling3Omni(effectivePrompt, duration, options?.aspectRatio, imageUrl, endFrameUrl, options, reconcileOpts)
     }
 
     // Normalize input frames before handing them to KIE — see ensureImageForProvider.

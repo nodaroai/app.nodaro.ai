@@ -347,7 +347,7 @@ const KLING_4_EXTEND_PROMPT_OVERHEAD = 131
  * Per-provider maximum VIDEO prompt length (chars), VERIFIED against each model's
  * official docs.kie.ai schema (2026-06). Absent → {@link VIDEO_PROMPT_MAX} (8000)
  * default (used for models whose schema states NO limit: veo3 family, kling-3.0,
- * kling-3-omni, runway-aleph). Read via {@link getMaxVideoPromptChars}.
+ * runway-aleph). Read via {@link getMaxVideoPromptChars}.
  *
  * Most video models cap WELL BELOW the old flat 8000 (kling 2.6 = 1000!), so the
  * 8000 route value was over-sending to nearly every provider. A few accept much
@@ -360,6 +360,8 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "kling": 1000,
   "kling-turbo": 2500,
   "kling-master": 5000,
+  // Kling 3 Omni — 1-3072 chars (docs.kie.ai/market/kling/v3-omni-image-to-video).
+  "kling-3-omni": 3072,
   // higher than the 8000 default
   "seedance-2": 20000,
   "seedance-2-fast": 20000,
@@ -465,13 +467,30 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   //   limit (2500) inside the route itself — its provider values are the shared
   // `kling` (→1000 here, safely tighter) / `kling-3.0` ids, not a "motion-*" id.
   // UNVERIFIED (schema states no limit) → 8000 default: veo3_lite
-  //   kling-3.0, kling-3-omni, runway-aleph.
+  //   kling-3.0, runway-aleph.
+}
+
+/**
+ * Models whose runs that send frames TOGETHER with reference images are renders
+ * apart from their others (`sendsFramesWithReferences`), and take their prompt
+ * otherwise: up to {@link VIDEO_PROMPT_MAX} characters, and a negative prompt in
+ * a field of its own.
+ */
+export const FRAMES_WITH_REFERENCES_APART_PROVIDERS: ReadonlySet<string> = new Set(["kling-3-omni"])
+
+/** Whether a run of `provider` is one of those: `framesWithReferences` says that it sends both. */
+function isApartRun(provider: string | undefined, framesWithReferences: boolean): boolean {
+  return framesWithReferences && provider !== undefined && FRAMES_WITH_REFERENCES_APART_PROVIDERS.has(provider)
 }
 
 /** Max video-prompt length (chars) for a provider: verified override, else
  *  {@link VIDEO_PROMPT_MAX}. Shared by the video routes/payload truncation and
- *  the editor over-limit warning. */
-export function getMaxVideoPromptChars(provider: string | undefined): number {
+ *  the editor over-limit warning. `framesWithReferences`: the run sends its
+ *  frames together with reference images (`requestSendsFramesWithReferences`),
+ *  which moves the limit of a model in
+ *  {@link FRAMES_WITH_REFERENCES_APART_PROVIDERS} only. */
+export function getMaxVideoPromptChars(provider: string | undefined, framesWithReferences = false): number {
+  if (isApartRun(provider, framesWithReferences)) return VIDEO_PROMPT_MAX
   return (provider && MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER[provider]) || VIDEO_PROMPT_MAX
 }
 
@@ -580,13 +599,14 @@ export const NATIVE_NEGATIVE_PROMPT_MODELS = new Set([
  * NOT included (KIE will silently drop the param):
  *   minimax / hailuo-* family, veo3.* family, sora2 / sora2-pro,
  *   bytedance-* family, grok / grok-i2v, seedance-* family,
- *   happyhorse-*, ltx-* family, runway-kie, wan-animate-move/replace
+ *   happyhorse-*, ltx-* family, runway-kie, kling-3-omni (its schemas have no
+ *   negative prompt and take no unknown field), wan-animate-move/replace
  *   (Wan Animate is a separate model from regular Wan and doesn't take
  *    negative_prompt — verified against KIE docs 2026-05-28).
  */
 export const NATIVE_NEGATIVE_VIDEO_PROVIDERS = new Set<string>([
   // Kling family
-  "kling", "kling-turbo", "kling-master", "kling-3.0", "kling-3-omni",
+  "kling", "kling-turbo", "kling-master", "kling-3.0",
   // Wan family (regular Wan, NOT wan-animate)
   "wan", "wan-flash", "wan-videoedit",
   "wan-i2v", "wan-turbo",
@@ -594,6 +614,11 @@ export const NATIVE_NEGATIVE_VIDEO_PROVIDERS = new Set<string>([
   // Wan speech-to-video
   "wan-s2v",
 ])
+
+/** Whether a run of `provider` sends its negative prompt in a field of its own ({@link NATIVE_NEGATIVE_VIDEO_PROVIDERS}); `framesWithReferences` as in {@link getMaxVideoPromptChars}. */
+export function takesNativeVideoNegative(provider: string, framesWithReferences = false): boolean {
+  return NATIVE_NEGATIVE_VIDEO_PROVIDERS.has(provider) || isApartRun(provider, framesWithReferences)
+}
 
 /**
  * The `[style]` section header, verbatim. A composed prompt that ends with that
@@ -638,7 +663,8 @@ export function videoNegativeSuffix(negativePrompt: string, base?: string): stri
  * The line is separated by {@link videoNegativeSuffix}, which closes an open
  * `[style]` section with a blank line rather than reading as a look clause.
  *
- * Empty / missing negative is a no-op.
+ * Empty / missing negative is a no-op. `framesWithReferences`: as in
+ * {@link getMaxVideoPromptChars}.
  *
  * Naming mirrors the established image-side pattern. Keep the wording
  * identical to `prompt-builder.ts` ("Avoid: ...") so users moving between
@@ -648,13 +674,14 @@ export function applyVideoNegativePrompt(
   prompt: string | undefined,
   negativePrompt: string | undefined,
   provider: string,
+  framesWithReferences = false,
 ): { prompt: string | undefined; nativeNegativePrompt: string | undefined } {
   // This is the universal "finalize the video prompt for the provider" chokepoint
   // (every KIE video method, the extend route, the orchestrator, and the editor
   // preview route through it). So it ALSO clamps to the model's verified caps —
   // a graceful safety net (the editor warns the user first; warn-don't-block).
   // Under-cap prompts (the common case) pass through byte-identical.
-  const promptMax = getMaxVideoPromptChars(provider)
+  const promptMax = getMaxVideoPromptChars(provider, framesWithReferences)
   const clamp = (p: string | undefined): string | undefined =>
     p != null && p.length > promptMax ? p.slice(0, promptMax) : p
 
@@ -663,7 +690,7 @@ export function applyVideoNegativePrompt(
   // A model that takes no negative prompt, folded or not (catalog
   // `noNegativePrompt`, LTX 2.5): the negative is dropped, never sent.
   if (MODEL_CATALOG[provider]?.noNegativePrompt === true) return { prompt: clamp(prompt), nativeNegativePrompt: undefined }
-  if (NATIVE_NEGATIVE_VIDEO_PROVIDERS.has(provider)) {
+  if (takesNativeVideoNegative(provider, framesWithReferences)) {
     // Native negative rides its own param → clamp each independently.
     return { prompt: clamp(prompt), nativeNegativePrompt: neg.slice(0, getMaxNegativePromptChars(provider)) }
   }
@@ -1675,8 +1702,9 @@ export function videoProviderReferenceSyntax(provider: string | undefined): Vide
 /**
  * Reference-capable video models whose start/end frames ride a channel of
  * their OWN (separate frame parameters next to the reference list), so a frame
- * never occupies a reference seat: `kling-3-omni` (Replicate `start_image` /
- * `end_image`, no dispatch path today), Kling 4.0 Keyframes (KIE
+ * never occupies a reference seat: `kling-3-omni` (its frames have an endpoint
+ * of their own, and a run with frames and references together is a render of
+ * its own: frames-with-references.ts), Kling 4.0 Keyframes (KIE
  * `first_frame_url` / `last_frame_url` beside its in-between `keyframe_urls`)
  * and Grok Imagine Video 1.5 (KIE `first_frame_url` / `last_frame_url` /
  * `loop_url` beside its in-between `keyframes`).
@@ -3314,7 +3342,11 @@ export function hailuoRender(
   }
 }
 
-/** Kling 3 Omni (Replicate `kwaivgi/kling-v3-omni-video`). */
+/**
+ * Kling 3 Omni (KIE `kling-3.0-omni/image-to-video` from its frames,
+ * `kling-3.0-omni/reference-to-video` from reference images; the two together
+ * run on Replicate, `kwaivgi/kling-v3-omni-video`: frames-with-references.ts).
+ */
 export const KLING_3_OMNI_PROVIDER = "kling-3-omni"
 
 /** Whether a provider id is {@link KLING_3_OMNI_PROVIDER}. */
@@ -3323,9 +3355,9 @@ export function isKling3OmniProvider(provider: string | undefined): provider is 
 }
 
 /**
- * The resolution a Kling 3 Omni run renders at: 1080p (the supplier's `pro`
- * mode) when asked for, else 720p (`standard`). The runner sends the mode of
- * this resolution and the credit identifier prices it, so the two cannot differ.
+ * The resolution a Kling 3 Omni run renders at: 1080p when asked for (any
+ * case), else 720p. Both runners send this resolution and the credit
+ * identifier prices it, so the two cannot differ.
  */
 export function kling3OmniResolution(resolution: unknown): "720p" | "1080p" {
   return typeof resolution === "string" && resolution.trim().toLowerCase() === "1080p" ? "1080p" : "720p"
@@ -3588,24 +3620,23 @@ export function geminiOmniEditSec(provider: string | undefined, clipSec: number)
 }
 
 /**
- * Video models that are CATALOGUED and priced but have NO working dispatch
- * path today — selecting one fails at the router, not at validation.
+ * Video models that are CATALOGUED and priced but that Generate Video's own
+ * model menu and Generate Video Pro leave out. (The editor's Models tab is built
+ * from the catalog, so it lists them.)
  *
- * `kling-3-omni` has a Replicate implementation but the i2v routing chain is
- * KIE-only and it has no worker short-circuit (the way LTX does), so every run
- * failed at the router. It was pulled from the frontend picker for that
- * reason; the backend enum and cost rows stay so legacy saved workflows still
- * validate.
+ * `kling-3-omni` was taken out while every run of it failed at the router. It
+ * reaches a provider again: a node from the Models tab, a saved workflow, a
+ * published app and an API or MCP request that names it run it, and its enum and
+ * price rows are live.
  *
  * This lives in shared rather than as a comment in the frontend picker list
- * because it is a REAL capability fact that more than one consumer must
- * respect: `deriveGvpSupportedProviders` below would otherwise offer
- * `kling-3-omni` (it is i2v, takes reference images, declares durations, and
- * carries ref limits — it passes every capability check) and every selection
- * would fail at run time.
+ * because more than one consumer must respect it: `deriveGvpSupportedProviders`
+ * below would otherwise offer `kling-3-omni`, which passes every capability
+ * check (it is i2v, takes reference images, declares durations, and carries ref
+ * limits).
  *
- * Remove an entry only after wiring its dispatch AND verifying a live
- * generation.
+ * Remove an entry only after verifying a live generation where the model is
+ * then offered.
  */
 export const VIDEO_PROVIDERS_WITHOUT_DISPATCH = new Set<string>([
   "kling-3-omni",
@@ -3672,9 +3703,9 @@ function deriveGvpSupportedProviders(): VideoGenProvider[] {
         // A keyframes model's Image References are in-between FRAMES, so the
         // cast references a pro segment sends would land as frames.
         m.features?.includes("keyframes") !== true &&
-        // ...and must actually REACH a provider. Capability alone is not
-        // enough: kling-3-omni passes every check above and still fails at the
-        // router (see VIDEO_PROVIDERS_WITHOUT_DISPATCH).
+        // ...and must be offered at all. Capability alone is not enough:
+        // kling-3-omni passes every check above and the node's own menu leaves
+        // it out (see VIDEO_PROVIDERS_WITHOUT_DISPATCH).
         !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(m.id) &&
         // ...and the catalog does not leave it out of the pro set, with its reason (MAGI-2).
         m.gvpExcluded === undefined &&
@@ -4832,9 +4863,9 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // resolution), which always names one of the three, so no default tier is
   // read (with neither, it is pro). The audio state is its own `:audio` suffix.
   "kling-3.0": ["720p", "1080p", "4k"],
-  // Kling 3 Omni — per-second billing at two mode rates (standard = 720p, pro =
-  // 1080p), read through kling3OmniResolution, which its runner sends from. The
-  // audio state is its own `:audio` suffix.
+  // Kling 3 Omni — per-second billing at two resolutions, read through
+  // kling3OmniResolution, which its runners send from. The audio state is its
+  // own `:audio` suffix.
   "kling-3-omni": ["720p", "1080p"],
   // LTX 2.5 — per-second billing at each resolution on both endpoints.
   // Ascending; the billed default (1080p, the schemas' own) is declared in
@@ -5458,7 +5489,7 @@ export interface VideoAudioCapability {
   /**
    * The model generates audio when the caller expresses NO intent (its own
    * config default is on — kling-3.0's `sound: true` — or our runner turns it
-   * on, kling-3-omni's `generate_audio: true`). The `:audio` credit suffix mirrors this default
+   * on, kling-3-omni's `audio: true`). The `:audio` credit suffix mirrors this default
    * so an intent-less request is billed for the audio it actually produces
    * (see buildVideoCreditModelIdentifier). Absent ⇒ default off.
    */
@@ -5471,8 +5502,8 @@ export interface VideoAudioCapability {
    * row the run is priced at follow the same fields. Absent on Kling 2.6 and
    * 3.0, which keep reading `sound` alone.
    *
-   * `"first"`: the model's own switch IS `generateAudio`, so it is read ahead
-   * of `sound` (Kling 3 Omni, Kling 4.5 Preview). A node switched to it from
+   * `"first"`: the node's own switch for the model writes `generateAudio`, so
+   * it is read ahead of `sound` (Kling 3 Omni, Kling 4.5 Preview). A node switched to it from
    * another model keeps that model's `sound`, which must not override the
    * switch the node shows.
    */
@@ -5507,13 +5538,14 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   // intent-less request actually generates; kling 2.6 defaults OFF.
   kling: { mode: "native_speech", field: "sound", affectsCost: true },
   "kling-3.0": { mode: "native_speech", field: "sound", affectsCost: true, defaultOn: true },
-  // Kling 3.0 Omni (Replicate kwaivgi/kling-v3-omni-video) — the Omni tier's
-  // headline feature IS native dialogue (per-character voices, unified audio
-  // timeline). Lever is Replicate's `generate_audio`; a request that names no
-  // audio setting renders AND bills audio (defaultOn: the runner sends the
-  // switch explicitly). Cost-affecting: `:audio` credit suffix. The switch and
-  // the price follow the same fields, `generateAudio` then `sound`.
-  "kling-3-omni": { mode: "native_speech", field: "generateAudio", affectsCost: true, defaultOn: true, readsGenerateAudio: "first" },
+  // Kling 3.0 Omni — the Omni tier's headline feature IS native dialogue
+  // (per-character voices, unified audio timeline). Lever is KIE's `audio`
+  // (Replicate's `generate_audio` where a run goes there: its runner writes
+  // that key itself); a request that names no audio setting renders AND bills
+  // audio (defaultOn: both runners send the switch explicitly). Cost-affecting:
+  // `:audio` credit suffix. The switch and the price follow the same fields,
+  // `generateAudio` then `sound`.
+  "kling-3-omni": { mode: "native_speech", field: "audio", affectsCost: true, defaultOn: true, readsGenerateAudio: "first" },
   // Seedance 2.0 — multimodal; lip-syncs to a supplied reference-audio track.
   "seedance-2": { mode: "audio_driven", field: "generateAudio" },
   "seedance-2-fast": { mode: "audio_driven", field: "generateAudio" },

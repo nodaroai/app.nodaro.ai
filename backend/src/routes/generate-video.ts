@@ -11,7 +11,7 @@ import { loopTrimAddonCreditsFor, loopTrimOf } from "../lib/loop-trim-addon.js"
 import { supabase } from "../lib/supabase.js"
 import { videoQueue } from "../lib/queue.js"
 import { shotsSchema, elementsSchema } from "../lib/video-schemas.js"
-import { effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
+import { appendToVideoPrompt, effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
 import { geminiOmniEditedSec, geminiOmniTrimProblem, videoRefBilledDurations } from "../lib/gemini-omni-12-source.js"
 import { geminiOmniInputProblem } from "../lib/gemini-omni-inputs.js"
@@ -31,7 +31,7 @@ import { dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHa
 import { videoMaterialCounts } from "../lib/video-material-counts.js"
 import { applyAudioSoundtrack } from "../lib/audio-soundtrack.js"
 import { getModelCreditBaseCost } from "../ee/billing/credits.js"
-import { voicedAddonBaseCredits, voicedEndFrameLeftOut, voicedRequestAsRun, voicesTheVoicedVideoSends, type VoicedEndFrameLeftOut } from "../lib/voiced-dialogue-lines.js"
+import { spokenLineDirective, voicedAddonBaseCredits, voicedEndFrameLeftOut, voicedRequestAsRun, voicesTheVoicedVideoSends, type VoicedEndFrameLeftOut } from "../lib/voiced-dialogue-lines.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -43,7 +43,7 @@ import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { canonicalVideoProvider, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isGeminiOmniProvider, isMinimaxH3Provider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { canonicalVideoProvider, pricesFramesWithReferencesApart, requestSendsFramesWithReferences, videoReferenceRunDurationSec, videoReferencesOverLimitProblem, videoRunReferenceInputsOf, type VideoRunReferenceInputs, editSourceProblem, editResolutionProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, billsReferenceVideoSeconds, pricedOutputDurationSec, isGeminiOmniProvider, isMinimaxH3Provider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -637,6 +637,30 @@ export function dispatchesVoicedVideo(b: Record<string, unknown>): boolean {
     duration: b.duration as number | string | undefined,
   }).provider
   return voiceSpecPresent(b) && videoModelCanSpeakDialogue(provider)
+}
+
+/**
+ * Whether the run of a request sends its frames together with reference
+ * images, on a model that prices such a run apart (Kling 3 Omni). Read off the
+ * list the handler sends (`referenceImagesAsSent`). A run with a character's
+ * voice sends its frames as frames, whatever delivery the request asks for.
+ */
+function sendsFramesBesideReferences(b: Record<string, unknown>): boolean {
+  // A request the schema refuses is answered by the handler, before anything is held.
+  return pricesFramesWithReferencesApart(b.provider as string) && generateVideoBody.safeParse(b).success && parsedSendsFramesBesideReferences(b)
+}
+
+/** The same, of a request its schema has taken. */
+function parsedSendsFramesBesideReferences(b: Record<string, unknown>): boolean {
+  const provider = b.provider as string
+  if (!pricesFramesWithReferencesApart(provider)) return false
+  return requestSendsFramesWithReferences({
+    provider,
+    imageUrl: b.imageUrl,
+    endFrameUrl: b.endFrameUrl,
+    referenceImageUrls: referenceImagesAsSent(b, framesVideoReferences(b), frameSeatImageCap(provider, b.imageUrl !== undefined, b.endFrameUrl !== undefined)),
+    frameDelivery: dispatchesVoicedVideo(b) ? undefined : b.frameDelivery,
+  })
 }
 
 /**
@@ -1280,6 +1304,7 @@ export const generateVideoPricing: RoutePricing = {
       (body?.mode ?? body?.videoSize) as string | undefined,
       norm.resolution,
       hasVideoRef,
+      sendsFramesBesideReferences({ ...body, provider: sel.provider }),
     )
   },
   // The handler's own choice of job type: a voiced run is a `voiced-video` job, any other an `image-to-video` one.
@@ -1435,6 +1460,7 @@ export const generateVideoPricing: RoutePricing = {
         (b?.mode ?? b?.videoSize) as string | undefined,
         normResolution,
         hasVideoRef,
+        sendsFramesBesideReferences(b),
       )
       // The seeded composite prices every run the dynamic branches above
       // did not; the add-ons stack on either base.
@@ -1557,8 +1583,11 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // the negative in as a "\nAvoid: …" suffix and RESERVES room for it first
     // (`model-constants.ts`'s `room = promptMax - avoid.length`), so the base
     // prompt is cut at `cap - suffix`. `effectiveVideoPromptCeiling` is the one
-    // mirror of that reservation, shared with text-to-video.
-    const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt)
+    // mirror of that reservation, shared with text-to-video. It is the limit of
+    // THIS run: a model that makes a run with frames and reference images apart
+    // (Kling 3 Omni) takes that run's prompt by a limit of its own.
+    const framesWithReferences = parsedSendsFramesBesideReferences({ ...parsed.data, provider, prompt: rawPrompt })
+    const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt, framesWithReferences)
 
     // The FRAMING the cap is measured through. `resolveVideoReferenceCore` runs
     // AFTER the fold (see above) and ADDS the binding text — hybrid APPENDS the
@@ -1592,6 +1621,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
         }).prompt
         : body
 
+    const spokenLine = dispatchesVoicedVideo({ ...parsed.data, provider }) ? spokenLineDirective({ ...parsed.data, prompt: rawPrompt }, provider) : ""
     if (parsed.data.direction || parsed.data.subject) {
       // TRUNCATION ORDERING: pass the ceiling + the framing so the composer
       // shortens, then sheds its own hint clauses from the end of the text
@@ -1606,7 +1636,9 @@ export async function generateVideoRoutes(app: FastifyInstance) {
         // name), a references-only run has only the prompt to say who it is (full).
         subjectHintMode: subjectVideoHintModeFor({ hasStartFrame: parsed.data.imageUrl !== undefined }),
         cap: promptCeiling,
-        frame: frameWithReferences,
+        // The line a character speaks in the clip follows the prompt (the worker
+        // adds it), so the composer leaves it its room too.
+        frame: spokenLine ? (body) => appendToVideoPrompt(frameWithReferences(body), "\n\n", spokenLine, { provider: undefined }) : frameWithReferences,
       })
       if (composed !== prompt) {
         // `input_data.userPrompt` records the SOURCE, never the render.
@@ -1881,7 +1913,8 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: { code: startFrameOnly.code, message: startFrameOnly.message } })
     }
 
-    // Determine model identifier for credit check (supports variable pricing by duration/audio/resolution/video-ref)
+    // Determine model identifier for credit check (supports variable pricing by duration/audio/resolution/video-ref/pictures)
+    const isVoiced = dispatchesVoicedVideo(parsed.data)
     const modelIdentifier = drivingAudio ? drivingAudio.creditId : buildVideoCreditModelIdentifier(
       provider,
       normDuration,
@@ -1890,6 +1923,8 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       mode ?? videoSize,
       normResolution,
       pricedReferenceVideoCount(provider, parsed.data) > 0,
+      // The pictures as they are queued below, on the lane this run takes (`sendsFramesBesideReferences`).
+      requestSendsFramesWithReferences({ provider, imageUrl, endFrameUrl, referenceImageUrls, frameDelivery: isVoiced ? undefined : frameDelivery }),
     )
 
     // B4c: a voiced run speaks in its cast's voices, so under a voice lock each
@@ -1901,7 +1936,6 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // spoken one never slips through. Not voiced (the model cannot carry
     // dialogue): no voice is sent, nothing to judge. No lock: nothing is loaded
     // or read (`judgeVoicesUnderLock` imports the resolver only under a lock).
-    const isVoiced = dispatchesVoicedVideo(parsed.data)
     if (isVoiced) {
       const voiceVerdict = await judgeVoicesUnderLock(
         voicesTheVoicedVideoSends({ prompt, dialogue, characterVoices, dialogueProvider: voicedDialogueProvider(characterVoices) }, provider),

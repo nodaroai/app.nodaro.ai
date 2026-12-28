@@ -445,6 +445,11 @@ export interface AssembleVideoPromptArgs {
    * prompt itself (`effectiveVideoPromptCeiling`).
    */
   readonly negativePrompt?: string
+  /**
+   * Whether the run sends its frames together with reference images: a model
+   * that makes such a run apart (Kling 3 Omni) has another limit for it.
+   */
+  readonly framesWithReferences?: boolean
 }
 
 /**
@@ -620,7 +625,7 @@ export function assembleVideoPrompt(nodeType: string, args: AssembleVideoPromptA
       : effectiveType === "image-to-video" || effectiveType === "text-to-video" || effectiveType === "video-to-video"
         ? provider
         : undefined
-  const cap = videoPromptCeilingFor(capProvider, seedanceEdit ? undefined : args.negativePrompt)
+  const cap = videoPromptCeilingFor(capProvider, seedanceEdit ? undefined : args.negativePrompt, args.framesWithReferences)
 
   const folded = foldVideoPrompt({
     prompt,

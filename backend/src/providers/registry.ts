@@ -1,14 +1,16 @@
-import type { ProviderCapability, ProviderInfo } from "./provider.interface.js"
+import type { ProviderCapability, ProviderInfo, ProviderRun } from "./provider.interface.js"
 
 /**
- * Whether a provider's declaration lists `model` for `capability`: the test
- * the router's walk makes of each provider in the chain (`supportsModel`).
- * A capability the declaration does not have (an unknown one included)
- * lists nothing.
+ * Whether a provider's declaration lists `model` for `capability`, and takes
+ * `run` of it: the test the router's walk makes of each provider in the chain
+ * (`supportsModel`). A capability the declaration does not have (an unknown
+ * one included) lists nothing. Without a run (a question about the model, not
+ * about one run of it) the list alone answers.
  */
-export function declaresModel(info: ProviderInfo, capability: ProviderCapability, model: string): boolean {
+export function declaresModel(info: ProviderInfo, capability: ProviderCapability, model: string, run?: ProviderRun): boolean {
   const models: unknown = Object.hasOwn(info.supportedModels, capability) ? info.supportedModels[capability] : undefined
-  return Array.isArray(models) && models.includes(model)
+  if (!Array.isArray(models) || !models.includes(model)) return false
+  return run === undefined || info.takesRun === undefined || info.takesRun(capability, model, run)
 }
 
 interface RegisteredProvider {
@@ -59,14 +61,16 @@ class ProviderRegistry {
     return result
   }
 
-  // Check if a specific provider supports a specific model for a capability
+  // Check if a specific provider supports a specific model for a capability,
+  // and takes the given run of it
   supportsModel(
     providerId: string,
     capability: ProviderCapability,
-    model: string
+    model: string,
+    run?: ProviderRun
   ): boolean {
     const provider = this.providers.get(providerId)
-    return provider ? declaresModel(provider.info, capability, model) : false
+    return provider ? declaresModel(provider.info, capability, model, run) : false
   }
 
   // List all registered providers

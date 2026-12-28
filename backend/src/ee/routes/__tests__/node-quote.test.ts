@@ -306,6 +306,19 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     }
   })
 
+  it("a Kling 3 Omni clip: the price of a frame with reference images, or of the frame or the images alone", async () => {
+    const [clip, clipWithBoth] = ["kling-3-omni:5s:720p:audio", "kling-3-omni:frame-refs:5s:720p:audio"] as const
+    storedRows.set(clip, 26).set(clipWithBoth, 56)
+    const frame = { imageUrl: "https://cdn.example.com/image.png" }
+    const references = { referenceImageUrls: ["https://cdn.example.com/ref.png"] }
+    for (const [pictures, id, base] of [[frame, clip, 26], [references, clip, 26], [{ ...frame, ...references }, clipWithBoth, 56]] as const) {
+      vi.clearAllMocks()
+      const { quote, identifier, reserved } = await quoteThenRun("generate-video", { prompt: "a street at dusk", provider: "kling-3-omni", duration: 5, ...pictures })
+      expect([quote.identifier, identifier]).toEqual([id, id])
+      expect([quote.reserve, reserved]).toEqual([mk(base), mk(base)])
+    }
+  })
+
   it("a plain text-to-video run", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("text-to-video", { prompt: "a quiet street at dawn" })
     expect(quote.identifier).toBe(identifier)

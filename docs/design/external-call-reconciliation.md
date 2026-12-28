@@ -89,7 +89,7 @@ Index covers `pending` too: sync-HTTP routes (§5.8) set `provider_kind` + `prov
 | `kie-suno` | KIE Suno endpoints | Async | Yes (audio) | 30 min |
 | `kie-kontext` | KIE Flux Kontext | Async | Yes | 10 min |
 | `kie-luma` | KIE Luma Modify | Async | Yes | 25 min |
-| `kie-kling3` | KIE Kling 3.0 `getTaskDetail` | Async | Yes | 25 min |
+| `kie-kling3` | KIE Kling 3.0 `getTaskDetail`; a Kling 3 Omni run is saved under it too and read by the `/jobs/recordInfo` poll | Async | Yes | 25 min |
 | `kie-runway` | KIE Runway record-detail | Async | Yes | 25 min |
 | `kie-lip-sync` | KIE long lip-sync poll | Async | Yes | 75 min |
 | `kie-llm` | KIE-proxied Claude/Gemini/GPT `messages`/`chat-completions` | **Sync** (single HTTP roundtrip via `lib/llm-client.ts`, not a polled task) | No — sweep + fail | 5 min |
@@ -181,6 +181,8 @@ result = await generateImage(prompt, model, refs, params, {
   onTaskCreated: makeOnTaskCreated(ctx.jobId, "kie-standard"),
 })
 ```
+
+A model made in more than one place has no single kind. The runner that makes its task somewhere else than the model's kind says so itself: `withTaskKind(reconcileOpts, kind)` (`fire-on-task-created.ts`) saves the task under that kind. A row is then recovered under `recoveryKindOf(row)` (`types.ts`): its saved kind, except for the rows whose model has moved since they were written (a Kling 3 Omni row saved as `kie-standard` holds a Replicate prediction).
 
 For **sync providers**, the handler writes `provider_kind` + `provider_call_started_at` directly (no `provider_task_id`) right before the call, so the sync-sweep cron can find stuck rows.
 
@@ -558,7 +560,7 @@ Phase 1 is the prerequisite for 2/3/4. Phase 2 is independent of 3/4. Phase 4 de
 | `force_private` + `should_watermark` are set by `creditGuard` AFTER the job INSERT — brief window where they're null | §7 edge case: the threshold filter excludes jobs that recent; by the time a row is past threshold, these fields are populated or the job is unrecoverable |
 | Cancellation race: user cancels while reconcile is mid-finalize | §7 + §5.4: CAS guard on `markJobCompleted` (`.neq("status","cancelled")`) returns `{ok:false}` and reconcile skips commit; `commitJobCredits` has its own CAS on `usage_logs.status='reserved'` for double-shield |
 | Variable-pricing composite identifiers (`gpt-image:high`, `flux:2K`) on reconcile commit | Non-issue: `commitJobCredits` takes the worker-computed `providerCostUsd` directly; no re-resolution of composite identifier needed at commit time |
-| Provider dispatch ambiguity on stall-retry (`provider_kind='kie-veo'` → which endpoint?) | Non-issue: each of the 14 `provider_kind` values maps 1:1 to one upstream endpoint by table design (§4) |
+| Provider dispatch ambiguity on stall-retry (`provider_kind='kie-veo'` → which endpoint?) | Non-issue: each `provider_kind` value names one upstream by table design (§4), and a model made in more than one place says which (§5.2) |
 
 ## 10. Out of scope / future
 

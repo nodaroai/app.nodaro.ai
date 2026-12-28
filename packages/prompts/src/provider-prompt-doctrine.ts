@@ -145,7 +145,7 @@ const KLING_AUDIO_DOCTRINE: ProviderPromptDoctrine = {
 - State exclusions explicitly — "no background music, no other sounds" — or the model tends to add a bed under dialogue.
 
 **Toggle + cost**
-- The audio lever is the node's sound toggle (KIE \`sound\` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the \`:audio\` composite); kling-3.0 and kling-3-omni (Replicate) generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
+- The audio lever is the node's sound toggle (KIE \`sound\` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the \`:audio\` composite); kling-3.0 and kling-3-omni generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
 - Multi-shot kling-3.0 (\`multi_shots\`) forces sound ON — budget for the audio rate.
 
 **References & elements (kling-3.0 / omni)**

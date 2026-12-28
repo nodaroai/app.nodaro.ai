@@ -1075,7 +1075,7 @@ export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from ".
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"
 // What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
 export { videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
-export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
+export { generateVideoQuoteLane, laneDefaultResolution, quotesFramesWithReferences, type VideoQuoteLane } from "./video-quote-lane"
 // The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
 export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
 // How many items an app's page takes into a List its user fills.
@@ -1386,7 +1386,7 @@ export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
 export { oncePerGraph } from "./graph-index"
 export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
-export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
+export { mostPicturesSent, willSendFramesWithReferences, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"

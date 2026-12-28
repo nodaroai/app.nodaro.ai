@@ -144,7 +144,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, drivingLinkMedium, drivingPictureOf, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, movedToCalendar } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, drivingLinkMedium, drivingPictureOf, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, movedToCalendar, willSendFramesWithReferences } from "@nodaro/render-rules";
 import { videoSelectionSent } from "@/lib/video-selection-sent";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
@@ -2892,7 +2892,13 @@ function executeNodeCore(
     // The one video fold the orchestrator runs too, against the model's limit
     // measured on the prompt the mention step hands the route: over it, motion
     // shortens to its bare term before any clause is dropped.
-    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt);
+    const i2vPromptAsTyped = prompt;
+    const i2vFramesWithReferences = willSendFramesWithReferences(
+      nodeProvider,
+      { startFrame: startFrameUrl, endFrame: endFrameUrl, references: referenceImageUrls, frameDelivery: i2vData.frameDelivery },
+      () => resolveI2vMentions(i2vPromptAsTyped).additionalUrls,
+    );
+    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt, i2vFramesWithReferences);
     prompt = foldVideoPrompt({
       prompt,
       hints: i2vHints,

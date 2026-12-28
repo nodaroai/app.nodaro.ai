@@ -1,6 +1,6 @@
 import {
-  NATIVE_NEGATIVE_VIDEO_PROVIDERS,
   getMaxVideoPromptChars,
+  takesNativeVideoNegative,
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -35,14 +35,19 @@ import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
  * once a `direction` folds), and this ceiling is computed before that prompt
  * exists. Budgeting the narrow form instead would under-shed by the one byte the
  * clamp then cuts off the end of the last look clause.
+ *
+ * `framesWithReferences`: the run sends its frames together with reference
+ * images (`requestSendsFramesWithReferences`), which on a model that renders
+ * such a run apart (Kling 3 Omni) has a limit and a negative field of its own.
  */
 export function effectiveVideoPromptCeiling(
   provider: string,
   negativePrompt: string | undefined,
+  framesWithReferences = false,
 ): number {
-  const promptMax = getMaxVideoPromptChars(provider)
+  const promptMax = getMaxVideoPromptChars(provider, framesWithReferences)
   const neg = negativePrompt?.trim()
-  if (!neg || NATIVE_NEGATIVE_VIDEO_PROVIDERS.has(provider)) return promptMax
+  if (!neg || takesNativeVideoNegative(provider, framesWithReferences)) return promptMax
   // A model that takes no negative prompt has it dropped, not folded (catalog
   // `noNegativePrompt`): the base keeps the whole cap.
   if (MODEL_CATALOG[provider]?.noNegativePrompt === true) return promptMax
@@ -58,8 +63,8 @@ export function effectiveVideoPromptCeiling(
  * negative prompt that is not a string is no negative prompt. The orchestrator
  * and the editor both read the limit through here, so they budget the same.
  */
-export function videoPromptCeilingFor(provider: string | undefined, negativePrompt: unknown): number | undefined {
+export function videoPromptCeilingFor(provider: string | undefined, negativePrompt: unknown, framesWithReferences = false): number | undefined {
   return provider
-    ? effectiveVideoPromptCeiling(provider, typeof negativePrompt === "string" ? negativePrompt : undefined)
+    ? effectiveVideoPromptCeiling(provider, typeof negativePrompt === "string" ? negativePrompt : undefined, framesWithReferences)
     : undefined
 }

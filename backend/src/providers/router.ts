@@ -19,6 +19,7 @@ import { stillInputImage, stillInputImages } from "../lib/still-input-image.js"
 import type { ProviderCostBasis } from "../lib/job-cost-basis.js"
 import type {
   ProviderCapability,
+  ProviderRun,
   ProviderResult,
   ProviderOptions,
   ReconcileOpts,
@@ -200,7 +201,9 @@ async function routeAndExecute(
   capability: ProviderCapability,
   model: string,
   operation: string,
-  executor: (provider: unknown) => Promise<ProviderResult>
+  executor: (provider: unknown) => Promise<ProviderResult>,
+  /** What the run sends, where a provider may take only some runs of a model (`ProviderInfo.takesRun`). */
+  run?: ProviderRun,
 ): Promise<RouteResult> {
   // A model served only by a route (`routeOnly`, decided 2026-12-21) has no
   // default provider: it runs on its own provider, chosen by the flag, and
@@ -226,12 +229,12 @@ async function routeAndExecute(
     )
   }
 
-  let result = await walkChainAndExecute(capability, model, operation, executor, decision)
+  let result = await walkChainAndExecute(capability, model, operation, executor, decision, run)
   if (result === null && (await selfHealLateRegistrations())) {
     // The chain may now include a late-registered key or the cloud
     // connection — rebuild and re-walk.
     decision = await buildRoutingDecision(capability, model)
-    result = await walkChainAndExecute(capability, model, operation, executor, decision)
+    result = await walkChainAndExecute(capability, model, operation, executor, decision, run)
   }
   if (result === null) {
     // Say WHY nothing served it — a missing key reads very differently from an
@@ -293,16 +296,19 @@ async function walkChainAndExecute(
   model: string,
   operation: string,
   executor: (provider: unknown) => Promise<ProviderResult>,
-  decision: RoutingDecision
+  decision: RoutingDecision,
+  run?: ProviderRun
 ): Promise<RouteResult | null> {
 
 
-  // Walk chain: first provider that supports this model wins
+  // Walk chain: first provider that supports this model, and takes this run
+  // of it, wins
   for (const providerId of decision.providerChain) {
     const supported = providerRegistry.supportsModel(
       providerId,
       capability,
-      model
+      model,
+      run
     )
 
     if (!supported) {
@@ -431,7 +437,9 @@ export async function imageToVideo(
     async (instance) => {
       const p = resolveModule<ImageToVideoProvider>(instance, "video")
       return p.imageToVideo(shaped.imageUrl, shaped.prompt, model, duration, shaped.endFrameUrl, shaped.options, reconcileOpts)
-    }
+    },
+    // The pictures as they are sent: what is still a frame here travels as one.
+    { imageUrl: shaped.imageUrl, endFrameUrl: shaped.endFrameUrl, referenceImageUrls: shaped.options?.referenceImageUrls, frameDelivery: "frame" }
   )
 }
 

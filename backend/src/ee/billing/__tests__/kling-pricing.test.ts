@@ -1,14 +1,16 @@
 // @test-units-by-name looks up only the kling credit rows it names
-// @test-watches supabase/migrations/*_kling_reprice.sql
+// @test-watches supabase/migrations/*_kling_reprice.sql supabase/migrations/*_kling_3_omni_frame_refs.sql
 /**
  * Kling 2.5 Turbo Pro, Kling 2.6, Kling AI Avatar (and Pro) and Kling 3 Omni:
  * every length × resolution × sound a run can render has its own row, the row
  * its credit identifier names, at the provider's rate for exactly that render.
+ * Kling 3 Omni has them twice: a run with frames and reference images together
+ * is a render of its own, `kling-3-omni:frame-refs:…`.
  *
  * The figures are written out here rather than computed from the table's own
  * constants, so a slipped rate fails: base credits per second of output (or of
- * audio), each row rounded up to the next 10. Migration 999012 seeds the same rows
- * (static-costs-match-migrations.test.ts).
+ * audio), each row rounded up to the next 10. Migrations 999012 and 999110 seed
+ * the same rows (static-costs-match-migrations.test.ts).
  */
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
@@ -26,8 +28,8 @@ const perSecond = (hundredths: number, seconds: number) => Math.ceil((hundredths
 describe("the table", () => {
   it("is the static table's, row for row, and holds nothing else of these models", () => {
     const table = klingStaticCosts()
-    // 3 of Turbo, 5 of Kling 2.6, 301 of each avatar, 4 older ids and 52 rows of Omni.
-    expect(Object.keys(table)).toHaveLength(3 + 5 + 2 * 301 + 4 + 13 * 4)
+    // 3 of Turbo, 5 of Kling 2.6, 301 of each avatar; of Omni 4 older ids, 52 rows and 52 for a run with frames and reference images together.
+    expect(Object.keys(table)).toHaveLength(3 + 5 + 2 * 301 + 4 + 2 * 13 * 4)
     for (const [id, credits] of Object.entries(table)) expect(STATIC_CREDIT_COSTS[id], id).toBe(credits)
     for (const id of ["kling-turbo", "kling", "kling-avatar", "kling-avatar-pro", "kling-3-omni"]) {
       expect(rowsOf(id).filter((k) => !(k in table)), id).toEqual([])
@@ -102,19 +104,24 @@ describe("Kling 3 Omni", () => {
   /** Hundredths of a base credit per second, by resolution and sound. */
   const RATE = { "720p": { silent: 8400, audio: 11200 }, "1080p": { silent: 11200, audio: 14000 } } as const
 
-  it("one row per second, 3–15 s, at each resolution, with and without sound", () => {
-    for (const seconds of SECONDS) {
-      for (const resolution of ["720p", "1080p"] as const) {
-        const id = `kling-3-omni:${seconds}s:${resolution}`
-        expect(STATIC_CREDIT_COSTS[id], id).toBe(perSecond(RATE[resolution].silent, seconds))
-        expect(STATIC_CREDIT_COSTS[`${id}:audio`], `${id}:audio`).toBe(perSecond(RATE[resolution].audio, seconds))
+  it("one row per second, 3–15 s, at each resolution, with and without sound; and the same for frames with reference images", () => {
+    for (const [head, rate] of [["kling-3-omni", RATE], ["kling-3-omni:frame-refs", RATE]] as const) {
+      for (const seconds of SECONDS) {
+        for (const resolution of ["720p", "1080p"] as const) {
+          const id = `${head}:${seconds}s:${resolution}`
+          expect(STATIC_CREDIT_COSTS[id], id).toBe(perSecond(rate[resolution].silent, seconds))
+          expect(STATIC_CREDIT_COSTS[`${id}:audio`], `${id}:audio`).toBe(perSecond(rate[resolution].audio, seconds))
+        }
       }
     }
   })
 
   it.each([
-    ["kling-3-omni", 560], ["kling-3-omni:3s:720p", 260], ["kling-3-omni:5s:720p", 420], ["kling-3-omni:5s:720p:audio", 560],
+    ["kling-3-omni", 560], ["kling-3-omni:5s", 560], ["kling-3-omni:10s", 1120], ["kling-3-omni:15s", 1680],
+    ["kling-3-omni:3s:720p", 260], ["kling-3-omni:5s:720p", 420], ["kling-3-omni:5s:720p:audio", 560],
     ["kling-3-omni:5s:1080p", 560], ["kling-3-omni:5s:1080p:audio", 700], ["kling-3-omni:10s:1080p:audio", 1400], ["kling-3-omni:15s:1080p:audio", 2100],
+    ["kling-3-omni:frame-refs:3s:720p", 260], ["kling-3-omni:frame-refs:5s:720p", 420], ["kling-3-omni:frame-refs:5s:720p:audio", 560],
+    ["kling-3-omni:frame-refs:5s:1080p", 560], ["kling-3-omni:frame-refs:5s:1080p:audio", 700], ["kling-3-omni:frame-refs:15s:1080p:audio", 2100],
   ] as const)("%s is %i", (id, credits) => {
     expect(STATIC_CREDIT_COSTS[id]).toBe(credits)
   })
@@ -127,9 +134,11 @@ describe("Kling 3 Omni", () => {
             for (const generateAudio of [undefined, false, true]) {
               // `generateAudio` is the model's own switch, then `sound`; on when neither is set.
               const withAudio = generateAudio ?? sound ?? true
-              const id = buildVideoCreditModelIdentifier("kling-3-omni", asked, { sound, generateAudio }, mode, undefined, resolution)
-              expect(id).toBe(`kling-3-omni:${seconds}s:${renders}${withAudio ? ":audio" : ""}`)
-              expect(STATIC_CREDIT_COSTS[id], id).toBeTypeOf("number")
+              for (const both of [false, true]) {
+                const id = buildVideoCreditModelIdentifier("kling-3-omni", asked, { sound, generateAudio }, mode, undefined, resolution, false, both)
+                expect(id).toBe(`kling-3-omni:${both ? "frame-refs:" : ""}${seconds}s:${renders}${withAudio ? ":audio" : ""}`)
+                expect(STATIC_CREDIT_COSTS[id], id).toBeTypeOf("number")
+              }
             }
           }
         }
@@ -145,18 +154,38 @@ describe("Kling 3 Omni", () => {
   })
 })
 
-describe("the migration's new rows", () => {
-  const MIGRATIONS = join(__dirname, "../../../../../supabase/migrations")
-  const SQL = readFileSync(join(MIGRATIONS, readdirSync(MIGRATIONS).find((f) => f.endsWith("_kling_reprice.sql"))!), "utf8")
+const MIGRATIONS = join(__dirname, "../../../../../supabase/migrations")
+const migration = (suffix: string) => readFileSync(join(MIGRATIONS, readdirSync(MIGRATIONS).find((f) => f.endsWith(suffix))!), "utf8")
+/** Each new row of a migration: its id, its price, and the row it takes its switches from. */
+const newRows = (sql: string) => [...sql.matchAll(/^ {2}\('([^']+)', (\d+), '([^']+)'\)/gm)].map(([, id, credits, earlier]) => ({ id: id!, credits: Number(credits), earlier: earlier! }))
+/** A Kling 3 Omni id of a run with frames and reference images together, from the id of the same clip without one of them. */
+const withFrameRefs = (id: string) => id.replace("kling-3-omni:", "kling-3-omni:frame-refs:")
 
+describe("the new rows of migration 999012", () => {
   it("each take their switches from the tier that priced the same run before (supabase/tests/kling-reprice.behavior.sql proves it on a database)", () => {
-    const rows = [...SQL.matchAll(/^ {2}\('([^']+)', (\d+), '([^']+)'\)/gm)]
+    const rows = newRows(migration("_kling_reprice.sql"))
     expect(rows).toHaveLength(2 * 295 + 13 * 4)
-    for (const [, id, credits, earlier] of rows) {
-      const [model, length] = id!.split(":")
-      const tier = (model === "kling-3-omni" ? [5, 10, 15] : [15, 30, 60, 120, 300]).find((seconds) => Number.parseInt(length!, 10) <= seconds)
+    for (const { id, credits, earlier } of rows) {
+      const [model, length] = id.split(":")
+      const omni = model === "kling-3-omni"
+      const tier = (omni ? [5, 10, 15] : [15, 30, 60, 120, 300]).find((seconds) => Number.parseInt(length!, 10) <= seconds)
       expect(earlier, id).toBe(`${model}:${tier}s`)
-      expect(STATIC_CREDIT_COSTS[id!], id).toBe(Number(credits))
+      expect(STATIC_CREDIT_COSTS[id], id).toBe(credits)
+    }
+  })
+})
+
+describe("migration 999110, Kling 3 Omni from frames and reference images together", () => {
+  const sql = migration("_kling_3_omni_frame_refs.sql")
+
+  it("adds a row for each clip from both together, with the switches and the price of that clip (supabase/tests/kling-3-omni-frame-refs.behavior.sql proves it on a database)", () => {
+    const rows = newRows(sql)
+    expect(rows.map(({ id }) => id).sort()).toEqual(rowsOf("kling-3-omni").filter((id) => id.includes(":frame-refs:")).sort())
+    const before = new Map(newRows(migration("_kling_reprice.sql")).map(({ id, credits }) => [id, credits] as const))
+    for (const { id, credits, earlier } of rows) {
+      expect(id).toBe(withFrameRefs(earlier))
+      expect(STATIC_CREDIT_COSTS[id], id).toBe(credits)
+      expect(before.get(earlier), id).toBe(credits)
     }
   })
 })
@@ -184,6 +213,8 @@ describe("what a run is charged", () => {
     ["kling-avatar-pro:5s", 286], ["kling-avatar-pro:15s", 836], ["kling-avatar-pro:300s", 16665],
     ["kling-3-omni:5s:720p", 462], ["kling-3-omni:5s:720p:audio", 616], ["kling-3-omni:5s:1080p:audio", 770],
     ["kling-3-omni:10s:720p:audio", 1232], ["kling-3-omni:15s:1080p:audio", 2310],
+    ["kling-3-omni:frame-refs:5s:720p", 462], ["kling-3-omni:frame-refs:5s:720p:audio", 616], ["kling-3-omni:frame-refs:5s:1080p", 616], ["kling-3-omni:frame-refs:5s:1080p:audio", 770],
+    ["kling-3-omni:frame-refs:10s:720p:audio", 1232], ["kling-3-omni:frame-refs:15s:1080p:audio", 2310],
   ] as const)("%s is %i credits", (id, credits) => {
     expect(statedPrices().credits(id)).toBe(credits)
   })

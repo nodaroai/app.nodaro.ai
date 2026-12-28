@@ -4553,6 +4553,17 @@ orchestrator already use):
   an end frame sent beside reference pictures with no start frame is not used:
   the pictures alone are sent, and the run is otherwise unchanged
   (`videoReferenceRunIgnoresLoneEndFrame(provider)` in `@nodaro/shared/models`).
+- **Kling 3 Omni: frames and reference images together.** A `kling-3-omni`
+  request that sends an `imageUrl` or an `endFrameUrl` beside at least one
+  reference image keeps the frames as frames and is charged under price ids
+  of its own, `kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]` (see
+  [Kling 3 Omni pricing](nodes/ai-video/generate-video.md#kling-3-omni-pricing)).
+  Pictures attached through `connectedReferences` count as reference images.
+  With `frameDelivery: "reference"` the frames join the reference images, as
+  long as they are 7 pictures at most together, and the request costs what one
+  from reference images alone costs. `requestSendsFramesWithReferences(request)`
+  in `@nodaro/shared/models` answers it from a request's own fields, and
+  `POST /v1/quote` prices the request either way.
 - **`image_required` vs `validation_error` on a missing start frame.** When
   `POST /v1/generate-video` gets no `imageUrl`, no `REFERENCE_2_VIDEO`
   `generationType` and no reference kind the provider can carry, the response
@@ -7288,7 +7299,8 @@ values. The shape, with placeholders:
             "resultKind": "image" | "video" | "audio" | null,   (only where "kind" is "other")
             "name": <text>, "note": <text>,
             "setting": { "seconds": <n> | null, "resolution": "<size>" | null, "quality": "<level>" | null,
-                         "withReference": <boolean>, "withAudio": <boolean>, "isDefault": <boolean>,
+                         "withReference": <boolean>, "framesWithReferences": true,   (only on a price for a start or end frame together with reference images)
+                         "withAudio": <boolean>, "isDefault": <boolean>,
                          "from": "text" | "image" },   ("from" only where its own row says so)
             "unit": { "kind": "result" } | { "kind": "characters" | "seconds" | "minutes", "per": <n> }
                     | { "kind": "minutes", "per": 1, "estimate": { "from": "characters", "charactersPerMinute": 1000 } },   (voice by length)
