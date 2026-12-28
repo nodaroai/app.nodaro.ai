@@ -255,6 +255,11 @@
       "import": "./dist/entries/shots.js",
       "require": "./dist/entries/shots.cjs"
     },
+    "./social": {
+      "types": "./dist/entries/social.d.ts",
+      "import": "./dist/entries/social.js",
+      "require": "./dist/entries/social.cjs"
+    },
     "./studio": {
       "types": "./dist/entries/studio.d.ts",
       "import": "./dist/entries/studio.js",

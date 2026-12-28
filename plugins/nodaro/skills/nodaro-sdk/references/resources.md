@@ -39,6 +39,7 @@
 | `favorites` | Every favorite in one list (`list`: generations, uploads, voices, presets, picker options; newest first, one cursor — page on `nextCursor` until null, a page can be short or empty) and favorite picker options: `listCatalog`, `addCatalog`, `removeCatalog` |
 | `presets` | Node presets: your own (create, update, delete, import, reorder, folders) and the factory catalog; favorites; `needsImage` / `minReferences` (photos a preset works from) and `previewUrl` |
 | `savedPosts` | Inspiration wall: save, list, look up, update, delete saved posts |
+| `social` | Connected social accounts and the calendar: list, save drafts, schedule, change, cancel posts |
 | `collections` | Where a workflow's records live: list, create, update, delete collections; records (newest first, words, since), addRecord (dedupe + idempotency, eviction past the cap), deleteRecord, export CSV / JSON |
 | `palettes` | Your colour palettes: list, get, create, update, delete. Use one on generate-image as `direction.colorLook: paletteDirectionId(id)` — its colours, named, go into the prompt |
 | `moodboards` | Your moodboards (description + 1–12 image links): list, get, create, update, delete. Use one on generate-image as `direction.style: moodboardDirectionId(id)` — its description goes into the prompt, its images go as style references |

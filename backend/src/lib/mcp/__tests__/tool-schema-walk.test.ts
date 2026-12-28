@@ -220,6 +220,9 @@ const TOOLS_WITHOUT_INPUTS: ReadonlySet<string> = new Set<string>([
   // out at 300), so the list returns all of them with their counts and the
   // plan's caps — no pagination or filter to offer. See collections.ts.
   "list_collections",
+  // A person connects a handful of social accounts, so the list returns all of
+  // them: no pagination or filter to offer. See social-posts.ts.
+  "list_social_accounts",
   // A person stars at most MAX_VOICE_FAVORITES_PER_USER (500) voices, so the
   // list returns all of them, newest first — no pagination or filter to offer.
   // See voice-favorites.ts.

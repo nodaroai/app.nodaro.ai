@@ -13435,7 +13435,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 
 ### Social connections & publishing
 
-Connect flows are popup-based and meant for the web app; publishing is available to personal tokens (OAuth apps are deliberately blocked from managing connections).
+Connect flows are popup-based and meant for the web app; publishing is available to personal tokens (OAuth apps are deliberately blocked from managing connections). The SDK has the accounts and the calendar as [`client.social`](./sdk-reference.md#clientsocial), the CLI as `nodaro social`, and an MCP client has the [social tools](./mcp/tools.md#list_social_accounts).
 
 | Method | Path | Purpose |
 |---|---|---|

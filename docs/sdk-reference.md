@@ -52,6 +52,7 @@ walkthrough-style introduction, see the [SDK Quickstart](./sdk-quickstart.md).
   - [`client.favorites`](#clientfavorites)
   - [`client.presets`](#clientpresets)
   - [`client.savedPosts`](#clientsavedposts)
+  - [`client.social`](#clientsocial)
   - [`client.collections`](#clientcollections)
   - [`client.palettes`](#clientpalettes)
   - [`client.moodboards`](#clientmoodboards)
@@ -75,7 +76,7 @@ The root `@nodaro/sdk` exports everything on this page. Each resource is also
 published as its own entry point, `@nodaro/sdk/<entry>`, which loads only that
 resource's module and the types it takes and returns:
 
-`/apps`, `/audio`, `/billing`, `/catalogs`, `/characters`, `/client`, `/collections`, `/community`, `/competitors`, `/content-rights`, `/copilot`, `/core`, `/creatures`, `/credits`, `/developer-apps`, `/dubbing`, `/edit`, `/errors`, `/executions`, `/favorites`, `/gallery`, `/jobs`, `/library`, `/llm`, `/locations`, `/media`, `/models`, `/moodboards`, `/node-presets`, `/nodes`, `/oauth`, `/objects`, `/organizations`, `/palettes`, `/picker-catalogs`, `/pipelines`, `/projects`, `/prompt-helper`, `/recast`, `/reduce`, `/saved-posts`, `/scene3d`, `/sessions`, `/shots`, `/studio`, `/surface`, `/templates`, `/trash`, `/trend-radar`, `/trends`, `/tutorials`, `/uploads`, `/video-pro`, `/video-remake`, `/voices`, `/webhooks`, `/workflows`, `/workspaces`
+`/apps`, `/audio`, `/billing`, `/catalogs`, `/characters`, `/client`, `/collections`, `/community`, `/competitors`, `/content-rights`, `/copilot`, `/core`, `/creatures`, `/credits`, `/developer-apps`, `/dubbing`, `/edit`, `/errors`, `/executions`, `/favorites`, `/gallery`, `/jobs`, `/library`, `/llm`, `/locations`, `/media`, `/models`, `/moodboards`, `/node-presets`, `/nodes`, `/oauth`, `/objects`, `/organizations`, `/palettes`, `/picker-catalogs`, `/pipelines`, `/projects`, `/prompt-helper`, `/recast`, `/reduce`, `/saved-posts`, `/scene3d`, `/sessions`, `/shots`, `/social`, `/studio`, `/surface`, `/templates`, `/trash`, `/trend-radar`, `/trends`, `/tutorials`, `/uploads`, `/video-pro`, `/video-remake`, `/voices`, `/webhooks`, `/workflows`, `/workspaces`
 
 `/client` holds `createClient`, `NodaroClient` and the auth providers;
 `/core` holds `NodaroClientCore` (see below) and the same auth providers;
@@ -11422,6 +11423,56 @@ remove the save and its copied still.
 
 ---
 
+### `client.social`
+
+Your connected social accounts, and the calendar of posts waiting for them.
+Use your own API key or session: an OAuth app's token is refused every write.
+Accounts are connected in the web app. To publish at once, run a publishing
+node with `client.nodes`.
+
+```ts
+networks(): Promise<SocialNetwork[]>
+connections(): Promise<SocialConnection[]>
+setPostingHours(connectionId: string, postingHours: PostingHour[]): Promise<void>
+posts(params?: ListScheduledPostsParams): Promise<ScheduledPost[]>
+savePost(input: SaveScheduledPostInput): Promise<ScheduledPost>
+savePosts(posts: SaveScheduledPostInput[]): Promise<{ groupId: string; scheduledPosts: ScheduledPost[] }>
+updatePost(id: string, input: UpdateScheduledPostInput): Promise<ScheduledPost>
+cancelPost(id: string): Promise<void>
+```
+
+| Method | Route |
+|---|---|
+| `networks()` | `GET /v1/social/providers` |
+| `connections()` | `GET /v1/social/connections` |
+| `setPostingHours()` | `PUT /v1/social/connections/:id/posting-hours` |
+| `posts()` | `GET /v1/social/scheduled-posts` |
+| `savePost()` | `POST /v1/social/scheduled-posts` |
+| `savePosts()` | `POST /v1/social/scheduled-posts/batch` (up to 30, all saved or none) |
+| `updatePost()` | `PATCH /v1/social/scheduled-posts/:id` |
+| `cancelPost()` | `DELETE /v1/social/scheduled-posts/:id` |
+
+**A post is scheduled unless you say otherwise.** Without
+`status: "draft"` it publishes by itself at `scheduledAt` and is charged then.
+A draft never publishes and may leave the date out. Files must be in your own
+library. The saves read no idempotency key: after an unknown failure, list the
+posts before you send again.
+
+```ts
+const [account] = await client.social.connections()
+const draft = await client.social.savePost({
+  connectionId: account.id,
+  action: "post-reel",
+  caption: "Behind the scenes",
+  media: [{ type: "video", url: videoUrl }],
+  scheduledAt: "2027-01-10T18:00:00+02:00",
+  status: "draft",
+})
+await client.social.updatePost(draft.id, { status: "queued" }) // now it will publish
+```
+
+---
+
 ### `client.collections`
 
 Where a workflow's records live: named sets of records a workflow saves to and
@@ -13061,6 +13112,9 @@ Every type used in a public method signature is re-exported from
 - `SavePostInput` / `UpdateSavedPostInput` — the `save()` / `update()` bodies
 - `ListSavedPostsParams` / `ListSavedPostsResult` — `list()`'s filters and page (`{ data, nextCursor }`)
 - `SavedPostsLookupResult` — `lookup()`'s answer
+- `SocialNetwork`, `SocialConnection`, `PostingHour` — `client.social`'s networks and accounts
+- `ScheduledPost`, `ScheduledPostStatus`, `ScheduledPostContent`, `ScheduledMediaInput`, `SocialPostAction`, `TiktokPostSettings` — a post on the calendar
+- `SaveScheduledPostInput`, `UpdateScheduledPostInput`, `ListScheduledPostsParams` — `savePost()`, `updatePost()` and `posts()`
 - `SavedPostSource` — where a save came from: `picker`, `competitors`, `manual`, `api`
 
 ### Competitors
