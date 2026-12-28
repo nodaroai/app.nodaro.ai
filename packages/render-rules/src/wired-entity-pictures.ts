@@ -39,8 +39,9 @@ const mayName = (mention: string, slug: string): boolean => nameIn(mention) === 
 
 const VIDEOS: ReadonlySet<string> = new Set(["generate-video", "image-to-video", "text-to-video"])
 
-/** What a Location is mentioned by. */
-const placeSlug = ({ locationName, label }: NodeData): string => characterMentionSlug(String(locationName ?? label ?? "Location"))
+/** What a Location is mentioned by. The browser reads the node's label where the name is empty, the server takes the empty name. */
+const placeSlug = ({ locationName, label }: NodeData, inBrowser: boolean): string =>
+  characterMentionSlug(String(inBrowser ? locationName || label || "Location" : locationName ?? label ?? "Location"))
 
 /** The pictures of an object or a creature: the one it was made from, and the one its card shows when that is another (`isShown`: the wire brings that one as a reference). */
 const objectPictures = (data: NodeData, isShown = true): number =>
@@ -66,7 +67,7 @@ export function entityPicturesOf(
   { nodes, edges, rerunIds }: WiredImageGraph,
 ): (wire: FanOutGraphEdge, source: EstimateGraphNode) => EntityPictures | undefined {
   if (node.type === "reference-board") return () => undefined
-  const { prompt: typed, extraRefs, suppressedCanonicalCharacterIds: takenOut } = dataOf(node)
+  const { prompt: typed, extraRefs, connectedMediaOrder, suppressedCanonicalCharacterIds: takenOut } = dataOf(node)
   const edits = node.type === "modify-image"
   const isVideo = VIDEOS.has(node.type ?? "")
   const nodeOf = nodesOf(nodes)
@@ -85,7 +86,7 @@ export function entityPicturesOf(
 
   const places = wires.flatMap(({ source: id, sourceHandle }) => {
     const source = nodeOf(id)
-    return source && resolveEffectiveSourceType(source.type, sourceHandle) === "location" ? [placeSlug(dataOf(source))] : []
+    return source && resolveEffectiveSourceType(source.type, sourceHandle) === "location" ? [placeSlug(dataOf(source), !rerunIds)] : []
   })
   const mentionsMoreThanPlaces = () => prompts().some(({ whole, parts }) => [...whole.split("\n"), ...parts].some((mention) => mention !== "" && !places.includes(nameIn(mention))))
   /**
@@ -117,10 +118,19 @@ export function entityPicturesOf(
 
   const placeSent = (place: EstimateGraphNode, isSource: boolean) => {
     const data = dataOf(place)
-    // A Generate Image's own Run, in the browser, leaves the reference photos out.
-    const photos = edits || rerunIds ? data.referencePhotos : undefined
-    const wired = { data: { ...data, referencePhotos: photos }, slug: placeSlug(data), typed: hasText(typed) ? typed : undefined, handedOn: isSource ? undefined : entityImageUrl(data) }
-    return mostOf(wired.slug, (prompt) => placePicturesSent(wired, prompt, !edits))
+    // In the browser (the node's own Run) a Generate Image sends the one picture the place's wire brings. A Modify Image
+    // picks no variant by the words typed, and the wire brings the main picture, or the one the card shows once an order
+    // is saved for what is wired. On the server it always brings the card's.
+    if (!rerunIds && !edits) return 1
+    const bringsTheCards = rerunIds !== undefined || (Array.isArray(connectedMediaOrder) && connectedMediaOrder.length > 0)
+    const wired = {
+      data,
+      slug: placeSlug(data, !rerunIds),
+      typed: rerunIds && hasText(typed) ? typed : undefined,
+      handedOn: isSource || !bringsTheCards ? undefined : entityImageUrl(data),
+    }
+    // Every run reads the role that a mention gives, but a workflow's run of a Modify Image.
+    return mostOf(wired.slug, (prompt) => placePicturesSent(wired, prompt, !edits || !rerunIds))
   }
 
   return (wire, source) => {

@@ -173,6 +173,9 @@ canonical-fallback injector picks the entries up automatically whenever a
 downstream consumer references the location, and per-consumer suppression
 is available via the canvas's Injected References × button.
 
+An image prompt that mentions the location in one of the shapes of Pattern C
+below (`@old-library:1`, or a variant of it) leaves these photos out.
+
 #### Kind-tagged conditioning
 
 Each reference photo's `kind` propagates into the prompt builder's subject
@@ -269,24 +272,29 @@ reason about and don't depend on the canvas wiring.
 
 **Pattern C — `@location:N:bucket/variant` mention syntax (canvas).** In
 generate-image / image-to-image / modify-image prompts, type
-`@oldlibrary:1:weather/rain` to pin a specific variant inline. The slug is
-the location's slugified name (`old-library` → `oldlibrary` — see
+`@old-library:1:weather/rain` to pin a specific variant inline. The slug is
+the location's slugified name (`Old Library` → `old-library` — see
 `locationMentionSlug` in `@nodaro/shared`); the `bucket/variant` segment
-maps to one of the 6 asset buckets (`timeOfDay`, `weather`, `seasons`,
-`angles`, `lighting`, `atmosphereMotions`) and the variant's slugified
-name. Three optional shapes:
+maps to one of four asset buckets (`weather`, `seasons`, `angles`,
+`lighting`) and the variant's slugified name. A `timeOfDay` variant has no
+mention; the words of the prompt can pick it (Pattern D). Three optional
+shapes:
 
 | Shape | Effect |
 |-------|--------|
-| `@oldlibrary:1` | Canonical reference image, `identical` mode |
-| `@oldlibrary:1:layout` | Canonical with `style` / `layout` / `none` mode override |
-| `@oldlibrary:1:weather/rain` | Pin the rain variant (bucket/variant pair) |
-| `@oldlibrary:1:weather/rain:style` | Variant + mode override |
+| `@old-library:1` | The main image, `identical` mode |
+| `@old-library:1:layout` | The main image with `style` / `layout` / `none` mode override |
+| `@old-library:1:weather/rain` | Pin the rain variant (bucket/variant pair) |
+| `@old-library:1:weather/rain:style` | Variant + mode override |
 
 The 4 usage modes (`identical`, `style`, `layout`, `none`) control how the
 model uses the reference — match exactly, style/mood transfer, compositional
 layout transfer, or attach the image without textual bias. The studio's
 autocomplete pill (cyan) shows the mode via a dropdown.
+
+With one of these mentions the rest of the location stays out of the run: its
+reference photos and the variants the prompt does not ask for are not sent, so
+they add nothing to its price.
 
 **Pattern D — Smart variant selection (automatic).** When a wired location
 feeds a generator and you DON'T type a `@location:N:variant` mention, the

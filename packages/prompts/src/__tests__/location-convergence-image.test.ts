@@ -154,3 +154,32 @@ describe("Phase D legacy guard: bare-slug ROLE location tokens", () => {
     expect(out.referenceImageUrls).toContain("https://cdn/library.png")
   })
 })
+
+describe("a place the prompt names goes with its main picture, never with one of its reference photos", () => {
+  const photo = (kind: "wide" | "interior"): ConnectedReference => ({
+    id: `l_refphoto_${kind}`, defaultName: `Old Library (${kind})`, source: "wired-location",
+    url: `https://cdn/library-${kind}.png`, locationSlug: "old-library", locationReferencePhotoKind: kind,
+  })
+  const rain: ConnectedReference = {
+    ...library, id: "l_weather_rain", defaultName: "Old Library / rain", url: "https://cdn/library-rain.png",
+    locationVariantBucket: "weather", locationVariantSlug: "rain", locationVariantDisplayName: "rain",
+  }
+  const sent = (prompt: string, refs: readonly ConnectedReference[], referenceFormat?: "hybrid") =>
+    buildImagePrompt({ prompt, connectedReferences: [...refs], provider: "nano-banana-pro", ...(referenceFormat ? { referenceFormat } : {}) })
+
+  it.each([["hybrid", "hybrid"], ["legacy", undefined]] as const)("%s, wherever the photos stand in the list", (_, format) => {
+    for (const refs of [[library, rain, photo("wide"), photo("interior")], [photo("wide"), library, rain, photo("interior")], [photo("wide"), photo("interior"), rain, library]]) {
+      const out = sent("the shelves of @old-library:1", refs, format)
+      expect(out.referenceImageUrls).toEqual([library.url])
+      expect(out.prompt).not.toMatch(/wide|interior|@old-library/)
+      expect(sent("the shelves of @old-library:1:weather/rain", refs, format).referenceImageUrls).toEqual([rain.url])
+      expect(sent("a street", refs, format).referenceImageUrls).toHaveLength(3)
+    }
+  })
+
+  it("a place sent with photos alone is still named by one of them, and of two places with one name the last is meant", () => {
+    expect(sent("@old-library:1", [photo("wide"), photo("interior")]).referenceImageUrls).toEqual([photo("interior").url])
+    const other = { ...library, id: "l2", url: "https://cdn/other-library.png" }
+    expect(sent("@old-library:1", [library, photo("wide"), other, photo("interior")]).referenceImageUrls).toEqual([other.url])
+  })
+})

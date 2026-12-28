@@ -6,19 +6,23 @@
  *
  * Presses the real Run beside the real price id; only the request is stubbed.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-interface Sent { readonly provider?: string; readonly resolution?: string; readonly quality?: string; readonly pictures: number }
+interface Sent { readonly provider?: string; readonly resolution?: string; readonly quality?: string; readonly pictures: number; readonly references: readonly string[] }
 const sent = vi.hoisted(() => [] as unknown[])
+type Format = "legacy" | "hybrid"
+/** How a prompt is written: hybrid in the app, legacy in tests and where a deployment asks for it. */
+const written = vi.hoisted(() => ({ format: "legacy" as Format }))
+vi.mock("@/lib/image-reference-format", () => ({ get IMAGE_REFERENCE_FORMAT() { return written.format } }))
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }))
 vi.mock("@/lib/supabase", () => ({ createClient: () => ({}) }))
 vi.mock("@/lib/api", async (importOriginal) => {
   const api = await importOriginal<typeof import("@/lib/api")>()
   const generateImage: typeof api.generateImage = async (_prompt, references, provider, _characters, _ratio, _user, resolution, quality) =>
-    (sent.push({ provider, resolution, quality, pictures: references?.length ?? 0 }), { jobId: "job" })
+    (sent.push({ provider, resolution, quality, pictures: references?.length ?? 0, references: references ?? [] }), { jobId: "job" })
   // The picture it edits goes beside its references.
   const modifyImage: typeof api.modifyImage = async (_image, _prompt, provider, _user, references, options) =>
-    (sent.push({ provider, resolution: options?.resolution, quality: options?.quality, pictures: 1 + (references?.length ?? 0) }), { jobId: "job" })
+    (sent.push({ provider, resolution: options?.resolution, quality: options?.quality, pictures: 1 + (references?.length ?? 0), references: references ?? [] }), { jobId: "job" })
   return { ...api, generateImage, modifyImage }
 })
 vi.mock("../poll-job", async (importOriginal) => ({
@@ -30,8 +34,9 @@ import { buildCreditModelIdentifier } from "@nodaro/shared/credits"
 import { imageReferenceLimit, T2I_TO_I2I_VARIANT } from "@nodaro/shared/models"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { nodeOf, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
+import type { LocationNodeData } from "@/types/nodes"
 
 import { runModelIds } from "../estimate-run-credits"
 import { executeNode } from "../execute-node"
@@ -49,16 +54,13 @@ function graphOf(type: "generate-image" | "modify-image", data: Record<string, u
 }
 
 async function press({ node, nodes, edges }: ReturnType<typeof graphOf>): Promise<Sent> {
+  sent.length = 0
   useWorkflowStore.setState({ nodes, edges })
   await executeNode(node, executionContext())
   expect(sent).toHaveLength(1)
   return sent[0] as Sent
 }
 const ownRunId = ({ node, nodes, edges }: ReturnType<typeof graphOf>) => getModelIdentifier(node, edges, nodes)
-
-beforeEach(() => {
-  sent.length = 0
-})
 
 describe("an image node that names no model is priced on the one its own Run uses", () => {
   it.each([
@@ -112,5 +114,102 @@ describe("a model priced by its pictures is priced for those its own Run sends",
   it("a workflow's run is priced with every picture wired", () => {
     const { node, nodes, edges } = graphOf("generate-image", { provider: "flux-2-klein", resolution: "2 MP" }, 4)
     expect(runModelIds([node], nodes, edges)[0]).toBe(buildCreditModelIdentifier("flux-2-klein", undefined, "2 MP", undefined, undefined, 4))
+  })
+})
+
+describe("a place that is named goes with the picture named, never with a reference photo", () => {
+  const PHOTOS = ["wide", "interior", "exterior", "detail", "moodBoard"] as const
+  const at = (name: string) => `https://cdn.example/${name}.png`
+
+  /**
+   * What its own Run sends of a place, in each of these formats, once what is
+   * wired beside it (a character to a Generate Image, a style picture) is found
+   * to go too and the price it asks for to be that request's.
+   */
+  async function sends(type: "generate-image" | "modify-image", provider: string, photos: number, prompt: string, place: Partial<LocationNodeData> = {}, formats: readonly Format[] = ["legacy", "hybrid"], connectedMediaOrder?: readonly string[]) {
+    const { node, nodes, edges } = graphOf(type, { provider, resolution: provider === "flux-2-pro" ? "1 MP" : undefined, prompt, connectedMediaOrder }, type === "modify-image" ? 1 : 0)
+    const harbour = nodeOf("harbour", "location", {
+      locationName: "Harbour", sourceImageUrl: at("harbour"), weather: [{ name: "rain", url: at("rain") }],
+      referencePhotos: PHOTOS.slice(0, photos).map((kind) => ({ kind, url: at(kind) })), ...place,
+    })
+    const beside = [
+      ...(type === "generate-image" ? [nodeOf("kira", "character", { characterName: "Kira", sourceImageUrl: at("kira") })] : []),
+      workflowNode("style", "upload-image", { url: at("style") }),
+    ]
+    const graph = {
+      node, nodes: [harbour, ...beside, ...nodes],
+      edges: [
+        ...edges,
+        workflowEdge("harbour", "run", { sourceHandle: "locationRef", targetHandle: "assets" }),
+        ...beside.map(({ id }) => workflowEdge(id, "run", id === "kira" ? { sourceHandle: "characterRef", targetHandle: "assets" } : { sourceHandle: "image", targetHandle: "references" })),
+      ],
+    }
+    const others = beside.map(({ id }) => at(id))
+    const pictures: string[][] = []
+    for (const format of formats) {
+      written.format = format
+      const run = await press(graph)
+      expect(ownRunId(graph), `${format}: ${prompt}`).toBe(heldOn(run))
+      expect(run.references.filter((url) => others.includes(url)), `${format}: ${prompt}`).toEqual(others)
+      pictures.push(run.references.filter((url) => !others.includes(url)))
+    }
+    expect(new Set(pictures.map(String)).size, prompt).toBe(1)
+    return pictures[0]!
+  }
+
+  const EDITS = ["gpt-image-2-6-flare-i2i", "kling-image-4-i2i", "flux-2-pro"]
+  it.each(EDITS.flatMap((provider) => [0, 1, 2, 5].map((photos) => [provider, photos] as const)))("Modify Image on %s, %i photos", async (provider, photos) => {
+    // FLUX.2 [pro] takes four pictures, too few for a place with more photos: all that is listed of it counts there.
+    if (provider === "flux-2-pro" && photos > 1) return
+    const run = (prompt: string) => sends("modify-image", provider, photos, prompt)
+    expect(await run("the boats of @harbour:1")).toEqual([at("harbour")])
+    expect(await run("the boats of @harbour:1:weather/rain")).toEqual([at("rain")])
+    expect(await run("@harbour:1 as it is, @harbour:2:weather/rain beside it")).toEqual([at("harbour"), at("rain")])
+    // A mention that gives a role is one where the prompt is written in the app's format.
+    const inTheApp = (prompt: string) => sends("modify-image", provider, photos, prompt, {}, ["hybrid"])
+    expect(await inTheApp("behind the boats @harbour:1:background")).toEqual([at("harbour")])
+    expect(await inTheApp("the boats in @harbour:1:weather/rain:lighting")).toEqual([at("rain")])
+    // This Run picks no variant by the words.
+    expect(await run("the boats of @harbour:1 in the rain")).toEqual([at("harbour")])
+    // Not named, it goes with every photo.
+    expect(await run("a street in the rain")).toEqual([at("harbour"), ...PHOTOS.slice(0, photos).map(at)])
+  })
+
+  it.each(EDITS.filter((provider) => provider !== "flux-2-pro"))("Modify Image on %s, whatever else the place has a picture for", async (provider) => {
+    const looks = ["dawn", "noon", "dusk", "night"].map((name) => ({ name, url: at(name) }))
+    for (const [place, plain] of [[{ timeOfDay: looks }, "harbour"], [{ sourceImageUrl: at("rain") }, "rain"], [{ defaultAssetUrl: at("rain") }, "harbour"]] as const) {
+      expect(await sends("modify-image", provider, 1, "the boats of @harbour:1", place)).toEqual([at(plain)])
+      expect(await sends("modify-image", provider, 1, "the boats of @harbour:1:weather/rain", place)).toEqual([at("rain")])
+    }
+  })
+
+  // Its wire brings the main picture, whatever the card shows; the card's own once an order is saved for what is wired.
+  it.each(EDITS)("Modify Image on %s, a place whose card shows another picture", async (provider) => {
+    const shown = { defaultAssetUrl: at("elsewhere") }
+    for (const [prompt, picture] of [["a street", "harbour"], ["the boats of @harbour:1", "harbour"], ["the boats of @harbour:1:weather/rain", "rain"]] as const) {
+      expect(await sends("modify-image", provider, 0, prompt, shown), prompt).toEqual([at(picture)])
+      expect(await sends("modify-image", provider, 0, prompt, shown, undefined, ["p0", "harbour", "style"]), prompt).toEqual([at(picture), at("elsewhere")])
+    }
+  })
+
+  // No mention can say a name without a Latin letter or a digit: a variant of such a name stays out, and a place of such a
+  // name goes with its variants too.
+  it.each(EDITS)("Modify Image on %s, with names that no mention can say", async (provider) => {
+    const geshem = { name: "גשם", url: at("geshem") }
+    for (const prompt of ["the boats of @harbour:1", "a street"]) {
+      for (const place of [{ weather: [geshem] }, { weather: [geshem], defaultAssetUrl: geshem.url }]) expect(await sends("modify-image", provider, 0, prompt, place), prompt).toEqual([at("harbour")])
+    }
+    expect(await sends("modify-image", provider, 1, "a street", { locationName: "נמל" })).toEqual([at("harbour"), at("rain"), at("wide")])
+    expect(await sends("modify-image", provider, 1, "a street", { locationName: "נמל", weather: [geshem] })).toEqual([at("harbour"), at("wide")])
+    // One with no name yet goes by its card's title.
+    const unnamed = { locationName: "", label: "Old Harbour" }
+    expect(await sends("modify-image", provider, 1, "a street", unnamed)).toEqual([at("harbour"), at("wide")])
+    expect(await sends("modify-image", provider, 1, "the boats of @old-harbour:1", unnamed)).toEqual([at("harbour")])
+  })
+
+  it.each([0, 1, 5])("Generate Image, %i photos: it sends the main picture and leaves the others out", async (photos) => {
+    const run = (prompt: string, place: Partial<LocationNodeData> = {}) => sends("generate-image", "gpt-image-2-6-flare", photos, prompt, place)
+    for (const prompt of ["the boats of @harbour:1", "a street in the rain", "@harbour:1 beside @harbour:2:weather/rain"]) expect(await run(prompt), prompt).toEqual([at("harbour")])
+    for (const place of [{ locationName: "נמל" }, { defaultAssetUrl: at("elsewhere") }]) expect(await run("a street", place)).toEqual([at("harbour")])
   })
 })

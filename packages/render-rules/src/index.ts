@@ -1405,4 +1405,4 @@ export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-men
 export { mostPicturesSent, willSendFramesWithReferences, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
-export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+export { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos } from "./place-pictures"

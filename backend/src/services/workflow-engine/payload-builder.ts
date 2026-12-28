@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, willSendFramesWithReferences, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, willSendFramesWithReferences, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -1129,8 +1129,8 @@ function buildConnectedRefsForGenerate(
 ): ConnectedReference[] {
   const out: ConnectedReference[] = []
   const seenUrls = new Set<string>()
+  // As listed: a picture stands there twice only for a mention to find it.
   for (const r of wiredLocRefs) {
-    if (!r.url || seenUrls.has(r.url)) continue
     seenUrls.add(r.url)
     out.push(r)
   }
@@ -1222,8 +1222,8 @@ function buildConnectedRefsFromUrls(
 ): ConnectedReference[] {
   const out: ConnectedReference[] = []
   const seenUrls = new Set<string>()
+  // As listed: a picture stands there twice only for a mention to find it.
   for (const r of wiredLocRefs) {
-    if (!r.url || seenUrls.has(r.url)) continue
     seenUrls.add(r.url)
     out.push(r)
   }
@@ -1319,12 +1319,17 @@ export function videoAuditAnalysisWired(
  * `@oldlibrary:1:weather/rain` mention resolution by giving the resolver
  * pre-indexed entries to match against.
  *
+ * `sent`: the prompt the run sends, and whether it reads roles in a mention. A
+ * picture is listed once, and once more as the place or the variant that prompt
+ * names, for the mention to find.
+ *
  * Returns an empty list when no wired-location upstream OR upstream has no
  * `sourceImageUrl` — caller falls through to the existing wired-image flow.
  */
 export function expandWiredLocationRefs(
   consumerNodeId: string,
   buildCtx: PayloadBuildContext | undefined,
+  sent?: { readonly prompt: string; readonly readsRoles: boolean },
 ): ConnectedReference[] {
   if (!buildCtx?.nodes || !buildCtx.edges) return []
   const out: ConnectedReference[] = []
@@ -1335,12 +1340,18 @@ export function expandWiredLocationRefs(
     (consumer?.data?.prompt as string | undefined) ??
     (consumer?.data?.motionPrompt as string | undefined) ??
     undefined
+  const prompt = sent?.prompt ?? consumerPrompt ?? ""
+  const readsRoles = sent?.readsRoles ?? false
+  const listed = new Set<string>()
+  const list = (ref: ConnectedReference, isNamed = false): void => {
+    if (listed.has(ref.url) && !isNamed) return
+    listed.add(ref.url)
+    out.push(ref)
+  }
   for (const e of incoming) {
     const upstream = nodeById.get(e.source)
     if (!upstream || resolveEffectiveSourceType(upstream.type, e.sourceHandle) !== "location") continue
     const locData = upstream.data
-    let sourceUrl = locData.sourceImageUrl as string | undefined
-    if (!sourceUrl) continue
     const locName =
       (locData.locationName as string | undefined) ??
       (locData.label as string | undefined) ??
@@ -1350,15 +1361,14 @@ export function expandWiredLocationRefs(
     const canonicalDescription =
       (locData.canonicalDescription as string | null | undefined) ?? null
 
-    // Smart variant selection — only fires when the user hasn't explicitly
-    // pinned a variant via `selectedVariant` (app-input override path).
-    if (!(locData.selectedVariant as string | undefined)) {
-      const smart = pickSmartVariant(consumerPrompt, locData)
-      if (smart) sourceUrl = smart.url
-    }
+    // The main image, or the variant that the consumer's prompt describes when
+    // none was pinned (`selectedVariant`, the app-input override path) or named.
+    const sourceUrl = pictureOfPlace({ data: locData, slug: locationSlug ?? "", typed: consumerPrompt }, prompt, readsRoles)
+    if (!sourceUrl) continue
+    const isNamed = namedInPrompt(locationSlug ?? "", prompt, readsRoles)
 
     // Canonical entry — the main image URL.
-    out.push({
+    list({
       id: upstream.id,
       defaultName: locName,
       source: "wired-location",
@@ -1366,7 +1376,7 @@ export function expandWiredLocationRefs(
       url: sourceUrl,
       locationCanonicalDescription: canonicalDescription,
       locationSlug,
-    })
+    }, isNamed())
 
     // Per-variant entries. Each bucket holds `{name, url}[]`; the variant
     // slug used by the mention resolver is `locationMentionSlug(name)` so
@@ -1380,7 +1390,7 @@ export function expandWiredLocationRefs(
         if (!variantName || !variantUrl) continue
         const variantSlug = characterMentionSlug(variantName)
         if (!variantSlug) continue
-        out.push({
+        list({
           id: `${upstream.id}_${bucket}_${variantSlug}`,
           defaultName: `${locName} / ${variantName}`,
           source: "wired-location",
@@ -1391,7 +1401,7 @@ export function expandWiredLocationRefs(
           locationVariantBucket: bucket,
           locationVariantSlug: variantSlug,
           locationVariantDisplayName: variantName,
-        })
+        }, isNamed({ bucket, name: variantName }))
       }
     }
 
@@ -1399,7 +1409,7 @@ export function expandWiredLocationRefs(
     // These auto-attach (unlike per-variant entries which are mention-only) and
     // carry their `kind` so the prompt-builder can annotate the subject line.
     for (const { kind, url, index } of placePhotos(locData)) {
-      out.push({
+      list({
         id: `${upstream.id}_refphoto_${kind}_${index}`,
         defaultName: `${locName} (${locationReferencePhotoKindLabel(kind)})`,
         source: "wired-location",
@@ -2600,7 +2610,7 @@ function buildPayloadOf(
       // <canonical>)" bullets. URL-dedupe in the connected-refs builder
       // keeps a Location's main image URL from appearing twice if it also
       // arrived via the chainRefs path.
-      const wiredLocRefs = expandWiredLocationRefs(node.id, buildCtx)
+      const wiredLocRefs = expandWiredLocationRefs(node.id, buildCtx, { prompt: rawPrompt, readsRoles: backendHybridRoles() })
       const wiredObjCreatureRefs = expandWiredObjectCreatureRefs(node.id, buildCtx)
       const extraRefEntries = expandExtraRefsToConnectedReferences(
         readExtraRefs(data),
@@ -3052,7 +3062,7 @@ function buildPayloadOf(
       // character exists so the per-character contract (mentioned → variant
       // only / unmentioned → canonical fallback) applies in both paths.
       const modWiredCharRefs = expandWiredCharacterRefs(node.id, buildCtx)
-      const modWiredLocRefs = expandWiredLocationRefs(node.id, buildCtx)  // Phase 2 #1
+      const modWiredLocRefs = expandWiredLocationRefs(node.id, buildCtx, { prompt: rawPrompt, readsRoles: false })  // Phase 2 #1
       const modWiredObjCreatureRefs = expandWiredObjectCreatureRefs(node.id, buildCtx)
       const modExtraRefEntries = expandExtraRefsToConnectedReferences(
         readExtraRefs(data),

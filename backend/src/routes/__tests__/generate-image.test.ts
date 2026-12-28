@@ -1071,6 +1071,22 @@ describe("POST /v1/generate-image", () => {
         )
       })
 
+      it("a place that is mentioned goes with the picture named, whatever else is listed of it", async () => {
+        const place = (name: string, entry: Partial<ConnectedReference> = {}) =>
+          ({ id: name, defaultName: "Harbour", source: "wired-location" as const, url: `https://r2.nodaro.ai/${name}.png`, locationSlug: "harbour", ...entry })
+        const listed = [
+          place("harbour"),
+          place("rain", { locationVariantBucket: "weather", locationVariantSlug: "rain", locationVariantDisplayName: "rain" }),
+          ...(["wide", "interior", "exterior", "detail", "moodBoard"] as const).map((kind) => place(kind, { locationReferencePhotoKind: kind })),
+          ...mkManualRefs(1),
+        ]
+        for (const [mention, picture] of [["@harbour:1", "harbour"], ["@harbour:1:weather/rain", "rain"]] as const) {
+          const r = await send("gpt-image-2-6-flare", listed, { prompt: `the boats of ${mention}` })
+          expect(r.queued?.referenceImageUrls, mention).toEqual([`https://r2.nodaro.ai/${picture}.png`, mkManualRefs(1)[0]!.url])
+          expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3], mention).toMatch(/:2ref$/)
+        }
+      })
+
       it("GPT Image 2.6 Flare runs 4 flat references and 12 pills with all 16 sent", async () => {
         const flat = Array.from({ length: 4 }, (_, i) => `https://r2.nodaro.ai/flat-${i}.png`)
         const r = await send("gpt-image-2-6-flare", mkManualRefs(12), { referenceImageUrls: flat })
