@@ -2221,6 +2221,10 @@ const NANO_BANANA_3_VIDEO_REFERENCE_BYTES = 831
 // and nothing else, so BOTH the cloud/all AND the community/all fixtures move by exactly those names. 6_421 B, with
 // 2 B of headroom before them, which this keeps. No tool reaches the per-tool budget.
 const SOCIAL_POSTS_TOOLS_BYTES = 6_421
+// RAISED by one NEW tool, `send_suggestion` (suggestions.ts, decided 2026-12-28: an agent tells the team what it
+// lacked), and nothing else. Cloud only and with no scope, so every cloud fixture moves by exactly that name and no
+// community one does. 1_518 B, with 2 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const SEND_SUGGESTION_TOOL_BYTES = 1_518
 // RAISED by one phrase in `save_social_post`: `ai_generated` names Instagram and Facebook reels too (decided
 // 2026-12-28). No tool was added, so the membership fixtures do NOT move. 27 B, keeping the 2 B of headroom before it.
 const SOCIAL_AI_LABEL_BYTES = 27
@@ -2507,6 +2511,7 @@ export const TOOL_WIRE_BUDGET = {
     HAPPYWAN_PRIME_4K_HDR_BYTES +
     SEGMENT_OBJECTS_TOOL_BYTES +
     SOCIAL_POSTS_TOOLS_BYTES +
+    SEND_SUGGESTION_TOOL_BYTES +
     SOCIAL_AI_LABEL_BYTES +
     NANO_BANANA_3_VIDEO_REFERENCE_BYTES,
 }

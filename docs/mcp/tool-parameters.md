@@ -3284,6 +3284,19 @@ Needs `workspaces:write` · Nodaro Cloud only.
 |---|---|---|---|
 | `workspace_id` | string or null | yes | A workspace id from list_workspaces, or null for the personal space |
 
+## `send_suggestion`
+
+Always visible · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | yes | missing: no way to do it. problem: it failed or was wrong. unclear: hard to understand. idea: an improvement. One of `missing`, `problem`, `unclear`, `idea`. |
+| `title` | string | yes | The need in a few plain English words, so the same need from others is counted together. From 5 to 120 characters. |
+| `details` | string | yes | What the user wanted, what you tried, what happened, what would help. From 10 to 2000 characters. |
+| `tool` | string |  | The tool or screen it is about. At most 80 characters. |
+| `run_id` | string |  | The job, run or workflow id. At most 100 characters. |
+| `link` | string |  | An https link to the result. At most 500 characters. |
+
 ## `separate_audio`
 
 Needs `workflows:execute`.

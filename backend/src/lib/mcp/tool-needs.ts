@@ -207,6 +207,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   save_social_post: none(OWN_WRITE),
   update_social_post: none(OWN_WRITE),
   cancel_social_post: none(OWN_WRITE),
+  send_suggestion: none("stores the caller's own words for the team; it runs nothing"),
 
   // ── Editor sessions: the person's own editor tab, through a link they open ──
   open_editor_session: none(EDITOR_TAB),

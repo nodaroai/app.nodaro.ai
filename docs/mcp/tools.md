@@ -31,7 +31,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_cancel_export`†‖, `editor_export`†‖, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
 
-**Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
+**Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `send_suggestion`†, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
 
 † Nodaro Cloud only: self-hosted Community and Business installs do not offer this tool.
 
@@ -2429,6 +2429,14 @@ Change a draft or a scheduled post. A scheduled post stays scheduled unless `sch
 **Input:** `post_id`.
 
 Cancel a draft or a scheduled post. It does not remove a published one. Wraps `DELETE /v1/social/scheduled-posts/:id`.
+
+### `send_suggestion`
+
+**Scope:** none. Nodaro Cloud only.
+
+**Input:** `type` (`missing`, `problem`, `unclear` or `idea`), `title` (the need in a few words), `details`, and optionally `tool`, `run_id` and `link` (https).
+
+Tell the Nodaro team what was missing, broken or unclear. The team sees which account sent it and may answer by email. It is free and only stores text: it runs nothing and changes nothing. Anything that looks like a password or a key is removed before it is stored; run ids and result links are kept. Up to 20 a day per account.
 
 ### `list_sessions`
 

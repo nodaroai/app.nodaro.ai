@@ -331,6 +331,7 @@ import { adminCreditAnomalyRoutes } from "./ee/routes/admin-credit-anomalies.js"
 import { adminPickerGapsRoutes } from "./ee/routes/admin-picker-gaps.js"
 import { adminCopilotGapsRoutes } from "./ee/routes/admin-copilot-gaps.js"
 import { adminAppReportsRoutes } from "./ee/routes/admin-app-reports.js"
+import { adminAgentSuggestionsRoutes } from "./ee/routes/admin-agent-suggestions.js"
 import { adminKieCreditsRoutes } from "./ee/routes/admin-kie-credits.js"
 import { adminHostedDeploymentsRoutes } from "./ee/routes/admin-hosted-deployments.js"
 import { adminSiteAnalyticsRoutes } from "./ee/routes/admin-site-analytics.js"
@@ -1072,6 +1073,7 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin()) await app.register(adminPickerGapsRoutes)
   if (hasAdmin()) await app.register(adminCopilotGapsRoutes)
   if (hasAdmin()) await app.register(adminAppReportsRoutes)
+  if (hasAdmin()) await app.register(adminAgentSuggestionsRoutes)
   // The provider account's balance: not served where provider details are hidden.
   if (hasAdmin() && !providerDetailsHidden()) await app.register(adminKieCreditsRoutes)
   if (hasAdmin()) await app.register(adminHostedDeploymentsRoutes)
