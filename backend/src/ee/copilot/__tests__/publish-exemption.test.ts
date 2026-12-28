@@ -13,6 +13,8 @@ import {
   SOCIAL_PUBLISHER_TYPES,
   changedLockedUrlFields,
   isDeniedNodeType,
+  startsSchedulingAlone,
+  withPersonPostFields,
 } from "../tools/deny-lists.js"
 
 /** Denied types that name their own destination — never liftable. */
@@ -60,7 +62,7 @@ describe("the publishing exemption", () => {
 describe("what the copilot still may not write on a publisher", () => {
   const before = undefined
 
-  it.each(["connectionId", "chatId", "channel", "platform"])("%s — where it goes", (field) => {
+  it.each(["connectionId", "accounts", "chatId", "channel", "platform"])("%s — where it goes", (field) => {
     expect(changedLockedUrlFields(before, { [field]: "somewhere-else" })).toContain(field)
   })
 
@@ -71,7 +73,7 @@ describe("what the copilot still may not write on a publisher", () => {
     expect(changedLockedUrlFields(before, { privacy: "public" })).toContain("privacy")
   })
 
-  it.each(["aiGenerated", "madeForKids"])("%s — what the owner declares about the post", (field) => {
+  it.each(["aiGenerated", "madeForKids", "movedToCalendar"])("%s — what the owner declares about the post", (field) => {
     expect(changedLockedUrlFields(before, { [field]: false })).toContain(field)
   })
 
@@ -85,5 +87,45 @@ describe("what the copilot still may not write on a publisher", () => {
     // could never patch a publisher the user configured.
     const stored = { connectionId: "conn-1", chatId: "@mychannel", privacy: "private" }
     expect(changedLockedUrlFields(stored, { ...stored, caption: "new words" })).toEqual([])
+  })
+})
+
+describe("whether a Calendar step waits for the person", () => {
+  it.each([
+    ["a new step that schedules by itself", undefined, { mode: "auto" }, true],
+    ["switching a waiting step", { mode: "wait" }, { mode: "auto" }, true],
+    ["a step the user already switched", { mode: "auto" }, { mode: "auto", prompt: "new words" }, false],
+    ["back to waiting", { mode: "auto" }, { mode: "wait" }, false],
+    ["a new step that waits", undefined, {}, false],
+  ])("%s", (_name, before, after, refused) => {
+    expect(startsSchedulingAlone("social-calendar", before && { type: "social-calendar", data: before }, after)).toBe(refused)
+  })
+  it("is not fooled by a node of another type that already says auto", () => {
+    expect(startsSchedulingAlone("social-calendar", { type: "combine-videos", data: { mode: "auto" } }, { mode: "auto" })).toBe(true)
+  })
+  it("says nothing about another node's mode", () => {
+    expect(startsSchedulingAlone("combine-videos", undefined, { mode: "auto" })).toBe(false)
+  })
+})
+
+describe("a write that leaves out what the person set", () => {
+  const moved = { type: "youtube-upload", data: { connectionId: "conn-1", movedToCalendar: true, movedAccountId: "conn-1", caption: "old" } }
+  const kept = { connectionId: "conn-1", movedToCalendar: true, movedAccountId: "conn-1" }
+
+  it.each([
+    ["left out", { caption: "new" }],
+    ["emptied", { caption: "new", connectionId: "", movedToCalendar: null, movedAccountId: null }],
+    ["switched off", { caption: "new", movedToCalendar: false }],
+  ])("a moved step stays moved, to the same account (%s)", (_name, data) => {
+    expect(withPersonPostFields("youtube-upload", moved, data)).toEqual({ caption: "new", ...kept })
+  })
+  it("a Calendar step keeps its accounts and mode, and may be set back to waiting", () => {
+    const stored = { type: "social-calendar", data: { accounts: [{ id: "a" }], mode: "auto", prompt: "old" } }
+    expect(withPersonPostFields("social-calendar", stored, { prompt: "new" })).toEqual({ accounts: [{ id: "a" }], mode: "auto", prompt: "new" })
+    expect(withPersonPostFields("social-calendar", stored, { mode: "wait" })).toMatchObject({ mode: "wait" })
+  })
+  it("another type, or a new node, is written as sent", () => {
+    expect(withPersonPostFields("x-post", moved, { caption: "new" })).toEqual({ caption: "new" })
+    expect(withPersonPostFields("youtube-upload", undefined, { caption: "new" })).toEqual({ caption: "new" })
   })
 })

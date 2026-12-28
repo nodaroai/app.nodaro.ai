@@ -292,6 +292,7 @@ import { transcribeRoutes } from "./routes/transcribe.js"
 import { adminCreditsRoutes } from "./ee/routes/admin-credits.js"
 import { adminPriceSheetRoutes } from "./ee/routes/admin-price-sheet.js"
 import { adminPricingPageRoutes } from "./ee/routes/admin-pricing-page.js"
+import { pricingExperimentAdmin } from "./ee/routes/admin-pricing-experiment.js"
 import { adminJobsRoutes } from "./ee/routes/admin-jobs.js"
 import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
@@ -330,6 +331,7 @@ import { adminCreditAnomalyRoutes } from "./ee/routes/admin-credit-anomalies.js"
 import { adminPickerGapsRoutes } from "./ee/routes/admin-picker-gaps.js"
 import { adminCopilotGapsRoutes } from "./ee/routes/admin-copilot-gaps.js"
 import { adminAppReportsRoutes } from "./ee/routes/admin-app-reports.js"
+import { adminAgentSuggestionsRoutes } from "./ee/routes/admin-agent-suggestions.js"
 import { adminKieCreditsRoutes } from "./ee/routes/admin-kie-credits.js"
 import { adminHostedDeploymentsRoutes } from "./ee/routes/admin-hosted-deployments.js"
 import { adminSiteAnalyticsRoutes } from "./ee/routes/admin-site-analytics.js"
@@ -1031,6 +1033,7 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin() && hasCredits()) await app.register(adminPriceSheetRoutes)
   // Admin → Pricing page: the pricing block's content, its live figures and its history.
   if (hasAdmin() && hasCredits()) await app.register(adminPricingPageRoutes)
+  if (hasAdmin() && hasCredits()) await app.register(pricingExperimentAdmin)
   await app.register(workflowCostRoutes)
   // B2: core billing surface/account routes (all editions — none provider is inert).
   await app.register(billingSurfaceRoutes)
@@ -1070,6 +1073,7 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin()) await app.register(adminPickerGapsRoutes)
   if (hasAdmin()) await app.register(adminCopilotGapsRoutes)
   if (hasAdmin()) await app.register(adminAppReportsRoutes)
+  if (hasAdmin()) await app.register(adminAgentSuggestionsRoutes)
   // The provider account's balance: not served where provider details are hidden.
   if (hasAdmin() && !providerDetailsHidden()) await app.register(adminKieCreditsRoutes)
   if (hasAdmin()) await app.register(adminHostedDeploymentsRoutes)

@@ -23,6 +23,7 @@ import { supabase } from "./supabase.js"
 import { RESTRICTED_ASSET_COLUMN } from "./content-restrictions-column.js"
 import { onlyAssetFiles } from "./asset-file-column.js"
 import { libraryJobEmbedSelect } from "./job-cover/library-embed.js"
+import { madeInOf, madeInSelect, type LibraryApp } from "./library-made-in.js"
 
 /** What one listing asks for. */
 export interface LibraryListing {
@@ -33,6 +34,8 @@ export interface LibraryListing {
   /** `or=` filters of the word search (lib/text-search.ts), one per word, ANDed. */
   readonly searchFilters: readonly string[]
   readonly source?: string
+  /** Only the files made in this app (lib/library-made-in.ts). */
+  readonly madeIn?: LibraryApp
   /** Only the caller's favorites (true), only the rest (false); undefined: every file. */
   readonly favorited?: boolean
 }
@@ -47,6 +50,8 @@ export interface LibraryCursor {
 interface Narrowable<Q> {
   eq(column: string, value: unknown): Q
   or(filters: string): Q
+  is(column: string, value: null): Q
+  not(column: string, operator: "is", value: null): Q
 }
 
 /** The listing's filters, the same for the page and the count, on either source. */
@@ -58,7 +63,11 @@ function narrow<Q extends Narrowable<Q>>(query: Q, listing: LibraryListing): Q {
   if (listing.type !== "all") q = q.eq("type", listing.type)
   for (const filter of listing.searchFilters) q = q.or(filter)
   if (listing.source) q = q.eq("source", listing.source)
-  return q
+  const madeIn = madeInOf(listing.madeIn)
+  if (!madeIn) return q
+  for (const [column, value] of Object.entries(madeIn.equals)) q = value === null ? q.is(column, null) : q.eq(column, value)
+  if (madeIn.present) q = q.not(madeIn.present, "is", null)
+  return madeIn.or ? q.or(madeIn.or) : q
 }
 
 /** The function's arguments: the caller, and which side of the favorites predicate. */
@@ -73,7 +82,7 @@ export function libraryCountQuery(listing: LibraryListing) {
       onlyAssetFiles(
         supabase
           .from("assets")
-          .select("id", { count: "exact", head: true })
+          .select("id" + madeInSelect(listing.madeIn), { count: "exact", head: true })
           .is(RESTRICTED_ASSET_COLUMN, null),
       ),
       listing,
@@ -83,6 +92,7 @@ export function libraryCountQuery(listing: LibraryListing) {
     onlyAssetFiles(
       supabase
         .rpc("library_assets_by_favorite", favoriteArgs(listing), { count: "exact", head: true })
+        .select("*" + madeInSelect(listing.madeIn))
         .is(RESTRICTED_ASSET_COLUMN, null),
     ),
     listing,
@@ -102,7 +112,7 @@ function pageSource(listing: LibraryListing) {
         // trash-read: a file kept in the library outlives its deleted job by design
         // (like its render label), and so does the name its owner gave that job.
         // companions-read: answered through withoutCompanions (routes/library.ts, toLibraryItem)
-        .select("id, user_id, type, filename, mime_type, size_bytes, r2_key, r2_url, metadata, is_library_item, upload_source, source, source_detail" + libraryJobEmbedSelect() + ", created_at, job_id")
+        .select("id, user_id, type, filename, mime_type, size_bytes, r2_key, r2_url, metadata, is_library_item, upload_source, source, source_detail" + libraryJobEmbedSelect() + madeInSelect(listing.madeIn) + ", created_at, job_id")
         .is(RESTRICTED_ASSET_COLUMN, null),
     )
   }
@@ -112,7 +122,7 @@ function pageSource(listing: LibraryListing) {
       // Every column (see the header: a filter can only name a selected column), and the same job embed.
       // trash-read: as above — the file outlives its deleted job, and so does its job's name.
       // companions-read: every column, its companions column too: answered field by field (routes/library.ts, toLibraryItem), its metadata through withoutCompanions
-      .select("*" + libraryJobEmbedSelect())
+      .select("*" + libraryJobEmbedSelect() + madeInSelect(listing.madeIn))
       .is(RESTRICTED_ASSET_COLUMN, null),
   )
 }

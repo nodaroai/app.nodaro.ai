@@ -10,6 +10,7 @@ The Instagram Post node publishes content from your workflow directly to a conne
 |-------|------|---------|-------------|
 | Action | enum | `"post-image"` | Publishing action. Options: `post-image`, `post-reel`, `post-story`, `post-carousel`. |
 | Caption | string | `""` | Post caption text. Maximum 2,200 characters. |
+| Label as AI-generated | toggle | on | Shows Instagram's AI label on the post. Turn it off when the picture or video was not made with AI. |
 | Connection | selector | none | Connected Instagram account (configured in Integrations). |
 
 ### Content Specifications

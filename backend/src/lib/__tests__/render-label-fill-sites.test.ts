@@ -41,7 +41,7 @@ describe("every library list fills the label an old render lacks", () => {
     // Its queries are built in lib/library-listing.ts: the table's select names the job,
     // the favorites function's selects every column (`*`), which carries it too.
     expect(code("lib/library-listing.ts")).toMatch(/created_at, job_id"/)
-    expect(code("lib/library-listing.ts")).toMatch(/\.select\("\*" \+ libraryJobEmbedSelect\(\)\)/)
+    expect(code("lib/library-listing.ts")).toMatch(/\.select\("\*" \+ libraryJobEmbedSelect\(\)/)
     expect(code("lib/mcp/tools/gallery.ts")).toMatch(/await fillAssetRenderQuality\(storedRows\)/)
     expect(code("lib/mcp/tools/gallery.ts")).toMatch(/created_at, job_id"/)
   })

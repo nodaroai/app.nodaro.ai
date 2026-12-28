@@ -57,7 +57,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
   const parsedThreshold = /^\d+$/.test(threshold) ? parseInt(threshold, 10) : NaN
   const parsedAmount = /^\d+$/.test(amount) ? parseInt(amount, 10) : NaN
   const { data: plans, isLoading: plansLoading } = useBillingPlans()
-  const terms = loadTermsOf(plans)
+  const terms = loadTermsOf(plans, true)
   const currency = plans?.topUpRange.currency ?? "USD"
   const savedAmount = config?.enabled ? config.amountUsd : null
   const amountValid = terms ? terms.accepts(parsedAmount, savedAmount) : parsedAmount === savedAmount

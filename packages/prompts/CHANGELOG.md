@@ -1,5 +1,51 @@
 # @nodaro/prompts
 
+## 1.67.1
+
+### Patch Changes
+
+- 3e7ff0b: The Gemini Omni prompt guide and the model notes call Gemini Omni Flash the faster model, no longer the cheaper one, and the guide says that 4K costs over twice the credits of 720p or 1080p on Gemini Omni Video.
+- 29889ea: The Kling prompt guide says that sound raises the price on Kling 3 Omni too, and that Kling 3 Omni makes sound unless it is switched off.
+- 4e31150: A prompt is put together in time that grows with its length, however many characters, places and pictures it mentions. The text it gives is the same.
+- Updated dependencies [9461ab0]
+- Updated dependencies [cc7ff93]
+- Updated dependencies [7d5568c]
+- Updated dependencies [61cf58f]
+- Updated dependencies [cf7b08c]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [29889ea]
+- Updated dependencies [1ef7170]
+- Updated dependencies [631bd49]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [8ca2bbe]
+- Updated dependencies [4e31150]
+- Updated dependencies [9461ab0]
+- Updated dependencies [928889d]
+- Updated dependencies [813cdd3]
+- Updated dependencies [d47a952]
+- Updated dependencies [85c069e]
+- Updated dependencies [85c069e]
+- Updated dependencies [9461ab0]
+- Updated dependencies [631bd49]
+- Updated dependencies [e0fa2f5]
+- Updated dependencies [d47a952]
+- Updated dependencies [813e007]
+- Updated dependencies [7ac3b3b]
+- Updated dependencies [1651e4c]
+- Updated dependencies [84378d7]
+- Updated dependencies [e42bc24]
+- Updated dependencies [d947adb]
+- Updated dependencies [631bd49]
+- Updated dependencies [8b8a383]
+- Updated dependencies [383009b]
+- Updated dependencies [631bd49]
+- Updated dependencies [d7be962]
+- Updated dependencies [249ec95]
+- Updated dependencies [63d756b]
+  - @nodaro/shared@3.96.0
+
 ## 1.67.0
 
 ### Minor Changes

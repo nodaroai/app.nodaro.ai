@@ -391,6 +391,8 @@ const HANDLE_LABELS_JA: Record<string, string> = {
   "Instrumental": "インストゥルメンタル",
   "Isolated": "単体",
   "Layer data": "レイヤーデータ",
+  "Videos": "動画",
+  "Picture": "画像",
   "Layers": "レイヤー",
   "First object": "最初のオブジェクト",
   "Marked image": "マーク付き画像",

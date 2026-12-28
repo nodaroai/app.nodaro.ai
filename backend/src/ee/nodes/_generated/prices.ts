@@ -10,6 +10,7 @@ import { price as unit_long_image } from "../../../nodes/long-image/price.ee.js"
 import { price as unit_remove_audio } from "../../../nodes/remove-audio/price.ee.js" // unit:remove-audio
 import { price as unit_segment_objects } from "../../../nodes/segment-objects/price.ee.js" // unit:segment-objects
 import { price as unit_shot_cuts } from "../../../nodes/shot-cuts/price.ee.js" // unit:shot-cuts
+import { price as unit_social_calendar } from "../../../nodes/social-calendar/price.ee.js" // unit:social-calendar
 import { price as unit_speaker_layout } from "../../../nodes/speaker-layout/price.ee.js" // unit:speaker-layout
 import { price as unit_speaker_map } from "../../../nodes/speaker-map/price.ee.js" // unit:speaker-map
 import { price as unit_split_into_layers } from "../../../nodes/split-into-layers/price.ee.js" // unit:split-into-layers
@@ -26,6 +27,7 @@ export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Ob
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

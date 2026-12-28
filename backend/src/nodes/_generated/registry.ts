@@ -10,6 +10,7 @@ import { descriptor as unit_long_image } from "../long-image/descriptor.generate
 import { descriptor as unit_remove_audio } from "../remove-audio/descriptor.generated.js" // unit:remove-audio
 import { descriptor as unit_segment_objects } from "../segment-objects/descriptor.generated.js" // unit:segment-objects
 import { descriptor as unit_shot_cuts } from "../shot-cuts/descriptor.generated.js" // unit:shot-cuts
+import { descriptor as unit_social_calendar } from "../social-calendar/descriptor.generated.js" // unit:social-calendar
 import { descriptor as unit_speaker_layout } from "../speaker-layout/descriptor.generated.js" // unit:speaker-layout
 import { descriptor as unit_speaker_map } from "../speaker-map/descriptor.generated.js" // unit:speaker-map
 import { descriptor as unit_split_into_layers } from "../split-into-layers/descriptor.generated.js" // unit:split-into-layers
@@ -26,6 +27,7 @@ export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.as
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

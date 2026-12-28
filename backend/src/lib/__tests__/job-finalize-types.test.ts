@@ -118,9 +118,10 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // cutout and settle the hold, losing the other cutouts and the per-cutout
   // charge) to 79, and Remove FX (a worker unit declaring finalize:own-writer:
   // it stores both dry files, which the generic media finalize would cut to
-  // one) to 80.
-  it("has exactly 80 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(80)
+  // one) to 80, and Calendar (a worker unit declaring finalize:own-writer: it
+  // makes no media, it saves posts) to 81.
+  it("has exactly 81 members", () => {
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(81)
   })
 
   it("denies generate-script and no other entity handler key", () => {

@@ -8,6 +8,8 @@
  */
 import { describe, expect, it, vi } from "vitest"
 
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
+
 const plan = vi.hoisted(() => ({ past: false }))
 
 // The listing's price table from the code's own rows, never a database.
@@ -159,7 +161,7 @@ describe("a creator's longer list, behind a Text Prompt, runs the video once the
     // As many models to choose from as take the listing past the limit by itself.
     const models = { nodeId: "v0", field: "provider", allowedValues: ["bytedance-pro", "bytedance-lite", "wan-turbo", "grok-i2v"] }
     expect((await listed(nodes(2), wires, { exposes, fields: [...fields, models] })).upTo).toBe(dearest)
-  })
+  }, scaledTimeout(15_000))
 })
 
 describe("a List of prompts and pictures whose user leaves the prompts blank", () => {

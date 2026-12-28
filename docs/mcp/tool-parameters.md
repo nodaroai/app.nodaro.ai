@@ -391,6 +391,14 @@ Always visible · Nodaro Cloud only.
 | `photo_url` | string (URL) |  |  |
 | `seed` | integer |  | From 0 to 2147483647. |
 
+## `cancel_social_post`
+
+Needs `workflows:execute` and `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `post_id` | string | yes |  |
+
 ## `capture_site`
 
 Needs `workflows:execute`.
@@ -2329,6 +2337,24 @@ Always visible.
 
 No parameters.
 
+## `list_social_accounts`
+
+Needs `assets:read`.
+
+No parameters.
+
+## `list_social_posts`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `status` | string |  | queued = scheduled. One of `draft`, `queued`, `publishing`, `published`, `error`, `canceled`. |
+| `from` | string |  |  |
+| `to` | string |  |  |
+| `undated` | boolean |  | Only the drafts with no date. |
+| `limit` | integer |  | Default 30. From 1 to 100. |
+
 ## `list_studio_productions`
 
 Needs `workflows:read` · Nodaro Cloud only.
@@ -3196,6 +3222,23 @@ Needs `assets:write` · Nodaro Cloud only.
 | `note` | string |  | Why it is worth keeping. At most 2000 characters. |
 | `tags` | string[] |  | Short labels, e.g. hooks. At most 10 items. |
 
+## `save_social_post`
+
+Needs `workflows:execute` and `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `accounts` | string[] | yes | From 1 to 30 items. |
+| `text` | string |  | The words of the post, exactly as they should appear. At most 63206 characters. |
+| `video_url` | string (URL) |  | A video in the user's Nodaro library. |
+| `image_url` | string (URL) |  | A picture in the user's Nodaro library, instead of a video. |
+| `vertical` | boolean |  | The video is vertical: on YouTube it becomes a Short. |
+| `title` | string |  | YouTube title; default: the first line of the text. At most 100 characters. |
+| `youtube_privacy` | string |  | Default public. One of `public`, `unlisted`, `private`. |
+| `ai_generated` | boolean |  | Label it as made with AI on YouTube, X, Instagram and Facebook reels. Default true. |
+| `scheduled_at` | string |  | ISO 8601 with the user's own UTC offset. A draft may leave it out. |
+| `schedule` | boolean |  | Default false (a draft). Set true ONLY when the user asked for this exact post to go out at this time: it publishes publicly by itself and is charged credits then. |
+
 ## `scan_competitor`
 
 Needs `workflows:execute` · Nodaro Cloud only.
@@ -3240,6 +3283,19 @@ Needs `workspaces:write` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `workspace_id` | string or null | yes | A workspace id from list_workspaces, or null for the personal space |
+
+## `send_suggestion`
+
+Always visible · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | yes | missing: no way to do it. problem: it failed or was wrong. unclear: hard to understand. idea: an improvement. One of `missing`, `problem`, `unclear`, `idea`. |
+| `title` | string | yes | The need in a few plain English words, so the same need from others is counted together. From 5 to 120 characters. |
+| `details` | string | yes | What the user wanted, what you tried, what happened, what would help. From 10 to 2000 characters. |
+| `tool` | string |  | The tool or screen it is about. At most 80 characters. |
+| `run_id` | string |  | The job, run or workflow id. At most 100 characters. |
+| `link` | string |  | An https link to the result. At most 500 characters. |
 
 ## `separate_audio`
 
@@ -3935,6 +3991,18 @@ Needs `assets:write`.
 | `from_session_id` | string |  | The session move_job_ids are in now. |
 | `restore_job_ids` | string[] |  | Removed items to bring back. From 1 to 100 items. |
 | `remove_job_ids` | string[] |  | From 1 to 100 items. |
+
+## `update_social_post`
+
+Needs `workflows:execute` and `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `post_id` | string | yes |  |
+| `text` | string |  | At most 63206 characters. |
+| `title` | string |  | At most 100 characters. |
+| `scheduled_at` | string |  | ISO 8601 with the user's own UTC offset. |
+| `schedule` | boolean |  | false holds a scheduled post back as a draft. Set true ONLY when the user asked for this exact post to go out at this time: it publishes publicly by itself and is charged credits then. |
 
 ## `update_workflow_json`
 

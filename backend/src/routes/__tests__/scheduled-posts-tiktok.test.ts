@@ -18,7 +18,15 @@ vi.mock("../../lib/supabase.js", () => ({
         in: () => query,
         insert: (row: Record<string, unknown>) => { saved = row; return query },
         update: (row: Record<string, unknown>) => { saved = row; return query },
-        single: async () => ({ data: saved ?? { platform, payload: { caption: "Hi", tiktok: DISCLOSED } }, error: null }),
+        single: async () => ({ data: saved, error: null }),
+        maybeSingle: async () => ({
+          data: {
+            connection_id: ID, platform, action: "post-video", status: "queued",
+            scheduled_at: new Date(Date.now() + 3_600_000).toISOString(),
+            media: [{ type: "video", r2Key: "videos/a.mp4" }], payload: { caption: "Hi", tiktok: DISCLOSED },
+          },
+          error: null,
+        }),
         then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
       })
     },
@@ -31,6 +39,7 @@ vi.mock("../../services/social/media-refs.js", () => ({
 }))
 const planProblem = vi.fn()
 vi.mock("../../services/social/tiktok-plan.js", () => ({ tiktokPlanProblem: (...args: unknown[]) => planProblem(...args) }))
+vi.mock("../../lib/key-ownership.js", () => ({ keysProvablyOwnedBy: async (_user: string, keys: string[]) => new Set(keys) }))
 vi.mock("../../services/social/providers/registry.js", () => ({ getProvider: () => ({}) }))
 
 import { NotPublishedError } from "../../services/social/providers/types.js"

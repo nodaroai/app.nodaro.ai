@@ -2216,6 +2216,18 @@ const SEGMENT_OBJECTS_TOOL_BYTES = 2_893
 // tree without the three arguments and with them: 594_390 B, then 595_221 B, 831 B more, with 214 B of headroom
 // before it, which this keeps. No tool reaches the per-tool budget.
 const NANO_BANANA_3_VIDEO_REFERENCE_BYTES = 831
+// RAISED by five NEW tools for the person's social accounts and calendar of posts (social-posts.ts, decided
+// 2026-12-28): list_social_accounts, list_social_posts, save_social_post, update_social_post and cancel_social_post,
+// and nothing else, so BOTH the cloud/all AND the community/all fixtures move by exactly those names. 6_421 B, with
+// 2 B of headroom before them, which this keeps. No tool reaches the per-tool budget.
+const SOCIAL_POSTS_TOOLS_BYTES = 6_421
+// RAISED by one NEW tool, `send_suggestion` (suggestions.ts, decided 2026-12-28: an agent tells the team what it
+// lacked), and nothing else. Cloud only and with no scope, so every cloud fixture moves by exactly that name and no
+// community one does. 1_518 B, with 2 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const SEND_SUGGESTION_TOOL_BYTES = 1_518
+// RAISED by one phrase in `save_social_post`: `ai_generated` names Instagram and Facebook reels too (decided
+// 2026-12-28). No tool was added, so the membership fixtures do NOT move. 27 B, keeping the 2 B of headroom before it.
+const SOCIAL_AI_LABEL_BYTES = 27
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2498,6 +2510,9 @@ export const TOOL_WIRE_BUDGET = {
     VEO_EXTEND_LITE_BYTES +
     HAPPYWAN_PRIME_4K_HDR_BYTES +
     SEGMENT_OBJECTS_TOOL_BYTES +
+    SOCIAL_POSTS_TOOLS_BYTES +
+    SEND_SUGGESTION_TOOL_BYTES +
+    SOCIAL_AI_LABEL_BYTES +
     NANO_BANANA_3_VIDEO_REFERENCE_BYTES,
 }
 

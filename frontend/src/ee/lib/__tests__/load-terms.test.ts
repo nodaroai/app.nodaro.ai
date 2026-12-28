@@ -25,3 +25,15 @@ describe("the terms of a credit load", () => {
     expect(terms.accepts(50)).toBe(true)
   })
 })
+
+it("shows the subscriber offer only for manual loads", () => {
+  const plans = {
+    ...PLANS_ON_SALE,
+    topUps: [{ id: "subscriber", credits: 3000, price: { amount: 10, currency: "USD" }, priceId: null }, ...PLANS_ON_SALE.topUps],
+    topUpRange: { ...PLANS_ON_SALE.topUpRange, min: 10 },
+  }
+  expect(loadTermsOf(plans)?.creditsFor(10)).toBe(3000)
+  expect(loadTermsOf(plans, true)?.min).toBe(25)
+  expect(loadTermsOf(plans, true)?.accepts(10)).toBe(false)
+  expect(loadTermsOf(plans, true)?.creditsFor(10)).toBe(3200)
+})

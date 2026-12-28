@@ -427,6 +427,7 @@ const NAME_FILES: Readonly<Record<string, { count: number; how: string; funnel?:
   "tools/recipes.ts": { count: 2, how: LIST },
   "tools/shot-shapes.ts": { count: 10, how: "the worked examples get_shot_shape answers: through statedValue", funnel: true },
   "tools/skill-loaders.ts": { count: 4, how: `the editor's fallback (${DOCUMENT}); ${LIST}` },
+  "tools/social-posts.ts": { count: 7, how: LIST_AND_REFUSALS },
   "tools/studio-production.ts": { count: 3, how: LIST },
   "tools/trends.ts": { count: 2, how: `${REFUSALS}; the engine's name through statedName`, funnel: true },
   "tools/ugc.ts": { count: 3, how: LIST_AND_REFUSALS },

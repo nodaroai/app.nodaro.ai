@@ -23,7 +23,7 @@ The Publish to Social node is the unified publisher: one node that can post to *
 | Caption | Text | `""` | Message text / media caption |
 | TikTok settings | Several | none chosen | TikTok only — who can see the post (required, never pre-selected), Comment / Duet / Stitch, commercial content disclosure, and the AI-generated label. See [TikTok Post](tiktok-post.md) |
 | Category, Made for kids | Select, toggle | People & Blogs, off | YouTube only. See [YouTube Upload](youtube-upload.md) |
-| Label as AI-generated | Toggle | on | YouTube, and X posts with a picture or a video. See [YouTube Upload](youtube-upload.md) and [X Post](x-post.md) |
+| Label as AI-generated | Toggle | on | YouTube, Instagram, X posts with a picture or a video, and vertical Facebook videos of up to 90 seconds. See [YouTube Upload](youtube-upload.md), [X Post](x-post.md) and [Facebook Post](facebook-post.md) |
 
 ## Inputs & Outputs
 

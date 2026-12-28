@@ -216,6 +216,7 @@ const READS_AS_GIVEN: ReadonlyArray<readonly [string, readonly string[]]> = [
     "switchx", "video-sfx", "video-mask", "mask-erase", "video-depth", "voice-changer", "dubbing",
   ]],
   ["an analysis of the picture (its shot boundaries), which the preview shares", ["shot-cuts"]],
+  ["keeps the video's address on the calendar; the publish reads it later, as every publishing step's does", ["social-calendar"]],
   ["stream-copies the picture it is given (its video lane): a copy of the conformed source would hand a user the working copy", ["adjust-volume", "pitch-tempo"]],
   ["Remove Audio stream-copies the file it is given; a node unit, whose reading of an original would be a capability of its manifest (not decided)", ["remove-audio"]],
 ]

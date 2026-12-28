@@ -57,6 +57,8 @@ const RUN_OUTPUT: Record<string, Data> = {
   "content-ideas": { json: [JSON_OBJECT], text: MARK, listResults: [MARK] },
   // Every post found, and the ones passed on (json).
   "social-search": { json: [POST], searchResults: [POST], text: MARK, listResults: [JSON.stringify(POST)] },
+  // Calendar's result is on its own `posts` output.
+  "social-calendar": { posts: JSON_OBJECT, unitOutputs: { posts: JSON.stringify(JSON_OBJECT) } },
   // The feed's posts need a numeric id and a text to count as posts (telegramPostsFrom).
   "telegram-channel-feed": { json: [FEED_POST], text: MARK, listResults: [JSON.stringify(FEED_POST)] },
   // Read Collection's json is the LIST of records (an object is not a result); Save to Collection's is the one record.

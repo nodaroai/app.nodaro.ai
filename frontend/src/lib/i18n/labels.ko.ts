@@ -391,6 +391,8 @@ const HANDLE_LABELS_KO: Record<string, string> = {
   "Instrumental": "반주",
   "Isolated": "단독",
   "Layer data": "레이어 데이터",
+  "Videos": "동영상",
+  "Picture": "이미지",
   "Layers": "레이어",
   "First object": "첫 번째 객체",
   "Marked image": "표시된 이미지",

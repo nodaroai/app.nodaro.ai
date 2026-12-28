@@ -1,3 +1,4 @@
+import { observe, offerFor } from "../billing/pricing-experiment.js"
 /**
  * Stripe Webhook Handler
  *
@@ -299,6 +300,9 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
           const customerId = invoice.customer as string
           const subDetails = invoice.parent?.subscription_details
           const userId = await resolveUserId(customerId, subDetails?.metadata ?? null)
+          if (userId && invoice.billing_reason === "subscription_create") {
+            void offerFor({ userId, headers: {}, log: req.log }, reply).then(choice => observe(choice, "declined", userId))
+          }
           console.warn(
             `[stripe-webhook] invoice.payment_failed: user=${userId} invoice=${invoice.id}`
           )

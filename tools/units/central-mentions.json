@@ -22,6 +22,24 @@
     },
     "packages/render-rules/src/speaker-map-step.ts": {
       "speaker-map": "the multicam use-case builders insert a Speaker Map step and must name the node type they build; one leaf constant every render-rules reader imports (decided 2026-10-18)"
+    },
+    "backend/src/lib/outbound-node-lock.ts": {
+      "social-calendar": "the list of node types that post under a person's own accounts is a security boundary kept by hand in one place, beside the other publishers; a node must not be able to leave it by editing its own manifest"
+    },
+    "backend/src/ee/copilot/tools/deny-lists.ts": {
+      "social-calendar": "the copilot's rule that only the person lets this step schedule without approval, and only the person takes away its accounts, is about this node's own fields; it stays with the copilot's other write rules"
+    },
+    "packages/shared/src/workflow-export.ts": {
+      "social-calendar": "UNOWNED_REF_FIELDS is the one list of what an export leaves out because only its owner can use it, for every node type that holds such references"
+    },
+    "packages/prompts/src/node-send-text.ts": {
+      "social-calendar": "WIRED_OUTPUT_NODE_TYPES is the one list of output nodes skipped when their wires produced nothing, read by the engine's skip rule"
+    },
+    "frontend/src/components/editor/config-panels/move-to-calendar.tsx": {
+      "social-calendar": "the publishing nodes' offer to hand their post to the flow's Calendar step looks for that step in the flow by its type"
+    },
+    "backend/src/routes/workflow-templates.ts": {
+      "social-calendar": "a published template leaves out this node's accounts and posts, and keeps every other node as published"
     }
   }
 }

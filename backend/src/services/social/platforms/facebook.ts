@@ -1,5 +1,6 @@
 import type { PublishRequest, PublishResult, PlatformPublisher } from "./index.js"
 import { graphRefusal } from "./graph-error.js"
+import { fitsReel, publishReel } from "./facebook-reel.js"
 
 const GRAPH = "https://graph.facebook.com/v25.0"
 
@@ -58,6 +59,10 @@ export const facebookPublisher: PlatformPublisher = {
     }
 
     if (action === "post-video") {
+      // Facebook takes its AI label on a reel only. A video that cannot be one is posted as before, without it.
+      if (request.aiGenerated !== false && mediaUrl && (await fitsReel(mediaUrl))) {
+        return publishReel({ pageId, token: pageAccessToken, videoUrl: mediaUrl, caption: caption || "" }, metadata)
+      }
       const data = await postToGraph<{ id: string }>(
         `${pageId}/videos`,
         { file_url: mediaUrl, description: caption || "", access_token: pageAccessToken },

@@ -155,6 +155,7 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "credit-anomalies",
   "free-grants",
   "picker-gaps",
+  "agent-suggestions",
   "copilot-gaps",
   "kie-credits",
   "hosted-deployments",

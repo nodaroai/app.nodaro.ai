@@ -169,7 +169,7 @@ describe("MCP lane with no listed-clients lever set — unchanged", () => {
                     "listChanged": true,
                   },
                 },
-                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
+                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed.",
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {
                   "name": "nodaro-mcp",
@@ -214,7 +214,7 @@ describe("MCP lane with no listed-clients lever set — unchanged", () => {
                     "listChanged": true,
                   },
                 },
-                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
+                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed.",
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {
                   "name": "nodaro-mcp",
@@ -251,7 +251,7 @@ describe("MCP lane with no listed-clients lever set — unchanged", () => {
                     "listChanged": true,
                   },
                 },
-                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
+                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed.",
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {
                   "name": "nodaro-mcp",
@@ -283,7 +283,7 @@ describe("MCP lane with no listed-clients lever set — unchanged", () => {
                     "listChanged": true,
                   },
                 },
-                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
+                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed.",
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {
                   "name": "nodaro-mcp",
@@ -315,7 +315,7 @@ describe("MCP lane with no listed-clients lever set — unchanged", () => {
                     "listChanged": true,
                   },
                 },
-                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls.",
+                "instructions": "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed.",
                 "protocolVersion": "2025-06-18",
                 "serverInfo": {
                   "name": "nodaro-mcp",

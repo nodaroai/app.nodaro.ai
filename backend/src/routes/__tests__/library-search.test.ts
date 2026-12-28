@@ -83,6 +83,42 @@ function searchFilters(): string[][] {
     .map((q) => q.calls.filter((c) => c.method === "or").map((c) => String(c.args[0])).filter((o) => o.includes(".imatch.")))
 }
 
+describe("GET /v1/library madeIn", () => {
+  const STUDIO = "in_project:jobs!job_id!inner(workflows!workflow_id!inner(app_slug))"
+  const FLOW = "in_project:jobs!job_id(workflows!workflow_id!inner(app_slug)), in_run:jobs!job_id(workflow_execution_id)"
+  /** What each listing query (the page, and its count) joins and asks of the project's app. */
+  const asked = () =>
+    db.queries
+      .filter((q) => q.table === "assets" && q.calls.some((c) => c.method === "select"))
+      .map((q) => ({
+        joined: [STUDIO, FLOW].filter((embed) => q.calls.some((c) => c.method === "select" && String(c.args[0]).includes(embed))),
+        app: q.calls.filter((c) => /^in_(project|run)\./.test(String(c.args[0]))).map((c) => [c.method, ...c.args]),
+      }))
+
+  it.each([
+    ["studio", STUDIO, [["eq", "in_project.workflows.app_slug", "studio"]]],
+    ["flow", FLOW, [
+      ["is", "in_project.workflows.app_slug", null],
+      ["not", "in_run.workflow_execution_id", "is", null],
+      ["or", "in_project.not.is.null,in_run.not.is.null"],
+    ]],
+  ])("%s keeps the files of its own projects and runs, on the page and its count", async (app, embed, filters) => {
+    expect((await get(`owned=true&madeIn=${app}`)).statusCode).toBe(200)
+    const one = { joined: [embed], app: filters }
+    expect(asked()).toEqual([one, one])
+  })
+
+  it("without it no project is asked for, so uploads stay listed", async () => {
+    await get("owned=true")
+    const one = { joined: [], app: [] }
+    expect(asked()).toEqual([one, one])
+  })
+
+  it("an app it does not know is refused, never answered unfiltered", async () => {
+    expect((await get("owned=true&madeIn=nowhere")).statusCode).toBe(400)
+  })
+})
+
 describe("GET /v1/library search", () => {
   it("q keeps the files whose filename or name contains it, every character literal, on the page and its count", async () => {
     const res = await get(`q=${encodeURIComponent(" 50%_off*.png ")}`)
