@@ -133,6 +133,7 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /v1/billing/surface": none("the deployment's billing display settings"),
   "GET /v1/billing/plans": CATALOG,
   "GET /v1/billing/pricing-page": CATALOG,
+  "POST /v1/billing/pricing-step": none("records a pricing interaction and returns only an acknowledgement"),
   "POST /v1/accessibility/report": none("an accessibility report submission"),
   "* /v1/image-proxy": none("a proxy of an image address the caller already holds; no row is read", "routes/image-proxy.ts"),
   "GET /v1/fonts*": none("bundled overlay fonts"),
