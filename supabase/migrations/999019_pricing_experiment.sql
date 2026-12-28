@@ -57,14 +57,17 @@ with e as (
   select * from public.pricing_observations where runtime_env=p_env and revision=p_revision
 ), audience as (
   select variant,coalesce(user_id,participant) as person,user_id,min(at) as seen
-  from e where step='shown' group by 1,2,3
+  from e where step='shown'
+    and not exists (select 1 from public.profiles p where p.id=e.user_id and p.role in ('admin','super_admin'))
+  group by 1,2,3
 ), totals as (
   select a.variant,a.person, bool_or(t.type='topup') as topped,
     bool_or(t.type='subscription' and not exists (
       select 1 from public.transactions prior where prior.user_id=t.user_id and prior.type='subscription'
-        and prior.status='completed' and prior.amount_usd>0 and prior.created_at<t.created_at
-    )) as subscribed, coalesce(sum(t.amount_usd),0) as revenue
+        and prior.stripe_transaction_id !~ '^(cs_test_|test_|fake_)' and prior.status='completed' and prior.amount_usd>0 and prior.created_at<t.created_at
+    )) as subscribed, coalesce(sum(case when t.type='refund' then -abs(t.amount_usd) else t.amount_usd end),0) as revenue
   from audience a left join public.transactions t on t.user_id=a.user_id and t.status='completed'
+    and t.stripe_transaction_id !~ '^(cs_test_|test_|fake_)'
     and t.created_at>=a.seen and t.created_at<a.seen+interval '7 days'
     and t.created_at<coalesce((select changed_at from public.pricing_rollouts where runtime_env=p_env and revision=p_revision+1),'infinity')
     and t.type in ('topup','subscription','refund') and t.amount_usd<>0
