@@ -193,6 +193,7 @@ import {
   resolveVideoModeForInputs,
   videoProviderRequiresImage,
   videoRunDeclaresReferenceMode,
+  VIDEO_REFERENCE_FRAME_DELIVERY,
   isSeedanceVideoEditProvider,
   videoToVideoProviderOf,
   isTailExtendProvider,
