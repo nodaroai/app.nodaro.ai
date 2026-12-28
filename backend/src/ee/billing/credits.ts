@@ -84,7 +84,6 @@ import {
   VIDEO_OVERLAY_PRICING,
   videoOverlayVideoUnits,
   geminiOmniExtendQuoteCreditId,
-  infinitalkCreditId,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -217,6 +216,7 @@ import { klingImage4StaticCosts } from "./kling-image-4-pricing.js"
 import { flux3KleinStaticCosts } from "./flux-3-klein-pricing.js"
 import { kling45PreviewStaticCosts } from "./kling-45-preview-pricing.js"
 import { klingStaticCosts } from "./kling-pricing.js"
+import { lipSyncPerSecondStaticCosts } from "./lip-sync-per-second-pricing.js"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { AI_AVATAR_RATE_USD_PER_SEC, aiAvatarHoldCredits } from "../../lib/pricing/ai-avatar-cost.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -3355,6 +3355,9 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-animate-replace:720p": 410, // (same as move)
   // ── Lip Sync ──
   // Kling AI Avatar and Avatar Pro: one row per whole second (klingStaticCosts above).
+  // Volcengine and InfiniTalk: one row per whole second too, every row of each
+  // (lip-sync-per-second-pricing.ts).
+  ...lipSyncPerSecondStaticCosts(),
   // OmniHuman 1.5 — /sec → ceil(27×s/4). Bare = worst-case 60s
   // (reserved on unknown-duration workflow runs; reconciled down by the worker).
   "omnihuman-1-5": 4050,
@@ -3394,16 +3397,6 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "sync-lipsync-v3:60s": 4000,            // 60s ×
   "sync-lipsync-v3:120s": 8000,           // 120s ×
   "sync-lipsync-v3:300s": 20000,          // 300s × — 5-min ceiling
-  // Volcengine video-to-video lip sync (KIE). (/sec) — billed per output
-  // second, bucketed via buildLipSyncCreditId. Base: credits =
-  // = 20 cr/sec. lip-sync sets no meteredCost, so
-  // the reserved bucket is committed verbatim as the charge.
-  "volcengine-lipsync": 6000,             // bare = 300s ceiling
-  "volcengine-lipsync:15s": 300,          // 15s ×
-  "volcengine-lipsync:30s": 600,          // 30s ×
-  "volcengine-lipsync:60s": 1200,         // 60s ×
-  "volcengine-lipsync:120s": 2400,        // 120s ×
-  "volcengine-lipsync:300s": 6000,        // 300s × — 5-min ceiling
   // Video Depth — fal Video Depth Anything + Replicate Depth Anything (run per
   // frame), priced by the probed clip length via videoDepthCreditId; each bare
   // id is the provider's longest clip. The reserved row is committed verbatim as the charge.
@@ -3575,9 +3568,6 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "elevenlabs-voice-remix": 40,    // ElevenLabs voice remix/preview
   "elevenlabs-voice-design": 50,   // ElevenLabs voice design (full controls)
   "elevenlabs-forced-alignment": 30, // ElevenLabs forced alignment
-  "infinitalk": 450,              // fallback (720p default), up to 15 s of audio
-  "infinitalk:480p": 120,
-  "infinitalk:720p": 450,
   // ── Speech-to-Video ── (per second of the clip, speechToVideoRun; a bare id is the default 5 s run)
   "speech-to-video": 150,
   "speech-to-video:580p": 230,
@@ -10833,21 +10823,21 @@ export function getNodeModelIdentifier(
   // Lip Sync on a model charged per second of its audio (OmniHuman 2.0): its
   // one-second row, which the estimate multiplies by the seconds
   // (graphPricingUnits). It has no bare row and no buckets.
-  // A model priced by a length bucket (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models; decided 2026-11-13): the bucket of the audio its wire gives
-  // (`lipSyncAudioSec`, the length the run measures and holds), else the
-  // model's largest bucket — the most a run can hold, so an estimate never
-  // quotes below the run. A node naming no model runs the default one.
+  // A model priced by a length bucket (Kling AI Avatar, InfiniTalk at its size,
+  // OmniHuman 1.5, the dubbing models; decided 2026-11-13): the bucket of the
+  // audio its wire gives (`lipSyncAudioSec`, the length the run measures and
+  // holds), else the model's largest bucket — the most a run can hold, so an
+  // estimate never quotes below the run. A node naming no model runs the
+  // default one.
   if (nodeType === "lip-sync") {
     const rate = lipSyncAudioRateOf(data.provider, data.resolution)
     if (rate) return rate.rateId
     const lipSyncModel = typeof data.provider === "string" && data.provider !== "" ? data.provider : LIP_SYNC_DEFAULT_PROVIDER
-    if (isPerSecondLipSyncProvider(lipSyncModel)) return buildLipSyncCreditId(lipSyncModel, graph.lipSyncAudioSec)
+    if (isPerSecondLipSyncProvider(lipSyncModel)) return buildLipSyncCreditId(lipSyncModel, graph.lipSyncAudioSec, data.resolution)
     // The Seedance 2 family (the plain 8-second row) and MiniMax Hailuo 3
     // (`minimax-h3:8s`): the row the run holds (decided 2026-11-16).
     const referenceAudioId = referenceAudioLipSyncCreditId(lipSyncModel, data.resolution)
     if (referenceAudioId) return referenceAudioId
-    if (lipSyncModel === "infinitalk") return infinitalkCreditId(data.resolution)
     // An audio-to-video model (LTX 2.5 Fast, decided 2026-11-23): the row of its voice's length by the
     // run's own rule, else the longest clip it can hold at its resolution (one row: the whole price).
     if (isDrivingAudioLipSyncProvider(lipSyncModel)) {

@@ -381,6 +381,8 @@ export interface VideoLipSyncOptions {
   alignAudio?: boolean
   alignAudioReverse?: boolean
   templStartSeconds?: number
+  /** The seconds of audio the run is held for (`lipSyncBilledSeconds`), which its provider cost is listed at. Never a provider field. */
+  billedSeconds?: number
   /** As `LipSyncOptions.audioPrepared`: the audio URL is our prepared copy, sent as it is. Never a provider field. */
   audioPrepared?: boolean
 }

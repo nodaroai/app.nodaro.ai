@@ -25,7 +25,7 @@ vi.mock("../../../billing/credits.js", () => ({
 
 import { videoQueue } from "../../../../lib/queue.js"
 import { CreditsService } from "../../../billing/credits.js"
-import { pipelineLipSync } from "../pipeline-lip-sync.js"
+import { pipelineLipSync, pipelineLipSyncPricing } from "../pipeline-lip-sync.js"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -150,5 +150,19 @@ describe("pipelineLipSync", () => {
     promise.catch(() => undefined)
     await runUntilSettled(promise.then(() => undefined, () => undefined))
     await expect(promise).rejects.toThrow(/Job failed: audio too short/)
+  })
+})
+
+describe("the row a step's Lip Sync reserves", () => {
+  it.each([
+    ["kling-avatar", undefined, 7.5, "kling-avatar:8s"],
+    ["volcengine-lipsync", undefined, 7.5, "volcengine-lipsync:8s"],
+    ["infinitalk", "480p", 7.5, "infinitalk:480p:8s"],
+    ["infinitalk", undefined, 7.5, "infinitalk:720p:8s"],
+    // The longest audio the model takes, for a longer speech or one with no length.
+    ["infinitalk", "720p", 40, "infinitalk:720p:15s"],
+    ["volcengine-lipsync", undefined, undefined, "volcengine-lipsync:300s"],
+  ] as const)("%s at %s, %s s of speech: %s", (provider, resolution, seconds, row) => {
+    expect(pipelineLipSyncPricing(provider, resolution, seconds)).toEqual({ modelIdentifier: row, resolution })
   })
 })

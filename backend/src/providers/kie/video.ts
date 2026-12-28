@@ -561,6 +561,16 @@ export function buildLipSyncInput(
   return input
 }
 
+/**
+ * The whole seconds of audio a lip-sync run is billed for: those it is held
+ * for, or, from a caller that names none (a pipeline step that priced its own
+ * speech), its audio's measured length up to the model's cap. Undefined when
+ * nobody measured it.
+ */
+function lipSyncListedSeconds(provider: string, heldSeconds: number | undefined, audioSec: number | undefined): number | undefined {
+  return heldSeconds ?? (audioSec ? Math.ceil(Math.min(audioSec, lipSyncAudioCapFor(provider))) : undefined)
+}
+
 /** What KIE bills for `billedSeconds` of a model priced per second of output, in USD (KIE credits × `KIE_CREDIT_USD`). */
 export function lipSyncKieCostUsd(kieCreditsPerSecond: number, billedSeconds: number): number {
   return Math.round(kieCreditsPerSecond * billedSeconds * KIE_CREDIT_USD * 1_000_000) / 1_000_000
@@ -1483,18 +1493,6 @@ function geminiOmniTierCostUsd(resolution: string, durationSec: number, editedSe
 /** What KIE bills per second of a Speech to Video clip, in KIE credits (its
  *  price list, read 2026-12-24). The credit rows (`speech-to-video:<res>:<N>s`) follow it. */
 const SPEECH_TO_VIDEO_KIE_CREDITS_PER_SEC: Readonly<Record<SpeechToVideoResolution, number>> = { "480p": 12, "580p": 18, "720p": 24 }
-
-/** What KIE bills per second of an InfiniTalk clip, in KIE credits (its price
- *  list, read 2026-12-24). The clip lasts as long as its audio, 15 s at most:
- *  the length its credit rows (`infinitalk:<res>`) are priced at. */
-const INFINITALK_KIE_CREDITS_PER_SEC = { "480p": 3, "720p": 12 } as const
-
-/** The listed cost of an InfiniTalk run: at the longest audio it takes when the length is unknown. */
-function infinitalkListedUsd(resolution: string | undefined, audioSec: number | undefined): number {
-  const longest = getLipSyncMaxAudioSeconds("infinitalk")
-  const seconds = audioSec !== undefined && audioSec > 0 ? Math.min(audioSec, longest) : longest
-  return kieCreditsUsd(INFINITALK_KIE_CREDITS_PER_SEC[infinitalkResolution(resolution)] * seconds)
-}
 
 /** Shared helper for Gemini Omni Video and Flash 1.1 calls from both imageToVideo and textToVideo.
  *  Standard market endpoint; multimodal input + native audio. Callers compute the
@@ -4613,15 +4611,15 @@ export class KieVideoProvider
     // The task's bill when its record states it. Else a per-second model's
     // provider cost is what the provider bills for the audio it is sent (its own
     // rounding: the hair past a whole second the run forgives is the
-    // platform's), never the flat display anchor. Kling AI Avatar's audio
-    // arrives already prepared: the seconds the run is held for, or, from a
-    // pipeline step that priced its own speech, that speech's measured length.
+    // platform's), never the flat display anchor. Kling AI Avatar's and
+    // InfiniTalk's audio arrives already prepared: the seconds the run is held
+    // for, or, from a pipeline step that priced its own speech, that speech's
+    // measured length. InfiniTalk's anchor is its larger size, so a length
+    // nobody measured is listed at the longest audio it takes, at the size sent.
     const perSecond = input.resolution === "480p" ? modelConfig.lowResolutionCreditsPerAudioSecond ?? modelConfig.kieCreditsPerAudioSecond : modelConfig.kieCreditsPerAudioSecond
-    const sentSeconds = prepared?.providerBilledSeconds ?? options?.billedSeconds
-      ?? (audioDurationSec ? Math.ceil(Math.min(audioDurationSec, lipSyncAudioCapFor(provider))) : undefined)
-    const perSecondUsd = sentSeconds !== undefined && perSecond !== undefined
-      ? lipSyncKieCostUsd(perSecond, sentSeconds)
-      : provider === "infinitalk" ? infinitalkListedUsd(resolution, audioDurationSec) : undefined
+    const sentSeconds = prepared?.providerBilledSeconds ?? lipSyncListedSeconds(provider, options?.billedSeconds, audioDurationSec)
+      ?? (provider === "infinitalk" ? getLipSyncMaxAudioSeconds(provider) : undefined)
+    const perSecondUsd = sentSeconds !== undefined && perSecond !== undefined ? lipSyncKieCostUsd(perSecond, sentSeconds) : undefined
     const { cost, costBasis } = perSecondUsd !== undefined
       ? kieRecordedCost(rawRecordInfo, perSecondUsd, "formula")
       : kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
@@ -4637,8 +4635,8 @@ export class KieVideoProvider
    * `inputKind: "video"` (e.g. volcengine). Distinct from `lipSync()`, which is
    * image+audio and requires a prompt — this path sends `video_url` + `audio_url`
    * + `mode` and the optional dubbing toggles, and NEVER a prompt. Audio is
-   * auto-trimmed to the provider cap; the route bills per-second via the
-   * `<provider>:<bucket>s` identifiers.
+   * auto-trimmed to the provider cap; the run is charged for the seconds of its
+   * audio (`<provider>:<N>s`).
    */
   async lipSyncVideo(
     videoUrl: string,
@@ -4705,7 +4703,11 @@ export class KieVideoProvider
       )
     }
 
-    const recorded = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+    // The task's bill when its record states it, else the provider's rate for the audio sent (as `lipSync` does).
+    const perSecond = modelConfig.kieCreditsPerAudioSecond
+    const sentSeconds = lipSyncListedSeconds(provider, opts.billedSeconds, audioDurationSec)
+    const listedUsd = perSecond !== undefined && sentSeconds !== undefined ? lipSyncKieCostUsd(perSecond, sentSeconds) : undefined
+    const recorded = kieRecordedCost(rawRecordInfo, listedUsd ?? modelConfig.cost, listedUsd !== undefined ? "formula" : "list_price")
     console.log(`[KIE.ai] Video lip-sync completed: ${outUrl} (cost: $${recorded.cost.toFixed(4)})`)
     return { url: outUrl, ...recorded, ...(providerMs !== undefined && { providerMs }) }
   }

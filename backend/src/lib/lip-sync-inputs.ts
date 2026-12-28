@@ -7,9 +7,11 @@
  *     decided 2026-11-11 for OmniHuman 2.0): the image is checked too, and
  *     audio past the model's maximum is refused;
  *   - priced by a length BUCKET (`<provider>:<bucket>s`, `buildLipSyncCreditId`:
- *     Kling AI Avatar, OmniHuman 1.5, the dubbing models — decided 2026-11-13,
- *     after they priced a length the caller sent): audio only, and audio past
- *     the model's maximum is priced at it and trimmed to it, as before.
+ *     Kling AI Avatar, InfiniTalk, OmniHuman 1.5, the dubbing models — decided
+ *     2026-11-13, after they priced a length the caller sent): audio only, and
+ *     audio past the model's maximum is priced at it and trimmed to it, as
+ *     before. A bucket is one whole second on a model with a row for each
+ *     (`lipSyncPricedLengths`: Kling AI Avatar, Volcengine, InfiniTalk).
  * Either way the run is held for `lipSyncBilledSeconds` (the bucket's seconds
  * for a bucketed model), and the charge is the hold.
  *
@@ -39,9 +41,9 @@
  * (providers/kie/lip-sync-audio.ts — price and send the same bytes; for a
  * bucketed model on every lane, KIE, Replicate and fal alike).
  *
- * Data-driven: a model whose price does not follow its audio's length (a flat
- * or resolution-tiered model, the fixed 8-second Seedance / MiniMax tiers) is
- * never probed, so its run is byte-identical.
+ * Data-driven: a model whose price does not follow its audio's length (the
+ * fixed 8-second Seedance / MiniMax tiers) is never probed, so its run is
+ * byte-identical.
  */
 import { CLIP_PRICE_GRACE_SEC } from "@nodaro/shared/media"
 import {
@@ -162,20 +164,27 @@ export const LIP_SYNC_BUCKET_AUDIO_RULE: LipSyncAudioSourceRule = { audio: { max
  * How a lip-sync model's price follows the length of its audio, or undefined
  * for a model priced another way (never probed). `rate`: a per-second-rate
  * model (OmniHuman 2.0). `bucket`: a model priced by a length bucket
- * (`isPerSecondLipSyncProvider` — Kling AI Avatar (Pro), OmniHuman 1.5,
- * HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, Volcengine),
- * whose audio past `maxSeconds` is priced at it and trimmed to it.
+ * (`isPerSecondLipSyncProvider` — Kling AI Avatar (Pro), InfiniTalk, OmniHuman
+ * 1.5, HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3,
+ * Volcengine), whose audio past `maxSeconds` is priced at it and trimmed to it.
  */
 export type LipSyncAudioPricing =
   | { readonly kind: "rate"; readonly rate: LipSyncAudioRate; readonly rule: LipSyncInputRule }
-  | { readonly kind: "bucket"; readonly provider: string; readonly maxSeconds: number; readonly rule: LipSyncAudioSourceRule }
+  | {
+      readonly kind: "bucket"
+      readonly provider: string
+      /** The resolution asked for: InfiniTalk's rows are per size (`buildLipSyncCreditId` reads it for no other model). */
+      readonly resolution?: unknown
+      readonly maxSeconds: number
+      readonly rule: LipSyncAudioSourceRule
+    }
 
 export function lipSyncAudioPricingOf(provider: unknown, resolution?: unknown): LipSyncAudioPricing | undefined {
   if (typeof provider !== "string") return undefined
   const rateModel = lipSyncRateModelOf(provider, resolution)
   if (rateModel) return { kind: "rate", ...rateModel }
   if (isPerSecondLipSyncProvider(provider)) {
-    return { kind: "bucket", provider, maxSeconds: getLipSyncMaxAudioSeconds(provider), rule: LIP_SYNC_BUCKET_AUDIO_RULE }
+    return { kind: "bucket", provider, resolution, maxSeconds: getLipSyncMaxAudioSeconds(provider), rule: LIP_SYNC_BUCKET_AUDIO_RULE }
   }
   return undefined
 }
@@ -215,8 +224,8 @@ export const LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC = CLIP_PRICE_GRACE_SEC
 
 /**
  * The bucket audio of `sec` seconds is held in: the bucket it falls in
- * (`pickLipSyncPricedLength`: Kling AI Avatar's is its own whole second), or
- * the bucket below when it runs at most
+ * (`pickLipSyncPricedLength`: its own whole second on a model with a row for
+ * each), or the bucket below when it runs at most
  * {@link LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC} past that bucket's length.
  */
 function bucketWithEdgeTolerance(provider: string, sec: number): number {
@@ -249,10 +258,10 @@ export function lipSyncHeldSecondsOf(pricing: LipSyncAudioPricing, length: Decod
 /**
  * The price row a run held for `heldSeconds` reserves: a rate model's
  * one-second row (the seconds multiply it), a bucketed model's bucket row
- * (`<provider>:<bucket>s`).
+ * (`<provider>:<bucket>s`, InfiniTalk's at the size it renders).
  */
 export function lipSyncHeldCreditId(pricing: LipSyncAudioPricing, heldSeconds: number): string {
-  return pricing.kind === "rate" ? pricing.rate.rateId : buildLipSyncCreditId(pricing.provider, heldSeconds)
+  return pricing.kind === "rate" ? pricing.rate.rateId : buildLipSyncCreditId(pricing.provider, heldSeconds, pricing.resolution)
 }
 
 /** `downloadFile`'s refusal of a body past its `maxBytes`. */
@@ -596,8 +605,8 @@ async function checkRateModelInputs(
 }
 
 /**
- * A bucketed model (Kling AI Avatar, OmniHuman 1.5, the dubbing models): its
- * audio only — its face input, an image or a video, is the provider's to
+ * A bucketed model (Kling AI Avatar, InfiniTalk, OmniHuman 1.5, the dubbing
+ * models): its audio only — its face input, an image or a video, is the provider's to
  * check, as before. Audio past its maximum is not refused: it is priced at the
  * maximum's bucket and trimmed to it (`audioSec` is then the maximum).
  */
@@ -649,7 +658,7 @@ export async function stampLipSyncInputs(
 ): Promise<{ readonly code: string; readonly message: string } | undefined> {
   if (jobName !== "lip-sync") return undefined
   delete payload.lipSyncBilledSeconds
-  if (!lipSyncAudioPricingOf(payload.provider)) return undefined
+  if (!lipSyncAudioPricingOf(payload.provider, payload.resolution)) return undefined
   // A run waits longer for a measuring slot than a request: a level or a list fans out many nodes at once.
   const checked = await checkLipSyncInputs({
     resolution: payload.resolution,
@@ -679,15 +688,16 @@ export function stampedLipSyncBilledSeconds(payload: Record<string, unknown>): n
 
 /**
  * The price row a stamped lip-sync job on a BUCKETED model reserves
- * (`<provider>:<bucket>s`, from the seconds `stampLipSyncInputs` held) — the
- * row the route's guard reserves for the same audio. Undefined for every other
+ * (`<provider>:<bucket>s`, from the seconds `stampLipSyncInputs` held, and
+ * InfiniTalk's resolution) — the row the route's guard reserves for the same
+ * audio. Undefined for every other
  * job (a per-second-rate model reserves its one-second row × the seconds,
  * `computeLipSyncRateCreditOverride`). A bucketed run that reached here
  * unmeasured is refused, never held on a guess: its charge is its hold.
  */
 export function lipSyncBucketReserveId(jobName: string, payload: Record<string, unknown>): string | undefined {
   if (jobName !== "lip-sync") return undefined
-  const pricing = lipSyncAudioPricingOf(payload.provider)
+  const pricing = lipSyncAudioPricingOf(payload.provider, payload.resolution)
   if (pricing?.kind !== "bucket") return undefined
   const held = stampedLipSyncBilledSeconds(payload)
   if (held === undefined) throw new Error("lip-sync: a run priced by its audio's length reached its reservation without its measured audio")

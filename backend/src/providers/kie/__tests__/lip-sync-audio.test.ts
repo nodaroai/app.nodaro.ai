@@ -253,6 +253,14 @@ describe("InfiniTalk — sent and costed at the resolution its price row is read
     expect((await run("720p", 10)).cost).toBeCloseTo(0.6, 6)
     expect((await run("480p", 40)).cost).toBeCloseTo(0.225, 6)
   })
+
+  it("a run held for its audio's seconds is listed at them, whatever the length beside them says", async () => {
+    const held = (resolution: string | undefined, billedSeconds: number, seconds?: number) =>
+      new KieVideoProvider().lipSync(FACE, VOICE, "hi", "infinitalk", resolution, seconds, undefined, { billedSeconds, audioPrepared: true })
+    expect(await held("480p", 3, 2.6)).toMatchObject({ cost: lipSyncKieCostUsd(3, 3), costBasis: "formula" })
+    expect(await held("720p", 3, 2.6)).toMatchObject({ cost: lipSyncKieCostUsd(12, 3), costBasis: "formula" })
+    expect(await held(undefined, 10, 10.03)).toMatchObject({ cost: lipSyncKieCostUsd(12, 10), costBasis: "formula" })
+  })
 })
 
 describe("the portrait", () => {
@@ -473,7 +481,9 @@ describe("a bucketed model's audio — the same path", () => {
     ["omnihuman-1-5", 15, 15],
     ["heygen-lipsync-precision", 3.2, 15],
     ["sync-lipsync-v3", 119.9, 120],
-    ["volcengine-lipsync", 200, 300],
+    ["volcengine-lipsync", 200, 200],
+    ["volcengine-lipsync", 2.2, 3],
+    ["infinitalk", 8.6, 9],
   ] as const)("%s: %s s held at %s s is sent as OUR MP3 of exactly the samples counted — never padded, never cut", async (provider, sec, held) => {
     serve({ bytes: 400_000 })
     state.measures = [sec, sec]
@@ -581,6 +591,20 @@ describe("a bucketed model's audio — the same path", () => {
     const step = (audioSec: number) => new KieVideoProvider().lipSync(FACE, "https://cdn.test/speech.mp3", "hi", provider, undefined, audioSec, undefined, { audioPrepared: true })
     expect(await step(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 8), costBasis: "formula" })
     expect(await step(400)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 300), costBasis: "formula" })
+  })
+
+  it("Volcengine records KIE's rate for the seconds its run is held for, else for its audio's, when its task states no bill", async () => {
+    const run = (audioSec: number | undefined, billedSeconds?: number) =>
+      new KieVideoProvider().lipSyncVideo("https://cdn.test/face.mp4", "https://cdn.test/scratch/lip-sync-prepared.mp3", { audioPrepared: true, ...(billedSeconds !== undefined ? { billedSeconds } : {}) }, "volcengine-lipsync", audioSec)
+    for (const seconds of [1, 3, 42, 300]) {
+      expect(await run(seconds - 0.4, seconds)).toMatchObject({ cost: lipSyncKieCostUsd(8, seconds), costBasis: "formula" })
+    }
+    // A job queued before its run was priced from the audio names no held seconds.
+    expect(await run(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(8, 8), costBasis: "formula" })
+    expect(await run(400)).toMatchObject({ cost: lipSyncKieCostUsd(8, 300), costBasis: "formula" })
+    expect(await run(undefined)).toMatchObject({ cost: KIE_LIP_SYNC_MODELS["volcengine-lipsync"]!.cost, costBasis: "list_price" })
+    // The held seconds are ours: never a field of the request.
+    for (const input of state.kieInputs) expect(input).not.toHaveProperty("billedSeconds")
   })
 
   it("the KIE lanes send a prepared copy as it is: no second download, no trim", async () => {

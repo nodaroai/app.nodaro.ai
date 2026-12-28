@@ -223,10 +223,10 @@ describe("motion-graphics (lottie) — metered credit id", () => {
 })
 
 // ---------------------------------------------------------------------------
-// Fix: lip-sync infinitalk uses composite credit identifier
+// Lip Sync's build prices no length: the run measures the audio before it holds
 // ---------------------------------------------------------------------------
 
-describe("lip-sync — infinitalk composite credit identifier", () => {
+describe("lip-sync — the credit identifier a run is built with", () => {
   // B3: lip-sync is in REQUIRED_MEDIA_INPUTS, so buildPayload now refuses a
   // node with neither a portrait image nor a video wired — the frontend
   // single-node path always did (execute-node.ts "no image or video input
@@ -235,24 +235,6 @@ describe("lip-sync — infinitalk composite credit identifier", () => {
   // untouched.
   const PORTRAIT = "https://cdn.example/portrait.png"
   const TRACK = "https://cdn.example/voice.mp3"
-
-  it("uses composite id for infinitalk 720p", () => {
-    const n = node("l1", "lip-sync", {
-      provider: "infinitalk",
-      resolution: "720p",
-    })
-    const result = buildPayload(n, JOB_ID, { imageUrl: PORTRAIT, audioUrl: TRACK })
-    expect(result.modelIdentifier).toBe("infinitalk:720p")
-  })
-
-  it("uses composite id for infinitalk 480p", () => {
-    const n = node("l1", "lip-sync", {
-      provider: "infinitalk",
-      resolution: "480p",
-    })
-    const result = buildPayload(n, JOB_ID, { imageUrl: PORTRAIT, audioUrl: TRACK })
-    expect(result.modelIdentifier).toBe("infinitalk:480p")
-  })
 
   it("uses bare provider id for per-second providers when duration is unknown", () => {
     // kling-avatar keeps its existing bare reservation when audioDurationSec is absent.
@@ -265,16 +247,20 @@ describe("lip-sync — infinitalk composite credit identifier", () => {
   // 2026-11-13) — the run measures the audio before it holds anything and
   // reserves that bucket (stampLipSyncInputs → lipSyncBucketReserveId).
   it("never buckets a per-second provider on the length the node carries", () => {
-    for (const [provider, audioDurationSec] of [["kling-avatar", 12], ["heygen-lipsync-precision", 45], ["lipsync-2-pro", 200], ["lipsync-2-pro", undefined]] as const) {
+    for (const [provider, audioDurationSec] of [["kling-avatar", 12], ["heygen-lipsync-precision", 45], ["lipsync-2-pro", 200], ["lipsync-2-pro", undefined], ["volcengine-lipsync", 12], ["infinitalk", 12]] as const) {
       const built = buildPayload(node("l1", "lip-sync", { provider, ...(audioDurationSec !== undefined ? { audioDurationSec } : {}) }), JOB_ID, { imageUrl: PORTRAIT, audioUrl: TRACK })
       expect(built.modelIdentifier, `${provider} @ ${audioDurationSec}`).toBe(provider)
     }
   })
 
-  it("defaults infinitalk resolution to 720p", () => {
-    const n = node("l1", "lip-sync", { provider: "infinitalk" })
-    const result = buildPayload(n, JOB_ID, { imageUrl: PORTRAIT, audioUrl: TRACK })
-    expect(result.modelIdentifier).toBe("infinitalk:720p")
+  // InfiniTalk's rows are per size as well: the run holds its audio's second at
+  // the size the job carries (lip-sync-dag-dispatch.test.ts).
+  it("InfiniTalk is built with its bare id at every size, the size on its job", () => {
+    for (const resolution of ["480p", "720p", undefined]) {
+      const built = buildPayload(node("l1", "lip-sync", { provider: "infinitalk", ...(resolution ? { resolution } : {}) }), JOB_ID, { imageUrl: PORTRAIT, audioUrl: TRACK })
+      expect(built.modelIdentifier, String(resolution)).toBe("infinitalk")
+      expect((built.payload as { resolution?: string }).resolution, String(resolution)).toBe(resolution)
+    }
   })
 })
 

@@ -43,7 +43,6 @@ import {
   lipSyncAudioRateOf,
   videoOverlayCreditId,
   geminiOmniExtendQuoteCreditId,
-  infinitalkCreditId,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -1012,23 +1011,23 @@ export function getModelIdentifier(
   // Lip Sync on a model charged per second of its audio (OmniHuman 2.0): its
   // one-second row, which every estimate multiplies by the billed seconds
   // (PRICING_UNIT_ESTIMATORS → lipSyncPricingUnits). It has no bare row.
-  // A model priced by a length bucket (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models; decided 2026-11-13): the bucket of the audio's length when
-  // the editor knows it (`lipSyncQuotedAudioSec`: the audio the editor's Run
-  // plays, as the measured walk reads it — never the node's own reading), else the model's largest
-  // bucket — the most a run can hold, so the estimate never quotes below the
-  // run (the server estimate's rule). The run measures the audio itself.
+  // A model priced by a length bucket (Kling AI Avatar, InfiniTalk at its size,
+  // OmniHuman 1.5, the dubbing models; decided 2026-11-13): the bucket of the
+  // audio's length when the editor knows it (`lipSyncQuotedAudioSec`: the audio
+  // the editor's Run plays, as the measured walk reads it — never the node's own
+  // reading), else the model's largest bucket — the most a run can hold, so the
+  // estimate never quotes below the run (the server estimate's rule). The run
+  // measures the audio itself.
   if (nodeType === "lip-sync") {
     const rate = lipSyncAudioRateOf(provider, data.resolution)
     if (rate) return rate.rateId
     if (isPerSecondLipSyncProvider(provider)) {
-      return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns))
+      return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns), data.resolution)
     }
     // The Seedance 2 family (the plain 8-second row) and MiniMax Hailuo 3
     // (`minimax-h3:8s`): the row the run holds (decided 2026-11-16).
     const referenceAudioId = referenceAudioLipSyncCreditId(provider, data.resolution)
     if (referenceAudioId) return referenceAudioId
-    if (provider === "infinitalk") return infinitalkCreditId(data.resolution)
     // An audio-to-video model (LTX 2.5 Fast, decided 2026-11-23): the row of the voice the editor's Run
     // plays, by the run's own rule; the longest clip it can hold while that length is not known.
     if (isDrivingAudioLipSyncProvider(provider)) {

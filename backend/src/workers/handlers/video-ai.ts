@@ -1185,7 +1185,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     alignAudioReverse?: boolean
     templStartSeconds?: number
     // A model priced by its audio's length: the seconds the run was held for
-    // (OmniHuman 2.0's whole seconds, a bucketed model's bucket).
+    // (whole seconds, or the bucket of a model priced in tiers).
     lipSyncBilledSeconds?: number
     // An audio-to-video model (LTX 2.5 Fast): the server's stamp — the voice as the first reference
     // audio, and the length to send (the measured voice less the margin).
@@ -1241,8 +1241,8 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   }
   const lipSyncOnTaskCreated = makeOnTaskCreated(ctx.jobId, lipSyncKind)
 
-  // A model priced by a length BUCKET (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models — decided 2026-11-13): the run was held on the price
+  // A model priced by a length BUCKET (Kling AI Avatar, InfiniTalk, OmniHuman
+  // 1.5, the dubbing models — decided 2026-11-13): the run was held on the price
   // check's measurement of the caller's URL, so whatever lane runs it is sent
   // OUR copy of that audio, never the caller's URL — downloaded once here,
   // decoded by the price check's own decode, refused (failed and refunded,
@@ -1257,7 +1257,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   // reachable media host — the community edition's default, decided
   // 2026-11-13) our copy would be a link the provider cannot open, so every
   // lane runs as before: the caller's own link, and the KIE lane's own trim.
-  const bucketPricing = lipSyncAudioPricingOf(resolvedProvider)
+  const bucketPricing = lipSyncAudioPricingOf(resolvedProvider, resolution)
   let sendAudioUrl = audioUrl
   let audioPrepared = false
   if (bucketPricing?.kind === "bucket" && lipSyncBilledSeconds !== undefined && providersCanFetchOwnMedia()) {
@@ -1378,14 +1378,14 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   } else if (KIE_LIP_SYNC_MODELS[resolvedProvider]?.inputKind === "video") {
     // KIE video-to-video dubbing (volcengine) — video_url + audio_url + mode +
     // optional toggles, NO prompt. Reconciles via the standard "kie-lip-sync"
-    // kind (set above). audioDurationSec drives per-second credit bucketing
-    // (reserved at the route) and selects the longer poll budget for >30s runs.
+    // kind (set above). audioDurationSec selects the longer poll budget for
+    // >30s runs; the held seconds are what its provider cost is listed at.
     if (!videoUrl) throw new Error("Volcengine lip sync requires a video input (videoUrl)")
     const result = await lipSyncVideo(
       videoUrl,
       sendAudioUrl,
       resolvedProvider,
-      { mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds, ...(audioPrepared ? { audioPrepared } : {}) },
+      { mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds, ...(lipSyncBilledSeconds !== undefined ? { billedSeconds: lipSyncBilledSeconds } : {}), ...(audioPrepared ? { audioPrepared } : {}) },
       audioDurationSec,
       { onTaskCreated: lipSyncOnTaskCreated },
     )

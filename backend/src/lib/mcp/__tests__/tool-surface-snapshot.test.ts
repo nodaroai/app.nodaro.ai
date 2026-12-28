@@ -2228,6 +2228,12 @@ const SEND_SUGGESTION_TOOL_BYTES = 1_518
 // RAISED by one phrase in `save_social_post`: `ai_generated` names Instagram and Facebook reels too (decided
 // 2026-12-28). No tool was added, so the membership fixtures do NOT move. 27 B, keeping the 2 B of headroom before it.
 const SOCIAL_AI_LABEL_BYTES = 27
+// RAISED by the wording of two prices in `lip_sync`'s `model` text (2026-12-28), and nothing else: Volcengine is
+// priced for every second of its audio, and InfiniTalk for every second at each size, so its price names both sizes
+// and what length it is for. No tool and no argument was added, so the membership fixtures do NOT move
+// (tool-list-wire.json does). Measured by this suite on a tree without the two and with them: 52 B
+// more, which keeps the headroom there was. No tool reaches the per-tool budget.
+const LIP_SYNC_BY_THE_SECOND_WORDING_BYTES = 52
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2513,7 +2519,8 @@ export const TOOL_WIRE_BUDGET = {
     SOCIAL_POSTS_TOOLS_BYTES +
     SEND_SUGGESTION_TOOL_BYTES +
     SOCIAL_AI_LABEL_BYTES +
-    NANO_BANANA_3_VIDEO_REFERENCE_BYTES,
+    NANO_BANANA_3_VIDEO_REFERENCE_BYTES +
+    LIP_SYNC_BY_THE_SECOND_WORDING_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }

@@ -1,5 +1,5 @@
 // @test-watches tools/fixtures/per-second-price-cases.json
-// @test-units-by-name prices only the node types its fixture names (video-to-video, generate-video, upload-video)
+// @test-units-by-name prices only the node types its fixture names (video-to-video, generate-video, lip-sync, upload-video, upload-audio)
 /**
  * A run that is charged for its seconds has ONE figure: the editor's half. The
  * shared fixture (tools/fixtures/per-second-price-cases.json) names, for
@@ -38,10 +38,12 @@ interface Case {
   readonly name: string
   readonly type: string
   readonly data: Record<string, unknown>
-  readonly source?: { readonly kind: "video"; readonly seconds: number }
+  readonly source?: { readonly kind: "video" | "audio"; readonly seconds: number }
   readonly handle?: string
   readonly creditId: string
   readonly credits: number
+  /** What the editor shows before the file is measured, where that is not the run's own figure. */
+  readonly estimated?: { readonly creditId: string; readonly credits: number }
   readonly asked?: Record<string, unknown>
 }
 const F = JSON.parse(readFileSync(resolve(__dirname, "../../../../../../tools/fixtures/per-second-price-cases.json"), "utf8")) as {
@@ -54,13 +56,17 @@ function graph(c: Case) {
   const node = { id: "x", type: c.type, ...at, data: { label: "x", ...c.data } } as unknown as WorkflowNode
   if (!c.source) return { node, nodes: [node], edges: [] as WorkflowEdge[] }
   const { seconds } = c.source
-  const source = { id: "src", type: "upload-video", ...at, data: { label: "src", url: "https://m.test/clip.mp4", videoDurationSec: seconds, duration: seconds } } as unknown as WorkflowNode
+  const source = (c.source.kind === "audio"
+    ? { id: "src", type: "upload-audio", ...at, data: { label: "src", url: "https://m.test/voice.mp3", metadata: { durationSeconds: seconds } } }
+    : { id: "src", type: "upload-video", ...at, data: { label: "src", url: "https://m.test/clip.mp4", videoDurationSec: seconds, duration: seconds } }) as unknown as WorkflowNode
   const edges = [{ id: "e", source: "src", target: "x", targetHandle: c.handle }] as WorkflowEdge[]
   return { node, nodes: [node, source], edges }
 }
 
 beforeEach(() => { served.prices = {} })
 const cases = F.cases.map((c) => [c.name, c] as const)
+/** The row and the credits the editor shows for the case. */
+const shown = (c: Case) => c.estimated ?? { creditId: c.creditId, credits: c.credits }
 /** Priced by the editor itself, on the row of the run's seconds; the others ask the server for theirs. */
 const byRow = cases.filter(([, c]) => !c.asked)
 const asked = cases.filter(([, c]) => c.asked)
@@ -71,16 +77,16 @@ const copied = cases.filter(([, c]) => COPIED_ROWS.has(c.type))
 describe("the editor names the figure a run charged for its seconds is charged", () => {
   it.each(byRow)("%s: the price on the node is that row, once", (_name, c) => {
     const { node, nodes, edges } = graph(c)
-    expect(getModelIdentifier(node, edges, nodes)).toBe(c.creditId)
+    expect(getModelIdentifier(node, edges, nodes)).toBe(shown(c).creditId)
     expect(getExactPricingUnits(node, nodes, edges, NO_RERUNS)).toBe(1)
   })
 
   it.each(byRow)("%s: the price of a run, asked of the server by that row and not marked as an estimate", (_name, c) => {
     const { node, nodes, edges } = graph(c)
-    expect(runModelIds([node], nodes, edges)).toContain(c.creditId)
-    served.prices = { [c.creditId]: c.credits }
+    expect(runModelIds([node], nodes, edges)).toContain(shown(c).creditId)
+    served.prices = { [shown(c).creditId]: shown(c).credits }
     const priceOf = (id: string) => served.prices[id]
-    expect(estimateRunCredits([node], nodes, edges, priceOf)).toBe(c.credits)
+    expect(estimateRunCredits([node], nodes, edges, priceOf)).toBe(shown(c).credits)
     expect(estimateRunCreditLines([node], nodes, edges, priceOf)[0]).not.toMatchObject({ estimate: true })
   })
 

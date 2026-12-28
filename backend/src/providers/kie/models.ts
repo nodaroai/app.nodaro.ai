@@ -2982,11 +2982,13 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
     extraParams: {},
   },
 
-  // Infinitalk (up to 15 sec audio, 3–12 cr/sec by resolution)
+  // Infinitalk (up to 15 sec audio), billed per second of its audio at its resolution
   "infinitalk": {
     model: "infinitalk/from-audio",
     credits: 180,
-    cost: 0.9,  // 12 cr/sec * 15s (720p max)
+    cost: 0.9,  // 15 s of audio at 720p, its largest
+    kieCreditsPerAudioSecond: 12,
+    lowResolutionCreditsPerAudioSecond: 3,
     imageParam: "image_url",
     extraParams: { resolution: "720p" },
   },
@@ -3049,14 +3051,15 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
 
   // Volcengine video-to-video lip sync (AI dubbing). VIDEO input (video_url +
   // audio_url) — routed through the KIE `lipSyncVideo` path, NOT the image+prompt
-  // `lipSync` path. Billed per-second by the route via the volcengine-lipsync:Ns
-  // buckets; cost/credits here are nominal (~14s @ /sec, identical to
-  // kling-avatar) and are NOT the billing driver.
+  // `lipSync` path. A run is charged for each second of its audio (the
+  // volcengine-lipsync:<N>s rows, built from the per-second rate here);
+  // `credits` / `cost` are a 15 s display anchor only.
   "volcengine-lipsync": {
     model: "volcengine/video-to-video-lip-sync",
     inputKind: "video",
-    credits: 112,
-    cost: 0.56,
+    credits: 120,
+    cost: 0.6,
+    kieCreditsPerAudioSecond: 8,
     extraParams: {},
   },
 }

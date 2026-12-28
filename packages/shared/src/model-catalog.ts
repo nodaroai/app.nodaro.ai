@@ -5306,9 +5306,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["lip-sync", "talking-head"],
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "infinitalk", credits: 450, note: "720p default" },
-      { identifier: "infinitalk:480p", credits: 120 },
-      { identifier: "infinitalk:720p", credits: 450 },
+      { identifier: "infinitalk", credits: 450, note: "15s of audio at 720p (the default) — one :<resolution>:Ns row per whole second, 1-15s" },
+      { identifier: "infinitalk:480p:1s", credits: 10, note: "480p, 1s (min)" },
+      { identifier: "infinitalk:480p:15s", credits: 120, note: "480p, 15s (max)" },
+      { identifier: "infinitalk:720p:1s", credits: 30, note: "720p, 1s (min)" },
+      { identifier: "infinitalk:720p:15s", credits: 450, note: "720p, 15s (max)" },
     ],
   },
   "omnihuman-1-5": {
@@ -5411,12 +5413,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     description: "Video-to-video AI dubbing — re-syncs lips to a new vocal track. Multi-speaker (scene detection + speaker ID) in basic mode. Video input, billed per second.",
     useCases: ["lip-sync", "dubbing", "video-to-video"],
     pricing: [
-      { identifier: "volcengine-lipsync", credits: 6000, note: "5-min ceiling (no duration given)" },
-      { identifier: "volcengine-lipsync:15s", credits: 300 },
-      { identifier: "volcengine-lipsync:30s", credits: 600 },
-      { identifier: "volcengine-lipsync:60s", credits: 1200 },
-      { identifier: "volcengine-lipsync:120s", credits: 2400 },
-      { identifier: "volcengine-lipsync:300s", credits: 6000, note: "5-min ceiling" },
+      { identifier: "volcengine-lipsync", credits: 6000, note: "5-min ceiling (no duration given) — one :Ns row per whole second, 1-300s" },
+      { identifier: "volcengine-lipsync:1s", credits: 20, note: "1s (min)" },
+      { identifier: "volcengine-lipsync:15s", credits: 300, note: "15s" },
+      { identifier: "volcengine-lipsync:300s", credits: 6000, note: "5 min (max)" },
     ],
   },
   // LatentSync, HeyGen Lipsync Precision and Lipsync 2 Pro run on Replicate

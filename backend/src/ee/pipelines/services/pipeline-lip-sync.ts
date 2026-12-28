@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, buildLipSyncCreditId, isDrivingAudioLipSyncProvider, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution, infinitalkCreditId } from "@nodaro/shared/credits"
+import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, buildLipSyncCreditId, isDrivingAudioLipSyncProvider, isSeedanceLipSyncProvider, lipSyncPricedLengths, seedanceLipSyncCreditId, seedanceLipSyncResolution } from "@nodaro/shared/credits"
 import { isMinimaxH3Provider } from "@nodaro/shared/models"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 
@@ -20,9 +20,9 @@ export interface PipelineLipSyncArgs {
   /** Pipeline default: Kling Avatar 2.0 — best mouth shape per backend/CLAUDE.md. */
   provider?: string
   resolution?: "480p" | "720p" | "1080p"
-  /** Audio duration in seconds — required to bucket Kling Avatar's per-second
-   *  pricing. Missing values fall back to the worst-case 5-min bucket and the
-   *  worker refunds the diff once actual KIE costTime is known. */
+  /** Audio duration in seconds — the seconds a model priced by the second
+   *  (Kling Avatar, Volcengine, InfiniTalk) is charged for. Missing values fall
+   *  back to the longest audio the model takes. */
   audioDurationSec?: number
 }
 
@@ -41,8 +41,9 @@ export interface PipelineLipSyncResult {
  * replaces the shot's original animated clip in the per-scene combine step.
  *
  * Same pattern as pipelineGenerateImage. Credit identifier construction
- * mirrors routes/lip-sync.ts (Kling Avatar uses buildLipSyncCreditId for
- * per-second tiering; infinitalk + seedance-2 family use compound suffixes).
+ * mirrors routes/lip-sync.ts (Kling Avatar, Volcengine and InfiniTalk use
+ * buildLipSyncCreditId for the speech's own second; the seedance-2 family uses
+ * compound suffixes).
  */
 export async function pipelineLipSync(
   args: PipelineLipSyncArgs,
@@ -116,13 +117,13 @@ export function pipelineLipSyncPricing(
   // An audio-to-video model (LTX 2.5 Fast) is priced on its voice as the server reads it before the hold,
   // which this step does not do: it is not offered here (refused before anything is held).
   if (isDrivingAudioLipSyncProvider(provider)) throw new Error(`${provider} is not available for the pipeline's lip sync step. Pick another Lip Sync model.`)
-  if (provider === "infinitalk") return { modelIdentifier: infinitalkCreditId(resolution), resolution }
   if (isMinimaxH3Provider(provider)) return { modelIdentifier: MINIMAX_H3_LIP_SYNC_CREDIT_ID, resolution }
   if (isSeedanceLipSyncProvider(provider)) {
     return { modelIdentifier: seedanceLipSyncCreditId(provider, resolution), resolution: seedanceLipSyncResolution(provider, resolution) }
   }
-  if (provider === "kling-avatar" || provider === "kling-avatar-pro") {
-    return { modelIdentifier: buildLipSyncCreditId(provider, audioDurationSec), resolution }
+  // A model with a row for every whole second of audio (Kling Avatar, Volcengine, InfiniTalk at its size): the speech's own.
+  if (lipSyncPricedLengths(provider)[0] === 1) {
+    return { modelIdentifier: buildLipSyncCreditId(provider, audioDurationSec, resolution), resolution }
   }
   return { modelIdentifier: provider, resolution }
 }

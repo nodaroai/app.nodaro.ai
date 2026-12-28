@@ -799,10 +799,19 @@ describe("lip-sync handler", () => {
     expect(meteredBaseCredits).toBeUndefined()
     expect(result).not.toHaveProperty("meteredCost")
 
-    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 41.2, lipSyncBilledSeconds: 42 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "volcengine-lipsync", maxSeconds: 300 }), expect.any(String), 42)
     expect(mocks.mockLipSyncVideo).toHaveBeenCalledWith(
-      "https://clip.mp4", PREPARED, "volcengine-lipsync", expect.objectContaining({ audioPrepared: true }), 42,
+      "https://clip.mp4", PREPARED, "volcengine-lipsync", expect.objectContaining({ audioPrepared: true, billedSeconds: 42 }), 41.2,
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+    )
+
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk", resolution: "480p", audioDurationSec: 9.2, lipSyncBilledSeconds: 10 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "infinitalk", resolution: "480p", maxSeconds: 15 }), expect.any(String), 10)
+    expect(mocks.mockLipSync).toHaveBeenLastCalledWith(
+      "https://face.png", PREPARED, "infinitalk", undefined, "480p", 9.2,
+      expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+      { fastMode: undefined, seed: undefined, billedSeconds: 10, audioPrepared: true },
     )
 
     await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "sync-lipsync-v3", audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
@@ -854,8 +863,10 @@ describe("lip-sync handler", () => {
 
   it("a job carrying no held seconds (queued before the measured price, a pipeline step) runs as it was priced; a model priced by no length is never prepared", async () => {
     await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "kling-avatar" }) as never, makeCtx())
-    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk", lipSyncBilledSeconds: 15 }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk" }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "hailuo-avatar", lipSyncBilledSeconds: 15 }) as never, makeCtx())
     expect(lipSyncPrep.prepare).not.toHaveBeenCalled()
+    expect(mocks.mockLipSync).toHaveBeenCalledTimes(3)
     for (const call of mocks.mockLipSync.mock.calls) expect(call[1]).toBe("https://speech.mp3")
   })
 

@@ -28,7 +28,7 @@ import { drivingAudioCreditId, isDrivingAudioLipSyncProvider } from "@nodaro/sha
 import { hasCredits } from "../../../lib/config.js"
 import { STATIC_CREDIT_COSTS } from "../../../ee/billing/credits.js"
 import { statedPrices } from "../../../ee/billing/stated-prices.js"
-import { AUDIO_ISOLATION_RATE_ID, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, VOICE_CHANGER_RATE_ID, isPerSecondLipSyncProvider, isSeedanceLipSyncProvider, lipSyncPricedLengths, lipSyncAudioRateOf, motionTransferRateOf, referenceAudioLipSyncCreditId, seedanceLipSyncCreditId, videoToVideoClipRateOf, wanVideoEditCreditId } from "@nodaro/shared/credits"
+import { AUDIO_ISOLATION_RATE_ID, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, VOICE_CHANGER_RATE_ID, isSeedanceLipSyncProvider, lipSyncFifteenSecondCreditId, lipSyncPricedLengths, lipSyncAudioRateOf, motionTransferRateOf, referenceAudioLipSyncCreditId, seedanceLipSyncCreditId, videoToVideoClipRateOf, wanVideoEditCreditId } from "@nodaro/shared/credits"
 import { LLM_FEATURE_DEFAULTS, getLlmModel, llmDefaultsFeature, llmPriceKey, type LlmFeature } from "@nodaro/shared/llm-models"
 import type { MeteredLlmFeature } from "../../../ee/billing/llm-typical-usage.js"
 import { amountAbbreviation, amountWord, statedAmount, unitFields } from "../amounts.js"
@@ -85,7 +85,8 @@ function rateCreditsOf(rateId: string, units: number): number {
 /**
  * The price parenthetical for one lip-sync model in a model list:
  * ` (<n> cr/15s)` for a provider priced by the length of its audio (with
- * `, by the second` where every whole second has a price), ` (<n> cr)` for a flat one,
+ * `, by the second` where every whole second has a price; InfiniTalk's at each
+ * size it renders, ` (15s at 480p/720p: <n>/<n> cr, by the second)`), ` (<n> cr)` for a flat one,
  * ` (duration-tiered)` for a tiered one, a Seedance model's 8-second clip at
  * 720p, MiniMax H3's 8-second clip, and nothing off-cloud. A model
  * charged per second of its audio at a rate (OmniHuman 2.0) states 15 seconds
@@ -119,11 +120,15 @@ export function lipSyncPriceSuffix(id: string): string {
   // (decided 2026-11-16) — never its bare row, a 6-second generation.
   const referenceAudioId = referenceAudioLipSyncCreditId(id)
   if (referenceAudioId) return ` (8s clip: ${stated(creditsOf(referenceAudioId), referenceAudioId)} ${amountAbbreviation()})`
-  const bucket = `${id}:15s`
-  if (typeof STATIC_CREDIT_COSTS[bucket] === "number" && isPerSecondLipSyncProvider(id)) {
-    // A row for every whole second (Kling AI Avatar), or the length tiers.
-    const bySecond = lipSyncPricedLengths(id)[0] === 1
-    return ` (${stated(creditsOf(bucket), bucket)} ${amountAbbreviation()}/15s${bySecond ? ", by the second" : ""})`
+  const fifteenSeconds = lipSyncFifteenSecondCreditId(id)
+  if (fifteenSeconds !== undefined) {
+    const cost = (row: string) => stated(creditsOf(row), row)
+    // A row for every whole second (Kling AI Avatar, Volcengine, InfiniTalk), or the length tiers.
+    const bySecond = lipSyncPricedLengths(id)[0] === 1 ? ", by the second" : ""
+    const at480p = lipSyncFifteenSecondCreditId(id, "480p") ?? fifteenSeconds
+    return at480p === fifteenSeconds
+      ? ` (${cost(fifteenSeconds)} ${amountAbbreviation()}/15s${bySecond})`
+      : ` (15s at 480p/720p: ${cost(at480p)}/${cost(fifteenSeconds)} ${amountAbbreviation()}${bySecond})`
   }
   const tiered =
     STATIC_CREDIT_COSTS[`${id}:8s:480p`] !== undefined || STATIC_CREDIT_COSTS[`${id}:4s:480p`] !== undefined

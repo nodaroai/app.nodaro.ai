@@ -28,11 +28,18 @@ describe("_credit-hint — derived credit figures", () => {
   })
 
   it("prices a per-second lip-sync model at its charged 15 s bucket, a flat one at its charged price", () => {
-    expect(lipSyncPriceSuffix("volcengine-lipsync")).toBe(` (${statedPrices().credits("volcengine-lipsync:15s")} cr/15s)`)
+    expect(lipSyncPriceSuffix("omnihuman-1-5")).toBe(` (${statedPrices().credits("omnihuman-1-5:15s")} cr/15s)`)
     expect(lipSyncPriceSuffix("latentsync")).toBe(` (${statedPrices().credits("latentsync:15s")} cr/15s)`)
-    // Kling AI Avatar has a price for every whole second, never a 15 s block.
+    // Kling AI Avatar and Volcengine have a price for every whole second, never a 15 s block.
     expect(lipSyncPriceSuffix("kling-avatar")).toBe(` (${statedPrices().credits("kling-avatar:15s")} cr/15s, by the second)`)
+    expect(lipSyncPriceSuffix("volcengine-lipsync")).toBe(` (${statedPrices().credits("volcengine-lipsync:15s")} cr/15s, by the second)`)
     expect(lipSyncPriceSuffix("wav2lip")).toBe(` (${statedPrices().credits("wav2lip")} cr)`)
+  })
+
+  it("prices InfiniTalk by the second at each size it renders", () => {
+    const at480p = statedPrices().credits("infinitalk:480p:15s")
+    const at720p = statedPrices().credits("infinitalk:720p:15s")
+    expect(lipSyncPriceSuffix("infinitalk")).toBe(` (15s at 480p/720p: ${at480p}/${at720p} cr, by the second)`)
   })
 
   it("prices MiniMax H3 at the 8 s clip its lip sync is charged for, never its bare 6 s row", () => {
@@ -69,7 +76,10 @@ describe("_credit-hint — derived credit figures", () => {
       process.env.NODARO_PRICE_ANNOTATIONS = "1"
       expect(creditHint("latentsync")).toBe(`${statedPrices().credits("latentsync")}<!-- credits: latentsync --> cr`)
       expect(lipSyncPriceSuffix("volcengine-lipsync")).toBe(
-        ` (${statedPrices().credits("volcengine-lipsync:15s")}<!-- credits: volcengine-lipsync:15s --> cr/15s)`,
+        ` (${statedPrices().credits("volcengine-lipsync:15s")}<!-- credits: volcengine-lipsync:15s --> cr/15s, by the second)`,
+      )
+      expect(lipSyncPriceSuffix("infinitalk")).toBe(
+        ` (15s at 480p/720p: ${statedPrices().credits("infinitalk:480p:15s")}<!-- credits: infinitalk:480p:15s -->/${statedPrices().credits("infinitalk:720p:15s")}<!-- credits: infinitalk:720p:15s --> cr, by the second)`,
       )
     } finally {
       if (was === undefined) delete process.env.NODARO_PRICE_ANNOTATIONS

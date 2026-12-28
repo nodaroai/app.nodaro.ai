@@ -60,7 +60,14 @@ describe("OmniHuman 2.0 — charged per second of its audio at one rate (decided
     expect(lipSyncFifteenSecondCreditId("omnihuman-2-0")).toBe("omnihuman-2-0:per-second:15u")
     expect(lipSyncFifteenSecondCreditId("omnihuman-1-5")).toBe("omnihuman-1-5:15s")
     expect(lipSyncFifteenSecondCreditId("kling-avatar")).toBe("kling-avatar:15s")
-    expect(lipSyncFifteenSecondCreditId("infinitalk")).toBeUndefined()
+    expect(lipSyncFifteenSecondCreditId("volcengine-lipsync")).toBe("volcengine-lipsync:15s")
+    // At its default size, the size its other prices without one are at.
+    expect(lipSyncFifteenSecondCreditId("infinitalk")).toBe("infinitalk:720p:15s")
+    // And at another it renders, for a surface that states both.
+    expect(lipSyncFifteenSecondCreditId("infinitalk", "480p")).toBe("infinitalk:480p:15s")
+    expect(lipSyncFifteenSecondCreditId("longcat-avatar-1-6", "480p")).toBe("longcat-avatar-1-6:480p:per-second:15u")
+    expect(lipSyncFifteenSecondCreditId("volcengine-lipsync", "480p")).toBe("volcengine-lipsync:15s")
+    expect(lipSyncFifteenSecondCreditId("seedance-2")).toBeUndefined()
   })
 
   it("the catalog lists its one row and none of 1.5's levers", () => {

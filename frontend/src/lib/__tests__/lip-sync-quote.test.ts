@@ -29,7 +29,7 @@ import { getExactPricingUnits, NO_RERUNS } from "@/components/editor/workflow-ed
 import { estimateRunCreditLines } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { buildLipSyncCreditId, getLipSyncMaxAudioSeconds } from "@nodaro/shared/credits"
+import { buildLipSyncCreditId, getLipSyncMaxAudioSeconds, lipSyncPricedLengths } from "@nodaro/shared/credits"
 
 const node = (id: string, type: string, data: Record<string, unknown>) =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } }) as WorkflowNode
@@ -116,8 +116,20 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   it.each(BUCKETED)("%s: with the audio's length known (the audio node the Run plays), its bucket", (provider) => {
     const x = node("x", "lip-sync", { provider })
     expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe(buildLipSyncCreditId(provider, 42))
-    // Kling AI Avatar has a price for every whole second; the others' first tier is 15 s.
-    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:${provider.startsWith("kling-avatar") ? 12 : 15}s`)
+    // Kling AI Avatar and Volcengine have a price for every whole second; the others' first tier is 15 s.
+    const bySecond = lipSyncPricedLengths(provider)[0] === 1
+    expect(bySecond).toBe(provider.startsWith("kling-avatar") || provider === "volcengine-lipsync")
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:${bySecond ? 12 : 15}s`)
+  })
+
+  it.each([["480p", "480p"], ["720p", "720p"], [undefined, "720p"]] as const)("InfiniTalk at %s: its audio's own second at %s, 15 s for longer audio or a length nobody knows", (resolution, size) => {
+    const x = node("x", "lip-sync", { provider: "infinitalk", ...(resolution ? { resolution } : {}), audioDurationSec: 1 })
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(3)])).toBe(`infinitalk:${size}:3s`)
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(9.2)])).toBe(`infinitalk:${size}:10s`)
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe(`infinitalk:${size}:15s`)
+    // The length the node itself carries is never trusted.
+    expect(getModelIdentifier(x, [], [x])).toBe(`infinitalk:${size}:15s`)
+    expect(getModelIdentifier(x)).toBe(`infinitalk:${size}:15s`)
   })
 
   it.each(BUCKETED)("%s: a length the Lip Sync node itself carries is never trusted — with no audio node, the top bucket", (provider) => {
@@ -175,8 +187,9 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   })
 
   it("a model whose price reads no length is never quoted on a length bucket", () => {
-    for (const provider of ["infinitalk"]) {
-      expect(getModelIdentifier(node("x", "lip-sync", { provider, audioDurationSec: 42 })), provider).not.toMatch(/:\d+s$/)
+    for (const [provider, id] of [["minimax-h3", "minimax-h3:8s"], ["seedance-2", "seedance-2:8s:720p"]] as const) {
+      const x = node("x", "lip-sync", { provider, resolution: "720p", audioDurationSec: 42 })
+      expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)]), provider).toBe(id)
     }
   })
 })

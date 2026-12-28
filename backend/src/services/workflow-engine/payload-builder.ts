@@ -162,7 +162,6 @@ import {
   sunoMashupCreditId,
   sunoMaxCreditId,
   sunoMaxProblem,
-  infinitalkCreditId,
   speechToVideoRun,
   wanVideoEditAskedSeconds,
 } from "@nodaro/shared/credits"
@@ -4864,20 +4863,19 @@ function buildPayloadOf(
           },
         }
       }
-      // infinitalk is tier-priced by resolution. A model priced by a length
-      // BUCKET (kling-avatar(-pro), omnihuman-1-5, the dubbing models) reserves
-      // the bucket of the audio the run measures before the hold
-      // (`stampLipSyncInputs`, then `lipSyncBucketReserveId` — the route's own
-      // row for that audio), never a length the node carries (decided
-      // 2026-11-13: a browser's reading, or none — the bare row then held
-      // ~14 s of Kling AI Avatar whatever the audio's length). The node's
-      // length rides the payload as before, read for no price: the stamp
-      // replaces it with the measured one for a bucketed model.
+      // A model priced by a length BUCKET (kling-avatar(-pro), infinitalk at its
+      // resolution, omnihuman-1-5, the dubbing models) reserves the bucket of
+      // the audio the run measures before the hold (`stampLipSyncInputs`, then
+      // `lipSyncBucketReserveId` — the route's own row for that audio), never a
+      // length the node carries (decided 2026-11-13: a browser's reading, or
+      // none — the bare row then held ~14 s of Kling AI Avatar whatever the
+      // audio's length). The node's length rides the payload as before, read for
+      // no price: the stamp replaces it with the measured one for a bucketed
+      // model.
       // The Seedance 2 family: its plain 8-second row at the resolution the run
       // sends (decided 2026-11-16; `seedanceLipSyncCreditId`, the route's own).
       // MiniMax Hailuo 3 holds `minimax-h3:8s`, the route's row (decided 2026-11-16).
-      const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution)
-        ?? (provider === "infinitalk" ? infinitalkCreditId(data.resolution) : provider)
+      const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution) ?? provider
       return {
         jobName: "lip-sync",
         queueName: "video-generation",

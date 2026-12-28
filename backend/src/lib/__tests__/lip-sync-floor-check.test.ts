@@ -52,11 +52,14 @@ beforeEach(() => {
 })
 
 describe("the balance check before a Lip Sync's audio is measured", () => {
-  it("prices each model's cheapest run: a bucketed model's shortest priced length (Kling AI Avatar's first second), a per-second-rate model's minimum seconds", () => {
+  it("prices each model's cheapest run: a bucketed model's shortest priced length (one second, where it has a row for every second), a per-second-rate model's minimum seconds", () => {
     expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("kling-avatar")!)).toBe("kling-avatar:1s")
     expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("kling-avatar-pro")!)).toBe("kling-avatar-pro:1s")
     expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("omnihuman-1-5")!)).toBe("omnihuman-1-5:15s")
-    expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("volcengine-lipsync")!)).toBe("volcengine-lipsync:15s")
+    expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("volcengine-lipsync")!)).toBe("volcengine-lipsync:1s")
+    // At the size asked, 720p when none is.
+    expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("infinitalk", "480p")!)).toBe("infinitalk:480p:1s")
+    expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("infinitalk")!)).toBe("infinitalk:720p:1s")
     expect(lipSyncFloorCreditId(lipSyncAudioPricingOf("omnihuman-2-0")!)).toBe("omnihuman-2-0:per-second:4u")
   })
 
