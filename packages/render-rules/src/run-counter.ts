@@ -17,9 +17,9 @@
  * (`providersOfRun`, asked with this count).
  */
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { listsRunning, listWireOf, nodeRunsBy, outputsListed, runListsOf, type NodeRuns } from "./node-run-lists"
+import { itemsBundled, listsRunning, listWireOf, nodeRunsBy, outputsListed, runListsOf, type NodeRuns } from "./node-run-lists"
 import type { StartGraph, VideoStartGraphNode } from "./video-start-outputs"
-import { modeOf, picked, pricedCount, type Rows } from "./video-start-rows"
+import { modeOf } from "./video-start-rows"
 
 export interface RunCounter {
   /** How often a node runs: 0 where nothing is left for it to run on. Undefined when the wires, or the node, are not known. */
@@ -38,18 +38,6 @@ export function pricedRuns({ count, open }: NodeRuns): NodeRuns {
   return { count, open }
 }
 
-/**
- * The rows a Bundle brings. Out of a List they are the texts typed into its
- * first column, whichever the wire names, where the engine follows the wire's
- * mode. Where it does not, the List hands on its column row by row all the
- * same, one row to a run.
- */
-function bundledOn(graph: StartGraph, { source, sourceHandle }: FanOutGraphEdge): Rows {
-  const node = graph.nodeOf(source)
-  if (node?.type === "list") return graph.engine.followsListModes ? graph.typedTexts(node) : []
-  return graph.outputOf(source, sourceHandle).list("row") ?? []
-}
-
 /** How often a node's own lists run it. */
 function runsByLists(graph: StartGraph, node: VideoStartGraphNode): NodeRuns {
   if (graph.isStopped(node.id)) return { count: 0, open: false }
@@ -57,28 +45,27 @@ function runsByLists(graph: StartGraph, node: VideoStartGraphNode): NodeRuns {
   return pricedRuns(nodeRunsBy(listsRunning(graph, node), node))
 }
 
-/** `graphOf`: the graph, read when it is first asked for. */
+/** How often a node runs, the steps of a use-case node in each run of that node. */
+function runsIn(graph: StartGraph, nodeId: string | undefined): NodeRuns | undefined {
+  const node = nodeId === undefined ? undefined : graph.nodeOf(nodeId)
+  if (!node) return undefined
+  const [own, useCase] = [runsByLists(graph, node), graph.useCaseOf(node.id)]
+  if (!useCase) return own
+  const each = runsByLists(graph, useCase)
+  return { count: own.count * each.count, open: own.open || each.open }
+}
+
+/** `graphOf`: the graph, read when it is first asked for. A node's runs are counted once, however often they are asked for. */
 export function runCounterOf(graphOf: () => StartGraph): RunCounter {
+  const counted = new Map<string, NodeRuns>()
   return {
     nodeRuns: (nodeId) => {
-      const graph = graphOf()
-      const node = nodeId === undefined ? undefined : graph.nodeOf(nodeId)
-      if (!node) return undefined
-      const [own, useCase] = [runsByLists(graph, node), graph.useCaseOf(node.id)]
-      if (!useCase) return own
-      const each = runsByLists(graph, useCase)
-      return { count: own.count * each.count, open: own.open || each.open }
+      const known = nodeId === undefined ? undefined : counted.get(nodeId)
+      const runs = known ?? runsIn(graphOf(), nodeId)
+      if (nodeId !== undefined && runs) counted.set(nodeId, runs)
+      return runs
     },
-    itemsOnWire: (drawn) => {
-      if (modeOf(drawn) !== "all") return 1
-      const graph = graphOf()
-      const wire = graph.wireOf(drawn)
-      // A run of a use-case node takes one item, whichever of its steps reads it.
-      const useCase = graph.useCaseOf(wire.target)
-      if (useCase && graph.useCaseOf(wire.source) !== useCase) return 1
-      graph.readBehind([wire])
-      return Math.max(1, pricedCount(picked(bundledOn(graph, wire), wire)))
-    },
+    itemsOnWire: (drawn) => (modeOf(drawn) === "all" ? itemsBundled(graphOf(), drawn) : 1),
     runsOnWire: (drawn) => {
       const graph = graphOf()
       const wire = graph.wireOf(drawn)

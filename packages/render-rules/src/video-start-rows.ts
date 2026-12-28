@@ -9,7 +9,7 @@
 import { defaultEdgeOutputMode } from "@nodaro/shared/nodes"
 import { resolveIndex, resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { keepsAsManyOfLonger, selectedItemCount } from "./selected-count"
+import { keepsAsManyOfLonger, keepsMoreOfLonger, selectedItemCount } from "./selected-count"
 
 /** A list the run makes: so many items, each of them `item`. */
 export interface MadeRows {
@@ -19,6 +19,10 @@ export interface MadeRows {
   readonly open?: boolean
   /** How many of an open list a price counts, where the graph names more than are there for sure (`pricedAtLeast`). */
   readonly priced?: number
+  /** Set on an open list of which `priced` is the most there can be: a list step keeps some of the items it is handed, or all (`list-step-rows.ts`). */
+  readonly capped?: boolean
+  /** The rows such a list held last time, "" in a blank one: what the run finds there if it finds the same again. */
+  readonly held?: readonly string[]
 }
 
 /** A value per row, "" in a row with none; or a list the run makes. */
@@ -46,9 +50,13 @@ export function readable<T>(read: () => T): T | undefined {
 }
 
 const isMade = (rows: Rows): rows is MadeRows => "count" in rows
+export const isMadeRows = isMade
 
 /** Whether it may turn out longer than it is counted. */
 export const isOpen = (rows: Rows): boolean => isMade(rows) && rows.open === true
+
+/** Whether it may turn out longer than it is counted, and yet not than it is priced. */
+export const isCapped = (rows: Rows): boolean => isMade(rows) && rows.open === true && rows.capped === true
 
 export const rowCount = (rows: Rows): number => (isMade(rows) ? rows.count : rows.length)
 
@@ -58,10 +66,13 @@ export const valueCount = (rows: Rows): number => (isMade(rows) ? rows.count : r
 /** How many values of it a price counts: as many as it has or, of a list that may turn out longer, at the fewest it can have, or as many as the graph names. */
 export const pricedCount = (rows: Rows): number => (isMade(rows) ? Math.max(rows.count, rows.priced ?? 0) : valueCount(rows))
 
-/** A list that may turn out longer, counted at `count` items or more where a price is asked. */
-export const pricedAtLeast = (rows: Rows, count: number): Rows => (isMade(rows) && rows.open && count > pricedCount(rows) ? { ...rows, priced: count } : rows)
+/** A list that may turn out longer, counted at `count` items or more where a price is asked; not one that cannot have as many. */
+export const pricedAtLeast = (rows: Rows, count: number): Rows => (isMade(rows) && rows.open && !rows.capped && count > pricedCount(rows) ? { ...rows, priced: count } : rows)
 
-export const withoutBlanks = (rows: Rows): Rows => (isMade(rows) ? rows : rows.filter(hasText))
+export const withoutBlanks = (rows: Rows): Rows => (!isMade(rows) ? rows.filter(hasText) : rows.held ? { ...rows, held: rows.held.filter(hasText) } : rows)
+
+/** The rows a list held last time, where it says; else as they are. */
+export const asLastTime = (rows: Rows): Rows => (isMade(rows) && rows.held && rows.held.length > 0 ? rows.held : rows)
 
 export const valueAt = (rows: Rows, row: number): string | undefined => (isMade(rows) ? (row >= 0 && row < rows.count ? rows.item : undefined) : rows[row])
 
@@ -70,9 +81,13 @@ export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
     if (!isMade(rows)) return selectListItems([...rows], selector)
-    const priced = rows.priced !== undefined && { priced: selectedItemCount(rows.priced, selector) }
-    if (rows.open && rows.count === 1) return { ...rows, ...priced }
-    return { ...rows, ...priced, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
+    const held = rows.held && { held: selectListItems([...rows.held], selector) }
+    // Some of the rows it picks may be blank ones, as they were last time.
+    if (held && !rows.held!.every(hasText)) return { ...rows, ...held, count: Math.max(1, valueCount(held.held)) }
+    // A pick that keeps fewer items of a longer list may keep more of a shorter one.
+    const priced = rows.priced !== undefined && { priced: selectedItemCount(rows.priced, selector), capped: rows.capped && keepsMoreOfLonger(rows.priced, selector) }
+    if (rows.open && rows.count === 1) return { ...rows, ...held, ...priced }
+    return { ...rows, ...held, ...priced, count: selectedItemCount(rows.count, selector), ...(rows.open && { open: !keepsAsManyOfLonger(rows.count, selector) }) }
   }) ?? rows
 }
 

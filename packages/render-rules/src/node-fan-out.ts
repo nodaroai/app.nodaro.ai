@@ -123,6 +123,7 @@ function splitMediaFanOut(
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader,
+  clipsOnWire: ((wire: FanOutGraphEdge) => number) | undefined,
 ): number {
   const data = dataOf(source)
   const selector = edgeDataOf(edge) as SelectorFields | undefined
@@ -143,6 +144,7 @@ function splitMediaFanOut(
   const lengthSec = runWireLengthSec(input.source, nodes, edges, rerunIds, {
     planOutputOf,
     otherSec: (origin) => mediaLengthSecOf(dataOf(origin)),
+    clipsOnWire,
   })
   return keptOrOne(splitMediaPartCount(lengthSec ?? SPLIT_MEDIA_ASSUMED_SOURCE_SEC, chunkSec), selector)
 }
@@ -236,10 +238,12 @@ export function itemsOfOneRun(
   edges: readonly FanOutGraphEdge[],
   rerunIds: ReadonlySet<string>,
   planOutputOf: EditPlanOutputReader = editPlanSavedOutput,
+  /** How many clips a wire hands a Combine Videos before it, whose length decides how many parts a recording is split into. */
+  clipsOnWire?: (wire: FanOutGraphEdge) => number,
 ): number | undefined {
   const producer = producerOf(source.type)
   if (producer) return producer(dataOf(source), true)
-  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, planOutputOf)
+  if (source.type === "split-media") return splitMediaFanOut(source, { source: source.id, sourceHandle, target: "" }, nodes, edges, rerunIds, planOutputOf, clipsOnWire)
   const delivered = usecaseResultItems(source.type, dataOf(source))
   if (delivered !== undefined) return delivered
   return unitListItems(source, sourceHandle)

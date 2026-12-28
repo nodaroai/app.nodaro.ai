@@ -69,10 +69,16 @@ const SHAPES: Readonly<Record<string, (count: number) => Shape>> = {
     wires: [...times(count, (i) => wire("list", `n${i}`, "prompt", undefined, "c1")), ...times(count, (i) => wire("ratio", `n${i}`, "settings"))],
     runs: { n0: 3, [`n${count - 1}`]: 3 },
   }),
+  "list steps one after another, each into a step": (count) => ({
+    nodes: [LIST, ...times(count, (i) => node(`l${i}`, i % 2 ? "merge-lists" : "filter-list")), ...times(count, (i) => node(`n${i}`, "modify-image"))],
+    wires: [...times(count, (i) => wire(i ? `l${i - 1}` : "list", `l${i}`, "in", undefined, i ? null : "c1")), ...times(count, (i) => wire(`l${i}`, `n${i}`, "prompt"))],
+    // A filter takes in a List's first cell.
+    runs: { n0: 1, [`n${count - 1}`]: 1 },
+  }),
 }
 
-/** Counts every node of a graph and what every wire hands on, and says how often it looked at the end of a wire. */
-function counted({ nodes, wires, runs }: Shape): number {
+/** Counts every node of a graph and what every wire hands on, and says how often it looked at the end of a wire. `asked`: how often each node is asked for. */
+function counted({ nodes, wires, runs }: Shape, asked = 1): number {
   let looks = 0
   const watched = wires.map((drawn) => Object.defineProperties({ ...drawn }, {
     source: { enumerable: true, get: () => (looks++, drawn.source) },
@@ -80,6 +86,7 @@ function counted({ nodes, wires, runs }: Shape): number {
   }) as StartGraphWire)
   const { nodeRuns, itemsOnWire } = serverRunsOf(nodes, watched, new Set(nodes.map(({ id }) => id)))
   const found = Object.fromEntries(nodes.map(({ id }) => [id, nodeRuns(id)!.count]))
+  for (let again = 1; again < asked; again++) for (const { id } of nodes) expect(nodeRuns(id)!.count).toBe(found[id])
   for (const drawn of watched) expect(itemsOnWire(drawn)).toBeGreaterThan(0)
   expect(found).toMatchObject(runs)
   return looks
@@ -89,6 +96,11 @@ describe("the runs of a graph are counted in time that grows with it", () => {
   it.each(Object.entries(SHAPES))("%s", (_, shape) => {
     expect(counted(shape(1000))).toBeLessThan(2.2 * counted(shape(500)))
   }, scaledTimeout(20_000))
+
+  it.each(Object.entries(SHAPES))("%s, asked for again", (_, shape) => {
+    const small = shape(20)
+    expect(counted(small, 10)).toBe(counted(small))
+  })
 
   it.each(Object.entries(SHAPES))("%s, of thousands of nodes", (_, shape) => {
     expect(counted(shape(5000))).toBeGreaterThan(0)

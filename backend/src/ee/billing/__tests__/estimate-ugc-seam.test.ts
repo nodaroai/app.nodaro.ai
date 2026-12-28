@@ -144,6 +144,17 @@ describe("the publish estimate seam (spec 6.8)", () => {
     expect(alone).toBeGreaterThan(0)
     expect(total).toBe(2563 + alone + (await CreditsService.estimateWorkflowCredits(INPUTS, [])))
   })
+  it("prices every clip of the video, whether UGC Clips has made its list or not, and a step on each of them once at least", async () => {
+    const trimmed = [...EDGES, { ...e("clip", "trim", "video"), data: { outputMode: "each" } }]
+    const priced = async (clips: Record<string, unknown>) => {
+      const nodes = [...NODES.map((node) => (node.id === "clips" ? { ...node, data: clips } : node)), n("trim", "trim-video", { trimMode: "keep-first-seconds", keepFirstSeconds: 5 })]
+      return await CreditsService.estimateWorkflowCredits(nodes, trimmed) - 2563 - (await CreditsService.estimateWorkflowCredits(INPUTS, []))
+    }
+    const one = await priced({})
+    expect(one).toBeGreaterThan(0)
+    expect(await priced({ __listResults: ["a", "b", "c"] })).toBe(3 * one)
+  })
+
   it("a call with no edges cannot place a node in a video: each UGC node is priced at its own part, every other node by the sum", async () => {
     const total = await CreditsService.estimateWorkflowCredits(NODES)
     const downstream = NODES.filter((x) => ["combine-videos", "video-overlay", "add-captions"].includes(x.type))

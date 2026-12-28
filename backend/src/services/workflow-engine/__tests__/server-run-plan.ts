@@ -11,7 +11,7 @@ import { planFanOut } from "@nodaro/shared/workflow"
 import type { StartGraph } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
 import { assembleFanOutResult } from "../../../workers/fan-out-result.js"
 import { runsInALevel } from "../execution-graph.js"
-import { executeTeleporterPassthrough } from "../inline-executor.js"
+import { executeDeduplicateList, executeFilterList, executeMergeLists, executeSelector, executeSortList, executeTeleporterPassthrough } from "../inline-executor.js"
 import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
 import { extractSavedNodeOutput, fanOutIterationValue, heldOutputOf } from "../output-extractor.js"
 import { seededFromSavedData } from "../saved-data.js"
@@ -32,6 +32,15 @@ export function loaded({ nodes: saved, wires }: Pick<StartGraph, "nodes" | "wire
 export const isRun = ({ id, type, data }: SimpleNode, rerunIds: ReadonlySet<string>): boolean =>
   rerunIds.has(id) && runsInALevel(type) && data.skipped !== true
 
+/** The nodes whose list is made of those wired to them: their own executors say what a run makes of it. */
+const LIST_STEPS: Readonly<Record<string, typeof executeFilterList>> = {
+  "filter-list": executeFilterList,
+  "sort-list": executeSortList,
+  "merge-lists": executeMergeLists,
+  deduplicate: executeDeduplicateList,
+  selector: executeSelector,
+}
+
 export interface RunResults {
   /** The fields one run writes into each node. */
   readonly made: StartGraph["made"]
@@ -47,6 +56,8 @@ export function statesOf(results: RunResults, graph: LoadedGraph, rerunIds: Read
     if (n.type === "group" || n.type === "collect") continue
     if (!isRun(n, rerunIds)) states[n.id] = handedOn?.get(n.id) ?? seededFromSavedData(heldOutputOf(n))
     else if (isTeleportNodeType(n.type)) states[n.id] = { status: "completed", output: executeTeleporterPassthrough(n, resolveNodeInputs(n, edges, states, nodes)) }
+    // One with nothing wired to it hands on what the test says it does.
+    else if (Object.hasOwn(LIST_STEPS, n.type) && edges.some((e) => e.target === n.id)) states[n.id] = { status: "completed", output: LIST_STEPS[n.type]!(withWiredSettings(n, nodes, edges), edges, nodes, states) }
     else states[n.id] = madeBy(n, results, planOf(n, graph, states)?.items.length)
   }
   return states

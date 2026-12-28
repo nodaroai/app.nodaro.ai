@@ -28,12 +28,13 @@ import { getOutputType } from "@nodaro/shared/apps"
 import { resolveEffectiveSourceType } from "@nodaro/shared/entities"
 import { declaredJsonOutput, FAN_OUT_EACH_TYPES, listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
 import { listColumnMediaType } from "@nodaro/shared/video"
-import { isCollectInEdge, liveRowColumn, NO_SPLIT_DELIMITER, parseGroupHandle, splitByLoopDelimiter } from "@nodaro/shared/workflow"
+import { isCollectInEdge, liveRowColumn, NO_SPLIT_DELIMITER, parseGroupHandle, resolveSourceThroughConnectedList, splitByLoopDelimiter, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
 import type { EditPlanOutputReader, EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { runningNodeIdsOf } from "./measured-wire-length"
 import { EACH_WIRE_FAN_OUT, itemsOfOneRun, PRODUCER_FAN_OUT } from "./node-fan-out"
-import { outputsListed, runsOfNode, type ListedRuns } from "./node-run-lists"
+import { isListStep, listStepRows } from "./list-step-rows"
+import { itemsBundled, outputsListed, runsOfNode, type ListedRuns } from "./node-run-lists"
 import { ENTITY_PICTURE_TYPES, isPictureSet, outputMedium } from "./output-medium"
 import { holdsFirstRunJson, listOutputBehind, writesJsonAlone } from "./run-batch-outputs"
 import type { RunEngineReading } from "./run-engine-reading"
@@ -41,7 +42,7 @@ import { savedListRows, savedStringList } from "./saved-string-list"
 import { bypassTeleports, isTeleportNodeType, teleportOrigins, type TeleportOrigin } from "./teleport-bypass"
 import type { UseCaseChain } from "./use-case-expand"
 import { usecaseResultIsText } from "./use-case-registry"
-import { CUTS_CLIPS, hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
+import { CUTS_CLIPS, hasText, isCapped, isItemsPip, isMadeRows, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
 import { withSettingsWired } from "./wired-settings"
 
 /** A graph node as this rule reads it: a Group's members name it in `parentId`, the steps an estimate reads a use-case node as name that one in `partOf`. */
@@ -52,10 +53,11 @@ export interface VideoStartGraphNode extends EstimateGraphNode {
 
 /**
  * What a list is read for: how many runs an Each wire makes (`runs`), the value
- * one of them takes (`row`), or the rows it fills a List's column with
- * (`column`). An engine may read each from another place.
+ * one of them takes (`row`), the rows it fills a List's column with (`column`),
+ * or the items a list step takes in, whatever the wire's mode (`gathered`). An
+ * engine may read each from another place.
  */
-export type ListRead = "runs" | "row" | "column"
+export type ListRead = "runs" | "row" | "column" | "gathered"
 
 /** How the engine that will run the graph reads it: its wires (`engine`), and the node a wire comes from. */
 export interface VideoStartReaders {
@@ -140,7 +142,7 @@ const listsInJson = (type: string, pip: string | null | undefined): boolean => R
 
 /** Extract Field, a Selector, Site Capture, …: a run gives them as many items as it finds, so only the list they hold now says how many. */
 const listsWhatItFinds = (type: string, pip: string | null | undefined): boolean =>
-  ownsItsList(type) || (FAN_OUT_EACH_TYPES.has(type) && !Object.hasOwn(PRODUCER_FAN_OUT, type)) || listsInJson(type, pip)
+  ownsItsList(type) || (type === "ugc-clips" && (!pip || pip === "clips")) || (FAN_OUT_EACH_TYPES.has(type) && !Object.hasOwn(PRODUCER_FAN_OUT, type)) || listsInJson(type, pip)
 
 /** The lists that an Each wire reads as one though they hold a single item, so that a pick which names it twice makes two runs of it. */
 const listsOne = (type: string, pip: string | null | undefined, read: ListRead): boolean =>
@@ -183,6 +185,8 @@ const handsOnJson = (type: string, pip: string | null | undefined): boolean =>
 
 /** What a run makes on this pip, one of it. */
 function madeOn({ type, data }: VideoStartGraphNode, pip: string | null | undefined): string {
+  // The transcript or the edit beside a render's clip is no clip.
+  if (pip && declaredJsonOutput(type, pip) !== undefined) return MADE_WORDS
   const medium = outputMedium({ type: resolveEffectiveSourceType(type, pip), data }, pip)
   return Object.hasOwn(MADE, medium) ? MADE[medium] : MADE_WORDS
 }
@@ -336,7 +340,7 @@ export function startGraphOf(
 
   const heldNow = (source: VideoStartGraphNode, pip: string | null | undefined): HandedOn => {
     const listFor = (read: ListRead) => once(() => readable(() => readers.heldList?.(source, pip, read)), undefined)
-    const lists = { runs: listFor("runs"), row: listFor("row"), column: listFor("column") }
+    const lists = { runs: listFor("runs"), row: listFor("row"), column: listFor("column"), gathered: listFor("gathered") }
     return handing(once(() => readable(() => readers.heldOutput(source, pip)), undefined), (read) => lists[read]())
   }
 
@@ -365,13 +369,72 @@ export function startGraphOf(
     const read = runs.get(source.id) ?? once<ListedRuns>(() => {
       readBehind(outputsListed(graph, source))
       return runsOfNode(graph, withSettingsWired(source, nodes, edges))
-    }, { least: 1, count: 1, open: false })
+    }, { least: 1, count: 1, varies: false, open: false })
     runs.set(source.id, read)
     return read()
   }
 
+  /** What each List hands a list step on from: its own cells, or the wire on its older `in` input while it holds none (`resolveSourceThroughConnectedList`). */
+  const gatheredThrough = new Map<string, OutputPip>()
+  const behindList = (wire: OutputPip): OutputPip => {
+    const passed: string[] = []
+    let from = wire
+    for (let list = nodeOf(from.source); list?.type === "list"; list = nodeOf(from.source)) {
+      const known = gatheredThrough.get(list.id)
+      if (known) from = known
+      if (known || passed.includes(list.id)) break
+      passed.push(list.id)
+      // Asked of one List at a time: a walk over the whole graph for each would grow with its square.
+      const cells = { id: list.id, type: "list", data: { rows: tableIn(list).rows } }
+      const [older] = wiresOnInput(keyOf(list.id, "in"))
+      const next = older ? resolveSourceThroughConnectedList<FanOutGraphEdge, { id: string; type: string; data: Record<string, unknown> }>({ ...from, target: "" }, [cells], [older]) : from
+      if (next.source === from.source) break
+      from = next
+    }
+    for (const id of passed) gatheredThrough.set(id, from)
+    return from
+  }
+
+  /** The outputs a list step takes its items from, in the order they are wired. The wire that fills in its settings is none. */
+  const gatheredBy = (step: VideoStartGraphNode): readonly OutputPip[] =>
+    wiresInto(step.id).filter(({ targetHandle }) => targetHandle !== VARIABLES_HANDLE_ID).map(behindList)
+
+  /** What a list step takes in from one output: all it lists, whatever the wire's mode, or its one value. Of a List with cells of its own the server hands it the first one alone. */
+  const itemsGathered = ({ source, sourceHandle }: OutputPip): Rows => {
+    const node = nodeOf(source)
+    const output = outputOf(source, sourceHandle)
+    const list = node?.type === "list" ? undefined : output.list("gathered")
+    if (list) return list
+    const one = node?.type === "list" ? tableIn(node).rows[0]?.[0] : output.one()
+    if (!hasText(one)) return []
+    return one === MADE_WORDS ? { count: 1, item: one } : [one]
+  }
+
+  /** What a list step hands on: as many items as its rule keeps of those wired to it. Where nothing says how many go in, or nothing is wired, as many as it holds from its last run at least. */
+  const listedByStep = (step: VideoStartGraphNode, pip: string | null | undefined): HandedOn => {
+    const rows = once((): Rows => {
+      const last = heldNow(step, pip).list("runs") ?? []
+      const again: MadeRows = { count: Math.max(1, valueCount(last)), item: valueAt(withoutBlanks(last), 0) ?? madeOn(step, pip), open: true }
+      const wired = gatheredBy(step)
+      if (wired.length === 0) return again
+      readBehind(wired)
+      const kept = readable(() => listStepRows(withSettingsWired(step, nodes, edges), pip, wired.map(itemsGathered))) ?? again
+      return isMadeRows(kept) && isOpen(kept) && !isCapped(kept) ? { ...kept, count: Math.max(kept.count, again.count) } : kept
+    }, [])
+    const one = () => {
+      const items = rows()
+      return isMadeRows(items) ? items.item : items[0]
+    }
+    const listed = (read: ListRead): Rows | undefined => {
+      const items = rows()
+      return read === "gathered" || isOpen(items) || (read === "runs" ? valueCount(items) : rowCount(items)) > 1 ? items : undefined
+    }
+    return handing(one, listed, () => (one() === MADE_WORDS ? "words" : undefined))
+  }
+
   const madeByRun = (source: VideoStartGraphNode, pip: string | null | undefined): HandedOn => {
     const type = source.type ?? ""
+    if (isListStep(type)) return listedByStep(source, pip)
     const held = listsWhatItFinds(type, pip) ? heldNow(source, pip) : NOTHING
     const last = held.list("runs")
     const listsRecords = RECORD_TYPES.has(type) && declaredJsonOutput(type, pip) === undefined
@@ -384,42 +447,66 @@ export function startGraphOf(
       const count = read === "runs" ? valueCount(rows) : rowCount(rows)
       return count > 1 || isOpen(rows) || listsOne(type, pip, read) ? rows : undefined
     }, undefined)
-    const lists = { runs: listed("runs"), row: listed("row"), column: listed("column") }
+    // A List's column is filled with the clips of UGC Clips, whichever of its outputs the wire leaves.
+    const column = type === "ugc-clips" && !listsWhatItFinds(type, pip) ? () => outputOf(source.id, "clips").list("column") : listed("column")
+    const lists = { runs: listed("runs"), row: listed("row"), column, gathered: listed("gathered") }
     const written = found || item !== MADE_WORDS ? undefined : handsOnJson(type, pip) ? "json" : "words"
     return handing(found && !listsRecords ? held.one : () => item, (read) => lists[read](), () => written)
+  }
+
+  const madeInOneRun = (source: VideoStartGraphNode, pip: string | null | undefined, clips: (wire: FanOutGraphEdge) => number) =>
+    itemsOfOneRun(source, pip, nodes, edges, rerunIds, readers.planOutputOf, clips)
+  const clipsOnWire = (wire: FanOutGraphEdge): number => (modeOf(wire) === "all" ? itemsBundled(graph, wire) : 1)
+
+  /** The outputs whose clips are joined into the recording that is split: how many there are decides how many parts it has. */
+  const joinedBefore = (split: VideoStartGraphNode, pip: string | null | undefined): readonly OutputPip[] => {
+    const joined: OutputPip[] = []
+    madeInOneRun(split, pip, (wire) => (modeOf(wire) === "all" && joined.push(graph.wireOf(wire)), 1))
+    return joined
   }
 
   /**
    * The rows a node that the run makes hands on, each of them `item`: a value of
    * each of its runs when there are several (`run-batch-outputs.ts` says which
-   * outputs hold the first run's all the same), else the list its one run makes,
-   * `found` again where it lists what it finds. Open when nothing says before
-   * the run how many there are: then a price counts as many as the graph names.
+   * outputs hold the first run's all the same), else the list its one run makes.
+   * Open when nothing says before the run how many there are: then a price
+   * counts as many as the graph names, and at least as many as it found last
+   * time (`found`) where it lists what it finds.
    */
   const rowsMade = (source: VideoStartGraphNode, pip: string | null | undefined, read: ListRead, found: Rows | undefined, item: string): Rows => {
     const type = source.type ?? ""
-    const some = (count: number, open = false, priced = count): MadeRows => ({ count, item, open, ...(priced > count && { priced }) })
-    if (listsFirstRun(source, pip, read, found)) return found ?? some(1, true)
+    const some = (count: number, open = false, priced = count, capped = false): MadeRows => ({ count, item, open, ...(priced > count && { priced }), ...(open && capped && { capped }) })
+    const again = (): MadeRows => ({ ...some(found ? valueCount(found) : 1, true), ...(found && !isMadeRows(found) && { held: found }) })
+    const gathers = read === "gathered"
+    if (!gathers && listsFirstRun(source, pip, read, found)) return again()
     const list = listOutputBehind(type, pip)
-    const ofOneRun = itemsOfOneRun(source, list ?? pip, nodes, edges, rerunIds, readers.planOutputOf)
-    if (type === "split-media") return some(ofOneRun ?? 1)
+    const ofOneRun = madeInOneRun(source, list ?? pip, clipsOnWire)
+    // Its parts are no list to a list step, which takes the first.
+    if (type === "split-media") return some(gathers ? 1 : ofOneRun ?? 1)
     const times = runsOf(source)
+    if (gathers && list === undefined && !holdsFirstRunJson(type, pip)) {
+      // A list step takes a value of each run in, whichever output its wire leaves.
+      if (times.varies) return some(times.least, true, Math.max(times.count, found ? valueCount(found) : 1), !times.open && !listsWhatItFinds(type, pip))
+      if (times.count > 1) return some(times.count)
+      if (listsFirstRun(source, pip, "row", found)) return again()
+    }
     // Every run's list, one after the other; of each run a List's column takes one item.
     if (list !== undefined) {
       const ofEach = read === "column" ? 1 : ofOneRun ?? 1
-      return some(times.least * ofEach, times.open, times.count * ofEach)
+      return some(times.least * ofEach, times.varies, times.count * ofEach, !times.open)
     }
-    if (read !== "column" && (holdsFirstRunJson(type, pip) || !listResultsServeHandle(type, pip))) return listsInJson(type, pip) ? found ?? some(1, true) : some(1)
+    if (read !== "column" && (holdsFirstRunJson(type, pip) || !listResultsServeHandle(type, pip))) return listsInJson(type, pip) ? again() : some(1)
     const inOneRun = found ? valueCount(found) : ofOneRun ?? 1
     const alone = writesJsonAlone(type)
-    if (times.open) {
+    if (times.varies) {
       // It runs as often as is known, at least, and maybe as often as it took to make the list it holds.
-      return alone ? some(1, true, inOneRun) : some(Math.max(times.least, found ? inOneRun : Math.min(2, inOneRun)), true, Math.max(times.count, inOneRun))
+      return alone ? some(1, true, inOneRun) : some(Math.max(times.least, found ? inOneRun : Math.min(2, inOneRun)), true, Math.max(times.count, inOneRun), !times.open && !listsWhatItFinds(type, pip))
     }
     if (times.count > 1 && !alone) return some(times.count)
-    if (times.count > 1) return read === "runs" && listsInJson(type, pip) ? found ?? some(1, true) : some(1)
+    if (times.count > 1) return read === "runs" && listsInJson(type, pip) ? again() : some(1)
     if (read === "column" && listsInJson(type, pip)) return some(1)
-    return found ?? some(ofOneRun ?? 1, ofOneRun === undefined && listsWhatItFinds(type, pip) && !takesOneText(source))
+    if (takesOneText(source)) return found ?? some(1)
+    return found || (ofOneRun === undefined && listsWhatItFinds(type, pip)) ? again() : some(ofOneRun ?? 1)
   }
 
   /** The members of a Group or a Collect that are of the medium its pip names. */
@@ -452,7 +539,7 @@ export function startGraphOf(
   const behindOf = ({ source, sourceHandle }: OutputPip): readonly OutputPip[] => {
     const node = nodeOf(source)
     const handedOn = node?.type === "group" || node?.type === "collect" ? membersOf(node, sourceHandle) : readsFrom(source, sourceHandle)
-    return [...handedOn, ...(node && isMade(node) ? outputsListed(graph, node) : [])]
+    return [...handedOn, ...(node && isMade(node) ? (isListStep(node.type) ? gatheredBy(node) : outputsListed(graph, node)) : []), ...(node?.type === "split-media" && isMade(node) ? joinedBefore(node, sourceHandle) : [])]
   }
 
   /** Reads these outputs and all behind them, the farthest first: each has its answer before another asks for it. One that has none behind it is read as it is asked. */
@@ -487,9 +574,10 @@ export function startGraphOf(
     const cells = (byRow: boolean): Rows => {
       readBehind(readsFrom(list.id, pip))
       const { own, older } = wiresIntoColumn(list, table, pip)
-      const brought = (own && broughtBy(own, columns, byRow)) ?? (older && broughtBy(older, columns, false))
-      // As many as the List has rows is what a price counts of one that nothing measures.
-      if (brought) return pricedAtLeast(brought, rowsIn(list))
+      const ofOwn = own && broughtBy(own, columns, byRow)
+      const brought = ofOwn ?? (older && broughtBy(older, columns, false))
+      // A wire that may bring nothing leaves the List with the cells it holds. As many as it has rows is what a price counts of a list that nothing measures.
+      if (brought) return pricedAtLeast(mayBringNone(ofOwn ? own : older) ? orAsHeld(brought, named < 0 ? [] : cellsOf(table, named, false)) : brought, rowsIn(list))
       if (named < 0) {
         // One text is no list: it is handed on as the first cell.
         const texts = engine.listsFirstColumn ? typedTexts(list) : []
@@ -505,6 +593,17 @@ export function startGraphOf(
       written: () => undefined,
     }
   }
+
+  /** Whether a run may leave this output empty: words or a JSON it writes, a picture a scrape finds, what a list step keeps. */
+  const mayBringNone = (wire: OutputPip | undefined): boolean => {
+    const source = wire && nodeOf(wire.source)
+    if (!wire || !source || !isMade(source)) return false
+    return isListStep(source.type) || RECORD_TYPES.has(source.type ?? "") || outputOf(wire.source, wire.sourceHandle).written() !== undefined
+  }
+
+  /** These rows, or as many as there are `held` cells where they are fewer. */
+  const orAsHeld = (rows: Rows, held: Rows): Rows =>
+    valueCount(held) > pricedCount(rows) ? { count: Math.max(1, rowCount(rows)), item: valueAt(withoutBlanks(rows), 0) ?? MADE_WORDS, open: true, priced: valueCount(held) } : rows
 
   const typedTexts = (list: VideoStartGraphNode): Rows => cellsOf(tableIn(list), 0, false)
   const rowsIn = (list: VideoStartGraphNode): number => {

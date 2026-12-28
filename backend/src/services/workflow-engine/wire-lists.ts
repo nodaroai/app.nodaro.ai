@@ -10,7 +10,7 @@ import { unitDescriptorOf } from "../../lib/unit-descriptors.js"
 import { unitTakePipOf } from "../../lib/unit-compose.js"
 // @registry-enumerates isUnitTakePip asks the output pip of the one source type it is given (unitDescriptorOf)
 import { extractAllGeneratedResults, splitGeneratedItems } from "@nodaro/shared/workflow"
-import { listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
+import { listResultsServeHandle, ownsItsList, rendersLatestBatch } from "@nodaro/shared/nodes"
 import { isUseCaseNodeType, savedStringList, scenePicturesOnWire, type ListRead } from "@nodaro/render-rules"
 import { heldOutputOf, unitListPipItemsFor, unitLookPipJsonFor, unitTakeBatchFor } from "./output-extractor.js"
 import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, seededFromSavedData, splitMediaPartsFor } from "./saved-data.js"
@@ -110,6 +110,8 @@ export function heldNodeList(
   read: ListRead,
   state: NodeExecutionState = seededFromSavedData(heldOutputOf(node)),
 ): readonly string[] | undefined {
+  // A list step takes in what the node's state lists, never what it saved in runs before that one (collectItemsForEdge, inline-executor.ts).
+  if (read === "gathered") return gatheredListFor(node, sourceHandle, { ...state, fromSavedData: false })
   const items = resolveLlmChatItems(node, sourceHandle, { [node.id]: state })
   if (items) return items
   if (read === "column") {
@@ -118,10 +120,22 @@ export function heldNodeList(
   }
   if (read === "runs" && node.type === "generate-script" && sourceHandle === "images") return scenePromptsFor(state)
   if (read === "runs" && node.type === "split-text") return state.output?.splitResults
+  // The JSON of a render left out of the run is listed by every result the node holds (getListFanOutForNode, input-resolver.ts).
+  if (read === "runs" && rendersLatestBatch(node.type) && sourceHandle === "json" && savedDataAllowed(state)) {
+    return extractAllGeneratedResults(node.data) ?? jsonArrayItems(node.data.generatedJson)
+  }
   const { rows } = wireListsFor(node, sourceHandle, state)
   // Runs that left JSON alone (a web scrape's) have no value in their rows: the list is then the JSON they hold. A plan's blank rows are the clips dropped from it.
   const isJson = read === "runs" && node.type !== "edit-plan" && !savedDataAllowed(state) && rows?.every((row) => row === "")
   return isJson ? (jsonArrayItems(state.output?.json) ?? rows) : rows
+}
+
+/** What a node's own state lists on this pip, for a node that takes in all of it: the items of Generate Text only where nothing else is listed, and no JSON on a wire that asks for the text. */
+function gatheredListFor(node: SimpleNode, sourceHandle: string | null | undefined, state: NodeExecutionState): string[] | undefined {
+  const { output } = state
+  if (output?.listResults?.length) return listedItemsFor(node, sourceHandle, state)
+  if (node.type === "split-media" || sourceHandle === "text") return undefined
+  return resolveLlmChatItems(node, sourceHandle, { [node.id]: state }) ?? listedItemsFor(node, sourceHandle, state)
 }
 
 /** A script's scenes as its `images` pip hands them on: each scene's picture prompt. */

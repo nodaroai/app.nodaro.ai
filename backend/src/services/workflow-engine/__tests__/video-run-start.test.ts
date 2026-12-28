@@ -463,7 +463,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
     { name: "the records of a scrape", from: { sourceHandle: "json" } },
     { name: "the JSON an Extract Field takes of them", field: { outputType: "json" }, made: (count: number) => ({ extractedText: names(count).join("\n"), generatedJson: names(count) }) },
     { name: "the text an Extract Field takes of each", field: { field: "name" }, mode: { outputMode: "each" }, made: () => ({ extractedText: "a name" }) },
-  ])("$name, on an Each wire beside three pictures: a run each, as many as the last run found", ({ from, field, mode, made }) => {
+  ])("$name, on an Each wire beside three pictures: a run each, as many as the last run found at least", ({ from, field, mode, made }) => {
     const quotedAndSent = (count: number, held?: number) => {
       const graph: StartGraph = {
         nodes: [
@@ -482,7 +482,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
       return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
     }
     expect(quotedAndSent(5)).toEqual([{ start: "images", count: 3, open: true }, { start: "images", count: 5 }])
-    expect(quotedAndSent(5, 5)).toEqual([{ start: "images", count: 5, open: false }, { start: "images", count: 5 }])
+    expect(quotedAndSent(5, 5)).toEqual([{ start: "images", count: 5, open: true }, { start: "images", count: 5 }])
   })
 
   it("the text an Extract Field takes of all the records is one run's, and a List's column takes the records as one", () => {

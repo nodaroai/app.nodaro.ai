@@ -12,7 +12,7 @@ import type { FanOutGraphEdge } from "./clip-fan-out"
 import { nodeRepeats, PRODUCER_FAN_OUT } from "./node-fan-out"
 import { listsItsBatch } from "./run-batch-outputs"
 import type { HandedOn, OutputPip, StartGraph, VideoStartGraphNode } from "./video-start-outputs"
-import { CUTS_CLIPS, isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, runsOfLists, valueCount, type Rows, type RowsOnInput } from "./video-start-rows"
+import { CUTS_CLIPS, isCapped, isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, runsOfLists, valueCount, type Rows, type RowsOnInput } from "./video-start-rows"
 
 const dataOf = (node: { readonly data?: unknown }): Record<string, unknown> => (node.data ?? {}) as Record<string, unknown>
 
@@ -91,7 +91,7 @@ export function runListsOf(graph: StartGraph, nodeId: string, wires: readonly Li
       if (!source || !engine.textPromptLists.has(source.type ?? "") || (modeOf(into) ?? "each") !== "each") return []
       // Read as no output is named: a List's first column. Its items are words of the prompt, whatever they are.
       const rows = itemsOn(into, source, source.type === "list" ? graph.typedTexts(source) : graph.outputOf(source.id, undefined).list("runs"))
-      return rowCount(rows) > 1 || isOpen(rows) ? [{ targetHandle: wire.targetHandle, rows: { count: rowCount(rows), item: MADE_WORDS, open: isOpen(rows), ...(isOpen(rows) && { priced: pricedCount(rows) }) } }] : []
+      return rowCount(rows) > 1 || isOpen(rows) ? [{ targetHandle: wire.targetHandle, rows: { count: rowCount(rows), item: MADE_WORDS, open: isOpen(rows), ...(isOpen(rows) && { priced: pricedCount(rows), capped: isCapped(rows) }) } }] : []
     }))
   const lengthOf = ({ rows }: RowsOnInput) => rowCount(rows)
   const most = engine.longestTextPromptList ? Math.max(...throughText.map(lengthOf)) : undefined
@@ -119,14 +119,44 @@ export interface NodeRuns {
 /** The same, with the runs there are for sure: what the runs of another node are found by. */
 export interface ListedRuns extends NodeRuns {
   readonly least: number
+  /** Whether there may turn out to be more than those. While the node is not `open`, never more than `count`. */
+  readonly varies: boolean
 }
+
+/** How often a node runs without a list of several items: once per model of it, each as often as its Repeat says. */
+const runsAlone = (node: Pick<VideoStartGraphNode, "type" | "data">): number => readable(() => planFanOut(undefined, node.type ?? "", dataOf(node))?.items.length) ?? 1
 
 /** How often its lists run a node, of one model. One that nothing measures runs it once for each item it has at least. */
 export function nodeRunsBy(lists: readonly RowsOnInput[], node: Pick<VideoStartGraphNode, "type" | "data">): ListedRuns {
   const measured = runsOfLists(lists.filter(isMeasured), node.type ?? "")?.count ?? 1
   const repeats = nodeRepeats(node.type, dataOf(node))
   const longest = (itemsIn: (rows: Rows) => number) => lists.reduce((most, { rows }) => (isOpen(rows) ? Math.max(most, itemsIn(rows)) : most), measured)
-  return { least: longest(rowCount) * repeats, count: longest(pricedCount) * repeats, open: !lists.every(isMeasured) }
+  const [varies, count] = [!lists.every(isMeasured), longest(pricedCount) * repeats]
+  // A list that turns out to hold one item runs every model of the node, which may be more.
+  const mayRunModels = () => measured === 1 && runsAlone(node) > count
+  return { least: longest(rowCount) * repeats, count, varies, open: varies && (lists.some(({ rows }) => isOpen(rows) && !isCapped(rows)) || mayRunModels()) }
+}
+
+/**
+ * The rows a Bundle brings. Out of a List they are the texts typed into its
+ * first column, whichever the wire names, where the engine follows the wire's
+ * mode. Where it does not, the List hands on its column row by row all the
+ * same, one row to a run.
+ */
+function bundledOn(graph: StartGraph, { source, sourceHandle }: FanOutGraphEdge): Rows {
+  const node = graph.nodeOf(source)
+  if (node?.type === "list") return graph.engine.followsListModes ? graph.typedTexts(node) : []
+  return graph.outputOf(source, sourceHandle).list("row") ?? []
+}
+
+/** How many items a Bundle hands the node it lands on in one of its runs: all that its list has, one at least. */
+export function itemsBundled(graph: StartGraph, drawn: FanOutGraphEdge): number {
+  const wire = graph.wireOf(drawn)
+  // A run of a use-case node takes one item, whichever of its steps reads it.
+  const useCase = graph.useCaseOf(wire.target)
+  if (useCase && graph.useCaseOf(wire.source) !== useCase) return 1
+  graph.readBehind([wire])
+  return Math.max(1, pricedCount(picked(bundledOn(graph, wire), wire)))
 }
 
 /** The lists that run a node of the graph: none one that takes all it is handed in one run. */
@@ -152,9 +182,9 @@ export function runsOfNode(graph: StartGraph, node: VideoStartGraphNode): Listed
   const byList = nodeRunsBy(lists, node)
   const repeats = nodeRepeats(node.type, dataOf(node))
   if (lists.some(isMeasured) || byList.least > repeats) return byList
-  const alone = readable(() => planFanOut(undefined, node.type ?? "", dataOf(node))?.items.length) ?? 1
-  if (!byList.open) return { least: alone, count: alone, open: false }
+  const alone = runsAlone(node)
+  if (!byList.varies) return { least: alone, count: alone, varies: false, open: false }
   // Its list may hold one item, which runs every model, or two, which run its own alone.
   const least = Math.min(alone, 2 * repeats)
-  return { least, count: Math.max(least, byList.count), open: true }
+  return { ...byList, least, count: Math.max(least, byList.count) }
 }

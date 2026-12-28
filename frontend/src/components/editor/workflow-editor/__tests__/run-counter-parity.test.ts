@@ -11,12 +11,14 @@ import { providersOfRun } from "@nodaro/render-rules"
 import { withWiredSettings } from "@nodaro/shared/nodes"
 import { planFanOut } from "@nodaro/shared/workflow"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { randomRunGraph } from "../../../../../../packages/render-rules/fixtures/run-count-graphs"
+import serverAnswers from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/run-count-server-answers.json"
+import { ANSWERED, answerOfRun, randomRunGraph, someOf } from "../../../../../../packages/render-rules/fixtures/run-count-graphs"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { runCounter } from "@/lib/run-counts"
 import { carriedEdges } from "../carried-edges"
 import { getListFanOutForNode } from "../node-input-resolver"
 import { nodeRunCount } from "../node-run-count"
+import { withSavedCells } from "../priced-run"
 import { EXECUTABLE_TYPES, getFanOutMultiplier, NO_RERUNS } from "../types"
 
 const GRAPHS = 3_000
@@ -88,6 +90,22 @@ describe("a node's own Run is priced for the runs the browser makes of it", () =
     expect(madeByRun(node, nodes, edges)).toBe(runs)
     expect(nodeRunCount(node, nodes, edges)).toBe(runs)
     expect(getFanOutMultiplier(node, nodes, carriedEdges(nodes, edges), NO_RERUNS)).toBe(runs)
+  })
+})
+
+describe("a run the server makes is priced for the runs the server counts", () => {
+  it(`over ${ANSWERED} random graphs, each run whole and in part (run-counter.test.ts)`, () => {
+    const apart: string[] = []
+    for (let seed = 1; seed <= ANSWERED; seed++) {
+      const graph = randomRunGraph(seed)
+      const nodes = graph.nodes.map((node) => ({ position: { x: 0, y: 0 }, ...node })) as unknown as WorkflowNode[]
+      const edges = graph.wires as unknown as WorkflowEdge[]
+      useWorkflowStore.setState({ nodes, edges })
+      const ids = nodes.map(({ id }) => id)
+      const answer = [ids, someOf(graph, seed)].map((run) => answerOfRun(runCounter(withSavedCells(nodes), edges, new Set(run)), ids)).join(" | ")
+      if (answer !== serverAnswers[seed - 1]) apart.push(`seed ${seed}: ${answer} here, ${serverAnswers[seed - 1]} on the server`)
+    }
+    expect(apart.slice(0, 20).join("\n")).toBe("")
   })
 })
 

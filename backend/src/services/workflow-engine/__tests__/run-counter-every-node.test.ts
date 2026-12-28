@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest"
 
-import { usecaseFanOutRefused } from "@nodaro/render-rules"
+import { USE_CASE_NODE_TYPES, usecaseDescriptor, usecaseFanOutRefused, usecaseListsItsResult } from "@nodaro/render-rules"
 import { isFanInNodeType } from "@nodaro/shared/nodes"
 
 import { ALL_NODE_HANDLES } from "../../../lib/node-handles.js"
@@ -22,12 +22,11 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
   "teleport-receive": "it is the wire behind it",
   "teleport-send": "it is the wire behind it",
   "ugc-cards": "a UGC video's steps are counted by its own estimate",
-  "ugc-clips": "a UGC video's steps are counted by its own estimate",
 }
 const types = Object.keys(ALL_NODE_HANDLES).filter((type) => runsInALevel(type) && !isFanInNodeType(type) && !Object.hasOwn(LEFT_OUT, type))
 
 /** The nodes with an output that lists what the run finds, so that nothing counts it before: a step on its Each wire is counted once at least. */
-const FOUND_BY_THE_RUN = new Set(["episode-chapters", "extract-field", "generate-script", "instagram-scrape", "json-process", "llm-chat", "meta-ads-scrape", "shot-cuts", "site-capture", "split-text", "web-scrape"])
+const FOUND_BY_THE_RUN = new Set(["episode-chapters", "extract-field", "generate-script", "instagram-scrape", "json-process", "llm-chat", "meta-ads-scrape", "shot-cuts", "site-capture", "split-text", "ugc-clips", "web-scrape"])
 
 /** A List of `items` rows into one node, one of its outputs into a step on Each and into a List's column, and a step after that List. */
 function after(type: string, data: Record<string, unknown>, pip: string | null, items: number) {
@@ -55,6 +54,13 @@ describe("a step after any node is counted for the runs the server makes of it",
     // A node type that is new here: say in one-run-outputs.ts what its finished job leaves.
     expect(types.filter((type) => !known.has(type))).toEqual([])
     expect([...ONE_RUN].filter(([, { output }]) => Object.keys(output).length === 0).map(([key]) => key)).toEqual([])
+  })
+
+  it("knows how many items a run of each node whose result is a list makes", () => {
+    const lists = [...USE_CASE_NODE_TYPES].filter(usecaseListsItsResult)
+    expect(lists.length).toBeGreaterThan(0)
+    // A type that is new here: its descriptor says `resultItems`.
+    expect(lists.filter((type) => usecaseDescriptor(type).resultItems === undefined)).toEqual([])
   })
 
   it.each([1, 3])("after %i runs of the node", (items) => {

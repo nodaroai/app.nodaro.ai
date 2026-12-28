@@ -17,6 +17,9 @@
  * Prompts and Teleports; and what a node holds from before: one result, several
  * takes, or a batch in which one failed.
  */
+import { socialPostsDigest } from "@nodaro/shared/social"
+import { collectionReadOutputText } from "../src/collection-read-output"
+import type { RunCounter } from "../src/run-counter"
 import { seeded, type StartGraph, type StartGraphNode, type StartGraphWire } from "./video-start-graphs"
 
 type Medium = "picture" | "clip" | "sound" | "words" | "json"
@@ -44,7 +47,7 @@ interface Step {
   readonly makes: () => Data
   /** What it holds from before; else what a run writes, or a batch of it. */
   readonly holds?: () => Data
-  /** Whether a run lists again what the last one found: nothing else says how much it will find. */
+  /** Whether a run may list again what the last one found, or something else: nothing before it says how much it will find. */
   readonly findsAgain?: true
 }
 
@@ -55,6 +58,19 @@ const COLUMNS = [{ id: "c1", handleId: "c1", name: "Picture", type: "image-url" 
 /** The modes any wire may be given, the unset one most often. */
 const MODES: readonly Data[] = [{}, {}, {}, {}, { outputMode: "each" }, { outputMode: "each" }, { outputMode: "each" }, { outputMode: "all" }, { outputMode: "last" }, { outputMode: "item:0" }, { outputMode: "item", itemIndex: "2" }]
 const SPLIT_MARK = "\n===NEXT===\n"
+
+/** How many of these graphs the server's test answers for, and the editor's reads. */
+export const ANSWERED = 1000
+
+/** Some of the nodes of a graph: those a run in part executes. */
+export function someOf({ nodes }: Pick<StartGraph, "nodes">, seed: number): string[] {
+  const random = seeded(seed)
+  return nodes.map(({ id }) => id).filter(() => random() < 0.5)
+}
+
+/** The counts of these nodes in a line, "+" after one that may be more. */
+export const answerOfRun = ({ nodeRuns }: Pick<RunCounter, "nodeRuns">, ids: readonly string[]): string =>
+  ids.map((id) => nodeRuns(id)).map((runs) => (runs ? `${runs.count}${runs.open ? "+" : ""}` : "-")).join(" ")
 
 /** `most`: how many steps the graph has at the most, one after the other or side by side. */
 export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
@@ -158,13 +174,14 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
   const posts = (): Step => {
     const count = upTo(MOST_ITEMS)
     const [type, settings] = pick([["social-search", { pickTop: count }], ["inspiration-read", { limit: count }], ["competitor-read", { limit: count }]] as const)
-    const found = (n: number) => ({ generatedJson: times(n, post) })
+    const found = (n: number) => ({ generatedJson: times(n, post), generatedText: socialPostsDigest(times(n, post) as never) })
     return { type, reads: [["in", "words"]], settings, hands: [[null, "json"]], makes: () => found(count), holds: () => found(upTo(MOST_ITEMS)) }
   }
   const records = (): Step => {
     const count = upTo(MOST_ITEMS)
     const isFeed = chance(0.5)
-    const found = (n: number) => ({ generatedJson: times(n, (i) => (isFeed ? { id: i, text: `post ${i}` } : { name: `record ${i}` })) })
+    const recordsFound = (n: number) => times(n, (i) => (isFeed ? { id: i, text: `post ${i}` } : { name: `record ${i}` }))
+    const found = (n: number) => ({ generatedJson: recordsFound(n), ...(!isFeed && { generatedText: collectionReadOutputText({ json: recordsFound(n) }) }) })
     return { type: isFeed ? "telegram-channel-feed" : "collection-read", reads: [["in", "words"]], settings: { limit: count }, hands: [[null, "json"]], makes: () => found(count), holds: () => found(upTo(MOST_ITEMS)) }
   }
   const scrape = (): Step => {
@@ -184,13 +201,24 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
     const listed = () => { const count = upTo(MOST_ITEMS); return { generatedJson: { shotCount: count }, ...(frames && { generatedFirstFrames: pictures(count), generatedLastFrames: pictures(count) }) } }
     return { type: "shot-cuts", reads: [["in", "clip"]], settings: { frames }, hands: [["json", "json"], ["firstFrames", "json"], ["lastFrames", "json"]], makes: listed, findsAgain: true }
   }
-  /** A list operator: it takes everything wired to it in one run. */
+  /** The settings of a list operator: what it keeps of its items by their place, or by what they hold. */
+  const OPERATORS: Readonly<Record<string, readonly Data[]>> = {
+    "filter-list": [{}, { conditions: [{ id: "1", field: "", operator: "contains", value: "1" }] }],
+    "merge-lists": [{}, {}, { mode: "zip" }, { deduplicate: true }],
+    "sort-list": [{}],
+    deduplicate: [{}],
+    selector: [
+      {}, { mode: "range", rangeFrom: "1", rangeTo: "2" }, { mode: "range", rangeFrom: "2", rangeTo: "last" }, { mode: "list", listExpression: "1,1,last" }, { mode: "list", listExpression: "last-2..3" },
+      { mode: "random", randomCount: 2, seed: "a" }, { mode: "modulo", moduloDivisor: "4" }, { mode: "predicate", predicateOp: "contains", predicateValue: "1", predicateMatch: "all" }, { mode: "named-key", namedKeyValue: "words 1" },
+    ].map((config) => ({ config })),
+  }
+  /** A list operator: it takes everything wired to it in one run. With nothing wired it hands on what the graph says. */
   const operator = (): Step => {
-    const type = pick(["filter-list", "merge-lists", "sort-list", "deduplicate", "selector"])
+    const type = pick(Object.keys(OPERATORS))
     const medium = pick(["picture", "words"] as const)
     const listOf = (items: string[]) => (type === "selector" ? { pickedResults: items, restResults: items.slice(1) } : { listResults: items, __listResults: items })
     return {
-      type, reads: [["in", medium], ["in", medium]], hands: type === "selector" ? [["picked", medium], ["rest", medium]] : [[null, medium]],
+      type, settings: pick(OPERATORS[type]!), reads: [["in", medium], ["in", medium]], hands: type === "selector" ? [["picked", medium], ["rest", medium]] : [[null, medium]],
       makes: () => listOf(medium === "picture" ? pictures(upTo(MOST_ITEMS)) : words(upTo(MOST_ITEMS))), findsAgain: true,
     }
   }
@@ -262,7 +290,7 @@ export function randomRunGraph(seed: number, most = 6): RandomRunGraph {
     const held = chance(0.5) ? holds() : undefined
     const id = add(type, { ...settings, ...held, ...(chance(0.04) && { skipped: true }) }, parentId)
     for (const [from, input] of into) connect(from, id, input)
-    made[id] = (findsAgain && held) || makes()
+    made[id] = (findsAgain && chance(0.5) && held) || makes()
     const mine = hands.map(([pip, medium]) => ({ id, pip, medium }))
     outputs.push(...mine)
     return mine

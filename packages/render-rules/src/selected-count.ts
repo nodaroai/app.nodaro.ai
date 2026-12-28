@@ -64,3 +64,13 @@ export function keepsAsManyOfLonger(length: number, edgeData: SelectorFields | u
   const ofLongest = keptByTerm(Number.MAX_SAFE_INTEGER, edgeData)
   return keptByTerm(length, edgeData).every((kept, term) => kept === ofLongest[term])
 }
+
+/**
+ * Whether a selector keeps no more items of any shorter list than of one of
+ * `length`, 1 at least: each term walks toward the end of the list, or stays
+ * where it is.
+ */
+export function keepsMoreOfLonger(length: number, edgeData: SelectorFields | undefined): boolean {
+  const ofLongest = keptByTerm(Number.MAX_SAFE_INTEGER, edgeData)
+  return keptByTerm(length, edgeData).every((kept, term) => kept >= 1 && kept <= ofLongest[term]!)
+}

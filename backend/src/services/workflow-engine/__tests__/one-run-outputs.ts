@@ -60,6 +60,7 @@ const OUTPUTS: Readonly<Record<string, NodeOutput>> = {
   router: { text: "routed", activeRoutes: ["a"], routeOutputs: { a: words } },
   "split-text": { text: "a fox", splitResults: ["a fox", "a bear"], listResults: ["a fox", "a bear"] },
   "sub-workflow": { text: words },
+  "ugc-clips": { listResults: ["ticket 1", "ticket 2", "ticket 3"], ugcOutputs: { clips: "ticket 1", "plan-out": "{}", transcript: "a fox" } },
   "ugc-script": { json: { clips: [] }, ugcOutputs: { plan: { clips: [] } } } as unknown as NodeOutput,
   "webhook-output": { text: "sent", webhookSuccess: true },
 }

@@ -1,13 +1,16 @@
 // @test-units-by-name names the nodes whose outputs run the ones after them
+// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/run-count-server-answers.json
 /**
  * How often each node of a graph runs in one run of it (`serverRunsOf`), held to
  * the server's own plan of that run: the runs the orchestrator makes, once each
  * node before has run (`server-run-plan.ts`). First over random graphs, then for
  * one canvas after another.
  */
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { randomRunGraph } from "../../../../../packages/render-rules/fixtures/run-count-graphs.js"
+import { ANSWERED, answerOfRun, randomRunGraph, someOf } from "../../../../../packages/render-rules/fixtures/run-count-graphs.js"
 import { seeded, type StartGraph, type StartGraphNode, type StartGraphWire } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
 import { resolveNodeInputs } from "../input-resolver.js"
 import type { NodeOutput } from "../types.js"
@@ -20,32 +23,54 @@ const GRAPHS = 3000
 
 const idsOf = ({ nodes }: Pick<StartGraph, "nodes">) => nodes.map((n) => n.id)
 
+/** Whether what a list step keeps goes by what its items hold: it may keep fewer than went in. */
+const goesByValue = ({ type, data }: StartGraphNode): boolean => {
+  const { conditions, deduplicate, config } = data as { conditions?: unknown; deduplicate?: unknown; config?: { mode?: string } }
+  return type === "deduplicate" || conditions !== undefined || deduplicate === true || config?.mode === "predicate" || config?.mode === "named-key"
+}
+/** The nodes behind such a step: a price counts as many of their runs as there can be. */
+const behindOne = ({ nodes, wires }: StartGraph): ReadonlySet<string> => {
+  const behind = new Set(nodes.filter(goesByValue).map((n) => n.id))
+  // The set grows while it is walked. A Group hands on what its members do.
+  for (const id of behind) {
+    for (const { source, target } of wires) if (source === id) behind.add(target)
+    const group = nodes.find((n) => n.id === id)?.parentId
+    if (group) behind.add(group)
+  }
+  return behind
+}
+
 describe("over random graphs, a node is counted for the runs the server makes of it", () => {
   /** What a price is asked for: a run of the whole graph, of some of its nodes, of one alone. */
   const SETS: Readonly<Record<string, (graph: StartGraph, seed: number) => ReadonlyArray<readonly string[]>>> = {
     "of every node": (graph) => [idsOf(graph)],
-    "of some nodes, beside what the others hold": (graph, seed) => {
-      const random = seeded(seed)
-      return [idsOf(graph).filter(() => random() < 0.5)]
-    },
+    "of some nodes, beside what the others hold": (graph, seed) => [someOf(graph, seed)],
     "of one node alone": (graph) => idsOf(graph).map((id) => [id]),
   }
 
   it.each(Object.keys(SETS))("in a run %s", (set) => {
     const apart: string[] = []
     let closed = 0
+    let atMost = 0
     for (let seed = 1; seed <= GRAPHS; seed++) {
       const graph = randomRunGraph(seed)
+      const behind = behindOne(graph)
       for (const rerunIds of SETS[set]!(graph, seed)) {
         for (const { id, type, counted, open, made } of countedAndMade(graph, new Set(rerunIds))) {
           if (!open) closed++
           if (open || counted === made) continue
+          if (counted > made && behind.has(id)) {
+            atMost++
+            continue
+          }
           apart.push(`seed ${seed}, ${id} ${type}: ${counted} counted, ${made} made`)
         }
       }
     }
     expect(apart.length ? [apart.length, ...apart.slice(0, 60)] : []).toEqual([])
     expect(closed).toBeGreaterThan(GRAPHS)
+    // Counted at the most there can be, and seldom: only where a list step keeps fewer.
+    expect(atMost).toBeLessThan(closed / 20)
   })
 })
 
@@ -80,6 +105,10 @@ const BATCH = { generatedImageUrl: picture(1), generatedResults: [1, 2, 3].map((
 /** A clips plan of four clips, as its reviewer left it. */
 const reviewed = (name: "twoKept" | "noneKept") => node("plan", "edit-plan", review.cases[name].plan.data)
 const CLIPS = [1, 2, 3, 4].map((i) => ({ version: 1, segments: [{ sourceId: "s", inMs: 0, outMs: i * 1000 }] }))
+
+/** Five pictures, one of each row of a List. */
+const FIVE_PICTURES = [list("list", rows(5)), IMAGE]
+const INTO_FIVE = [wire("list.c1 -> image.prompt")]
 
 const CANVASES: Readonly<Record<string, Canvas>> = {
   "a step after a step after a List": {
@@ -182,6 +211,63 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
   "a step that is frozen, with the batch it holds": {
     nodes: [node("image", "generate-image", { ...BATCH, skipped: true }), node("video", "image-to-video")], wires: [wire("image -> video.image", EACH)], runs: { video: 3 },
   },
+  "a sorted list that held fewer items": {
+    nodes: [...FIVE_PICTURES, node("sort", "sort-list", { listResults: ["a", "b"], __listResults: ["a", "b"] }), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> sort.in", { outputMode: "all" }), wire("sort -> after.references")],
+    runs: { image: 5, sort: 1, after: 5 },
+  },
+  "a list step that never ran, by what is wired to it": {
+    nodes: [...FIVE_PICTURES, node("filter", "filter-list"), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> filter.in"), wire("filter -> after.references")],
+    runs: { after: 5 },
+  },
+  "lists merged, one after the other": {
+    nodes: [...FIVE_PICTURES, node("again", "generate-image", { repeatCount: 2 }), node("merge", "merge-lists"), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> merge.in"), wire("again -> merge.in"), wire("merge -> after.references")],
+    runs: { after: 7 },
+  },
+  "lists merged, side by side": {
+    nodes: [...FIVE_PICTURES, node("again", "generate-image", { repeatCount: 2 }), node("merge", "merge-lists", { mode: "zip" }), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> merge.in"), wire("again -> merge.in"), wire("merge -> after.references")],
+    runs: { after: 5 },
+  },
+  "the items a Selector picks, and the rest": {
+    nodes: [...FIVE_PICTURES, node("select", "selector", { config: { mode: "list", listExpression: "1,1,4..last" }, pickedResults: ["a"], restResults: ["b"] }), node("some", "generate-image"), node("rest", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> select.in"), wire("select.picked -> some.references"), wire("select.rest -> rest.references")],
+    runs: { some: 3, rest: 2 },
+  },
+  "a list step that takes in a List with cells of its own": {
+    nodes: [list("list", rows(4)), node("sort", "sort-list"), IMAGE], wires: [wire("list.c1 -> sort.in"), wire("sort -> image.prompt")], runs: { image: 1 },
+  },
+  "list steps one after another, behind a List that hands on what it is wired to": {
+    nodes: [...FIVE_PICTURES, list("pass", [""]), node("sort", "sort-list"), node("merge", "merge-lists"), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> pass.in"), wire("pass.c1 -> sort.in"), wire("sort -> merge.in"), wire("merge -> after.references")],
+    runs: { after: 5 },
+  },
+  "a list step behind a step left out of the run": {
+    nodes: [node("image", "generate-image", BATCH), node("sort", "sort-list"), node("after", "generate-image")], wires: [wire("image -> sort.in"), wire("sort -> after.references")], rerunIds: ["sort", "after"], runs: { after: 1 },
+  },
+  "the JSON of a render left out of the run, by every clip it holds": {
+    nodes: [node("render", "apply-edl", { generatedResults: [1, 2, 3].map((i) => ({ url: `https://cdn.example.com/${i}.mp4` })), generatedVideoUrl: "https://cdn.example.com/1.mp4", generatedJson: { words: [] } }), IMAGE],
+    wires: [wire("render.json -> image.prompt", EACH)], rerunIds: ["image"], runs: { image: 3 },
+  },
+  "the parts of a recording, by its length": {
+    nodes: [node("take", "upload-video", { url: "https://cdn.example.com/1.mp4", duration: 23 }), node("split", "split-media", { chunkDuration: 5 }), node("trim", "trim-video")],
+    wires: [wire("take.video -> split.video"), wire("split.video -> trim.in", EACH)],
+    runs: { split: 1, trim: 5 },
+    outputs: { split: { videoUrls: [1, 2, 3, 4, 5].map((i) => `https://cdn.example.com/${i}.mp4`) } },
+  },
+  "the parts of several clips joined into one": {
+    nodes: [list("list", rows(4)), node("clip", "generate-video", { duration: 5, prompt: "a fox" }), node("join", "combine-videos"), node("split", "split-media", { chunkDuration: 6 }), node("trim", "trim-video")],
+    wires: [wire("list.c1 -> clip.prompt"), wire("clip -> join.in", { outputMode: "all" }), wire("join -> split.video"), wire("split.video -> trim.in", EACH)],
+    runs: { clip: 4, join: 1, trim: 4 },
+    outputs: { split: { videoUrls: [1, 2, 3, 4].map((i) => `https://cdn.example.com/${i}.mp4`) } },
+  },
+  "a ring of list steps": {
+    nodes: [...FIVE_PICTURES, node("a", "merge-lists"), node("b", "sort-list"), node("after", "generate-image")],
+    wires: [...INTO_FIVE, wire("image -> a.in"), wire("b -> a.in"), wire("a -> b.in"), wire("a -> after.references")],
+    runs: { after: 5 },
+  },
   "a ring behind a List": {
     nodes: [list("list", rows(3)), node("a", "modify-image"), node("b", "modify-image")],
     wires: [wire("list.c1 -> a.image"), wire("a -> b.image", EACH), wire("b -> a.references", EACH)],
@@ -211,6 +297,8 @@ describe("a list that nothing counts before the run", () => {
     ["what a Split Text finds", node("from", "split-text", { splitResults: ["a", "b", "c"] }), "from"],
     ["what a filter keeps", node("from", "filter-list", { listResults: ["a", "b", "c"] }), "from"],
     ["what an Extract Field finds", node("from", "extract-field", { outputType: "list", __listResults: ["a", "b", "c"] }), "from"],
+    ["the chapters a recording has", node("from", "episode-chapters", { generatedJson: [{ title: "a" }, { title: "b" }, { title: "c" }] }), "from.json"],
+    ["the clips of a UGC video", node("from", "ugc-clips", { __listResults: ["a", "b", "c"] }), "from.clips"],
     ["the records a scrape finds", node("from", "web-scrape", { generatedJson: [{ a: 1 }, { a: 2 }, { a: 3 }] }), "from.json"],
   ]
   /** A node that writes its items anew. */
@@ -220,8 +308,8 @@ describe("a list that nothing counts before the run", () => {
   ]
   const empty = ({ data: { outputType }, ...source }: StartGraphNode): StartGraphNode => ({ ...source, data: outputType === undefined ? {} : { outputType } })
 
-  it.each(LISTING)("%s: as many as it found last time, one at least where it never ran", (_, source, output) => {
-    expect(counted([source, IMAGE], onEach(output))).toEqual({ count: 3, open: false })
+  it.each(LISTING)("%s: as many as it found last time at least, one where it never ran", (_, source, output) => {
+    expect(counted([source, IMAGE], onEach(output))).toEqual({ count: 3, open: true })
     expect(counted([empty(source), IMAGE], onEach(output))).toEqual({ count: 1, open: true })
   })
 
@@ -232,6 +320,29 @@ describe("a list that nothing counts before the run", () => {
   it.each([...LISTING, ...WRITING])("%s: as many as it holds, where it is left out of the run", (_, source, output) => {
     expect(counted([source, IMAGE], onEach(output), ["image"])).toEqual({ count: 3, open: false })
     expect(counted([empty(source), IMAGE], onEach(output), ["image"])).toEqual({ count: 1, open: false })
+  })
+
+  const PICTURES = [list("list", rows(5)), node("before", "generate-image")]
+  const FILTER: Data = { conditions: [{ id: "1", field: "", operator: "contains", value: "fox" }], listResults: ["a", "b"] }
+  it.each<[string, StartGraphNode, string]>([
+    ["a Filter List with a condition", node("from", "filter-list", FILTER), "from"],
+    ["Deduplicate", node("from", "deduplicate"), "from"],
+    ["Merge Lists without duplicates", node("from", "merge-lists", { deduplicate: true }), "from"],
+    ["a Selector of all that fit", node("from", "selector", { config: { mode: "predicate", predicateMatch: "all" } }), "from.picked"],
+  ])("%s keeps as many as went in at the most", (_, step, output) => {
+    const counts = (into: string) => counted([...PICTURES, node("text", "llm-chat"), step, IMAGE], [wire("list.c1 -> before.prompt"), wire(into), ...onEach(output)])
+    expect(counts("before -> from.in")).toEqual({ count: 5, open: false })
+    // How many go in is not known: as many as it holds.
+    expect(counts("text.items -> from.in")).toEqual({ count: Array.isArray(step.data.listResults) ? 2 : 1, open: true })
+  })
+
+  it("fills a List that holds rows from the last run: as many as those, since it may bring none", () => {
+    const render = node("render", "apply-edl")
+    const nodes = [render, list("list", rows(2)), IMAGE]
+    const wires = [wire("render.json -> list.c1_in"), wire("list.c1 -> image.prompt")]
+    expect(counted(nodes, wires)).toEqual({ count: 2, open: true })
+    expect(countedAndMade({ nodes, wires, made: {}, outputs: { render: { videoUrl: "https://cdn.example.com/1.mp4" } } }).at(-1)).toMatchObject({ counted: 2, made: 2 })
+    expect(counted([render, list("list", rows(1)), IMAGE], wires)).toEqual({ count: 1, open: false })
   })
 
   it("fills a List: as many as the List has rows", () => {
@@ -268,6 +379,19 @@ describe("a step that cuts the clips of a plan which keeps none does not run", (
     const canvas: Canvas = { nodes: [plan, node("text", "combine-text")], wires: [wire("plan.edl -> text.in")], runs: { text: 1 } }
     const [text] = countedAndMade({ ...canvas, made: {} }, new Set(["text"]))
     expect(text).toMatchObject({ counted: 1, made: 1 })
+  })
+})
+
+/** The editor's test holds its own count of a server run to the same answers (run-counter-parity.test.ts). */
+describe("the counts that the editor's test expects of a server run", () => {
+  it("are those of the server", () => {
+    const FILE = join(__dirname, "fixtures/run-count-server-answers.json")
+    const answers = Array.from({ length: ANSWERED }, (_, i) => {
+      const graph = randomRunGraph(i + 1)
+      return [idsOf(graph), someOf(graph, i + 1)].map((ids) => answerOfRun(serverRunsOf(graph.nodes, graph.wires, new Set(ids)), idsOf(graph))).join(" | ")
+    })
+    if (process.env.UPDATE_RUN_COUNT_ANSWERS === "1") return writeFileSync(FILE, `${JSON.stringify(answers, null, 1)}\n`)
+    expect(answers, "write them again with UPDATE_RUN_COUNT_ANSWERS=1").toEqual(JSON.parse(readFileSync(FILE, "utf8")))
   })
 })
 
@@ -330,7 +454,8 @@ describe("a Bundle is counted for the items the server hands on over it", () => 
         if (serverRunsOf(graph.nodes, graph.wires, rerunIds).nodeRuns("each")!.open) continue
         const { counted, made: handed } = bundled(graph, rerunIds)
         if (handed > 1) several++
-        if (counted !== Math.max(1, handed)) apart.push(`seed ${seed}, ${id}.${pip}: ${counted} counted, ${handed} handed on`)
+        const atMost = counted > handed && behindOne(graph).has("all")
+        if (counted !== Math.max(1, handed) && !atMost) apart.push(`seed ${seed}, ${id}.${pip}: ${counted} counted, ${handed} handed on`)
       }
     }
     expect(apart.length ? [apart.length, ...apart.slice(0, 60)] : []).toEqual([])
