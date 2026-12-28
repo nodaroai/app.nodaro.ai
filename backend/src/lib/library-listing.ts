@@ -23,7 +23,7 @@ import { supabase } from "./supabase.js"
 import { RESTRICTED_ASSET_COLUMN } from "./content-restrictions-column.js"
 import { onlyAssetFiles } from "./asset-file-column.js"
 import { libraryJobEmbedSelect } from "./job-cover/library-embed.js"
-import { MADE_IN_COLUMN, madeInSelect, type LibraryApp } from "./library-made-in.js"
+import { madeInOf, madeInSelect, type LibraryApp } from "./library-made-in.js"
 
 /** What one listing asks for. */
 export interface LibraryListing {
@@ -51,6 +51,7 @@ interface Narrowable<Q> {
   eq(column: string, value: unknown): Q
   or(filters: string): Q
   is(column: string, value: null): Q
+  not(column: string, operator: "is", value: null): Q
 }
 
 /** The listing's filters, the same for the page and the count, on either source. */
@@ -62,9 +63,11 @@ function narrow<Q extends Narrowable<Q>>(query: Q, listing: LibraryListing): Q {
   if (listing.type !== "all") q = q.eq("type", listing.type)
   for (const filter of listing.searchFilters) q = q.or(filter)
   if (listing.source) q = q.eq("source", listing.source)
-  if (listing.madeIn === "studio") q = q.eq(MADE_IN_COLUMN, "studio")
-  if (listing.madeIn === "flow") q = q.is(MADE_IN_COLUMN, null)
-  return q
+  const madeIn = madeInOf(listing.madeIn)
+  if (!madeIn) return q
+  for (const [column, value] of Object.entries(madeIn.equals)) q = value === null ? q.is(column, null) : q.eq(column, value)
+  if (madeIn.present) q = q.not(madeIn.present, "is", null)
+  return madeIn.or ? q.or(madeIn.or) : q
 }
 
 /** The function's arguments: the caller, and which side of the favorites predicate. */
