@@ -16,6 +16,7 @@ vi.mock("../queue.js", () => ({
   enqueuePipelineRun: vi.fn(async () => undefined),
 }))
 
+import { filmLipSyncEnabled } from "@nodaro/shared/pipeline"
 import { branchPipeline, BranchPipelineError } from "../branch-pipeline.js"
 import { enqueuePipelineRun } from "../queue.js"
 
@@ -343,6 +344,20 @@ describe("branchPipeline", () => {
     const cfg2 = second.fixture.pipelinesInserted[0]!.config as Record<string, unknown>
     expect(cfg2.billingContext).toBeUndefined()
     expect(cfg2.music_enabled).toBe(true)
+  })
+
+  it.each([
+    ["on, and stays on", { lipsync_enabled: true }, true],
+    ["off, and stays off", { lipsync_enabled: false }, false],
+    ["not chosen, and is off", { music_enabled: true }, false],
+    ["not chosen in a film without settings, and is off", null, false],
+  ])("lip sync of a film saved with it %s", async (_saved, config, on) => {
+    const original = makePipeline()
+    original.config = config
+    const { client, fixture } = makeSupabaseMock(original, makeStagesUpTo(5))
+    await branchPipeline({ supabase: client as never, originalPipelineId: "orig-pipeline-id", fromStage: "scene_images", userId: "user-1" })
+    expect(fixture.pipelinesInserted[0]!.config).toEqual(config)
+    expect(filmLipSyncEnabled(fixture.pipelinesInserted[0]!.config as Record<string, unknown> | null)).toBe(on)
   })
 
   it("clones upstream stages as approved", async () => {

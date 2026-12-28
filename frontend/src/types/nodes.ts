@@ -7766,6 +7766,8 @@ export interface GenerativePipelineNodeData {
    * motion-glitch detection. Defaults to "first_last" (2 frames per shot).
    */
   video_critic_frame_count?: VideoCriticFrameMode
+  /** Lip-sync the film's spoken lines, each charged. Off unless true. */
+  lipsync_enabled?: boolean
   // User-pinned models (forwarded to `pipelines.config` at create time so the
   // backend resolver — `resolvePipelineModel` in @nodaro/shared — picks them
   // up). All optional — leaving any of these blank reverts to "auto" (LLM

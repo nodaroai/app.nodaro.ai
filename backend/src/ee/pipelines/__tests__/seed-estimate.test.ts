@@ -176,7 +176,7 @@ describe("estimateSeededPipelineCredits", () => {
   it("computes a full breakdown for a 6-scene / 1-shot / 4-dialogue-line / music-on plan", async () => {
     const result = await estimateSeededPipelineCredits({} as never, {
       plan: makeSixScenePlan(),
-      config: { music_enabled: true, video_model: "kling-turbo" },
+      config: { music_enabled: true, lipsync_enabled: true, video_model: "kling-turbo" },
     })
 
     expect(Object.keys(result.breakdown).sort()).toEqual(
@@ -208,7 +208,7 @@ describe("estimateSeededPipelineCredits", () => {
   it("zeroes the music line (and skips the Suno lookup) when config.music_enabled is false", async () => {
     const result = await estimateSeededPipelineCredits({} as never, {
       plan: makeSixScenePlan(),
-      config: { music_enabled: false, video_model: "kling-turbo" },
+      config: { music_enabled: false, lipsync_enabled: true, video_model: "kling-turbo" },
     })
 
     expect(result.breakdown.music).toBe(0)
@@ -334,7 +334,7 @@ describe("estimateSeededPipelineCredits — a scene that continues its shots", (
     const spoken = (sceneIndex: number) => makeScene({ sceneIndex, shotCountHint: 2, durationSeconds: 10, dialogueLines: 1 })
     const plan = { ...makeSixScenePlan(), scenes: [spoken(1), spoken(2), spoken(3)] }
     const first = { sceneIndex: 1, sceneNodeData: readyScene([{ sec: 5 }, { sec: 5, from: 1 }]) }
-    const lipSync = async (scenes: unknown) => (await estimateSeededPipelineCredits({} as never, { plan, scenes: scenes as never, config: { video_model: "kling-turbo" } })).breakdown.lipSync!
+    const lipSync = async (scenes: unknown) => (await estimateSeededPipelineCredits({} as never, { plan, scenes: scenes as never, config: { video_model: "kling-turbo", lipsync_enabled: true } })).breakdown.lipSync!
     const each = STATIC_CREDIT_COSTS[buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, 5)]!
     expect(await lipSync([])).toBe(3 * each)
     expect(await lipSync([first])).toBe(2 * each)
@@ -366,8 +366,10 @@ describe("estimateSeededPipelineCredits — lip sync", () => {
   /** What the film's Lip Sync model costs for `sec` seconds of audio, by the rule every Lip Sync run is priced by. */
   const forAudioOf = (sec: number) => STATIC_CREDIT_COSTS[buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, sec)]!
 
-  /** Three scenes of one `shotSec` shot, two of them with the line `line`, said by `speaker`. */
-  const estimateOf = async (
+  /** Three scenes of one `shotSec` shot, two of them with the line `line`, said by `speaker`; lip sync on. */
+  const estimateOf = async (config: Record<string, unknown>, film?: Parameters<typeof estimateAsSent>[1]) => estimateAsSent({ lipsync_enabled: true, ...config }, film)
+  /** The same film with its settings as they are given. */
+  const estimateAsSent = async (
     config: Record<string, unknown>,
     { line = "Not today.", shotSec = 5, scenes, speaker = "hero", cast }: { line?: string; shotSec?: number; scenes?: unknown; speaker?: string; cast?: ReturnType<typeof castMember>[] } = {},
   ) => {
@@ -426,8 +428,12 @@ describe("estimateSeededPipelineCredits — lip sync", () => {
     expect((await estimateOf({ video_model: "kling-turbo" }, { scenes: [ready(1, "veo3"), ready(2, "kling-turbo")] })).lipSync).toBe(forAudioOf(5))
   })
 
-  it("nothing with lip sync off, and no price is asked for", async () => {
-    const breakdown = await estimateOf({ video_model: "kling-turbo", lipsync_enabled: false })
+  it.each([
+    ["off", { lipsync_enabled: false }],
+    ["not named", {}],
+    ["null", { lipsync_enabled: null }],
+  ])("nothing with lip sync %s, and no price is asked for", async (_choice, choice) => {
+    const breakdown = await estimateAsSent({ video_model: "kling-turbo", ...choice })
     expect(breakdown.lipSync).toBe(0)
     expect(breakdown.speech).toBeGreaterThan(0)
     expect(vi.mocked(getModelCreditCostFromDB).mock.calls.map(([id]) => id).filter((id) => id.startsWith(PIPELINE_LIP_SYNC_PROVIDER))).toEqual([])

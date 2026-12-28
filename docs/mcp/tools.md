@@ -4340,7 +4340,7 @@ counted against the user's allowance.
 | Tool | Scope | Description |
 |------|-------|-------------|
 | `branch_pipeline` | `pipelines:execute` | Create a branch of an existing pipeline from a given stage. |
-| `start_pipeline` | `pipelines:execute` | Start a new Story→Video pipeline from a prompt. Mode `"auto"` runs end-to-end unattended; `"manual"`/`"guided"` pause at approval gates. |
+| `start_pipeline` | `pipelines:execute` | Start a new Story→Video pipeline from a prompt. Mode `"auto"` runs end-to-end unattended; `"manual"`/`"guided"` pause at approval gates. Lip sync is off unless you pass `lipsync_enabled: true`: each spoken line is [charged](../nodes/generative/generative-pipeline.md#lip-sync). |
 | `chat_pipeline_stage` | `pipelines:approve` | Send a chat message to the Showrunner Refinement Director for a stage awaiting approval (guided mode). Returns the assistant reply and an optional `proposed_change` JSON Patch. |
 | `apply_chat_proposal` | `pipelines:approve` | Accept a proposed edit from a prior `chat_pipeline_stage` reply and advance the stage to approved. |
 | `get_pipeline_stage_chat` | `pipelines:read` | List all chat turns for a pipeline stage ordered by turn number. |

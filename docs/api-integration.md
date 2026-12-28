@@ -10438,6 +10438,26 @@ in to the app (`/v1/admin/complaints/:id/infringement`,
 Story-to-Video pipelines orchestrate multi-stage AI production: script → characters
 → objects → locations → shot list → scene images → animate + audio + edit → post merge.
 
+### Lip sync
+
+`POST /v1/pipelines` starts a film without lip sync unless its `config` turns it
+on, because each spoken line it is used on is charged:
+
+```json
+{
+  "root_node_id": "film",
+  "story_prompt": "A lighthouse keeper finds a letter.",
+  "target_duration_seconds": 30,
+  "format": "short_film",
+  "config": { "lipsync_enabled": true }
+}
+```
+
+A `config` that leaves `lipsync_enabled` out is the same as `false`. A client
+that relies on lip sync has to send `true`. Which shots are lip-synced, and the
+price of a line, are on the
+[Generative Pipeline page](./nodes/generative/generative-pipeline.md#lip-sync).
+
 ### Availability
 
 A deployment offers the film pipeline or withholds it like a node: its

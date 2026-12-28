@@ -1,14 +1,10 @@
-import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, isDrivingAudioLipSyncProvider, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution } from "@nodaro/shared/credits"
+import { FILM_LIP_SYNC_PROVIDER, MINIMAX_H3_LIP_SYNC_CREDIT_ID, isDrivingAudioLipSyncProvider, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution } from "@nodaro/shared/credits"
 import { isMinimaxH3Provider } from "@nodaro/shared/models"
 import { lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncHeldSecondsOf, lipSyncModelLabel } from "../../lib/lip-sync-inputs.js"
 import { DECODED_AUDIO_RATE_HZ } from "../../providers/video/decoded-audio-length.js"
 
-/**
- * The Lip Sync model a film gives a shot its spoken line with. A film has the
- * shot's own clip, so it is a model that takes a clip and a new voice: it moves
- * the lips and keeps the rest of the picture.
- */
-export const PIPELINE_LIP_SYNC_PROVIDER = "volcengine-lipsync"
+/** The Lip Sync model a film gives a shot its spoken line with: the one its price is shown for before it starts (`filmLipSyncLineCost`). */
+export const PIPELINE_LIP_SYNC_PROVIDER = FILM_LIP_SYNC_PROVIDER
 
 /**
  * The length of the audio a shot is lip-synced to, which it is held and

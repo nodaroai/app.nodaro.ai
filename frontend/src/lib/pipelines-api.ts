@@ -43,8 +43,8 @@ async function failedResponse(res: Response, label: MessageKey): Promise<never> 
 }
 
 /**
- * What a screen starts a film with. The server lip-syncs a film that does not
- * say otherwise, and charges for each spoken line: every screen says which.
+ * What a screen starts a film with. Lip sync is charged for each spoken line and
+ * runs only in a film that turns it on: every screen says which.
  */
 export type StartFilmInput = PipelineInput & { config: { lipsync_enabled: boolean } }
 

@@ -1,13 +1,13 @@
 /**
  * A film started from the Generative Pipeline node. Lip sync is charged by the
- * spoken line, and the panel neither offers it nor says what it costs: the film
- * is started without it, as the film page starts its own.
+ * spoken line: the film has it only when the panel's switch is on.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { PipelineInputSchema } from "@nodaro/shared/pipeline"
 
 vi.mock("@/lib/pipelines-api", () => ({ pipelinesApi: { create: vi.fn() } }))
+vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCreditCost: () => ({ data: undefined }) }))
 vi.mock("../model-search-select", () => ({ ModelSearchSelect: () => null }))
 
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -22,24 +22,49 @@ beforeEach(() => {
   useWorkflowStore.setState({ selectedNodeId: "node-1" })
 })
 
-/** The film the server reads from what the panel sends for `data`. */
-async function startedFilm(data: Partial<GenerativePipelineNodeData>) {
+function showPanel(data: Partial<GenerativePipelineNodeData>, onUpdate = vi.fn()) {
   render(
     <GenerativePipelineConfig
       data={{ label: "Film", story_prompt: "A lighthouse keeper finds a letter.", ...data } as GenerativePipelineNodeData}
-      onUpdate={vi.fn()}
+      onUpdate={onUpdate}
       sources={[]}
       fieldMappings={{}}
       onMapField={vi.fn()}
       nodes={[]}
     />,
   )
+}
+
+/** The film the server reads from what the panel sends for `data`. */
+async function startedFilm(data: Partial<GenerativePipelineNodeData>) {
+  showPanel(data)
   fireEvent.click(screen.getByRole("button", { name: tx("cfgext.genRunPipeline") }))
   await waitFor(() => expect(pipelinesApi.create).toHaveBeenCalledTimes(1))
   return PipelineInputSchema.parse(vi.mocked(pipelinesApi.create).mock.calls[0]![0])
 }
 
-describe("a film started from the Generative Pipeline node has no lip sync", () => {
+describe("the panel's lip sync switch", () => {
+  it("is off at first, and the film starts without lip sync", async () => {
+    const { config } = await startedFilm({})
+    expect(config).toMatchObject({ lipsync_enabled: false })
+    expect(screen.getByRole("switch", { name: tx("pipe.lipSync") })).not.toBeChecked()
+  })
+
+  it("on, the film starts with lip sync", async () => {
+    const { config } = await startedFilm({ lipsync_enabled: true })
+    expect(screen.getByRole("switch", { name: tx("pipe.lipSync") })).toBeChecked()
+    expect(config).toMatchObject({ lipsync_enabled: true })
+  })
+
+  it("saves the choice on the node", () => {
+    const onUpdate = vi.fn()
+    showPanel({}, onUpdate)
+    fireEvent.click(screen.getByRole("switch", { name: tx("pipe.lipSync") }))
+    expect(onUpdate).toHaveBeenCalledWith({ lipsync_enabled: true })
+  })
+})
+
+describe("a film started from a node that does not name lip sync has none", () => {
   it("with no model picked", async () => {
     const { config } = await startedFilm({})
     expect(config).toMatchObject({ lipsync_enabled: false, music_enabled: true, narration_enabled: true })

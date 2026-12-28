@@ -6895,6 +6895,25 @@ output. In manual/guided mode, drive it with `pendingApprovals()` +
 const { id } = await client.pipelines.create({ /* PipelineInput */ })
 ```
 
+Lip sync is off unless you ask for it: each spoken line it is used on is charged
+([price](./nodes/generative/generative-pipeline.md#lip-sync)). Turn it on in
+`config`:
+
+```ts
+const { id } = await client.pipelines.create({
+  pipeline_type: "story_to_video",
+  root_node_id: "film",
+  story_prompt: "A lighthouse keeper finds a letter.",
+  target_duration_seconds: 30,
+  format: "short_film",
+  output_resolution: "720p",
+  language: "en",
+  mode: "auto",
+  video_critic_frame_count: "first_last",
+  config: { lipsync_enabled: true },
+})
+```
+
 #### `get(id)`
 
 ```ts

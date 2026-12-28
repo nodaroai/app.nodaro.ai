@@ -116,7 +116,7 @@ describe("the lip syncs of a film: estimated and run", () => {
         { mode: "parallel", lipSyncEnabled: true, runImageCritic: false, plannedLines: LINES },
       )
       expect(made.ok).toBe(true)
-      const { breakdown } = await estimateSeededPipelineCredits({} as never, { plan: plan(speaking, castKeys), config: { video_model: model } })
+      const { breakdown } = await estimateSeededPipelineCredits({} as never, { plan: plan(speaking, castKeys), config: { video_model: model, lipsync_enabled: true } })
 
       expect(breakdown.lipSync).toBe(3 * vi.mocked(pipelineLipSync).mock.calls.length)
     },

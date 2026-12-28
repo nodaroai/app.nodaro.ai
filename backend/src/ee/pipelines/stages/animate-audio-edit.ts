@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { filmLipSyncEnabled } from "@nodaro/shared/pipeline"
 import type { PipelineConfig, SceneNodeData, SubGateName, VideoCriticFrameMode, VideoCriticShotFields } from "@nodaro/shared/pipeline"
 import {
   type CriticRefundFields,
@@ -104,7 +105,7 @@ export async function runAnimateAudioEditStage(
     video_critic_frame_count?: VideoCriticFrameMode
   }
   const mode: "parallel" | "sequential" = config.shot_generation_mode ?? "parallel"
-  const lipSyncEnabled = config.lipsync_enabled ?? true
+  const lipSyncEnabled = filmLipSyncEnabled(config)
   const runImageCritic = mode === "sequential"
   const pipelineMode = pipelineRow?.mode ?? "manual"
   const targetDurationSec = pipelineRow?.target_duration_seconds ?? 60

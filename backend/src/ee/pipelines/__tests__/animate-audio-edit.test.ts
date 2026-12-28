@@ -163,7 +163,7 @@ interface MakeSupabaseOpts {
   scenes: Array<{ id: string; entity_key: string; scene_node_data?: SceneNodeData }>
   initialStageStatus?: string
   initialStageOutput?: Record<string, unknown>
-  pipelineConfig?: Record<string, unknown>
+  pipelineConfig?: Record<string, unknown> | null
   pipelineMode?: "manual" | "auto" | "guided"
   targetDurationSeconds?: number
   /** Optional ShowrunnerPlan stub returned by loadShowrunnerPlan. Defaults to
@@ -237,7 +237,7 @@ function makeSupabase(opts: MakeSupabaseOpts) {
             eq: () => ({
               single: async () => ({
                 data: {
-                  config: opts.pipelineConfig ?? {},
+                  config: opts.pipelineConfig === undefined ? {} : opts.pipelineConfig,
                   mode: opts.pipelineMode ?? "manual",
                   target_duration_seconds: opts.targetDurationSeconds ?? 60,
                 },
@@ -461,7 +461,27 @@ describe("runAnimateAudioEditStage — Phase 1C.2 sub-step chain", () => {
 
     expect(observed[0]?.mode).toBe("parallel")
     expect(observed[0]?.runImageCritic).toBe(false)
-    expect(observed[0]?.lipSyncEnabled).toBe(true)
+    expect(observed[0]?.lipSyncEnabled).toBe(false)
+  })
+
+  it.each([
+    ["turns it on", { lipsync_enabled: true }, true],
+    ["turns it off", { lipsync_enabled: false }, false],
+    ["names no choice, as one saved before there was one", { music_enabled: true }, false],
+    ["was saved with no settings at all", null, false],
+  ])("lip sync in a film that %s", async (_film, pipelineConfig, on) => {
+    ;(runSceneInternalPipeline as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, reason: "stop here" })
+    await runAnimateAudioEditStage({
+      supabase: makeSupabase({
+        scenes: [{ id: "scene-1", entity_key: "scene_01", scene_node_data: makeSceneNodeData(1) }],
+        pipelineConfig,
+        pipelineMode: "auto",
+      }),
+      pipelineId: "p1",
+      userId: "u1",
+      userTier: "pro",
+    })
+    expect(vi.mocked(runSceneInternalPipeline).mock.calls[0]![2]).toMatchObject({ lipSyncEnabled: on })
   })
 
   it("is a no-op when the stage is already awaiting_approval", async () => {

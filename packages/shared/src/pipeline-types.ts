@@ -139,10 +139,16 @@ const StageModelsSchema = z
   })
   .optional()
 
+/**
+ * Does a film whose settings do not say so lip-sync its spoken lines? No: each
+ * lip sync is charged, so it runs only in a film whose settings turn it on.
+ */
+export const PIPELINE_LIP_SYNC_DEFAULT = false
+
 export const PipelineConfigSchema = z.object({
   music_enabled: z.boolean().default(true),
   narration_enabled: z.boolean().default(true),
-  lipsync_enabled: z.boolean().default(true),
+  lipsync_enabled: z.boolean().default(PIPELINE_LIP_SYNC_DEFAULT),
   freecut_export_enabled: z.boolean().default(false),
   // Phase 1C.2.1 §H — when freecut_export_enabled, choose the serialization
   // format. JSON is the original Nodaro-flat-timeline-v1 shape; FCPXML emits
@@ -180,6 +186,16 @@ export const PipelineConfigSchema = z.object({
   stage_models: StageModelsSchema,
 })
 export type PipelineConfig = z.infer<typeof PipelineConfigSchema>
+
+/**
+ * Whether a film lip-syncs its spoken lines, from its settings as they were
+ * sent or saved. Every reader of `lipsync_enabled` asks here: settings that name
+ * no choice, and a film saved without any, are `PIPELINE_LIP_SYNC_DEFAULT`.
+ */
+export function filmLipSyncEnabled(config: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  const chosen = config?.lipsync_enabled
+  return typeof chosen === "boolean" ? chosen : PIPELINE_LIP_SYNC_DEFAULT
+}
 
 /**
  * Resolve which model a given stage should use, following the precedence:

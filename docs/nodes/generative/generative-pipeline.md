@@ -23,6 +23,7 @@ pipeline and cancelling it stay open.
 | `format` | enum | yes | `trailer` \| `short_film` \| `music_video` \| `reel` \| `commercial` |
 | `output_resolution` | enum | no | `480p` \| `720p` (default) \| `1080p` \| `4K` |
 | `mode` | enum | no | `manual` (default in 1A) \| `auto` \| `guided` |
+| `config.lipsync_enabled` | boolean | no | [Lip sync](#lip-sync) of the spoken lines. Off (default) unless you send `true`; each line is charged. On the node it is the **Lip sync** switch |
 
 ### Format duration bounds
 
@@ -261,7 +262,16 @@ Drives the SceneNode's built-in 5-step internal pipeline per scene (§6.9.3): an
 **Spoken lines** — how a shot gets its `dialogue_line` depends on the scene's video model:
 - **A model that speaks** (VEO 3.1 Lite, Kling 2.6, Kling 3.0) says the line as it makes the clip, which is then given the character's voice when the character has one.
 - **A Seedance 2 or Seedance 2.5 model** is given the line in the character's voice with the shot, and moves the lips to it.
-- **Any other model** makes the shot first, and so does a Seedance model for a character with no voice. With `config.lipsync_enabled` on, the finished clip and the spoken line then go to [Volcengine Lip Sync](../ai-video/lip-sync.md#volcengine-lip-sync-options), which moves the lips and keeps the rest of the picture. With it off, such a shot stays without its line. Through the API the setting is on unless you send `false`. A film started from this node or from the film page has it off, and so has one started with the MCP `start_pipeline` tool unless you turn it on.
+- **Any other model** makes the shot first, and so does a Seedance model for a character with no voice. With `config.lipsync_enabled` on, the finished clip and the spoken line then go to [Volcengine Lip Sync](../ai-video/lip-sync.md#volcengine-lip-sync-options), which moves the lips and keeps the rest of the picture. With it off, such a shot stays without its line.
+
+<a id="lip-sync"></a>**Lip sync is off unless you turn it on**, however the film is started:
+- In this node's settings and on the film page, turn on **Lip sync**. The price of a spoken line is beside the switch, and on the film page the estimated cost follows it, counting one spoken line in every shot.
+- Through the API and the SDK, send `config: { "lipsync_enabled": true }`. A film whose `config` leaves it out has none.
+- With the MCP `start_pipeline` tool, pass `lipsync_enabled: true`.
+
+A film keeps the setting saved with it, also when a scene is made again or the film is branched. A film saved without the setting has no lip sync.
+
+The price beside the switch is for a line up to the length of a usual shot on the film's video model: 110<!-- credits: volcengine-lipsync:5s --> credits for up to 5 seconds. A longer line, or a longer shot, costs more: 22<!-- credits: volcengine-lipsync:1s --> credits for each second.
 
 Each line is said by the character the script gives it to. A character has a voice when the script marks them as speaking (`cast[].has_dialogue`). A line you add to a shot on top of the script's is said by the first character listed in the scene.
 

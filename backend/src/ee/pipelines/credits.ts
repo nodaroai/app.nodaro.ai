@@ -9,7 +9,7 @@ import { blockedReservationRefusal } from "../../lib/access-blocks.js"
 import { allowanceEnforcementActive, deploymentPayerActive } from "../../lib/deployment-payer.js"
 import type { BillingContext } from "../../lib/billing-context.js"
 import { attemptAutoRecharge, autoRechargeTargetFor } from "../billing/auto-recharge.js"
-import { CHAT_STAGES, CHAT_TURN_CAPS, TIER_MAX_PIPELINE_COST_CREDITS, SceneNodeDataSchema, ShowrunnerPlanSchema, type PipelineFormat, type PipelineMode, type SceneNodeData, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
+import { CHAT_STAGES, CHAT_TURN_CAPS, TIER_MAX_PIPELINE_COST_CREDITS, SceneNodeDataSchema, ShowrunnerPlanSchema, filmLipSyncEnabled, type PipelineFormat, type PipelineMode, type SceneNodeData, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
 import { buildVideoCreditModelIdentifier, creditsToUsd, usdToCredits, sunoCreditType } from "@nodaro/shared/credits"
 import { canonicalVideoProvider, DEFAULT_SUNO_MODEL, pricedOutputDurationSec, pricesFramesWithReferencesApart } from "@nodaro/shared/models"
 // ee-to-ee static import — allowed (only core/backend/src/lib/** is barred from
@@ -589,12 +589,12 @@ async function estimateSceneLipSyncCredits(
  *     (`plan.scenes[].dialogue.length` summed): the flat row per line, or —
  *     while length pricing is on — each line's own price on the model's unit
  *     row (`speechLineEstimate`), summed.
- *   - `lipSync` — one Lip Sync run per planned dialogue line, unless
- *     `config.lipsync_enabled` is `false` or the scene's model speaks the line
- *     or is given the character's voice (then 0): the film's own Lip Sync model
- *     (`PIPELINE_LIP_SYNC_PROVIDER`) at the length of the shot, or of the line
- *     when it takes longer to say. A character the plan does not mark as
- *     speaking has no voice to give.
+ *   - `lipSync` — with `config.lipsync_enabled` on, one Lip Sync run per
+ *     planned dialogue line, unless the scene's model speaks the line or is
+ *     given the character's voice (then 0, as with it off or not named): the
+ *     film's own Lip Sync model (`PIPELINE_LIP_SYNC_PROVIDER`) at the length of
+ *     the shot, or of the line when it takes longer to say. A character the
+ *     plan does not mark as speaking has no voice to give.
  *   - `music` — one Suno credit (the default version's key) when `config.music_enabled` is
  *     not `false`, else 0.
  *
@@ -643,7 +643,7 @@ export async function estimateSeededPipelineCredits(
   const plan = ShowrunnerPlanSchema.parse(input.plan)
   const config = (input.config ?? {}) as Record<string, unknown>
   const musicEnabled = (config.music_enabled as boolean | undefined) ?? true
-  const lipsyncEnabled = (config.lipsync_enabled as boolean | undefined) ?? true
+  const lipsyncEnabled = filmLipSyncEnabled(config)
 
   const shotCount = plan.scenes.reduce((sum, scene) => sum + scene.shot_count_hint, 0)
   const dialogueLineCount = plan.scenes.reduce((sum, scene) => sum + scene.dialogue.length, 0)

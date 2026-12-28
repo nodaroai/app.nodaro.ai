@@ -14,9 +14,11 @@ export {
   VIDEO_CLIP_CREDITS,
   DEFAULT_VIDEO_CLIP_COST,
   filmClipCost,
+  FILM_LIP_SYNC_PROVIDER,
+  filmLipSyncLineCost,
   estimateFilmCredits,
 } from "../film-pricing.js"
-export type { VideoClipCost, FilmCreditEstimate } from "../film-pricing.js"
+export type { VideoClipCost, FilmLipSyncLineCost, FilmCreditEstimate } from "../film-pricing.js"
 export {
   buildCreditModelIdentifier,
   resolveImageGenCreditIdentifier,
