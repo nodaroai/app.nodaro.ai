@@ -12,6 +12,8 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { getListFanOutForNode, resolveNodeInputs } from "../node-input-resolver"
+// It hands `getFanOutMultiplier` its counter when it loads.
+import "../video-run-start"
 import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { workflowNode } from "@/test-utils/typed-mocks"
 

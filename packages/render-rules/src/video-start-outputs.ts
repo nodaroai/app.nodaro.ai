@@ -374,7 +374,9 @@ export function startGraphOf(
     const type = source.type ?? ""
     const held = listsWhatItFinds(type, pip) ? heldNow(source, pip) : NOTHING
     const last = held.list("runs")
-    const found = last && valueCount(last) > 0 ? last : undefined
+    const listsRecords = RECORD_TYPES.has(type) && declaredJsonOutput(type, pip) === undefined
+    // A scrape runs an Each wire once per record from its other outputs too: the records count those runs, and are not what it hands on there.
+    const found = !last || valueCount(last) === 0 ? undefined : listsRecords ? { count: rowCount(last), item: madeOn(source, pip) } : last
     const item = (found && valueAt(withoutBlanks(found), 0)) ?? madeOn(source, pip)
     const listed = (read: ListRead) => once((): Rows | undefined => {
       const rows = rowsMade(source, pip, read, found, item)
@@ -384,7 +386,7 @@ export function startGraphOf(
     }, undefined)
     const lists = { runs: listed("runs"), row: listed("row"), column: listed("column") }
     const written = found || item !== MADE_WORDS ? undefined : handsOnJson(type, pip) ? "json" : "words"
-    return handing(found ? held.one : () => item, (read) => lists[read](), () => written)
+    return handing(found && !listsRecords ? held.one : () => item, (read) => lists[read](), () => written)
   }
 
   /**
