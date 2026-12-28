@@ -14143,7 +14143,6 @@ export const de: ChromeDict = {
   "socialCalendar.waiting": "Warten auf dich: {count}",
   "socialCalendar.waitsChanges": "Dieser Beitrag braucht vor dem Veröffentlichen eine Änderung.",
   "socialCalendar.waitsClock": "Deine Zeitzone ist noch nicht bekannt. Führe diesen Schritt einmal im Editor aus.",
-  "socialCalendar.waitsNetwork": "Beiträge werden hier vorerst nur als Entwurf gespeichert.",
   "socialCalendar.waitsStepName": "Im Text steht noch der Name eines Schritts in geschweiften Klammern.",
   "socialCalendar.waitsText": "Der Text ist für dieses Netzwerk zu lang.",
   "socialCalendar.waitsTiktok": "Wartet immer auf dich: Bei TikTok musst du für jeden Beitrag wählen, wer ihn sieht.",

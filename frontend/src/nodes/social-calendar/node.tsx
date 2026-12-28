@@ -38,7 +38,6 @@ const postsOf = (raw: unknown): CalendarPosts | null => {
 }
 
 const WAITS: Readonly<Record<string, MessageKey>> = {
-  "network-waits": "socialCalendar.waitsNetwork",
   "tiktok-choices": "socialCalendar.waitsTiktok",
   reconnect: "socialCalendar.reconnect",
   "text-too-long": "socialCalendar.waitsText",

@@ -10979,6 +10979,9 @@ matched as itself (`%`, `_` and `*` are not wildcards). `search` is its
 earlier name and still works, but is deprecated; when both are given, `q` is
 sent.
 
+`madeIn: "flow"` or `madeIn: "studio"` lists only the files made in a
+project of that app (an upload, or a file made outside a project, is in neither).
+
 `favorited: true` lists only the files you favorited, `false` only the rest —
 a file a job made by its job's favorite while that job is out of the Trash (the
 rule `client.favorites.list` follows), an upload or a file whose job is in the

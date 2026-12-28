@@ -28,9 +28,6 @@ const FILE: ReadonlyArray<{ readonly value: SocialCalendarShape | "auto"; readon
 /** These wait for the person even when the step schedules by itself. */
 const ALWAYS_WAITS: Readonly<Record<string, MessageKey>> = {
   tiktok: "socialCalendar.waitsTiktok",
-  instagram: "socialCalendar.waitsNetwork",
-  "instagram-standalone": "socialCalendar.waitsNetwork",
-  facebook: "socialCalendar.waitsNetwork",
 }
 
 const platformName = (platform: string): string => (PLATFORM_LABELS as Record<string, string>)[platform] ?? platform

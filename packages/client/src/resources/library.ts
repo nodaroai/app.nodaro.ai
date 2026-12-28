@@ -105,6 +105,13 @@ export interface ListLibraryParams {
    */
   readonly source?: "internal" | "mcp" | "app" | "cli" | "sdk" | "extension" | "web" | "api"
   /**
+   * Only the files made in a project of one app: `"flow"` (a workflow) or
+   * `"studio"` (a production). Combines with every other filter and the cursor.
+   * An upload, or a file made outside a project, is in neither; an older server
+   * ignores this.
+   */
+  readonly madeIn?: "flow" | "studio"
+  /**
    * `true` → only the files you favorited (uploads and generations alike);
    * `false` → only the ones you did not. Combines with every other filter and
    * the cursor, however many favorites you have. A server whose database does
@@ -160,6 +167,7 @@ export class LibraryResource {
     if (params.cursor) qs.set("cursor", params.cursor)
     if (params.owned !== undefined) qs.set("owned", String(params.owned))
     if (params.source) qs.set("source", params.source)
+    if (params.madeIn) qs.set("madeIn", params.madeIn)
     if (params.favorited !== undefined) qs.set("favorited", String(params.favorited))
     const query = qs.toString()
     return this.client.request("GET", `/v1/library${query ? `?${query}` : ""}`)

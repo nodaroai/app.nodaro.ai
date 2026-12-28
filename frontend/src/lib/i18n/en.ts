@@ -14458,7 +14458,6 @@ export const en = {
   "socialCalendar.waiting": "Waiting for you: {count}",
   "socialCalendar.waitsChanges": "This post needs a change before it can go out.",
   "socialCalendar.waitsClock": "Your time zone is not known yet. Run this step once from the editor.",
-  "socialCalendar.waitsNetwork": "For now, posts here are saved as drafts only.",
   "socialCalendar.waitsStepName": "The text still holds a step's name in braces.",
   "socialCalendar.waitsText": "The text is too long for this network.",
   "socialCalendar.waitsTiktok": "Always waits for you: TikTok asks you to choose who sees each post.",

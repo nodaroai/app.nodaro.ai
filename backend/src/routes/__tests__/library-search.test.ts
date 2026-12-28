@@ -83,6 +83,37 @@ function searchFilters(): string[][] {
     .map((q) => q.calls.filter((c) => c.method === "or").map((c) => String(c.args[0])).filter((o) => o.includes(".imatch.")))
 }
 
+describe("GET /v1/library madeIn", () => {
+  const EMBED = "made_in:jobs!job_id!inner(workflows!workflow_id!inner(app_slug))"
+  /** What each listing query (the page, and its count) joins and asks of the project's app. */
+  const asked = () =>
+    db.queries
+      .filter((q) => q.table === "assets" && q.calls.some((c) => c.method === "select"))
+      .map((q) => ({
+        joined: q.calls.some((c) => c.method === "select" && String(c.args[0]).includes(EMBED)),
+        app: q.calls.filter((c) => String(c.args[0]).startsWith("made_in.")).map((c) => [c.method, ...c.args]),
+      }))
+
+  it.each([
+    ["studio", ["eq", "made_in.workflows.app_slug", "studio"]],
+    ["flow", ["is", "made_in.workflows.app_slug", null]],
+  ])("%s keeps the files of its own projects, on the page and its count", async (app, filter) => {
+    expect((await get(`owned=true&madeIn=${app}`)).statusCode).toBe(200)
+    const one = { joined: true, app: [filter] }
+    expect(asked()).toEqual([one, one])
+  })
+
+  it("without it no project is asked for, so uploads stay listed", async () => {
+    await get("owned=true")
+    const one = { joined: false, app: [] }
+    expect(asked()).toEqual([one, one])
+  })
+
+  it("an app it does not know is refused, never answered unfiltered", async () => {
+    expect((await get("owned=true&madeIn=nowhere")).statusCode).toBe(400)
+  })
+})
+
 describe("GET /v1/library search", () => {
   it("q keeps the files whose filename or name contains it, every character literal, on the page and its count", async () => {
     const res = await get(`q=${encodeURIComponent(" 50%_off*.png ")}`)

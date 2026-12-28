@@ -14147,7 +14147,6 @@ export const ja: ChromeDict = {
   "socialCalendar.waiting": "承認待ち：{count}",
   "socialCalendar.waitsChanges": "投稿する前にこの投稿を修正する必要があります。",
   "socialCalendar.waitsClock": "タイムゾーンがまだわかりません。エディターでこのステップを一度実行してください。",
-  "socialCalendar.waitsNetwork": "現在、ここへの投稿は下書きとしてのみ保存されます。",
   "socialCalendar.waitsStepName": "テキストに波かっこ付きのステップ名が残っています。",
   "socialCalendar.waitsText": "このネットワークにはテキストが長すぎます。",
   "socialCalendar.waitsTiktok": "必ず確認待ちになります。TikTok では投稿ごとに公開範囲を選ぶ必要があります。",

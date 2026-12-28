@@ -14147,7 +14147,6 @@ export const ptBR: ChromeDict = {
   "socialCalendar.waiting": "Esperando você: {count}",
   "socialCalendar.waitsChanges": "Esta publicação precisa de uma mudança antes de ser publicada.",
   "socialCalendar.waitsClock": "Seu fuso horário ainda não é conhecido. Rode esta etapa uma vez no editor.",
-  "socialCalendar.waitsNetwork": "Por enquanto, as publicações aqui são salvas só como rascunho.",
   "socialCalendar.waitsStepName": "O texto ainda contém o nome de uma etapa entre chaves.",
   "socialCalendar.waitsText": "O texto é longo demais para esta rede.",
   "socialCalendar.waitsTiktok": "Sempre espera por você: o TikTok pede que você escolha quem vê cada publicação.",

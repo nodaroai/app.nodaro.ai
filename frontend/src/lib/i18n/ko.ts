@@ -14147,7 +14147,6 @@ export const ko: ChromeDict = {
   "socialCalendar.waiting": "승인 대기: {count}",
   "socialCalendar.waitsChanges": "게시하기 전에 이 게시물을 수정해야 합니다.",
   "socialCalendar.waitsClock": "시간대를 아직 알 수 없습니다. 편집기에서 이 단계를 한 번 실행하세요.",
-  "socialCalendar.waitsNetwork": "지금은 이 계정의 게시물이 초안으로만 저장됩니다.",
   "socialCalendar.waitsStepName": "텍스트에 중괄호로 묶인 단계 이름이 남아 있습니다.",
   "socialCalendar.waitsText": "이 네트워크에는 텍스트가 너무 깁니다.",
   "socialCalendar.waitsTiktok": "항상 승인을 기다립니다. TikTok은 게시물마다 공개 대상을 선택해야 합니다.",

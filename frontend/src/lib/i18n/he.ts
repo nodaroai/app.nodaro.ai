@@ -14357,7 +14357,6 @@ export const he: ChromeDict = {
   "socialCalendar.waiting": "מחכים לאישור שלכם: {count}",
   "socialCalendar.waitsChanges": "צריך לתקן משהו בפוסט לפני שהוא יכול לעלות.",
   "socialCalendar.waitsClock": "אזור הזמן שלכם עוד לא ידוע. צריך להריץ את השלב פעם אחת מתוך הפלואו.",
-  "socialCalendar.waitsNetwork": "בינתיים הפוסטים כאן נשמרים רק כטיוטה.",
   "socialCalendar.waitsStepName": "בטקסט נשאר שם של שלב בסוגריים מסולסלים.",
   "socialCalendar.waitsText": "הטקסט ארוך מדי לרשת הזאת.",
   "socialCalendar.waitsTiktok": "תמיד מחכה לכם: בטיק טוק צריך לבחור בכל פוסט מי רואה אותו.",

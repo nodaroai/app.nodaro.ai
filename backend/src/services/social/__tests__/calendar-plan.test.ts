@@ -27,8 +27,8 @@ describe("the file an account gets", () => {
 
 describe("what a run that schedules by itself leaves to a person", () => {
   it.each([
-    ["instagram", "hi", false, "network-waits"],
-    ["facebook", "hi", false, "network-waits"],
+    ["instagram", "hi", false, null],
+    ["facebook", "hi", true, "reconnect"],
     ["tiktok", "hi", false, "tiktok-choices"],
     ["x", "hi", true, "reconnect"],
     ["x", "a".repeat(281), false, "text-too-long"],

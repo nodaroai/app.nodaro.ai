@@ -79,9 +79,9 @@ describe("runSocialCalendar", () => {
     const accounts = ["yt", "tt", "ig", "li"].map((id) => ({ id, when: "usual" as const }))
     const result = await runSocialCalendar(body({ mode: "auto", accounts }), source)
     expect(Object.fromEntries(result!.posts.map((p) => [p.accountId, p.waits ?? p.status]))).toEqual({
-      yt: "queued", tt: "tiktok-choices", ig: "network-waits", li: "queued",
+      yt: "queued", tt: "tiktok-choices", ig: "queued", li: "queued",
     })
-    expect(sent().filter((p) => p.status === "queued").map((p) => p.connection_id)).toEqual(["yt", "li"])
+    expect(sent().filter((p) => p.status === "queued").map((p) => p.connection_id)).toEqual(["yt", "ig", "li"])
   })
 
   it("never guesses the clock: without one, a dated post waits", async () => {

@@ -28,9 +28,6 @@ const RULES: Readonly<Record<string, NetworkRules>> = {
 
 export const calendarNetwork = (platform: string): NetworkRules | undefined => RULES[platform]
 
-/** Networks whose posts are prepared here and always wait as drafts. */
-const DRAFTS_ONLY: ReadonlySet<string> = new Set(["instagram", "instagram-standalone", "facebook"])
-
 export interface CalendarFile {
   readonly type: "video" | "photo"
   readonly url: string
@@ -57,13 +54,12 @@ export function calendarAction(platform: string, file: CalendarFile | null): str
 }
 
 /** Why a run that schedules by itself leaves this post waiting for a person. */
-export type DraftReason = "network-waits" | "tiktok-choices" | "reconnect" | "text-too-long" | "no-title" | "step-name" | "no-clock"
+export type DraftReason = "tiktok-choices" | "reconnect" | "text-too-long" | "no-title" | "step-name" | "no-clock"
 
 /** "{Write caption}": the name of a step, left where its words should be. */
 const STEP_NAME = /\{[^{}\n]+\}/
 
 export function draftReason(platform: string, text: string, reconnectNeeded: boolean, settings: SocialCalendarPostSettings = {}): DraftReason | null {
-  if (DRAFTS_ONLY.has(platform)) return "network-waits"
   if (reconnectNeeded) return "reconnect"
   // Who sees a TikTok post is chosen by a person, for every post.
   if (platform === "tiktok") return "tiktok-choices"

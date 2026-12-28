@@ -37,7 +37,7 @@ Costs **0 credits**<!-- credits: social-calendar -->. Each post costs the usual 
 
 ## Notes
 
-- These wait for you even when the node schedules by itself: TikTok posts, because you choose who sees each one; Instagram and Facebook posts, which are saved as drafts for now; and any post that is not ready to go out, such as a text longer than the network allows an account that has to be connected again, or a text that still holds a step's name in braces.
+- These wait for you even when the node schedules by itself: TikTok posts, because you choose who sees each one; and any post that is not ready to go out, such as a text longer than the network allows an account that has to be connected again, or a text that still holds a step's name in braces.
 - YouTube videos the node schedules by itself are public and labeled as AI-generated, unless a step you moved here chose otherwise. X posts are labeled as AI-generated too. Change either one on the post in the calendar.
 - The file must be yours: made or uploaded in your account. A link from another site is refused.
 - The older publishing nodes still publish the moment they run. When a workflow also has a Calendar node, their settings offer to move the post to it. A YouTube title, privacy and the other choices move with it; connect the video and the text to the Calendar node yourself.
