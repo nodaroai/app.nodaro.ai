@@ -107,7 +107,8 @@ describe("a continuation saved on the graph is never this run's", () => {
     dropSavedRunOnlyFields(nodes)
     expect(nodes.find((n) => n.id === "t1")!.data).not.toHaveProperty("useCaseContinue")
     const src = (await import("node:fs")).readFileSync(new URL("../sub-workflow-handler.ts", import.meta.url), "utf8")
-    expect(src).toMatch(/prepareSubWorkflowNodes\([^\n]*\)\n(?:\s*\/\/[^\n]*\n)*\s*dropSavedRunOnlyFields\(subNodes\)/)
+    // The nodes the handler prepares are the ones it runs, and it drops the field from them before it reads any.
+    expect(src).toMatch(/const saved = filterCloneNodes\(\n\s*prepareSubWorkflowNodes\([^\n]*\),\n[^\n]*\n\s*\)\n\s*let subNodes: SimpleNode\[\] = saved\.nodes\n(?:\s*\/\/[^\n]*\n)*\s*dropSavedRunOnlyFields\(subNodes\)/)
   })
 })
 

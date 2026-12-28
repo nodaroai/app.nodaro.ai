@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { unitDescriptorOf } from "../../../lib/unit-descriptors.js"
 import { isSourceNode } from "../execution-graph.js"
 import { extractSavedNodeOutput, getPrimaryOutput, heldOutputOf } from "../output-extractor.js"
-import { outputListOf, wireGraph } from "../wire-lists.js"
+import { heldNodeList, outputListOf, wireGraph } from "../wire-lists.js"
 import { seededFromSavedData } from "../saved-data.js"
 
 const CLIP = "https://cdn.example.com/a.mp4"
@@ -42,5 +42,8 @@ describe("a finished node outside the run", () => {
     expect(outputListOf(node, "json", graph)).toBeUndefined()
     expect(outputListOf(node, "json", graph, "filter-list")).toBeUndefined()
     expect(outputListOf(node, "video", graph)?.rows).toHaveLength(2)
+    // In a List's column too.
+    expect(heldNodeList(node, "json", "column")).toBeUndefined()
+    expect(heldNodeList(node, "video", "column")).toHaveLength(2)
   })
 })

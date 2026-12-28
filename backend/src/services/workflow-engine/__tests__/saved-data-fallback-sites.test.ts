@@ -42,10 +42,10 @@ const FIELD_SCOPE = (where: string) =>
 /** File → how many reads of saved node data it makes, and why each is allowed. */
 const EXPECTED: Record<string, { count: number; why: string }> = {
   "services/workflow-engine/input-resolver.ts": {
-    count: 5,
+    count: 7,
     why: [
       "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), Suno ids (behind savedDataAllowed), what a wire with no pip from Split into Chunks counts as (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
-      "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed)",
+      "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed), and the saved results x2 that asMakerOf looks a file up in for the ids kept with it (after the branch that answers for a node this run ran)",
     ].join("; "),
   },
   "services/workflow-engine/wire-lists.ts": {
@@ -87,7 +87,6 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "fields: an Edit Plan's review (editedEdl) applied to the plan a CONTINUED run's earlier execution made (resolveEditPlanOutput) — the person's authored edit, read for a node the run does not execute; the plan itself comes from that execution's node_states, never from saved data",
   },
-  "services/workflow-engine/scene3d-reference-scoping.ts": { count: 1, why: "calls: layout references, behind savedDataAllowed" },
   "services/workflow-engine/use-case-request.ts": {
     count: 1,
     why: "fields: a use-case node's Render final sends the person's review of its plan (editedEdl) to the continue route — the authored edit, never a result standing in for a run",

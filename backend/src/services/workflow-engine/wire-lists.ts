@@ -80,6 +80,8 @@ export function columnListFor(
   state: NodeExecutionState | undefined,
   keepEmpty: boolean,
 ): string[] | undefined {
+  // As on every other wire: a render's `json`, or any pip a node's batch does not serve, lists nothing.
+  if (!listResultsServeHandle(source.type, sourceHandle) || (isRenderNodeType(source.type) && sourceHandle === "json")) return undefined
   const isValue = (v: unknown): v is string => typeof v === "string" && (keepEmpty || v.length > 0)
   // Selector emits picked/rest channels keyed by sourceHandle: it never
   // populates listResults, so the generic branch below would miss it.
@@ -309,7 +311,8 @@ function readOutputList(source: SimpleNode, pip: string | null | undefined, grap
   if (!gatheredBy && pip === "json" && json !== undefined && json !== null && !Array.isArray(json) && !isUseCaseNodeType(type)) return undefined
   // Records, batches and takes: one is what the source shows. A step that gathers them takes that one as a record too.
   const rows = byRow(source, state, wireListsFor(source, pip, state).rows)
-  return gatheredBy ? listed(rows, "shown", "shown") : severalShown(rows)
+  // So does a wire from a step that this run neither ran nor seeded, which shows nothing: its one saved result is its list.
+  return gatheredBy || (!state && !isSourceNode(type)) ? listed(rows, "shown", "shown") : severalShown(rows)
 }
 
 /** What a node shows, by the rows of its last batch while that is all it shows: a run that failed keeps its place. */
