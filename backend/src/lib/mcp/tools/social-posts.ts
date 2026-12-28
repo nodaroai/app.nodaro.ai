@@ -174,7 +174,7 @@ export function registerSocialPostTools({ server, session, fastify }: RegisterOp
         vertical: z.boolean().optional().describe("The video is vertical: on YouTube it becomes a Short."),
         title: z.string().max(100).optional().describe("YouTube title; default: the first line of the text."),
         youtube_privacy: z.enum(["public", "unlisted", "private"]).optional().describe("Default public."),
-        ai_generated: z.boolean().optional().describe("Label it as made with AI on YouTube and X. Default true."),
+        ai_generated: z.boolean().optional().describe("Label it as made with AI on YouTube, X, Instagram and Facebook reels. Default true."),
         scheduled_at: when.optional().describe("ISO 8601 with the user's own UTC offset. A draft may leave it out."),
         schedule: z.boolean().optional().describe(`Default false (a draft). ${ONLY_IF_ASKED}`),
       },

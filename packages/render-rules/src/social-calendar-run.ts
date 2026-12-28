@@ -23,7 +23,7 @@ export const SOCIAL_CALENDAR_MAX_ACCOUNTS = 30
 export const SOCIAL_CALENDAR_MAX_VIDEOS = 10
 export const SOCIAL_CALENDAR_MAX_TEXT = 63_206
 
-/** What a YouTube or X post says about itself, kept from a publishing step that was moved to the calendar. */
+/** What a post says about itself (the AI label, and YouTube's own choices), kept from a publishing step that was moved to the calendar. */
 export interface SocialCalendarPostSettings {
   readonly title?: string
   readonly description?: string

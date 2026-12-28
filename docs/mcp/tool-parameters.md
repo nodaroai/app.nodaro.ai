@@ -3235,7 +3235,7 @@ Needs `workflows:execute` and `assets:read`.
 | `vertical` | boolean |  | The video is vertical: on YouTube it becomes a Short. |
 | `title` | string |  | YouTube title; default: the first line of the text. At most 100 characters. |
 | `youtube_privacy` | string |  | Default public. One of `public`, `unlisted`, `private`. |
-| `ai_generated` | boolean |  | Label it as made with AI on YouTube and X. Default true. |
+| `ai_generated` | boolean |  | Label it as made with AI on YouTube, X, Instagram and Facebook reels. Default true. |
 | `scheduled_at` | string |  | ISO 8601 with the user's own UTC offset. A draft may leave it out. |
 | `schedule` | boolean |  | Default false (a draft). Set true ONLY when the user asked for this exact post to go out at this time: it publishes publicly by itself and is charged credits then. |
 

@@ -49,6 +49,9 @@ describe("choices kept from a publishing step", () => {
     expect(calendarPayload("youtube", "Text", { title: "Mine", privacy: "private", madeForKids: true })).toEqual({
       caption: "Text", title: "Mine", privacy: "private", madeForKids: true, aiGenerated: true,
     })
+    expect(calendarPayload("instagram", "Text")).toEqual({ caption: "Text", aiGenerated: true })
+    expect(calendarPayload("facebook", "Text", { aiGenerated: false })).toEqual({ caption: "Text", aiGenerated: false })
+    expect(calendarPayload("linkedin", "Text")).toEqual({ caption: "Text" })
     expect(calendarPayload("x", "Text", { aiGenerated: false })).toEqual({ caption: "Text", aiGenerated: false })
   })
   it("its title is enough for YouTube", () => {

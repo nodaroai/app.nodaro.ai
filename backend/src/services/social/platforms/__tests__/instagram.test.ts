@@ -141,6 +141,8 @@ describe("instagramPublisher.post-carousel", () => {
       expect(body.is_carousel_item).toBe(true)
       expect(body.image_url).toBe(`https://example.com/${i + 1}.png`)
       expect(body.caption).toBeUndefined()
+      // Meta refuses the AI label on an item: it belongs to the carousel.
+      expect(body).not.toHaveProperty("is_ai_generated")
     }
 
     // Every child container is polled before the parent references it.
@@ -156,6 +158,7 @@ describe("instagramPublisher.post-carousel", () => {
     expect(parentBody.media_type).toBe("CAROUSEL")
     expect(parentBody.children).toEqual(["child1", "child2", "child3"])
     expect(parentBody.caption).toBe("three photos")
+    expect(parentBody.is_ai_generated).toBe(true)
 
     // Verify publish call
     const [publishUrl, publishInit] = mockFetch.mock.calls[8]
@@ -250,6 +253,17 @@ describe("instagramPublisher container readiness (error 9007)", () => {
   afterEach(() => {
     global.fetch = originalFetch
     vi.useRealTimers()
+  })
+
+  it.each([
+    ["post-image", undefined, true], ["post-reel", undefined, true], ["post-image", false, undefined],
+  ] as const)("labels a %s as made with AI unless it is turned off (%s)", async (action, aiGenerated, sent) => {
+    mockFetch.mockResolvedValueOnce(okJson({ id: "c1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ status_code: "FINISHED" }))
+    mockFetch.mockResolvedValueOnce(okJson({ id: "p1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ shortcode: "S1" }))
+    await instagramPublisher.publish("tok", { action, mediaUrl: "https://example.com/a", aiGenerated }, { instagram_user_id: "ig123" })
+    expect(JSON.parse((mockFetch.mock.calls[0]![1] as RequestInit).body as string).is_ai_generated).toBe(sent)
   })
 
   it("polls the IMAGE container to FINISHED before publishing", async () => {

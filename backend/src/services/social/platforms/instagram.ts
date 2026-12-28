@@ -98,6 +98,9 @@ function clampToDeadline(budgetMs: number, deadlineMs: number | undefined): numb
   return Math.max(0, Math.min(budgetMs, deadlineMs - Date.now()))
 }
 
+/** Instagram's "AI info" label. It goes on the post itself: Meta refuses it on a carousel's items. */
+const aiLabel = (request: PublishRequest): Record<string, unknown> => (request.aiGenerated === false ? {} : { is_ai_generated: true })
+
 export function createInstagramPublisher(host: InstagramHost): PlatformPublisher {
   return {
     async publish(accessToken: string, request: PublishRequest, metadata: Record<string, unknown>): Promise<PublishResult> {
@@ -108,7 +111,7 @@ export function createInstagramPublisher(host: InstagramHost): PlatformPublisher
       const deadlineMs = readDeadlineMs(metadata)
 
       if (action === "post-image" || action === "post-reel" || action === "post-story") {
-        const containerParams: Record<string, unknown> = { access_token: accessToken }
+        const containerParams: Record<string, unknown> = { access_token: accessToken, ...aiLabel(request) }
         if (action === "post-image") {
           containerParams.image_url = mediaUrl!
           if (caption) containerParams.caption = caption
@@ -167,6 +170,7 @@ export function createInstagramPublisher(host: InstagramHost): PlatformPublisher
             access_token: accessToken,
             media_type: "CAROUSEL",
             children: itemIds,
+            ...aiLabel(request),
             ...(caption ? { caption } : {}),
           },
           "carousel container creation failed",

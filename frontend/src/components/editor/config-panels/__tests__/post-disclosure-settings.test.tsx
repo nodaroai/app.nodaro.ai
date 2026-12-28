@@ -7,7 +7,7 @@ vi.mock("@/lib/api", () => ({ getTiktokCreatorInfo: vi.fn() }))
 
 import { PostDisclosureSettings } from "../post-disclosure-settings"
 
-function show(platform: "youtube" | "x", over: Partial<SocialPostData> = {}) {
+function show(platform: "youtube" | "x" | "instagram" | "facebook", over: Partial<SocialPostData> = {}) {
   const onUpdate = vi.fn()
   const data: SocialPostData = { label: "Post", platform, action: "a", caption: "", fieldMappings: {}, ...over }
   render(<PostDisclosureSettings platform={platform} data={data} onUpdate={onUpdate} />)
@@ -15,7 +15,7 @@ function show(platform: "youtube" | "x", over: Partial<SocialPostData> = {}) {
 }
 
 describe("PostDisclosureSettings", () => {
-  it.each(["youtube", "x"] as const)("labels a %s post as AI-made until it is turned off", (platform) => {
+  it.each(["youtube", "x", "instagram", "facebook"] as const)("labels a %s post as AI-made until it is turned off", (platform) => {
     const onUpdate = show(platform)
     const label = screen.getByRole("checkbox", { name: "Label as AI-generated" })
     expect(label).toBeChecked()

@@ -4,12 +4,12 @@ import type { CalendarPosts } from "@/nodes/social-calendar/types"
 
 /**
  * What a publishing step had chosen for its post, so moving it here changes
- * nothing about it: a private YouTube upload stays private. Only YouTube and X
- * have such choices.
+ * nothing about it: a private YouTube upload stays private. Only YouTube has
+ * more than the AI label.
  */
 export function keptSettings(platform: string, data: SocialPostData): SocialCalendarPostSettings | undefined {
   if (platform === "youtube") return socialCalendarPostSettings({ ...data, privacy: data.privacy || "private" })
-  return platform === "x" ? socialCalendarPostSettings({ aiGenerated: data.aiGenerated }) : undefined
+  return ["x", "instagram", "instagram-standalone", "facebook"].includes(platform) ? socialCalendarPostSettings({ aiGenerated: data.aiGenerated }) : undefined
 }
 
 /** The step whose post for this account was moved here, if one was. */

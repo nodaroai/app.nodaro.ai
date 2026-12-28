@@ -355,7 +355,9 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
         </>
       )}
 
-      {(effectivePlatform === "youtube" || effectivePlatform === "x") && (
+      {(effectivePlatform === "youtube" || effectivePlatform === "x" || effectivePlatform === "instagram" || effectivePlatform === "instagram-standalone" ||
+        // Facebook has the label for reels only.
+        (effectivePlatform === "facebook" && d.action === "post-video")) && (
         <PostDisclosureSettings platform={effectivePlatform} data={d} onUpdate={onUpdate} />
       )}
 

@@ -72,9 +72,12 @@ const MAX_TITLE = 100
 const titleOf = (text: string, settings: SocialCalendarPostSettings): string =>
   (settings.title?.trim() || text.trim().split("\n")[0]!).slice(0, MAX_TITLE)
 
+/** Networks whose only choice beside the text is the AI label. */
+const LABELED: ReadonlySet<string> = new Set(["x", "instagram", "instagram-standalone", "facebook"])
+
 /** What is published with the file. Choices kept from a publishing step win over the calendar's own. */
 export function calendarPayload(platform: string, text: string, settings: SocialCalendarPostSettings = {}): Record<string, unknown> {
-  if (platform === "x") return { caption: text, aiGenerated: settings.aiGenerated ?? true }
+  if (LABELED.has(platform)) return { caption: text, aiGenerated: settings.aiGenerated ?? true }
   if (platform !== "youtube") return { caption: text }
   return { caption: text, privacy: "public", madeForKids: false, aiGenerated: true, ...settings, title: titleOf(text, settings) }
 }
