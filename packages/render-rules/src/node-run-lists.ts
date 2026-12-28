@@ -9,7 +9,7 @@
 import { FAN_OUT_EACH_TYPES, isFanInNodeType } from "@nodaro/shared/nodes"
 import { planFanOut, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { nodeProviders, nodeRepeats, PRODUCER_FAN_OUT } from "./node-fan-out"
+import { nodeRepeats, PRODUCER_FAN_OUT } from "./node-fan-out"
 import { listsItsBatch } from "./run-batch-outputs"
 import type { HandedOn, OutputPip, StartGraph, VideoStartGraphNode } from "./video-start-outputs"
 import { CUTS_CLIPS, isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, runsOfLists, valueCount, type Rows, type RowsOnInput } from "./video-start-rows"
@@ -157,24 +157,4 @@ export function runsOfNode(graph: StartGraph, node: VideoStartGraphNode): Listed
   // Its list may hold one item, which runs every model, or two, which run its own alone.
   const least = Math.min(alone, 2 * repeats)
   return { least, count: Math.max(least, byList.count), open: true }
-}
-
-/**
- * How many times a node runs, for its price. `counted` is what every node goes
- * by (`nodeFanOut`), which counts a List's rows and stops at the first list
- * wired. Two are counted as their run makes them (`runsOf`): a Generate Video,
- * whose start is found run by run, and a node that names several models, which
- * runs on its own alone from the second item on (`providersOfRun`). There too
- * `counted` stands for the runs of a list that nothing measures, and for a node
- * that a wire carrying nothing keeps from running.
- */
-export function runsCounted(
-  node: { readonly id?: string; readonly type?: string | null; readonly data?: unknown },
-  counted: number,
-  runsOf: (nodeId: string) => NodeRuns | undefined,
-): number {
-  const byItem = node.type === "generate-video" || nodeProviders(node.type ?? undefined, dataOf(node)) !== undefined
-  const runs = counted > 0 && byItem && node.id !== undefined ? runsOf(node.id) : undefined
-  if (!runs) return counted
-  return runs.open ? Math.max(runs.count, counted) : runs.count
 }

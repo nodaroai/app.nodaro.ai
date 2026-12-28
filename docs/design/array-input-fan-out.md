@@ -179,6 +179,13 @@ These fields are on `NodeExecutionState` (the per-node status in `node_states` J
 - 15min per-node timeout (`NODE_TIMEOUT_MS`) applies to all iterations combined
 - Per-iteration credit charging (each iteration is a separate job)
 
+**What an estimate counts:** one counter (`packages/render-rules/src/run-counter.ts`) answers how often a node runs and how many items a Bundle edge hands it, for the server's estimate, a listing, and every price in the editor. It reads the graph as the engine that will make the run plans it:
+- the list with the most values drives the node, whichever edge was drawn first; blank rows make no run;
+- the runs are its items times the node's Repeat;
+- a node that ran N times hands N results on, so the count carries through the steps after it;
+- a node behind a clips plan that keeps no clip does not run;
+- where a list is only written during the run, its length is what the node holds now, else one, and the count is marked open.
+
 ### 6. Output Display
 
 **Two display modes per output node:**

@@ -5,7 +5,7 @@
  * length, and the same clip count, the editor's run estimate assumes once the
  * template is cloned. Both read one rule, `@nodaro/render-rules`
  * (`resolveApplyEdlEstimateMinutes` / `resolveApplyEdlEstimateLength` for the
- * minutes, `nodeFanOut` for the runs), and both halves read one
+ * minutes, the run counter for the runs), and both halves read one
  * fixture; the editor's half is
  * frontend/src/lib/__tests__/template-render-minutes-parity.test.ts.
  *
@@ -25,10 +25,11 @@ import { describe, it, expect } from "vitest"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { nodeFanOut, renderFinalRunSet, renderRunOverrides, resolveApplyEdlEstimateLength } from "@nodaro/render-rules"
+import { renderFinalRunSet, renderRunOverrides, resolveApplyEdlEstimateLength } from "@nodaro/render-rules"
 import { withRunOverrides } from "@nodaro/shared/nodes"
 import { CreditsService, graphPricingUnits } from "../../../ee/billing/credits.js"
 import { APPLY_EDL_CREDITS_PER_OUTPUT_MINUTE } from "../../apply-edl-plan.js"
+import { serverRunsOf } from "../../../services/workflow-engine/video-run-start.js"
 import { videoUtilityEstimateBody } from "../../video-utility-credits.js"
 import type { TutorialTemplateDoc } from "../types.js"
 
@@ -61,13 +62,14 @@ describe("template render minutes — the listing reads the shared fixture", () 
     const edges = t.edges as Edge[]
     // A listing prices the whole graph: every node runs, so a plan re-plans.
     const everyNode = new Set(nodes.map((n) => n.id))
+    const runs = serverRunsOf(nodes, edges, everyNode)
     for (const render of nodes.filter((n) => n.type === "apply-edl")) {
       expect(graphPricingUnits(render, nodes, edges, everyNode), `${slug} / ${render.id}`).toBe(expected[slug])
       // Listed per minute of the episode when the render follows it; the rest fixed.
       const length = resolveApplyEdlEstimateLength(render, nodes, edges, everyNode)
       expect(length.perEpisodeMinute, `${slug} / ${render.id} per episode minute`).toBe(fixture.perEpisodeMinute[slug] ?? 0)
       // The clip count, as the editor counts it.
-      expect(nodeFanOut(render, nodes, edges, everyNode), `${slug} / ${render.id} fan-out`).toBe(fixture.fanOut[slug] ?? 1)
+      expect(runs.nodeRuns(render.id)?.count, `${slug} / ${render.id} fan-out`).toBe(fixture.fanOut[slug] ?? 1)
     }
   })
 })

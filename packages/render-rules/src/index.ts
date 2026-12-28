@@ -87,11 +87,7 @@ export {
   type RenderEstimateLength,
 } from "./apply-edl-estimate"
 export {
-  clipFanOut,
-  clipWireCarriesNothing,
   editPlanClipFanOut,
-  heldBatchFanOut,
-  inheritedClipFanOut,
   selectedFanOutCount,
   type FanOutGraphEdge,
 } from "./clip-fan-out"
@@ -100,10 +96,7 @@ export { UNIT_LIST_RULE_MODELS, UNIT_LIST_RULES, type UnitListRule, type UnitLis
 export { settingsRead, unitListCountOpens, unitListOpenModels, type SettingsRead } from "./unit-list-reads"
 export { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
 export {
-  baseFanOut,
   EACH_WIRE_FAN_OUT,
-  fanInClipCount,
-  nodeFanOut,
   nodeProviders,
   nodeRepeats,
   providersOfRun,
@@ -1069,7 +1062,7 @@ export { scenePicturesOnWire, scenesOnWire } from "./script-scenes"
 export type { ListRead } from "./video-start-outputs"
 // The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
 export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
-export { runsCounted, type NodeRuns } from "./node-run-lists"
+export type { NodeRuns } from "./node-run-lists"
 export type { RunCounter } from "./run-counter"
 export { withSettingsWired } from "./wired-settings"
 export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from "./video-run-start"

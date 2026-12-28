@@ -2,7 +2,7 @@
 /**
  * The clips one wire hands a video-utility node in one run, as an ESTIMATE
  * prices them: `count` clips (a Bundle wire from a fanned-out source hands
- * every run's, `fanInClipCount`), each at `sec` seconds and `fps` frames a
+ * every run's, `itemsOnWire`), each at `sec` seconds and `fps` frames a
  * second where known, on the wire's `targetHandle` (Assemble Narrated Video
  * counts the clips on its `video` input).
  */
