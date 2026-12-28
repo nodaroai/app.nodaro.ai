@@ -294,7 +294,7 @@ autocomplete pill (cyan) shows the mode via a dropdown.
 
 With one of these mentions the rest of the location stays out of the run: its
 reference photos and the variants the prompt does not ask for are not sent, so
-they add nothing to its price.
+they add nothing to its price and do not count toward the model's image limit.
 
 **Pattern D — Smart variant selection (automatic).** When a wired location
 feeds a generator and you DON'T type a `@location:N:variant` mention, the

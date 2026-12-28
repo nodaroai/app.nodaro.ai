@@ -159,8 +159,6 @@ describe("a place that is named goes with the picture named, never with a refere
 
   const EDITS = ["gpt-image-2-6-flare-i2i", "kling-image-4-i2i", "flux-2-pro"]
   it.each(EDITS.flatMap((provider) => [0, 1, 2, 5].map((photos) => [provider, photos] as const)))("Modify Image on %s, %i photos", async (provider, photos) => {
-    // FLUX.2 [pro] takes four pictures, too few for a place with more photos: all that is listed of it counts there.
-    if (provider === "flux-2-pro" && photos > 1) return
     const run = (prompt: string) => sends("modify-image", provider, photos, prompt)
     expect(await run("the boats of @harbour:1")).toEqual([at("harbour")])
     expect(await run("the boats of @harbour:1:weather/rain")).toEqual([at("rain")])
@@ -171,11 +169,11 @@ describe("a place that is named goes with the picture named, never with a refere
     expect(await inTheApp("the boats in @harbour:1:weather/rain:lighting")).toEqual([at("rain")])
     // This Run picks no variant by the words.
     expect(await run("the boats of @harbour:1 in the rain")).toEqual([at("harbour")])
-    // Not named, it goes with every photo.
-    expect(await run("a street in the rain")).toEqual([at("harbour"), ...PHOTOS.slice(0, photos).map(at)])
+    // Not named, it goes with every photo. FLUX.2 [pro] takes four pictures, too few for those.
+    if (provider !== "flux-2-pro" || photos < 2) expect(await run("a street in the rain")).toEqual([at("harbour"), ...PHOTOS.slice(0, photos).map(at)])
   })
 
-  it.each(EDITS.filter((provider) => provider !== "flux-2-pro"))("Modify Image on %s, whatever else the place has a picture for", async (provider) => {
+  it.each(EDITS)("Modify Image on %s, whatever else the place has a picture for", async (provider) => {
     const looks = ["dawn", "noon", "dusk", "night"].map((name) => ({ name, url: at(name) }))
     for (const [place, plain] of [[{ timeOfDay: looks }, "harbour"], [{ sourceImageUrl: at("rain") }, "rain"], [{ defaultAssetUrl: at("rain") }, "harbour"]] as const) {
       expect(await sends("modify-image", provider, 1, "the boats of @harbour:1", place)).toEqual([at(plain)])

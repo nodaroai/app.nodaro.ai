@@ -347,8 +347,6 @@ describe("a place that is named goes with the picture named, never with a refere
   }
 
   it.each(MODELS.flatMap(([type, model]) => [0, 1, 2, 5].map((photos) => [type, model, photos] as const)))("%s on %s, %i photos", (type, model, photos) => {
-    // FLUX.2 [pro] takes four pictures, too few for a place with photos: all that is listed of it counts there.
-    if (model === "flux-2-pro" && photos > 0) return
     const run = (prompt: string) => sent(type, model, harbour(photos), { prompt })
     for (const [prompt, pictures] of [
       ["the boats of @harbour:1", ["harbour"]],
@@ -361,11 +359,13 @@ describe("a place that is named goes with the picture named, never with a refere
       expect(named.pictures, prompt).toEqual(pictures)
       expect(named.says, prompt).not.toMatch(/@harbour|wide-angle reference/)
     }
-    // Not named, it goes with every photo.
-    expect(run("a street").pictures).toEqual(["harbour", ...["harbour-wide", "harbour-interior", "harbour-exterior", "harbour-detail", "harbour-moodBoard"].slice(0, photos)])
+    // Not named, it goes with every photo. FLUX.2 [pro] takes four pictures, too few for those.
+    if (model !== "flux-2-pro" || photos === 0) {
+      expect(run("a street").pictures).toEqual(["harbour", ...["harbour-wide", "harbour-interior", "harbour-exterior", "harbour-detail", "harbour-moodBoard"].slice(0, photos)])
+    }
   })
 
-  it.each(MODELS.filter(([, model]) => model !== "flux-2-pro"))("whatever else it has a picture for: %s on %s", (type, model) => {
+  it.each(MODELS)("whatever else it has a picture for: %s on %s", (type, model) => {
     const neon = (url: string) => ({ lighting: [{ name: "neon", url: pic(url) }] })
     const looks = Object.fromEntries(["timeOfDay", "seasons", "angles"].map((bucket) => [bucket, ["one", "two", "three"].map((name) => ({ name, url: pic(`harbour-${bucket}-${name}`) }))]))
     const picked = (variant: string): Source => {

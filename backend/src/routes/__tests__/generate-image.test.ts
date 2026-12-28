@@ -1071,7 +1071,7 @@ describe("POST /v1/generate-image", () => {
         )
       })
 
-      it("a place that is mentioned goes with the picture named, whatever else is listed of it", async () => {
+      it.each(["gpt-image-2-6-flare", "flux-2-pro"])("%s: a place that is mentioned goes with the picture named, whatever else is listed of it", async (provider) => {
         const place = (name: string, entry: Partial<ConnectedReference> = {}) =>
           ({ id: name, defaultName: "Harbour", source: "wired-location" as const, url: `https://r2.nodaro.ai/${name}.png`, locationSlug: "harbour", ...entry })
         const listed = [
@@ -1081,7 +1081,7 @@ describe("POST /v1/generate-image", () => {
           ...mkManualRefs(1),
         ]
         for (const [mention, picture] of [["@harbour:1", "harbour"], ["@harbour:1:weather/rain", "rain"]] as const) {
-          const r = await send("gpt-image-2-6-flare", listed, { prompt: `the boats of ${mention}` })
+          const r = await send(provider, listed, { prompt: `the boats of ${mention}` })
           expect(r.queued?.referenceImageUrls, mention).toEqual([`https://r2.nodaro.ai/${picture}.png`, mkManualRefs(1)[0]!.url])
           expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3], mention).toMatch(/:2ref$/)
         }
