@@ -72,6 +72,19 @@ describe("stripExportContent — template export hygiene", () => {
     expect((outPost.data as Record<string, unknown>).text).toBe("hello")
   })
 
+  it("clears a Calendar step's accounts, clock and posts, and a moved step's account", () => {
+    const calendar: GenericNode = {
+      id: "c1",
+      type: "social-calendar",
+      data: { accounts: [{ id: "conn-1", name: "Mine" }], timeZone: "America/Bogota", calendarPosts: { posts: [] }, mode: "auto", prompt: "hello" },
+    }
+    const moved: GenericNode = { id: "p1", type: "youtube-upload", data: { movedToCalendar: true, movedAccountId: "conn-1" } }
+    const [outCalendar, outMoved] = stripExportContent([calendar, moved]).map((node) => node.data as Record<string, unknown>)
+    expect([outCalendar.accounts, outCalendar.timeZone, outCalendar.calendarPosts, outCalendar.mode]).toEqual([undefined, undefined, undefined, undefined])
+    expect(outCalendar.prompt).toBe("hello")
+    expect(outMoved.movedAccountId).toBeUndefined()
+  })
+
   it("clears a Telegram Account Trigger's account and chats — the exporter's account, and a Saved Messages id is their Telegram id", () => {
     const trigger: GenericNode = {
       id: "t1",

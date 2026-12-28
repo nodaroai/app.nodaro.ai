@@ -1,3 +1,4 @@
+import { SUB_WORKFLOW_SCOPE_FIELD } from "../../lib/sub-workflow-scope-field.js"
 import type { AdoptedChildJob, OrchestratorContext } from "./types.js"
 
 /**
@@ -11,7 +12,7 @@ import type { AdoptedChildJob, OrchestratorContext } from "./types.js"
  * then tells a top-level node's job from an inner node's of the same id, and
  * it is matched as it was before the stamp (`setAsideUnstampedAdoptions`).
  */
-export const SUB_WORKFLOW_SCOPE_FIELD = "subWorkflowScope"
+export { SUB_WORKFLOW_SCOPE_FIELD }
 
 /** Joins a slot's parts: a character no node id carries. */
 const SLOT_SEPARATOR = "\u001f"

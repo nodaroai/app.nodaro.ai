@@ -1,3 +1,4 @@
+import { scheduleTriggersEnabled } from "./config.js"
 import { socialPublishQueue } from "./social-queue.js"
 import { supabase } from "./supabase.js"
 
@@ -63,6 +64,15 @@ export async function scanDueScheduledPosts(): Promise<number> {
 
 export function startScheduledPostsCron(): void {
   if (intervalId) return
+
+  // Staging and production share one database: a scanner in both would claim
+  // production users' posts and publish them with staging's build and keys.
+  // The same gate as scheduled workflows (`schedule-cron.ts`).
+  if (!scheduleTriggersEnabled()) {
+    console.log("[scheduled-posts] Disabled in this environment (SCHEDULE_TRIGGERS_ENABLED): scheduled posts are not published here")
+    return
+  }
+
   intervalId = setInterval(() => {
     scanDueScheduledPosts().catch((err) =>
       console.error("[scheduled-posts] scan failed:", err),

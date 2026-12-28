@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertCircle, ExternalLink } from "lucide-react"
 import { TagTextarea } from "./tag-textarea"
 import { MappableField } from "./mappable-field"
+import { MoveToCalendar } from "./move-to-calendar"
 import { PostDisclosureSettings } from "./post-disclosure-settings"
 import { TiktokPostSettingsFields } from "./tiktok-post-settings"
 import { useT, tx } from "@/lib/i18n"
@@ -158,8 +159,13 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
     }
   }
 
+  // Its post is the Calendar step's now: a change made here would reach nothing.
+  if (d.movedToCalendar) return <MoveToCalendar data={d} connection={selectedConnection} onUpdate={onUpdate} />
+
   return (
     <div className="space-y-4">
+      <MoveToCalendar data={d} connection={selectedConnection} onUpdate={onUpdate} />
+
       {/* Connection status */}
       {!loading && connections.length === 0 && (
         <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">

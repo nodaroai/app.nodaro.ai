@@ -52,6 +52,7 @@ export const KEYLESS_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   "POST /v1/present/:token/run": KEY_NOT_READ,
   "POST /v1/reduce": KEY_NOT_READ,
   "POST /v1/social/scheduled-posts": KEY_NOT_READ,
+  "POST /v1/social/scheduled-posts/batch": KEY_NOT_READ,
   "POST /v1/webhooks/:token": KEY_NOT_READ,
   "POST /v1/upload": OWN_KEY,
   "POST /v1/uploads/large/**": OWN_KEY,

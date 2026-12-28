@@ -35,7 +35,7 @@ import { EditRejected } from "./edit-rejected.js"
 import { migrateGenerateImageHandles } from "../../../lib/generate-image-handle-migration.js"
 import { describeEdgeAdjustments, normalizeWorkflowEdges } from "../../../lib/workflow-edge-normalization.js"
 import { GRAPH_CAPS, LAYOUT, MAX_WORKFLOW_NAME_CHARS, NODE_ID_RE } from "../constants.js"
-import { changedLockedUrlFields, isDeniedNodeType } from "./deny-lists.js"
+import { changedLockedUrlFields, isDeniedNodeType, startsSchedulingAlone, withPersonPostFields } from "./deny-lists.js"
 import { assertEntitiesAreTheirs } from "./entity-ownership.js"
 import { MAX_ASSET_REFS, resolveCopilotAssetRefs, type ResolvedAsset } from "./asset-refs.js"
 import { collectAssetIds, rejectInventedFileSyntax, stampAssetRefs } from "./asset-wiring.js"
@@ -240,6 +240,9 @@ interface Prepared {
   warnings: string[]
 }
 
+const schedulingIsYours = (id: string): string =>
+  `I can't make "${id}" schedule posts by itself — posts wait for your approval unless you change that in the node's panel.`
+
 /**
  * Build (and check) the prospective graph. Runs against a FRESH read every
  * time, so a rebase after a version conflict re-merges patches onto the
@@ -274,13 +277,14 @@ function prepare(
       )
     }
     const existing = existingById.get(input.id)
-    const data = { ...(input.data ?? {}) }
+    const data = withPersonPostFields(input.type, existing, { ...(input.data ?? {}) })
     const locked = changedLockedUrlFields(existing?.data as Record<string, unknown> | undefined, data, { userLinks })
     if (locked.length > 0) {
       throw new EditRejected(
         `I can't set ${locked.join(", ")} on "${input.id}". Media reaches a node through an edge, a saved character/location, or the user's upload — and a link only when the user pasted that exact link in this chat. Otherwise ask them for it, or point them to the node's panel.`,
       )
     }
+    if (startsSchedulingAlone(input.type, existing, data)) throw new EditRejected(schedulingIsYours(input.id))
     rejectInventedFileSyntax(input.type, input.id, data)
     const node: GenericNode = {
       id: input.id,
@@ -310,13 +314,14 @@ function prepare(
     }
     if (deleteSet.has(patch.id)) throw new EditRejected(`"${patch.id}" is both patched and deleted in the same call.`)
     if (upserts.some((n) => n.id === patch.id)) throw new EditRejected(`"${patch.id}" appears in both upsertNodes and patchNodes.`)
-    const merged = { ...((existing.data as Record<string, unknown> | undefined) ?? {}), ...(patch.data ?? {}) }
+    const merged = withPersonPostFields(existing.type, existing, { ...((existing.data as Record<string, unknown> | undefined) ?? {}), ...(patch.data ?? {}) })
     const locked = changedLockedUrlFields(existing.data as Record<string, unknown> | undefined, merged, { userLinks })
     if (locked.length > 0) {
       throw new EditRejected(
         `I can't change ${locked.join(", ")} on "${patch.id}" — I can only write a link the user themselves pasted in this chat, byte for byte.`,
       )
     }
+    if (startsSchedulingAlone(existing.type, existing, merged)) throw new EditRejected(schedulingIsYours(patch.id))
     rejectInventedFileSyntax(String(existing.type), patch.id, merged)
     upserts.push({
       ...existing,

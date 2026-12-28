@@ -160,3 +160,28 @@ export function changedLockedUrlFields(
   }
   return changed
 }
+
+/** What the person set on a step that posts to their accounts: only they take it away. */
+const PERSON_POST_FIELDS: readonly string[] = ["connectionId", "movedToCalendar", "movedAccountId"]
+const PERSON_CALENDAR_FIELDS: readonly string[] = ["accounts", "timeZone", "mode"]
+
+/**
+ * A write to a stored posting step that leaves out, or empties, where it posts
+ * keeps what is stored. Without its account a step posts to the default one, and
+ * a step whose post was moved to the Calendar step would publish it a second time.
+ */
+export function withPersonPostFields(type: unknown, stored: { readonly type?: unknown; readonly data?: unknown } | undefined, data: Record<string, unknown>): Record<string, unknown> {
+  if (typeof type !== "string" || stored?.type !== type || !SOCIAL_PUBLISHER_TYPES.has(type) || !isPlainObject(stored.data)) return data
+  const before = stored.data
+  const empty = (value: unknown) => value === undefined || value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0)
+  const kept = (type === "social-calendar" ? PERSON_CALENDAR_FIELDS : PERSON_POST_FIELDS).filter((field) => empty(data[field]) && !empty(before[field]))
+  return kept.length === 0 ? data : { ...data, ...Object.fromEntries(kept.map((field) => [field, before[field]])) }
+}
+
+/**
+ * Whether a write would make a Calendar step schedule its posts by itself.
+ * Whether posts wait for approval is the user's own choice, even in a thread
+ * that may add publishing steps. Turning it back to waiting is always allowed.
+ */
+export const startsSchedulingAlone = (type: unknown, stored: { readonly type?: unknown; readonly data?: unknown } | undefined, after: Record<string, unknown>): boolean =>
+  type === "social-calendar" && after.mode === "auto" && !(stored?.type === type && isPlainObject(stored.data) && stored.data.mode === "auto")

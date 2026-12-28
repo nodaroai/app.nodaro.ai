@@ -94,6 +94,9 @@ describe("denied node types (derived from the executors)", () => {
     // Telegram Reply is a worker job: payload-builder (not scanned above) reads
     // which account or bot writes, and which of the owner's chats it writes to.
     "telegram-account-send": ["accountId", "connectionId", "sendAs", "destination"],
+    // Calendar is a node unit: its payload reads the accounts to post to, and
+    // whether the posts wait for the person.
+    "social-calendar": ["accounts", "mode"],
   }
   const NO_HANDLER: ReadonlySet<string> = new Set(["rss-feed"])
 

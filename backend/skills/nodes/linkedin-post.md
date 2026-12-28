@@ -1,7 +1,7 @@
 ---
 node_type: linkedin-post
-generated_at: 2026-12-27T12:09:38.818Z
-generated_from: 383009b3e0
+generated_at: 2026-12-27T16:52:53.778Z
+generated_from: 4a4e0a45ad
 ---
 
 # LinkedIn Post
@@ -32,6 +32,8 @@ generated_from: 383009b3e0
 - `categoryId?: string`
 - `chatId?: string`
 - `parseMode?: string`
+- `movedAccountId?: string`
+- `movedToCalendar?: boolean`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`

@@ -1,5 +1,5 @@
 import { writerQuote } from "./video-prompt-price.js"
-import { estimatedImageRun, stillVideoCredits, STILL_VIDEO_RATE, wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
+import { estimatedImageRun, stillVideoCredits, STILL_VIDEO_RATE, wiredImageCount, type ImageRunGraph, movedToCalendar } from "@nodaro/render-rules"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -7902,6 +7902,8 @@ function estimateNodeCredits(
   // lookups below would otherwise price as a run of that model. The editor's
   // estimate already counts executable nodes only.
   if (PARAMETER_NODE_TYPES.has(node.type)) return 0
+  // Its post was moved to the workflow's Calendar step: it runs and publishes nothing.
+  if (movedToCalendar({ type: node.type, data: node.data })) return 0
   // A run of a model served only by a route that its route cannot carry (a step the model is not
   // run on, a setting its route request has no field for; lib/route-only-gate.ts): refused here as
   // its hold refuses it, before any pricing below reads the node — by every estimate, a listing's

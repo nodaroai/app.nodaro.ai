@@ -403,6 +403,8 @@ const HANDLE_LABELS_HE: Record<string, string> = {
   "Instrumental": "ליווי",
   "Isolated": "מבודד",
   "Layer data": "נתוני שכבות",
+  "Videos": "סרטונים",
+  "Picture": "תמונה",
   "Layers": "שכבות",
   "First object": "אובייקט ראשון",
   "Marked image": "תמונה מסומנת",

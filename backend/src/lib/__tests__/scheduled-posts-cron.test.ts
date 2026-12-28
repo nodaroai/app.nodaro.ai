@@ -48,7 +48,13 @@ vi.mock("../social-queue.js", () => ({
   socialPublishQueue: { add: (...args: unknown[]) => addMock(...args) },
 }))
 
-import { scanDueScheduledPosts } from "../scheduled-posts-cron.js"
+const gate = { on: true }
+vi.mock("../config.js", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  scheduleTriggersEnabled: () => gate.on,
+}))
+
+import { scanDueScheduledPosts, startScheduledPostsCron, stopScheduledPostsCron } from "../scheduled-posts-cron.js"
 
 beforeEach(() => {
   dueRows = []
@@ -87,5 +93,23 @@ describe("scanDueScheduledPosts", () => {
   it("no due rows -> no work", async () => {
     expect(await scanDueScheduledPosts()).toBe(0)
     expect(addMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("startScheduledPostsCron", () => {
+  it.each([[false, 0], [true, 1]])("with scheduled runs %s, publishes %i due posts", async (on, published) => {
+    vi.useFakeTimers()
+    try {
+      gate.on = on
+      dueRows = [{ id: "a" }]
+      claimWins = new Set(["a"])
+      startScheduledPostsCron()
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(addMock).toHaveBeenCalledTimes(published)
+    } finally {
+      stopScheduledPostsCron()
+      gate.on = true
+      vi.useRealTimers()
+    }
   })
 })

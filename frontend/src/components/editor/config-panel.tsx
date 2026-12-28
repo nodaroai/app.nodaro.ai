@@ -974,7 +974,7 @@ export function ConfigPanel() {
     edges,
   )
   // TikTok asks that a post missing a required choice cannot be published.
-  const tiktokProblem = isTiktokPost(nodeType, nodeData.platform as string | undefined)
+  const tiktokProblem = nodeData.movedToCalendar !== true && isTiktokPost(nodeType, nodeData.platform as string | undefined)
     ? tiktokPostProblem(nodeData)
     : null
 

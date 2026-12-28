@@ -136,6 +136,13 @@ describe("processScheduledPost", () => {
     expect(rowUpdates).toHaveLength(0)
   })
 
+  it("never publishes a post whose account was disconnected (the default account must not get it)", async () => {
+    scheduledRow = baseRow({ status: "publishing", connection_id: null })
+    await expect(processScheduledPost(fakeJob())).rejects.toBeInstanceOf(UnrecoverableError)
+    expect(executeMock).not.toHaveBeenCalled()
+    expect(rowUpdates[0]).toMatchObject({ status: "error", last_error: "account_disconnected" })
+  })
+
   it("delays (no attempt consumed) when the connection lock is busy", async () => {
     scheduledRow = baseRow()
     lockAvailable = false

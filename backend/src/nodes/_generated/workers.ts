@@ -7,6 +7,7 @@ import { worker as unit_long_image } from "../long-image/worker.js" // unit:long
 import { worker as unit_remove_audio } from "../remove-audio/worker.js" // unit:remove-audio
 import { worker as unit_segment_objects } from "../segment-objects/worker.js" // unit:segment-objects
 import { worker as unit_shot_cuts } from "../shot-cuts/worker.js" // unit:shot-cuts
+import { worker as unit_social_calendar } from "../social-calendar/worker.js" // unit:social-calendar
 import { worker as unit_speaker_map } from "../speaker-map/worker.js" // unit:speaker-map
 import { worker as unit_split_into_layers } from "../split-into-layers/worker.js" // unit:split-into-layers
 import { worker as unit_suno_remove_fx } from "../suno-remove-fx/worker.js" // unit:suno-remove-fx
@@ -18,6 +19,7 @@ export const UNIT_WORKERS: Readonly<Record<string, UnitWorker>> = Object.assign(
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx

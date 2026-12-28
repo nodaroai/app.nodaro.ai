@@ -37,6 +37,7 @@ const SAVED: Record<string, unknown> = {
   activeVideoResultIndex: 0,
   alignmentResults: [{ word: MARK, start: 0, end: 1 }],
   approved: true,
+  calendarPosts: { marker: MARK },
   combinedText: MARK,
   defaultAssetUrl: url("png"),
   details: { note: MARK },

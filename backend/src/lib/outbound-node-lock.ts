@@ -31,6 +31,8 @@ export const DENIED_NODE_TYPES: ReadonlySet<string> = new Set([
   "tiktok-post",
   "youtube-upload",
   "publish-social",
+  // Calendar: posts under the accounts it lists, at once when its mode is "auto".
+  "social-calendar",
   // Outbound FETCHERS: the request goes to a host the node data names, so the
   // query string is an exfiltration channel even though nothing is "posted".
   "web-scrape",
@@ -73,6 +75,8 @@ export const SOCIAL_PUBLISHER_TYPES: ReadonlySet<string> = new Set([
   "tiktok-post",
   "youtube-upload",
   "publish-social",
+  // Calendar: posts under the accounts it lists, at once when its mode is "auto".
+  "social-calendar",
 ])
 
 /** Named destination fields that do not end in "url". */
@@ -93,6 +97,8 @@ export const NAMED_DESTINATION_FIELDS: ReadonlySet<string> = new Set([
   "channel",
   "chatId",
   "connectionId",
+  // Calendar's list of connected accounts to post to.
+  "accounts",
   // A connected Telegram account (plugin_account_secrets row) a node listens
   // or writes through — the same move as swapping the connection.
   "accountId",
@@ -116,6 +122,9 @@ export const NAMED_DESTINATION_FIELDS: ReadonlySet<string> = new Set([
   // What a YouTube upload or an X post declares about itself: the same.
   "aiGenerated",
   "madeForKids",
+  // Whether the step publishes itself or its post was moved to the Calendar step:
+  // undoing the move would publish the same post twice.
+  "movedToCalendar",
 ])
 
 /**
