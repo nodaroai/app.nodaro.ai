@@ -111,7 +111,7 @@ export function heldNodeList(
   state: NodeExecutionState = seededFromSavedData(heldOutputOf(node)),
 ): readonly string[] | undefined {
   // A list step takes in what the node's state lists, never what it saved in runs before that one (collectItemsForEdge, inline-executor.ts).
-  if (read === "gathered") return gatheredListFor(node, sourceHandle, { ...state, fromSavedData: false })
+  if (read === "gathered") return gatheredListFor(node, sourceHandle, { ...state, fromSavedData: undefined })
   const items = resolveLlmChatItems(node, sourceHandle, { [node.id]: state })
   if (items) return items
   if (read === "column") {
