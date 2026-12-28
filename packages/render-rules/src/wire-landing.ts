@@ -120,7 +120,7 @@ const TAKES_FILES_AND_WORDS: ReadonlySet<string> = new Set(["", "prompt", "in", 
 /** The inputs for a file that `REFERENCE_HANDLE_MAP` and `FRAME_TARGET_HANDLES` do not name; those below may carry a number. */
 const FILE_INPUTS: ReadonlySet<string> = new Set([
   "images", "reference", "ref-image", "ref-video", "ref-audio", "prev_last_frame", "mask", "mask-video", "marked", "background", "background-video", "face",
-  "photo", "product", "styleImage", "subjectImage", "media", "introCard", "clip", "clips", "sources", "music", "masterAudio",
+  "videos", "photo", "product", "styleImage", "subjectImage", "media", "introCard", "clip", "clips", "sources", "music", "masterAudio",
 ])
 const NUMBERED_FILE_INPUT = /^(?:image|video|audio|overlay|screenshot|productImage)\d*$/
 /** Steps whose In is a file and nothing else, with what a link is there when its ending does not say. */
