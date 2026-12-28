@@ -55,7 +55,7 @@ export function PricingExperiment() {
           {say({ en: "Allow subscribers in both groups to buy 3,000 credits for $10", he: "לאפשר למנויים בשתי הקבוצות לקנות 3,000 קרדיטים ב-10 דולר" })}
         </label>
         <p>{say({ en: "Saving applies to new requests and starts a new report. Existing subscriptions stay unchanged.", he: "השמירה תחול על בקשות חדשות ותתחיל דוח חדש. מנויים קיימים יישארו ללא שינוי." })}</p>
-        <button type="button" className={button + " bg-primary text-primary-foreground"} disabled={current.bPercent === bPercent && current.subscriberPack === subscriberPack} onClick={() => save.mutate({ bPercent, subscriberPack, revision })}>{say({ en: "Apply pricing", he: "החלת התמחור" })}</button>
+        <button type="button" className={button + " bg-cta hover:bg-cta-hover text-white"} disabled={current.bPercent === bPercent && current.subscriberPack === subscriberPack} onClick={() => save.mutate({ bPercent, subscriberPack, revision })}>{say({ en: "Apply pricing", he: "החלת התמחור" })}</button>
       </fieldset>
       {save.isError && <p role="alert">{say({ en: "Could not save. Check operator access and reload the settings.", he: "השמירה נכשלה. יש לבדוק הרשאות מפעיל ולטעון מחדש." })}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
